@@ -395,3 +395,135 @@ TEST_CASE("A document with an Instrument in a Layer does not open", "[engine][ST
                      R"("plugin": "a.synth", "name": "Synth", "enabled": true})");
     CHECK_THROWS_AS(read_project_document(document, project.folder()), ProjectFileError);
 }
+
+TEST_CASE("The Layer Selector opens a Layer's input by its zone, the fade as its level",
+          "[engine][STK-22][STK-24]")
+{
+    const double dry = heard([](Song&) {}).first;
+    const auto at = [](int selector) {
+        return heard([selector](Song& song) {
+            const DeviceId stack = song.add_stack();
+            // One that falls where the other rises, and one of which only this is heard.
+            const LayerId falls = song.add_layer(stack);
+            const LayerId rises = song.add_layer(stack);
+            song.project.set_layer_selector_zone(falls, {.low = 0, .high = 60, .fade_high = 20});
+            song.project.set_layer_selector_zone(rises,
+                                                 {.low = 40, .high = 100, .fade_low = 20});
+            song.set_strip(rises, [](MixerStrip& strip) { strip.pan = -1.0; });
+            song.project.set_device(song.track, stack, &StackDevice::selector, selector);
+        });
+    };
+    const auto check = [&](int selector, double falls, double rises) {
+        CAPTURE(selector);
+        const auto [left, right] = at(selector);
+        CHECK(left == Approx((falls + rises) * dry).margin(1e-7));
+        CHECK(right == Approx(-2.0 * falls * dry).margin(1e-7));
+    };
+    check(0, 1.0, 0.0);
+    check(40, 1.0, 0.0);
+    check(45, 0.75, 0.25);
+    check(60, 0.0, 1.0);
+    check(100, 0.0, 1.0);
+    check(101, 0.0, 0.0);
+}
+
+TEST_CASE("A Layer's input opens and closes without a click, moved by hand or by an LFO",
+          "[engine][STK-22][STK-24][MOD-12][RT-1]")
+{
+    Song song(steady(0.5f, 0.5f));
+    const DeviceId stack = song.add_stack();
+    const LayerId first = song.add_layer(stack);
+    const LayerId second = song.add_layer(stack);
+    song.set_strip(second, [](MixerStrip& strip) { strip.volume_db = -12.0; });
+    song.project.spread_selector_zones(song.track, stack);
+    song.play();
+    const double loud = song.settled().first;
+    float last = static_cast<float>(loud);
+    // The most that one sample differs from the one before, and how far it goes.
+    const auto play = [&](std::size_t frames, float& low, float& high) {
+        float step = 0.0f;
+        const RenderedChannels heard = song.render(frames);
+        for (const float sample : heard[0]) {
+            step = std::max(step, std::abs(sample - last));
+            low = std::min(low, sample);
+            high = std::max(high, sample);
+            last = sample;
+        }
+        return step;
+    };
+    const float smooth = static_cast<float>(loud) / 180.0f; // 4 ms are 192 frames
+    float low = last;
+    float high = last;
+
+    SECTION("by hand, as a mixer control moves: no new graph")
+    {
+        song.project.set_device(song.track, stack, &StackDevice::selector, 100);
+        song.engine.update_mixer(song.project);
+        CHECK(play(1920, low, high) < smooth);
+        CHECK(static_cast<double>(last) == Approx(db_to_gain(-12.0) * loud));
+        song.project.set_device(song.track, stack, &StackDevice::selector, 0);
+        song.engine.update(song.project);
+        CHECK(play(1920, low, high) < smooth);
+        CHECK(static_cast<double>(last) == Approx(loud));
+    }
+    SECTION("by a square LFO over the whole range, into the Layers and back")
+    {
+        const ModulatorId lfo = song.project.add_lfo(song.track);
+        Lfo settings;
+        settings.waveform = LfoWaveform::square;
+        settings.rate_hz = 20.0;
+        song.project.set_lfo(lfo, settings);
+        const AmountId amount =
+            song.project.add_offset(lfo, LayerSelectorDestination{stack}, 1.0);
+        song.project.set_amount_range(amount, 0.0, 127.0);
+        song.engine.update(song.project);
+        CHECK(play(24000, low, high) < smooth);
+        CHECK(static_cast<double>(low) == Approx(db_to_gain(-12.0) * loud));
+        CHECK(static_cast<double>(high) == Approx(loud));
+        CHECK(song.engine.modulated(LayerSelectorDestination{stack}));
+    }
+    SECTION("the first Layer closed for good, the second never opened")
+    {
+        song.project.set_layer_selector_zone(first, {.low = 1, .high = 2});
+        song.engine.update(song.project);
+        CHECK(play(1920, low, high) < smooth);
+        CHECK(last == 0.0f);
+    }
+}
+
+TEST_CASE("A Layer that closes rings out", "[engine][STK-24][STK-25][FX-5]")
+{
+    Song song(steady(0.5f, 0.5f));
+    const DeviceId stack = song.add_stack();
+    const LayerId wet = song.add_layer(stack);
+    (void)song.project.add_device_to_layer(wet, EffectDevice::of(EffectKind::reverb));
+    song.project.set_layer_selector_zone(wet, {.low = 0, .high = 0});
+    song.play();
+    (void)song.render(24000);
+    song.project.set_device(song.track, stack, &StackDevice::selector, 1);
+    song.engine.update_mixer(song.project);
+    const auto loudest = [&](std::size_t frames) {
+        float most = 0.0f;
+        const RenderedChannels heard = song.render(frames);
+        for (const float sample : heard[0]) {
+            most = std::max(most, std::abs(sample));
+        }
+        return most;
+    };
+    (void)song.render(960); // the input is closed
+    const float ringing = loudest(4800);
+    CHECK(ringing > 0.001f);
+    (void)song.render(24000);
+    // The clip plays on for a second more; it gets none of that, and in the end is silent.
+    CHECK(loudest(4800) < 0.5f * ringing);
+    float last = ringing;
+    for (int second = 0; second < 60 && last != 0.0f; ++second) {
+        last = loudest(48000);
+    }
+    CHECK(last == 0.0f);
+    // And back.
+    REQUIRE(song.engine.launch_clip(song.track, song.clip));
+    song.project.set_device(song.track, stack, &StackDevice::selector, 0);
+    song.engine.update_mixer(song.project);
+    CHECK(loudest(24000) > 0.001f);
+}

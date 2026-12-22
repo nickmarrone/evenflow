@@ -591,3 +591,41 @@ TEST_CASE("A Layer's volume, pan and mute are mapped in the chain",
     app.wait_for({"Chain", card, "Layer mute now"});
     app.wait_gone({"Chain", card, "Map mute"});
 }
+
+TEST_CASE("The Layer Selector is moved, mapped and spread over the Layers",
+          "[ui][STK-22][STK-26][UI-33][MOD-1][MOD-6]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    const std::string path = "component:Path";
+    app.click({"Chain", path, "+ Layer"});
+    const auto highest = [](int layer) {
+        return Path{"Chain", "component:Layer " + std::to_string(layer) + " zones",
+                    "slider:Highest"};
+    };
+    // The Layer shown has its zones beside it.
+    app.wait_value(highest(2), "127");
+    app.click({"Chain", "component:Layer 1", "Show"});
+    app.wait_value(highest(1), "127");
+    app.wait_gone(highest(2));
+    app.click({"Chain", path, "Spread zones"});
+    app.wait_value(highest(1), "63");
+    app.press("ctrl+z");
+    app.wait_value(highest(1), "127");
+
+    const Path selector{"Chain", path, "slider:Layer Selector"};
+    app.wait_value(selector, "0");
+    app.set(selector, "64");
+    app.wait_value(selector, "64");
+    app.press("ctrl+z");
+    app.wait_value(selector, "0");
+
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Chain", path, "Map Layer Selector"},
+        "Audio 1: Effect Stack Layer Selector");
+    app.wait_for({"Chain", path, "Layer Selector now"});
+    app.wait_gone({"Chain", path, "Map Layer Selector"});
+}

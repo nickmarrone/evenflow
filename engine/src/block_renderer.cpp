@@ -238,6 +238,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         add_inputs(main.place, left, right, frames);
         fill_sides(main.place, main.chain, frames, fade_frames_);
         current->reach_main(RenderGraph::MixPass::sound, left, right);
+        current->let_main_rest(first, frames);
         main.chain.begin(current->chain_block(left, right, first, frames, fade_frames_));
         if (main.chain.needs_rounds()) {
             performance_.end_phase(BlockPhase::main);

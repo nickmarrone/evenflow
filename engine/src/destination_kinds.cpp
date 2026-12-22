@@ -534,6 +534,52 @@ struct Entry<LayerSettingDestination> {
     }
 };
 
+template <>
+struct Entry<LayerSelectorDestination> {
+    static constexpr std::string_view key = "layer_selector";
+
+    static const StackDevice* stack_of(const Project& project,
+                                       const LayerSelectorDestination& selector) noexcept
+    {
+        const Track* const track = project.track_with(selector.stack);
+        return track != nullptr ? track->device<StackDevice>(selector.stack) : nullptr;
+    }
+
+    static bool exists(const Project& project, const LayerSelectorDestination& selector) noexcept
+    {
+        return stack_of(project, selector) != nullptr;
+    }
+
+    static std::optional<LayerSelectorDestination>
+    copied(const LayerSelectorDestination& selector, const DestinationCopies& copies)
+    {
+        const auto stack = copy_of(copies.devices, selector.stack);
+        return stack ? std::optional<LayerSelectorDestination>(LayerSelectorDestination{*stack})
+                     : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const LayerSelectorDestination&) noexcept
+    {
+        return false;
+    }
+
+    static std::optional<std::string> refusal(const Project&, const LayerSelectorDestination&,
+                                              double end)
+    {
+        return unless(end >= 0.0 && end <= StackDevice::max_selector,
+                      "a Layer Selector is from 0 to 127");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const LayerSelectorDestination& selector)
+    {
+        const StackDevice* const stack = stack_of(project, selector);
+        return DestinationReach{DestinationRange::layer_selector(),
+                                stack != nullptr ? static_cast<double>(stack->selector) : 0.0};
+    }
+};
+
 template <typename Kind>
 using EntryOf = Entry<std::remove_cvref_t<Kind>>;
 

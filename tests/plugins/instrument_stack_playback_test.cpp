@@ -9,6 +9,7 @@
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -399,4 +400,91 @@ TEST_CASE("A note ends in the Layer it went to, also after its zones changed",
     REQUIRE(told.size() == 2);
     CHECK(told.begin()->second == std::vector<Event>{{0, true, 60}, {24000, false, 60}});
     CHECK(told.rbegin()->second == std::vector<Event>{{48000, true, 60}, {72000, false, 60}});
+}
+
+TEST_CASE("The Layer Selector decides on each note's own frame which Layers it goes to",
+          "[engine][STK-22][STK-23][SEQ-1][CV-10][test_plugins][TEST-5]")
+{
+    // A Range mapping of a square LFO in time with the notes: in each half note the selector
+    // is at the top for a quarter, and then at the bottom.
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId low = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId high = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    PitchGateDevice voltages;
+    voltages.voices.front() = {.pitch = "Pitch", .gate = "Gate"};
+    const LayerId cv = song.add_layer(stack, voltages);
+    song.project.set_layer_selector_zone(low, {.low = 0, .high = 63});
+    song.project.set_layer_selector_zone(high, {.low = 64, .high = 127});
+    song.project.set_layer_selector_zone(cv, {.low = 64, .high = 127});
+    const ModulatorId lfo = song.project.add_lfo(song.track);
+    Lfo settings;
+    settings.waveform = LfoWaveform::square;
+    settings.synced = true;
+    settings.cycle = {.bars = 0, .note = 2};
+    song.project.set_lfo(lfo, settings);
+    const AmountId amount = song.project.add_offset(lfo, LayerSelectorDestination{stack}, 1.0);
+    song.project.set_amount_range(amount, 0.0, 127.0);
+    // Each on the very sample the selector moves on; the first plays on past it.
+    song.add_note(60, 0, 3 * quarter / 2);
+    song.add_note(62, quarter, quarter / 2);
+    song.add_note(64, 2 * quarter, quarter / 2);
+    song.launch();
+    song.run(76800);
+    CHECK(problems_of(song.engine).empty());
+
+    const auto told = song.told();
+    REQUIRE(told.size() == 2);
+    CHECK(told.begin()->second == std::vector<Event>{{24000, true, 62}, {36000, false, 62}});
+    CHECK(told.rbegin()->second
+          == std::vector<Event>{{0, true, 60}, {36000, false, 60}, {48000, true, 64},
+                                {60000, false, 64}});
+    // The voice holds the first note to its end, and starts none with the second.
+    const auto gate_at = [&](std::size_t frame) { return song.heard[3][frame]; };
+    CHECK(gate_at(100) == 0.5f);
+    CHECK(gate_at(24000) == 0.5f);
+    CHECK(gate_at(35999) == 0.5f);
+    CHECK(gate_at(36000) == 0.0f);
+    CHECK(gate_at(47999) == 0.0f);
+    CHECK(gate_at(48000) == 0.5f);
+    CHECK(song.heard[2][47999] == 0.0f); // the pitch of the first note, C4
+}
+
+TEST_CASE("A Layer with a plugin rests once the selector has closed it and it is silent",
+          "[engine][STK-23][STK-25][test_plugins][TEST-5]")
+{
+    Song song;
+    const DeviceId stack = song.add_stack();
+    const LayerId one = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    const LayerId other = song.add_layer(stack, plugin(tp::Kind::recorder_instrument));
+    song.project.set_layer_selector_zone(one, {.low = 0, .high = 0});
+    song.project.set_layer_selector_zone(other, {.low = 1, .high = 1});
+    // The note is held past the change. The clip plays it again every 2 s: for the other
+    // Layer, until the first is open again at 8 s.
+    song.add_note(60, 0, 4 * quarter);
+    song.launch();
+    song.run(48000);
+    const auto select = [&](int value) {
+        song.project.set_device(song.track, stack, &StackDevice::selector, value);
+        song.engine.update_mixer(song.project);
+    };
+    select(1);
+    song.run(7 * 48000);
+    select(0);
+    song.run(24000);
+    CHECK(problems_of(song.engine).empty());
+
+    const auto told = song.told();
+    REQUIRE(told.size() == 2);
+    const std::vector<Event>& events = told.begin()->second;
+    REQUIRE(events.size() == 3);
+    CHECK(events[0] == Event{0, true, 60});
+    CHECK(events[1] == Event{96000, false, 60});
+    // The plugin counts the blocks it is given. After the note, 5 s of silence; the second
+    // that it then rested is missing.
+    CHECK(std::get<1>(events[2]));
+    CHECK(std::abs(std::get<0>(events[2]) - 7 * 48000) <= 960);
+    // The other was given every block.
+    CHECK(told.rbegin()->second.front() == Event{96000, true, 60});
+    CHECK(told.rbegin()->second.back() == Event{8 * 48000, false, 60});
 }

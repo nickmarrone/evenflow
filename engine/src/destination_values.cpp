@@ -193,6 +193,18 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
     return sources_.size() - 1;
 }
 
+DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source,
+                                                             std::span<const Index> needs,
+                                                             SourceFeed& feed)
+{
+    const SourceIndex added = add_source(source);
+    for (const Index need : needs) {
+        sources_[added].links.push_back({.destination = need});
+    }
+    sources_[added].feed = &feed;
+    return added;
+}
+
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
                                                 const DestinationRange& range)
 {
@@ -1088,6 +1100,9 @@ void DestinationValues::run_step(std::size_t step) noexcept EVENFLOW_REALTIME
     const Step& it = order_[step];
 
     if (it.source) {
+        if (sources_[it.index].feed != nullptr) {
+            sources_[it.index].feed->feed();
+        }
         run(sources_[it.index], frames_, time_, ramp_frames_);
         return;
     }

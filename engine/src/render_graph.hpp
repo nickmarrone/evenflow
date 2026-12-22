@@ -147,7 +147,7 @@ struct MixBus {
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
 // CV lines each voice's outputs go to, its voices and what they put out.
-struct PitchGateNode {
+struct PitchGateNode final : SourceFeed {
     // The index in RenderGraph::cv_lines() of the CV output each output is
     // assigned to, or none: unassigned, or an output the settings do not mark
     // (it is then not sent, CV-10).
@@ -184,6 +184,24 @@ struct PitchGateNode {
     // doing, which the track's device in the next graph takes over. Not a plain
     // `playing`, because an edit can change how many voices there are.
     PitchGateVoices voices;
+
+    // Of the Layers it is in, those that a Layer Selector may keep from playing (STK-22),
+    // the outermost first. With any, its notes wait here until the selectors have their
+    // values for the frames being rendered, which feed() is called for: then those let in
+    // go to the voices.
+    std::vector<LayerChoice> choices;
+    NoteTape waiting;
+    struct Part {
+        DestinationValues* values = nullptr;
+        std::size_t first = 0;
+        std::size_t frames = 0;
+        double seconds_per_frame = 0.0;
+    };
+    // What there is to render, until it is.
+    std::optional<Part> due;
+
+    void render(const Part& part) noexcept EVENFLOW_REALTIME;
+    void feed() noexcept EVENFLOW_REALTIME override;
 };
 
 // A clock output device as compiled (CV-30): its settings, the CV lines its
@@ -840,6 +858,12 @@ public:
                 body(track.chain);
             }
         }
+    }
+    // Audio thread, before Main's chain begins on those frames: Chain::let_rest(), which
+    // begin_chains() calls for the tracks'.
+    void let_main_rest(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME
+    {
+        main_.chain.let_rest(destinations_, first, frames);
     }
     // Audio thread: what a chain of this graph plays in the frames that
     // run_modulation() was last called for, from `left` and `right`.

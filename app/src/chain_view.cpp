@@ -61,7 +61,7 @@ constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
 constexpr int stack_width = 420;
-constexpr int path_width = 330;
+constexpr int path_width = 560;
 constexpr int layer_width = 420;
 constexpr int zones_width = 520;
 
@@ -2307,7 +2307,8 @@ private:
 };
 
 // Where the chain shown is, when it is a Layer's (UI-32): the track, then each Stack
-// and Layer on the way in, a way back out, and a Layer to add beside this one.
+// and Layer on the way in, a way back out, and a Layer to add beside this one. And the
+// Stack's Layer Selector (STK-22).
 class PathCard final : public Card {
 public:
     PathCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
@@ -2319,9 +2320,37 @@ public:
         };
         add_button(add_layer_, "Adds an empty Layer to this Stack, beside the others");
         add_layer_.onClick = [this] { done(model().add_layer(target_, stack_)); };
+        add_button(spread_, "Spread selector zones: gives each Layer an equal part of the range, in order");
+        spread_.onClick = [this] { done(model().spread_selector_zones(target_, stack_)); };
+
+        selector_.setTitle("Layer Selector");
+        selector_.setSliderStyle(juce::Slider::LinearHorizontal);
+        selector_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, row_height);
+        selector_.setRange(0.0, engine::StackDevice::max_selector, 1.0);
+        keep_focus_away(selector_);
+        selector_.setTooltip("Plays the Layers whose selector zone this is in; double-click for 0");
+        selector_.onValueChange = [this] {
+            done(model().set_layer_selector(target_, stack_, selector_.getValue(),
+                                            selector_.gesture()));
+        };
+        addAndMakeVisible(selector_);
+        modulated_.now.setTitle("Layer Selector now");
+        addChildComponent(modulated_.now);
+        add_button(modulated_.map, "Modulates the Layer Selector with the Source picked",
+                   "Map Layer Selector");
+        modulated_.map.onClick = [this] { done(modulation().click_layer_selector(stack_)); };
+        modulated_.map.setVisible(false);
     }
 
     int width() const override { return path_width; }
+
+    void paint(juce::Graphics& g) override
+    {
+        Card::paint(g);
+        g.setFont(juce::FontOptions(12.0f));
+        g.setColour(juce::Colours::lightgrey);
+        g.drawText("Selector", selector_label_, juce::Justification::centredRight, true);
+    }
 
     void update(const ChainModel::View& view) override
     {
@@ -2335,18 +2364,39 @@ public:
             text += (n == 0 ? "" : " > ") + utf8(view.path[n].name);
         }
         set_caption(text, false);
+        selector_.follow(view.stack->selector);
+        // MOD-6: the mark, and the value moving.
+        if (modulated_.show(selector_, view.stack->selector_modulation,
+                            [this](double value) { return selector_.getTextFromValue(value); },
+                            modulation().mapping())) {
+            resized(); // the label takes its room from the slider
+        }
     }
 
     void resized() override
     {
         auto row = second_row();
         out_.setBounds(row.removeFromLeft(60));
-        add_layer_.setBounds(row.removeFromRight(90));
+        add_layer_.setBounds(row.removeFromRight(80));
+        row.removeFromRight(gap);
+        spread_.setBounds(row.removeFromRight(100));
+        row.removeFromRight(gap);
+        selector_label_ = row.removeFromLeft(62);
+        row.removeFromLeft(gap);
+        modulated_.map.setBounds(row);
+        if (modulated_.now.isVisible()) {
+            modulated_.now.setBounds(row.removeFromRight(40));
+        }
+        selector_.setBounds(row);
     }
 
 private:
     juce::TextButton out_{"Out"};
     juce::TextButton add_layer_{"+ Layer"};
+    juce::TextButton spread_{"Spread zones"};
+    ValueSlider selector_{ChainModel::selector_control()};
+    ModulatedControl modulated_;
+    juce::Rectangle<int> selector_label_;
     engine::LayerId outer_{};
     engine::DeviceId stack_{};
 };
@@ -2648,15 +2698,18 @@ public:
     LayerZonesCard(ChainView& owner, const ChainModel::Target& target, engine::LayerId layer)
         : Card(owner, target), layer_(layer)
     {
-        add_button(kind_button_, "Shows the Layer's zone of keys or of velocities", "Zone");
+        add_button(kind_button_, "Shows the Layer's zone of keys, of velocities or of the "
+                                 "Layer Selector", "Zone");
         kind_button_.onClick = [this] {
-            show_kind(kind_ == ZoneKind::keys ? ZoneKind::velocities : ZoneKind::keys);
+            show_kind(kind_ == ZoneKind::keys         ? ZoneKind::velocities
+                      : kind_ == ZoneKind::velocities ? ZoneKind::selector
+                                                      : ZoneKind::keys);
         };
         const std::array<const char*, 4> tooltips{
             "The lowest that the Layer plays (double-click for all)",
             "The highest that the Layer plays (double-click for all)",
-            "How far above the lowest notes reach their own velocity",
-            "How far below the highest notes start to lose their velocity"};
+            "How far above the lowest notes reach their own velocity, and sound its own level",
+            "How far below the highest notes start to lose their velocity, and sound its level"};
         for (std::size_t n = 0; n < sliders_.size(); ++n) {
             ValueSlider& slider = sliders_[n];
             slider.setSliderStyle(juce::Slider::IncDecButtons);
@@ -2689,8 +2742,17 @@ public:
         if (found == layers.end()) {
             return;
         }
-        if (zones_ != found->zones) {
-            zones_ = found->zones;
+        // The Layers of an Effect Stack take no notes: they have the selector's zone alone.
+        kind_button_.setEnabled(view.stack->has_note_zones);
+        if (!view.stack->has_note_zones && kind_ != ZoneKind::selector) {
+            show_kind(ZoneKind::selector);
+        }
+        const ControlModulation& moved = view.stack->selector_modulation;
+        const double selector = moved.now.value_or(view.stack->selector);
+        if (layer_view_.zones != found->zones || layer_view_.selector_zone != found->selector_zone
+            || selector != selector_) {
+            layer_view_ = *found;
+            selector_ = selector;
             repaint();
         }
         follow();
@@ -2826,13 +2888,15 @@ private:
 
     [[nodiscard]] const engine::NoteZone& zone() const
     {
-        return ChainModel::zone_of(zones_, kind_);
+        return ChainModel::zone_of(layer_view_, kind_);
     }
 
     void show_kind(ZoneKind kind)
     {
         kind_ = kind;
-        kind_button_.setButtonText(kind == ZoneKind::keys ? "Keys" : "Velocity");
+        kind_button_.setButtonText(kind == ZoneKind::keys         ? "Keys"
+                                   : kind == ZoneKind::velocities ? "Velocity"
+                                                                  : "Selector");
         for (std::size_t n = 0; n < sliders_.size(); ++n) {
             const ControlSpec control = ChainModel::zone_control(kind, parts[n]);
             sliders_[n].set_spec(control);
@@ -2865,8 +2929,7 @@ private:
     }
     [[nodiscard]] double lowest() const
     {
-        return kind_ == ZoneKind::keys ? engine::NoteZones::lowest_key
-                                       : engine::NoteZones::lowest_velocity;
+        return kind_ == ZoneKind::velocities ? engine::NoteZones::lowest_velocity : 0.0;
     }
     // How wide one value is.
     [[nodiscard]] float step() const
@@ -2921,16 +2984,22 @@ private:
         return to_left <= to_right ? left : right;
     }
 
-    // A keyboard, or lines at every 16 velocities.
+    // A keyboard, or lines at every 16 velocities or values of the selector, and where that
+    // is.
     void paint_ruler(juce::Graphics& g) const
     {
         const auto area = strip_area().toFloat();
-        if (kind_ == ZoneKind::velocities) {
+        if (kind_ != ZoneKind::keys) {
             g.setColour(juce::Colours::black.withAlpha(0.35f));
             g.fillRect(area);
             g.setColour(juce::Colours::grey.withAlpha(0.6f));
-            for (int velocity = 16; velocity <= engine::MidiNote::max_pitch; velocity += 16) {
-                g.fillRect(x_of_value(velocity), area.getY(), 1.0f, area.getHeight());
+            for (int value = 16; value <= engine::MidiNote::max_pitch; value += 16) {
+                g.fillRect(x_of_value(value), area.getY(), 1.0f, area.getHeight());
+            }
+            if (kind_ == ZoneKind::selector) {
+                g.setColour(juce::Colours::white.withAlpha(0.7f));
+                g.fillRect(x_of_value(selector_), area.getY(), std::max(2.0f, step()),
+                           area.getHeight());
             }
             return;
         }
@@ -2951,7 +3020,8 @@ private:
     }
 
     engine::LayerId layer_;
-    engine::NoteZones zones_;
+    ChainModel::LayerView layer_view_;
+    double selector_ = 0.0;
     ZoneKind kind_ = ZoneKind::keys;
     juce::TextButton kind_button_{"Keys"};
     std::array<ValueSlider, 4> sliders_{ValueSlider{ControlSpec{}}, ValueSlider{ControlSpec{}},
@@ -2975,7 +3045,8 @@ public:
                 for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
                     add<LayerCard>(numbered("Layer", n), owner, view.target,
                                    view.stack->layers[n].id);
-                    if (view.stack->has_note_zones) {
+                    // The zones of the Layer shown only: its chain is to stay in sight.
+                    if (view.stack->layers[n].shown) {
                         add<LayerZonesCard>(numbered("Layer", n) + " zones", owner, view.target,
                                             view.stack->layers[n].id);
                     }

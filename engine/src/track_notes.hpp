@@ -81,10 +81,18 @@ struct TrackInstrument {
     std::vector<NoteZones> through{};
 };
 
-// The voices of a pitch and gate device, and the zones of the Layers it is in.
+// The voices of a pitch and gate device, and the zones of the Layers it is in. With
+// `waiting` the notes go on that tape instead, until the voices are rendered: by then it is
+// known which of them the Layer Selectors let in (STK-22).
 struct TrackVoices {
     PitchGateVoices* voices = nullptr;
     std::vector<NoteZones> through{};
+    NoteTape* waiting = nullptr;
+
+    void begin_block() const noexcept EVENFLOW_REALTIME;
+    void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) const noexcept
+        EVENFLOW_REALTIME;
+    void note_off(std::uint8_t pitch, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
 };
 
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's

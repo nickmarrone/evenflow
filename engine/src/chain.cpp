@@ -4,9 +4,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace evenflow::engine {
+
+namespace {
+
+constexpr double silence = 1.0e-6; // -120 dBFS (FX-5)
+
+bool too_soft(const double* samples, std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    return std::all_of(samples, samples + frames, [](double sample) noexcept {
+        return std::abs(sample) < silence;
+    });
+}
+
+} // namespace
 
 StackNode::StackNode() = default;
 StackNode::StackNode(StackNode&&) noexcept = default;
@@ -64,7 +78,7 @@ std::size_t Chain::latency_of(const StackNode& stack, bool running) noexcept
     return latest;
 }
 
-bool Chain::holds(DeviceId device) const noexcept
+bool Chain::holds(DeviceId device) const noexcept EVENFLOW_REALTIME
 {
     return std::ranges::any_of(entries_, [device](const Entry& entry) {
         const auto* const stack = std::get_if<StackNode>(&entry);
@@ -310,6 +324,7 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late) cons
             late += plugin->runs() ? plugin->latency : 0;
         } else {
             const auto& stack = std::get<StackNode>(entry);
+            destinations.set_lateness(stack.selector, late);
             // A Layer's strip is where the Layers are lined up.
             const std::size_t lined_up = late + latency_of(stack, false);
             for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
@@ -337,7 +352,9 @@ void Chain::set_use(DestinationValues& destinations, DestinationUse use) const
                 destinations.set_use(parameter.destination, use);
             }
         } else {
-            for (const std::unique_ptr<LayerNode>& layer : std::get<StackNode>(entry).layers) {
+            const auto& stack = std::get<StackNode>(entry);
+            destinations.set_use(stack.selector, use);
+            for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
                 layer->chain.set_use(destinations, use);
                 for (const auto setting : {layer->volume, layer->pan, layer->mute}) {
                     destinations.set_use(setting, use);
@@ -355,6 +372,10 @@ void Chain::set(const Track& track) noexcept
                 effect->set(*device);
             }
         } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            const auto* const as_set = track.device<StackDevice>(stack->id);
+            if (as_set != nullptr && stack->selector_value != nullptr) {
+                stack->selector_value->store(as_set->selector, std::memory_order_relaxed);
+            }
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
                 layer->chain.set(track);
                 if (const Layer* const set = find_layer(track.devices, layer->id)) {
@@ -547,6 +568,10 @@ void Chain::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_R
                    plugin != nullptr && plugin->hosted != nullptr) {
             plugin->hosted->parameters().set_bases(plugin->modulated, destinations);
         } else if (const auto* const stack = std::get_if<StackNode>(&entry)) {
+            if (stack->selector_value != nullptr) {
+                destinations.set_base(stack->selector,
+                                      stack->selector_value->load(std::memory_order_relaxed));
+            }
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
                 layer->chain.set_bases(destinations);
                 destinations.set_base(layer->volume, layer->gain.load(std::memory_order_relaxed));
@@ -556,6 +581,123 @@ void Chain::set_bases(DestinationValues& destinations) const noexcept EVENFLOW_R
             }
         }
     }
+}
+
+void Chain::let_rest(const DestinationValues& values, std::size_t first,
+                     std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        auto* const stack = std::get_if<StackNode>(&entry);
+        if (stack == nullptr) {
+            continue;
+        }
+        const DestinationBlock at = values.at(stack->selector);
+        for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+            const auto opens = [&]() noexcept EVENFLOW_REALTIME {
+                const std::size_t looked_at = at.steady ? 1 : frames;
+                for (std::size_t n = 0; n < looked_at; ++n) {
+                    if (stack->is_instrument ? plays_at(layer->selector, at.at(n))
+                                             : level_at(layer->selector, at.at(n)) > 0.0) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const bool rested = layer->rests;
+            layer->rests = layer->may_rest && !opens();
+            if (layer->rests) {
+                layer->chain.rest_notes();
+                continue;
+            }
+            if (rested) {
+                layer->chain.wake_notes(static_cast<std::uint32_t>(first));
+            }
+            layer->chain.let_rest(values, first, frames);
+        }
+    }
+}
+
+void Chain::rest_notes() noexcept EVENFLOW_REALTIME
+{
+    if (notes_ != nullptr) {
+        notes_->rest();
+    }
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.rest_notes();
+            }
+        }
+    }
+}
+
+void Chain::wake_notes(std::uint32_t first) noexcept EVENFLOW_REALTIME
+{
+    if (notes_ != nullptr) {
+        notes_->wake(first);
+    }
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.wake_notes(first);
+            }
+        }
+    }
+}
+
+bool Chain::notes_silent() const noexcept EVENFLOW_REALTIME
+{
+    if (notes_ != nullptr && !notes_->silent()) {
+        return false;
+    }
+    return std::all_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return stack == nullptr
+               || std::ranges::all_of(stack->layers, [](const std::unique_ptr<LayerNode>& layer) {
+                      return layer->chain.notes_silent();
+                  });
+    });
+}
+
+bool Chain::put_out_silence(const double* left, const double* right, std::size_t frames) const
+    noexcept EVENFLOW_REALTIME
+{
+    if (!too_soft(left, frames) || !too_soft(right, frames)) {
+        return false;
+    }
+    for (const Entry& entry : entries_) {
+        if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+            for (const Further& output : plugin->further) {
+                if (output.played
+                    && (!too_soft(output.left.data(), frames)
+                        || !too_soft(output.right.data(), frames))) {
+                    return false;
+                }
+            }
+        } else if (const auto* const stack = std::get_if<StackNode>(&entry)) {
+            // The sound of its Layers is in this one's; not what else they put out.
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (!layer->rests && !layer->chain.put_out_silence(left, right, frames)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool Chain::plays_plugins() const noexcept EVENFLOW_REALTIME
+{
+    return live_ && std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
+        const auto* const plugin = std::get_if<Plugin>(&entry);
+        const auto* const stack = std::get_if<StackNode>(&entry);
+        return (plugin != nullptr && !plugin->skipped())
+               || (stack != nullptr && stack->enabled
+                   && std::ranges::any_of(stack->layers,
+                                          [](const std::unique_ptr<LayerNode>& layer) {
+                                              return layer->chain.plays_plugins();
+                                          }));
+    });
 }
 
 bool Chain::needs_rounds() const noexcept EVENFLOW_REALTIME
@@ -572,7 +714,7 @@ bool Chain::needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME
 {
     return stack.enabled
            && std::ranges::any_of(stack.layers, [](const std::unique_ptr<LayerNode>& layer) {
-                  return layer->chain.needs_rounds();
+                  return !layer->rests && layer->chain.needs_rounds();
               });
 }
 
@@ -624,12 +766,87 @@ void Chain::run_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
     }
 }
 
+bool Chain::any_solo(const StackNode& stack) noexcept EVENFLOW_REALTIME
+{
+    return std::ranges::any_of(stack.layers, [](const std::unique_ptr<LayerNode>& layer) {
+        return layer->solo.load(std::memory_order_relaxed);
+    });
+}
+
+void Chain::open_input(const StackNode& stack, LayerNode& layer, const DestinationValues& values,
+                       double* left, double* right, std::size_t frames,
+                       std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    const DestinationBlock at = values.at(stack.selector);
+    GainRamp& input = layer.input;
+    if (stack.is_instrument) {
+        layer.closed = true;
+        for (std::size_t n = 0; n < (at.steady ? 1 : frames) && layer.closed; ++n) {
+            layer.closed = !plays_at(layer.selector, at.at(n));
+        }
+        return;
+    }
+    double value = at.at(0);
+    input.set_target(level_at(layer.selector, value), fade_frames);
+    if (at.steady && (input.settled() || left == nullptr)) {
+        input.advance(frames);
+        layer.closed = input.settled() && input.value() == 0.0;
+        if (layer.closed && left != nullptr) {
+            std::fill_n(left, frames, 0.0);
+            std::fill_n(right, frames, 0.0);
+        } else if (left != nullptr && input.value() != 1.0) {
+            for (std::size_t n = 0; n < frames; ++n) {
+                left[n] *= input.value();
+                right[n] *= input.value();
+            }
+        }
+        return;
+    }
+    bool open = false;
+    for (std::size_t n = 0; n < frames; ++n) {
+        if (at.at(n) != value) {
+            value = at.at(n);
+            input.set_target(level_at(layer.selector, value), fade_frames);
+        }
+        const double level = input.next();
+        open = open || level != 0.0;
+        if (left != nullptr) {
+            left[n] *= level;
+            right[n] *= level;
+        }
+    }
+    layer.closed = !open && input.settled();
+}
+
+void Chain::skip_layer(const StackNode& stack, LayerNode& layer, const DestinationValues& values,
+                       const ModulationTime& time, std::size_t frames, std::size_t fade_frames,
+                       bool any_solo) noexcept EVENFLOW_REALTIME
+{
+    open_input(stack, layer, values, nullptr, nullptr, frames, fade_frames);
+    layer.chain.skip(values, time, frames, fade_frames);
+    layer.align.skip(frames);
+    layer.strip.skip(frames, {.let = !any_solo || layer.solo.load(std::memory_order_relaxed),
+                              .ramp_frames = fade_frames});
+    layer.meter.configure(stack.meter_slot_frames);
+    layer.meter.add_silence(frames);
+    layer.level.publish(layer.meter.take());
+}
+
 void Chain::begin_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
 {
     stack.active = true;
+    const bool soloed = any_solo(stack);
     for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        layer->more = false;
+        if (layer->rests) {
+            skip_layer(stack, *layer, *block_.values, block_.time, block_.frames,
+                       block_.fade_frames, soloed);
+            continue;
+        }
         std::copy_n(block_.left, block_.frames, layer->left.data());
         std::copy_n(block_.right, block_.frames, layer->right.data());
+        open_input(stack, *layer, *block_.values, layer->left.data(), layer->right.data(),
+                   block_.frames, block_.fade_frames);
         ChainBlock block = block_;
         block.left = layer->left.data();
         block.right = layer->right.data();
@@ -665,19 +882,27 @@ void Chain::end_stack(StackNode& stack) noexcept EVENFLOW_REALTIME
     }
     const std::size_t frames = block_.frames;
     // Soloing a Layer silences the others of its Stack, and nothing else (STK-11).
-    const bool any_solo =
-        std::ranges::any_of(stack.layers, [](const std::unique_ptr<LayerNode>& layer) {
-            return layer->solo.load(std::memory_order_relaxed);
-        });
+    const bool soloed = any_solo(stack);
     std::fill_n(block_.left, frames, 0.0);
     std::fill_n(block_.right, frames, 0.0);
     for (const std::unique_ptr<LayerNode>& layer : stack.layers) {
+        if (layer->rests) {
+            continue;
+        }
         layer->chain.finish();
         double* const left = layer->left.data();
         double* const right = layer->right.data();
+        const bool silent = layer->closed && layer->chain.put_out_silence(left, right, frames);
+        layer->silent_frames = silent ? layer->silent_frames + frames : 0;
         layer->align.process({left, right}, frames, block_.fade_frames);
+        // It has rung out: our own effects say so of themselves, a plugin cannot.
+        layer->may_rest = silent && !layer->chain.rings() && layer->align.drained()
+                          && !layer->chain.holds(block_.listened)
+                          && (!layer->chain.plays_plugins()
+                              || (layer->silent_frames >= stack.rest_after
+                                  && layer->chain.notes_silent()));
         layer->strip.work_out(
-            frames, {.let = !any_solo || layer->solo.load(std::memory_order_relaxed),
+            frames, {.let = !soloed || layer->solo.load(std::memory_order_relaxed),
                      .ramp_frames = block_.fade_frames});
         layer->meter.configure(stack.meter_slot_frames);
         if (layer->strip.state() == StripGains::State::silent) {
@@ -903,7 +1128,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         }
         if (plugin->is_instrument && notes_ != nullptr) {
             notes_->send(*sandbox, slot, static_cast<std::uint32_t>(block_.first),
-                         static_cast<std::uint32_t>(frames));
+                         static_cast<std::uint32_t>(frames), choices_, values);
             notes_sent_ = true;
         }
         hosted.parameters().send(*sandbox, slot, plugin->modulated, values, frames);
@@ -989,19 +1214,9 @@ void Chain::skip(const DestinationValues& values, const ModulationTime& time,
         if (effect != nullptr) {
             effect->skip(values, time, frames, fade_frames);
         } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
-            const bool any_solo =
-                std::ranges::any_of(stack->layers, [](const std::unique_ptr<LayerNode>& layer) {
-                    return layer->solo.load(std::memory_order_relaxed);
-                });
+            const bool soloed = any_solo(*stack);
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
-                layer->chain.skip(values, time, frames, fade_frames);
-                layer->align.skip(frames);
-                layer->strip.skip(frames,
-                                  {.let = !any_solo || layer->solo.load(std::memory_order_relaxed),
-                                   .ramp_frames = fade_frames});
-                layer->meter.configure(stack->meter_slot_frames);
-                layer->meter.add_silence(frames);
-                layer->level.publish(layer->meter.take());
+                skip_layer(*stack, *layer, values, time, frames, fade_frames, soloed);
             }
         }
     }
@@ -1043,6 +1258,7 @@ bool Chain::take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
             if (InstrumentNotes* const notes =
                     plugin->is_instrument ? old.notes_of(*plugin->hosted) : nullptr) {
                 *notes_ = *notes;
+                notes_->wake(0); // it may rest again once it has played a block here
             }
         }
     }
@@ -1055,6 +1271,8 @@ void Chain::take_sound_from(Chain& old) noexcept EVENFLOW_REALTIME
         if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
                 if (LayerNode* const previous = old.layer(layer->id)) {
+                    layer->input = previous->input;
+                    layer->silent_frames = previous->silent_frames;
                     layer->align.take_over_from(previous->align);
                     layer->strip.take_over_from(previous->strip);
                     layer->meter = previous->meter;

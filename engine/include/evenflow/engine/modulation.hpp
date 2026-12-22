@@ -135,11 +135,19 @@ struct LayerSettingDestination {
     friend bool operator==(const LayerSettingDestination&,
                            const LayerSettingDestination&) = default;
 };
+// The Layer Selector of a Stack (STK-22), a whole number from 0 to 127.
+struct LayerSelectorDestination {
+    DeviceId stack{};
+
+    friend bool operator==(const LayerSelectorDestination&,
+                           const LayerSelectorDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
-                 ModulatorSettingDestination, LayerSettingDestination>;
+                 ModulatorSettingDestination, LayerSettingDestination,
+                 LayerSelectorDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.

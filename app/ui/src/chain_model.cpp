@@ -373,7 +373,11 @@ ChainModel::View ChainModel::view() const
         StackView shown{.id = stack.id,
                         .name = stack.name,
                         .layers = {},
-                        .has_note_zones = stack.role == engine::StackRole::instrument};
+                        .has_note_zones = stack.role == engine::StackRole::instrument,
+                        .selector = stack.selector,
+                        .selector_modulation =
+                            control_modulation(session_.project(), engine_,
+                                               engine::LayerSelectorDestination{stack.id})};
         for (const engine::Layer& each : stack.layers) {
             const auto modulation = [&](engine::LayerSetting setting) {
                 return control_modulation(session_.project(), engine_,
@@ -388,6 +392,7 @@ ChainModel::View ChainModel::view() const
                                     .solo = each.strip.solo,
                                     .shown = each.id == layer->id,
                                     .zones = each.zones,
+                                    .selector_zone = each.selector,
                                     .volume_modulation = modulation(engine::LayerSetting::volume),
                                     .pan_modulation = modulation(engine::LayerSetting::pan),
                                     .mute_modulation = modulation(engine::LayerSetting::mute)});
@@ -1377,11 +1382,59 @@ std::string ChainModel::set_layer_solo(const Target& target, engine::LayerId lay
                               [solo](engine::MixerStrip& strip) { strip.solo = solo; });
 }
 
+ControlSpec ChainModel::selector_control()
+{
+    return {.min = 0.0,
+            .max = engine::StackDevice::max_selector,
+            .default_value = 0.0,
+            .unit = {},
+            .decimals = 0};
+}
+
+std::string ChainModel::set_layer_selector(const Target& target, engine::DeviceId stack,
+                                           double value, Gesture gesture)
+{
+    return change_device<engine::StackDevice>(
+        target, stack, "Change Layer Selector",
+        [&](engine::StackDevice& changed) -> std::string {
+            if (std::isnan(value)) {
+                return "That is not a value.";
+            }
+            if (std::string refused = refusal_while_driven(
+                    session_.project(), engine::LayerSelectorDestination{stack});
+                !refused.empty()) {
+                return refused;
+            }
+            constexpr double highest = engine::StackDevice::max_selector;
+            changed.selector = static_cast<int>(std::lround(std::clamp(value, 0.0, highest)));
+            return {};
+        },
+        device_gone, gesture, Delivery::mixer());
+}
+
+std::string ChainModel::spread_selector_zones(const Target& target, engine::DeviceId stack)
+{
+    return edit(target, "Spread Selector Zones", [&](const engine::Track& track) -> std::string {
+        if (track.device<engine::StackDevice>(stack) == nullptr) {
+            return device_gone;
+        }
+        session_.project().spread_selector_zones(target.track, stack);
+        return {};
+    });
+}
+
+namespace {
+
+double lowest_of(ZoneKind kind) noexcept
+{
+    return kind == ZoneKind::velocities ? engine::NoteZones::lowest_velocity : 0.0;
+}
+
+} // namespace
+
 ControlSpec ChainModel::zone_control(ZoneKind kind, ZonePart part)
 {
-    const bool keys = kind == ZoneKind::keys;
-    const double lowest =
-        keys ? engine::NoteZones::lowest_key : engine::NoteZones::lowest_velocity;
+    const double lowest = lowest_of(kind);
     constexpr double highest = engine::MidiNote::max_pitch;
     if (part == ZonePart::fade_low || part == ZonePart::fade_high) {
         return {.min = 0.0,
@@ -1395,12 +1448,20 @@ ControlSpec ChainModel::zone_control(ZoneKind kind, ZonePart part)
             .default_value = part == ZonePart::low ? lowest : highest,
             .unit = {},
             .decimals = 0,
-            .notes = keys};
+            .notes = kind == ZoneKind::keys};
 }
 
-const engine::NoteZone& ChainModel::zone_of(const engine::NoteZones& zones, ZoneKind kind) noexcept
+const engine::NoteZone& ChainModel::zone_of(const LayerView& layer, ZoneKind kind) noexcept
 {
-    return kind == ZoneKind::keys ? zones.keys : zones.velocities;
+    switch (kind) {
+    case ZoneKind::keys:
+        return layer.zones.keys;
+    case ZoneKind::velocities:
+        return layer.zones.velocities;
+    case ZoneKind::selector:
+        break;
+    }
+    return layer.selector_zone;
 }
 
 double ChainModel::zone_value(const engine::NoteZone& zone, ZonePart part) noexcept
@@ -1424,15 +1485,13 @@ engine::NoteZone ChainModel::with_zone_part(engine::NoteZone zone, ZoneKind kind
     if (std::isnan(value)) {
         return zone;
     }
-    const double lowest = kind == ZoneKind::keys ? engine::NoteZones::lowest_key
-                                                 : engine::NoteZones::lowest_velocity;
     const auto within = [value](double from, double to) {
         return static_cast<std::uint8_t>(std::lround(std::clamp(value, from, to)));
     };
     const double length = zone.high - zone.low;
     switch (part) {
     case ZonePart::low:
-        zone.low = within(lowest, zone.high);
+        zone.low = within(lowest_of(kind), zone.high);
         break;
     case ZonePart::high:
         zone.high = within(zone.low, engine::MidiNote::max_pitch);
@@ -1454,11 +1513,23 @@ std::string ChainModel::set_layer_zone(const Target& target, engine::LayerId lay
                                        const engine::NoteZone& zone, Gesture gesture)
 {
     return edit(
-        target, kind == ZoneKind::keys ? "Change Key Zone" : "Change Velocity Zone",
+        target,
+        kind == ZoneKind::keys         ? "Change Key Zone"
+        : kind == ZoneKind::velocities ? "Change Velocity Zone"
+                                       : "Change Selector Zone",
         [&](const engine::Track& track) -> std::string {
             const std::vector<PathPart> path = path_in(track, layer);
             if (path.empty()) {
                 return layer_gone;
+            }
+            if (kind == ZoneKind::selector) {
+                if (!zone.valid(0)) {
+                    return "That is not a zone.";
+                }
+                if (zone != path.back().second->selector) {
+                    session_.project().set_layer_selector_zone(layer, zone);
+                }
+                return {};
             }
             if (path.back().first->role != engine::StackRole::instrument) {
                 return "The Layers of an Effect Stack take no notes.";

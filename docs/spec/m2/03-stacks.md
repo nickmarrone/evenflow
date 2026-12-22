@@ -20,10 +20,13 @@ A Stack holds parallel chains, its Layers, and is used in a chain as one item.
 - **STK-20** Each Layer of an Instrument Stack has a *key zone* and a *velocity zone*: a lowest and a highest note number, and a lowest and a highest velocity, both included. The whole range by default. A note goes to every Layer whose zones it is in.
 - **STK-21** Each side of a zone may have a *fade*, inside the zone, over which the velocity passed on rises from 1 to the note's own, for crossing from one Layer to the next. Default none *(proposed)*.
 - **STK-22** Every Stack has a *Layer Selector*, a whole number from 0 to 127, default 0, and each Layer a *selector zone* with fades, the whole range by default. A Layer plays while the selector is in its zone. The selector is a Destination, so a Macro or any other Source can move through the Layers.
+  - *Detail (proposed).* Modulation that lands between two whole numbers goes to the nearest.
 - **STK-23** In an Instrument Stack, the selector and the zones decide where a note goes when it starts. A note already sounding plays to its end where it started, and its note-off always goes there too.
+  - *Detail (proposed).* The selector counts where it is on the note's own sample, modulation included, so that a sequencer can pick the Layer for a note on the same beat. Only where the selector is moved by something the note itself makes, such as the pitch voltage of a device in that Layer, does it count where it was a block earlier. A fade of the selector zone lowers the note's velocity as the other zones' fades do.
 - **STK-24** In an Effect Stack, the selector opens and closes the input of each Layer, with the fade as its level, in a few milliseconds and without a click; a Layer that closes rings out *(proposed)*.
 - **STK-25** A Layer whose input is closed and which has rung out uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
-- **STK-26** *Spread selector zones* gives each Layer an equal part of the range, in order, as one undo step *(proposed)*.
+  - *Detail (proposed).* Evenflow's own effects know when they have rung out ([FX-5](06-effects.md)). Plugins do not say, so a Layer with a plugin has rung out once all it puts out has stayed below −120 dBFS for 5 seconds. In an Instrument Stack a Layer counts as closed while the selector is outside its zone, and does not rest while a note of it still sounds.
+- **STK-26** *Spread selector zones* gives each Layer an equal part of the range, in order, as one undo step *(proposed)*. Fades are taken away; with more Layers than values, neighbours share one.
 
 ## Macros
 

@@ -211,6 +211,10 @@ void check_settings(const Device& device)
             throw std::invalid_argument("Project: a Layer's zones go from a lowest key or "
                                         "velocity to a highest, and their fades fit in them");
         }
+        if (!layer.selector.valid(0)) {
+            throw std::invalid_argument("Project: a Layer's selector zone goes from a lowest "
+                                        "value to a highest, and its fades fit in it");
+        }
         if (stack->role == StackRole::effect && layer.zones != NoteZones{}) {
             throw std::invalid_argument("Project: a Layer of an Effect Stack takes no notes");
         }
