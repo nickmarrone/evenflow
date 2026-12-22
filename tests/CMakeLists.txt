@@ -21,6 +21,7 @@ add_executable(evenflow_tests
     app/effect_stack_model_test.cpp
     app/instrument_stack_model_test.cpp
     app/clipboard_test.cpp
+    app/presets_model_test.cpp
     app/macro_model_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp

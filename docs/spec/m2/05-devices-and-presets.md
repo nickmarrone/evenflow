@@ -8,9 +8,13 @@
   - *Detail (proposed).* *Copy to the other* is an undo step. A plugin's state B is in `state/<id>-b.bin` ([PRJ-13](../m1/08-project.md)).
 - **DEV-2** Mappings belong to the device, not to a state, so they are the same in A and B *(proposed)*.
 - **DEV-3** A *preset* is a file that holds the settings of one device, plugin, Stack or Modulator. The user saves one under a name, loads one onto a device of the same kind, or adds a device from it. Loading one is one undo step.
+  - *Detail (proposed).* Loaded onto a device, a preset replaces its settings in the state it is in, A or B, and leaves the rest: the other state, the switch, the sidechain and the mappings from and to it. For a Stack that is all that is in it, so mappings from outside to something in it go. A Modulator also keeps its name, its colour and what it does.
+  - *Detail (proposed).* A preset holds the state the device is in, A or B, not both. The devices for CV have no presets.
 - **DEV-4** A plugin's preset holds its whole state and its panel (PLG-70). A Stack's holds its Layers with everything in them, its Macros, its Modulators, and the mappings that stay inside it. Mappings from or to anything outside are left out of a preset, and so are media files.
 - **DEV-5** Presets are in a folder of the user's, one subfolder for each kind of device, in the same form as the Project ([ADR 0008](../../adr/0008-project-folder-json.md)): a JSON document, with each plugin state beside it as its own file. They can be renamed, copied and deleted as files. A preset that cannot be read is listed as such and changes nothing.
+  - *Detail (proposed).* The folder is `Presets` in the app's settings folder. A preset is a folder with the preset's name, in the subfolder of its kind, with `preset.json` and `state/` in it. A name is one that can be a folder's on every system. Saving under a name that is taken asks first.
 - **DEV-6** *Save as default* makes the present settings those a new device of this kind, or a new instance of this plugin, starts with. *Forget the default* goes back to Evenflow's or the plugin's own.
+  - *Detail (proposed).* Defaults are in `Defaults`, beside `Presets`, one for each kind. One that cannot be read is passed over. What is pasted, duplicated or added from a preset does not take the default.
 - **DEV-7** Evenflow comes with a few presets of its own for each built-in effect, made for it *(proposed)*. They cannot be overwritten.
 - **DEV-8** A preset made by a newer Evenflow is refused with a clear message; one made by an older version opens ([PRJ-2](../m1/08-project.md)).
 

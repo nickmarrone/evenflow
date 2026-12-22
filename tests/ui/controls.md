@@ -129,6 +129,7 @@ says "None:" and why.
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `Effect Stack` in the menu of `+ Effect...`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
 | `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
@@ -137,6 +138,15 @@ says "None:" and why.
 | The path's `+ Macro` | Macros are mapped, set, named and removed, and shown on the strip |
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
+
+## Presets (`preset_menu`)
+
+| Control | Test |
+| --- | --- |
+| The presets in the menu of `Presets`, `Save...`, `Save as Default`, `Forget the Default` | Presets are saved, loaded, added and made the default from a card |
+| `Save Preset`: `Preset name`, `Save`, `Cancel`; `Replace the preset?`: `Replace`, `Cancel` | Presets are saved, loaded, added and made the default from a card |
+| `From Preset` in the menus of `+ Effect...` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
+| `No presets yet` | None: a line that does nothing, where there are no presets |
 
 ## The clip (`clip_view`)
 
@@ -179,6 +189,7 @@ says "None:" and why.
 | `+ Project Follower`, `+ Track Follower`, `Remove <follower>` (`x`), `<follower> trigger`, `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and a follower's settings | Followers are added and set from their panel |
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners), `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Presets` in a Modulator's panel | A Modulator's settings are saved as a preset and loaded onto another |
 | `Map <setting>` and `<setting> now` of an LFO's panel | None: the same control as a mixer's `Map` and `now`; "One LFO moves another's rate" tests what it does |
 
 ## A plugin's parameters (`parameter_panel`)

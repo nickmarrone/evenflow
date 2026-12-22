@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/plugin_state_copies.hpp>
+#include <evenflow/app/preset_use.hpp>
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/control_modulation.hpp>
@@ -556,6 +557,14 @@ public:
     // Switching a device to the state it is in does nothing.
     std::string set_device_enabled(const Target& target, engine::DeviceId device, bool enabled);
 
+    // ---- Presets (DEV-3, DEV-6) ----------------------------------------------
+
+    // What a device added from now on starts with, if there is a default for its kind.
+    void set_default_presets(DefaultPreset presets) { default_preset_ = std::move(presets); }
+    // Adds the device of a preset at the end of the chain; an Instrument takes the place of
+    // the one there.
+    std::string add_preset(const Target& target, const engine::Preset& preset);
+
     // ---- States A and B (DEV-1) ---------------------------------------------
 
     // Takes a built-in effect or a plugin from the one of its two states that it is in to
@@ -735,6 +744,7 @@ private:
     [[nodiscard]] std::optional<std::string> cv_output(std::size_t index) const;
     // Puts `device` at the end of the chain the target shows; its id.
     engine::DeviceId add_to_chain(const Target& target, engine::Device device);
+    void show_first_layer(engine::TrackId track, engine::DeviceId stack);
     // Changes the Layer's strip, as change_device() does a Device.
     template <class Change>
     std::string change_layer_strip(const Target& target, engine::LayerId layer, std::string name,
@@ -778,6 +788,7 @@ private:
     std::string put_copies(const Target& target, const engine::Project& from,
                            const std::vector<engine::DeviceId>& devices,
                            std::optional<engine::DeviceId> after, const PluginStateOf& state_of);
+    DefaultPreset default_preset_;
     // The Layer whose chain is shown, if it is still in the selected track.
     engine::LayerId shown_layer_{};
     // The first and the last Device selected, in either order; ids no device has if none.

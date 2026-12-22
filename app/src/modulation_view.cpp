@@ -2,6 +2,8 @@
 
 #include "modulation_view.hpp"
 
+#include "preset_menu.hpp"
+
 #include "tap_points.hpp"
 
 #include <evenflow/app/grid_model.hpp>
@@ -453,8 +455,8 @@ static const char* follower_tooltip(std::size_t setting)
     return "Bias: moves the follower up or down (double-click to reset)";
 }
 
-ModulationView::ModulationView(ModulationModel& model)
-    : model_(model)
+ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
+    : model_(model), presets_(presets)
 {
     title_.setText("Modulation", juce::dontSendNotification);
     title_.setTitle("Title");
@@ -621,7 +623,14 @@ ModulationView::ModulationView(ModulationModel& model)
     duplicate_.onClick = [this] { show_duplicate_menu(); };
     move_.setTooltip("Moves it, with its mappings, to the Project, Main or another track");
     move_.onClick = [this] { show_move_menu(); };
-    for (auto* button : {&on_, &colour_, &duplicate_, &move_}) {
+    presets_button_.setTooltip("Loads a preset, and saves the settings as one or as the default");
+    presets_button_.onClick = [this] {
+        if (const auto selected = selected_modulator()) {
+            show_presets(presets_button_, *this, presets_, presets_.of(selected->id),
+                         [this](const std::string& message) { done(message); });
+        }
+    };
+    for (auto* button : {&on_, &colour_, &duplicate_, &move_, &presets_button_}) {
         button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
         modulator_header_.addAndMakeVisible(*button);
@@ -2005,7 +2014,7 @@ void ModulationView::resized()
         lfo_name_.setBounds(top.removeFromLeft(110));
         for (auto [button, width] :
              {std::pair{&on_, 40}, std::pair{&colour_, 60}, std::pair{&duplicate_, 76},
-              std::pair{&move_, 68}, std::pair{&from_zero_, 72}, std::pair{&legato_, 60}}) {
+              std::pair{&move_, 68}, std::pair{&presets_button_, 64}, std::pair{&from_zero_, 72}, std::pair{&legato_, 60}}) {
             if (button->isVisible()) {
                 top.removeFromLeft(row_gap);
                 button->setBounds(top.removeFromLeft(width));

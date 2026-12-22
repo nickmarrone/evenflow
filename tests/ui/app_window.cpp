@@ -753,19 +753,32 @@ void AppWindow::pick(const std::vector<std::string>& items)
         }
         click_point(opener, button, 1, {});
     };
+    // The item, where it is offered: an item of a submenu can have the name of one in the
+    // menu it opened from, which is not the one meant.
+    const auto offered = [&](std::size_t n) {
+        const Look now = look();
+        std::vector<Part> found = now.find({"menu item:" + items[n]});
+        if (n != 0) {
+            const std::vector<Part> parents = now.find({"menu item:" + items[n - 1]});
+            std::erase_if(found, [&](const Part& part) {
+                return std::ranges::find(parents, part.inside, &Part::inside) != parents.end();
+            });
+        }
+        return found;
+    };
     for (std::size_t n = 0; n < items.size();) {
         const Path path{"menu item:" + items[n]};
         if (n != 0 && opened_again == 0) {
             const Path parent{"menu item:" + items[n - 1]};
             wait_until(words(path) + " shows, or its menu has gone",
-                       [&] { return shows(path) || !shows(parent); });
-            if (!shows(path)) {
+                       [&] { return !offered(n).empty() || !shows(parent); });
+            if (offered(n).empty()) {
                 open_again(path);
                 n = 0;
                 continue;
             }
         }
-        wait_for(path);
+        wait_until(words(path) + " shows", [&] { return !offered(n).empty(); });
         // A menu takes no notice of a click in its first moments.
         std::this_thread::sleep_for(300ms);
         // A menu acts on the item it has lit, which it lights once it has seen the pointer
@@ -776,18 +789,18 @@ void AppWindow::pick(const std::vector<std::string>& items)
         int nudge = 0;
         const bool lit = support::wait_until(
             [&] {
-                const auto found = look().find(path);
+                const auto found = offered(n);
                 if (found.size() != 1) {
                     return true;
                 }
                 at = found.front().centre();
                 desktop_->move_to({at.x + (nudge++ % 2), at.y});
                 std::this_thread::sleep_for(100ms);
-                const auto now = look().find(path);
+                const auto now = offered(n);
                 return now.size() == 1 && now.front().selected;
             },
             patience);
-        if (!lit || !shows(path)) {
+        if (!lit || offered(n).empty()) {
             open_again(path);
             n = 0;
             continue;

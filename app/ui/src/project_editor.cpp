@@ -177,6 +177,23 @@ bool ProjectEditor::copy_plugin_state(engine::DeviceId device)
     return true;
 }
 
+void ProjectEditor::load_plugin_state(engine::DeviceId device, const std::string& state,
+                                      std::string name)
+{
+    engine::PluginHost& plugins = engine_.plugins();
+    const std::optional<bool> in_b = plugin_in_b(device);
+    if (!in_b) {
+        return;
+    }
+    const std::optional<std::string> before = plugins.states_to_copy(device).present;
+    (void)plugins.restore_state(device, *in_b, state, true);
+    hand_over_.now();
+    history_.record_plugin(std::move(name), {.device = device,
+                                             .in_b = *in_b,
+                                             .state_before = before,
+                                             .state_after = state});
+}
+
 void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
 {
     using Kind = engine::PluginEdit::Kind;

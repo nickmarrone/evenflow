@@ -8,6 +8,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
+#include <filesystem>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -1339,4 +1341,93 @@ TEST_CASE("A device is switched between its states A and B, which are made the s
     app.click(state);
     app.wait_value(state, "A");
     app.wait_value(gain, "-12.0 dB");
+}
+
+TEST_CASE("Presets are saved, loaded, added and made the default from a card",
+          "[ui][DEV-3][DEV-5][DEV-6][UI-20]")
+{
+    AppWindow app({.prepare = [](const AppWindow& window) {
+        const std::filesystem::path broken = window.settings() / "Presets" / "utility" / "Broken";
+        std::filesystem::create_directories(broken);
+        std::ofstream(broken / "preset.json") << "{";
+    }});
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    const Path presets{"Chain", "component:Effect 1", "Presets"};
+    const Path gain{"Chain", "component:Effect 1 settings", "slider:Gain"};
+    const auto save_as = [&app](const Path& button, const std::string& name) {
+        app.click(button);
+        app.pick({"Save..."});
+        app.wait_for({"dialog:Save Preset", "Preset name"});
+        app.enter({"dialog:Save Preset", "Preset name"}, name);
+        app.wait_gone({"dialog:Save Preset"});
+    };
+    const auto files = app.settings() / "Presets" / "utility" / "Quiet" / "preset.json";
+    app.set(gain, "-12");
+    save_as(presets, "Quiet");
+    app.wait_until("the preset is saved", [&] { return std::filesystem::exists(files); });
+    app.set(gain, "3");
+    app.wait_value(gain, "3.0 dB");
+    app.click(presets);
+    app.pick({"Quiet"});
+    app.wait_value(gain, "-12.0 dB");
+    app.pick_from_menu({"Edit", "Undo Load Preset"});
+    app.wait_value(gain, "3.0 dB");
+
+    // The one that cannot be read is listed, and cannot be picked.
+    app.click(presets);
+    app.wait_until("Broken is listed", [&] {
+        return app.look().text().find("Broken: ") != std::string::npos;
+    });
+    app.press("escape");
+
+    // A name that is taken: asked first.
+    save_as(presets, "Quiet");
+    app.wait_for({"dialog:Replace the preset?"});
+    app.click({"dialog:Replace the preset?", "Replace"});
+    app.wait_gone({"dialog:Replace the preset?"});
+
+    // A device of its own from it, then one from the default, then a plain one.
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"From Preset", "Utility", "Quiet"});
+    app.wait_value({"Chain", "component:Effect 2 settings", "slider:Gain"}, "3.0 dB");
+    app.click({"Chain", "component:Effect 2", "Presets"}); // the first is scrolled out of sight
+    app.pick({"Save as Default"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    app.wait_value({"Chain", "component:Effect 3 settings", "slider:Gain"}, "3.0 dB");
+    app.click({"Chain", "component:Effect 3", "Presets"});
+    app.pick({"Forget the Default"});
+    app.wait_until("the default is gone", [&] {
+        return !std::filesystem::exists(app.settings() / "Defaults" / "utility");
+    });
+}
+
+TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another",
+          "[ui][DEV-3][UI-20]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Modulation", "+ Project LFO"});
+    const Path presets{"Modulation", "Presets"};
+    app.wait_for(presets);
+    app.click(presets);
+    app.pick({"Save..."});
+    app.wait_for({"dialog:Save Preset", "Preset name"});
+    app.enter({"dialog:Save Preset", "Preset name"}, "Plain");
+    app.wait_gone({"dialog:Save Preset"});
+    app.click({"Modulation", "+ Project LFO"});
+    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
+    const Path waveform{"Modulation", "choice:Waveform"};
+    app.choose(waveform, "Square");
+    app.wait_value(waveform, "Square");
+    app.click(presets);
+    app.pick({"Plain"});
+    app.wait_value(waveform, "Sine");
+    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
+    app.pick_from_menu({"Edit", "Undo Load Preset"});
+    app.wait_value(waveform, "Square");
+    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
 }

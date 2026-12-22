@@ -985,6 +985,18 @@ std::string ModulationModel::edit(std::string name, Make&& make, Gesture gesture
 
 // ---- LFOs ---------------------------------------------------------------------
 
+engine::ModulatorId ModulationModel::with_default(engine::ModulatorId added)
+{
+    engine::Project& project = session_.project();
+    if (const auto preset = default_preset_
+                                ? default_preset_(engine::preset_kind(project.modulator(added)))
+                                : std::nullopt) {
+        project.replace_settings(added, preset->content,
+                                 std::get<engine::ModulatorId>(preset->what));
+    }
+    return added;
+}
+
 std::string ModulationModel::add_lfo(const Target& target)
 {
     if (find(target) == nullptr) {
@@ -992,7 +1004,7 @@ std::string ModulationModel::add_lfo(const Target& target)
     }
     return edit("Add LFO", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(project.add_lfo(target.owner()));
+        select(with_default(project.add_lfo(target.owner())));
         return {};
     });
 }
@@ -1189,7 +1201,7 @@ std::string ModulationModel::add_envelope(const Target& target)
     }
     return edit("Add Envelope", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(project.add_envelope(target.owner()));
+        select(with_default(project.add_envelope(target.owner())));
         return {};
     });
 }
@@ -1271,7 +1283,7 @@ std::string ModulationModel::add_step_sequencer(const Target& target)
     }
     return edit("Add Sequencer", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(project.add_step_sequencer(target.owner()));
+        select(with_default(project.add_step_sequencer(target.owner())));
         return {};
     });
 }
@@ -1471,7 +1483,7 @@ std::string ModulationModel::add_follower(const Target& target)
     }
     return edit("Add Follower", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(project.add_follower(target.owner()));
+        select(with_default(project.add_follower(target.owner())));
         return {};
     });
 }
