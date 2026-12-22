@@ -6,8 +6,11 @@
 #include <evenflow/engine/realtime_priority.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <iomanip>
 #include <semaphore>
 #include <sstream>
@@ -15,6 +18,10 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(__linux__)
+#include <ctime>
+#endif
 
 namespace evenflow::benchmark {
 
@@ -29,6 +36,25 @@ double milliseconds(Clock::duration time)
 {
     return std::chrono::duration<double, std::milli>(time).count();
 }
+
+// How long this thread has run on a processor, or nothing where that is not known. Of a late
+// block it tells whether the work was slow or the thread was kept from it.
+double processor_ms() noexcept
+{
+#if defined(__linux__)
+    timespec time{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) == 0) {
+        return static_cast<double>(time.tv_sec) * 1e3 + static_cast<double>(time.tv_nsec) * 1e-6;
+    }
+#endif
+    return 0.0;
+}
+
+struct LateBlock {
+    double at_s = 0.0; // since the device started
+    double took_ms = 0.0;
+    double processor_ms = 0.0;
+};
 
 // What a stereo device does: a thread that calls `engine` for one block every
 // `block_frames` frames of real time.
@@ -63,6 +89,11 @@ public:
     PacedDevice& operator=(PacedDevice&&) = delete;
 
     [[nodiscard]] double slowest_ms() const noexcept { return slowest_ms_.load(); }
+    // The first few blocks that took longer than they last.
+    [[nodiscard]] std::vector<LateBlock> late() const
+    {
+        return {late_.begin(), late_.begin() + static_cast<std::ptrdiff_t>(late_count_.load())};
+    }
     // False if the system refused it real-time priority.
     [[nodiscard]] bool realtime() const noexcept { return realtime_; }
     [[nodiscard]] bool heard() const noexcept { return heard_.load(); }
@@ -85,9 +116,18 @@ private:
             std::this_thread::sleep_until(
                 std::max(start + std::chrono::duration_cast<Clock::duration>(due),
                          Clock::now() + engine::realtime_rest.rest));
+            const double ran = processor_ms();
             const auto begin = Clock::now();
             engine_.process({.inputs = {}, .outputs = outputs, .frames = block_frames});
-            slowest_ms_ = std::max(slowest_ms_.load(), milliseconds(Clock::now() - begin));
+            const double took = milliseconds(Clock::now() - begin);
+            slowest_ms_ = std::max(slowest_ms_.load(), took);
+            if (const std::size_t n = late_count_.load();
+                took > milliseconds(block_time) && n < late_.size()) {
+                late_[n] = {.at_s = due.count(),
+                            .took_ms = took,
+                            .processor_ms = processor_ms() - ran};
+                late_count_ = n + 1;
+            }
             if (std::ranges::any_of(left, [](float sample) { return sample != 0.0F; })) {
                 heard_ = true;
             }
@@ -96,6 +136,8 @@ private:
 
     engine::Engine& engine_;
     std::atomic<double> slowest_ms_{0.0};
+    std::array<LateBlock, 12> late_;
+    std::atomic<std::size_t> late_count_{0}; // how many of them are written
     std::atomic<bool> heard_{false};
     std::atomic<bool> stop_{false};
     bool realtime_ = false; // written before asked_
@@ -165,6 +207,12 @@ Result play_on_time(const engine::Project& project, const std::string& what,
         separator = ", ";
     }
     measured << ")";
+    separator = "; late blocks: ";
+    for (const LateBlock& block : device.late()) {
+        measured << separator << block.took_ms << " ms at " << block.at_s << " s, "
+                 << block.processor_ms << " of it on a processor";
+        separator = "; ";
+    }
     if (!device.realtime()) {
         measured << "; the audio thread got no real-time priority, so this says little about "
                     "the engine";
