@@ -79,6 +79,10 @@ void work(AppWindow& app, const std::string& step)
         }
     } else if (verb == "click") {
         app.click(path_of(rest));
+    } else if (verb == "ctrl-click") {
+        app.click(path_of(rest), "ctrl");
+    } else if (verb == "shift-click") {
+        app.click(path_of(rest), "shift");
     } else if (verb == "right-click") {
         app.right_click(path_of(rest));
     } else if (verb == "double-click") {
