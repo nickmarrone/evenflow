@@ -53,7 +53,7 @@ public:
     //
     // A Group's stands for those of the tracks in it (GRP-6): it is filled,
     // playing or pending if any of them is, and its name says how many clips
-    // there are.
+    // there are, and how many of them play (UI-73).
     struct SlotView {
         bool filled = false;
         bool stop_mark = false; // it is empty and stops its track with its Scene (GRID-40)
@@ -61,6 +61,11 @@ public:
         bool playing = false;
         // Launched, and waiting for its quantization boundary (GRID-5).
         bool pending = false;
+        // The transport's boundary it waits for, as bars, beats and sixteenths from now:
+        // "0.2.2", if it is known; and the same while it plays and waits to stop (UI-70).
+        std::string pending_left{};
+        std::string stop_left{};
+        bool active = true;    // else it does not play when launched (AUD-46, MID-10)
         double progress = 0.0; // 0 to 1 through the clip while playing
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
         bool next_action = false; // the clip has one that is on (UI-35)
@@ -77,6 +82,16 @@ public:
         std::filesystem::path offline_file{};
 
         friend bool operator==(const SlotView&, const SlotView&) = default;
+    };
+
+    // What happens next in the Grid by itself (UI-74): the soonest launch, stop or Next
+    // Action that waits.
+    struct NextChange {
+        std::string left;     // as in SlotView
+        std::size_t track = 0; // the first that it happens on
+        std::string what;     // the clip that starts, "Stop", or "Next Action"
+        std::size_t others = 0; // that something happens on at the same time
+        friend bool operator==(const NextChange&, const NextChange&) = default;
     };
 
     // What is selected, as positions at this moment (an edit can move it, see
@@ -117,6 +132,7 @@ public:
     // to call when an undo may have put something there.
     void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
+    [[nodiscard]] std::optional<NextChange> next_change() const;
     [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;
     [[nodiscard]] std::optional<engine::Colour> scene_colour(std::size_t scene) const;
 

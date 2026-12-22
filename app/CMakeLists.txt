@@ -20,6 +20,7 @@ add_library(evenflow_app_ui
     ui/src/control_modulation.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/engine_hand_over.cpp
+    ui/src/grid_columns.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/look.cpp

@@ -368,6 +368,42 @@ TEST_CASE("The clip to come is pending for the last bar, and the time left is to
     CHECK_FALSE(song.engine.playback(song.track).next_left.has_value());
 }
 
+TEST_CASE("How long a launch or a stop still waits is told", "[engine][GRID-5][UI-70]")
+{
+    Song song({0, 1, 3});
+    song.project.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    song.set(0, next_to(NextChoice::next));
+    song.launch(0);
+    song.device.step(6'400);
+    const auto playback = [&] { return song.engine.playback(song.track); };
+    // Counted from the tick after the last sample's, which is up to a sample early.
+    const auto rounded = [](std::optional<Tick> left) { return left.value_or(0) / 10 * 10; };
+    CHECK_FALSE(playback().stop_left.has_value());
+
+    // By a Next Action, within its last bar.
+    REQUIRE(playback().pending == song.clip(1));
+    CHECK(playback().pending_left == playback().next_left);
+
+    // By hand, which goes before it.
+    song.set(0, {});
+    song.engine.update(song.project);
+    song.device.step(64);
+    CHECK_FALSE(playback().pending_left.has_value());
+    REQUIRE(song.engine.launch_clip(song.track, song.clip(3)));
+    song.device.step(beat_frames - 64 - 6'400);
+    REQUIRE(playback().pending == song.clip(3));
+    CHECK(rounded(playback().pending_left) == 2 * beat);
+
+    // A stop in its place.
+    REQUIRE(song.engine.stop_track(song.track));
+    song.device.step(beat_frames);
+    CHECK_FALSE(playback().pending_left.has_value());
+    CHECK(rounded(playback().stop_left) == beat);
+    song.device.step(2 * beat_frames);
+    CHECK_FALSE(playback().stop_left.has_value());
+    CHECK_FALSE(playback().clip.has_value());
+}
+
 TEST_CASE("Turned off for the Project, clips play as if they had no Next Action",
           "[engine][NEXT-1][NEXT-9]")
 {

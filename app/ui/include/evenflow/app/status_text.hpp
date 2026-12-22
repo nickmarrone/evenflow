@@ -21,4 +21,7 @@ namespace evenflow::app {
 // The position as bar.beat.sixteenth, each counted from 1.
 [[nodiscard]] std::string position_text(engine::Tick tick, const engine::Meter& meter);
 
+// How long until something happens, as whole bars, beats and sixteenths: "0.2.2".
+[[nodiscard]] std::string time_left(engine::Tick ticks, const engine::TimeSignature& signature);
+
 } // namespace evenflow::app

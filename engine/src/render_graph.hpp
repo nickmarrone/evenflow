@@ -301,7 +301,10 @@ struct TrackPlaying {
     Published<std::uint64_t> clip;
     Published<double> progress;
     Published<std::uint64_t> pending;
-    // One more than the ticks left until its Next Action is due, or 0 if it has none.
+    // One more than the ticks left until that starts, until a stop that waits, and until its
+    // Next Action is due, or 0 where there is none.
+    Published<std::uint64_t> pending_left;
+    Published<std::uint64_t> stop_left;
     Published<std::uint64_t> next_left;
 };
 

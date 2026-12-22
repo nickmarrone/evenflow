@@ -48,3 +48,17 @@ TEST_CASE("The position is shown as bar, beat and sixteenth", "[app][UI-56]")
     CHECK(position_text(ticks_per_quarter_note - 1, four_four) == "1.1.4");
     CHECK(position_text(ticks_per_quarter_note * 9, four_four) == "3.2.1");
 }
+
+TEST_CASE("The time left counts what has begun, down to a sixteenth", "[app][UI-70]")
+{
+    using evenflow::engine::ticks_per_quarter_note;
+    using evenflow::engine::TimeSignature;
+    const TimeSignature four_four{};
+    CHECK(time_left(0, four_four) == "0.0.0");
+    CHECK(time_left(1, four_four) == "0.0.1");
+    CHECK(time_left(ticks_per_quarter_note / 4 + 1, four_four) == "0.0.2");
+    CHECK(time_left(ticks_per_quarter_note - 1, four_four) == "0.1.0");
+    CHECK(time_left(ticks_per_quarter_note * 9, four_four) == "2.1.0");
+    CHECK(time_left(ticks_per_quarter_note * 9, {.numerator = 3, .denominator = 4}) == "3.0.0");
+    CHECK(time_left(ticks_per_quarter_note / 2, {.numerator = 7, .denominator = 8}) == "0.1.0");
+}
