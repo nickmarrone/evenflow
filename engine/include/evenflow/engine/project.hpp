@@ -751,8 +751,8 @@ public:
 
     // Takes every mixer setting from `other`: each track's strip and Sends (for
     // the tracks both have, matched by id) and Main's volume; and the settings of
-    // the effects that come with Evenflow and the gains of sidechains, which move
-    // alike. Never allocates, so
+    // the effects that come with Evenflow and the gains of sidechains, and the
+    // Layer Selectors of Stacks, which move alike. Never allocates, so
     // the engine can keep a copy of the Project in step with update_mixer().
     void take_mixer_from(const Project& other) noexcept;
 

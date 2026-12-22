@@ -480,6 +480,12 @@ void Project::take_mixer_from(const Project& other) noexcept
                 }
                 return;
             }
+            if (auto* const stack = std::get_if<StackDevice>(&device)) {
+                if (const auto* const its = std::get_if<StackDevice>(found)) {
+                    stack->selector = its->selector;
+                }
+                return;
+            }
             auto* const effect = std::get_if<EffectDevice>(&device);
             const auto* const source = std::get_if<EffectDevice>(found);
             if (effect != nullptr && source != nullptr

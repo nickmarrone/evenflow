@@ -287,6 +287,11 @@ TEST_CASE("Every Stack has a Layer Selector, and each Layer a zone of it",
     song.project.set_device(song.track, stack, &StackDevice::selector, 77);
     CHECK(layers()[0].selector == zone);
     song.check_document();
+    // The engine's copy, which it compiles from by itself, keeps up as the control moves.
+    Project playing = song.project;
+    song.project.set_device(song.track, stack, &StackDevice::selector, 78);
+    playing.take_mixer_from(song.project);
+    CHECK(playing.stack_of(first)->selector == 78);
     CHECK(song.project.layer(song.project.duplicate_layer(first))->selector == zone);
     song.project.remove_layer(layers()[1].id);
 
