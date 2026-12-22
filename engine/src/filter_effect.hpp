@@ -143,6 +143,11 @@ private:
         const auto index = config.cycle < lfo_cycle_words.size() ? config.cycle : 0;
         return lfo_cycle_words[index].value.ticks(ticks_per_bar);
     }
+    [[nodiscard]] static bool counts_bars(const LfoConfig& config) noexcept EVENFLOW_REALTIME
+    {
+        const auto index = config.cycle < lfo_cycle_words.size() ? config.cycle : 0;
+        return lfo_cycle_words[index].value.bars > 0;
+    }
     [[nodiscard]] double voice_value(const LfoVoice& voice, double phase_offset) const noexcept
         EVENFLOW_REALTIME;
     void step_lfo(const SettingsAt& at, const ModulationTime& time, double& left_out,

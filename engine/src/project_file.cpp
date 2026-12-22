@@ -1402,9 +1402,20 @@ struct ProjectFileAccess {
         read_modulators(main, project.main_.modulators, ids);
 
         for (const Value& scene : array(root, "scenes")) {
-            project.scenes_.push_back(Scene{.id = SceneId{ids.take(scene)},
-                                            .name = text(scene, "name"),
-                                            .colour = colour(scene, "colour")});
+            Scene& read = project.scenes_.emplace_back(Scene{.id = SceneId{ids.take(scene)},
+                                                             .name = text(scene, "name"),
+                                                             .colour = colour(scene, "colour")});
+            if (scene.find("tempo") != nullptr) {
+                const double scene_bpm = number(scene, "tempo");
+                if (!(scene_bpm >= Tempo::min_hundredths_of_bpm / 100.0
+                      && scene_bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
+                    invalid(member(scene, "tempo"), "the tempo must be from 20 to 999 BPM");
+                }
+                read.tempo = Tempo::from_bpm(scene_bpm);
+            }
+            if (scene.find("time_signature") != nullptr) {
+                read.time_signature = time_signature(scene, "time_signature");
+            }
         }
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
@@ -2463,6 +2474,13 @@ std::string project_document(const Project& project)
         value.add("id", id_value(scene.id));
         value.add("name", Value::string(scene.name));
         value.add("colour", colour_value(scene.colour));
+        // Only when it sets them (GRID-45).
+        if (scene.tempo) {
+            value.add("tempo", tempo_value(*scene.tempo));
+        }
+        if (scene.time_signature) {
+            value.add("time_signature", time_signature_value(*scene.time_signature));
+        }
     }
     Value& tracks = root.add("tracks", Value::array());
     for (const Track& track : project.tracks()) {

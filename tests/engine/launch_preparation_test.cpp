@@ -28,7 +28,7 @@ TEST_CASE("A launch that waits gets its stretcher ready a little at a time",
     quantized.play(200);
 
     Rig at_once;
-    at_once.play(200, [&](Tick now) { at_once.player.launch(at_once.clips[0], now, 0); });
+    at_once.play(200, [&](Tick now) { at_once.player.launch(at_once.clips[0], now, LaunchQuantization::none()); });
 
     // What a launch at once takes in its first block is spread over many.
     CHECK(at_once.pushed.front() > 6);
@@ -60,7 +60,7 @@ TEST_CASE("Launches that are replaced or taken back leave no stretcher behind",
     for (int round = 0; round < 6; ++round) {
         rig.play(5, [&](Tick now) { rig.launch(0, now); });
         rig.play(5, [&](Tick now) { rig.launch(1, now); });
-        rig.play(5, [&](Tick now) { rig.player.stop(now, bar); });
+        rig.play(5, [&](Tick now) { rig.player.stop(now, LaunchQuantization{}); });
     }
     CHECK(std::ranges::any_of(rig.pushed, [](int count) { return count > 0; }));
     std::vector<Stretcher*> taken;
@@ -94,7 +94,7 @@ TEST_CASE("An edit before a launch's boundary reaches the clip that starts",
 
     Rig fresh;
     fresh.clips[0] = fresh.clip(1, 550.0);
-    fresh.play(200, [&](Tick now) { fresh.player.launch(fresh.clips[0], now, 0); });
+    fresh.play(200, [&](Tick now) { fresh.player.launch(fresh.clips[0], now, LaunchQuantization::none()); });
     // Rubber Band's reset() leaves a trace in the first milliseconds of what a
     // used stretcher plays next, so the two are compared after those.
     double furthest = 0.0;

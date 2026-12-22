@@ -268,3 +268,42 @@ TEST_CASE("Changes of a plugin's settings are steps, and tell what to put back",
     REQUIRE(history.plugins_to_restore().size() == 1);
     CHECK(history.plugins_to_restore()[0].state_after == "new");
 }
+
+TEST_CASE("A tempo a Scene sets is no step, and stays through the undo of other edits",
+          "[app][GRID-46][PRJ-30]")
+{
+    Project project{std::filesystem::temp_directory_path() / "evenflow-undo-history-test", 4};
+    const auto bpm = [&] { return project.tempo().bpm(); };
+    evenflow::app::UndoHistory history(project);
+    (void)project.add_audio_track("One");
+    history.record("Add Track");
+    project.set_tempo(evenflow::engine::Tempo::from_bpm(130.0));
+    history.record("Change Tempo");
+    (void)project.add_audio_track("Two");
+    history.record("Add Track");
+    (void)project.add_audio_track("Three");
+    history.record("Add Track");
+    REQUIRE(history.undo());
+    history.mark_saved();
+
+    history.set_unrecorded(evenflow::engine::Tempo::from_bpm(90.0),
+                           evenflow::engine::TimeSignature{.numerator = 3, .denominator = 4});
+    CHECK(bpm() == 90.0);
+    CHECK(history.size() == 4);
+    CHECK(history.position() == 3);
+    CHECK_FALSE(history.unrecorded().has_value());
+    CHECK_FALSE(history.saved_position().has_value());
+
+    REQUIRE(history.redo());
+    CHECK(bpm() == 90.0);
+    CHECK(project.tracks().size() == 3);
+    REQUIRE(history.go_to(2));
+    CHECK(bpm() == 90.0);
+    CHECK(project.tracks().size() == 1);
+    // The step that changed the tempo is undone as ever.
+    REQUIRE(history.undo());
+    CHECK(bpm() == 120.0);
+    CHECK(project.time_signature().numerator == 3);
+    REQUIRE(history.redo());
+    CHECK(bpm() == 90.0);
+}

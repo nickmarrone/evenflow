@@ -580,9 +580,21 @@ public:
                 g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
             g.setColour(juce::Colours::white);
+            auto text = bounds.toFloat().reduced(8.0f, 0.0f);
+            // What it sets as it starts (GRID-45), at the right.
+            if (const auto time = text_of(owner_.model_.scene_time_label(scene));
+                time.isNotEmpty()) {
+                const auto font = g.getCurrentFont();
+                g.setFont(font.withHeight(font.getHeight() * 0.85f));
+                g.setColour(juce::Colours::lightgrey);
+                g.drawText(time, text.removeFromRight(text.getWidth() * 0.55f),
+                           juce::Justification::centredRight, true);
+                g.setFont(font);
+                g.setColour(juce::Colours::white);
+            }
             g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
                            + juce::String(owner_.model_.scene_label(scene)),
-                       bounds.toFloat().reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
+                       text, juce::Justification::centredLeft, true);
         }
     }
 
@@ -613,6 +625,9 @@ public:
             part.role = "scene";
             part.name = text_of(model.scene_label(scene));
             part.value = text_of(model.scene_name(scene));
+            if (const auto time = text_of(model.scene_time_label(scene)); time.isNotEmpty()) {
+                part.value << (part.value.isEmpty() ? "" : ", ") << time;
+            }
             part.bounds = {0, layout::row_y(scene), layout::column_width, layout::slot_height};
             part.colour = colour_of_part(model.scene_colour(scene));
             part.pending = model.scene_pending(scene);

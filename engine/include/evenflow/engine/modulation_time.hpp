@@ -19,8 +19,17 @@ struct ModulationTime {
     bool playing = false;
     // Playing starts with the first frame.
     bool starts = false;
-    // The Project's bar length, for a cycle counted in bars.
+    // The bars, for a cycle counted in them: how long they are, and the tick they are
+    // counted from (TR-13).
     Tick ticks_per_bar = TimeSignature{}.ticks_per_bar();
+    Tick first_bar = 0;
+
+    // `tick` from where a cycle is counted: one in bars from the first of them, and one
+    // in notes from the start.
+    [[nodiscard]] constexpr Tick counted(bool in_bars) const noexcept
+    {
+        return in_bars ? tick - first_bar : tick;
+    }
 };
 
 } // namespace evenflow::engine

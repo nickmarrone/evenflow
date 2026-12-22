@@ -2321,6 +2321,20 @@ void Project::set_scene_colour(std::size_t scene, std::optional<Colour> colour)
     scene_at(scene).colour = colour;
 }
 
+void Project::set_scene_tempo(std::size_t scene, std::optional<Tempo> tempo)
+{
+    scene_at(scene).tempo = tempo;
+}
+
+void Project::set_scene_time_signature(std::size_t scene, std::optional<TimeSignature> signature)
+{
+    Scene& changed = scene_at(scene);
+    if (signature && !signature->valid()) {
+        throw std::invalid_argument("Project: not a time signature");
+    }
+    changed.time_signature = signature;
+}
+
 void Project::move_scene(std::size_t scene, std::size_t index)
 {
     (void)scene_at(scene);
@@ -3377,6 +3391,20 @@ std::size_t bytes_of(const Slot& slot) noexcept
 }
 
 } // namespace
+
+ProjectSnapshot ProjectSnapshot::with_tempo(Tempo tempo) const
+{
+    ProjectSnapshot other = *this;
+    other.tempo_ = tempo;
+    return other;
+}
+
+ProjectSnapshot ProjectSnapshot::with_time_signature(TimeSignature signature) const
+{
+    ProjectSnapshot other = *this;
+    other.time_signature_ = signature;
+    return other;
+}
 
 std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
 {

@@ -1343,3 +1343,33 @@ TEST_CASE("The clips playing are captured into a Scene that plays them again",
     CHECK_FALSE(grid.slot(kick, 1).filled);
     CHECK(grid.slot(kick, 2).filled);
 }
+
+TEST_CASE("A Scene that starts gives the Project its tempo, without an undo step",
+          "[app][GRID-45][GRID-46][PRJ-30]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::size_t hat = rig.at(rig.hat);
+    REQUIRE(grid.create_midi_clip(hat, 1).empty());
+    CHECK(grid.scene_time_label(1).empty());
+    grid.set_scene_tempo(1, evenflow::engine::Tempo::from_hundredths_of_bpm(9'050));
+    grid.set_scene_time_signature(1, evenflow::engine::TimeSignature{3, 4});
+    CHECK(grid.scene_time_label(1) == "90.5 BPM, 3/4");
+    const std::size_t steps = rig.editor->history().size();
+
+    OfflineRenderer renderer(rig.app.engine, stereo);
+    grid.launch_scene(1);
+    (void)renderer.render(4'800);
+    rig.editor->poll();
+    CHECK(grid.project_tempo().bpm() == 90.5);
+    CHECK(grid.project_time_signature() == evenflow::engine::TimeSignature{3, 4});
+    CHECK(rig.editor->history().size() == steps);
+
+    // Undoing an edit from before leaves them, and what plays too.
+    REQUIRE(rig.editor->undo());
+    (void)renderer.render(4'800);
+    CHECK(grid.scene_time_label(1) == "90.5 BPM");
+    CHECK(grid.project_tempo().bpm() == 90.5);
+    CHECK(rig.app.engine.transport().state().tempo.bpm() == 90.5);
+    CHECK(rig.app.engine.transport().state().meter.signature.numerator == 3);
+}

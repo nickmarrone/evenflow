@@ -238,6 +238,21 @@ public:
     [[nodiscard]] bool any_clip_plays() const;
     void rename_scene(std::size_t scene, const std::string& name);
     void set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour);
+    // What a Scene sets as its clips start (GRID-45), and how its row header says so: "90 BPM,
+    // 3/4", or nothing. While a MIDI clock is followed the tempo does not count (GRID-47).
+    void set_scene_tempo(std::size_t scene, std::optional<engine::Tempo> tempo,
+                         Gesture gesture = {});
+    void set_scene_time_signature(std::size_t scene,
+                                  std::optional<engine::TimeSignature> signature,
+                                  Gesture gesture = {});
+    [[nodiscard]] std::optional<engine::Tempo> scene_tempo(std::size_t scene) const;
+    [[nodiscard]] std::optional<engine::TimeSignature>
+    scene_time_signature(std::size_t scene) const;
+    [[nodiscard]] std::string scene_time_label(std::size_t scene) const;
+    [[nodiscard]] bool ignores_scene_tempos() const;
+    // The Project's, which a Scene that is to set one starts from.
+    [[nodiscard]] engine::Tempo project_tempo() const;
+    [[nodiscard]] engine::TimeSignature project_time_signature() const;
     [[nodiscard]] std::string scene_name(std::size_t scene) const;
     // What a Scene's row header shows (GRID-12): its number, which is its
     // position counted from 1, then its name if it has one.

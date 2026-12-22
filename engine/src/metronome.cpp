@@ -63,20 +63,21 @@ void Metronome::play(Voice& voice, double* out, std::size_t count, double volume
     voice.left -= n;
 }
 
-void Metronome::render(const TransportBlock& block, const TimeSignature& signature,
-                       std::size_t begin, std::size_t count, double* out) noexcept
-    EVENFLOW_REALTIME
+void Metronome::render(const TransportBlock& block, std::size_t begin, std::size_t count,
+                       double* out) noexcept EVENFLOW_REALTIME
 {
     std::fill_n(out, count, 0.0);
     const double volume = volume_.load(std::memory_order_relaxed);
     std::size_t done = 0; // frames of out written
 
     if (block.playing() && enabled_.load(std::memory_order_relaxed)) {
-        const Tick per_beat = signature.ticks_per_beat();
-        // The first beat in the block, and every one after.
-        const Tick first_beat = (block.first_tick() + per_beat - 1) / per_beat;
-        for (Tick beat = first_beat; beat * per_beat < block.end_tick(); ++beat) {
-            const std::size_t at = block.sample_offset(beat * per_beat);
+        const Meter& meter = block.meter();
+        const Tick per_beat = meter.signature.ticks_per_beat();
+        // The first beat in the block, and every one after, counted from the first of
+        // the bars.
+        const Tick first_beat = (block.first_tick() - meter.origin + per_beat - 1) / per_beat;
+        for (Tick beat = first_beat; meter.origin + beat * per_beat < block.end_tick(); ++beat) {
+            const std::size_t at = block.sample_offset(meter.origin + beat * per_beat);
             if (at < begin) {
                 continue; // in an earlier chunk of this block
             }
@@ -86,7 +87,7 @@ void Metronome::render(const TransportBlock& block, const TimeSignature& signatu
             const std::size_t position = at - begin;
             play(voice_, out + done, position - done, volume);
             done = position;
-            start(beat % signature.numerator == 0);
+            start(beat % meter.signature.numerator == 0);
         }
     }
     play(voice_, out + done, count - done, volume);

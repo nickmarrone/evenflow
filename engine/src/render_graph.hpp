@@ -505,6 +505,9 @@ struct SceneEntry {
 
 struct SceneNode {
     SceneId id{};
+    // Those it sets as it starts (GRID-45).
+    std::optional<Tempo> tempo{};
+    std::optional<TimeSignature> time_signature{};
     std::vector<SceneEntry> entries;
 };
 
@@ -685,8 +688,13 @@ public:
     {
         return clock_offset_;
     }
-    // The Project's time signature when compiled (TR-5).
-    [[nodiscard]] const TimeSignature& time_signature() const noexcept { return time_signature_; }
+    // What a stop or a Scene waits for (GRID-3).
+    [[nodiscard]] const LaunchQuantization& launch_quantization() const noexcept EVENFLOW_REALTIME
+    {
+        return project_quantization_;
+    }
+    // Null if there is no such Scene.
+    [[nodiscard]] const SceneNode* find_scene(SceneId id) const noexcept EVENFLOW_REALTIME;
     // Audio thread, before a block: what the user asks for at tick `asked`, the
     // block's first. It takes effect on the next boundary from there of its
     // launch quantization, or at once without any (TR-12). Without `asked` the
@@ -1079,10 +1087,7 @@ private:
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
     bool replaced_ = false;
-    TimeSignature time_signature_;
-    // Ticks between the boundaries of the Project's launch quantization, which a
-    // stop or a Scene waits for (GRID-3); 0 for at once.
-    Tick project_step_ = 0;
+    LaunchQuantization project_quantization_;
 };
 
 } // namespace evenflow::engine

@@ -175,8 +175,9 @@ void FilterEffect::follow_voice_time(LfoVoice& voice,
                                      const ModulationTime& time) noexcept EVENFLOW_REALTIME
 {
     const Tick cycle = cycle_ticks(voice.config, time.ticks_per_bar);
-    const Tick whole = time.tick / cycle;
-    const Tick remainder = time.tick % cycle;
+    const Tick tick = time.counted(counts_bars(voice.config));
+    const Tick whole = tick / cycle;
+    const Tick remainder = tick % cycle;
     voice.cycle = whole;
     voice.phase = (static_cast<double>(remainder) + time.into_tick)
                       / static_cast<double>(cycle)
@@ -191,7 +192,8 @@ void FilterEffect::follow_voice_at(LfoVoice& voice, const ModulationTime& time,
                                    std::size_t frame) noexcept EVENFLOW_REALTIME
 {
     const double cycle = static_cast<double>(cycle_ticks(voice.config, time.ticks_per_bar));
-    const double total = static_cast<double>(time.tick) + time.into_tick
+    const double total = static_cast<double>(time.counted(counts_bars(voice.config)))
+                         + time.into_tick
                          + (time.playing ? static_cast<double>(frame) * time.ticks_per_frame
                                          : 0.0);
     const double cycles = std::floor(total / cycle);

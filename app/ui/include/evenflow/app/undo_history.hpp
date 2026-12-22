@@ -135,6 +135,11 @@ public:
     // already there. Record any edit first: this does not.
     bool go_to(std::size_t position);
 
+    // Sets the Project's tempo or time signature without a step, as a Scene that starts does
+    // (GRID-46). Undo and redo leave it so too, up to the steps that change it.
+    void set_unrecorded(std::optional<engine::Tempo> tempo,
+                        const std::optional<engine::TimeSignature>& signature);
+
     // The Project has just been saved: the current step is the saved one.
     void mark_saved() noexcept;
     // The step the document was last saved at, if the history still holds it.
@@ -150,6 +155,9 @@ private:
 
     // The document after `position` steps.
     [[nodiscard]] const engine::ProjectSnapshot& at(std::size_t position) const;
+    // Has `change` make another of the document at the current step, and of those of the
+    // steps on either side of it for as long as `same` holds.
+    template <class Same, class Change> void amend(Same same, Change change);
 
     engine::Project& project_;
     engine::ProjectSnapshot start_;

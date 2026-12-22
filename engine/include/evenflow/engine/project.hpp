@@ -554,6 +554,9 @@ struct Scene {
     SceneId id{};
     std::string name; // may be empty
     std::optional<Colour> colour{};
+    // Those it sets as its clips start (GRID-45); without one, it leaves that as it is.
+    std::optional<Tempo> tempo{};
+    std::optional<TimeSignature> time_signature{};
 
     friend bool operator==(const Scene&, const Scene&) = default;
 };
@@ -579,6 +582,13 @@ public:
     // share with it: what keeping both costs over keeping `other` alone.
     // Counts the tracks, Slots, clips, notes and names, not the audio.
     [[nodiscard]] std::size_t bytes_beyond(const ProjectSnapshot& other) const;
+
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
+    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    // The same document but for these, which a Scene that starts sets without an edit
+    // (GRID-46).
+    [[nodiscard]] ProjectSnapshot with_tempo(Tempo tempo) const;
+    [[nodiscard]] ProjectSnapshot with_time_signature(TimeSignature signature) const;
 
 private:
     friend class Project;
@@ -1139,6 +1149,10 @@ public:
     SceneId duplicate_scene(std::size_t scene);
     void rename_scene(std::size_t scene, std::string name);
     void set_scene_colour(std::size_t scene, std::optional<Colour> colour);
+    // What it sets as its clips start (GRID-45). Throws std::invalid_argument for a time
+    // signature that is not valid.
+    void set_scene_tempo(std::size_t scene, std::optional<Tempo> tempo);
+    void set_scene_time_signature(std::size_t scene, std::optional<TimeSignature> signature);
     // Moves the Scene to position `index` (clamped to the last), with its row.
     void move_scene(std::size_t scene, std::size_t index);
 

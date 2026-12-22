@@ -122,6 +122,48 @@ bool UndoHistory::go_to(std::size_t position)
     return true;
 }
 
+template <class Same, class Change> void UndoHistory::amend(Same same, Change change)
+{
+    std::size_t first = position_;
+    while (first > 0 && same(at(first - 1))) {
+        --first;
+    }
+    std::size_t last = position_;
+    while (last < steps_.size() && same(at(last + 1))) {
+        ++last;
+    }
+    for (std::size_t position = first; position <= last; ++position) {
+        engine::ProjectSnapshot& document =
+            position == 0 ? start_ : steps_[position - 1].after;
+        document = change(document);
+    }
+    if (saved_ && *saved_ >= first && *saved_ <= last) {
+        saved_.reset(); // what was saved is not there any more
+    }
+}
+
+void UndoHistory::set_unrecorded(std::optional<engine::Tempo> tempo,
+                                 const std::optional<engine::TimeSignature>& signature)
+{
+    record("Edit");
+    if (tempo && *tempo != project_.tempo()) {
+        amend([was = project_.tempo()](
+                  const engine::ProjectSnapshot& document) { return document.tempo() == was; },
+              [&](const engine::ProjectSnapshot& document) { return document.with_tempo(*tempo); });
+        project_.set_tempo(*tempo);
+    }
+    if (signature && *signature != project_.time_signature()) {
+        amend(
+            [was = project_.time_signature()](const engine::ProjectSnapshot& document) {
+                return document.time_signature() == was;
+            },
+            [&](const engine::ProjectSnapshot& document) {
+                return document.with_time_signature(*signature);
+            });
+        project_.set_time_signature(*signature);
+    }
+}
+
 void UndoHistory::mark_saved() noexcept
 {
     saved_ = position_;

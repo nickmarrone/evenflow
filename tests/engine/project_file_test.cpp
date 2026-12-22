@@ -140,6 +140,9 @@ struct FullProject {
 
         project.rename_scene(0, "Intro");
         project.set_scene_colour(1, Colour{.red = 255, .green = 128, .blue = 0});
+        project.set_scene_tempo(1, Tempo::from_hundredths_of_bpm(9'050));
+        project.set_scene_time_signature(1, TimeSignature{.numerator = 5, .denominator = 8});
+        project.set_scene_tempo(2, Tempo::from_bpm(140.0));
         (void)project.add_scene("Outro", 1);
         project.move_scene(0, 3);
 

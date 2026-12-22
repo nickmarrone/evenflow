@@ -19,6 +19,10 @@ void LfoPlayer::start_block(const ModulationTime& time, std::size_t ramp_frames)
 {
     time_ = time;
     ramp_frames_ = ramp_frames;
+    if (time.ticks_per_bar != ticks_per_bar_) {
+        ticks_per_bar_ = time.ticks_per_bar;
+        cycle_ticks_ = static_cast<double>(lfo_.cycle.ticks(ticks_per_bar_));
+    }
     set_steps();
     if (!held()) {
         if (lfo_.synced) {
@@ -69,9 +73,10 @@ void LfoPlayer::follow(const ModulationTime& time) noexcept EVENFLOW_REALTIME
     const auto cycle_ticks = static_cast<Tick>(cycle_ticks_);
     const double phase = running_.phase;
     const std::int64_t cycle = running_.cycle;
-    running_.cycle = time.tick / cycle_ticks;
+    const Tick tick = time.counted(lfo_.cycle.bars > 0);
+    running_.cycle = tick / cycle_ticks;
     running_.phase =
-        (static_cast<double>(time.tick % cycle_ticks) + time.into_tick) / cycle_ticks_ + ahead;
+        (static_cast<double>(tick % cycle_ticks) + time.into_tick) / cycle_ticks_ + ahead;
     wrap();
     // Not where it was going: an edit put it there, or the transport moved. Where
     // playing starts there is nothing to click, and its first frame counts.

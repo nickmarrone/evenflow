@@ -215,7 +215,7 @@ TEST_CASE("Changing the signature changes where the accents fall", "[engine][TR-
     CHECK(clicks[12].level == Approx(Metronome::accent_level));
 }
 
-TEST_CASE("Changing the beat unit changes the clicks' spacing", "[engine][TR-5][TR-7]")
+TEST_CASE("Changing the beat unit changes the clicks' spacing", "[engine][TR-5][TR-7][TR-13]")
 {
     Rig rig({4, 4}, Tempo::from_hundredths_of_bpm(12'000)); // a quarter note every 24 000 samples
     OfflineRenderer renderer(rig.engine, format());
@@ -227,12 +227,14 @@ TEST_CASE("Changing the beat unit changes the clicks' spacing", "[engine][TR-5][
     output[0].insert(output[0].end(), after[0].begin(), after[0].end());
 
     const auto clicks = clicks_in(output[0]);
-    // Quarter notes at 0 and 24 000, then eighths: 48 000, 60 000, 72 000, 84 000.
-    REQUIRE(clicks.size() == 6);
+    // Quarter notes at 0 and 24 000, then eighths from where the bar of 6/8 starts (TR-13):
+    // 47 900, 59 900 and so on to 95 900.
+    REQUIRE(clicks.size() == 7);
     CHECK(clicks[1].sample == 24'000);
-    CHECK(clicks[2].sample == 48'000);
-    CHECK(clicks[3].sample == 60'000);
-    CHECK(clicks[5].sample == 84'000);
+    CHECK(clicks[2].sample == 47'900);
+    CHECK(clicks[2].level == Approx(Metronome::accent_level));
+    CHECK(clicks[3].sample == 59'900);
+    CHECK(clicks[6].sample == 95'900);
 }
 
 TEST_CASE("The metronome has its own volume", "[engine][TR-7]")

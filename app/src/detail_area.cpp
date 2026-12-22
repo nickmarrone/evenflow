@@ -11,25 +11,31 @@ constexpr int button_width = 80;
 } // namespace
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
-                       ClipView& clip)
-    : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip),
+                       ClipView& clip, SceneView& scene)
+    : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
       selection_(grid.selection()), selections_(grid.selections())
 {
-    for (juce::TextButton* const button : {&chain_button_, &clip_button_}) {
+    for (juce::TextButton* const button : {&chain_button_, &clip_button_, &scene_button_}) {
         button->setClickingTogglesState(true);
         button->setRadioGroupId(1);
         addAndMakeVisible(*button);
     }
     chain_button_.setTitle("Show the chain");
     chain_button_.setTooltip("Shows the selected track's or Main's chain, and the LFOs");
-    chain_button_.onClick = [this] { show_clip(false); };
+    chain_button_.onClick = [this] { show(Shown::chain); };
     clip_button_.setTitle("Show the clip");
     clip_button_.setTooltip("Shows the selected clip");
-    clip_button_.onClick = [this] { show_clip(true); };
+    clip_button_.onClick = [this] { show(Shown::clip); };
+    scene_button_.setTitle("Show the Scene");
+    scene_button_.setTooltip("Shows the tempo and the time signature that the selected Scene sets");
+    scene_button_.onClick = [this] { show(Shown::scene); };
     addChildComponent(chain_);
     addChildComponent(modulation_);
     addChildComponent(clip_);
-    show_clip(selection_.kind == GridModel::Selection::Kind::clip);
+    addChildComponent(scene_);
+    show(selection_.kind == GridModel::Selection::Kind::clip    ? Shown::clip
+         : selection_.kind == GridModel::Selection::Kind::scene ? Shown::scene
+                                                                : Shown::chain);
     startTimerHz(refreshes_per_second);
 }
 
@@ -38,12 +44,16 @@ DetailArea::~DetailArea()
     stopTimer();
 }
 
-void DetailArea::show_clip(bool shown)
+void DetailArea::show(Shown shown)
 {
-    (shown ? clip_button_ : chain_button_).setToggleState(true, juce::dontSendNotification);
-    clip_.setVisible(shown);
-    chain_.setVisible(!shown);
-    modulation_.setVisible(!shown);
+    (shown == Shown::clip    ? clip_button_
+     : shown == Shown::scene ? scene_button_
+                             : chain_button_)
+        .setToggleState(true, juce::dontSendNotification);
+    clip_.setVisible(shown == Shown::clip);
+    scene_.setVisible(shown == Shown::scene);
+    chain_.setVisible(shown == Shown::chain);
+    modulation_.setVisible(shown == Shown::chain);
 }
 
 void DetailArea::timerCallback()
@@ -56,10 +66,12 @@ void DetailArea::timerCallback()
     selection_ = selection;
     selections_ = selections;
     if (selection.kind == GridModel::Selection::Kind::clip) {
-        show_clip(true);
+        show(Shown::clip);
+    } else if (selection.kind == GridModel::Selection::Kind::scene) {
+        show(Shown::scene);
     } else if (selection.kind == GridModel::Selection::Kind::track
                || selection.kind == GridModel::Selection::Kind::main) {
-        show_clip(false);
+        show(Shown::chain);
     }
 }
 
@@ -75,7 +87,10 @@ void DetailArea::resized()
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));
+    buttons.removeFromLeft(4);
+    scene_button_.setBounds(buttons.removeFromLeft(button_width));
     clip_.setBounds(area);
+    scene_.setBounds(area);
     chain_.setBounds(area.removeFromTop(ChainView::preferred_height));
     modulation_.setBounds(area);
 }

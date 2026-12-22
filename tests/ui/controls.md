@@ -100,7 +100,14 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Show the chain` (`Chain`), `Show the clip` (`Clip`) | The detail area shows what is selected |
+| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`) | The detail area shows what is selected |
+
+## A Scene (`scene_view`)
+
+| Control | Test |
+| --- | --- |
+| `Scene`, `Sets the tempo` (`Tempo`), `Scene tempo`; `Sets the time signature` (`Time signature`), `Scene beats in a bar`, `Scene beat length`; `Scene shown` | A Scene sets the tempo and the time signature as it starts |
+| `Scene tempo ignored` | None: it needs a MIDI clock; "While a MIDI clock is followed a Scene's tempo is ignored" checks when it shows |
 
 ## The chain (`chain_view`)
 

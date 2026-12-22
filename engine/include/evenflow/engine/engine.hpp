@@ -64,6 +64,12 @@ struct ClipCommand {
     SceneId scene{}; // for the Scene ones and launch_group, whose `track` is the Group
 };
 
+// What a Scene that started has set (GRID-45).
+struct SceneChange {
+    std::optional<Tempo> tempo{};
+    std::optional<TimeSignature> time_signature{};
+};
+
 // A note to preview on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct PreviewCommand {
@@ -417,6 +423,9 @@ public:
     bool cancel_launches() noexcept;
     bool cancel_launch(TrackId track) noexcept;
     bool cancel_scene_launch(SceneId scene) noexcept;
+    // What the next of the Scenes that started since the last call has set, which is what
+    // plays: the Project is to have it too (GRID-46).
+    [[nodiscard]] std::optional<SceneChange> take_scene_change() noexcept;
 
     // Plays `pitch` at `velocity` on the MIDI Track `track` for preview_seconds
     // (MID-28), through the track's Instrument or out of its MIDI output
@@ -532,6 +541,18 @@ private:
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
+    // What the transport did over `block`, all of it or a part that a Scene's tempo or time
+    // signature begins or ends.
+    void render_block(const AudioBlock& block, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
+    // The rest of `block` from frame `from` on, whose transport is `transport`.
+    void render_rest(const AudioBlock& block, std::uint32_t from,
+                     const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
+    // The tick of `block` on which the Scene launched sets a tempo or a time signature that is
+    // not the one there is (GRID-45).
+    [[nodiscard]] std::optional<Tick> scene_change_in(const TransportBlock& block) noexcept
+        EVENFLOW_REALTIME;
+    void change_to_scene() noexcept EVENFLOW_REALTIME;
     // Once for each block: the clock source `graph` has, after it took in the block,
     // or null (SYNC-10).
     [[nodiscard]] const IncomingClock* follow_clock(const AudioBlock& block,
@@ -568,6 +589,10 @@ private:
 
     // UI thread to audio thread.
     SpscQueue<ClipCommand, command_capacity> commands_;
+    // And back.
+    SpscQueue<SceneChange, 16> scene_changes_;
+    // UI thread: the last time signature the Transport was given, or gave.
+    TimeSignature known_signature_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
     SpscQueue<HandPress, retrigger_capacity> retriggers_;
@@ -613,6 +638,19 @@ private:
     // later (see launch_clip()).
     std::array<ClipCommand, command_capacity> deferred_{};
     std::size_t deferred_count_ = 0;
+    // The Scene that waits to start, whose tempo and time signature come with it, and the
+    // launch quantization it was launched with.
+    struct SceneStart {
+        SceneId scene{};
+        LaunchQuantization quantization{};
+    };
+    std::optional<SceneStart> scene_start_;
+    // The rest of a block that is split in two, for as many outputs and ports as there are.
+    std::vector<float*> rest_outputs_;
+    std::vector<MidiBuffer> rest_midi_in_;
+    std::vector<const MidiBuffer*> rest_midi_inputs_;
+    std::vector<MidiBuffer> rest_midi_out_;
+    std::vector<MidiBuffer*> rest_midi_outputs_;
     std::size_t fade_frames_ = 1;
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;

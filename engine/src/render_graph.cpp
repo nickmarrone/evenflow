@@ -754,7 +754,8 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
                                      / static_cast<double>(rate.fraction_denominator()),
                         .playing = transport.playing(),
                         .starts = transport.starts() && first == 0,
-                        .ticks_per_bar = time_signature_.ticks_per_bar()};
+                        .ticks_per_bar = transport.meter().signature.ticks_per_bar(),
+                        .first_bar = transport.meter().origin};
     if (!replaced_) {
         press_triggers(first, frames);
     }
@@ -1576,11 +1577,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
-      time_signature_(project.time_signature()),
-      project_step_(project.launch_quantization().step(project.time_signature().ticks_per_bar()))
+      project_quantization_(project.launch_quantization())
 {
     for (const Scene& scene : project.scenes()) {
-        scenes_.push_back(SceneNode{.id = scene.id, .entries = {}});
+        scenes_.push_back(SceneNode{.id = scene.id,
+                                    .tempo = scene.tempo,
+                                    .time_signature = scene.time_signature,
+                                    .entries = {}});
     }
     const auto frames_of = [&](double milliseconds) {
         return std::int64_t{std::llround(milliseconds * sample_rate / 1000.0)};
@@ -1649,8 +1652,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     const auto resolved = [&](const PluginDevice& device) {
         return resolve ? resolve(device) : ResolvedPlugin{};
     };
-    // Bar quantization follows the Project's time signature (TR-5, TR-10).
-    const Tick ticks_per_bar = project.time_signature().ticks_per_bar();
+    // The longest bar there may be before the next graph, a Scene's or the Project's: a
+    // delay counted in bars has room for it.
+    Tick ticks_per_bar = project.time_signature().ticks_per_bar();
+    for (const Scene& scene : project.scenes()) {
+        if (scene.time_signature) {
+            ticks_per_bar = std::max(ticks_per_bar, scene.time_signature->ticks_per_bar());
+        }
+    }
     std::size_t next = 0;
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
@@ -1940,7 +1949,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 node.clips.push_back(ClipNode{
                     .id = clip.id,
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar),
+                    .launch_quantization = quantization,
                     .launch_mode = clip.launch_mode,
                     .legato = clip.legato,
                     .content = MidiClipNode{
@@ -1964,7 +1973,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     node.clips.push_back(ClipNode{
                         .id = clip.id,
                         .active = clip.active,
-                        .launch_step = quantization.step(ticks_per_bar),
+                        .launch_quantization = quantization,
                         .launch_mode = clip.launch_mode,
                         .legato = clip.legato,
                         .content = AudioClipNode{.audio = silence,
@@ -2013,7 +2022,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 node.clips.push_back(ClipNode{
                     .id = clip.id,
                     .active = clip.active,
-                    .launch_step = quantization.step(ticks_per_bar),
+                    .launch_quantization = quantization,
                     .launch_mode = clip.launch_mode,
                     .legato = clip.legato,
                     .content =
@@ -2268,7 +2277,7 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> as
     }
     for (const ClipNode& launched : node->clips) {
         if (launched.id == clip) {
-            node->playing.player.launch(launched, asked, launched.launch_step);
+            node->playing.player.launch(launched, asked, launched.launch_quantization);
         }
     }
 }
@@ -2305,7 +2314,7 @@ void RenderGraph::cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME
 void RenderGraph::stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& node : tracks_) {
-        node.playing.player.stop(asked, project_step_);
+        node.playing.player.stop(asked, project_quantization_);
     }
 }
 
@@ -2331,7 +2340,7 @@ void RenderGraph::stop_track(TrackId track, std::optional<Tick> asked) noexcept 
 {
     for (TrackNode& node : tracks_) {
         if (node.is_or_is_in(track)) {
-            node.playing.player.stop(asked, project_step_);
+            node.playing.player.stop(asked, project_quantization_);
         }
     }
 }
@@ -2340,6 +2349,16 @@ void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcep
     EVENFLOW_REALTIME
 {
     launch_row(scene, std::nullopt, asked);
+}
+
+const SceneNode* RenderGraph::find_scene(SceneId id) const noexcept EVENFLOW_REALTIME
+{
+    for (const SceneNode& scene : scenes_) {
+        if (scene.id == id) {
+            return &scene;
+        }
+    }
+    return nullptr;
 }
 
 void RenderGraph::launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept
@@ -2361,9 +2380,11 @@ void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
                 continue;
             }
             if (entry.clip == SceneEntry::stop) {
-                track.playing.player.stop(asked, project_step_);
+                track.playing.player.stop(asked, project_quantization_);
             } else if (entry.clip != SceneEntry::play_on) {
-                track.playing.player.launch(track.clips[entry.clip], asked, project_step_);
+                track.playing.player.launch(track.clips[entry.clip], asked,
+                                            project_quantization_,
+                                            group || clock_source_ ? std::nullopt : node.tempo);
             }
         }
         return;
