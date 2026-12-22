@@ -50,6 +50,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `What were you doing?`, `What is broken?` | The report of a crash is offered at the next start and saved |
 | `Report`, `About the report`, `Save report...`, `Save the report`, `Close` | The report of a crash is offered at the next start and saved |
 | `Include the names of folders, files and tracks` | A report is exported without a crash |
 | `Note` | None: it shows only when the file cannot be written |

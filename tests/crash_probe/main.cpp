@@ -54,6 +54,7 @@ void wait_a_little()
     while (!crash_audio) {
     }
     write_nowhere();
+    asm volatile(""); // so that the call above is not made a jump, which leaves no trace
 }
 
 [[gnu::noinline]] void worker_part()

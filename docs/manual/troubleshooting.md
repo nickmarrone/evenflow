@@ -63,7 +63,7 @@ It waits for the next bar, or whatever **Launch** in the transport bar says. Whi
 
 Start Evenflow again and open the Project. It offers the [recovery copy](projects.md#autosave-and-recovery).
 
-After a crash of Evenflow, the next start also shows a report of it. **Save report...** writes it to a file that you can [attach to an issue](#report-a-fault). Evenflow never sends it anywhere. The report leaves out every line that can name your folders, files or tracks, unless you tick **Include the names of folders, files and tracks**. Read what is shown before you share it: that is exactly what is saved.
+After a crash of Evenflow, the next start also shows a report of it. **Save report...** writes it to a file that you can [attach to an issue](#report-a-fault). Evenflow never sends it anywhere. The report leaves out every line that can name your folders, files or tracks, unless you tick **Include the names of folders, files and tracks**. Under **What were you doing?** and **What is broken?** you can write down what the report cannot know; it is saved at the top of the file. Read the report before you share it: what the window shows is exactly what is saved.
 
 The report is offered once. The last ten stay in `~/.config/Evenflow/reports`, with those names in them.
 

@@ -6,6 +6,8 @@
 #include "app_window.hpp"
 #include "steps.hpp"
 
+#include <evenflow/app/crash_report.hpp>
+
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -26,6 +28,8 @@ using Catch::Matchers::ContainsSubstring;
 const Path window = {"window:Report"};
 const Path text = {"window:Report", "Report"};
 const Path names = {"window:Report", "toggle:Include the names of folders, files and tracks"};
+const Path doing = {"window:Report", "editor:What were you doing?"};
+const Path broken = {"window:Report", "editor:What is broken?"};
 const Path save = {"window:Report", "button:Save report..."};
 
 std::string contents(const fs::path& file)
@@ -62,11 +66,20 @@ TEST_CASE("The report of a crash is offered at the next start and saved", "[ui][
     CHECK_THAT(shown, ContainsSubstring("End of the report"));
     CHECK_THAT(shown, !ContainsSubstring(app.home().string()));
 
+    // Space and Return write, and do not play or launch.
+    app.click(doing);
+    app.type("Moving a clip");
+    app.press("return");
+    app.type("to Bass");
+    app.click(broken);
+    app.type("No sound");
+    app.wait_value(broken, "No sound");
+    CHECK_FALSE(app.part({"Transport", "button:Play"}).on);
     const fs::path file = app.home() / "crash.txt";
     app.click(save);
     app.answer_chooser("Save the report", file);
     app.wait_gone(window);
-    CHECK(contents(file) == shown);
+    CHECK(contents(file) == evenflow::app::with_answers("Moving a clip\nto Bass", "No sound", shown));
 
     // Dealt with: not offered again.
     app.crash_and_restart();
@@ -109,5 +122,5 @@ TEST_CASE("A report is exported without a crash", "[ui][UI-40]")
     app.click(save);
     app.answer_chooser("Save the report", file);
     app.wait_gone(window);
-    CHECK(contents(file) == with_names);
+    CHECK(contents(file) == evenflow::app::with_answers("", "", with_names));
 }

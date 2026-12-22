@@ -85,6 +85,16 @@ TEST_CASE("A report names no folder, file or track unless asked to", "[app][UI-3
     CHECK_THAT(text, ContainsSubstring("Left out: 1 line"));
 }
 
+TEST_CASE("What the user wrote is at the top of a report", "[app][UI-39][UI-40]")
+{
+    CHECK(app::with_answers("Dragging a clip\nto Bass", "It crashed. \n\n", "Version: 1\n")
+          == "What were you doing?\nDragging a clip\nto Bass\n\n"
+             "What is broken?\nIt crashed.\n\nVersion: 1\n");
+    CHECK(app::with_answers("", " \n", "Version: 1\n")
+          == "What were you doing?\n(not answered)\n\n"
+             "What is broken?\n(not answered)\n\nVersion: 1\n");
+}
+
 TEST_CASE("The report of a crash is offered until it is dealt with", "[app][UI-39]")
 {
     const Folder folder("evenflow-crash-reports-offered");

@@ -49,6 +49,11 @@ struct Situation {
 // without them and saying how many lines are left out.
 [[nodiscard]] std::string report_text(const std::string& report, bool with_names);
 
+// The report below what the user wrote about it, as it is saved: what they were doing and
+// what is broken, in their words. A question left open says so.
+[[nodiscard]] std::string with_answers(const std::string& doing, const std::string& broken,
+                                       const std::string& report);
+
 // The reports of crashes in Evenflow's folder: "new-<name>.txt" until the user has dealt
 // with it, then "<name>.txt".
 class CrashReports {

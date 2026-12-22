@@ -144,6 +144,18 @@ std::string report_text(const std::string& report, bool with_names)
     return text;
 }
 
+std::string with_answers(const std::string& doing, const std::string& broken,
+                         const std::string& report)
+{
+    const auto said = [](const std::string& answer) {
+        const std::size_t last = answer.find_last_not_of(" \n\r\t");
+        return last == std::string::npos ? std::string("(not answered)")
+                                         : answer.substr(0, last + 1);
+    };
+    return "What were you doing?\n" + said(doing) + "\n\nWhat is broken?\n" + said(broken)
+           + "\n\n" + report;
+}
+
 std::vector<std::filesystem::path> CrashReports::all() const
 {
     std::vector<std::filesystem::path> found;
