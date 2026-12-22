@@ -85,6 +85,34 @@ TrackPlayer::Part TrackPlayer::part_of(const ClipNode& clip) noexcept EVENFLOW_R
             .loop_begin = plan->loop_start_tick};
 }
 
+PlayLength play_length(const ClipNode& clip, int times) noexcept
+{
+    if (plays_by_frames(clip)) {
+        const AudioClipNode& audio = std::get<AudioClipNode>(clip.content);
+        const std::size_t end =
+            std::min(audio.settings.end, audio.audio != nullptr ? audio.audio->frames() : 0);
+        return {.frames = static_cast<std::int64_t>(end - std::min(end, audio.settings.start))};
+    }
+    const TrackPlayer::Part part = TrackPlayer::part_of(clip);
+    double length = part.end - part.start;
+    if (part.loop) {
+        length += (times - 1) * (part.end - part.loop_begin);
+    }
+    return {.ticks = std::max<Tick>(std::llround(length), 0)};
+}
+
+void TrackPlayer::come(const ClipNode* clip, Tick tick, std::optional<Tempo> tempo) noexcept
+    EVENFLOW_REALTIME
+{
+    if (clip != nullptr && !clip->active) {
+        return;
+    }
+    coming_ = {.kind = clip != nullptr ? Action::Kind::launch : Action::Kind::stop,
+               .clip = clip != nullptr ? clip->id : ClipId{},
+               .tick = tick,
+               .tempo = tempo};
+}
+
 void TrackPlayer::ask(Action action, std::optional<Tick> asked,
                       const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME
 {
@@ -387,7 +415,9 @@ void TrackPlayer::draw(const ClipNode& clip, std::span<const ClipNode> clips) no
     EVENFLOW_REALTIME
 {
     playing_.next = clip.next;
-    playing_.drawn = clip.next.on ? draw_next(clip, clips, draws_++) : NextActionNode::Choice{};
+    playing_.drawn = clip.next.on ? draw_next(clip.next, static_cast<std::uint64_t>(clip.id),
+                                               clips, draws_++)
+                                   : NextActionNode::Choice{};
 }
 
 void TrackPlayer::look_at_clip(const TransportBlock& block,
@@ -521,7 +551,7 @@ void TrackPlayer::do_next(const Due& at, std::span<const ClipNode> clips) noexce
         return;
     }
     const ClipNode* const next =
-        playing_.drawn.kind == Kind::launch ? find_active(clips, playing_.drawn.clip) : nullptr;
+        playing_.drawn.kind == Kind::launch ? find_active(clips, ClipId{playing_.drawn.target}) : nullptr;
     if (next != nullptr) {
         start_clip(*next, std::nullopt, at, clips);
         return;
@@ -582,13 +612,26 @@ void TrackPlayer::begin_block(const TransportBlock& block,
     if (now_.kind != Action::Kind::none) {
         carry_out(now_, {.tick = block.first_tick(), .frame = 0}, clips);
         now_ = {};
+        if (coming_.tick <= block.first_tick()) {
+            coming_ = {};
+        }
     }
     while (block.playing() && change_count_ < max_changes) {
         const Due by_hand = waiting_.kind != Action::Kind::none ? due_at(block, waiting_.tick)
                                                                 : Due{};
-        const Due next = next_due(block).value_or(Due{});
-        if (std::min(by_hand.frame, next.frame) == not_due) {
+        const bool comes = coming_.kind != Action::Kind::none;
+        const Due scene = comes ? due_at(block, coming_.tick) : Due{};
+        Due next = next_due(block).value_or(Due{});
+        if (comes && next.tick >= coming_.tick) {
+            next = {}; // dropped for the Scene's (NEXT-12)
+        }
+        if (std::min({by_hand.frame, scene.frame, next.frame}) == not_due) {
             break;
+        }
+        if (scene.frame < by_hand.frame && scene.frame <= next.frame) {
+            come_to(std::max(at, scene.frame));
+            carry_out(std::exchange(coming_, {}), scene, clips);
+            continue;
         }
         // Both at once: what is replaced has no say any more (NEXT-8).
         if (by_hand.frame > next.frame) {
@@ -599,6 +642,9 @@ void TrackPlayer::begin_block(const TransportBlock& block,
         come_to(std::max(at, by_hand.frame));
         const Action due = waiting_;
         carry_out(due, by_hand, clips);
+        if (coming_.tick <= by_hand.tick) {
+            coming_ = {};
+        }
         if (held_.mode == LaunchMode::repeat && due.kind == Action::Kind::launch
             && due.clip == held_.clip) {
             held_.started = true;
@@ -615,6 +661,7 @@ void TrackPlayer::begin_block(const TransportBlock& block,
         }
     }
     look_ahead(block, clips);
+    coming_ = {};
 }
 
 void TrackPlayer::look_ahead(const TransportBlock& block, std::span<const ClipNode> clips) noexcept
@@ -641,7 +688,7 @@ void TrackPlayer::look_ahead(const TransportBlock& block, std::span<const ClipNo
     if (const std::optional<Due> next = next_due(block)) {
         next_left_ = std::max<Tick>(next->tick - block.end_tick(), 0);
         const ClipNode* const clip = playing_.drawn.kind == NextActionNode::Choice::Kind::launch
-                                         ? find_active(clips, playing_.drawn.clip)
+                                         ? find_active(clips, ClipId{playing_.drawn.target})
                                          : nullptr;
         if (clip != nullptr && *next_left_ <= meter_.signature.ticks_per_bar()) {
             next_clip_ = clip->id;
@@ -653,6 +700,27 @@ void TrackPlayer::look_ahead(const TransportBlock& block, std::span<const ClipNo
             lead = std::max<std::int64_t>(left, 0);
             ahead = clip;
             due = *next;
+        }
+        if (coming_.kind != Action::Kind::none && next->tick >= coming_.tick) {
+            next_clip_.reset();
+            ahead = nullptr;
+            lead = preparation_frames;
+        }
+    }
+    if (coming_.kind == Action::Kind::launch) {
+        const ClipNode* const clip = find_active(clips, coming_.clip);
+        if (clip != nullptr
+            && coming_.tick - block.end_tick() <= meter_.signature.ticks_per_bar()) {
+            next_clip_ = clip->id;
+        }
+        if (const std::int64_t left = frames_to(coming_.tick);
+            clip != nullptr && left < preparation_frames && (ahead == nullptr || left <= lead)) {
+            lead = left;
+            ahead = clip;
+            due.tick = coming_.tick;
+            lead_rate_ = coming_.tempo ? TickRate(block.rate().sample_rate(), *coming_.tempo)
+                                             .ticks_per_sample()
+                                       : 0.0;
         }
     }
     if (waiting_.kind == Action::Kind::launch && !waiting_.held) {

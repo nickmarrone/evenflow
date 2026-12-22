@@ -150,10 +150,10 @@ Value tick_value(const std::optional<Tick>& tick)
 constexpr std::array<std::string_view, 10> next_choice_names{
     "play_on", "stop", "again", "previous", "next", "first", "last", "any", "other", "jump"};
 
-// Only one that is not as in a new clip (NEXT-1).
-void add_next_action(Value& clip, const NextAction& action)
+// Only one that is not as in a new clip or Scene (NEXT-1).
+void add_next_action(Value& clip, const NextAction& action, const NextAction& as_new = {})
 {
-    if (action == NextAction{}) {
+    if (action == as_new) {
         return;
     }
     const auto choice = [](const NextAction::Choice& from) {
@@ -957,9 +957,9 @@ std::optional<TimeSignature> time_signature(const Value& object, std::string_vie
     return signature;
 }
 
-NextAction next_action(const Value& clip)
+NextAction next_action(const Value& clip, const NextAction& as_new = {})
 {
-    NextAction action;
+    NextAction action = as_new;
     if (clip.find("next_action") == nullptr) {
         return action;
     }
@@ -1489,6 +1489,7 @@ struct ProjectFileAccess {
             if (scene.find("time_signature") != nullptr) {
                 read.time_signature = time_signature(scene, "time_signature");
             }
+            read.next_action = next_action(scene, Scene::default_next_action);
         }
         for (const Value& track : array(root, "tracks")) {
             project.tracks_.push_back(read_track(track, project.scenes_, ids));
@@ -2559,6 +2560,7 @@ std::string project_document(const Project& project)
         if (scene.time_signature) {
             value.add("time_signature", time_signature_value(*scene.time_signature));
         }
+        add_next_action(value, scene.next_action, Scene::default_next_action);
     }
     Value& tracks = root.add("tracks", Value::array());
     for (const Track& track : project.tracks()) {

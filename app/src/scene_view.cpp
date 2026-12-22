@@ -92,6 +92,8 @@ SceneView::SceneView(GridModel& grid)
     denominator_.on_choice = [this] { change_time_signature({}); };
     addAndMakeVisible(denominator_);
 
+    addAndMakeVisible(next_action_);
+
     show_state();
     startTimerHz(refreshes_per_second);
 }
@@ -145,6 +147,14 @@ void SceneView::show_state()
     const engine::TimeSignature shown = signature.value_or(grid_.project_time_signature());
     numerator_.follow(shown.numerator);
     denominator_.follow(shown.denominator);
+    next_action_.setEnabled(at.has_value());
+    next_action_.show(at ? grid_.scene_next_action(*at) : engine::Scene::default_next_action,
+                      shown, 4, grid_.next_choices(),
+                      [this, id = shown_](const engine::NextAction& action, Gesture gesture) {
+                          if (const auto scene = grid_.scene_position(id)) {
+                              grid_.set_scene_next_action(*scene, action, gesture);
+                          }
+                      });
 }
 
 void SceneView::paint(juce::Graphics& g)
@@ -166,6 +176,7 @@ void SceneView::resized()
     numerator_.setBounds(row.removeFromLeft(86));
     over_.setBounds(row.removeFromLeft(14));
     denominator_.setBounds(row.removeFromLeft(60));
+    next_action_.setBounds(area.removeFromTop(row_height).reduced(0, 2));
 }
 
 } // namespace evenflow::app

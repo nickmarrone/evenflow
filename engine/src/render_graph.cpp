@@ -2037,6 +2037,20 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         compile_next_actions(project, track, node.clips);
     }
+    compile_next_actions(project, scenes_);
+    for (SceneNode& scene : scenes_) {
+        for (const SceneEntry& entry : scene.entries) {
+            if (entry.clip == SceneEntry::stop || entry.clip == SceneEntry::play_on) {
+                continue;
+            }
+            const ClipNode& clip = tracks_[entry.track].clips[entry.clip];
+            if (clip.active) {
+                const PlayLength length = play_length(clip, scene.next.times);
+                scene.through.ticks = std::max(scene.through.ticks, length.ticks);
+                scene.through.frames = std::max(scene.through.frames, length.frames);
+            }
+        }
+    }
     const auto add_main = [&](const auto& self, const std::vector<Device>& devices,
                               Chain& into) -> void {
         for (const Device& device : devices) {
@@ -2375,14 +2389,23 @@ void RenderGraph::launch_scene(SceneId scene, std::optional<Tick> asked) noexcep
     launch_row(scene, std::nullopt, asked);
 }
 
-const SceneNode* RenderGraph::find_scene(SceneId id) const noexcept EVENFLOW_REALTIME
+void RenderGraph::come(const SceneNode* scene, Tick tick) noexcept EVENFLOW_REALTIME
 {
-    for (const SceneNode& scene : scenes_) {
-        if (scene.id == id) {
-            return &scene;
+    if (scene == nullptr) {
+        for (TrackNode& track : tracks_) {
+            track.playing.player.come(nullptr, tick, std::nullopt);
         }
+        return;
     }
-    return nullptr;
+    for (const SceneEntry& entry : scene->entries) {
+        if (entry.clip == SceneEntry::play_on) {
+            continue;
+        }
+        TrackNode& track = tracks_[entry.track];
+        track.playing.player.come(
+            entry.clip == SceneEntry::stop ? nullptr : &track.clips[entry.clip], tick,
+            clock_source_ ? std::nullopt : scene->tempo);
+    }
 }
 
 void RenderGraph::launch_group(TrackId group, SceneId scene, std::optional<Tick> asked) noexcept

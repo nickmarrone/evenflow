@@ -535,7 +535,7 @@ void ClipView::refresh()
                                  : juce::String("Project's"));
     launch_mode_.setButtonText(juce::String(launch_mode_name(view_.launch_mode)));
     legato_.setToggleState(view_.legato, juce::dontSendNotification);
-    next_action_.show(view_.next_action, view_.signature, model_.next_choices(),
+    next_action_.show(view_.next_action, view_.signature, 1, model_.next_choices(),
                       [this, target = view_.target](const engine::NextAction& action,
                                                     Gesture gesture) {
                           done(model_.set_next_action(target, action, gesture));

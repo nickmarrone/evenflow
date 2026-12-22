@@ -511,6 +511,9 @@ struct SceneNode {
     std::optional<Tempo> tempo{};
     std::optional<TimeSignature> time_signature{};
     std::vector<SceneEntry> entries;
+    NextActionNode next{};
+    // When its longest clip has played through as often as `next` says (NEXT-11).
+    PlayLength through{};
 };
 
 // What goes out of one CV output (CV-20): the voltage the CV level devices
@@ -696,7 +699,13 @@ public:
         return project_quantization_;
     }
     // Null if there is no such Scene.
-    [[nodiscard]] const SceneNode* find_scene(SceneId id) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::span<const SceneNode> scenes() const noexcept EVENFLOW_REALTIME
+    {
+        return scenes_;
+    }
+    // Tells every track what the Scene playing leads to at `tick` by itself: `scene` plays,
+    // or without one all stop.
+    void come(const SceneNode* scene, Tick tick) noexcept EVENFLOW_REALTIME;
     // Audio thread, before a block: what the user asks for at tick `asked`, the
     // block's first. It takes effect on the next boundary from there of its
     // launch quantization, or at once without any (TR-12). Without `asked` the

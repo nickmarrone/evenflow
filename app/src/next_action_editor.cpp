@@ -80,11 +80,12 @@ NextActionEditor::NextActionEditor()
 }
 
 void NextActionEditor::show(const engine::NextAction& action,
-                            const engine::TimeSignature& signature,
+                            const engine::TimeSignature& signature, int default_bars,
                             std::vector<GridModel::NextChoiceItem> items, Apply apply)
 {
     action_ = action;
     signature_ = signature;
+    default_bars_ = default_bars;
     items_ = std::move(items);
     apply_ = std::move(apply);
     show_state();
@@ -140,7 +141,8 @@ void NextActionEditor::show_state()
     }
     if (!length_.isBeingEdited()) {
         length_.setText(juce::String(clip_region::format_length(
-                            action_.length.value_or(signature_.ticks_per_bar()), signature_)),
+                            action_.length.value_or(default_bars_ * signature_.ticks_per_bar()),
+                            signature_)),
                         juce::dontSendNotification);
     }
     for (juce::Component* const component :
