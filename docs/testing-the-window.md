@@ -80,7 +80,7 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `parts [path]` | prints what is on the windows, or in the part |
 | `titles` | prints the windows, the lowest first |
 | `picture file.png`, `picture file.png of path` | saves the screen; with a part, also prints where on it the part is |
-| `click`, `right-click`, `double-click`, `hover path` | |
+| `click`, `right-click`, `double-click`, `ctrl-click`, `shift-click`, `hover path` | |
 | `at path by x,y` | clicks that far from the part's top left corner |
 | `drag path to path`, `move path by dx,dy` | drags to another part, or by so much |
 | `scroll path by notches` | turns the wheel; above zero is up |

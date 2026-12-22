@@ -257,7 +257,7 @@ TEST_CASE("Every control of the window has a test", "[app][UI-20]")
     }
 }
 
-TEST_CASE("Every test the list of controls names exists", "[app][UI-20]")
+TEST_CASE("Every test the list of controls names exists", "[app][UI-20][UI-38][TEST-7]")
 {
     const auto titles = test_titles();
     std::size_t rows = 0;

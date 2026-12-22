@@ -2,7 +2,7 @@
 
 Each requirement of milestone 1 and each [acceptance scenario](11-acceptance.md#scenarios), with the files that test it, up to three where there are more. Paths are under `tests/`. Every named file holds a test tagged with the requirement's id, so `ctest --preset debug -L AUD-3` runs all the tests of AUD-3, whether in a file named here or not. Where no test can tell, the row says what does.
 
-The CTest `spec.coverage` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have.
+The CTest `spec.coverage.m1` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have.
 
 The files under `tests/ui/` work the app through its real window ([how](../../testing-the-window.md)), and [a list](../../../tests/ui/controls.md) names the test of every control. They run on Linux and skip where a tool they need is missing.
 

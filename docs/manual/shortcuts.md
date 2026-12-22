@@ -5,10 +5,15 @@
 | Keys | |
 | --- | --- |
 | Space | Play or stop. Also in the settings, history and parameter windows |
-| Return | Launch the selected clip or Scene |
+| Return | Launch the selected clip or Scene. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
-| Ctrl+D | Duplicate the selected clip, track or Scene |
+| Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
+| Ctrl+. | Stop all clips |
+| Ctrl+Shift+. | Cancel the launches and stops that wait |
+| Ctrl+C, Ctrl+V | Copy and paste tracks, devices, Layers or a Modulator |
+| Ctrl+D | Duplicate what is selected |
+| Ctrl+G, Ctrl+Shift+G | Group the selected tracks, or ungroup a Group |
 | Delete, Backspace | Delete the selected clip, track, Scene or notes |
 | Ctrl+N | New Project |
 | Ctrl+O | Open a Project |
@@ -44,6 +49,9 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 | --- | --- |
 | Click a triangle | Launch the clip or the Scene |
 | Click a name | Select |
+| Ctrl+click or Shift+click a track's name | Select several |
+| Drop a track on the middle of a Group's name | Put it into the Group |
+| Click the square of an empty Slot | Stop the track |
 | Double-click a name | Rename |
 | Click an empty Slot | Import an audio file, or make a MIDI clip |
 | Drag a clip, a track or a Scene | Move it |
@@ -58,12 +66,14 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 | Gesture | |
 | --- | --- |
 | Shift+click on **Solo** | Solo this track too, beside the others |
+| Ctrl+click on a Return's **Solo** | Never silence it for another track's solo |
 | Click the box beside a meter | Clear the mark that says it was over 0 dB |
 
 ## The waveform
 
 | Gesture | |
 | --- | --- |
+| Ctrl+click | Play from there |
 | Double-click an empty place | Add an Anchor |
 | Drag an Anchor | Slide the sound under it |
 | Shift+drag an Anchor | Move it to another beat |
@@ -74,6 +84,7 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 
 | Gesture | |
 | --- | --- |
+| Ctrl+click the ruler | Play from there |
 | Double-click an empty place | Add a note |
 | Double-click a note | Delete it |
 | Drag from an empty place | Select notes |
@@ -87,6 +98,15 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 | Wheel | Scroll through the pitches |
 | Shift+wheel | Scroll through time |
 | Ctrl+wheel | Zoom |
+
+## The chain
+
+| Gesture | |
+| --- | --- |
+| Click a card | Select the device |
+| Shift+click another | Select all from the one to the other |
+| Drag a band of the parametric EQ | Frequency and gain |
+| Wheel over a band | Q |
 
 ## The problems area
 

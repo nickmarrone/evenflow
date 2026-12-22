@@ -14,6 +14,7 @@ Each column is a track, and each row a **Scene**. Where they cross is a **Slot**
 | **Stop** | Stops there. A second click on Stop goes back to the start |
 | Position | Bar, beat, and the fine position within the beat |
 | **Launch** | The [launch quantization](#when-a-launch-takes-effect) |
+| **Next** | Whether [Next Actions](#next-actions) happen |
 | **Signature** | The beats in a bar, 1 to 99, and the length of a beat |
 | **Metronome** | The click, higher on the first beat of a bar, and its volume |
 | **Tempo** | 20 to 999 BPM: type it, click - or +, or drag up and down |
@@ -25,7 +26,7 @@ Space plays and stops, from any part of the window.
 ## Launch clips and Scenes
 
 - Click the triangle at a clip's left edge, or select the clip and press Return. If the transport is stopped, it starts.
-- Click a Scene's triangle, at the right edge of the Grid, to launch its whole row. A track whose Slot in that row is empty stops.
+- Click a Scene's triangle, at the right edge of the Grid, to launch its whole row. A track whose Slot in that row is empty stops, if the Slot has a [stop mark](#stop-and-cancel).
 - Click **Stop** under a track's name to stop its clip and leave the others playing.
 
 A clip that plays has a green frame, and a line that runs along its lower edge. A clip that waits for its turn blinks in orange until it starts; launch another one in the same track and that one waits instead.
@@ -36,16 +37,75 @@ The box **Launch** in the transport bar says what launches and track stops wait 
 
 A clip can have a launch quantization of its own: right-click it and open **Launch quantization**, or use the button **Launch** in the [clip view](audio-clips.md#every-setting). *Global* follows the transport bar.
 
+### Stop and cancel
+
+- An empty Slot has a small square, its **stop mark**. Click it to stop the track. Right-click the Slot and untick **Stop mark**, and a Scene launched leaves what the track plays alone.
+- **Stop All Clips** (Ctrl+.) stops every track's clip. The transport runs on.
+- **Cancel Pending Launches** (Ctrl+Shift+.) drops every launch and stop that still waits. To drop one, right-click its Slot or Scene and choose **Cancel launch**.
+
+### What holding the triangle does
+
+A clip's **launch mode** says what pressing and letting go of its triangle, or Return, does. Right-click the clip and open **Launch mode**. The Slot shows the mode when it is not Trigger.
+
+| | |
+| --- | --- |
+| **Trigger** | Pressing launches the clip |
+| **Gate** | It plays for as long as you hold |
+| **Toggle** | Pressing launches it, and pressing again stops it |
+| **Repeat** | While you hold, it starts again at every boundary of its launch quantization |
+
+Scenes launch every clip as a Trigger.
+
+With **Legato** on, in the clip view, a clip takes over in the middle: it starts as far in as the clip before it was. Loops of the same length then stay in step however you switch between them.
+
+### Move inside a clip that plays
+
+- Ctrl+Shift+Left and Ctrl+Shift+Right move the clip of the selected track back or forward by one step of the launch quantization.
+- Hold Ctrl and click the ruler of the note editor, or the waveform of an audio clip, to play from there.
+
+Launching the clip again puts it back in time.
+
+## Next Actions
+
+A **Next Action** says what plays after a clip by itself. A song can so play through, or wander, without you.
+
+![A clip's Next Action](pictures/next-action.png)
+
+1. Select a clip, and click **Next Action** in the clip view.
+2. Choose what it does: *Next* plays the clip below, for example.
+3. Choose when: **Played**, after it has played through so many times, or **After**, so many bars after its launch.
+
+| | |
+| --- | --- |
+| *Play on* | Nothing. The time begins again |
+| *Stop* | The track stops |
+| *Again* | The clip starts again |
+| *Previous*, *Next* | The clip above or below, and from the end round to the other end |
+| *First*, *Last* | The first or the last one |
+| *Any*, *Other* | One by chance; *Other* never picks this clip |
+| *Jump to* a Scene | The clip in that Scene |
+
+*Previous* to *Other* stay among the clips that follow each other without an empty Slot between them, so you can have several such rows on one track.
+
+For a bit of chance, turn the percentage down. It says how often the first choice is taken; otherwise the second one is.
+
+The Slot shows an arrow, and while the clip plays, the bars and beats until its Next Action. A Next Action does not wait for the launch quantization, so the next clip follows without a gap. A clip that you launch yourself takes over from it.
+
+**Scenes** have Next Actions too: select one and click **Next Action** in its view. They choose among the Scenes that hold clips. **Played** there goes by the Scene's longest clip. If a Scene and one of its clips are due at the same moment, the Scene's happens.
+
+**Next** in the transport bar switches all Next Actions off and on.
+
 ## Tracks
 
-Click **Add...** at the top right for an **Audio Track**, which plays audio files, or a **MIDI Track**, which plays notes.
+Click **Add...** at the top right for an **Audio Track**, which plays audio files, or a **MIDI Track**, which plays notes. Groups and Returns have [a chapter of their own](routing.md).
 
 | To | Do this |
 | --- | --- |
 | Select a track | Click its name. The detail area shows its chain |
 | Rename it | Double-click its name |
 | Move it | Drag its name sideways |
-| Copy it, with its clips, devices and mappings | Select it and press Ctrl+D |
+| Copy it, with its clips, devices and mappings | Select it and press Ctrl+D. Or Ctrl+C, and Ctrl+V where you want it |
+| Select several | Ctrl+click their names, or Shift+click the last |
 | Delete it | Select it and press Delete |
 | Give it a colour | Right-click its name, **Colour** |
 
@@ -54,6 +114,12 @@ The menu of a right-click has all of these.
 ## Scenes
 
 A new Project has eight. **Add... > Add Scene** adds one at the end. Select, rename, move, copy and delete a Scene the way you do with a track; you drag it up and down. A Scene's number is its place, so it changes when the Scene moves. Its name stays.
+
+Right-click a Scene and choose **Capture playing clips** to add a Scene below it with a copy of every clip that plays now.
+
+Select a Scene to see what it sets as it starts: tick **Tempo** or **Time signature**, and choose the value. The Grid shows it beside the Scene's name. The song then keeps that tempo until something else changes it. While Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock), a Scene's tempo is ignored.
+
+To step through a set with one key, choose *Selects the next Scene* in the [general settings](settings.md#general): each press of Return then launches a Scene and selects the one below.
 
 ## Clips
 
