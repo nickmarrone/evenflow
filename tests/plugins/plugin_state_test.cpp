@@ -267,9 +267,9 @@ TEST_CASE("A copied plugin starts with the state of the one copied, before any S
 
     const Project before = project;
     const DeviceId copy = project.add_plugin_effect(track, recorder_effect());
-    const std::optional<std::string> state = plugins.state_to_copy(device);
+    const std::optional<std::string> state = plugins.states_to_copy(device).present;
     REQUIRE(state);
-    plugins.start_with(copy, *state);
+    plugins.start_with(copy, {.present = state});
     // Until it has loaded, a Save would write what it is to start with.
     CHECK(plugins.state(copy).state == state);
     rig.engine.update(project);
@@ -289,10 +289,128 @@ TEST_CASE("A copied plugin starts with the state of the one copied, before any S
     none.engine.plugins().set_hosting({});
     write_state_file(folder.path(), device, *state);
     none.engine.update(project);
-    CHECK(none.engine.plugins().state_to_copy(device) == state);
-    CHECK_FALSE(none.engine.plugins().state_to_copy(copy));
+    CHECK(none.engine.plugins().states_to_copy(device).present == state);
+    CHECK_FALSE(none.engine.plugins().states_to_copy(copy).present);
 
     plugins.forget();
     rig.engine.update(project);
     CHECK(gain_of(rig.engine, copy) == 0.0);
+}
+
+TEST_CASE("A plugin has two states, each kept in a file of its own",
+          "[engine][DEV-1][PRJ-13][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    const bool vst3 = format == tp::Format::vst3;
+    CAPTURE(vst3);
+    const double in_a = vst3 ? 0.5 : -9.0;
+    const double in_b = vst3 ? 0.75 : 3.0;
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect(format));
+    Rig rig(project);
+    rig.engine.update(project);
+    PluginHost& plugins = rig.engine.plugins();
+    const auto set = [&](double gain) {
+        REQUIRE(plugins.set_parameter(device, tp::param_gain, gain));
+        rig.run_block();
+    };
+    const auto go_to = [&](bool b) {
+        project.change_device<PluginDevice>(track, device,
+                                            [b](PluginDevice& it) { it.in_b = b; });
+        rig.engine.update(project);
+    };
+    set(in_a);
+    CHECK_FALSE(plugins.other_state(device));
+    go_to(true);
+    CHECK(gain_of(rig.engine, device) == in_a); // they start out the same
+    set(in_b);
+    go_to(false);
+    CHECK(gain_of(rig.engine, device) == in_a);
+    go_to(true);
+    CHECK(gain_of(rig.engine, device) == in_b);
+
+    // Both are saved, and there when the Project is opened again, in either.
+    const PluginStateSource source{
+        .current = [&](DeviceId id) { return plugins.state(id).state; },
+        .other = [&](DeviceId id) { return plugins.other_state(id); },
+        .folders = {}};
+    save_project(project, {}, source);
+    CHECK(std::filesystem::exists(state_file(folder.path(), device)));
+    CHECK(std::filesystem::exists(folder.path() / "state"
+                                  / plugin_state_file_name(device, true)));
+    Project read = open_project(folder.path());
+    {
+        Rig again(read);
+        again.engine.update(read);
+        CHECK(gain_of(again.engine, device) == in_b);
+        // Neither goes, nor gets mixed up, in a Save before the other is heard.
+        PluginHost& host = again.engine.plugins();
+        save_project(read, {},
+                     PluginStateSource{.current = [&](DeviceId id) { return host.state(id).state; },
+                                       .other = [&](DeviceId id) { return host.other_state(id); },
+                                       .folders = {}});
+        read.change_device<PluginDevice>(track, device, [](PluginDevice& it) { it.in_b = false; });
+        again.engine.update(read);
+        CHECK(gain_of(again.engine, device) == in_a);
+    }
+
+    // A copy of the plugin has both.
+    const DeviceId copy = project.add_plugin_effect(track, recorder_effect(format));
+    plugins.start_with(copy, plugins.states_to_copy(device));
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, copy) == in_b);
+    project.change_device<PluginDevice>(track, copy, [](PluginDevice& it) { it.in_b = true; });
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, copy) == in_a);
+
+    // Made the same.
+    REQUIRE(plugins.copy_to_other_state(device));
+    go_to(false);
+    CHECK(gain_of(rig.engine, device) == in_b);
+}
+
+TEST_CASE("A plugin plays its old state until the other has loaded",
+          "[engine][DEV-1][RT-2][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    const tp::ScopedEnvironment delay(tp::load_delay_env, "400");
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    Rig rig(project, PluginLoading::background);
+    PluginHost& plugins = rig.engine.plugins();
+    const auto wait = [&] { REQUIRE(rig.engine.wait_for_plugin_loads(std::chrono::seconds(10))); };
+    const auto go_to = [&](bool b) {
+        project.change_device<PluginDevice>(track, device,
+                                            [b](PluginDevice& it) { it.in_b = b; });
+        rig.engine.update(project);
+    };
+    rig.engine.update(project);
+    wait();
+    REQUIRE(plugins.set_parameter(device, tp::param_gain, -9.0));
+    rig.run_block();
+    go_to(true);
+    wait();
+    REQUIRE(plugins.set_parameter(device, tp::param_gain, 3.0));
+    rig.run_block();
+
+    go_to(false);
+    CHECK(plugins.loading());
+    CHECK(gain_of(rig.engine, device) == 3.0);
+    // What is set now would go with it. A Save has the state it is on its way to.
+    CHECK_FALSE(plugins.set_parameter(device, tp::param_gain, 0.0));
+    CHECK(plugins.state(device).state != plugins.other_state(device));
+    wait();
+    CHECK(gain_of(rig.engine, device) == -9.0);
+
+    // Back before the other is ready, it plays on.
+    go_to(true);
+    go_to(false);
+    CHECK_FALSE(plugins.loading());
+    CHECK(gain_of(rig.engine, device) == -9.0);
+    CHECK(plugins.set_parameter(device, tp::param_gain, -8.0));
 }

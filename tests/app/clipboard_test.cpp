@@ -182,3 +182,37 @@ TEST_CASE("A Modulator is pasted where the chain shown is", "[app][PRJ-42][MOD-1
           == rig.chain.view().stack->id);
     CHECK_FALSE(rig.clipboard.copy_modulator(engine::ModulatorId{9999}).empty());
 }
+
+TEST_CASE("A device goes to its state B and back, as undo steps", "[app][plugins][DEV-1][PRJ-30]")
+{
+    Rig rig;
+    const auto target = [&] { return rig.chain.view().target; };
+    REQUIRE(rig.chain.switch_state(target(), rig.effect).empty());
+    CHECK(rig.chain.view().effects[0].in_b);
+    CHECK(rig.session.history().undo_name() == "Switch A/B");
+    rig.set_gain(rig.effect, 3.0);
+    rig.session.undo();
+    CHECK_FALSE(rig.chain.view().effects[0].in_b);
+    CHECK(rig.gain(rig.effect) == -9.0);
+    rig.session.redo();
+    CHECK(rig.gain(rig.effect) == 3.0);
+    REQUIRE(rig.chain.copy_to_other_state(target(), rig.effect).empty());
+    REQUIRE(rig.chain.switch_state(target(), rig.effect).empty());
+    CHECK(rig.gain(rig.effect) == 3.0);
+
+    // A built-in one, whose copying is a step too.
+    REQUIRE(rig.chain.add_effect(target(), engine::EffectKind::utility).empty());
+    const engine::DeviceId utility = rig.chain.view().effects[1].id;
+    REQUIRE(rig.chain.switch_state(target(), utility).empty());
+    CHECK(rig.chain.view().effects[1].in_b);
+    REQUIRE(rig.chain.set_effect_setting(target(), utility, engine::UtilitySetting::gain, -6.0)
+                .empty());
+    REQUIRE(rig.chain.copy_to_other_state(target(), utility).empty());
+    CHECK(rig.session.history().undo_name() == "Copy to the Other State");
+    rig.session.undo();
+    REQUIRE(rig.chain.switch_state(target(), utility).empty());
+    CHECK(rig.project().tracks()[0].device<engine::EffectDevice>(utility)
+              ->values[engine::UtilitySetting::gain]
+          == 0.0);
+    CHECK_FALSE(rig.chain.switch_state(target(), engine::DeviceId{9999}).empty());
+}

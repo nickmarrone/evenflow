@@ -660,3 +660,31 @@ TEST_CASE("Switching a delay off and on makes no click", "[engine][FX-6][FX-2]")
         CHECK(largest_step(heard) < 0.005f);
     }
 }
+
+TEST_CASE("An effect goes from state A to B and back without a click", "[engine][DEV-1][FX-2]")
+{
+    Song song(steady(0.5f, -0.5f));
+    const DeviceId utility = song.add_utility(song.track);
+    const auto switch_state = [&] {
+        song.project.change_device<EffectDevice>(song.track, utility,
+                                                 [](EffectDevice& it) { it.switch_state(); });
+        song.engine.update_mixer(song.project);
+    };
+    song.play();
+    const double in_a = song.settled().first;
+
+    // B is the same as A until something is set in it.
+    switch_state();
+    CHECK(song.settled().first == Approx(in_a));
+    song.project.set_effect_setting(song.track, utility, UtilitySetting::gain, -12.0);
+    song.engine.update_mixer(song.project);
+    const double in_b = song.settled().first;
+    CHECK(in_b < in_a * 0.3);
+
+    for (const double expected : {in_a, in_b}) {
+        switch_state();
+        const RenderedChannels heard = song.render(settled_after);
+        CHECK(static_cast<double>(heard[0].back()) == Approx(expected));
+        CHECK(largest_step(heard) < 0.005f);
+    }
+}

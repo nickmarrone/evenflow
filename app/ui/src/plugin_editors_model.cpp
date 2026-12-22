@@ -64,6 +64,9 @@ std::string PluginEditorsModel::hide_or_show()
 void PluginEditorsModel::follow() noexcept
 {
     try {
+        for (const engine::DeviceId device : host_.editors_to_reopen()) {
+            (void)open(device);
+        }
         for (const engine::DeviceId device : host_.editors()) {
             std::string title = title_of(device);
             std::string& last = titles_[device];

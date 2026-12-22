@@ -345,6 +345,12 @@ void fill_device(Value& entry, const Device& device)
             Kind::describe(kind, writer);
         },
         device);
+    // The settings of the state an effect is not in (DEV-1), once it has been in both.
+    if (const auto* const effect = std::get_if<EffectDevice>(&device);
+        effect != nullptr && !effect->other.empty()) {
+        SettingWriter(entry.add("other", Value::object(true)))
+            .effect("effect", effect->effect, effect->other);
+    }
     // A Stack's colour, only when it has one, and its Layers (STK-1, STK-3).
     if (const auto* const stack = std::get_if<StackDevice>(&device)) {
         if (stack->colour) {
@@ -1168,11 +1174,10 @@ void write_plugin_states(const Project& project, const fs::path& folder,
     if (search.empty()) {
         search.push_back(project.folder() / "state");
     }
-    for (const DeviceId device : plugin_devices(project)) {
-        const fs::path file =
-            state_folder / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin");
-        if (states.current) {
-            if (const std::optional<std::string> state = states.current(device)) {
+    for (const PluginStateFile& wanted : plugin_state_files(project)) {
+        const fs::path file = state_folder / wanted.name;
+        if (const auto& give = wanted.present ? states.current : states.other) {
+            if (const std::optional<std::string> state = give(wanted.device)) {
                 write_if_changed(file, *state, observer);
                 continue;
             }
@@ -1787,6 +1792,14 @@ private:
             if (!chain.empty()) {
                 invalid(entry, in != nullptr ? "a Layer has one Instrument, first in its chain"
                                              : "a track has one Instrument, first in its chain");
+            }
+        }
+        if (auto* const effect = std::get_if<EffectDevice>(&device);
+            effect != nullptr && entry.find("other") != nullptr) {
+            EffectKind kind{};
+            SettingReader(member(entry, "other")).effect("effect", kind, effect->other);
+            if (kind != effect->effect) {
+                invalid(member(entry, "other"), "both states are of the same effect");
             }
         }
         if (auto* const stack = std::get_if<StackDevice>(&device)) {
@@ -2454,6 +2467,22 @@ std::vector<DeviceId> plugin_devices(const Project& project)
     return ids;
 }
 
+std::string plugin_state_file_name(DeviceId device, bool in_b)
+{
+    return std::to_string(static_cast<std::uint64_t>(device)) + (in_b ? "-b.bin" : ".bin");
+}
+
+std::vector<PluginStateFile> plugin_state_files(const Project& project)
+{
+    std::vector<PluginStateFile> files;
+    for (const DeviceId device : plugin_devices(project)) {
+        const bool in_b = project.track_with(device)->device<PluginDevice>(device)->in_b;
+        files.push_back({device, true, plugin_state_file_name(device, in_b)});
+        files.push_back({device, false, plugin_state_file_name(device, !in_b)});
+    }
+    return files;
+}
+
 void save_project(const Project& project, const DurableObserver& observer,
                   const PluginStateSource& states)
 {
@@ -2573,7 +2602,8 @@ void skip_ids_with_state(Project& project, const std::filesystem::path& state_fo
         std::uint64_t id = 0;
         const auto [rest, error] = std::from_chars(name.data(), name.data() + name.size(), id);
         // Ids are counted from 1: none gets near the most that a document can hold.
-        if (error == std::errc{} && rest == name.data() + name.size() && id < (1ULL << 52)) {
+        const std::string_view after(rest, name.data() + name.size());
+        if (error == std::errc{} && (after.empty() || after == "-b") && id < (1ULL << 52)) {
             detail::ProjectFileAccess::skip_id(project, id);
         }
     }

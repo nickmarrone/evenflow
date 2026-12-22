@@ -379,6 +379,29 @@ std::vector<std::string> channel_names()
 }
 
 // A MIDI Track's Instrument (TRK-1, PLG-4).
+// The two buttons of a card for states A and B (DEV-1): one shows the state its device is
+// in and goes to the other, one makes the other the same.
+class StateButtons {
+public:
+    static constexpr int width = 30 + 44;
+
+    void show(bool in_b, bool enabled)
+    {
+        change.setButtonText(in_b ? "B" : "A");
+        copy.setButtonText(in_b ? "> A" : "> B");
+        change.setEnabled(enabled);
+        copy.setEnabled(enabled);
+    }
+    void place(juce::Rectangle<int> area)
+    {
+        change.setBounds(area.removeFromLeft(30));
+        copy.setBounds(area);
+    }
+
+    juce::TextButton change{"A"};
+    juce::TextButton copy{"> B"};
+};
+
 class InstrumentCard final : public Card {
 public:
     InstrumentCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
@@ -405,6 +428,12 @@ public:
         add_button(power_, "Switches the Instrument off: it then plays nothing and is not run",
                    "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_button(states_.change, "Goes from one of the device's two states to the other",
+                   "State A or B");
+        states_.change.onClick = [this] { done(model().switch_state(target_, device_)); };
+        add_button(states_.copy, "Makes the other state the same as this one",
+                   "Copy to the other state");
+        states_.copy.onClick = [this] { done(model().copy_to_other_state(target_, device_)); };
     }
 
     int width() const override { return instrument_width; }
@@ -417,6 +446,7 @@ public:
         power_.setButtonText(enabled_ ? "On" : "Off");
         power_.setEnabled(view.instrument.has_value());
         show_outputs_button(outputs_, view.instrument_outputs);
+        states_.show(view.instrument_in_b, view.instrument.has_value());
         if (pitch_gate_) {
             // The device makes CV, not sound: it has no parameters to list and
             // nothing to switch off.
@@ -465,12 +495,16 @@ public:
         row.removeFromLeft(gap);
         editor_.setBounds(row.removeFromLeft(editor_width));
         place_outputs_button(outputs_);
+        // The second row is full. Beside "Outputs...", whether that is shown or not.
+        states_.place(first_row()
+                          .withTrimmedRight(outputs_width + gap)
+                          .removeFromRight(StateButtons::width));
     }
 
 protected:
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
-        return beside(outputs_);
+        return first_row().withTrimmedRight(outputs_width + gap + StateButtons::width + gap);
     }
 
 private:
@@ -480,6 +514,7 @@ private:
     juce::TextButton parameters_{"Parameters..."};
     juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
+    StateButtons states_;
     engine::DeviceId device_{};
     bool enabled_ = true;
     bool pitch_gate_ = false;
@@ -955,6 +990,12 @@ public:
                    "Switches the effect off: it then passes the audio through and is not run",
                    "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_button(states_.change, "Goes from one of the device's two states to the other",
+                   "State A or B");
+        states_.change.onClick = [this] { done(model().switch_state(target_, device_)); };
+        add_button(states_.copy, "Makes the other state the same as this one",
+                   "Copy to the other state");
+        states_.copy.onClick = [this] { done(model().copy_to_other_state(target_, device_)); };
         add_button(earlier_, "Moves the effect earlier in the chain", "Move earlier");
         earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
         add_button(later_, "Moves the effect later in the chain", "Move later");
@@ -965,7 +1006,10 @@ public:
     }
 
     engine::DeviceId device() const override { return device_; }
-    int width() const override { return built_in_ ? built_in_effect_width : effect_width; }
+    int width() const override
+    {
+        return (built_in_ ? built_in_effect_width : effect_width) + StateButtons::width + gap;
+    }
 
     void update(const ChainModel::View& view) override
     {
@@ -980,6 +1024,7 @@ public:
             crashed_ = found->status.state == InstrumentStatus::State::crashed;
             show_parameters_or_reload(parameters_, found->status);
             show_outputs_button(outputs_, found->outputs);
+            states_.show(found->in_b, true);
             editor_.setEnabled(runs(found->status));
             earlier_.setEnabled(position_ > 0);
             later_.setEnabled(position_ + 1 < view.effects.size());
@@ -990,6 +1035,8 @@ public:
     {
         auto row = second_row();
         power_.setBounds(row.removeFromLeft(power_width));
+        row.removeFromLeft(gap);
+        states_.place(row.removeFromLeft(StateButtons::width));
         row.removeFromLeft(gap);
         earlier_.setBounds(row.removeFromLeft(move_width));
         later_.setBounds(row.removeFromLeft(move_width));
@@ -1015,6 +1062,7 @@ private:
     juce::TextButton parameters_{"Parameters..."};
     juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
+    StateButtons states_;
     juce::TextButton earlier_{"<"};
     juce::TextButton later_{">"};
     bool enabled_ = true;

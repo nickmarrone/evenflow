@@ -277,6 +277,8 @@ public:
         // A Stack (STK-1): `status` is its name, and these are its Layers.
         bool stack = false;
         std::vector<engine::LayerId> layers = {};
+        // In its state B, not A (DEV-1).
+        bool in_b = false;
     };
 
     // One Layer of the Stack shown, with its strip (STK-10).
@@ -363,6 +365,7 @@ public:
         engine::DeviceId instrument_device{};
         // Switched on (TRK-3). Off, the Instrument plays nothing.
         bool instrument_enabled = true;
+        bool instrument_in_b = false; // DEV-1
         OutputsView instrument_outputs;
         SidechainView instrument_sidechain;
         // The pitch and gate device, which takes the Instrument's place: when
@@ -552,6 +555,15 @@ public:
     // process, but stays loaded; an Instrument that is off plays nothing.
     // Switching a device to the state it is in does nothing.
     std::string set_device_enabled(const Target& target, engine::DeviceId device, bool enabled);
+
+    // ---- States A and B (DEV-1) ---------------------------------------------
+
+    // Takes a built-in effect or a plugin from the one of its two states that it is in to
+    // the other. A plugin plays on in the one until the other has loaded.
+    std::string switch_state(const Target& target, engine::DeviceId device);
+    // Makes the other state the same as this one. For a plugin that is no undo step, as its
+    // settings are not in the document.
+    std::string copy_to_other_state(const Target& target, engine::DeviceId device);
 
     // ---- A plugin's further outputs (PLG-61) --------------------------------
 

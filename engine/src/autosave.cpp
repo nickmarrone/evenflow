@@ -128,13 +128,14 @@ bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& 
     // to; the worker only writes it.
     std::vector<std::pair<std::string, std::string>> state_files;
     std::set<std::string> wanted;
-    for (const DeviceId device : plugin_devices(project)) {
-        std::string name = std::to_string(static_cast<std::uint64_t>(device)) + ".bin";
-        wanted.insert(name);
-        if (states.current) {
-            if (std::optional<std::string> state = states.current(device)) {
-                state_files.emplace_back(std::move(name), std::move(*state));
-                states_held_.insert(device);
+    for (PluginStateFile& file : plugin_state_files(project)) {
+        wanted.insert(file.name);
+        if (const auto& give = file.present ? states.current : states.other) {
+            if (std::optional<std::string> state = give(file.device)) {
+                state_files.emplace_back(std::move(file.name), std::move(*state));
+                if (file.present) {
+                    states_held_.insert(file.device);
+                }
             }
         }
     }

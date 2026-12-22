@@ -5,6 +5,7 @@
 
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/modulator.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <map>
@@ -61,7 +62,7 @@ private:
         // The whole Project as it was: its audio is shared.
         engine::Project from;
         std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId> what;
-        std::map<engine::DeviceId, std::string> states{};
+        std::map<engine::DeviceId, engine::PluginStates> states{};
     };
     void hold(std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId> what,
               const std::vector<const std::vector<engine::Device>*>& chains);

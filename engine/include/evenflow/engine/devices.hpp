@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -274,6 +275,9 @@ struct PluginDevice {
     bool enabled = true;
     // What goes into its sidechain input, if it has one (SIDE-1).
     Sidechain sidechain{};
+    // Which of its two states it is in (DEV-1), A or B. The states themselves are not in
+    // the document (PRJ-13): PluginHost has them.
+    bool in_b = false;
 
     static constexpr std::string_view kind = "plugin";
     template <typename Self, typename Settings>
@@ -289,6 +293,7 @@ struct PluginDevice {
         settings.text("name", device.name);
         settings.flag("enabled", device.enabled, true);
         settings.sidechain("sidechain", device.sidechain);
+        settings.flag("in_b", device.in_b, false);
     }
 
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;
@@ -305,6 +310,20 @@ struct EffectDevice {
     // What it listens to, if its effect has a sidechain (SIDE-1): none for one that
     // has not.
     Sidechain sidechain{};
+    // Its two states (DEV-1), A and B, are two sets of `values`. It is in one of them, and
+    // these are the other's; empty, as long as it was never in that, for the same.
+    bool in_b = false;
+    std::vector<double> other{};
+
+    void switch_state()
+    {
+        if (other.empty()) {
+            other = values;
+        }
+        std::swap(values, other);
+        in_b = !in_b;
+    }
+    void copy_to_other() { other = values; }
 
     // One with the settings it starts with. `on_return` selects Mix's default
     // where the effect is added off a Return (FX-4).
@@ -322,6 +341,7 @@ struct EffectDevice {
         if (effect_type(device.effect).sidechain) {
             settings.sidechain("sidechain", device.sidechain);
         }
+        settings.flag("in_b", device.in_b, false);
     }
 
     friend bool operator==(const EffectDevice&, const EffectDevice&) = default;

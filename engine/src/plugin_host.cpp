@@ -6,6 +6,8 @@
 
 #include "plugin_state.hpp"
 
+#include <evenflow/engine/project_file.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,10 +34,10 @@ struct StateFile {
     std::string bytes;
 };
 
-StateFile read_state_file(const std::vector<std::filesystem::path>& folders, DeviceId id)
+StateFile read_state_file(const std::vector<std::filesystem::path>& folders, DeviceId id, bool in_b)
 {
     StateFile result;
-    const std::string name = std::to_string(static_cast<std::uint64_t>(id)) + ".bin";
+    const std::string name = plugin_state_file_name(id, in_b);
     for (const std::filesystem::path& folder : folders) {
         const std::filesystem::path file = folder / name;
         std::error_code ec;
@@ -131,23 +133,49 @@ void PluginHost::set_state_folders(std::vector<std::filesystem::path> folders)
     state_folders_ = std::move(folders);
 }
 
-void PluginHost::start_with(DeviceId device, std::string state)
+void PluginHost::start_with(DeviceId device, PluginStates states, bool in_b)
 {
-    std::erase_if(start_states_, [device](const auto& held) { return held.first == device; });
-    start_states_.emplace_back(device, std::move(state));
+    HeldStates& held = hold_states(device, in_b);
+    held.in_b = in_b;
+    held.states[in_b ? 1 : 0] = std::move(states.present);
+    held.states[in_b ? 0 : 1] = std::move(states.other);
 }
 
-const std::string* PluginHost::start_state(DeviceId device) const noexcept
+const PluginHost::HeldStates* PluginHost::held_states(DeviceId device) const noexcept
 {
-    const auto held =
-        std::ranges::find(start_states_, device, &std::pair<DeviceId, std::string>::first);
-    return held != start_states_.end() ? &held->second : nullptr;
+    const auto held = std::ranges::find(held_states_, device, &HeldStates::id);
+    return held != held_states_.end() ? &*held : nullptr;
+}
+
+PluginHost::HeldStates& PluginHost::hold_states(DeviceId device, bool in_b)
+{
+    const auto held = std::ranges::find(held_states_, device, &HeldStates::id);
+    if (held != held_states_.end()) {
+        return *held;
+    }
+    held_states_.push_back({.id = device, .in_b = in_b});
+    return held_states_.back();
+}
+
+std::vector<std::filesystem::path> PluginHost::state_folders() const
+{
+    return !state_folders_.empty() ? state_folders_ : std::vector{own_states_};
+}
+
+std::optional<std::string> PluginHost::kept_state(DeviceId device, bool in_b) const
+{
+    if (const HeldStates* const held = held_states(device);
+        held != nullptr && held->states[in_b ? 1 : 0]) {
+        return held->states[in_b ? 1 : 0];
+    }
+    StateFile file = read_state_file(state_folders(), device, in_b);
+    return file.found && !file.unreadable ? std::optional(std::move(file.bytes)) : std::nullopt;
 }
 
 void PluginHost::forget() noexcept
 {
     entries_.clear();
-    start_states_.clear();
+    held_states_.clear();
     prune_cells();
 }
 
@@ -209,7 +237,10 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
             continue;
         }
         entry.used = true;
-        if (entry.job != nullptr) {
+        if (entry.in_b != device.in_b) {
+            switch_state(entry, device);
+        }
+        if (entry.job != nullptr && entry.plugin == nullptr) {
             return {.plugin = nullptr, .loading = true, .latency = entry.latency};
         }
         if (entry.crashed) {
@@ -250,7 +281,12 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         return {.plugin = entry.plugin, .loading = false, .latency = entry.latency};
     }
     Entry entry{.id = device.id, .format = device.format, .plugin_id = device.plugin_id,
-                .plugin = nullptr, .job = nullptr, .cell = nullptr, .used = true};
+                .plugin = nullptr, .job = nullptr, .in_b = device.in_b, .cell = nullptr,
+                .used = true};
+    // It may have been away while the user went back to before a switch.
+    if (const HeldStates* const held = held_states(device.id); held != nullptr) {
+        hold_states(device.id, held->in_b).in_b = device.in_b;
+    }
     load(entry, device);
     entries_.push_back(std::move(entry));
     const Entry& added = entries_.back();
@@ -264,6 +300,7 @@ void PluginHost::load(Entry& entry, const PluginDevice& device)
 {
     entry.job = start_load(entry, device);
     if (entry.job == nullptr) {
+        entry.plugin = nullptr;
         entry.latency = 0; // missing
         return;
     }
@@ -281,6 +318,7 @@ void PluginHost::finish_load(Entry& entry)
     const std::shared_ptr<LoadJob> job = std::move(entry.job);
     entry.job = nullptr;
     entry.plugin = std::move(job->result);
+    entry.plugin_in_b = entry.in_b;
     entry.state_refused = job->state_refused;
     entry.reload_folders.clear();
     if (job->crashed) {
@@ -397,26 +435,27 @@ std::vector<DevicePluginEdit> PluginHost::take_edits()
 
 PluginStateAnswer PluginHost::state(DeviceId device)
 {
-    const std::shared_ptr<HostedPlugin> plugin = find(device);
-    if (state_refused(device)) {
-        return {};
-    }
-    const std::string* const start = start_state(device);
-    if (plugin == nullptr) {
+    const auto entry = std::ranges::find(entries_, device, &Entry::id);
+    const HeldStates* const held = held_states(device);
+    if (entry == entries_.end() || entry->plugin == nullptr || entry->switching()) {
         // One that crashed may have moved on from there.
-        return start != nullptr && std::ranges::count(crashed(), device) == 0
-                   ? PluginStateAnswer{.state = *start}
+        return held != nullptr && (entry == entries_.end() || !entry->crashed)
+                   ? PluginStateAnswer{.state = held->states[held->in_b ? 1 : 0]}
                    : PluginStateAnswer{};
     }
+    if (entry->state_refused) {
+        return {};
+    }
     try {
+        const std::shared_ptr<HostedPlugin> plugin = entry->plugin;
         std::optional<std::string> bytes = plugin->sandbox().save_state(plugin->slot());
         if (!bytes) {
             return {};
         }
         std::string state = write_plugin_state(
             {.bytes = std::move(*bytes), .values = plugin->parameters().held_values()});
-        if (start != nullptr) {
-            start_with(device, state);
+        if (held != nullptr) {
+            hold_states(device, held->in_b).states[held->in_b ? 1 : 0] = state;
         }
         return {.state = std::move(state)};
     } catch (const SandboxError&) {
@@ -424,14 +463,84 @@ PluginStateAnswer PluginHost::state(DeviceId device)
     }
 }
 
-std::optional<std::string> PluginHost::state_to_copy(DeviceId device)
+PluginStates PluginHost::states_to_copy(DeviceId device)
 {
-    if (PluginStateAnswer answer = state(device); answer.state) {
-        return std::move(answer.state);
+    const auto entry = std::ranges::find(entries_, device, &Entry::id);
+    const HeldStates* const held = held_states(device);
+    const bool in_b = entry != entries_.end() ? entry->in_b : held != nullptr && held->in_b;
+    PluginStates states{.present = state(device).state, .other = kept_state(device, !in_b)};
+    if (!states.present) {
+        states.present = kept_state(device, in_b);
     }
-    StateFile file = read_state_file(
-        !state_folders_.empty() ? state_folders_ : std::vector{own_states_}, device);
-    return file.found && !file.unreadable ? std::optional(std::move(file.bytes)) : std::nullopt;
+    return states;
+}
+
+std::optional<std::string> PluginHost::other_state(DeviceId device) const
+{
+    const HeldStates* const held = held_states(device);
+    return held != nullptr ? held->states[held->in_b ? 0 : 1] : std::nullopt;
+}
+
+bool PluginHost::copy_to_other_state(DeviceId device)
+{
+    const auto entry = std::ranges::find(entries_, device, &Entry::id);
+    std::optional<std::string> present = states_to_copy(device).present;
+    if (entry == entries_.end() || !present) {
+        return false;
+    }
+    HeldStates& held = hold_states(device, entry->in_b);
+    held.states[entry->in_b ? 1 : 0] = present;
+    held.states[entry->in_b ? 0 : 1] = std::move(present);
+    return true;
+}
+
+void PluginHost::switch_state(Entry& entry, const PluginDevice& device)
+{
+    // The state it leaves is kept as it is now. The other is the same if it was never in
+    // that one.
+    const std::size_t from = entry.in_b ? 1 : 0;
+    const std::size_t to = device.in_b ? 1 : 0;
+    std::optional<std::string> left = state(entry.id).state;
+    const std::optional<std::string> other = kept_state(entry.id, device.in_b);
+    HeldStates& held = hold_states(entry.id, entry.in_b);
+    if (left) {
+        held.states[from] = left;
+    } else if (!other) {
+        left = kept_state(entry.id, entry.in_b);
+    }
+    if (!held.states[to]) {
+        held.states[to] = other ? other : left;
+    }
+    if (editor_state(entry.id) != PluginEditorState::closed) {
+        // What is set in it from here on would go with the instance.
+        entry.reopen_editor = true;
+        try {
+            close_editor(entry.id);
+        } catch (const SandboxError&) {
+            // It goes with the instance in any case.
+        }
+    }
+    held.in_b = device.in_b;
+    entry.in_b = device.in_b;
+    if (entry.plugin != nullptr && entry.plugin_in_b == entry.in_b) {
+        entry.job = nullptr; // back before the other was ready
+    } else if (entry.plugin != nullptr || entry.job != nullptr) {
+        load(entry, device);
+    }
+}
+
+std::vector<DeviceId> PluginHost::editors_to_reopen()
+{
+    std::vector<DeviceId> devices;
+    for (Entry& entry : entries_) {
+        if (entry.reopen_editor && entry.job == nullptr) {
+            entry.reopen_editor = false;
+            if (entry.plugin != nullptr) {
+                devices.push_back(entry.id);
+            }
+        }
+    }
+    return devices;
 }
 
 std::vector<PluginParameter> PluginHost::parameters(DeviceId device)
@@ -479,7 +588,10 @@ std::optional<PluginParameter> PluginHost::parameter(DeviceId device,
 bool PluginHost::set_parameter(DeviceId device, std::uint32_t parameter, double value) noexcept
 {
     const std::shared_ptr<HostedPlugin> plugin = find(device);
-    if (plugin == nullptr || !std::isfinite(value)) {
+    if (plugin == nullptr || !std::isfinite(value)
+        || std::ranges::any_of(entries_, [device](const Entry& entry) {
+               return entry.id == device && entry.switching();
+           })) {
         return false;
     }
     return plugin->parameters().set(parameter, value);
@@ -648,14 +760,14 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
     auto job = std::make_shared<LoadJob>();
     entry.cell = cell_for(*installed, device.id);
     std::vector<std::filesystem::path> folders =
-        !entry.reload_folders.empty() ? entry.reload_folders
-        : !state_folders_.empty()     ? state_folders_
-                                      : std::vector{own_states_};
-    const std::string* const held = start_state(device.id);
-    std::optional<std::string> start = held != nullptr ? std::optional(*held) : std::nullopt;
+        !entry.reload_folders.empty() ? entry.reload_folders : state_folders();
+    const HeldStates* const held = held_states(device.id);
+    std::optional<std::string> start =
+        held != nullptr ? held->states[device.in_b ? 1 : 0] : std::nullopt;
     loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
-                   folders = std::move(folders), device_id = device.id, start = std::move(start),
+                   folders = std::move(folders), device_id = device.id, in_b = device.in_b,
+                   start = std::move(start),
                    sidechain = device.sidechain.source.has_value()] {
         std::shared_ptr<Sandbox> sandbox;
         try {
@@ -679,7 +791,7 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                     file_read.found = true;
                     file_read.bytes = *start;
                 } else {
-                    file_read = read_state_file(folders, device_id);
+                    file_read = read_state_file(folders, device_id, in_b);
                 }
                 std::optional<PluginState> state = read_plugin_state(file_read.bytes);
                 SandboxSlot slot = sandbox->load(format, file, id, rate, frames, sidechain);
