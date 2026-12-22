@@ -7,6 +7,7 @@
 
 #include "audio_controller.hpp"
 #include "parts.hpp"
+#include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/look.hpp>
 #include "chain_view.hpp"
 #include "clip_view.hpp"
@@ -14,6 +15,7 @@
 #include "grid_view.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
+#include "left_panel.hpp"
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
 #include "modulation_view.hpp"
@@ -131,23 +133,22 @@ private:
     juce::TextButton settings_{"Settings..."};
 };
 
-// The window's content: the transport bar at the top (UI-1), the Grid in the
-// middle with the mixer strips under it, the detail area (UI-4) of the selected
-// track's chain and the selected clip, then a line saying whether audio runs,
-// and the problems status area (UI-22) at the bottom.
+// The window's content (UI-50): the transport bar at the top, the Grid with the mixer
+// strips under it, the lower area, the left panel beside them, and the status bar with
+// the problems (UI-22) and whether audio runs.
 class MainView final : public juce::Component, private juce::FocusChangeListener {
 public:
-    static constexpr int status_area_height = 52; // two messages
-    static constexpr int audio_status_height = 28;
-    // The Grid keeps at least this much, as long as the detail area has its own least.
-    static constexpr int min_grid_height = 180;
+    // Beside the state of the audio in the status bar.
+    static constexpr int audio_status_width = 560;
 
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, PluginEditorsModel& editors, PresetsModel& presets,
              const PluginCatalog& plugins, AudioController& audio,
-             juce::KeyListener& keys, std::function<void()> show_settings)
-        : session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
+             juce::KeyListener& keys, std::function<void()> show_settings, FrameChoices& choices,
+             std::function<void()> keep_choices)
+        : choices_(choices), keep_choices_(std::move(keep_choices)),
+          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
@@ -155,7 +156,8 @@ public:
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
           modulation_(modulation_model_, presets),
           clip_(clips, notes), scene_(session.grid()),
-          detail_(grid, chain_, modulation_, clip_, scene_),
+          detail_(grid, chain_, modulation_, clip_, scene_, modulation_model_),
+          left_(modulation_model_),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -173,6 +175,10 @@ public:
         clip_.setTitle("Clip");
         status_.setTitle("Audio status");
         problems_.setTitle("Problems");
+        detail_.setTitle("Lower area");
+        left_.setTitle("Left panel");
+        scene_.setTitle("Scene");
+        addAndMakeVisible(left_);
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(detail_);
@@ -187,7 +193,26 @@ public:
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
-        mixer_.on_height_changed = [this] { resized(); };
+        mixer_.hide_rows(choices_.hidden_rows);
+        mixer_.on_height_changed = [this] {
+            // Also when the number of Sends changes, which is no choice.
+            if (auto hidden = mixer_.hidden_rows(); hidden != choices_.hidden_rows) {
+                choices_.hidden_rows = std::move(hidden);
+                keep_choices_();
+            }
+            resized();
+        };
+        left_.on_fold = [this] {
+            choices_.left_open = !frame().left_open;
+            changed();
+        };
+        detail_.on_height_dragged = [this](int height) {
+            choices_.lower_height = std::max(1, height);
+            // What the window has room for, so that a drag back moves it at once.
+            choices_.lower_height = frame().lower.height;
+            changed();
+        };
+        detail_.on_fill = [this] { fill_or_restore(); };
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         problems_.on_media_clicked = [this] {
             juce::PopupMenu menu;
@@ -207,6 +232,13 @@ public:
     }
 
     GridView& grid() { return grid_; }
+
+    // The lower area fills the window, or gives the Grid its place back (UI-54).
+    void fill_or_restore()
+    {
+        choices_.lower_fills = !choices_.lower_fills;
+        changed();
+    }
 
     ~MainView() override
     {
@@ -276,24 +308,23 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds();
-        transport_bar_.setBounds(area.removeFromTop(48));
-        problems_.setBounds(area.removeFromBottom(status_area_height));
-        status_.setBounds(area.removeFromBottom(audio_status_height));
-        // The strips get the height they want, up to a part of the window. The
-        // Grid and the detail area share what their fixed rows leave: the rows
-        // that can be hidden, their outputs and Sends, come from the Grid.
-        const int mixer_height = std::clamp(
-            mixer_.wanted_height(), MixerView::min_height,
-            std::max(MixerView::min_height,
-                     std::min(area.getHeight() * 2 / 5,
-                              area.getHeight() - DetailArea::min_height - min_grid_height)));
-        const int shared = area.getHeight() - mixer_height;
-        const int detail_share = (area.getHeight() - MixerView::min_height) * 11 / 20;
-        detail_.setBounds(area.removeFromBottom(std::max(
-            DetailArea::min_height, std::min(detail_share, shared - min_grid_height))));
-        mixer_.setBounds(area.removeFromBottom(mixer_height));
-        grid_.setBounds(area);
+        const Frame now = frame();
+        const auto place = [](juce::Component& area, const FrameArea& where) {
+            area.setBounds(where.x, where.y, where.width, where.height);
+        };
+        left_.show_open(now.left_open);
+        detail_.show_filled(choices_.lower_fills);
+        grid_.setVisible(!choices_.lower_fills);
+        mixer_.setVisible(!choices_.lower_fills);
+        place(transport_bar_, now.transport);
+        place(left_, now.left);
+        place(grid_, now.grid);
+        place(mixer_, now.strips);
+        place(detail_, now.lower);
+        auto status = juce::Rectangle<int>(now.status.x, now.status.y, now.status.width,
+                                           now.status.height);
+        status_.setBounds(status.removeFromRight(audio_status_width).withHeight(30));
+        problems_.setBounds(status);
     }
 
 private:
@@ -308,6 +339,21 @@ private:
     }
 
     enum class Part { grid, chain, modulation, other };
+
+    [[nodiscard]] Frame frame() const
+    {
+        return frame_of(getWidth(), getHeight(), choices_,
+                        {.strips_least = MixerView::min_height,
+                         .strips_whole = mixer_.wanted_height(),
+                         .lower_least = DetailArea::min_height,
+                         .lower_wanted = DetailArea::wanted_height});
+    }
+
+    void changed()
+    {
+        resized();
+        keep_choices_();
+    }
 
     void globalFocusChanged(juce::Component* focused) override
     {
@@ -338,6 +384,8 @@ private:
     }
 
     Part part_ = Part::grid;
+    FrameChoices& choices_;
+    std::function<void()> keep_choices_;
     ProjectSession& session_;
     Clipboard clipboard_;
     AudioController& audio_;
@@ -353,6 +401,7 @@ private:
     ClipView clip_;
     SceneView scene_;
     DetailArea detail_; // shows the four above
+    LeftPanel left_;
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
@@ -383,6 +432,7 @@ enum CommandId : juce::CommandID {
     redo_command,
     history_command,
     plugin_windows_command,
+    fill_command,
     new_command,
     report_command,
 };
@@ -429,6 +479,7 @@ public:
             return menu;
         }
         if (index == 2) {
+            menu.addCommandItem(&commands_, fill_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
@@ -459,27 +510,31 @@ public:
                ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
                PluginEditorsModel& editors, PresetsModel& presets, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
-               std::function<void()> show_settings)
+               std::function<void()> show_settings, FrameChoices& choices,
+               std::function<void()> keep_choices)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()),
-          show_settings_(std::move(show_settings))
+          show_settings_(std::move(show_settings)), choices_(choices),
+          keep_choices_(std::move(keep_choices))
     {
         setUsingNativeTitleBar(true);
         setMenuBar(&menu);
         addKeyListener(&keys_);
         show_project();
         setResizable(true, true);
+        // The least size is the content's (UI-53); the menus stand above it.
+        setResizeLimits(frame_least_width, frame_least_height, 1 << 15, 1 << 15);
         // Tall enough for some rows of the Grid above the detail area, if
         // the screen is.
         int height = 900;
         if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
             height = std::min(height, juce::roundToInt(screen->userBounds.getHeight()) - 40);
         }
-        centreWithSize(1280, height);
+        centreWithSize(1440, std::max(height, frame_least_height));
         setVisible(true);
     }
 
@@ -503,7 +558,7 @@ public:
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
                                      presets_,
                                      plugins_, audio_,
-                                     keys_, show_settings_),
+                                     keys_, show_settings_, choices_, keep_choices_),
                         false);
         show_title();
     }
@@ -550,6 +605,8 @@ private:
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
     std::function<void()> show_settings_;
+    FrameChoices& choices_;
+    std::function<void()> keep_choices_;
 };
 
 // The system and what it runs on, for a report.
@@ -606,6 +663,7 @@ public:
             engine_, path_of(scratch_folder_), engine::MediaServices{}, ProjectSession::Clock{},
             preferences_.default_launch_quantization);
         use_preferences();
+        choices_ = load_frame_choices(path_of(settings_folder()));
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         load_midi_ports();
         audio_.start();
@@ -619,7 +677,8 @@ public:
         window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
                                                *editors_, *presets_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
-                                               [this] { show_settings(); });
+                                               [this] { show_settings(); }, choices_,
+                                               [this] { keep_choices(); });
         status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
         if (!preferences_trouble.empty()) {
             status_.report(preferences_problem, "Using the default preferences: "
@@ -656,6 +715,10 @@ public:
 #endif
         edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
+        if (choices_timer_.running()) {
+            choices_timer_.stopTimer();
+            (void)save_frame_choices(path_of(settings_folder()), choices_);
+        }
         upkeep_.reset();
         // A scan still running ends at once, even if a plugin hangs in it, so
         // quitting never waits for it (PLG-2).
@@ -716,7 +779,7 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, report_command});
+                           history_command, plugin_windows_command, fill_command, report_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -792,6 +855,12 @@ public:
             info.setActive(editors_ != nullptr && editors_->any_open());
             break;
         }
+        case fill_command:
+            info.setInfo("Fill Window with Lower Area",
+                         "Makes the lower area fill the window, or brings the Grid back", "View", 0);
+            info.addDefaultKeypress('l', command);
+            info.setTicked(choices_.lower_fills);
+            break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
@@ -935,6 +1004,12 @@ public:
         case plugin_windows_command:
             hide_or_show_plugin_windows();
             return true;
+        case fill_command:
+            if (main_view() != nullptr) {
+                main_view()->fill_or_restore();
+                commands_.commandStatusChanged();
+            }
+            return true;
         case copy_command:
         case paste_command:
             return copy_or_paste(info.commandID == copy_command);
@@ -997,6 +1072,16 @@ private:
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_autosave_interval(preferences_.autosave_interval);
+    }
+
+    // The sizes of the window (UI-55). A drag changes them many times, so they are written
+    // once it rests.
+    void keep_choices()
+    {
+        choices_timer_.start(500, [this] {
+            choices_timer_.stopTimer();
+            (void)save_frame_choices(path_of(settings_folder()), choices_);
+        });
     }
 
     void save_preferences()
@@ -1546,6 +1631,7 @@ private:
     // Calls a function now and then on the message thread.
     class PollTimer final : private juce::Timer {
     public:
+        [[nodiscard]] bool running() const { return isTimerRunning(); }
         void start(int milliseconds, std::function<void()> tick)
         {
             tick_ = std::move(tick);
@@ -1573,6 +1659,7 @@ private:
     StatusModel status_;
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;
+    FrameChoices choices_; // of the window
     std::unique_ptr<UnsavedChangesGuard> guard_;
     // The scan for plugins and the chain area's model, which refer to the
     // session and the engine.
@@ -1589,6 +1676,7 @@ private:
     PollTimer upkeep_timer_;
     // Hands the engine the last of a drag (ProjectEditor::poll()).
     PollTimer edits_timer_;
+    PollTimer choices_timer_;
     std::unique_ptr<Upkeep> upkeep_;
     AudioController audio_{engine_, status_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;

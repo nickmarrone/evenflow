@@ -1098,7 +1098,60 @@ void GridView::timerCallback()
     sync_structure();
     name_buttons();
     drag_scroll();
-    repaint();
+    repaint_changed();
+}
+
+std::vector<GridView::SeenSlot> GridView::visible_slots() const
+{
+    using Kind = GridModel::Selection::Kind;
+    std::vector<SeenSlot> seen;
+    const auto sight = body_->getLocalArea(&body_clip_, body_clip_.getLocalBounds());
+    const auto selection = model_.selection();
+    const bool slot_selected = selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
+    const auto columns = this->columns();
+    for (std::size_t column = 0; column < columns.size(); ++column) {
+        for (std::size_t scene = 0; scene < scenes_shown(); ++scene) {
+            const auto bounds = slot_bounds(column, scene);
+            if (!bounds.intersects(sight)) {
+                continue;
+            }
+            SeenSlot one{bounds, model_.slot(columns[column], scene),
+                         slot_selected && selection.track == columns[column]
+                             && selection.scene == scene};
+            // Its bar moves by whole pixels.
+            one.slot.progress = std::floor(one.slot.progress * bounds.getWidth());
+            seen.push_back(std::move(one));
+        }
+    }
+    return seen;
+}
+
+void GridView::repaint_changed()
+{
+    // Once a second all the same, should anything have been missed here.
+    const bool all = drag_.active || ++ticks_ % refreshes_per_second == 0;
+    const juce::uint32 blink = juce::Time::getMillisecondCounter() / pending_blink_ms;
+    const bool blinks = std::exchange(seen_blink_, blink) != blink;
+    const auto compare = [all, blinks](juce::Component& pane, auto& seen, auto now, auto pending) {
+        if (all || seen.size() != now.size()) {
+            pane.repaint();
+        } else {
+            for (std::size_t n = 0; n < now.size(); ++n) {
+                if (seen[n] != now[n] || (blinks && pending(now[n]))) {
+                    pane.repaint(seen[n].bounds.getUnion(now[n].bounds).expanded(1));
+                }
+            }
+        }
+        seen = std::move(now);
+    };
+    const auto part_pending = [](const PaintedPart& part) { return part.pending; };
+    // The bars of the Groups are above the names, and go from one to the next.
+    if (auto tracks = header_->painted_parts(); all || tracks != seen_tracks_) {
+        header_->repaint();
+        seen_tracks_ = std::move(tracks);
+    }
+    compare(*scenes_view_, seen_scenes_, scenes_view_->painted_parts(), part_pending);
+    compare(*body_, seen_slots_, visible_slots(), [](const SeenSlot& one) { return one.slot.pending; });
 }
 
 void GridView::drag_scroll()

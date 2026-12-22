@@ -2,6 +2,7 @@
 
 #include "device_card.hpp"
 
+#include "fold_button.hpp"
 #include "parts.hpp"
 
 #include <algorithm>
@@ -71,38 +72,8 @@ private:
     }
 };
 
-class DeviceCard::Fold final : public juce::Button {
-public:
-    explicit Fold(const juce::String& name) : juce::Button(name) {}
-
-    void show(const juce::String& name, bool folded)
-    {
-        setTitle((folded ? "Open " : "Fold ") + name);
-        folded_ = folded;
-        repaint();
-    }
-
-private:
-    void paintButton(juce::Graphics& g, bool over, bool down) override
-    {
-        parts::paint_shape(g, getLocalBounds().toFloat(), look::button(false));
-        const auto centre = getLocalBounds().toFloat().getCentre();
-        const float out = folded_ ? 2.5F : -2.5F;
-        juce::Path arrows;
-        for (const float x : {-3.0F, 3.0F}) {
-            arrows.startNewSubPath(centre.translated(x - out, -5.0F));
-            arrows.lineTo(centre.translated(x + out, 0.0F));
-            arrows.lineTo(centre.translated(x - out, 5.0F));
-        }
-        g.setColour(parts::to_juce(over || down ? look::live : look::ink));
-        g.strokePath(arrows, juce::PathStrokeType(1.8F));
-    }
-
-    bool folded_ = false;
-};
-
 DeviceCard::DeviceCard(const juce::String& name)
-    : name_(name), power_(std::make_unique<Power>(name)), fold_(std::make_unique<Fold>(name))
+    : name_(name), power_(std::make_unique<Power>(name)), fold_(std::make_unique<FoldButton>(name))
 {
     setTitle(name);
     power_->setToggleState(true, juce::dontSendNotification);

@@ -23,6 +23,7 @@ add_library(evenflow_app_ui
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/look.cpp
+    ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
     ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
@@ -154,6 +155,7 @@ if(EVENFLOW_WITH_JACK)
         src/control_cell.cpp
         src/device_card.cpp
         src/detail_area.cpp
+        src/left_panel.cpp
         src/next_action_editor.cpp
         src/scene_view.cpp
         src/note_editor_view.cpp

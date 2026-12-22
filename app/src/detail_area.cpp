@@ -8,29 +8,44 @@ namespace evenflow::app {
 
 namespace {
 constexpr int refreshes_per_second = 30;
-constexpr int buttons_height = 24;
+constexpr int buttons_height = 34;
 constexpr int button_width = 80;
 } // namespace
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
-                       ClipView& clip, SceneView& scene)
+                       ClipView& clip, SceneView& scene,
+                       const ModulationModel& sources)
     : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
-      selection_(grid.selection()), selections_(grid.selections())
+      sources_(sources), selection_(grid.selection()), selections_(grid.selections()),
+      source_selections_(sources.selections())
 {
-    for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_}) {
-        button->setClickingTogglesState(true);
-        button->setRadioGroupId(1);
+    for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_}) {
+        // Not a radio group: JUCE clicks the button it turns off, which would show its tab.
+        button->setToggleable(true);
+        button->setClickingTogglesState(false);
         addAndMakeVisible(*button);
     }
     chain_button_.setTitle("Show the chain");
-    chain_button_.setTooltip("Shows the selected track's or Main's chain, and the LFOs");
-    chain_button_.onClick = [this] { show(Shown::chain); };
+    chain_button_.setTooltip("Shows the selected track's or Main's chain");
+    chain_button_.onClick = [this] { pick(Shown::chain); };
     clip_button_.setTitle("Show the clip");
     clip_button_.setTooltip("Shows the selected clip");
-    clip_button_.onClick = [this] { show(Shown::clip); };
+    clip_button_.onClick = [this] { pick(Shown::clip); };
     scene_button_.setTitle("Show the Scene");
     scene_button_.setTooltip("Shows the tempo and the time signature that the selected Scene sets");
-    scene_button_.onClick = [this] { show(Shown::scene); };
+    scene_button_.onClick = [this] { pick(Shown::scene); };
+    source_button_.setTitle("Show the Source");
+    source_button_.setTooltip("Shows the settings and the mappings of the selected Source");
+    source_button_.onClick = [this] { pick(Shown::source); };
+    fill_.setTitle("Fill the window");
+    fill_.setTooltip("Makes the lower area fill the window, or brings the Grid back");
+    fill_.onClick = [this] {
+        if (on_fill) {
+            on_fill();
+        }
+    };
+    addAndMakeVisible(fill_);
+    addAndMakeVisible(edge_);
     addChildComponent(chain_);
     addChildComponent(modulation_);
     addChildComponent(clip_);
@@ -48,18 +63,37 @@ DetailArea::~DetailArea()
 
 void DetailArea::show(Shown shown)
 {
-    (shown == Shown::clip    ? clip_button_
-     : shown == Shown::scene ? scene_button_
-                             : chain_button_)
-        .setToggleState(true, juce::dontSendNotification);
+    const auto light = [shown](juce::Button& button, Shown tab) {
+        button.setToggleState(shown == tab, juce::dontSendNotification);
+    };
+    light(chain_button_, Shown::chain);
+    light(clip_button_, Shown::clip);
+    light(scene_button_, Shown::scene);
+    light(source_button_, Shown::source);
     clip_.setVisible(shown == Shown::clip);
     scene_.setVisible(shown == Shown::scene);
     chain_.setVisible(shown == Shown::chain);
-    modulation_.setVisible(shown == Shown::chain);
+    modulation_.setVisible(shown == Shown::source);
+}
+
+void DetailArea::pick(Shown shown)
+{
+    // What was selected just before the click does not take the tab back.
+    follow();
+    show(shown);
 }
 
 void DetailArea::timerCallback()
 {
+    follow();
+}
+
+void DetailArea::follow()
+{
+    if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
+        source_selections_ = picked;
+        show(Shown::source);
+    }
     const GridModel::Selection selection = grid_.selection();
     const std::uint64_t selections = grid_.selections();
     if (selection == selection_ && selections == selections_) {
@@ -69,8 +103,6 @@ void DetailArea::timerCallback()
     selections_ = selections;
     if (selection.kind == GridModel::Selection::Kind::clip) {
         show(Shown::clip);
-    } else if (selection.kind == GridModel::Selection::Kind::scene) {
-        show(Shown::scene);
     } else if (selection.kind == GridModel::Selection::Kind::track
                || selection.kind == GridModel::Selection::Kind::main) {
         show(Shown::chain);
@@ -85,16 +117,59 @@ void DetailArea::paint(juce::Graphics& g)
 void DetailArea::resized()
 {
     auto area = getLocalBounds();
-    auto buttons = area.removeFromTop(buttons_height).reduced(4, 1);
+    auto buttons = area.removeFromTop(buttons_height).reduced(6, 4);
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     scene_button_.setBounds(buttons.removeFromLeft(button_width));
+    buttons.removeFromLeft(4);
+    source_button_.setBounds(buttons.removeFromLeft(button_width));
+    fill_.setBounds(buttons.removeFromRight(button_width));
+    edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
+    edge_.toBack();
     clip_.setBounds(area);
     scene_.setBounds(area);
-    chain_.setBounds(area.removeFromTop(ChainView::preferred_height));
+    chain_.setBounds(area);
     modulation_.setBounds(area);
+}
+
+void DetailArea::show_filled(bool filled)
+{
+    fill_.setToggleState(filled, juce::dontSendNotification);
+    edge_.setVisible(!filled);
+}
+
+DetailArea::Edge::Edge(DetailArea& area) : area_(area)
+{
+    setTitle("Height of the lower area");
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+}
+
+void DetailArea::Edge::paint(juce::Graphics& g)
+{
+    g.setColour(parts::to_juce(look::edge));
+    const auto lines = getLocalBounds()
+                           .withTrimmedRight(button_width + 16)
+                           .removeFromRight(20)
+                           .withSizeKeepingCentre(20, 10);
+    for (int line = 0; line < 3; ++line) {
+        g.fillRect(lines.getX(), lines.getY() + line * 4, lines.getWidth(), 1);
+    }
+}
+
+void DetailArea::Edge::mouseDown(const juce::MouseEvent& event)
+{
+    height_ = area_.getHeight();
+    from_ = event.getScreenY();
+}
+
+void DetailArea::Edge::mouseDrag(const juce::MouseEvent& event)
+{
+    if (area_.on_height_dragged) {
+        // On the screen, since the edge moves with the area.
+        area_.on_height_dragged(height_ + from_ - event.getScreenY());
+    }
 }
 
 } // namespace evenflow::app

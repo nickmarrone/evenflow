@@ -34,6 +34,7 @@ add_executable(evenflow_tests
     app/grid_model_test.cpp
     app/history_model_test.cpp
     app/look_test.cpp
+    app/window_frame_test.cpp
     app/main_chain_test.cpp
     app/media_relink_test.cpp
     app/meter_model_test.cpp

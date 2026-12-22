@@ -345,6 +345,9 @@ void AppLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width
                                       float position, float low, float high,
                                       juce::Slider::SliderStyle kind, juce::Slider& slider)
 {
+    if (slider.isBar() && !slider.isEnabled()) {
+        return; // its value would not be read on a filled bar
+    }
     if (slider.isBar() || slider.isTwoValue() || slider.isThreeValue()) {
         LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, position, low, high, kind, slider);
         return;

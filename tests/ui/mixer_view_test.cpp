@@ -141,6 +141,7 @@ TEST_CASE("The meters show what plays, and keep a clip until it is cleared",
 TEST_CASE("The strips follow the tracks", "[ui][UI-3]")
 {
     AppWindow app;
+    heighten(app);
     add_midi_track(app);
     app.set({"Mixer", "slider:MIDI 1 volume"}, "-3");
     app.right_click({"Grid", "track:MIDI 1"});
@@ -171,6 +172,7 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
           "[ui][SEND-2][SEND-3][SEND-4][UI-31]")
 {
     AppWindow app;
+    heighten(app);
     const Path show{"Mixer", "button:Sends"};
     CHECK_FALSE(app.part(show).enabled);
     app.click({"Grid", "Add..."});
@@ -234,6 +236,7 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
 TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
 {
     AppWindow app{{.prepare = offer_cue}};
+    heighten(app);
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.wait_value(output, "Main");
     app.choose(output, "Cue");
@@ -255,6 +258,7 @@ TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
 TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][UI-31]")
 {
     AppWindow app;
+    heighten(app);
     const Path delay{"Mixer", "slider:Audio 1 delay"};
     const Path unit{"Mixer", "button:Audio 1 delay unit"};
     const Path show{"Mixer", "button:Delays"};
@@ -284,6 +288,7 @@ TEST_CASE("A strip shows its output missing while the device lacks it",
           "[ui][TRK-22][serial]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cue}};
+    heighten(app);
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.choose(output, "Cue");
     app.wait_value(output, "Cue");
@@ -304,6 +309,7 @@ TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
           "[ui][TRK-23][TRK-24][TRK-25][UI-31]")
 {
     AppWindow app;
+    heighten(app);
     add_midi_track(app);
     const Path input{"Mixer", "choice:Audio 1 input"};
     const Path tap{"Mixer", "choice:Audio 1 input tap point"};
@@ -340,6 +346,7 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
           "[ui][TRK-20][TRK-27]")
 {
     AppWindow app;
+    heighten(app);
     app.click({"Grid", "Add..."});
     app.pick({"Add Audio Track"});
     const Path output{"Mixer", "choice:Audio 1 output"};

@@ -348,7 +348,8 @@ TEST_CASE("The JACK client tells the longest latency of what its outputs play in
     slow.connect(name + ":Main L");
     slower.connect(name + ":Main R");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (client.output_latency_frames() < 4321 && std::chrono::steady_clock::now() < deadline) {
+    // PipeWire may give other values, far higher ones too, before it settles.
+    while (client.output_latency_frames() != 4321 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     CHECK(client.output_latency_frames() == 4321);

@@ -19,6 +19,8 @@ struct PaintedPart {
     bool selected = false;
     bool on = false; // lit: playing, clipping
     bool pending = false; // launched, waiting for its boundary
+
+    friend bool operator==(const PaintedPart&, const PaintedPart&) = default;
 };
 
 // A view with such parts, which says what it shows and where. The probe of the

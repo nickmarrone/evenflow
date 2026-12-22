@@ -1376,12 +1376,14 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     CHECK(app.shows({"Chain", "component:Effect 1"}));
 
     // A Modulator, on the track pasted.
+    show_source(app);
     app.click({"Modulation", "+ Project LFO"});
     app.click({"Modulation", "button:Project LFO 1"});
     app.press("ctrl+c");
     app.press("ctrl+v");
     app.wait_value({"Modulation", "Mappings title"}, "Project LFO 1 mappings: none (press Map)");
     app.pick_from_menu({"Edit", "Undo Paste LFO"});
+    show_chain(app);
 
     // A Layer, by its menu.
     app.click({"Chain", "+ Effect..."});
@@ -1488,6 +1490,7 @@ TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another"
 {
     AppWindow app;
     widen(app);
+    show_source(app);
     app.click({"Modulation", "+ Project LFO"});
     const Path presets{"Modulation", "Presets"};
     app.wait_for(presets);

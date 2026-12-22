@@ -157,6 +157,7 @@ TEST_CASE("A Return is added right of the tracks, with a strip and a chain and n
           "[ui][SEND-1][UI-30]")
 {
     AppWindow app;
+    heighten(app);
     app.click({"Grid", "Add..."});
     app.pick({"Add Return"});
     wait_tracks(app, {"Audio 1", "Return 1"});

@@ -15,9 +15,10 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Transport`, `Grid`, `Mixer`, `Audio status`, `Problems` | The window has its parts where the spec says |
-| `Chain`, `Modulation`, `Clip` | The detail area shows what is selected |
-| The window's size | The window can be made smaller and larger |
+| `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Audio status`, `Problems` | The window has its parts where the spec says |
+| `Chain`, `Modulation`, `Clip`, `Scene` | The lower area shows what is selected |
+| The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
+| `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
 | `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
 | `Settings...` in the menu and in the window, `Ctrl+,` | The device, rate, buffer, threads and MIDI ports are set; The menus hold every command |
@@ -117,7 +118,15 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`) | The detail area shows what is selected |
+| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
+| `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
+
+## The left panel (`left_panel`)
+
+| Control | Test |
+| --- | --- |
+| `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
+| `<Modulator>` | The lower area shows what is selected |
 
 ## A Scene (`scene_view`)
 
