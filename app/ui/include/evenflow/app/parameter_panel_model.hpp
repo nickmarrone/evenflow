@@ -40,6 +40,8 @@ struct ParameterSource {
     // message for the user, or an empty string.
     std::function<bool()> mapping = {};
     std::function<std::string(engine::DeviceId, std::uint32_t)> map = {};
+    // How that Source would work there (VOX-5): "Per voice", "Mono", or empty.
+    std::function<std::string(engine::DeviceId, std::uint32_t)> mapped_voices = {};
 
     // The parameters chosen for a plugin's panel, in order, none for every one; and choosing
     // them, as an undo step: a message for the user, or an empty string (PLG-70). Without
@@ -96,6 +98,8 @@ public:
         ControlModulation modulation = {};
         // A Source is picked, and map() can map it to this one.
         bool mappable = false;
+        // And how it would work there (VOX-5): "Per voice", "Mono", or empty.
+        std::string voices;
         // It is one of those chosen for the panel (PLG-70).
         bool chosen = false;
         // Its range, default and how many digits to show; the value's control.

@@ -392,8 +392,8 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     remove.setTooltip("Removes this mapping");
     lateness.setColour(juce::Label::textColourId, juce::Colours::orange);
     voices.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    voices.setTooltip("Its Source has a value for each note, and what it moves has one for all: "
-                      "that of the most recent note, through its release");
+    voices.setTooltip("Per voice: each note moves its own. Mono: what it moves has one value for "
+                      "all, that of the most recent note, through its release");
     lateness.setTooltip("Its Source's sound comes later than what it moves, so it is this late");
     keep_focus_away(polarity);
     keep_focus_away(mode);
@@ -2005,7 +2005,7 @@ void ModulationView::show_values()
         panel += ": pick a Source";
     }
     if (view_.mapping_per_voice) {
-        panel += " (mono: one value for all notes)";
+        panel += " (mono, but for what has a value for each note)";
     }
     panel_title_.setText(panel, juce::dontSendNotification);
 }
