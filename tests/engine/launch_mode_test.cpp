@@ -340,3 +340,79 @@ TEST_CASE("A held clip goes on through an edit, and ends with the transport",
     rig.run_to(6 * beat);
     CHECK(rig.starts().size() == 3);
 }
+
+TEST_CASE("A Slot without its stop mark lets its track play through a Scene launch",
+          "[engine][GRID-40][GRID-10]")
+{
+    Rig rig(LaunchMode::trigger);
+    rig.project.remove_clip(rig.track, 1);
+    const TrackId other = evenflow::test::add_unity_track(rig.project, "Audio 2");
+    rig.project.set_launch_quantization(LaunchQuantization::none());
+    const bool marked = GENERATE(true, false);
+    CAPTURE(marked);
+    rig.project.set_stop_mark(rig.track, 1, marked);
+    rig.engine.update(rig.project);
+    rig.press();
+    rig.run_to(1'000);
+    REQUIRE(rig.engine.launch_scene(rig.project.scenes()[1].id));
+    rig.run_to(3'000);
+    CHECK(rig.playing().has_value() != marked);
+    // The track's own stop still stops it, as clicking a mark does.
+    REQUIRE(rig.engine.stop_track(rig.track));
+    rig.run_to(5'000);
+    CHECK_FALSE(rig.playing().has_value());
+    CHECK_FALSE(rig.engine.playback(other).clip.has_value());
+}
+
+TEST_CASE("A cancelled launch or stop leaves what plays untouched", "[engine][GRID-41]")
+{
+    Rig rig(LaunchMode::trigger);
+    const SceneId second = rig.project.scenes()[1].id;
+    rig.press();
+    rig.run_to(beat);
+    // Each way of launching, and of taking it back.
+    const auto cancel = GENERATE(0, 1, 2);
+    CAPTURE(cancel);
+    REQUIRE(rig.engine.launch_scene(second));
+    rig.run_to(beat + 1'000);
+    REQUIRE(rig.pending() == rig.clips[1]);
+    // Another Scene's is not taken back.
+    REQUIRE(rig.engine.cancel_scene_launch(rig.project.scenes()[0].id));
+    rig.run_to(beat + 2'000);
+    REQUIRE(rig.pending() == rig.clips[1]);
+    REQUIRE((cancel == 0   ? rig.engine.cancel_launches()
+             : cancel == 1 ? rig.engine.cancel_launch(rig.track)
+                           : rig.engine.cancel_scene_launch(second)));
+    rig.run_to(beat + 3'000);
+    CHECK_FALSE(rig.pending().has_value());
+    rig.run_to(5 * beat);
+    CHECK(rig.playing() == rig.clips[0]);
+    CHECK(rig.starts() == Rig::Starts{0});
+
+    REQUIRE(rig.engine.stop_track(rig.track));
+    rig.run_to(5 * beat + 1'000);
+    REQUIRE(rig.engine.cancel_launches());
+    rig.run_to(9 * beat);
+    CHECK(rig.playing() == rig.clips[0]);
+}
+
+TEST_CASE("Stop all stops every track on the global boundary, and the transport runs on",
+          "[engine][GRID-42]")
+{
+    Rig rig(LaunchMode::trigger);
+    const TrackId notes = rig.project.add_midi_track("Notes");
+    const ClipId clip = rig.project.create_midi_clip(notes, 0).id;
+    rig.engine.update(rig.project);
+    rig.press();
+    REQUIRE(rig.engine.launch_clip(notes, clip));
+    rig.run_to(beat);
+    REQUIRE(rig.engine.playback(notes).clip == clip);
+    REQUIRE(rig.engine.stop_all());
+    rig.run_to(4 * beat - 64);
+    CHECK(rig.playing() == rig.clips[0]);
+    CHECK(rig.engine.playback(notes).clip == clip);
+    rig.run_to(4 * beat + 1'000);
+    CHECK_FALSE(rig.playing().has_value());
+    CHECK_FALSE(rig.engine.playback(notes).clip.has_value());
+    CHECK(rig.engine.transport().state().playing);
+}

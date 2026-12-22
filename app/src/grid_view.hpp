@@ -95,6 +95,8 @@ public:
     // The same with a key, which goes down and up (GRID-30).
     void press_launch_selected();
     void release_launch();
+    // Launching a Scene may have selected the next (GRID-43).
+    void reveal_selected_scene();
     void focusLost(FocusChangeType cause) override;
     // Says something under the Grid (empty clears it).
     void show_message(const std::string& message);

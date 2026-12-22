@@ -203,6 +203,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
                                               : "\"" + engine::utf8(clip->file) + "\" is offline";
         }
     } else {
+        view.stop_mark = holds.stop_mark && !is_return(track);
         return view;
     }
     if (!view.colour) {
@@ -1081,6 +1082,47 @@ void GridModel::launch(std::size_t track, std::size_t scene)
 void GridModel::launch_scene(std::size_t scene)
 {
     (void)engine_.launch_scene(project_.scenes().at(scene).id);
+    const Selection selected = selection();
+    if (selects_next_scene_ && selected.kind == Selection::Kind::scene && selected.scene == scene
+        && scene + 1 < project_.scenes().size()) {
+        select_scene(scene + 1);
+    }
+}
+
+bool GridModel::scene_pending(std::size_t scene) const
+{
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (!is_group(track) && !is_return(track) && slot(track, scene).pending) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GridModel::stop_all()
+{
+    (void)engine_.stop_all();
+}
+
+void GridModel::cancel_launches()
+{
+    (void)engine_.cancel_launches();
+}
+
+void GridModel::cancel_launch(std::size_t track)
+{
+    (void)engine_.cancel_launch(track_id(track));
+}
+
+void GridModel::cancel_scene_launch(std::size_t scene)
+{
+    (void)engine_.cancel_scene_launch(scene_id(scene));
+}
+
+void GridModel::set_stop_mark(std::size_t track, std::size_t scene, bool on)
+{
+    editor_.edit(on ? "Add Stop Mark" : "Remove Stop Mark",
+                 [&] { project_.set_stop_mark(track_id(track), scene, on); });
 }
 
 std::string GridModel::scene_label(std::size_t scene) const

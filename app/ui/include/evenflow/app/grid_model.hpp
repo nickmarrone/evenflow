@@ -56,6 +56,7 @@ public:
     // there are.
     struct SlotView {
         bool filled = false;
+        bool stop_mark = false; // it is empty and stops its track with its Scene (GRID-40)
         std::string name; // the clip's name, empty for an empty Slot
         bool playing = false;
         // Launched, and waiting for its quantization boundary (GRID-5).
@@ -319,6 +320,20 @@ public:
     // A Scene's launch control (GRID-10): launches every clip in its row and
     // stops the tracks whose Slot in it is empty, all on the same boundary.
     void launch_scene(std::size_t scene);
+    // Whether launching the Scene that is selected moves the selection to the next
+    // (GRID-43).
+    void set_selects_next_scene(bool on) noexcept { selects_next_scene_ = on; }
+    // A clip of the Scene waits for its boundary.
+    [[nodiscard]] bool scene_pending(std::size_t scene) const;
+
+    // Stops every track's clip (GRID-42).
+    void stop_all();
+    // Drops what waits (GRID-41): everywhere, on a track or a Group's, or of a Scene.
+    void cancel_launches();
+    void cancel_launch(std::size_t track);
+    void cancel_scene_launch(std::size_t scene);
+    // An empty Slot's stop mark (GRID-40).
+    void set_stop_mark(std::size_t track, std::size_t scene, bool on);
     // A track's stop control (GRID-3); a Group's stops all its tracks (GRP-6).
     void stop(std::size_t track);
 
@@ -349,6 +364,7 @@ public:
 private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
+    bool selects_next_scene_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
     // Each with what it holds, as one step.
     void remove_tracks(const std::vector<engine::TrackId>& tracks);

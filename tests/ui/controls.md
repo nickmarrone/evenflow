@@ -36,6 +36,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
@@ -64,6 +65,7 @@ says "None:" and why.
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
+| `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | A clip's launch mode decides what holding and pressing its launch controls does |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |
@@ -251,4 +253,4 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Autosave interval, Stretch mode, launch quantization, imported files | The general preferences are kept, and new Projects start with them |
+| Autosave interval, Stretch mode, launch quantization, imported files, launching the selected Scene | The general preferences are kept, and new Projects start with them |

@@ -122,6 +122,17 @@ TEST_CASE("Imported files are copied into the Project unless the user chose to r
     CHECK_FALSE(older->reference_media_in_place);
 }
 
+TEST_CASE("Selecting the next Scene on launch is off until chosen, and kept", "[app][GRID-43]")
+{
+    TempFolder folder;
+    const auto file = app_preferences_file(folder.path());
+    CHECK_FALSE(AppPreferences{}.select_next_scene);
+    AppPreferences preferences;
+    preferences.select_next_scene = true;
+    REQUIRE(save_app_preferences(file, preferences));
+    CHECK(load_app_preferences(file) == preferences);
+}
+
 TEST_CASE("The autosave interval and the default launch quantization are saved and loaded",
           "[app][UI-10][PRJ-20][TR-10]")
 {

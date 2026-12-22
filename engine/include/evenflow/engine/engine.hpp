@@ -46,11 +46,22 @@ struct TrackNode;
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct ClipCommand {
-    enum class Kind : std::uint8_t { launch, press, release, stop, launch_scene, launch_group };
+    enum class Kind : std::uint8_t {
+        launch,
+        press,
+        release,
+        stop,
+        stop_all,
+        cancel,
+        cancel_all,
+        cancel_scene,
+        launch_scene,
+        launch_group,
+    };
     Kind kind = Kind::launch;
     TrackId track{};
     ClipId clip{};
-    SceneId scene{}; // for launch_scene and launch_group, whose `track` is the Group
+    SceneId scene{}; // for the Scene ones and launch_group, whose `track` is the Group
 };
 
 // A note to preview on its way from the UI thread to the audio thread (used
@@ -374,7 +385,7 @@ public:
     bool release_clip(TrackId track, ClipId clip) noexcept;
 
     // Launches Scene `scene` (GRID-10): every clip in its row, and a stop for
-    // every track whose Slot in it is empty. The
+    // every track whose Slot in it is empty and has its stop mark (GRID-40). The
     // whole Scene is one command, applied in one block, and every launch and
     // stop waits for the same boundary, the next one of the Project's global
     // launch quantization (a clip's own quantization is not used, so that the
@@ -396,6 +407,16 @@ public:
     // Group's tracks all at once (GRP-6).
     // Returns false if too many commands are waiting.
     bool stop_track(TrackId track) noexcept;
+
+    // The same for every track (GRID-42). The transport runs on.
+    bool stop_all() noexcept;
+
+    // Drops the launches and stops that have not happened yet (GRID-41): all of them,
+    // those of a track or of a Group's tracks, or those that launching a Scene asked for.
+    // What is playing plays on. Each returns false if too many commands are waiting.
+    bool cancel_launches() noexcept;
+    bool cancel_launch(TrackId track) noexcept;
+    bool cancel_scene_launch(SceneId scene) noexcept;
 
     // Plays `pitch` at `velocity` on the MIDI Track `track` for preview_seconds
     // (MID-28), through the track's Instrument or out of its MIDI output

@@ -751,6 +751,16 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
             clips.push(midi_clip_value(*track.slots[n].midi_clip, scenes[n].id));
         }
     }
+    // Those without their stop mark (GRID-40), by Scene.
+    Value* unmarked = nullptr;
+    for (std::size_t n = 0; n < track.slots.size() && n < scenes.size(); ++n) {
+        if (!track.slots[n].stop_mark) {
+            if (unmarked == nullptr) {
+                unmarked = &value.add("no_stop_marks", Value::array(true));
+            }
+            unmarked->push(id_value(scenes[n].id));
+        }
+    }
     return value;
 }
 
@@ -1741,6 +1751,18 @@ private:
         read_modulators(value, track.modulators, ids);
 
         track.slots.resize(scenes.size());
+        if (value.find("no_stop_marks") != nullptr) {
+            for (const Value& id : array(value, "no_stop_marks")) {
+                std::uint64_t wanted = 0;
+                const bool number = id.kind() == Value::Kind::number
+                                    && json::to_unsigned(id.text(), wanted);
+                const auto found = std::ranges::find(scenes, SceneId{wanted}, &Scene::id);
+                if (!number || found == scenes.end()) {
+                    invalid(id, "\"no_stop_marks\" names a Scene that is not there");
+                }
+                track.slots[static_cast<std::size_t>(found - scenes.begin())].stop_mark = false;
+            }
+        }
         for (const Value& clip : array(value, "clips")) {
             if (sums_tracks(track.kind)) {
                 invalid(clip, track.kind == TrackKind::group ? "a Group has no clips"

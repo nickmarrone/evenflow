@@ -64,6 +64,12 @@ void TrackPlayer::stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_R
     ask({.kind = Action::Kind::stop}, asked, step);
 }
 
+void TrackPlayer::cancel() noexcept EVENFLOW_REALTIME
+{
+    waiting_ = {};
+    held_ = {};
+}
+
 void TrackPlayer::Since::advance(std::size_t by, double ticks_per_frame) noexcept
     EVENFLOW_REALTIME
 {

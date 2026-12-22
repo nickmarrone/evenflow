@@ -1246,3 +1246,44 @@ TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-1
     CHECK_FALSE(grid.collect_media().empty());
     CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
 }
+
+TEST_CASE("Launching the selected Scene selects the next, if the user wants that",
+          "[app][GRID-43]")
+{
+    using Kind = GridModel::Selection::Kind;
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    REQUIRE(grid.scene_count() >= 3);
+    grid.select_scene(0);
+    grid.launch_scene(0);
+    CHECK(grid.selection().scene == 0);
+    grid.set_selects_next_scene(true);
+    CHECK(grid.launch_selection());
+    CHECK(grid.selection().kind == Kind::scene);
+    CHECK(grid.selection().scene == 1);
+    // Not for one that is not selected, nor after the last.
+    grid.launch_scene(0);
+    CHECK(grid.selection().scene == 1);
+    grid.select_scene(grid.scene_count() - 1);
+    CHECK(grid.launch_selection());
+    CHECK(grid.selection().scene == grid.scene_count() - 1);
+}
+
+TEST_CASE("A Slot's stop mark is taken away and undone", "[app][GRID-40][PRJ-30]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::size_t kick = rig.at(rig.kick);
+    CHECK(grid.slot(kick, 0).stop_mark);
+    CHECK_FALSE(grid.slot(rig.at(rig.drums), 0).stop_mark); // a Group has none of its own
+    grid.set_stop_mark(kick, 0, false);
+    CHECK_FALSE(grid.slot(kick, 0).stop_mark);
+    CHECK(grid.slot(kick, 1).stop_mark);
+    // An edit after it, whose undo leaves it as it is.
+    grid.rename_scene(1, "Verse");
+    REQUIRE(rig.editor->undo());
+    CHECK_FALSE(grid.slot(kick, 0).stop_mark);
+    CHECK(grid.slot(kick, 1).stop_mark);
+    REQUIRE(rig.editor->undo());
+    CHECK(grid.slot(kick, 0).stop_mark);
+}

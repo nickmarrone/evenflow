@@ -18,8 +18,8 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 
 ## Stopping, cancelling and selecting
 
-- **GRID-40** An empty Slot has a *stop mark*, on by default. While it is on, launching the Slot's Scene stops the track ([GRID-10](../m1/02-transport-and-grid.md)); when the user removes it, the track plays on. Clicking the mark of an empty Slot stops the track's clip as the track's stop control does.
-- **GRID-41** *Cancel pending launches* drops every launch and stop that has not happened yet, on all tracks; what is playing plays on. A single track's pending launch can be cancelled from its Slot, and a pending Scene from its launch control.
+- **GRID-40** An empty Slot has a *stop mark*, on by default. While it is on, launching the Slot's Scene stops the track ([GRID-10](../m1/02-transport-and-grid.md)); when the user removes it, the track plays on. Clicking the mark of an empty Slot stops the track's clip as the track's stop control does. A Slot keeps its mark's setting while a clip is in it, and a Group's Slots have none of their own: those of its tracks count *(proposed)*.
+- **GRID-41** *Cancel pending launches* drops every launch and stop that has not happened yet, on all tracks; what is playing plays on. A single track's pending launch can be cancelled from its Slot, and a pending Scene from its launch control, with *Cancel launch* in their menus *(proposed)*.
 - **GRID-42** *Stop all clips* stops every track's clip on the next boundary of the global quantization. The transport runs on ([TR-1](../m1/02-transport-and-grid.md)).
 - **GRID-43** A general setting, *Select the next Scene on launch*, off by default, moves the selection to the Scene below whenever the selected Scene is launched, so one key can step through the Scenes *(proposed)*.
 - **GRID-44** *Capture playing clips* adds a Scene below the selected one that holds a copy of every clip now playing, in its own track's column. Where a track plays nothing, the new Slot is empty with its stop mark on. What is playing is not touched. The command is one undo step.

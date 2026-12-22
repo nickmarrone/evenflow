@@ -90,13 +90,25 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
           });
     imports_.setTooltip("Where the audio files you import from now on are kept");
 
+    offer(next_scene_, std::array{false, true}, preferences_.select_next_scene,
+          [](bool next) {
+              return juce::String(next ? "Selects the next Scene" : "Leaves it selected");
+          },
+          [this](bool next) {
+              preferences_.select_next_scene = next;
+              on_change_(preferences_);
+          });
+    next_scene_.setTooltip("So that one key can step through the Scenes");
+
     autosave_.setTitle(autosave_caption_.getText());
     quantization_.setTitle(quantization_caption_.getText());
     stretch_.setTitle(stretch_caption_.getText());
     imports_.setTitle(imports_caption_.getText());
+    next_scene_.setTitle(next_scene_caption_.getText());
     for (auto* child : std::initializer_list<juce::Component*>{
              &autosave_caption_, &autosave_, &quantization_caption_, &quantization_,
-             &stretch_caption_, &stretch_, &imports_caption_, &imports_}) {
+             &stretch_caption_, &stretch_, &imports_caption_, &imports_,
+             &next_scene_caption_, &next_scene_}) {
         addAndMakeVisible(*child);
     }
 }
@@ -114,6 +126,7 @@ void GeneralSettingsPage::resized()
     row(quantization_caption_, quantization_);
     row(stretch_caption_, stretch_);
     row(imports_caption_, imports_);
+    row(next_scene_caption_, next_scene_);
 }
 
 } // namespace evenflow::app
