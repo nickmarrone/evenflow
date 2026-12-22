@@ -197,6 +197,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Parameters`, `Search`, `Refresh`, `Name`, `Value`, `Value now`, `Map` (`Map here`), `Message` | A plugin's parameters are set and mapped in a window of their own |
+| `In the panel` (a parameter's tick), `Show all`, `Add touched`, `^` (`Move up`), `v` (`Move down`) | What a plugin's panel shows is chosen, put in order, and added by touch |
 
 ## The history (`history_window`)
 

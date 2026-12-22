@@ -178,7 +178,7 @@ bool ProjectEditor::copy_plugin_state(engine::DeviceId device)
 }
 
 void ProjectEditor::load_plugin_state(engine::DeviceId device, const std::string& state,
-                                      std::string name)
+                                      std::string name, Gesture gesture)
 {
     engine::PluginHost& plugins = engine_.plugins();
     const std::optional<bool> in_b = plugin_in_b(device);
@@ -191,7 +191,8 @@ void ProjectEditor::load_plugin_state(engine::DeviceId device, const std::string
     history_.record_plugin(std::move(name), {.device = device,
                                              .in_b = *in_b,
                                              .state_before = before,
-                                             .state_after = state});
+                                             .state_after = state},
+                           gesture);
 }
 
 void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)

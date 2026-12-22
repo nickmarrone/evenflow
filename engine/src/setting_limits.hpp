@@ -11,6 +11,8 @@
 
 #include "json.hpp"
 
+#include <cstdint>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -91,6 +93,19 @@ public:
     }
 
     void text(std::string_view, const std::string&) const {}
+    void parameters(std::string_view key, const std::vector<std::uint32_t>& ids,
+                    std::size_t most) const
+    {
+        if (ids.empty()) {
+            return;
+        }
+        count(key, ids.size(), most);
+        std::vector<std::uint32_t> sorted = ids;
+        std::ranges::sort(sorted);
+        if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+            refuse_(key, quoted(key) + " lists a parameter twice");
+        }
+    }
     void flag(std::string_view, bool, bool) const {}
     // Whether there is such a track is the Project's to say.
     void track(std::string_view, const std::optional<TrackId>&) const {}

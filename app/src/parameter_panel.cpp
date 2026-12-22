@@ -20,6 +20,7 @@ constexpr int said_height = 22;
 constexpr int gap = 6;
 constexpr int name_width = 150;
 constexpr int modulated_width = 64;
+constexpr int choose_width = 26;
 
 } // namespace
 
@@ -27,8 +28,9 @@ constexpr int modulated_width = 64;
 // and one range; a row for another is made anew.
 class ParameterPanel::Row final : public juce::Component {
 public:
-    Row(const ParameterPanelModel::Row& row, ParameterPanel& panel)
-        : id_(row.id), range_(row.control), slider_(row.control)
+    // With `ordered` it can be moved among those chosen.
+    Row(const ParameterPanelModel::Row& row, bool ordered, ParameterPanel& panel)
+        : id_(row.id), range_(row.control), ordered_(ordered), slider_(row.control)
     {
         const juce::String title(row.name);
         setTitle(title);
@@ -36,6 +38,29 @@ public:
         slider_.setTitle("Value");
         modulated_.now.setTitle("Value now");
         modulated_.map.setTitle("Map");
+        chosen_.setTitle("In the panel");
+        chosen_.setTooltip("Whether the panel shows this parameter once some are chosen");
+        keep_focus_away(chosen_);
+        // Later, since the row may go with it.
+        chosen_.onClick = [this, &panel] {
+            later(panel, [id = id_, on = chosen_.getToggleState()](ParameterPanel& it) {
+                it.chose(it.model_.choose(id, on));
+            });
+        };
+        addAndMakeVisible(chosen_);
+        for (auto* const button : {&earlier_, &later_}) {
+            keep_focus_away(*button);
+            const bool earlier = button == &earlier_;
+            button->setTitle(earlier ? "Move up" : "Move down");
+            button->setTooltip(earlier ? "Moves it up in the panel" : "Moves it down in the panel");
+            button->onClick = [this, earlier, &panel] {
+                later(panel, [id = id_, earlier](ParameterPanel& it) {
+                    it.chose(it.model_.move_chosen(id, earlier));
+                });
+            };
+            addChildComponent(*button);
+            button->setVisible(ordered);
+        }
         name_.setText(title, juce::dontSendNotification);
         name_.setTooltip(row.module.empty() ? juce::String(row.name)
                                             : juce::String(row.module + ": " + row.name));
@@ -60,9 +85,9 @@ public:
         addChildComponent(modulated_.map);
     }
 
-    [[nodiscard]] bool is_for(const ParameterPanelModel::Row& row) const
+    [[nodiscard]] bool is_for(const ParameterPanelModel::Row& row, bool ordered) const
     {
-        return row.id == id_ && row.control.min == range_.min && row.control.max == range_.max
+        return row.id == id_ && ordered == ordered_ && row.control.min == range_.min && row.control.max == range_.max
                && row.control.default_value == range_.default_value
                && row.control.decimals == range_.decimals
                && name_.getText() == juce::String(row.name);
@@ -71,6 +96,7 @@ public:
     void show(const ParameterPanelModel::Row& row)
     {
         slider_.follow(row.value);
+        chosen_.setToggleState(row.chosen, juce::dontSendNotification);
         // MOD-6: the mark, and the value moving.
         if (modulated_.show(slider_, row.modulation,
                             [this](double value) { return slider_.getTextFromValue(value); },
@@ -82,6 +108,12 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(4, 2);
+        chosen_.setBounds(area.removeFromLeft(choose_width));
+        if (ordered_) {
+            later_.setBounds(area.removeFromRight(choose_width));
+            earlier_.setBounds(area.removeFromRight(choose_width));
+            area.removeFromRight(gap);
+        }
         name_.setBounds(area.removeFromLeft(name_width));
         area.removeFromLeft(gap);
         modulated_.map.setBounds(area);
@@ -92,8 +124,22 @@ public:
     }
 
 private:
+    static void later(ParameterPanel& panel, std::function<void(ParameterPanel&)> what)
+    {
+        juce::MessageManager::callAsync(
+            [safe = juce::Component::SafePointer<ParameterPanel>(&panel), what = std::move(what)] {
+                if (safe != nullptr) {
+                    what(*safe);
+                }
+            });
+    }
+
     std::uint32_t id_;
     ControlSpec range_;
+    bool ordered_;
+    juce::ToggleButton chosen_;
+    juce::TextButton earlier_{"^"};
+    juce::TextButton later_{"v"};
     juce::Label name_;
     ValueSlider slider_;
     ModulatedControl modulated_;
@@ -120,6 +166,18 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
     };
     addAndMakeVisible(refresh_);
 
+    show_all_.setTooltip("Lists every parameter, or only those chosen with their tick");
+    show_all_.onClick = [this] {
+        model_.set_show_all(show_all_.getToggleState());
+        update();
+    };
+    add_touched_.setTooltip("Puts each control you touch in the plugin's window into the panel");
+    add_touched_.onClick = [this] { model_.set_add_touched(add_touched_.getToggleState()); };
+    for (auto* const button : {&show_all_, &add_touched_}) {
+        keep_focus_away(*button);
+        addAndMakeVisible(*button);
+    }
+
     said_.setColour(juce::Label::textColourId, juce::Colours::orange);
     said_.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(said_);
@@ -140,6 +198,9 @@ void ParameterPanel::resized()
     refresh_.setBounds(top.removeFromRight(80));
     top.removeFromRight(gap);
     search_.setBounds(top);
+    auto choice = area.removeFromTop(top_height);
+    show_all_.setBounds(choice.removeFromLeft(110));
+    add_touched_.setBounds(choice.removeFromLeft(130));
     area.removeFromTop(gap);
     said_.setBounds(area.removeFromBottom(said_height));
     list_.setBounds(area);
@@ -154,14 +215,34 @@ void ParameterPanel::update()
         search_.setText(juce::String(view_.search), juce::dontSendNotification);
     }
     said_.setText(juce::String(view_.message), juce::dontSendNotification);
+    show_choice();
     list_.updateContent();
     list_.repaint();
 }
 
 void ParameterPanel::follow()
 {
+    if (const std::string message = model_.follow(); !message.empty()) {
+        said_.setText(juce::String(message), juce::dontSendNotification);
+    }
     view_ = model_.view();
+    show_choice();
     list_.updateContent();
+}
+
+void ParameterPanel::show_choice()
+{
+    show_all_.setToggleState(view_.shows_all, juce::dontSendNotification);
+    show_all_.setEnabled(view_.any_chosen);
+    add_touched_.setToggleState(view_.adds_touched, juce::dontSendNotification);
+}
+
+void ParameterPanel::chose(const std::string& message)
+{
+    update();
+    if (!message.empty()) {
+        said_.setText(juce::String(message), juce::dontSendNotification);
+    }
 }
 
 int ParameterPanel::getNumRows()
@@ -183,10 +264,11 @@ juce::Component* ParameterPanel::refreshComponentForRow(int row, bool, juce::Com
         return nullptr;
     }
     const auto& wanted = view_.rows[static_cast<std::size_t>(row)];
+    const bool ordered = !view_.shows_all && wanted.chosen;
     auto* current = dynamic_cast<Row*>(existing);
-    if (current == nullptr || !current->is_for(wanted)) {
+    if (current == nullptr || !current->is_for(wanted, ordered)) {
         delete existing;
-        current = new Row(wanted, *this);
+        current = new Row(wanted, ordered, *this);
     }
     current->show(wanted);
     return current;

@@ -21,7 +21,9 @@
 ## A plugin's panel
 
 - **PLG-70** The user can choose which of a plugin's parameters its generic panel shows, and in what order. Parameters can be added by touching them in the plugin's editor ([PLG-21](../m1/06-plugins.md)). Until the user chooses, every parameter is listed ([PLG-20](../m1/06-plugins.md)).
+  - *Detail (proposed).* In the full list each parameter has a tick, which puts it at the end of the panel or takes it out. In the panel each can be moved up and down. While *Add touched* is on, what is touched in the plugin's editor is added; it goes off when the panel is opened again. With nothing ticked, every parameter is listed again.
 - **PLG-71** The full, searchable list stays within reach, and a parameter left out of the panel is still a Destination. A parameter that is modulated or driven is shown even if it was left out *(proposed)*.
+  - *Detail (proposed).* *Show all* goes between the panel and the full list. The parameters shown because they are modulated come after those chosen.
 - **PLG-72** The choice is saved with the instance, and *Save as default* (DEV-6) makes it the choice for new instances.
 
 ## Decided in review

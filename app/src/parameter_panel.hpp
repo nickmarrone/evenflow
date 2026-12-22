@@ -22,7 +22,7 @@ namespace evenflow::app {
 // The model must outlive the panel.
 class ParameterPanel final : public juce::Component, private juce::ListBoxModel {
 public:
-    static constexpr int preferred_width = 440;
+    static constexpr int preferred_width = 520;
     static constexpr int preferred_height = 520;
 
     explicit ParameterPanel(ParameterPanelModel& model);
@@ -54,11 +54,16 @@ private:
     // Sends a value, and shows why it could not be.
     void edited(std::uint32_t id, double value, Gesture gesture);
     void mapped(std::uint32_t id);
+    // Shows what a change of what is chosen came to.
+    void chose(const std::string& message);
+    void show_choice();
 
     ParameterPanelModel& model_;
     ParameterPanelModel::View view_;
     juce::TextEditor search_;
     juce::TextButton refresh_{"Refresh"};
+    juce::ToggleButton show_all_{"Show all"};
+    juce::ToggleButton add_touched_{"Add touched"};
     juce::Label said_;
     juce::ListBox list_{"Parameters", this};
 };

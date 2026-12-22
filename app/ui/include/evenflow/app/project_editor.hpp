@@ -119,8 +119,9 @@ public:
     // Makes the plugin's other state the same as the one it is in. False if it has none.
     bool copy_plugin_state(engine::DeviceId device);
     // Gives the plugin another state in place of the one it is in, as the step `name`: it
-    // loads it as when it goes to its other state.
-    void load_plugin_state(engine::DeviceId device, const std::string& state, std::string name);
+    // loads it as when it goes to its other state. A part of the step of `gesture`.
+    void load_plugin_state(engine::DeviceId device, const std::string& state, std::string name,
+                           Gesture gesture = {});
     // What PluginHost::take_edits() tells, in order: what the user does in the plugin's own
     // editor (PLG-22) is a step from taking hold of a control to letting go. A value that
     // comes without that is one with those soon before it, if the editor is open; else the

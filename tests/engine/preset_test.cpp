@@ -175,6 +175,38 @@ TEST_CASE("A Modulator's preset has its settings and what it does to itself",
                     std::invalid_argument);
 }
 
+TEST_CASE("What a plugin's panel shows is saved with it and with its preset",
+          "[engine][PLG-70][PLG-72][DEV-4]")
+{
+    Song song;
+    const auto choose = [&](std::vector<std::uint32_t> ids) {
+        song.project.change_device<PluginDevice>(song.track, song.synth,
+                                                 [&](PluginDevice& it) { it.panel = ids; });
+    };
+    CHECK_THAT(project_document(song.project), !ContainsSubstring("\"panel\""));
+    choose({4294967295U, 3, 0});
+    const std::string document = project_document(song.project);
+    const Project read = read_project_document(document, song.folder.path());
+    CHECK(read.track(song.track).device<PluginDevice>(song.synth)->panel
+          == std::vector<std::uint32_t>{4294967295U, 3, 0});
+    CHECK_THROWS_AS(choose({3, 3}), std::invalid_argument);
+
+    const Preset preset = make_preset(song.project, song.synth, state_of);
+    choose({});
+    song.project.replace_settings(song.synth, preset.content, std::get<DeviceId>(preset.what));
+    CHECK(song.project.track(song.track).device<PluginDevice>(song.synth)->panel.size() == 3);
+
+    std::string broken = document;
+    const std::size_t at = broken.find("4294967295");
+    REQUIRE(at != std::string::npos);
+    for (const char* const bad : {"4294967296", "-1", "0.5", "\"x\"", "3"}) {
+        CAPTURE(bad);
+        std::string changed = broken;
+        changed.replace(at, 10, bad);
+        CHECK_THROWS_AS(read_project_document(changed, song.folder.path()), ProjectFileError);
+    }
+}
+
 TEST_CASE("A preset that cannot be read is listed as such", "[engine][DEV-5][DEV-8]")
 {
     Song song;

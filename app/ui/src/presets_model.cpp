@@ -150,7 +150,16 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
             if (!state) {
                 return "That preset has no settings for the plugin.";
             }
-            session_.editor().load_plugin_state(id, *state, "Load Preset");
+            // What its panel shows is in the document, the rest is not: one step for both.
+            const Gesture both = Gesture::start();
+            session_.editor().edit(
+                "Load Preset",
+                [&] {
+                    project.replace_settings(id, preset.content,
+                                             std::get<engine::DeviceId>(preset.what));
+                },
+                both);
+            session_.editor().load_plugin_state(id, *state, "Load Preset", both);
             return {};
         }
         session_.editor().edit("Load Preset",

@@ -246,6 +246,16 @@ public:
     }
     void name(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
     void text(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
+    void parameters(std::string_view key, const std::vector<std::uint32_t>& ids, std::size_t)
+    {
+        if (ids.empty()) {
+            return;
+        }
+        Value& list = entry_.add(std::string(key), Value::array(true));
+        for (const std::uint32_t id : ids) {
+            list.push(Value::number(id));
+        }
+    }
     void flag(std::string_view key, bool value, bool fallback)
     {
         if (value != fallback) {
@@ -975,6 +985,25 @@ public:
         if (has(key)) {
             value = engine::text(object_, key);
         }
+    }
+    void parameters(std::string_view key, std::vector<std::uint32_t>& ids, std::size_t most) const
+    {
+        if (!has(key)) {
+            return;
+        }
+        const std::vector<Value>& list = array(object_, key);
+        limits().count(key, list.size(), most);
+        ids.clear();
+        for (const Value& each : list) {
+            double read = 0.0;
+            if (each.kind() != Value::Kind::number || !json::to_double(each.text(), read)
+                || !(read >= 0.0 && read <= std::numeric_limits<std::uint32_t>::max())
+                || read != std::floor(read)) {
+                invalid(each, quoted(key) + " lists the numbers of parameters");
+            }
+            ids.push_back(static_cast<std::uint32_t>(read));
+        }
+        limits().parameters(key, ids, most);
     }
     void flag(std::string_view key, bool& value, bool) const
     {

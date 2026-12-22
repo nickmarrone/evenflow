@@ -278,6 +278,10 @@ struct PluginDevice {
     // Which of its two states it is in (DEV-1), A or B. The states themselves are not in
     // the document (PRJ-13): PluginHost has them.
     bool in_b = false;
+    // The parameters the user has chosen for its panel, by the plugin's ids for them, in the
+    // user's order (PLG-70); none while nothing is chosen, and the panel lists every one.
+    std::vector<std::uint32_t> panel{};
+    static constexpr std::size_t max_panel = 4096;
 
     static constexpr std::string_view kind = "plugin";
     template <typename Self, typename Settings>
@@ -294,6 +298,7 @@ struct PluginDevice {
         settings.flag("enabled", device.enabled, true);
         settings.sidechain("sidechain", device.sidechain);
         settings.flag("in_b", device.in_b, false);
+        settings.parameters("panel", device.panel, max_panel);
     }
 
     friend bool operator==(const PluginDevice&, const PluginDevice&) = default;

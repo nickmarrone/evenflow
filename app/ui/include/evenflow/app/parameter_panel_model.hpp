@@ -40,6 +40,20 @@ struct ParameterSource {
     // message for the user, or an empty string.
     std::function<bool()> mapping = {};
     std::function<std::string(engine::DeviceId, std::uint32_t)> map = {};
+
+    // The parameters chosen for a plugin's panel, in order, none for every one; and choosing
+    // them, as an undo step: a message for the user, or an empty string (PLG-70). Without
+    // these nothing can be chosen.
+    std::function<std::vector<std::uint32_t>(engine::DeviceId)> panel = {};
+    std::function<std::string(engine::DeviceId, const std::vector<std::uint32_t>&)> set_panel =
+        {};
+    // The parameter touched last in a plugin's own editor (PLG-21), and how many touches
+    // there have been.
+    struct Touch {
+        std::uint64_t count = 0;
+        std::optional<engine::PluginParameterDestination> parameter{};
+    };
+    std::function<Touch()> touched = {};
 };
 
 // The engine's plugins, without mapping (see ModulationModel::parameter_source()
@@ -58,6 +72,10 @@ struct ParameterSource {
 // editor too (PLG-22), and where modulation has them; which parameters there are is
 // read when the panel is opened and on refresh(). A parameter can be mapped if
 // the plugin takes modulation for it; the others are later work (#67).
+//
+// The user can choose which parameters it shows, and in what order (PLG-70): the choice is
+// the device's, in the document. Then it lists those, and after them any other that is
+// modulated or driven (PLG-71); set_show_all() lists every one again, to choose from.
 //
 // Nothing here throws. UI thread only.
 class ParameterPanelModel {
@@ -78,6 +96,8 @@ public:
         ControlModulation modulation = {};
         // A Source is picked, and map() can map it to this one.
         bool mappable = false;
+        // It is one of those chosen for the panel (PLG-70).
+        bool chosen = false;
         // Its range, default and how many digits to show; the value's control.
         ControlSpec control;
     };
@@ -88,7 +108,14 @@ public:
         std::string title;
         // What the user typed to search, as typed.
         std::string search;
-        // The parameters that match the search, in the plugin's order.
+        // Some are chosen for the panel. Without, every one is listed.
+        bool any_chosen = false;
+        // Every parameter is listed, chosen or not, in the plugin's order; else those
+        // chosen, in the user's order, then others that are modulated.
+        bool shows_all = true;
+        // What is touched in the plugin's editor is added to those chosen.
+        bool adds_touched = false;
+        // Those listed that match the search.
         std::vector<Row> rows;
         // How many parameters the plugin has to list, matching or not.
         std::size_t listed = 0;
@@ -122,6 +149,19 @@ public:
     // picked (MOD-10). Returns a message for the user, or an empty string.
     std::string map(std::uint32_t id);
 
+    // Lists every parameter, or those chosen, if any are.
+    void set_show_all(bool all);
+    // Adds a parameter to those chosen for the panel, after the others, or takes it out.
+    // These return a message for the user, or an empty string.
+    std::string choose(std::uint32_t id, bool chosen);
+    // Moves one that is chosen by a place, past the one listed before or after it.
+    std::string move_chosen(std::uint32_t id, bool earlier);
+    // Whether to choose each parameter that is touched in the plugin's own editor from now
+    // on, until the panel is opened again; follow() does it, to be called several times a
+    // second.
+    void set_add_touched(bool add);
+    std::string follow();
+
     // The control of a parameter's value (UI-21).
     [[nodiscard]] static ControlSpec control_of(const engine::PluginParameter& parameter);
 
@@ -135,6 +175,8 @@ private:
     };
     void load();
     [[nodiscard]] Parameter* find(std::uint32_t id);
+    [[nodiscard]] std::vector<std::uint32_t> chosen() const;
+    std::string set_chosen(const std::vector<std::uint32_t>& ids);
     [[nodiscard]] double value_of(const Parameter& parameter) const;
     [[nodiscard]] ControlModulation modulation_of(std::uint32_t id) const;
 
@@ -143,6 +185,9 @@ private:
     engine::DeviceId device_{};
     std::string title_;
     std::string search_;
+    bool show_all_ = true;
+    bool add_touched_ = false;
+    std::uint64_t touches_ = 0; // as many as have been looked at
     // What the plugin publishes to list: hidden and read-only ones left out.
     std::vector<Parameter> parameters_;
 };
