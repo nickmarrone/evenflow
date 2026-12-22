@@ -97,6 +97,10 @@ public:
     // Whether silence that goes in may come out as more than -120 dBFS, from what
     // went in before (FX-5).
     [[nodiscard]] virtual bool rings() const noexcept EVENFLOW_REALTIME = 0;
+    // Audio thread, before process() or skip(): whether its device is switched on. One
+    // that rings out when it is off (FX-6), and could go on without end, sees to it
+    // that it dies away. The others ignore it.
+    virtual void switched(bool /*on*/) noexcept EVENFLOW_REALTIME {}
     // Forgets all that went in before: it goes on as a new one would (SIG-5).
     virtual void reset() noexcept EVENFLOW_REALTIME = 0;
     // UI thread, before it plays: how many frames it delays its output (FX-7). One
