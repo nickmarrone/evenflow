@@ -20,6 +20,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::lost_sync:
     case engine::ProblemKind::audio_device:
     case engine::ProblemKind::plugin_scan:
+    case engine::ProblemKind::dropouts:
     case engine::ProblemKind::preferences:
         return false;
     case engine::ProblemKind::missing_media:
@@ -101,6 +102,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
     case engine::ProblemKind::broken_loop:
         return "A loop of Sends grew without end: it was silenced and reset (track " + subject
                + ")";
+    case engine::ProblemKind::dropouts:
+        return "The sound dropped out";
     }
     return "Unknown problem";
 }
@@ -144,11 +147,12 @@ void StatusModel::report(const engine::Problem& problem, std::string message)
         ++revision_;
         ++same->count;
         same->problem = problem;
+        same->last = ++reports_;
         same->message = std::move(message);
         return;
     }
     ++revision_;
-    entries_.push_back({next_id_++, problem, std::move(message), 1});
+    entries_.push_back({next_id_++, problem, std::move(message), 1, ++reports_});
 }
 
 std::size_t StatusModel::drain(engine::Engine& engine, const engine::Project& project)
@@ -338,6 +342,41 @@ void StatusModel::resolve(engine::ProblemKind kind, std::uint32_t subject)
     (void)drop([&](const Entry& entry) {
         return entry.problem.kind == kind && entry.problem.subject == subject;
     });
+}
+
+void StatusModel::follow_dropouts(std::uint64_t total)
+{
+    if (total <= dropouts_seen_) {
+        dropouts_seen_ = total;
+        return;
+    }
+    const std::uint64_t more = total - dropouts_seen_;
+    dropouts_seen_ = total;
+    report({engine::ProblemKind::dropouts, 0, 0});
+    // One was counted by the report.
+    const auto entry = std::ranges::find_if(entries_, [](const Entry& one) {
+        return one.problem.kind == engine::ProblemKind::dropouts;
+    });
+    entry->count += static_cast<int>(more - 1);
+}
+
+std::vector<StatusModel::Entry> StatusModel::worst_first() const
+{
+    const auto rank = [](const Entry& entry) {
+        switch (entry.problem.kind) {
+        case engine::ProblemKind::sandbox_crash: return 0;
+        case engine::ProblemKind::cv_clipping: return 1;
+        case engine::ProblemKind::lost_sync: return 2;
+        case engine::ProblemKind::missing_media: return 3;
+        case engine::ProblemKind::dropouts: return 4;
+        default: return 5;
+        }
+    };
+    std::vector<Entry> sorted = entries_;
+    std::ranges::sort(sorted, [&rank](const Entry& one, const Entry& other) {
+        return rank(one) != rank(other) ? rank(one) < rank(other) : one.last > other.last;
+    });
+    return sorted;
 }
 
 std::string StatusModel::summary() const

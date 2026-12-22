@@ -28,6 +28,7 @@ enum class ProblemKind : std::uint32_t {
     broken_loop,    // a loop of Sends grew past all bounds, and began anew from silence:
                     // subject is the Return whose Send closes it, detail the one that Send
                     // goes back to (SIG-5)
+    dropouts,       // blocks were late, so the sound was interrupted; the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

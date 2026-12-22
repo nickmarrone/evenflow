@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <utility>
+#include <vector>
 
 using evenflow::app::StatusModel;
 using evenflow::engine::AudioFormat;
@@ -61,7 +62,8 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
                             ProblemKind::audio_device, ProblemKind::autosave,
                             ProblemKind::project_file, ProblemKind::plugin_scan,
                             ProblemKind::plugin_state, ProblemKind::preferences,
-                            ProblemKind::broken_device, ProblemKind::broken_loop}) {
+                            ProblemKind::broken_device, ProblemKind::broken_loop,
+                            ProblemKind::dropouts}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
     }
 }
@@ -243,4 +245,51 @@ TEST_CASE("The status says when a view must draw it again", "[app][UI-22]")
     CHECK_FALSE(changed());
     status.dismiss(status.entries()[0].id);
     CHECK(changed());
+}
+
+TEST_CASE("The worst problem is listed first, and of two of a kind the newer", "[app][UI-58]")
+{
+    StatusModel status;
+    status.report({ProblemKind::autosave, 0, 0});
+    status.follow_dropouts(1);
+    status.report({ProblemKind::missing_media, 3, 0});
+    status.report({ProblemKind::missing_media, 4, 0});
+    status.report({ProblemKind::lost_sync, 0, 0});
+    status.report({ProblemKind::cv_clipping, 2, 0});
+    status.report({ProblemKind::sandbox_crash, 9, 0});
+    status.report({ProblemKind::missing_media, 3, 0}); // again
+
+    std::vector<std::pair<ProblemKind, std::uint32_t>> order;
+    for (const StatusModel::Entry& entry : status.worst_first()) {
+        order.emplace_back(entry.problem.kind, entry.problem.subject);
+    }
+    CHECK(order
+          == std::vector<std::pair<ProblemKind, std::uint32_t>>{{ProblemKind::sandbox_crash, 9},
+                                                                {ProblemKind::cv_clipping, 2},
+                                                                {ProblemKind::lost_sync, 0},
+                                                                {ProblemKind::missing_media, 3},
+                                                                {ProblemKind::missing_media, 4},
+                                                                {ProblemKind::dropouts, 0},
+                                                                {ProblemKind::autosave, 0}});
+}
+
+TEST_CASE("Dropouts are one problem with their count", "[app][UI-58]")
+{
+    StatusModel status;
+    status.follow_dropouts(0);
+    CHECK(status.entries().empty());
+    status.follow_dropouts(3);
+    status.follow_dropouts(3);
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries().front().count == 3);
+    status.follow_dropouts(5);
+    CHECK(status.entries().front().count == 5);
+
+    // Dismissed, it comes back with the next one only.
+    status.dismiss(status.entries().front().id);
+    status.follow_dropouts(5);
+    CHECK(status.entries().empty());
+    status.follow_dropouts(6);
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries().front().count == 1);
 }

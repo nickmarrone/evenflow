@@ -30,6 +30,7 @@ public:
         engine::Problem problem; // the latest occurrence
         std::string message;
         int count = 1; // how many times it happened
+        std::uint64_t last = 0; // higher the later it last happened
     };
 
     // Lists a problem, or counts it again if the same kind and subject is
@@ -86,12 +87,21 @@ public:
     // before, and keeps the app's own (the audio device, the preferences).
     void project_replaced();
 
+    // Lists the dropouts there were since the last call, `total` being all there were
+    // since the audio started, as one entry with their count.
+    void follow_dropouts(std::uint64_t total);
+
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
     // opened after all), if it is listed.
     void resolve(engine::ProblemKind kind, std::uint32_t subject = 0);
 
     [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
+
+    // The same, the worst first (UI-58): a crash, a clipping CV output, a lost clock, a
+    // missing file, dropouts, then all others; of two of a kind the one that happened
+    // last.
+    [[nodiscard]] std::vector<Entry> worst_first() const;
 
     // Changes whenever entries() does, so a view knows when to draw it again.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
@@ -119,6 +129,8 @@ private:
 
     std::vector<Entry> entries_;
     int next_id_ = 1;
+    std::uint64_t reports_ = 0;
+    std::uint64_t dropouts_seen_ = 0;
     std::uint64_t revision_ = 0;
     // The problems follow() was told hold, with their messages.
     std::map<engine::ProblemKind, std::string> followed_;

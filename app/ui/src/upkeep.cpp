@@ -48,6 +48,7 @@ void Upkeep::follow_status()
         generation_ = session_.generation();
     }
     (void)status_.drain(engine_, session_.project());
+    status_.follow_dropouts(engine_.performance().dropouts());
     (void)status_.drop_found_plugins(engine_.plugins());
     // The transport says it has lost the clock before the engine reports it.
     (void)status_.drop_regained_clock(engine_.transport().state());
