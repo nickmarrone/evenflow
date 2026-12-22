@@ -127,6 +127,7 @@ says "None:" and why.
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `Effect Stack` in the menu of `+ Effect...`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
 | A Layer's strip: `Layer volume`, `Layer pan`, `M`, `S`, and its meter `Layer level` | A Layer's strip is set, and its meter shows what it plays |
 | A Layer's zones: `Zone` (`Keys`, `Velocity`, `Selector`), `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
@@ -163,6 +164,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| A Stack in the menu of `Move to`, and its Modulators (`<Stack>: <name>`) | An LFO is moved to a Stack, which is copied with it |
 | A Macro's `<name> value`, `Map <name> value`, `<name> value now` and `Remove <name>`; `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
 | `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | LFOs are added to a track and to the Project, and removed |
 | `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | An LFO's settings are set from its row and its panel |

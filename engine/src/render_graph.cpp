@@ -2009,13 +2009,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const Modulator& modulator : project.modulators()) {
         add_modulator(modulator, std::nullopt);
     }
-    for (const Modulator& modulator : project.main().modulators) {
-        add_modulator(modulator, main_track);
-    }
+    const auto add_modulators = [&](const Track& track, TrackId id) {
+        for_each_modulators(track, [&](const std::vector<Modulator>& modulators, const auto&) {
+            for (const Modulator& modulator : modulators) {
+                add_modulator(modulator, id);
+            }
+        });
+    };
+    add_modulators(project.main(), main_track);
     for (const Track& track : project.tracks()) {
-        for (const Modulator& modulator : track.modulators) {
-            add_modulator(modulator, track.id);
-        }
+        add_modulators(track, track.id);
     }
     // Only the Macros that are mapped: the others move nothing and are moved by nothing.
     const auto add_macros = [&](const Track& track) {

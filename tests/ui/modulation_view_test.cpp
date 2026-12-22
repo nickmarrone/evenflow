@@ -686,3 +686,27 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     app.click({"Chain", "component:Path", "+ Macro"});
     app.wait_for(in_view("button:Macro 8"));
 }
+
+TEST_CASE("An LFO is moved to a Stack, which is copied with it", "[ui][STK-30][STK-31][UI-32]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    app.wait_for({"Chain", "component:Layer 1"});
+    add_track_lfo(app);
+    pick_source(app, "LFO 1");
+    app.click({"Chain", "component:Layer 1", "Map Layer volume"});
+    app.wait_value(in_view("Destination 1"), "Audio 1: Layer 1 Volume");
+    app.click(in_view("Move to"));
+    app.pick({"Audio 1: Effect Stack"});
+    app.wait_for(in_view("button:Effect Stack: LFO 1"));
+
+    // The copy has an LFO of its own, mapped to its own Layer.
+    app.click({"Chain", "component:Path", "Out"});
+    app.click({"Chain", "button:Duplicate"});
+    app.wait_for(in_view("button:Effect Stack copy: LFO 1"));
+    app.click(in_view("button:Effect Stack copy: LFO 1"));
+    app.wait_value(in_view("Destination 1"), "Audio 1: Layer 1 Volume");
+}

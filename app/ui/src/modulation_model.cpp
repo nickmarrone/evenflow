@@ -277,17 +277,17 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
     if (modulator == nullptr) {
         return {};
     }
-    const std::optional<engine::TrackId> owner = project.modulator_track(id);
-    if (!owner) {
+    const engine::ModulatorOwner owner = project.modulator_owner(id);
+    if (!owner.track) {
         return modulator->name;
     }
-    if (*owner == engine::main_track) {
-        return "Main: " + modulator->name;
-    }
-    const engine::Track* const track = track_of(project, *owner);
-    return (track != nullptr ? track->name : std::string("?")) + ": " + modulator->name;
+    const engine::Track& track =
+        *owner.track == engine::main_track ? project.main() : project.track(*owner.track);
+    const std::string on = *owner.track == engine::main_track ? "Main" : track.name;
+    const auto* const stack =
+        owner.stack ? track.device<engine::StackDevice>(*owner.stack) : nullptr;
+    return on + ": " + (stack != nullptr ? stack->name + ": " : "") + modulator->name;
 }
-
 
 // What the window shows of each kind of Destination, in one entry per kind: its
 // name, the control that sets it, and how that control's values stand for its
@@ -745,6 +745,12 @@ const std::vector<engine::Modulator>* ModulationModel::find(const Target& target
     if (target.project != session_.generation()) {
         return nullptr;
     }
+    if (target.stack) {
+        const engine::Track* const track = session_.project().track_with(*target.stack);
+        const auto* const stack =
+            track != nullptr ? track->device<engine::StackDevice>(*target.stack) : nullptr;
+        return stack != nullptr ? &stack->modulators : nullptr;
+    }
     if (!target.track) {
         return &session_.project().modulators();
     }
@@ -781,12 +787,13 @@ ModulationModel::View ModulationModel::view() const
             view.selected_name = name;
         }
     };
-    const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators) {
+    const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators,
+                         const std::string& prefix = {}) {
         for (const engine::Modulator& modulator : modulators) {
             if (const engine::Follower* const follower = modulator.follower()) {
                 FollowerView shown{.id = modulator.id,
                                    .target = target,
-                                   .name = modulator.name,
+                                   .name = prefix + modulator.name,
                                    .modulator = modulator,
                                    .output = engine_.modulator_output(modulator.id)};
                 for (std::size_t n = 0; n < follower_controls.size(); ++n) {
@@ -810,7 +817,7 @@ ModulationModel::View ModulationModel::view() const
             if (modulator.step_sequencer() != nullptr) {
                 SequencerView shown{.id = modulator.id,
                                     .target = target,
-                                    .name = modulator.name,
+                                    .name = prefix + modulator.name,
                                     .modulator = modulator,
                                     .output = engine_.modulator_output(modulator.id),
                                     .triggers = triggers_of(target)};
@@ -830,7 +837,7 @@ ModulationModel::View ModulationModel::view() const
             if (modulator.envelope() != nullptr) {
                 EnvelopeView shown{.id = modulator.id,
                                    .target = target,
-                                   .name = modulator.name,
+                                   .name = prefix + modulator.name,
                                    .modulator = modulator,
                                    .output = engine_.modulator_output(modulator.id),
                                    .triggers = triggers_of(target)};
@@ -852,7 +859,7 @@ ModulationModel::View ModulationModel::view() const
             }
             LfoView shown{.id = modulator.id,
                           .target = target,
-                          .name = modulator.name,
+                          .name = prefix + modulator.name,
                           .modulator = modulator,
                           .output = engine_.modulator_output(modulator.id)};
             for (std::size_t n = 0; n < lfo_settings.size(); ++n) {
@@ -904,19 +911,11 @@ ModulationModel::View ModulationModel::view() const
         const engine::Track& track = *view.track->track == engine::main_track
                                          ? project.main()
                                          : project.track(*view.track->track);
-        std::vector<const engine::StackDevice*> stacks;
-        for (const engine::DeviceId open :
-             open_stacks_ ? open_stacks_() : std::vector<engine::DeviceId>{}) {
-            if (const auto* const stack = track.device<engine::StackDevice>(open)) {
-                stacks.push_back(stack);
-            }
-        }
-        if (stacks.empty()) {
-            for (const engine::Device& device : track.devices) {
-                if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
-                    stacks.push_back(stack);
-                }
-            }
+        const std::vector<const engine::StackDevice*> stacks = stacks_listed(track);
+        for (const engine::StackDevice* const stack : stacks) {
+            const Target target{session_.generation(), *view.track->track, stack->id};
+            view.owners.push_back({target, track.name + ": " + stack->name});
+            add(target, stack->modulators, stack->name + ": ");
         }
         for (const engine::StackDevice* const stack : stacks) {
             for (std::size_t n = 0; n < stack->macros.size(); ++n) {
@@ -993,7 +992,7 @@ std::string ModulationModel::add_lfo(const Target& target)
     }
     return edit("Add LFO", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(target.track ? project.add_lfo(*target.track) : project.add_lfo());
+        select(project.add_lfo(target.owner()));
         return {};
     });
 }
@@ -1038,20 +1037,8 @@ std::string ModulationModel::change_modulator(const Target& target, engine::Modu
 
 std::string ModulationModel::kind_name(engine::ModulatorId id) const
 {
-    for (const auto* modulators : {&session_.project().modulators(),
-                                   &session_.project().main().modulators}) {
-        const auto found = std::ranges::find(*modulators, id, &engine::Modulator::id);
-        if (found != modulators->end()) {
-            return engine::modulator_kind_name(found->kind);
-        }
-    }
-    for (const engine::Track& track : session_.project().tracks()) {
-        const auto found = std::ranges::find(track.modulators, id, &engine::Modulator::id);
-        if (found != track.modulators.end()) {
-            return engine::modulator_kind_name(found->kind);
-        }
-    }
-    return "LFO";
+    const engine::Modulator* const modulator = session_.project().find_modulator(id);
+    return modulator != nullptr ? engine::modulator_kind_name(modulator->kind) : "LFO";
 }
 
 template <class Change>
@@ -1202,7 +1189,7 @@ std::string ModulationModel::add_envelope(const Target& target)
     }
     return edit("Add Envelope", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(target.track ? project.add_envelope(*target.track) : project.add_envelope());
+        select(project.add_envelope(target.owner()));
         return {};
     });
 }
@@ -1284,8 +1271,7 @@ std::string ModulationModel::add_step_sequencer(const Target& target)
     }
     return edit("Add Sequencer", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(target.track ? project.add_step_sequencer(*target.track)
-                            : project.add_step_sequencer());
+        select(project.add_step_sequencer(target.owner()));
         return {};
     });
 }
@@ -1485,7 +1471,7 @@ std::string ModulationModel::add_follower(const Target& target)
     }
     return edit("Add Follower", [&]() -> std::string {
         engine::Project& project = session_.project();
-        select(target.track ? project.add_follower(*target.track) : project.add_follower());
+        select(project.add_follower(target.owner()));
         return {};
     });
 }
@@ -1739,7 +1725,7 @@ std::string ModulationModel::move_modulator(const Target& target, engine::Modula
         return {};
     }
     return edit("Move " + kind_name(id), [&]() -> std::string {
-        session_.project().move_modulator(id, to.track);
+        session_.project().move_modulator(id, to.owner());
         return {};
     });
 }
@@ -1811,6 +1797,26 @@ double ModulationModel::lfo_control_from_setting(LfoSetting setting, double valu
     }
     // The Destination counts Off, then the steps from the fewest.
     return value < 0.5 ? engine::Lfo::min_steps - 1.0 : value + engine::Lfo::min_steps - 1.0;
+}
+
+std::vector<const engine::StackDevice*>
+ModulationModel::stacks_listed(const engine::Track& track) const
+{
+    std::vector<const engine::StackDevice*> stacks;
+    for (const engine::DeviceId open :
+         open_stacks_ ? open_stacks_() : std::vector<engine::DeviceId>{}) {
+        if (const auto* const stack = track.device<engine::StackDevice>(open)) {
+            stacks.push_back(stack);
+        }
+    }
+    if (stacks.empty()) {
+        for (const engine::Device& device : track.devices) {
+            if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
+                stacks.push_back(stack);
+            }
+        }
+    }
+    return stacks;
 }
 
 // ---- Macros -------------------------------------------------------------------

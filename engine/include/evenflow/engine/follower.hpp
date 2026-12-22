@@ -6,10 +6,10 @@
 // settings, as the document holds them; it runs as a FollowerPlayer, and its delay
 // is DestinationValues'.
 
-#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
+#include <evenflow/engine/tap_point.hpp>
 
 #include <algorithm>
 #include <array>

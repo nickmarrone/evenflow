@@ -43,7 +43,9 @@ A Stack holds parallel chains, its Layers, and is used in a chain as one item.
 ## Modulators in Stacks
 
 - **STK-30** A Stack may have Modulators of its own ([MOD-17](04-modulators.md)). They go with it when it is moved, copied, saved as a preset or removed.
+  - *Detail (proposed).* They are listed where the Stack's Macros are ([MAC-6](#macros)), and one gets there with *Move to* ([MOD-18](04-modulators.md)). What such a Modulator calls its own track is the one the Stack is on. *Unstack* leaves them on the track, or in the Stack around, with their mappings; the Macros go.
 - **STK-31** Macros and Modulators of a Stack may drive anything in the Project, as any Source may ([MOD-11](../m1/09-modulation.md)). Copying a Stack copies the mappings that stay inside it, to the copies; mappings from it to the outside are not copied, so that a copy never moves something else's controls *(proposed)*.
+  - *Detail (proposed).* Mappings from the outside into it are copied, from the same Source, as a copied track's are. An Instrument Stack is copied with its track or the Layer around it, as a chain has one Instrument.
 
 ## Decided in review
 

@@ -274,6 +274,10 @@ std::size_t extra_bytes_of(const Device& device) noexcept
         for (const Macro& macro : stack->macros) {
             held.bytes += macro.name.capacity() + 1;
         }
+        held.bytes += stack->modulators.capacity() * sizeof(Modulator);
+        for (const Modulator& modulator : stack->modulators) {
+            held.bytes += modulator.name.capacity() + 1;
+        }
         held.bytes += stack->layers.capacity() * sizeof(Layer);
         for (const Layer& layer : stack->layers) {
             held.bytes += layer.name.capacity() + 1 + layer.devices.capacity() * sizeof(Device);
