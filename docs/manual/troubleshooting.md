@@ -63,10 +63,14 @@ It waits for the next bar, or whatever **Launch** in the transport bar says. Whi
 
 Start Evenflow again and open the Project. It offers the [recovery copy](projects.md#autosave-and-recovery).
 
+After a crash of Evenflow, the next start also shows a report of it. **Save report...** writes it to a file that you can [attach to an issue](#report-a-fault). Evenflow never sends it anywhere. The report leaves out every line that can name your folders, files or tracks, unless you tick **Include the names of folders, files and tracks**. Read what is shown before you share it: that is exactly what is saved.
+
+The report is offered once. The last ten stay in `~/.config/Evenflow/reports`, with those names in them.
+
 ## Start afresh
 
 The settings are in `~/.config/Evenflow`. If Evenflow does not start properly, close it, rename that folder, and start again with the defaults. Your Projects are not touched, but calibrations of CV outputs are kept there too, and have to be made again.
 
 ## Report a fault
 
-Please open an [issue](https://github.com/nickmarrone/evenflow/issues). Say what you did, what you expected and what happened, and copy the audio line and the messages at the bottom of the window.
+Please open an [issue](https://github.com/nickmarrone/evenflow/issues). Say what you did, what you expected and what happened, and copy the audio line and the messages at the bottom of the window. **File > Export Report...** saves these and more as a file to attach. If Evenflow crashed, attach the [report of the crash](#evenflow-or-the-computer-crashed) instead.

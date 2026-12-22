@@ -33,6 +33,7 @@ says "None:" and why.
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
+| `Export Report...` | A report is exported without a crash |
 | `History...` | The history list jumps to any step |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
@@ -44,6 +45,14 @@ says "None:" and why.
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
+
+## The report window (`report_window`)
+
+| Control | Test |
+| --- | --- |
+| `Report`, `About the report`, `Save report...`, `Save the report`, `Close` | The report of a crash is offered at the next start and saved |
+| `Include the names of folders, files and tracks` | A report is exported without a crash |
+| `Note` | None: it shows only when the file cannot be written |
 
 ## The transport bar (`transport_bar`)
 
