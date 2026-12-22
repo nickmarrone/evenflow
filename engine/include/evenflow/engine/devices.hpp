@@ -11,8 +11,10 @@
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/settings.hpp>
+#include <evenflow/engine/tap_point.hpp>
 
 #include <array>
 #include <cstddef>
@@ -31,21 +33,6 @@ enum class DeviceId : std::uint64_t {};
 enum class LayerId : std::uint64_t {};
 // A Macro's (MAC-1).
 enum class MacroId : std::uint64_t {};
-enum class TrackId : std::uint64_t; // project.hpp
-
-// Where an Audio Track's input or a sidechain takes the sound of a track (TRK-24,
-// SIDE-2). Taking it changes nothing for that track.
-enum class TapPoint : std::uint8_t {
-    before_effects, // what goes into its chain: an Audio Track's clip and input, what a
-                    // Group or a Return takes in *(proposed)*; a MIDI Track's Instrument
-    after_effects,  // after its chain, before its volume and pan
-    after_strip,    // what it sends on, after its volume and pan
-};
-inline constexpr std::array<SettingWord<TapPoint>, 3> tap_point_words{
-    {{TapPoint::before_effects, "before_effects"},
-     {TapPoint::after_effects, "after_effects"},
-     {TapPoint::after_strip, "after_strip"}}};
-
 // What a device listens to beside the sound it works on (SIDE-2, SIDE-3): any track,
 // also its own, or none.
 struct Sidechain {
@@ -378,7 +365,7 @@ inline constexpr std::array<SettingWord<StackRole>, 2> stack_role_words{
 // first an Instrument, if it has one, which may be a further Instrument Stack.
 //
 // Its name, colour and switch are written in the Project document with `describe`, its
-// Layers by the document itself, as they hold Devices.
+// Macros, Modulators and Layers by the document itself.
 struct StackDevice {
     DeviceId id{};
     StackRole role = StackRole::effect;
@@ -390,6 +377,8 @@ struct StackDevice {
     static constexpr int max_selector = 127;
     int selector = 0;
     std::vector<Macro> macros{};
+    // Those that go with it (STK-30, MOD-17). They count as the track's it is on.
+    std::vector<Modulator> modulators{};
     std::vector<Layer> layers; // no initializer: Layer is complete only below
 
     // An empty one, named by what it is, with the Macros of a new one.

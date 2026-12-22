@@ -491,6 +491,8 @@ public:
     std::string stack_selected(const Target& target);
     // Puts what a Stack with one Layer holds in its place (STK-2).
     std::string unstack(const Target& target, engine::DeviceId stack);
+    // Puts a copy of the Effect Stack after it (STK-30, STK-31).
+    std::string duplicate_stack(const Target& target, engine::DeviceId stack);
     // Shows the chain of this Layer of the selected track, or the track's own with
     // none. Not an edit: it is not undone.
     void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }

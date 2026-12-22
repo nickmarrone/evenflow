@@ -60,6 +60,12 @@ public:
     struct Target {
         std::uint64_t project = 0;
         std::optional<engine::TrackId> track;
+        // One of the track's Stacks (STK-30).
+        std::optional<engine::DeviceId> stack{};
+        [[nodiscard]] engine::ModulatorOwner owner() const
+        {
+            return stack ? engine::ModulatorOwner{*stack} : engine::ModulatorOwner{track};
+        }
         friend bool operator==(const Target&, const Target&) noexcept = default;
     };
 
@@ -181,7 +187,7 @@ public:
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
-        std::string name; // "Project", "Main", or the track's
+        std::string name; // "Project", "Main", or the track's, with the Stack's after it
     };
 
     // The pitch, gate or velocity of a voice (CV-17).
@@ -567,6 +573,10 @@ public:
     [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
+    // The Stacks whose Macros and Modulators are in the view: those on the way to the
+    // chain shown, or else those in the track's own chain.
+    [[nodiscard]] std::vector<const engine::StackDevice*>
+    stacks_listed(const engine::Track& track) const;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
                                        const engine::StackDevice& stack, std::size_t place) const;
     template <class Change>

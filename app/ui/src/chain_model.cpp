@@ -1208,6 +1208,21 @@ std::string ChainModel::stack_selected(const Target& target)
     });
 }
 
+std::string ChainModel::duplicate_stack(const Target& target, engine::DeviceId stack)
+{
+    return edit(target, "Duplicate Stack", [&](const engine::Track& track) -> std::string {
+        const auto* const found = track.device<engine::StackDevice>(stack);
+        if (found == nullptr) {
+            return stack_gone;
+        }
+        if (found->role != engine::StackRole::effect) {
+            return "An Instrument Stack is copied with its track or Layer.";
+        }
+        (void)session_.project().duplicate_stack(stack);
+        return {};
+    });
+}
+
 std::string ChainModel::unstack(const Target& target, engine::DeviceId stack)
 {
     return edit(target, "Unstack", [&](const engine::Track& track) -> std::string {

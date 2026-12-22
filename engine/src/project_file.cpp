@@ -331,6 +331,8 @@ void add_zone(Value& value, const char* name, const NoteZone& zone)
     entry.add("fade_high", Value::number(zone.fade_high));
 }
 
+void add_modulators(Value& value, const std::vector<Modulator>& modulators);
+
 void fill_device(Value& entry, const Device& device)
 {
     entry.add("id", id_value(id_of(device)));
@@ -362,6 +364,7 @@ void fill_device(Value& entry, const Device& device)
                 value.add("default", Value::number(macro.default_value));
             }
         }
+        add_modulators(entry, stack->modulators);
         Value& layers = entry.add("layers", Value::array());
         for (const Layer& layer : stack->layers) {
             Value& value = layers.push(Value::object(true));
@@ -1446,33 +1449,6 @@ private:
                 }
             }
         }
-        // In Layers too, to any depth.
-        const auto check_chain = [&](const auto& self, const Value& chain,
-                                     const std::vector<Device>& devices) -> void {
-            // An older document has no "chain", and none of these.
-            const auto entry = [&](std::size_t n) -> const Value& {
-                return array(chain, "chain")[n];
-            };
-            for (std::size_t n = 0; n < devices.size(); ++n) {
-                const Sidechain* const sidechain = sidechain_of(devices[n]);
-                if (sidechain != nullptr && sidechain->source) {
-                    (void)known(member(member(entry(n), "sidechain"), "source"),
-                                *sidechain->source);
-                }
-                if (const auto* const stack = std::get_if<StackDevice>(&devices[n])) {
-                    for (std::size_t l = 0; l < stack->layers.size(); ++l) {
-                        self(self, array(entry(n), "layers")[l], stack->layers[l].devices);
-                    }
-                }
-            }
-        };
-        const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
-            check_chain(check_chain, chain, devices);
-        };
-        check_sidechains(member(root, "main"), project.main_.devices);
-        for (std::size_t n = 0; n < values.size(); ++n) {
-            check_sidechains(values[n], project.tracks_[n].devices);
-        }
         // The tracks the Modulators' triggers name (MOD-21), and followers listen to.
         const auto check_triggers = [&](const Value& owner,
                                         const std::vector<Modulator>& modulators) {
@@ -1489,6 +1465,34 @@ private:
                 }
             }
         };
+        // In Layers too, to any depth.
+        const auto check_chain = [&](const auto& self, const Value& chain,
+                                     const std::vector<Device>& devices) -> void {
+            // An older document has no "chain", and none of these.
+            const auto entry = [&](std::size_t n) -> const Value& {
+                return array(chain, "chain")[n];
+            };
+            for (std::size_t n = 0; n < devices.size(); ++n) {
+                const Sidechain* const sidechain = sidechain_of(devices[n]);
+                if (sidechain != nullptr && sidechain->source) {
+                    (void)known(member(member(entry(n), "sidechain"), "source"),
+                                *sidechain->source);
+                }
+                if (const auto* const stack = std::get_if<StackDevice>(&devices[n])) {
+                    check_triggers(entry(n), stack->modulators);
+                    for (std::size_t l = 0; l < stack->layers.size(); ++l) {
+                        self(self, array(entry(n), "layers")[l], stack->layers[l].devices);
+                    }
+                }
+            }
+        };
+        const auto check_sidechains = [&](const Value& chain, const std::vector<Device>& devices) {
+            check_chain(check_chain, chain, devices);
+        };
+        check_sidechains(member(root, "main"), project.main_.devices);
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            check_sidechains(values[n], project.tracks_[n].devices);
+        }
         check_triggers(root, project.modulators_);
         check_triggers(member(root, "main"), project.main_.modulators);
         for (std::size_t n = 0; n < values.size(); ++n) {
@@ -1785,6 +1789,7 @@ private:
             if (entry.find("macros") != nullptr) {
                 read_macros(array(entry, "macros"), entry, *stack, ids);
             }
+            read_modulators(entry, stack->modulators, ids);
             for (const Value& value : array(entry, "layers")) {
                 Layer layer{.id = LayerId{ids.take(value)}, .name = text(value, "name")};
                 if (value.find("colour") != nullptr) {

@@ -501,6 +501,35 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
+// Calls `visit` with the Modulators of the track, and with those of each Stack in its
+// chain, to any depth: visit(modulators, stack), with no `stack` for the track's own.
+template <typename OfTrack, typename Visit>
+void for_each_modulators(OfTrack& track, Visit&& visit)
+{
+    visit(track.modulators, std::optional<DeviceId>{});
+    for_each_device(track.devices, [&visit](auto& device) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
+            visit(stack->modulators, std::optional<DeviceId>{stack->id});
+        }
+    });
+}
+
+// What a Modulator belongs to (MOD-17): a track, Main included, a Stack, or neither, for
+// the Project itself.
+struct ModulatorOwner {
+    std::optional<TrackId> track{};
+    // Which is enough to find it; Project::modulator_owner() gives its track too.
+    std::optional<DeviceId> stack{};
+
+    constexpr ModulatorOwner() = default;
+    constexpr ModulatorOwner(std::nullopt_t) {}
+    constexpr ModulatorOwner(TrackId on) : track(on) {}
+    constexpr ModulatorOwner(std::optional<TrackId> on) : track(on) {}
+    constexpr ModulatorOwner(DeviceId in) : stack(in) {}
+
+    friend bool operator==(const ModulatorOwner&, const ModulatorOwner&) = default;
+};
+
 // Main's id (MIX-7), which no track has: ids start at 1. It names Main where a
 // Device is concerned (Project::add_device() and so on) and nowhere else.
 inline constexpr TrackId main_track{0};
@@ -995,8 +1024,13 @@ public:
     DeviceId stack_devices(TrackId track, DeviceId first, DeviceId last);
     // Puts what is in the only Layer of the Stack in its place (STK-2). Throws
     // std::invalid_argument if it has none or several. The Amounts that reach the
-    // Layer's strip go.
+    // Layer's strip go, and the Stack's Macros. Its Modulators go on in the Stack around
+    // it, or else on the track.
     void unstack(TrackId track, DeviceId stack);
+    // Puts a copy of the Effect Stack right after it, with " copy" after its name, copies of
+    // all it holds and of the Amounts that reach any of that (STK-30, STK-31); returns
+    // its id. Throws std::invalid_argument if it is not one: a chain has one Instrument.
+    DeviceId duplicate_stack(DeviceId stack);
     // Adds an empty Layer at the end of the Stack, which passes its input through
     // (STK-5), named "Layer n" by the lowest n that none of the Stack's has; returns
     // its id.
@@ -1006,7 +1040,7 @@ public:
     void remove_layer(LayerId layer);
     // Puts a copy of the Layer right after it, named as add_layer() names one and not
     // soloed, with copies of what it holds and of the Amounts that reach them, from
-    // the same Sources; returns its id.
+    // the same Sources, or from the copies of those that it holds; returns its id.
     LayerId duplicate_layer(LayerId layer);
     // Moves the Layer to position `index` among its Stack's, the others keeping their
     // order. An index past the end is the end.
@@ -1144,28 +1178,24 @@ public:
     // std::invalid_argument for a value out of range; the Project is then
     // unchanged.
 
-    // Adds a sine LFO to the Project itself or to the track, Main included, after
-    // its others. It is synced, a cycle a bar (LFO-3), and named "LFO 1", "LFO 2",
+    // Adds a sine LFO to the Project itself, to the track, Main included, or to the
+    // Stack, after its others. It is synced, a cycle a bar (LFO-3), and named "LFO 1", "LFO 2",
     // ... ("Project LFO 1", ... for the Project's own) by the first number its
     // owner has not given another (MOD-17).
-    ModulatorId add_lfo();
-    ModulatorId add_lfo(TrackId track);
+    ModulatorId add_lfo(ModulatorOwner owner = {});
     // Adds an envelope (ENV-1) as add_lfo() adds an LFO, named "Envelope 1", ...
     // Its trigger (MOD-21) is the transport on the Project, the notes of a MIDI
-    // Track, and the launches of any other track.
-    ModulatorId add_envelope();
-    ModulatorId add_envelope(TrackId track);
+    // Track, and the launches of any other track; on a Stack, as on its track.
+    ModulatorId add_envelope(ModulatorOwner owner = {});
     // Adds a follower (FOL-1) as add_lfo() adds an LFO, named "Follower 1", ... It
     // listens to its own track, or Main, before the effects.
-    ModulatorId add_follower();
-    ModulatorId add_follower(TrackId track);
+    ModulatorId add_follower(ModulatorOwner owner = {});
     // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "Sequencer 1",
     // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
     // transport.
-    ModulatorId add_step_sequencer();
-    ModulatorId add_step_sequencer(TrackId track);
+    ModulatorId add_step_sequencer(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in
-    // Track::modulators.
+    // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
     {
         return modulators_;
@@ -1185,11 +1215,13 @@ public:
     // mapping, which its Destination can have only one of (MOD-5); those to its
     // settings; and those that move the strengths of these.
     ModulatorId duplicate_modulator(ModulatorId modulator, bool with_amounts);
-    // Moves the Modulator to the end of another owner's, a track's or, with
-    // none, the Project's. It keeps its id, so its Amounts go with it (MOD-18).
-    void move_modulator(ModulatorId modulator, std::optional<TrackId> owner);
-    // The track that holds the Modulator, perhaps Main; nothing if it is the
-    // Project's own.
+    // Moves the Modulator to the end of another owner's. It keeps its id, so its
+    // Amounts go with it (MOD-18).
+    void move_modulator(ModulatorId modulator, ModulatorOwner owner);
+    // What it belongs to; for a Stack's, with the track that is on.
+    [[nodiscard]] ModulatorOwner modulator_owner(ModulatorId modulator) const;
+    // The track that holds the Modulator, perhaps Main and perhaps in a Stack; nothing
+    // if it is the Project's own.
     [[nodiscard]] std::optional<TrackId> modulator_track(ModulatorId modulator) const;
     [[nodiscard]] const Modulator& modulator(ModulatorId modulator) const;
     // The same, or null if there is none.
@@ -1286,18 +1318,27 @@ private:
     // Puts it at the end of the chain, or first in it if it takes the Instrument position,
     // in place of what is there.
     void put_in(std::vector<Device>& chain, Device device);
-    // The ids that a copy's Devices, Layers and Macros had, each with its new one.
+    // The ids that what is in a copy had, each with its new one.
     struct RenewedIds {
+        std::vector<std::pair<TrackId, TrackId>> tracks;
         std::vector<std::pair<DeviceId, DeviceId>> devices;
         std::vector<std::pair<LayerId, LayerId>> layers;
         std::vector<std::pair<MacroId, MacroId>> macros;
+        std::vector<std::pair<ModulatorId, ModulatorId>> modulators;
     };
-    // Gives the Device, its Layers and Macros and all they hold new ids, which are added
-    // to `renewed`.
+    // Gives the Device, and all that a Stack holds, new ids, which are added to `renewed`.
     void renew_ids(Device& device, RenewedIds& renewed);
+    void renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed);
+    // Copies the Amounts that reach what was copied, to the copies: from the copy of their
+    // Source where that was copied too, and otherwise from the same Source. What the
+    // originals' Sources do to anything else is not copied, so that a copy never moves
+    // something else's controls (STK-31, MOD-11).
+    void copy_amounts(const RenewedIds& renewed);
     Modulator& modulator_in(ModulatorId modulator);
-    // The Modulators of the track, Main included, or of the Project.
-    std::vector<Modulator>& modulators_of(std::optional<TrackId> owner);
+    // Throws std::out_of_range if the owner is not there.
+    std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
+    // Puts it at the end of the owner's, with a new id and the first name that is free.
+    ModulatorId add_modulator(const ModulatorOwner& owner, Modulator modulator);
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these.
     void drop_loose_amounts();

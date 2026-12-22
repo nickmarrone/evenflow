@@ -2241,6 +2241,9 @@ public:
         };
         add_button(unstack_, "Puts what a Stack with one Layer holds back into the chain");
         unstack_.onClick = [this] { done(model().unstack(target_, device_)); };
+        add_button(duplicate_, "Puts a copy of the Stack after it, with the mappings inside it");
+        duplicate_.onClick = [this] { done(model().duplicate_stack(target_, device_)); };
+        duplicate_.setVisible(!instrument);
         add_button(pick_, "Picks another Instrument in place of this Stack", "Choose");
         pick_.onClick = [this] { show_instruments(pick_); };
         pick_.setVisible(instrument);
@@ -2248,7 +2251,7 @@ public:
         later_.setVisible(!instrument);
     }
 
-    int width() const override { return stack_width; }
+    int width() const override { return stack_width + (instrument_ ? 0 : 80 + gap); }
     engine::DeviceId device() const override { return device_; }
 
     void update(const ChainModel::View& view) override
@@ -2288,6 +2291,10 @@ public:
         row.removeFromRight(gap);
         unstack_.setBounds(row.removeFromRight(80));
         row.removeFromRight(gap);
+        if (!instrument_) {
+            duplicate_.setBounds(row.removeFromRight(80));
+        }
+        row.removeFromRight(gap);
         open_.setBounds(row.removeFromRight(70));
     }
 
@@ -2297,6 +2304,7 @@ private:
     bool instrument_;
     juce::TextButton pick_{"Replace..."};
     juce::TextButton unstack_{"Unstack"};
+    juce::TextButton duplicate_{"Duplicate"};
     juce::TextButton power_{"On"};
     juce::TextButton earlier_{"<"};
     juce::TextButton later_{">"};
