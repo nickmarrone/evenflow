@@ -72,7 +72,7 @@ def hatch(c, x, y, w, h, colour, name='Offset'):
         c.path(x, y, d, stroke=colour, sw=2, name='Lines')
 
 
-def slider(c, x, cy, w, v, mark=None, groove=4, handle=(8, 14), bipolar=False, hollow=False):
+def slider(c, x, cy, w, v, mark=None, groove=4, handle=(8, 14), bipolar=False, hollow=False, held=False):
     """mark: (kind of Source, 'Offset' or 'Range', from, to)."""
     c.box(x, cy - groove / 2, w, groove, 'well', name='Groove')
     c.box(x, cy - groove / 2, w, groove, None, stroke='edge', name='Groove line', edge=True)
@@ -81,13 +81,15 @@ def slider(c, x, cy, w, v, mark=None, groove=4, handle=(8, 14), bipolar=False, h
         c.box(x + w / 2 - .5, cy - 6, 1, 12, 'muted', name='Centre')
     if mark:
         k, m, a, b = mark
-        if m == 'Offset':
+        if held:
+            c.box(x + w * a, cy - 6, w * (b - a), 12, None, stroke='source ' + k, sw=1.5, dash=[3, 3], name='Range, paused')
+        elif m == 'Offset':
             hatch(c, x + w * a, cy - 6, w * (b - a), 12, 'source ' + k)
         else:
             c.box(x + w * a, cy - 2, w * (b - a), 4, 'source ' + k, name='Range')
             for e in (a, b):
                 c.box(x + w * e - 1.5, cy - 7, 3, 14, 'source ' + k, name='End of the Range')
-    if hollow or mark and mark[1] == 'Range':
+    if hollow or mark and mark[1] == 'Range' and not held:
         c.box(hx, cy - handle[1] / 2, *handle, 'ground', r=2, stroke='ink', sw=2, name='Handle', edge=True)
     else:
         c.box(hx, cy - handle[1] / 2, *handle, 'ink', r=2, name='Handle', edge=True)
@@ -100,7 +102,7 @@ def switch(c, x, cy, on, name='Switch'):
 
 
 def param(c, x, y, w, p):
-    """A setting in a cell 34 px high. p: (label, value, position or 'on', 'off' or 'menu', mark)."""
+    """A setting in a cell 34 px high. p: (label, value, position or 'on', 'off' or 'menu', mark, more mappings)."""
     label, value, v, mark = (list(p) + [None])[:4]
     lw = 0
     if v == 'button':
@@ -118,29 +120,41 @@ def param(c, x, y, w, p):
         c.text(x, y + 17, label, 13, fill='muted', width=w)
         return
     if v in ('on', 'off'):
-        m = 38 if c.map else 0
+        m = 38 if c.map else 24 if c.patch else 0
+        if c.patch:
+            c.patch.jack(x + w - 10, y + 17, label)
         c.text(x, y + 17, label, 13, fill='muted', width=w - 34 - m)
         switch(c, x + w - 28 - m, y + 17, v == 'on', label)
     elif v == 'menu':
         lw = text_width(label, 13) + 8
         c.text(x, y + 17, label, 13, fill='muted')
-        field(c, x + lw, y + 5, w - lw - (20 if c.map else 0), 24, value, menu=True, name=label)
+        field(c, x + lw, y + 5, w - lw - (20 if c.map else 24 if c.patch else 0), 24, value, menu=True, name=label)
         if c.map:
             map_mark(c, x, y, w, 34, label, small=True)
+        if c.patch:
+            c.patch.jack(x + w - 10, y + 17, label)
         return
     else:
-        vw = 34 if c.map else c.text(x + w, y + 10, value, 13, 600, align='right')
+        held = label in c.held
+        if held:  # taken over: its Range waits, and Release gives it back
+            button(c, x + w - 54, y + 5, 54, 24, 'Release', on=True, name=label + ' Release')
+            w -= 60
+        if c.patch:
+            c.patch.jack(x + w - 10, y + 10, label)
+        vw = 34 if c.map else (27 if c.patch else 0) + c.text(x + w - (27 if c.patch else 0), y + 10, value, 13, 600, align='right')
         room = w - vw - 6
-        if mark:
+        if mark and not c.patch and not held:  # there the plug has the tag
             tw = text_width(mark[0], 12, 700)
             t = c.text(x, y + 10, label, 13, fill='muted', width=room - tw - 5)
             c.text(x + t + 5, y + 10, mark[0], 12, 700, 'source ' + mark[1])
         else:
             c.text(x, y + 10, label, 13, fill='muted', width=room)
-        slider(c, x, y + 25, w, v, mark and mark[1:])
+        slider(c, x, y + 25, w, v, mark and mark[1:], held=held)
+        if held:
+            w += 60
     if c.map and v != 'note':
         map_mark(c, x, y, w, 34, label)
-    c.target(x, y, w, 34, label)
+    c.target(x, y, w - (24 if c.patch else 0), 34, label)
 
 
 def map_mark(c, x, y, w, h, name, small=False):
@@ -182,7 +196,7 @@ def track_head(c, x, y, w, h, t, selected, big=False, stop=True, bars=()):
     fg = 'ink on light' if selected else 'ink'
     size, left = (18 if big else 14), x + 7
     if t.kind == 'Group':
-        c.path(x + 7, cy - 3, 'M0 0H10L5 6Z', fg, name='Fold', box=(10, 3))
+        c.path(x + 7, cy - 3.5, 'M0 0H12L6 7.5Z', fg, name='Fold', box=(12, 3))
         c.target(x, y, 24, h, 'Fold ' + t.name)
         left = x + 24
     right = x + w - (26 if stop else 4)
@@ -203,7 +217,7 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
         k = [m for m in _tracks(t) if i < len(m.clips) and m.clips[i]]
         state = 'Group' if k else 'None'
     elif name:
-        state = 'Playing' if t.playing and t.playing[0] == i else 'Waiting' if t.waiting and t.waiting[0] == i else 'Off' if i in t.inactive else 'Stopped'
+        state = 'Playing' if t.playing and t.playing[0] == i else 'Waiting' if t.waiting and t.waiting[0] == i else 'Missing' if i in t.missing else 'Off' if i in t.inactive else 'Stopped'
     cy = y + h / 2
     if state in ('Empty', 'None'):
         c.box(x, y, w, h, None, stroke='edge' if state == 'Empty' else 'line', name='Empty Slot', edge=state == 'Empty')
@@ -221,13 +235,13 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
         c.target(x, y, 24, h, 'Launch the Group')
         c.target(x + 24, y, w - 24, h, 'Group Slot')
     else:
-        fg = 'ink on light' if state == 'Playing' else 'muted' if state == 'Off' else 'ink'
+        fg = 'ink on light' if state == 'Playing' else 'muted' if state in ('Off', 'Missing') else 'ink'
         if state == 'Playing':
             c.box(x, y, w, h, 'track ' + t.colour, name='Playing clip', edge=True)
         elif state == 'Waiting':
             c.box(x, y, w, h, 'ground', stroke='track ' + t.colour, sw=2, dash=[5, 4], name='Waiting clip', edge=True)
-        elif state == 'Off':
-            c.box(x, y, w, h, 'ground', stroke='edge', name='Clip switched off', edge=True)
+        elif state in ('Off', 'Missing'):
+            c.box(x, y, w, h, 'ground', stroke='edge' if state == 'Off' else 'warning', name='Clip switched off' if state == 'Off' else 'Clip without its file', edge=True)
             c.box(x, y, 4, h, 'track ' + t.colour, name='Colour')
         else:
             c.box(x, y, w, h, 'tint ' + t.colour, name='Clip')
@@ -237,25 +251,48 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
             by = y + h - 9
             if state == 'Waiting':
                 c.text(x + 9, y + 32, t.waiting[1], 15, 700, fg)
-            else:
+            elif t.stops:
+                c.box(x + 10, by - 5, 10, 10, fg, name='Will stop')
+                c.text(x + 25, by - .5, t.stops, 15, 700, fg)
+            elif state == 'Missing':
+                warn_sign(c, x + 10, by, 11)
+            elif state != 'Off':
                 play_sign(c, x + 10, by, 9, fg, hollow=state != 'Playing')
         else:
-            play_sign(c, x + 9, cy - (1 if state == 'Playing' else 0), 9, fg, hollow=state != 'Playing')
-            left = x + 21
-            room = w - 24
+            if state == 'Missing':
+                warn_sign(c, x + 8, cy, 10)
+            elif t.stops:
+                c.box(x + 8, cy - 5, 9, 9, fg, name='Will stop')
+                tw = text_width(t.stops, 12, 700)
+                c.text(x + w - 5, cy - 1, t.stops, 12, 700, fg, 'right')
+            elif state != 'Off':
+                play_sign(c, x + 9, cy - (1 if state == 'Playing' else 0), 9, fg, hollow=state != 'Playing')
+            left = x + (23 if state == 'Off' else 21)
+            room = w - 24 - (2 if state == 'Off' else 0) - (text_width(t.stops, 12, 700) + 5 if t.stops else 0)
             if state == 'Waiting':
                 tw = text_width(t.waiting[1], 12, 700)
                 c.text(x + w - 5, cy, t.waiting[1], 12, 700, fg, 'right')
                 room -= tw + 5
+            mx = x + w - 5
+            if i in t.nexts and text_width(name, size, 600) + 13 <= room:  # the name goes before the mark
+                c.path(mx - 9, cy - 5, 'M0 1L4 4.5L0 8M5 1L9 4.5L5 8', stroke=fg, sw=1.5, name='Has a Next Action')
+                room -= 13
+                mx -= 13
+            if t.modes and i in t.modes:
+                c.path(mx - 9, cy - 5, {'Gate': 'M0 8H2.5V1H6.5V8H9', 'Toggle': 'M3 1H6A3.5 3.5 0 0 1 6 8H3A3.5 3.5 0 0 1 3 1M6 3V6', 'Repeat': 'M1 0V9M4.5 0V9M8 0V9'}[t.modes[i]], stroke=fg, sw=1.5, name=t.modes[i])
+                room -= 13
             c.text(left, cy - (1 if state == 'Playing' else 0), name, size, 600 if state in ('Playing', 'Waiting') else 400, fg, width=room)
         if state == 'Off':
-            c.path(x + 7, (y + h - 14) if big else cy - 6, 'M0 11L12 0', stroke='muted', sw=1.6, name='Struck out')
+            ox, oy = (x + 9, y + h - 15) if big else (x + 7, cy - 6)
+            c.dot(ox, oy, 12, None, 'muted', 2, 'Switched off')
+            c.path(ox + 2.5, oy + 2.5, 'M0 7L7 0', stroke='muted', sw=2, name='Struck out')
         if state == 'Playing':
             px = x + 23 if big else x
             pw = (w - 29) if big else w
-            if big:
+            if big and not t.stops:
                 c.box(px, y + h - 11, pw, 4, None, stroke='ink on light', name='Length')
-            c.box(px, y + h - (11 if big else 3), pw * t.playing[1], 4 if big else 3, 'ink on light', name='Progress')
+            if not (big and t.stops):
+                c.box(px, y + h - (11 if big else 3), pw * t.playing[1], 4 if big else 3, 'ink on light', name='Progress')
         c.target(x, y, 24, h, 'Launch ' + name)
         c.target(x + 24, y, w - 24, h, name)
     if selected:
@@ -271,8 +308,11 @@ def _tracks(g):
             yield m
 
 
-def scene(c, x, y, w, h, i, name, playing, big=False):
+def scene(c, x, y, w, h, i, name, playing, big=False, waiting=None):
     c.box(x, y, w, h, 'panel', name=f'Scene {i + 1}')
+    if waiting:
+        c.box(x, y, w, h, None, stroke='live', sw=2, dash=[5, 4], name='Waiting')
+        c.text(x + w - 7, y + h / 2, waiting, 15 if big else 12, 700, align='right')
     if playing:
         c.box(x, y, 5, h, 'live', name='Playing')
     cy = y + h / 2
@@ -361,7 +401,7 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
         volts_row(c, X, y + 8, W, 'pitch', t.volts[0], False, big)
         volts_row(c, X, y + 44, W, 'gate', t.volts[1], t.clips_over, big)
     else:
-        c.text(X, y + 14, num(t.gain), 19 if big else 15, 700)
+        c.text(X, y + 14, num(t.gain), 19 if big else 15, 700, 'muted' if t.hushed else 'ink')
         c.target(x, y, w, 24, t.name + ' volume, typed')
         if t.mark:
             c.text(x + w - 7, y + 14, t.mark[0], 14 if big else 13, 700, 'source ' + t.mark[1], 'right')
@@ -377,23 +417,35 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
         if c.map:
             c.box(gx - 14, top - 2, 28, H + 4, None, r=3, stroke='source ' + c.map[1], sw=1.5, name='Map ' + t.name + ' volume')
         c.target(gx - 14, top, 28, H, t.name + ' volume')
+        if c.patch:
+            c.patch.jack(gx + (30 if big else 27), top + H - 10, t.name + ' volume')
         mw = 9 if big else 7
         mx = x + w - 6 - 2 * mw - 2
-        live = 0 if t.mute else fr * .9
+        live = 0 if t.mute or t.hushed else fr * .9
         if t.kind != 'Main' and t.kind != 'Return' and t.kind != 'Group' and not t.playing:
             live = 0
         meter_pair(c, mx, top, H, live, mw, t.clips_over)
         c.target(mx - 4, top, 2 * mw + 8, 24, t.name + ' clip light')
     if not main:
         bw = (W - 4) / 2
+        if c.patch:
+            bw = (W - 26) / 2
+            c.patch.jack(X + bw + 13, my + ms / 2, t.name + ' mute')
         for k, (n, on) in enumerate((('M', t.mute), ('S', t.solo))):
-            button(c, X + k * (bw + 4), my, bw, ms, n, on, 16 if big else 13, name=f'{t.name} {"Mute" if n == "M" else "Solo"}', weight=600)
+            button(c, X + k * (bw + (26 if c.patch else 4)), my, bw, ms, n, on, 16 if big else 13, name=f'{t.name} {"Mute" if n == "M" else "Solo"}', weight=600)
+            if n == 'M' and t.hushed:
+                c.box(X, my, bw, ms, None, r=3, stroke='ink', sw=2, dash=[4, 3], name='Silent: another is soloed')
+            if n == 'S' and t.safe:
+                c.box(X + bw + 4 + bw / 2 - 7, my + ms - 5, 14, 2, 'ink', name='Solo safe')
             if c.map and n == 'M':
                 c.box(X - 3, my - 3, bw + 6, ms + 6, None, r=4, stroke='source ' + c.map[1], sw=1.5, name='Map mute')
     for k, r in enumerate(rows):
         cy = ry + k * 26 + 13
         if r == 'Pan' and t.kind != 'CV' and not main:
-            slider(c, X, cy, W, t.pan, handle=(7, 13), bipolar=True)
+            jw = 24 if c.patch else 0
+            if jw:
+                c.patch.jack(X + W - 10, cy, t.name + ' pan')
+            slider(c, X, cy, W - jw, t.pan, handle=(7, 13), bipolar=True)
             mapped(c, X, cy, W, t.name + ' pan')
             c.target(X, cy - 12, W, 24, t.name + ' pan')
         elif r.startswith('Send') and t.kind != 'CV' and not main:
@@ -487,6 +539,10 @@ def source_row(c, x, y, w, s, selected):
     c.box(x, y, w, 28, 'panel', name=name)
     chip(c, x + 2, y + 2, 30, 24, tag, kind)
     c.text(x + 40, y + 14, name, 13, 600 if selected else 400, width=w - 40 - 84)
+    if c.patch:
+        c.patch.source(x + w - 14, y + 14, tag, kind, bool(n))
+        w -= 28
+        n = ''
     if kind in ('LFO', 'Envelope', 'Sequencer', 'Follower', 'Random'):
         c.path(x + w - 80, y + 6, wave(kind, 46, 16), stroke='source ' + kind, sw=1.5, name='Output')
     elif kind == 'Macro':

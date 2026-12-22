@@ -61,13 +61,13 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | *+ Track* at the end of the strip of all tracks; the rest in the right-click menu of a track's name. [frame 1] |
 | `Add Group`; a Group's Slots | In the menu of *+ Track*. A Group's Slots count its clips. [frame 1] |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | In the menu of *+ Track*. Returns stand at the right, beside Main. [frame 1], [frame 5] |
-| `Clear sound` | Right-click menu of the name of a track, Group or Return |
+| `Clear sound` | Right-click menu of the name of a track, Group or Return; in Perform also in *Devices* and *Still sounding*. [perform 2], [perform 3] |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Right-click menu of a track's name; tracks are dragged by their name |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | The triangle before a Group's name, and the Group's own Slots and stop button. [frame 1] |
 | `Capture playing clips` | Scene tab, and the right-click menu of a Scene. [lower 8] |
 | `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | *+* over the Scenes; name and colour in the Scene tab; the rest in the right-click menu. [frame 1], [lower 8] |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Right-click menu of a Slot; the name is also in the Clip tab. [lower 6] |
-| `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | The small square in an empty Slot; *Cancel launch* in the menu of a waiting Slot or Scene. [frame 1] |
+| `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | The small square in an empty Slot; *Cancel launch* in the menu of a waiting Slot or Scene. [frame 1], [states 5] |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | Clip tab, and the *Next* panel for the selected clip. The launch edge is the play sign's part of a Slot. [lower 6], [frame 1] |
 | `Launch quantization` of a clip | Clip tab, and *At* in the *Next* panel. [lower 6], [frame 1] |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | *File* menu and the right-click menu of a Slot; files are dropped on a Slot |
@@ -84,7 +84,7 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 | Sliders dragged with Shift, and long and short ones | Every slider and fader, alike |
 | Volume and pan: typed, dragged, reset by a double-click | The fader and the number over it; the *Pan* row. [frame 5] |
 | `Mute`, `Solo`, and Solo with Shift | **M** and **S** on every strip. [frame 1] |
-| A Return's `Solo` with Ctrl | **S** on a Return; its right-click menu says *Solo safe* too. [frame 1] |
+| A Return's `Solo` with Ctrl | **S** on a Return; its right-click menu says *Solo safe* too. [frame 1], [states 5] |
 | The meters and their clip lights | Beside the fader, with the clip light on top. [frame 5] |
 | The strips' names and order | The strips are the lower ends of the Grid's columns. [frame 1] |
 | `Main` | At the far right, always in sight; its name selects it. [frame 1] |
@@ -95,7 +95,7 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 | A plugin's further output as an input (`<track>: <output>`) | In the menu of the *Input* row. [frame 5] |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | In the menus of the *Input* and *Output* rows. [frame 5] |
 | A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Delays` | *Delay* row and its *Hide*. [frame 5] |
-| A strip's output the device lacks (`<name> (missing)`) | *Output* row, with a warning sign |
+| A strip's output the device lacks (`<name> (missing)`) | *Output* row, with a warning sign. [states 5] |
 | `Map Send` (`Map <track> send to <Return>`) | On the *Send* rows while a Source waits for what it is to move, as on the faders. [lower 11] |
 | A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Macros` | *Macro* rows and their *Hide*. [frame 5] |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | On the faders, *Pan* rows and **M** while a Source waits for what it is to move. [lower 11] |
@@ -213,7 +213,7 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 | A Macro's `<name> value`, `Map <name> value`, `<name> value now` and `Remove <name>`; `Macro name`, `Macro colour`, `Set default` | The column *Macros* of an open Stack; name, colour, default and *Remove* in the Source tab. [lower 5], [lower 10] |
 | `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | *+ Add* over each group in the left panel, or *+ Source* in the Source tab; the × of the Source tab removes. [frame 5], [lower 9] |
 | `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | Source tab. [lower 9] |
-| `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | Source tab, at the right; *Map* also in the right-click menu of a Source in the left panel. While it waits, *Cancel mapping* is beside *+ Device*. [lower 9], [lower 11] |
+| `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | Source tab, at the right; *Map* also in the right-click menu of a Source in the left panel. While it waits, *Cancel mapping* is beside *+ Device*. Patch view maps by cables too. [lower 9], [lower 11], [states 2] |
 | `Map <mapping>`'s strength | The *+* in the column *Map* of a mapping. [lower 9] |
 | `Touched parameter` | Source tab, beside *Map*. [lower 9] |
 | `+ Project Envelope`, `+ Track Envelope`, `Remove <envelope>` (`x`), `<envelope> trigger`, `Envelope name`, `Mode`, `Trigger`, `Retrigger` (held), `From zero`, `Legato` and an envelope's settings | As the LFO's: left panel and Source tab. [lower 10] |
@@ -246,16 +246,16 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 | Control | Place |
 | --- | --- |
 
-| A click, or a right-click, dismisses a message | The list that the button *1 problem* opens. [frame 1] |
-| The wheel, and which messages are shown | The same list; the status bar shows the worst one. [frame 1] |
-| A click on a plugin's crash | The same list, and the plugin's card. [lower 3] |
+| A click, or a right-click, dismisses a message | The list that the problems' button opens; × dismisses. [states 3] |
+| The wheel, and which messages are shown | The same list; the status bar shows the worst one. [states 3] |
+| A click on a plugin's crash | The same list, and the plugin's card. [states 3], [lower 3] |
 
 ## Missing media (`media_link_actions`)
 
 | Control | Place |
 | --- | --- |
 
-| `Link "<file>"...`, `Choose the file for "<file>"` | Button on the problem in the list, right-click menu of the clip, and Clip tab |
+| `Link "<file>"...`, `Choose the file for "<file>"` | Button on the problem in the list, right-click menu of the clip, and Clip tab. [states 3] |
 | `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"` | The same places |
 | `Stop searching for missing media` | On the problem in the list, while it searches |
 
@@ -309,3 +309,8 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 [lower 9]: lower-9-source-1440x800.png
 [lower 10]: lower-10-other-sources.png
 [lower 11]: lower-11-while-mapping-1440x800.png
+[perform 2]: perform-2-devices-1440x800.png
+[perform 3]: perform-3-still-sounding-1440x800.png
+[states 2]: states-2-dragging-a-cable-1440x800.png
+[states 3]: states-3-problems-1440x800.png
+[states 5]: states-5-every-state.png
