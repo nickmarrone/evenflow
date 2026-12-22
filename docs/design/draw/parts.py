@@ -76,7 +76,8 @@ def slider(c, x, cy, w, v, mark=None, groove=4, handle=(8, 14), bipolar=False, h
     """mark: (kind of Source, 'Offset' or 'Range', from, to)."""
     c.box(x, cy - groove / 2, w, groove, 'well', name='Groove')
     c.box(x, cy - groove / 2, w, groove, None, stroke='edge', name='Groove line', edge=True)
-    if bipolar:
+    hx = x + (w - handle[0]) * v
+    if bipolar and abs(hx + handle[0] / 2 - x - w / 2) > handle[0] / 2 + 3:
         c.box(x + w / 2 - .5, cy - 6, 1, 12, 'muted', name='Centre')
     if mark:
         k, m, a, b = mark
@@ -86,7 +87,6 @@ def slider(c, x, cy, w, v, mark=None, groove=4, handle=(8, 14), bipolar=False, h
             c.box(x + w * a, cy - 2, w * (b - a), 4, 'source ' + k, name='Range')
             for e in (a, b):
                 c.box(x + w * e - 1.5, cy - 7, 3, 14, 'source ' + k, name='End of the Range')
-    hx = x + (w - handle[0]) * v
     if hollow or mark and mark[1] == 'Range':
         c.box(hx, cy - handle[1] / 2, *handle, 'ground', r=2, stroke='ink', sw=2, name='Handle', edge=True)
     else:
@@ -103,16 +103,33 @@ def param(c, x, y, w, p):
     """A setting in a cell 34 px high. p: (label, value, position or 'on', 'off' or 'menu', mark)."""
     label, value, v, mark = (list(p) + [None])[:4]
     lw = 0
+    if v == 'button':
+        button(c, x, y + 5, w, 24, label, name=label)
+        return
+    if v == 'pressed':
+        button(c, x, y + 5, w, 24, label, on=True, name=label)
+        return
+    if v == 'field':
+        lw = text_width(label, 13) + 8
+        c.text(x, y + 17, label, 13, fill='muted')
+        field(c, x + lw, y + 5, w - lw, 24, value, name=label)
+        return
+    if v == 'note':
+        c.text(x, y + 17, label, 13, fill='muted', width=w)
+        return
     if v in ('on', 'off'):
-        c.text(x, y + 17, label, 13, fill='muted', width=w - 34)
-        switch(c, x + w - 28, y + 17, v == 'on', label)
+        m = 38 if c.map else 0
+        c.text(x, y + 17, label, 13, fill='muted', width=w - 34 - m)
+        switch(c, x + w - 28 - m, y + 17, v == 'on', label)
     elif v == 'menu':
         lw = text_width(label, 13) + 8
         c.text(x, y + 17, label, 13, fill='muted')
-        field(c, x + lw, y + 5, w - lw, 24, value, menu=True, name=label)
+        field(c, x + lw, y + 5, w - lw - (20 if c.map else 0), 24, value, menu=True, name=label)
+        if c.map:
+            map_mark(c, x, y, w, 34, label, small=True)
         return
     else:
-        vw = c.text(x + w, y + 10, value, 13, 600, align='right')
+        vw = 34 if c.map else c.text(x + w, y + 10, value, 13, 600, align='right')
         room = w - vw - 6
         if mark:
             tw = text_width(mark[0], 12, 700)
@@ -121,11 +138,30 @@ def param(c, x, y, w, p):
         else:
             c.text(x, y + 10, label, 13, fill='muted', width=room)
         slider(c, x, y + 25, w, v, mark and mark[1:])
+    if c.map and v != 'note':
+        map_mark(c, x, y, w, 34, label)
     c.target(x, y, w, 34, label)
+
+
+def map_mark(c, x, y, w, h, name, small=False):
+    """While a Source waits for a Destination: a frame and a plus on what it can move."""
+    tag, kind = c.map
+    c.box(x - 4, y, w + 8, h - 1, None, r=3, stroke='source ' + kind, sw=1.5, name='Map ' + name)
+    if small:
+        c.path(x + w - 12, y + 12, 'M4.5 0V9M0 4.5H9', stroke='source ' + kind, sw=2, name='Map here')
+        return
+    c.box(x + w - 34, y + 2, 34, 17, 'source ' + kind, r=2, name='Map here')
+    c.text(x + w - 17, y + 10.5, '+ ' + tag, 12, 700, 'ink on light', 'centre')
 
 
 def warn_sign(c, x, cy, s, colour='warning', name='Warning'):
     c.path(x, cy - s / 2, f'M{s / 2} 0L{s} {s}L0 {s}Z', colour, name=name, box=(s, s * 1.4))
+
+
+def fold_button(c, x, y, opened, w=28):
+    c.box(x, y, w, 26, 'field', r=3, stroke='edge', name='Fold', edge=True)
+    c.path(x + w / 2 - 6, y + 8, 'M5 0L0 5L5 10M11 0L6 5L11 10' if opened else 'M0 0L5 5L0 10M6 0L11 5L6 10', stroke='ink', sw=1.8, name='Fold sign')
+    c.target(x, y, w, 26, 'Fold')
 
 
 # ---------------------------------------------------------------- the Grid
@@ -338,6 +374,8 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
         cap = 11 if big else 9
         c.box(gx - 12, top + (H - cap) * (1 - fr), 24, cap, 'ink', r=2, name='Fader', edge=True)
         c.box(gx - 12, top + (H - cap) * (1 - fr) + cap / 2 - .5, 24, 1, 'ink on light', name='Fader line')
+        if c.map:
+            c.box(gx - 14, top - 2, 28, H + 4, None, r=3, stroke='source ' + c.map[1], sw=1.5, name='Map ' + t.name + ' volume')
         c.target(gx - 14, top, 28, H, t.name + ' volume')
         mw = 9 if big else 7
         mx = x + w - 6 - 2 * mw - 2
@@ -350,21 +388,47 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
         bw = (W - 4) / 2
         for k, (n, on) in enumerate((('M', t.mute), ('S', t.solo))):
             button(c, X + k * (bw + 4), my, bw, ms, n, on, 16 if big else 13, name=f'{t.name} {"Mute" if n == "M" else "Solo"}', weight=600)
+            if c.map and n == 'M':
+                c.box(X - 3, my - 3, bw + 6, ms + 6, None, r=4, stroke='source ' + c.map[1], sw=1.5, name='Map mute')
     for k, r in enumerate(rows):
         cy = ry + k * 26 + 13
         if r == 'Pan' and t.kind != 'CV' and not main:
             slider(c, X, cy, W, t.pan, handle=(7, 13), bipolar=True)
+            mapped(c, X, cy, W, t.name + ' pan')
             c.target(X, cy - 12, W, 24, t.name + ' pan')
         elif r.startswith('Send') and t.kind != 'CV' and not main:
             i = 'ABCDEF'.index(r[-1])
             if t.kind == 'Return' and t.name[0] == r[-1]:
                 continue
-            slider(c, X, cy, W, t.sends[i] if i < len(t.sends) else 0, handle=(7, 13), hollow=i in t.pre)
-            c.target(X, cy - 12, W, 24, f'{t.name} {r}')
+            slider(c, X, cy, W - 36, t.sends[i] if i < len(t.sends) else 0, handle=(7, 13), hollow=i in t.pre)
+            mapped(c, X, cy, W - 36, f'{t.name} {r}')
+            c.target(X, cy - 12, W - 36, 24, f'{t.name} {r}')
+            button(c, X + W - 32, cy - 12, 32, 24, 'Pre' if i in t.pre else 'Post', i in t.pre, 12, name=f'{t.name} {r} Pre or Post')
         elif r == 'Input' and t.kind == 'Audio':
             field(c, X, cy - 12, W, 24, t.inp or 'No input', menu=True, name=t.name + ' input')
+        elif r == 'Taken at' and t.kind == 'Audio' and t.inp:
+            if not t.inp.startswith('In '):  # only what comes from a track has a tap point
+                field(c, X, cy - 12, W - 38, 24, t.tap, menu=True, size=12, name=t.name + ' tap point')
+            button(c, X + W - 34, cy - 12, 34, 24, 'Mon', bool(t.inp), 12, name=t.name + ' Mon')
+        elif r == 'Delay' and not main:
+            field(c, X, cy - 12, W - 38, 24, t.delay, name=t.name + ' delay')
+            button(c, X + W - 34, cy - 12, 34, 24, 'ms', size=12, name=t.name + ' delay unit')
+        elif r.startswith('Macro') and t.macros:
+            k = int(r[-1]) - 1
+            if k < len(t.macros):
+                tag, v, m = t.macros[k]
+                c.text(X, cy, tag, 12, 700, 'source Macro')
+                slider(c, X + 22, cy, W - 22, v, handle=(7, 13), mark=m)
+                mapped(c, X + 22, cy, W - 22, f'{t.name} {r}')
+                c.target(X, cy - 12, W, 24, f'{t.name} {r}')
         elif r == 'Output' and not main:
             field(c, X, cy - 12, W, 24, t.out or 'Main', menu=True, name=t.name + ' output')
+
+
+def mapped(c, x, cy, w, name):
+    if c.map:
+        c.box(x - 3, cy - 11, w + 6, 22, None, r=3, stroke='source ' + c.map[1], sw=1.5, name='Map ' + name)
+        c.path(x + w - 9, cy - 9, 'M3 0V6M0 3H6', stroke='source ' + c.map[1], sw=2, name='Plus')
 
 
 def cv_row(c, x, y, w, i, item, clipping):

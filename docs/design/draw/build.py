@@ -13,9 +13,12 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clips  # noqa: E402
+import devices  # noqa: E402
 import kit  # noqa: E402
 import projects  # noqa: E402
 import sheets  # noqa: E402
+import sources  # noqa: E402
 from frame import draw  # noqa: E402
 
 
@@ -38,6 +41,17 @@ def pictures():
     if sheets.can_compare():
         out.append(sheets.typefaces())
     out.append(sheets.giving_way())
+    add('lower-1-chain-of-eight-1440x800', 1440, 800, small, content=devices.eight, more=(('Stack these', 88),))
+    add('lower-2-every-effect-1920x1080', 1920, 1080, small, lower_h='all', left=False, content=devices.all_open)
+    add('lower-3-plugins-1440x800', 1440, 800, small, content=devices.with_plugins)
+    add('lower-4-cv-devices-1440x800', 1440, 800, small, tab='Chain', content=devices.cv_devices, select='Bass')
+    add('lower-5-instrument-stack-1440x800', 1440, 800, small, lower_h=398, content=devices.stack)
+    add('lower-6-audio-clip-1440x800', 1440, 800, small, tab='Clip', content=clips.audio, select='Breaks', title=('Amen cut', 'Audio clip', 'Amber'), add=None)
+    add('lower-7-notes-1440x800', 1440, 800, small, lower_h=398, tab='Clip', content=clips.notes, select='Keys', title=('Stabs', 'MIDI clip', 'Blue'), add=None)
+    add('lower-8-scene-1440x800', 1440, 800, small, tab='Scene', content=clips.scene, title=('Drop wide', 'Scene 5', 'Neutral'), add=None)
+    add('lower-9-source-1440x800', 1440, 800, small, tab='Source', content=sources.lfo, title=('LFO 1', 'Pad', 'source LFO'), add='+ Source')
+    out.append(sources.others())
+    add('lower-11-while-mapping-1440x800', 1440, 800, small, content=devices.eight, mapping=('L1', 'LFO'), more=(('Cancel mapping L1', 126),))
     return out
 
 
@@ -76,7 +90,8 @@ def fonts_conf(folder):
 
 
 def main():
-    cs = pictures()
+    only = [a[7:] for a in sys.argv if a.startswith('--only=')]
+    cs = [c for c in pictures() if not only or any(o in c.name for o in only)]
     bad = report(cs)
     if '--check' in sys.argv:
         return 1 if bad else 0

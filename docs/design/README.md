@@ -19,7 +19,25 @@
 | [9](frame-9-typefaces.png) | The three typefaces that the user chose from |
 | [10](frame-10-what-gives-way.png) | What gives way as the window gets smaller |
 
-The lower area in these pictures is a sketch; #356 draws it. Patch view is still the drawing of 2026-12-15, until #357: [Patch view on](main-window-4-build-patch-view.png) and [a cable being dragged](main-window-5-build-connecting.png).
+## The lower area (#356)
+
+| Picture | Shows |
+| --- | --- |
+| [1](lower-1-chain-of-eight-1440x800.png) | A chain of eight Devices on a laptop, two open and two selected |
+| [2](lower-2-every-effect-1920x1080.png) | The lower area filling the window: every effect with its picture and all its settings |
+| [3](lower-3-plugins-1440x800.png) | A plugin with several outputs, one with a sidechain, and one that crashed |
+| [4](lower-4-cv-devices-1440x800.png) | The CV Devices: pitch and gate, CV level and clock |
+| [5](lower-5-instrument-stack-1440x800.png) | An Instrument Stack with its Layers, zones and Macros, in an area dragged taller |
+| [6](lower-6-audio-clip-1440x800.png) | The Clip tab for an audio clip with Anchors |
+| [7](lower-7-notes-1440x800.png) | The Clip tab for a MIDI clip |
+| [8](lower-8-scene-1440x800.png) | The Scene tab |
+| [9](lower-9-source-1440x800.png) | The Source tab, with an LFO |
+| [10](lower-10-other-sources.png) | The Source tab of every other kind of Source |
+| [11](lower-11-while-mapping-1440x800.png) | What can be moved, while a Source waits for it |
+
+[places-of-the-controls.md](places-of-the-controls.md) names the place of every control the app has.
+
+Patch view is still the drawing of 2026-12-15, until #357: [Patch view on](main-window-4-build-patch-view.png) and [a cable being dragged](main-window-5-build-connecting.png).
 
 ## What was agreed
 
@@ -76,6 +94,16 @@ The user saw the pictures of the frame on 2026-12-22 and agreed to go on with th
 - A clip that is switched off has a struck-out play sign, in place of the hatching it had.
 - A Send before the fader has a hollow handle.
 - *Settings...* moves to the status bar, beside the audio status.
+- The rows of the strips that the frame's first pictures lacked: *Pre* or *Post* beside each Send, *Taken at* (Pre fx, Post fx or Post, in place of *Before effects*, *After effects* and *After the strip*) with *Mon*, *Delay* and the Macros. *Taken at* is there only when the input is another track. *Show all rows* brings them back where the strips have shrunk.
+- *+ Device* adds everything a chain takes: an Instrument, an effect, a Stack, a CV level or a clock. Moving, removing, copying to the other state, *Unstack* and saving are in the card's menu; a card is also dragged by its head.
+- A card has its picture above its settings when the area is taller than about 350 px, and lays the settings out in columns, so nothing on a card scrolls. A narrow card has A/B and *Presets* in its menu.
+- A strip beside the tabs shows the whole chain and what of it is in sight; a click goes to a Device.
+- A sidechain and a plugin's further outputs fold out of the card's right side.
+- Notes in and notes out are a card of their own at the start of a MIDI Track's chain.
+- An open Stack has its path at the top; its Layers and their zones at the left, its Macros in the middle, the chain of the chosen Layer at the right.
+- The Scene tab also lists what launching the Scene does to each track.
+- The Source tab has the settings at the left and every mapping at the right.
+- While a Source waits for what it is to move, every setting it can move has a frame in the Source's colour and a plus; *Cancel mapping* or Esc ends it.
 
 ## Typeface
 
@@ -85,18 +113,19 @@ IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [S
 
 ## Drawing and measuring
 
-The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/projects.py` has the invented Projects.
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/projects.py` has the invented Projects.
 
 ```sh
 python3 docs/design/draw/build.py --check   # only measures
 python3 docs/design/draw/build.py ~/evenflow-drawings   # draws there, through FigCraft's command line
+python3 docs/design/draw/places.py          # every control of tests/ui/controls.md has a place
 ```
 
 The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures.
 
 ## Before it is built
 
-1. The lower area for all of milestone 2 (#356), then Perform, Patch view and every state (#357).
+1. Perform, Patch view and every state (#357).
 2. The user approves the drawings (#358).
 3. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
 4. Build first, then Perform from the same parts.

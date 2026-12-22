@@ -4,7 +4,7 @@
 
 class Track:
     def __init__(self, name, colour, gain=0., out='Main', kind='Audio', clips=(), playing=None, waiting=None, inactive=(), mark=None,
-                 group=None, depth=0, mute=False, solo=False, clips_over=False, volts=None, inp=None, pan=.5, sends=(), pre=()):
+                 group=None, depth=0, mute=False, solo=False, clips_over=False, volts=None, inp=None, pan=.5, sends=(), pre=(), tap='Post fx', delay='0', macros=()):
         self.__dict__.update(locals())
         del self.__dict__['self']
         self.members = []
@@ -48,9 +48,9 @@ def small():
         Track('Breaks', A, -7, 'Drums', clips=S('|||Amen cut|Amen full|||Amen full'), playing=(3, .27), inactive=(7,), group='Drums', depth=1, sends=(.1, .2)),
         Track('Bass', C, 0, 'CV 1 2', kind='CV', clips=S('|Root|Root|Walk|Walk|Root||Walk'), playing=(3, .55), volts=(1.25, 5.0)),
         Track('Acid', C, 0, 'CV 3 4', kind='CV', clips=S('||Line A|Line B|Line B||Line A|Line C'), playing=(3, .27), volts=(.58, 5.0), clips_over=True),
-        Track('Pad', B, -6.5, kind='MIDI', clips=S('Wash|Wash|Rise|Wide|Wide|Wash|Rise|Wide|Wash'), playing=(3, .82), mark=('L1', 'LFO', .55, .85), sends=(.6, .3), pre=(1,)),
+        Track('Pad', B, -6.5, kind='MIDI', clips=S('Wash|Wash|Rise|Wide|Wide|Wash|Rise|Wide|Wash'), playing=(3, .82), mark=('L1', 'LFO', .55, .85), sends=(.6, .3), pre=(1,), macros=(('M1', .62, None), ('M2', .35, None))),
         Track('Keys', B, -10, kind='MIDI', clips=S('|Stabs||Stabs|Chords|Chords||Chords'), playing=(3, .55), mark=('F1', 'Follower', .4, .68), sends=(.4, .2)),
-        Track('Vox', V, -4, clips=S('|Verse 1||Hook|Hook|Verse 2||Hook'), playing=(1, .27), waiting=(3, '0.2.2'), inp='In 1', sends=(.35, .5)),
+        Track('Vox', V, -4, clips=S('|Verse 1||Hook|Hook|Verse 2||Hook'), playing=(1, .27), waiting=(3, '0.2.2'), inp='In 1', sends=(.35, .5), delay='-12'),
         Track('Field', G, -14, clips=S('Rain|Rain||||Rain|Rain||Rain'), inp='In 3 4', sends=(.5, .1), mute=True),
     ]
     r = [Track('A Hall', 'Neutral', -8, kind='Return', sends=(0, .1)), Track('B Echo', 'Neutral', -11, kind='Return', sends=(.3, 0))]
@@ -79,8 +79,8 @@ def forty():
         play = 3 if name in ('Ride', 'Voice 2') else play
         wait = (4, '0.2.2') if name == 'Hats' else None
         out.append(Track(name, colour, -3 - (i * 5 % 12), 'CV ' + {'Voice 1': '1 2', 'Voice 2': '3 4', 'Acid': '5 6'}[name] if cv else group, kind='CV' if cv else 'Audio', clips=clips,
-                         playing=(play, (.3 + i * .13) % 1) if play is not None else None, waiting=wait, volts=(1.25, 5.0) if cv else None, group=group, depth=depth, mute=i in (2, 17), solo=False,
-                         clips_over=name in ('Ride', 'Voice 2'), pan=.5 + ((i % 5) - 2) * .1, sends=[((i * 3 + k * 4) % 9) / 14 for k in range(6)], inp='In 1' if i in (31, 32) else None))
+                         playing=(play, (.3 + i * .13) % 1) if play is not None else None, waiting=wait, volts=(1.25, 5.0) if cv else None, group=group, depth=depth, pre=(3,) if i % 4 == 1 else (), macros=(('M1', .62, None), ('M2', .35, None)) if name == 'Sub' else (), mute=i in (2, 17), solo=False,
+                         clips_over=name in ('Ride', 'Voice 2'), pan=.5 + ((i % 5) - 2) * .1, sends=[((i * 3 + k * 4) % 9) / 14 for k in range(6)], inp='In 1' if i in (31, 32) else {'Rim': 'Shaker', 'Breaks': 'In 3 4'}.get(name)))
     for g, _, names in plan:
         out.append(Track(g, cols[g], -2, kind='Group', sends=[.1, 0, .2, 0, 0, 0]))
         for m in names:
