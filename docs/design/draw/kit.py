@@ -10,7 +10,7 @@ import os
 
 from PIL import ImageFont
 
-FONTS = os.environ.get('EVENFLOW_DESIGN_FONTS', os.path.join(os.path.dirname(__file__), '..', 'fonts'))
+FONTS = os.environ.get('EVENFLOW_DESIGN_FONTS', os.path.join(os.path.dirname(__file__), '..', '..', '..', 'app', 'fonts'))
 FAMILY = 'IBM Plex Sans Condensed'
 FILES = {
     'IBM Plex Sans Condensed': {400: 'IBMPlexSansCondensed-Regular.ttf', 600: 'IBMPlexSansCondensed-SemiBold.ttf', 700: 'IBMPlexSansCondensed-Bold.ttf'},

@@ -22,6 +22,7 @@ add_library(evenflow_app_ui
     ui/src/engine_hand_over.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
+    ui/src/look.cpp
     ui/src/media_relink_model.cpp
     ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
@@ -129,6 +130,16 @@ if(EVENFLOW_WITH_JACK)
     target_compile_definitions(evenflow_juce_gui INTERFACE
         $<TARGET_PROPERTY:evenflow_juce_gui,COMPILE_DEFINITIONS>)
 
+    # The typeface of the window (UI-60), so that it is there on every computer.
+    juce_add_binary_data(evenflow_fonts
+        HEADER_NAME Fonts.h
+        NAMESPACE evenflow::fonts
+        SOURCES
+            fonts/IBMPlexSansCondensed-Regular.ttf
+            fonts/IBMPlexSansCondensed-SemiBold.ttf
+            fonts/IBMPlexSansCondensed-Bold.ttf
+    )
+
     juce_add_gui_app(evenflow_app
         PRODUCT_NAME "Evenflow"
         NEEDS_WEB_BROWSER FALSE
@@ -140,11 +151,14 @@ if(EVENFLOW_WITH_JACK)
         src/chain_view.cpp
         src/preset_menu.cpp
         src/clip_view.cpp
+        src/control_cell.cpp
+        src/device_card.cpp
         src/detail_area.cpp
         src/next_action_editor.cpp
         src/scene_view.cpp
         src/note_editor_view.cpp
         src/parameter_panel.cpp
+        src/parts.cpp
         src/report_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
@@ -153,6 +167,7 @@ if(EVENFLOW_WITH_JACK)
         src/juce_audio_backend.cpp
         src/grid_view.cpp
         src/history_window.cpp
+        src/look_and_feel.cpp
         src/main.cpp
         src/media_link_actions.cpp
         src/meter_bar.cpp
@@ -166,6 +181,7 @@ if(EVENFLOW_WITH_JACK)
     )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui
+        evenflow_fonts
         evenflow::engine
         evenflow::app_ui
         evenflow::app_crash
@@ -177,7 +193,9 @@ if(EVENFLOW_WITH_JACK)
     evenflow_target_defaults(evenflow_app)
     # The tests of the window ask the app what it shows (docs/testing-the-window.md).
     if(EVENFLOW_BUILD_TESTS)
-        target_sources(evenflow_app PRIVATE src/window_probe.cpp)
+        target_sources(evenflow_app PRIVATE
+            src/parts_sheet.cpp
+            src/window_probe.cpp)
         target_compile_definitions(evenflow_app PRIVATE EVENFLOW_HAS_WINDOW_PROBE=1)
     endif()
 

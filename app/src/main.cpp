@@ -6,6 +6,8 @@
 // before the app exits.
 
 #include "audio_controller.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 #include "chain_view.hpp"
 #include "clip_view.hpp"
 #include "detail_area.hpp"
@@ -22,8 +24,12 @@
 #include "status_area.hpp"
 #include "transport_bar.hpp"
 #include "typing.hpp"
+#include "look_and_feel.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+#include "parts_sheet.hpp"
+#endif
 #endif
 
 #include <evenflow/app/app_preferences.hpp>
@@ -94,8 +100,8 @@ public:
     explicit StatusView(const juce::String& status)
     {
         line_.setTitle("State");
-        line_.setFont(juce::FontOptions(14.0f));
-        line_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        line_.setFont(parts::font(look::usual_text));
+        line_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         set_status(status);
         addAndMakeVisible(line_);
         addAndMakeVisible(settings_);
@@ -117,7 +123,7 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+        g.fillAll(parts::to_juce(look::ground));
     }
 
 private:
@@ -588,6 +594,7 @@ public:
         (void)install_crash_handler(reports_.folder());
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
+        focus_mark_ = std::make_unique<FocusMark>();
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
@@ -634,6 +641,7 @@ public:
         offer_crash_report();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
+        parts_sheet_ = open_parts_sheet_if_asked();
 #endif
     }
 
@@ -643,6 +651,7 @@ public:
         // goes away.
         stopTimer();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
+        parts_sheet_.reset();
         probe_.reset();
 #endif
         edits_timer_.stopTimer();
@@ -679,6 +688,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        focus_mark_.reset();
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }
 
@@ -1553,6 +1563,7 @@ private:
 
     // Before everything that shows, which uses it.
     AppLookAndFeel look_;
+    std::unique_ptr<FocusMark> focus_mark_;
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
@@ -1595,6 +1606,7 @@ private:
     std::unique_ptr<juce::FileChooser> save_chooser_;
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
     std::unique_ptr<WindowProbe> probe_;
+    std::unique_ptr<juce::Component> parts_sheet_;
 #endif
     // Who waits for save_chooser_'s folder; empty when nobody does.
     std::function<void(std::optional<std::filesystem::path>)> folder_reply_;

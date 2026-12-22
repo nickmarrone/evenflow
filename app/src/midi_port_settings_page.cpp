@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "midi_port_settings_page.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 
@@ -55,7 +57,7 @@ private:
     void header(const juce::String& title, int& y)
     {
         auto& label = make<juce::Label>(0, y, width_, juce::String(), title);
-        label.setFont(juce::FontOptions(16.0f, juce::Font::bold));
+        label.setFont(parts::font(15.0F, parts::Weight::semi_bold));
         auto& track = make<juce::Label>(width_ - offset_width - 2 * switch_width, y, switch_width,
                                         juce::String(), "Track");
         auto& sync = make<juce::Label>(width_ - offset_width - switch_width, y, switch_width,
@@ -63,7 +65,7 @@ private:
         auto& offset = make<juce::Label>(width_ - offset_width, y, offset_width, juce::String(),
                                          "Offset (ms)");
         for (auto* heading : {&track, &sync, &offset}) {
-            heading->setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+            heading->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
         y += row_height + gap;
     }
@@ -80,7 +82,7 @@ private:
         }
         if (!any) {
             auto& none = make<juce::Label>(0, y, width_, juce::String(), "No ports.");
-            none.setColour(juce::Label::textColourId, juce::Colours::grey);
+            none.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
             y += row_height + gap;
         }
     }
@@ -94,7 +96,7 @@ private:
             juce::String::fromUTF8(port.port.c_str())
                 + (port.connected ? "" : "   (not connected)"));
         if (!port.connected) {
-            name.setColour(juce::Label::textColourId, juce::Colours::grey);
+            name.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         }
         auto& track = make<juce::ToggleButton>(name_width, y, switch_width, juce::String());
         track.setTitle(title + " track");
@@ -143,9 +145,9 @@ MidiPortSettingsPage::MidiPortSettingsPage(MidiPortSettingsModel& model)
                   "from -100 ms to +100 ms; a negative one on an output makes everything else "
                   "wait, and one on an input cannot play notes before they arrive.",
                   juce::dontSendNotification);
-    help_.setFont(juce::FontOptions(12.0f));
-    help_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    note_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    help_.setFont(parts::font(look::smallest_text));
+    help_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+    note_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     addAndMakeVisible(help_);
     note_.setTitle("Note");
     addAndMakeVisible(note_);

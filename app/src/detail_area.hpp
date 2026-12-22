@@ -3,6 +3,7 @@
 
 #include "chain_view.hpp"
 #include "clip_view.hpp"
+#include "look_and_feel.hpp"
 #include "scene_view.hpp"
 #include "modulation_view.hpp"
 
@@ -49,9 +50,9 @@ private:
     ModulationView& modulation_;
     ClipView& clip_;
     SceneView& scene_;
-    juce::TextButton chain_button_{"Chain"};
-    juce::TextButton clip_button_{"Clip"};
-    juce::TextButton scene_button_{"Scene"};
+    TabButton chain_button_{"Chain"};
+    TabButton clip_button_{"Clip"};
+    TabButton scene_button_{"Scene"};
     // The selection the area last followed.
     GridModel::Selection selection_;
     std::uint64_t selections_ = 0;

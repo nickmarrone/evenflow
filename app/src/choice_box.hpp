@@ -45,6 +45,20 @@ public:
         }
     }
 
+    // Marks that what it names is not there, such as an output that was unplugged.
+    void show_missing(bool missing)
+    {
+        if (missing != is_missing(*this)) {
+            getProperties().set(missing_property, missing);
+            lookAndFeelChanged(); // the text makes room for the sign
+            repaint();
+        }
+    }
+    [[nodiscard]] static bool is_missing(const juce::ComboBox& box)
+    {
+        return static_cast<bool>(box.getProperties()[missing_property]);
+    }
+
     void showPopup() override
     {
         if (on_open) {
@@ -93,6 +107,8 @@ public:
     }
 
 private:
+    static constexpr const char* missing_property = "missing";
+
     [[nodiscard]] bool is_choosing() const
     {
         return (isPopupActive() && !opening_) || getSelectedId() != shown_;

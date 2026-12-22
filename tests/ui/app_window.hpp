@@ -90,6 +90,8 @@ public:
         std::string plugin_editor{};
         // What the crash plugin does when it is scanned: "crash" or "hang".
         std::string plugin_scan{};
+        // The sheet with every state of the parts is open (app/src/parts_sheet.hpp).
+        bool parts_sheet = false;
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };
@@ -188,6 +190,8 @@ public:
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
+    // The colour of the screen there, as six hexadecimal digits.
+    [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 
     // Keeps the screen, the parts and the log of the app running now, if any, for
     // the test that failed.

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -56,6 +57,9 @@ TEST_CASE("The report of a crash is offered at the next start and saved", "[ui][
     }
     AppWindow app;
     app.click({"Mixer", "Audio 1 mute"}); // a last action
+    wait_on(app, {"Mixer", "Audio 1 mute"});
+    // The app looks for new actions every 30 ms, and nothing in the window says that it has.
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
     crash_and_restart(app);
     app.wait_for(window);
     const std::string shown = app.value(text);

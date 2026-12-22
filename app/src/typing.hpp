@@ -14,12 +14,6 @@ public:
     bool canModalEventBeSentToComponent(const juce::Component* target) override;
 };
 
-// Gives the sliders' text boxes the label above. The app's default look.
-class AppLookAndFeel final : public juce::LookAndFeel_V4 {
-public:
-    juce::Label* createSliderTextBox(juce::Slider& slider) override;
-};
-
 // Takes what is being typed into a field as if the user had pressed Return, so
 // that a command that saves, closes or replaces the Project counts it. Does
 // nothing while nothing is being typed.

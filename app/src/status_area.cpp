@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "status_area.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -67,23 +69,23 @@ juce::Rectangle<int> StatusArea::place_bounds() const
 
 void StatusArea::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.3f));
-    g.setFont(juce::FontOptions(14.0f));
+    g.fillAll(parts::to_juce(look::bar));
+    g.setFont(parts::font(look::usual_text));
 
     const auto& entries = model_.entries();
     if (entries.empty()) {
-        g.setColour(juce::Colours::grey);
+        g.setColour(parts::to_juce(look::muted));
         g.drawText(juce::String(model_.summary()), row(0), juce::Justification::centredLeft);
         return;
     }
     const std::size_t from = first();
     const std::size_t to = std::min(entries.size(), from + rows());
-    g.setColour(juce::Colours::orange);
+    g.setColour(parts::to_juce(look::warning));
     for (std::size_t n = from; n < to; ++n) {
         g.drawText(text_of(entries[n]), row(n - from), juce::Justification::centredLeft);
     }
     if (entries.size() > rows()) {
-        g.setColour(juce::Colours::lightgrey);
+        g.setColour(parts::to_juce(look::muted));
         g.drawText(place_text(), place_bounds(), juce::Justification::centredRight);
     }
 }

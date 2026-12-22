@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "chain_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "preset_menu.hpp"
 
@@ -184,7 +186,7 @@ public:
                                                   : juce::String(*output.name);
         setButtonText(label_.isEmpty() ? name : label_ + ": " + name);
         setColour(textColourOffId, output.found ? getLookAndFeel().findColour(textColourOffId)
-                                                : juce::Colours::orange);
+                                                : parts::to_juce(look::warning));
     }
 
     [[nodiscard]] const std::vector<std::string>& names() const { return names_; }
@@ -231,15 +233,13 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto background =
-            getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId);
-        g.setColour(background.brighter(0.12f));
+        g.setColour(parts::to_juce(look::panel));
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-        g.setColour(selected_ ? juce::Colours::skyblue : background.brighter(0.3f));
+        g.setColour(selected_ ? parts::to_juce(look::ink) : parts::to_juce(look::line));
         g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(selected_ ? 1.0f : 0.5f), 4.0f,
                                selected_ ? 2.0f : 1.0f);
-        g.setFont(juce::FontOptions(13.0f));
-        g.setColour(warning_ ? juce::Colours::orange : juce::Colours::lightgrey);
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(warning_ ? parts::to_juce(look::warning) : parts::to_juce(look::muted));
         g.drawText(caption_, caption_area(), juce::Justification::centredLeft, true);
     }
 
@@ -251,14 +251,14 @@ public:
                              .name = "Caption",
                              .value = caption_,
                              .bounds = caption_area(),
-                             .colour = warning_ ? juce::Colours::orange : juce::Colours::lightgrey});
+                             .colour = warning_ ? parts::to_juce(look::warning) : parts::to_juce(look::muted)});
         }
         if (selected_) {
             parts.push_back({.role = "marker",
                              .name = "Selected",
                              .value = {},
                              .bounds = getLocalBounds(),
-                             .colour = juce::Colours::skyblue});
+                             .colour = parts::to_juce(look::ink)});
         }
         return parts;
     }
@@ -821,13 +821,13 @@ public:
         set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
                "the velocity is sent to; none sends no velocity");
         added_.setJustificationType(juce::Justification::centredRight);
-        added_.setColour(juce::Label::textColourId, juce::Colours::cyan);
+        added_.setColour(juce::Label::textColourId, parts::to_juce(look::ink));
         added_.setTitle("Added to the pitch");
         added_.setTooltip("What modulation adds to the pitch, in semitones");
         addChildComponent(added_);
         // Over the pitch's button while a Source is picked to map (MOD-10).
         add_button(map_, "Modulates this voice's pitch with the Source picked");
-        map_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         map_.setTitle("Map pitch");
         map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
         map_.setVisible(false);
@@ -1142,9 +1142,7 @@ public:
         auto meter = area.removeFromLeft(16);
         area.removeFromLeft(6);
         auto history = area;
-        const auto& look = getLookAndFeel();
-        const auto background = look.findColour(juce::ResizableWindow::backgroundColourId);
-        g.setColour(background.darker(0.45f));
+        g.setColour(parts::to_juce(look::well));
         g.fillRect(plot);
         g.fillRect(meter);
         g.fillRect(history);
@@ -1162,7 +1160,7 @@ public:
                                       + (1.0 - std::clamp((db + 60.0) / 60.0, 0.0, 1.0))
                                             * plot.getHeight());
         };
-        g.setColour(juce::Colours::grey.withAlpha(0.35f));
+        g.setColour(parts::to_juce(look::line));
         for (const double db : {-40.0, -20.0}) {
             g.drawVerticalLine(static_cast<int>(x_of(db)), static_cast<float>(plot.getY()),
                                static_cast<float>(plot.getBottom()));
@@ -1183,9 +1181,9 @@ public:
                 curve.lineTo(x, y);
             }
         }
-        g.setColour(juce::Colours::lightgrey);
+        g.setColour(parts::to_juce(look::muted));
         g.strokePath(curve, juce::PathStrokeType(1.5f));
-        g.setColour(juce::Colours::cyan);
+        g.setColour(parts::to_juce(look::ink));
         g.drawVerticalLine(static_cast<int>(x_of(threshold_)), static_cast<float>(plot.getY()),
                            static_cast<float>(plot.getBottom()));
 
@@ -1195,7 +1193,7 @@ public:
             const double output =
                 input + engine::compressor_gain_reduction_db(input, threshold_,
                                                              effective_ratio, knee_);
-            g.setColour(juce::Colours::orange);
+            g.setColour(parts::to_juce(look::warning));
             g.fillEllipse(x_of(input) - 3.0f, y_of(output) - 3.0f, 6.0f, 6.0f);
             g.drawVerticalLine(static_cast<int>(x_of(input)), static_cast<float>(plot.getY()),
                                static_cast<float>(plot.getBottom()));
@@ -1207,10 +1205,10 @@ public:
         if (meter_part > 0.0) {
             const int height =
                 static_cast<int>(std::lround(meter_part * meter.getHeight()));
-            g.setColour(juce::Colours::orange);
+            g.setColour(parts::to_juce(look::warning));
             g.fillRect(meter.getX(), meter.getBottom() - height, meter.getWidth(), height);
         }
-        g.setColour(juce::Colours::grey.withAlpha(0.5f));
+        g.setColour(parts::to_juce(look::line));
         g.drawRect(meter);
 
         // The last seconds of reduction, oldest on the left.
@@ -1232,7 +1230,7 @@ public:
                     trace.lineTo(x, y);
                 }
             }
-            g.setColour(juce::Colours::orange);
+            g.setColour(parts::to_juce(look::warning));
             g.strokePath(trace, juce::PathStrokeType(1.2f));
         }
     }
@@ -1286,7 +1284,6 @@ public:
         : Card(owner, target), device_(device)
     {
         add_button(listen_, "Plays just what the chosen band works on, while held", "Listen");
-        listen_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
         listen_.onStateChange = [this] { follow_listen(); };
         add_button(spectrum_, "Shows the spectrum of the sound before or after the EQ",
                    "Spectrum");
@@ -1337,12 +1334,11 @@ public:
     {
         Card::paint(g);
         const auto plot = plot_area();
-        const auto& look = getLookAndFeel();
-        g.setColour(look.findColour(juce::ResizableWindow::backgroundColourId).darker(0.45f));
+        g.setColour(parts::to_juce(look::well));
         g.fillRect(plot);
 
         // Grid: decades across, 6 dB steps up.
-        g.setColour(juce::Colours::grey.withAlpha(0.3f));
+        g.setColour(parts::to_juce(look::line));
         for (const double hz : {100.0, 1000.0, 10000.0}) {
             g.drawVerticalLine(static_cast<int>(x_of(hz)), static_cast<float>(plot.getY()),
                                static_cast<float>(plot.getBottom()));
@@ -1351,7 +1347,7 @@ public:
             g.drawHorizontalLine(static_cast<int>(y_of(db)), static_cast<float>(plot.getX()),
                                  static_cast<float>(plot.getRight()));
         }
-        g.setColour(juce::Colours::grey.withAlpha(0.6f));
+        g.setColour(parts::to_juce(look::line));
         g.drawHorizontalLine(static_cast<int>(y_of(0.0)), static_cast<float>(plot.getX()),
                              static_cast<float>(plot.getRight()));
 
@@ -1366,7 +1362,7 @@ public:
             }
             area.lineTo(static_cast<float>(plot.getRight()), static_cast<float>(plot.getBottom()));
             area.closeSubPath();
-            g.setColour(juce::Colours::steelblue.withAlpha(0.35f));
+            g.setColour(parts::to_juce(look::muted).withAlpha(0.35f));
             g.fillPath(area);
         }
 
@@ -1378,25 +1374,25 @@ public:
             g.setColour(colour_of(band).withAlpha(band == selected_ ? 0.9f : 0.5f));
             g.strokePath(curve(picture_.bands[band]), juce::PathStrokeType(1.0f));
         }
-        g.setColour(juce::Colours::white);
+        g.setColour(parts::to_juce(look::ink));
         g.strokePath(curve(picture_.sum), juce::PathStrokeType(1.6f));
 
         // The handles, numbered; a band that is off is hollow.
-        g.setFont(juce::FontOptions(10.0f));
+        g.setFont(parts::font(look::smallest_text));
         for (std::size_t band = 0; band < engine::ParametricEqSetting::band_count; ++band) {
             const auto box = handle_bounds(band).toFloat();
             const juce::Colour colour = colour_of(band);
             if (band_on(band)) {
                 g.setColour(colour);
                 g.fillEllipse(box);
-                g.setColour(juce::Colours::black);
+                g.setColour(parts::to_juce(look::ink_on_light));
             } else {
-                g.setColour(colour.withAlpha(0.6f));
+                g.setColour(colour);
                 g.drawEllipse(box.reduced(0.5f), 1.0f);
             }
             g.drawText(juce::String(band + 1), box, juce::Justification::centred, false);
             if (band == selected_) {
-                g.setColour(juce::Colours::white);
+                g.setColour(parts::to_juce(look::ink));
                 g.drawEllipse(box.expanded(2.0f), 1.0f);
             }
         }
@@ -1637,9 +1633,9 @@ private:
     [[nodiscard]] static juce::Colour colour_of(std::size_t band)
     {
         static const std::array<juce::Colour, engine::ParametricEqSetting::band_count> colours{
-            juce::Colour(0xffe06c75), juce::Colour(0xffe5a050), juce::Colour(0xffe5c07b),
-            juce::Colour(0xff98c379), juce::Colour(0xff56b6c2), juce::Colour(0xff61afef),
-            juce::Colour(0xffa98ae0), juce::Colour(0xffd479c4)};
+            parts::to_juce(look::rgb(0xe06c75)), parts::to_juce(look::rgb(0xe5a050)), parts::to_juce(look::rgb(0xe5c07b)),
+            parts::to_juce(look::rgb(0x98c379)), parts::to_juce(look::rgb(0x56b6c2)), parts::to_juce(look::rgb(0x61afef)),
+            parts::to_juce(look::rgb(0xa98ae0)), parts::to_juce(look::rgb(0xd479c4))};
         return colours.at(band % colours.size());
     }
 
@@ -2026,7 +2022,6 @@ public:
                         .chosen = choose});
         };
         add_button(listen_, "Plays what this device listens to in place of its output");
-        listen_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
         listen_.onClick = [this] {
             done(model().listen_to_sidechain(target_, device_, !listen_.getToggleState()));
         };
@@ -2454,8 +2449,8 @@ public:
     void paint(juce::Graphics& g) override
     {
         Card::paint(g);
-        g.setFont(juce::FontOptions(12.0f));
-        g.setColour(juce::Colours::lightgrey);
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(parts::to_juce(look::muted));
         g.drawText("Selector", selector_label_, juce::Justification::centredRight, true);
     }
 
@@ -2544,11 +2539,9 @@ public:
         add_button(more_, "Duplicates, moves, colours or removes this Layer", "Layer menu");
         more_.onClick = [this] { show_menu(); };
         add_button(mute_, "Silences this Layer", "Mute");
-        mute_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkorange);
         mute_.onClick = [this] { done(model().set_layer_mute(target_, layer_, !mute_on_)); };
         add_button(solo_, "Hears this Layer, and the other soloed ones, alone in its Stack",
                    "Solo");
-        solo_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
         solo_.onClick = [this] { done(model().set_layer_solo(target_, layer_, !solo_on_)); };
 
         volume_.setTitle("Layer volume");
@@ -2913,17 +2906,17 @@ public:
         }
         shape.lineTo(x_of(ZonePart::high), area.getBottom());
         shape.closeSubPath();
-        g.setColour(juce::Colours::dodgerblue.withAlpha(0.45f));
+        g.setColour(parts::to_juce(look::meter).withAlpha(0.45f));
         g.fillPath(shape);
-        g.setColour(juce::Colours::dodgerblue);
+        g.setColour(parts::to_juce(look::meter));
         g.strokePath(shape, juce::PathStrokeType(1.0f));
         for (const ZonePart part : parts) {
-            g.setColour(dragged_ == part ? juce::Colours::orange : juce::Colours::dodgerblue);
+            g.setColour(dragged_ == part ? parts::to_juce(look::warning) : parts::to_juce(look::meter));
             g.fillRect(handle_bounds(part).withSizeKeepingCentre(3, strip_area().getHeight() / 2));
         }
 
-        g.setFont(juce::FontOptions(12.0f));
-        g.setColour(juce::Colours::lightgrey);
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(parts::to_juce(look::muted));
         for (std::size_t n = 0; n < sliders_.size(); ++n) {
             const auto beside = sliders_[n].getBounds();
             g.drawText(names[n], beside.withWidth(label_width - 4).withX(beside.getX() - label_width),
@@ -2940,7 +2933,7 @@ public:
                              .value = sliders_[n].model().display(
                                  ChainModel::zone_value(zone(), parts[n])),
                              .bounds = handle_bounds(parts[n]),
-                             .colour = juce::Colours::dodgerblue,
+                             .colour = parts::to_juce(look::meter),
                              .on = dragged_ == parts[n]});
         }
         return drawn;
@@ -3106,30 +3099,30 @@ private:
     {
         const auto area = strip_area().toFloat();
         if (kind_ != ZoneKind::keys) {
-            g.setColour(juce::Colours::black.withAlpha(0.35f));
+            g.setColour(parts::to_juce(look::well));
             g.fillRect(area);
-            g.setColour(juce::Colours::grey.withAlpha(0.6f));
+            g.setColour(parts::to_juce(look::line));
             for (int value = 16; value <= engine::MidiNote::max_pitch; value += 16) {
                 g.fillRect(x_of_value(value), area.getY(), 1.0f, area.getHeight());
             }
             if (kind_ == ZoneKind::selector) {
-                g.setColour(juce::Colours::white.withAlpha(0.7f));
+                g.setColour(parts::to_juce(look::ink));
                 g.fillRect(x_of_value(selector_), area.getY(), std::max(2.0f, step()),
                            area.getHeight());
             }
             return;
         }
-        g.setColour(juce::Colours::lightgrey.withAlpha(0.8f));
+        g.setColour(parts::to_juce(look::muted).withAlpha(0.8f));
         g.fillRect(area);
         for (int key = 0; key <= engine::MidiNote::max_pitch; ++key) {
             const int in_octave = key % 12;
             const float x = x_of_value(key);
             if (in_octave == 0) {
-                g.setColour(juce::Colours::grey);
+                g.setColour(parts::to_juce(look::muted));
                 g.fillRect(x, area.getY(), 1.0f, area.getHeight());
             } else if (in_octave == 1 || in_octave == 3 || in_octave == 6 || in_octave == 8
                        || in_octave == 10) {
-                g.setColour(juce::Colours::black.withAlpha(0.75f));
+                g.setColour(parts::to_juce(look::well));
                 g.fillRect(x, area.getY(), step(), area.getHeight() * 0.6f);
             }
         }
@@ -3289,8 +3282,8 @@ public:
     void paint(juce::Graphics& g) override
     {
         if (empty_) {
-            g.setFont(juce::FontOptions(13.0f));
-            g.setColour(juce::Colours::grey);
+            g.setFont(parts::font(look::smallest_text));
+            g.setColour(parts::to_juce(look::muted));
             g.drawText(hint_, getLocalBounds().reduced(8, 0), juce::Justification::centredLeft,
                        true);
         }
@@ -3488,24 +3481,24 @@ void ChainView::resized()
 
 void ChainView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.15f));
+    g.fillAll(parts::to_juce(look::bar));
     auto area = getLocalBounds().reduced(8, 4).withWidth(left_width - 12);
-    g.setColour(juce::Colours::lightgrey);
+    g.setColour(parts::to_juce(look::muted));
     if (!view_.shown) {
-        g.setFont(juce::FontOptions(13.0f));
-        g.setColour(juce::Colours::grey);
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(parts::to_juce(look::muted));
         g.drawFittedText(select_hint, area, juce::Justification::topLeft, 3);
         return;
     }
-    g.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
     g.drawText(juce::String(view_.track_name), area.removeFromTop(row_height),
                juce::Justification::centredLeft, true);
-    g.setFont(juce::FontOptions(12.0f));
+    g.setFont(parts::font(look::smallest_text));
     if (!message_.empty()) {
-        g.setColour(juce::Colours::orange);
+        g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(message_), area, juce::Justification::topLeft, 3, 1.0f);
     } else {
-        g.setColour(juce::Colours::grey);
+        g.setColour(parts::to_juce(look::muted));
         g.drawText(view_.is_midi            ? "MIDI Track"
                    : view_.is_group         ? "Group"
                    : view_.is_return        ? "Return"

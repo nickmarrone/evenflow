@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "mixer_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "tap_points.hpp"
 #include "track_text.hpp"
@@ -41,7 +43,7 @@ juce::String default_output(const MixerModel::OutputView& view)
 
 void cover(juce::TextButton& map)
 {
-    map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
     map.setMouseClickGrabsKeyboardFocus(false);
 }
 
@@ -61,7 +63,7 @@ public:
             if (!frame.intersects(clip)) {
                 continue;
             }
-            g.setColour(juce::Colours::grey.withAlpha(0.4f));
+            g.setColour(parts::to_juce(look::line));
             g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
             // A track deleted since the last refresh still has its strip.
             const auto position = model.track_position(owner_.ids_[track]);
@@ -101,9 +103,7 @@ MixerView::Strip::Strip()
     // The wheel scrolls the strips, and these come under the pointer as it does.
     volume.setScrollWheelEnabled(false);
     pan.setScrollWheelEnabled(false);
-    mute.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkorange);
     mute.setTooltip("Silences this track");
-    solo.setColour(juce::TextButton::buttonOnColourId, juce::Colours::goldenrod);
     // Space plays and stops the Transport even after a click on these.
     mute.setMouseClickGrabsKeyboardFocus(false);
     solo.setMouseClickGrabsKeyboardFocus(false);
@@ -116,7 +116,6 @@ MixerView::Strip::Strip()
     tap.offer(tap_names(), 1);
     monitor.setTooltip("Whether what this track takes in is heard");
     monitor.setMouseClickGrabsKeyboardFocus(false);
-    monitor.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
     name.setJustificationType(juce::Justification::centred);
     pan_modulation.now.setJustificationType(juce::Justification::centredLeft);
     volume_modulation.map.setTooltip("Modulates this volume with the Source picked");
@@ -128,10 +127,9 @@ MixerView::Strip::Strip()
 MixerView::SendRow::SendRow(engine::TrackId to_return)
     : to(to_return), level(MixerModel::send_control())
 {
-    name.setFont(juce::FontOptions(12.0f));
+    name.setFont(parts::font(look::smallest_text));
     name.setMinimumHorizontalScale(0.8f);
-    modulated.now.setFont(juce::FontOptions(12.0f));
-    pre.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
+    modulated.now.setFont(parts::font(look::smallest_text));
     pre.setTooltip("Post: the Send takes what the volume and pan let through. "
                    "Pre: it takes what the chain gives, whatever they are");
     pre.setMouseClickGrabsKeyboardFocus(false);
@@ -161,7 +159,6 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     select_main_.setTooltip("Shows the effects on Main");
     select_main_.setMouseClickGrabsKeyboardFocus(false);
     select_main_.addMouseListener(this, false); // for its menu
-    select_main_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::steelblue);
     select_main_.onClick = [this] {
         grid_.select_main();
         show_state();
@@ -210,7 +207,6 @@ void MixerView::make_row_button(juce::TextButton& button, const juce::String& ti
 {
     button.setTooltip(tip);
     button.setMouseClickGrabsKeyboardFocus(false);
-    button.setColour(juce::TextButton::buttonOnColourId, juce::Colours::seagreen);
     button.setToggleState(true, juce::dontSendNotification);
     button.onClick = [this, &button] {
         button.setToggleState(!button.getToggleState(), juce::dontSendNotification);
@@ -497,9 +493,9 @@ void MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
 MixerView::MacroRow::MacroRow(engine::MacroId of)
     : macro(of), value(ModulationModel::macro_control())
 {
-    name.setFont(juce::FontOptions(12.0f));
+    name.setFont(parts::font(look::smallest_text));
     name.setMinimumHorizontalScale(0.8f);
-    modulated.now.setFont(juce::FontOptions(12.0f));
+    modulated.now.setFont(parts::font(look::smallest_text));
     value.setSliderStyle(juce::Slider::LinearHorizontal);
     value.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, send_level_height);
     value.setTooltip("A Macro of the first Stack in this track's chain (double-click to reset)");
@@ -594,8 +590,8 @@ void MixerView::sync_strips()
 
 void MixerView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.2f));
-    g.setColour(juce::Colours::grey.withAlpha(0.4f));
+    g.fillAll(parts::to_juce(look::bar));
+    g.setColour(parts::to_juce(look::line));
     g.drawRoundedRectangle(
         juce::Rectangle<float>(static_cast<float>(view_width() + layout::margin), 2.0f,
                                static_cast<float>(layout::column_width),
@@ -685,8 +681,8 @@ void MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
     strip.mute.setEnabled(!modulation.driven);
     const bool muted = modulation.now ? *modulation.now >= 0.5 : view.mute;
     strip.mute.setButtonText(!modulation.any() ? "Mute" : muted ? "Muted" : "Unmuted");
-    const auto tint = modulation.driven      ? juce::Colours::darkviolet
-                      : modulation.modulated ? juce::Colours::darkcyan
+    const auto tint = modulation.driven      ? parts::to_juce(look::well)
+                      : modulation.modulated ? parts::to_juce(look::mix(look::field, look::meter, 0.4))
                                              : strip.mute.getLookAndFeel().findColour(
                                                    juce::TextButton::buttonColourId);
     strip.mute.setColour(juce::TextButton::buttonColourId, tint);

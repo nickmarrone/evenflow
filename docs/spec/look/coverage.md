@@ -18,10 +18,10 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-57 | Not built yet: #362 |
 | UI-58 | Not built yet: #362 |
 | UI-59 | Not built yet: #369 |
-| UI-60 | Not built yet: #360 |
-| UI-61 | Not built yet: #360 |
-| UI-62 | Not built yet: #360 |
-| UI-63 | Not built yet: #360 |
+| UI-60 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; that no text is smaller, and which colours there are: `app/window_look_test.cpp` |
+| UI-61 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; by eye |
+| UI-62 | `app/look_test.cpp` |
+| UI-63 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp` |
 | UI-64 | Not built yet: #370 |
 | UI-65 | Not built yet: #370 |
 | UI-66 | Not built yet: #377 |
@@ -85,7 +85,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| TEST-10 | Not built yet: #360 |
+| TEST-10 | `app/look_test.cpp`, and `ui/parts_sheet_test.cpp`, which keeps a picture of every state to compare by eye |
 | TEST-11 | Not built yet: #370 |
 | TEST-12 | Not built yet: #377 |
 | 24 | Not built yet: #377 |

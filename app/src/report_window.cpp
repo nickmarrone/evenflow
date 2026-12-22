@@ -2,6 +2,10 @@
 
 #include "report_window.hpp"
 
+#include "parts.hpp"
+
+#include <evenflow/app/look.hpp>
+
 #include "keyboard_focus.hpp"
 
 #include <evenflow/app/crash_report.hpp>
@@ -30,8 +34,7 @@ ReportPage::ReportPage(const juce::String& heading, std::string report)
     text_.setMultiLine(true, false);
     text_.setReadOnly(true);
     text_.setTitle("Report");
-    text_.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 13.0f,
-                                    juce::Font::plain));
+    text_.setFont(parts::fixed_width_font());
     doing_.setTitle("What were you doing?");
     broken_.setTitle("What is broken?");
     for (juce::TextEditor* const answer : {&doing_, &broken_}) {
@@ -40,7 +43,7 @@ ReportPage::ReportPage(const juce::String& heading, std::string report)
         addAndMakeVisible(*answer);
     }
     problem_.setTitle("Note");
-    problem_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    problem_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     names_.onClick = [this] { show_report(); };
     save_.onClick = [this] { choose_file(); };
     close_.onClick = [this] { close(); };

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "settings_pages.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -21,7 +23,7 @@ SettingsPages::SettingsPages(std::unique_ptr<AudioSettingsPage> audio,
     const int width = std::max({audio->getWidth(), midi->getWidth(), plugins->getWidth()});
     const int height = std::max({audio->getHeight(), midi->getHeight(), plugins->getHeight()});
     const auto colour =
-        getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId);
+        parts::to_juce(look::ground);
     addTab("Audio", colour, audio.release(), true);
     addTab("MIDI", colour, midi.release(), true);
     addTab("Plugins", colour, plugins.release(), true);

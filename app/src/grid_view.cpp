@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "grid_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
@@ -61,6 +63,13 @@ juce::String kind_of(const GridModel& model, std::size_t track)
 
 const juce::String midi_files = "*.mid;*.midi";
 
+// Text on a colour the user chose is dark or light by it (UI-62).
+juce::Colour text_on(juce::Colour back)
+{
+    return parts::to_juce(look::text_on(
+        {.red = back.getRed(), .green = back.getGreen(), .blue = back.getBlue()}));
+}
+
 juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour otherwise)
 {
     return colour ? juce::Colour(colour->red, colour->green, colour->blue) : otherwise;
@@ -87,7 +96,7 @@ public:
     }
 
 private:
-    void paintButton(juce::Graphics& g, bool over, bool down) override
+    void paintButton(juce::Graphics& g, bool, bool) override
     {
         const auto box = getLocalBounds().toFloat().withSizeKeepingCentre(10.0f, 10.0f);
         juce::Path triangle;
@@ -98,7 +107,7 @@ private:
             triangle.addTriangle(box.getTopLeft(), box.getTopRight(),
                                  {box.getCentreX(), box.getBottom()});
         }
-        g.setColour(juce::Colours::white.withAlpha(over || down ? 1.0f : 0.75f));
+        g.setColour(parts::to_juce(look::ink));
         g.fillPath(triangle);
     }
 
@@ -115,7 +124,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
+        g.setFont(parts::font(look::usual_text));
         const auto columns = owner_.columns();
         for (std::size_t column = 0; column < columns.size(); ++column) {
             const std::size_t track = columns[column];
@@ -128,23 +137,22 @@ public:
                                   ? owner_.model_.groups_over(columns[column + 1])
                                   : std::vector<std::size_t>{};
             paint_groups(g, column, owner_.model_.groups_over(track), next);
-            g.setColour(colour_or(owner_.model_.track_colour(track), juce::Colours::dimgrey));
+            const auto back = colour_or(owner_.model_.track_colour(track), parts::to_juce(look::field));
+            g.setColour(back);
             g.fillRoundedRectangle(cell.toFloat(), 3.0f);
             if (owner_.model_.is_track_selected(track)) {
-                g.setColour(juce::Colours::white);
+                g.setColour(parts::to_juce(look::ink));
                 g.drawRoundedRectangle(cell.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
-            g.setColour(juce::Colours::white);
             auto text = cell.reduced(6, 0);
             if (owner_.model_.is_group(track)) {
                 text.setLeft(cell.getX() + fold_width); // its fold button is there
             }
-            g.setColour(juce::Colours::white.withAlpha(0.65f));
-            g.setFont(juce::FontOptions(11.0f));
+            g.setColour(text_on(back));
+            g.setFont(parts::font(look::smallest_text));
             g.drawText(kind_of(owner_.model_, track), text.removeFromRight(36),
                        juce::Justification::centredRight);
-            g.setColour(juce::Colours::white);
-            g.setFont(juce::FontOptions(14.0f));
+            g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
             g.drawText(juce::String(owner_.model_.track_name(track)), text,
                        juce::Justification::centredLeft, true);
         }
@@ -166,7 +174,7 @@ public:
             return;
         }
         // The line where it goes, and the Group that it goes into.
-        g.setColour(juce::Colours::yellow);
+        g.setColour(parts::to_juce(look::live));
         const auto before = static_cast<std::size_t>(std::ranges::count_if(
             owner_.columns(), [&](std::size_t track) { return track < drop->position; }));
         g.fillRect(layout::column_x(before) - layout::gap, header_top, layout::gap,
@@ -274,7 +282,7 @@ private:
     {
         for (std::size_t n = 0; n < std::min(groups.size(), bars_shown); ++n) {
             const bool goes_on = n < next.size() && next[n] == groups[n];
-            g.setColour(colour_or(owner_.model_.track_colour(groups[n]), juce::Colours::lightgrey));
+            g.setColour(colour_or(owner_.model_.track_colour(groups[n]), parts::to_juce(look::muted)));
             g.fillRect(layout::column_x(column), bar_top + static_cast<int>(n) * bar_step,
                        layout::column_width + (goes_on ? layout::gap : 0), bar_step - 1);
         }
@@ -292,7 +300,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
+        g.setFont(parts::font(look::usual_text));
         const auto selection = owner_.model_.selection();
         // A launched clip blinks until its boundary (GRID-5, UI-3).
         const bool blink_on = juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0;
@@ -319,7 +327,7 @@ public:
                                           || selection.kind
                                                  == GridModel::Selection::Kind::empty_slot);
                 if (!slot.filled) {
-                    g.setColour(juce::Colours::grey.withAlpha(0.5f));
+                    g.setColour(parts::to_juce(look::line));
                     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
                     if (group || slot.stop_mark) {
                         // Its left edge stops the track (GRID-40), or the tracks (GRP-6).
@@ -332,13 +340,15 @@ public:
                     // outlined in red, so it is not taken for one that plays
                     // (AUD-50, UI-22).
                     // A Group's, which holds no clip itself, is fainter than one.
-                    const auto base = colour_or(slot.colour, juce::Colours::steelblue)
+                    const auto base = colour_or(slot.colour, parts::to_juce(look::muted))
                                           .withMultipliedAlpha(group ? 0.6f : 1.0f);
-                    g.setColour((slot.offline ? base.withSaturation(0.1f).darker(0.4f) : base)
-                                    .withMultipliedBrightness(slot.playing ? 1.25f : 0.9f));
+                    const auto back = parts::to_juce(look::ground)
+                                          .overlaidWith(slot.offline ? base.withMultipliedAlpha(0.25f)
+                                                                     : base);
+                    g.setColour(back);
                     g.fillRoundedRectangle(bounds, 3.0f);
                     if (slot.offline) {
-                        g.setColour(juce::Colours::indianred);
+                        g.setColour(parts::to_juce(look::warning));
                         const juce::Path outline = [&bounds] {
                             juce::Path path;
                             path.addRoundedRectangle(bounds.reduced(1.0f), 3.0f);
@@ -350,36 +360,36 @@ public:
                         g.fillPath(dashed);
                     }
                     if (slot.pending) {
-                        g.setColour(blink_on ? juce::Colours::darkorange : juce::Colours::transparentBlack);
+                        g.setColour(blink_on ? parts::to_juce(look::live) : juce::Colours::transparentBlack);
                         g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
                     } else if (slot.playing) {
-                        g.setColour(juce::Colours::seagreen);
+                        g.setColour(parts::to_juce(look::live));
                         g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
                     }
                     if (slot.playing && !group) {
                         // How far through the clip (UI-3).
                         const auto bar = bounds.reduced(3.0f).removeFromBottom(3.0f);
-                        g.setColour(juce::Colours::white.withAlpha(0.8f));
+                        g.setColour(text_on(back));
                         g.fillRect(bar.withWidth(bar.getWidth() * static_cast<float>(slot.progress)));
                     }
-                    g.setColour(juce::Colours::white);
+                    g.setColour(text_on(back));
                     auto text = bounds.reduced(8.0f, 0.0f);
                     if (slot.launch_mode != engine::LaunchMode::trigger) {
                         // What its left edge does, if not only launch (UI-35).
-                        g.setFont(juce::FontOptions(11.0f));
+                        g.setFont(parts::font(look::smallest_text));
                         g.drawText(juce::String(launch_mode_name(slot.launch_mode)),
                                    text.removeFromRight(40.0f), juce::Justification::centredRight,
                                    false);
-                        g.setFont(juce::FontOptions(14.0f));
+                        g.setFont(parts::font(look::usual_text));
                     }
                     if (slot.next_action) {
                         // That another follows by itself, and how soon (UI-35).
-                        g.setFont(juce::FontOptions(11.0f));
+                        g.setFont(parts::font(look::smallest_text));
                         g.drawText(juce::String::fromUTF8("\xe2\x86\x93")
                                        + juce::String(slot.next_left),
                                    text.removeFromRight(slot.playing ? 34.0f : 12.0f),
                                    juce::Justification::centredRight, false);
-                        g.setFont(juce::FontOptions(14.0f));
+                        g.setFont(parts::font(look::usual_text));
                     }
                     const juce::String marker = slot.playing
                                                     ? juce::String::fromUTF8("\xe2\x96\xb6 ")
@@ -389,7 +399,7 @@ public:
                                text, juce::Justification::centredLeft, true);
                 }
                 if (selected) {
-                    g.setColour(juce::Colours::white);
+                    g.setColour(parts::to_juce(look::ink));
                     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 2.0f);
                 }
             }
@@ -413,16 +423,16 @@ public:
             const bool fits = !owner_.model_.is_group(target->track)
                               && owner_.model_.is_midi_track(target->track)
                                      == owner_.model_.is_midi_track(*from_track);
-            g.setColour(fits ? juce::Colours::yellow : juce::Colours::red);
+            g.setColour(fits ? parts::to_juce(look::live) : parts::to_juce(look::warning));
             g.drawRoundedRectangle(bounds->toFloat(), 3.0f, 2.0f);
         }
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
         const auto ghost = juce::Rectangle<int>(layout::column_width, layout::slot_height)
                                .withCentre(point);
-        g.setColour(colour_or(slot.colour, juce::Colours::steelblue).withAlpha(0.7f));
+        g.setColour(colour_or(slot.colour, parts::to_juce(look::muted)).withAlpha(0.7f));
         g.fillRoundedRectangle(ghost.toFloat(), 3.0f);
-        g.setColour(juce::Colours::white);
+        g.setColour(text_on(colour_or(slot.colour, parts::to_juce(look::muted))));
         g.drawText((drag.copy ? "+ " : "") + juce::String(slot.name), ghost.reduced(8, 0).toFloat(),
                    juce::Justification::centredLeft, true);
     }
@@ -581,7 +591,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
+        g.setFont(parts::font(look::usual_text));
         const auto selection = owner_.model_.selection();
         for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
             const auto bounds = juce::Rectangle<int>(0, layout::row_y(scene), layout::column_width,
@@ -589,29 +599,28 @@ public:
             if (!bounds.intersects(clip)) {
                 continue;
             }
-            g.setColour(colour_or(owner_.model_.scene_colour(scene), juce::Colours::dimgrey));
+            const auto back = colour_or(owner_.model_.scene_colour(scene), parts::to_juce(look::field));
+            g.setColour(back);
             g.fillRoundedRectangle(bounds.toFloat(), 3.0f);
             if (selection.kind == GridModel::Selection::Kind::scene && selection.scene == scene) {
-                g.setColour(juce::Colours::white);
+                g.setColour(parts::to_juce(look::ink));
                 g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
             if (owner_.model_.scene_pending(scene)
                 && juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0) {
-                g.setColour(juce::Colours::darkorange);
+                g.setColour(parts::to_juce(look::live));
                 g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
-            g.setColour(juce::Colours::white);
+            g.setColour(text_on(back));
             auto text = bounds.toFloat().reduced(8.0f, 0.0f);
             // What it sets as it starts (GRID-45), at the right.
             if (const auto time = text_of(owner_.model_.scene_time_label(scene));
                 time.isNotEmpty()) {
                 const auto font = g.getCurrentFont();
-                g.setFont(font.withHeight(font.getHeight() * 0.85f));
-                g.setColour(juce::Colours::lightgrey);
+                g.setFont(parts::font(look::smallest_text));
                 g.drawText(time, text.removeFromRight(text.getWidth() * 0.55f),
                            juce::Justification::centredRight, true);
                 g.setFont(font);
-                g.setColour(juce::Colours::white);
             }
             g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
                            + juce::String(owner_.model_.scene_label(scene)),
@@ -632,7 +641,7 @@ public:
         const std::size_t to =
             layout::row_drop_index(owner_.body_point(drag.pointer).y, owner_.scenes_.size());
         const int y = to < *from ? layout::row_y(to) : layout::row_y(to) + layout::slot_height;
-        g.setColour(juce::Colours::yellow);
+        g.setColour(parts::to_juce(look::live));
         g.fillRect(0, y - 1, layout::column_width, 3);
     }
 
@@ -749,7 +758,7 @@ GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shar
     addChildComponent(hbar_);
     addChildComponent(vbar_);
 
-    message_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    message_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     message_.setTitle("Message");
     addAndMakeVisible(message_);
 
@@ -849,7 +858,7 @@ juce::Point<int> GridView::body_point(juce::Point<int> point) const
 
 void GridView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    g.fillAll(parts::to_juce(look::ground));
 }
 
 void GridView::resized()
