@@ -156,6 +156,7 @@ private:
     juce::TextButton quantization_;
     juce::TextButton mode_;
     juce::ToggleButton active_{"Active"};
+    juce::ToggleButton legato_{"Legato"};
     juce::ToggleButton loop_{"Loop"};
     juce::ToggleButton stretch_{"Stretch"};
     juce::ToggleButton declick_{"Declick"};

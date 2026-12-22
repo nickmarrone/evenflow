@@ -100,6 +100,8 @@ struct AudioClip {
     std::optional<LaunchQuantization> launch_quantization{};
     // What its Slot's launch control does (GRID-30).
     LaunchMode launch_mode = LaunchMode::trigger;
+    // Takes over the time of the clip it replaces (Legato, GRID-36).
+    bool legato = false;
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -211,6 +213,8 @@ struct MidiClip {
     std::optional<LaunchQuantization> launch_quantization{};
     // What its Slot's launch control does (GRID-30).
     LaunchMode launch_mode = LaunchMode::trigger;
+    // Takes over the time of the clip it replaces (Legato, GRID-36).
+    bool legato = false;
     // An inactive clip does not play when launched (AUD-46).
     bool active = true;
     // Empty: the track's colour (AUD-45).
@@ -659,6 +663,8 @@ public:
                                       std::optional<LaunchQuantization> quantization);
     // The same for its launch mode (GRID-30).
     void set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
+    // And for Legato (GRID-36).
+    void set_clip_legato(TrackId track, std::size_t scene, bool legato);
 
     // Properties of the clip in the Slot of `track` in Scene `scene`. All
     // throw std::out_of_range if there is no such track or Scene, and
@@ -980,6 +986,7 @@ public:
     void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
                                            std::optional<LaunchQuantization> quantization);
     void set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
+    void set_midi_clip_legato(TrackId track, std::size_t scene, bool legato);
 
     // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //

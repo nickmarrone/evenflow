@@ -154,7 +154,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Name, `Colour` (`Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`) | A clip's name, colour and launch settings are set |
+| Name, `Colour` (`Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |

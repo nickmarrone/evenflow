@@ -315,6 +315,8 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     signature_.onClick = [this] { show_signatures(); };
     add_button(launch_mode_, "What pressing and releasing the clip's launch control does");
     launch_mode_.onClick = [this] { show_launch_modes(); };
+    add_button(legato_, "Starts as far in as the clip it replaces is");
+    legato_.onClick = [this] { done(model_.set_legato(view_.target, legato_.getToggleState())); };
     add_button(quantization_, "When a launch of this clip takes effect");
     quantization_.onClick = [this] { show_quantizations(); };
     add_button(mode_, "How the clip is stretched to the tempo");
@@ -486,7 +488,7 @@ void ClipView::refresh()
              &name_.caption, &name_.text, &start_.caption, &start_.text, &end_.caption,
              &end_.text, &loop_, &loop_start_.caption, &loop_start_.text, &loop_length_.caption,
              &loop_length_.text, &colour_, &signature_, &launch_mode_,
-             &quantization_, &active_}) {
+             &quantization_, &legato_, &active_}) {
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -526,6 +528,7 @@ void ClipView::refresh()
                                  ? juce::String(time_signature_name(*view_.time_signature))
                                  : juce::String("Project's"));
     launch_mode_.setButtonText(juce::String(launch_mode_name(view_.launch_mode)));
+    legato_.setToggleState(view_.legato, juce::dontSendNotification);
     quantization_.setButtonText(
         "Launch: "
         + (view_.launch_quantization
@@ -579,7 +582,7 @@ void ClipView::resized()
     auto editor_area = area.withTrimmedBottom(message_height);
     editor_area.removeFromTop(2 * (row_height + row_gap));
     editor_.setBounds(midi ? editor_area : juce::Rectangle<int>());
-    auto left = area.removeFromLeft(std::min(properties_width, area.getWidth()));
+    auto left = midi ? area : area.removeFromLeft(std::min(properties_width, area.getWidth()));
     area.removeFromLeft(item_gap);
     waveform_.setBounds(area);
     // Over the foot of the waveform, where an offline clip needs them.
@@ -604,12 +607,20 @@ void ClipView::resized()
     };
 
     auto row = next_row();
-    place_field(row, name_, 48, 130);
+    // What launching the clip does is together (UI-36): after the rest of a MIDI clip's
+    // first row, which has the whole width, and in the last row of an audio clip's.
+    const auto place_launching = [&](juce::Rectangle<int>& in) {
+        place(in, launch_mode_, 76);
+        place(in, quantization_, 130);
+        place(in, legato_, 76);
+    };
+    place_field(row, name_, 48, 190);
     place(row, colour_, 70);
-    place(row, launch_mode_, 76);
-    place(row, quantization_, 130);
     place(row, signature_, 80);
-    place(row, active_, 70);
+    place(row, active_, 80);
+    if (midi) {
+        place_launching(row);
+    }
 
     row = next_row();
     place_field(row, start_, 48, 100);
@@ -638,6 +649,9 @@ void ClipView::resized()
     place(row, halve_, 36);
     place(row, double_, 36);
     place(row, fit_, 100);
+    if (!midi) {
+        place_launching(row);
+    }
 }
 
 void ClipView::paint(juce::Graphics& g)

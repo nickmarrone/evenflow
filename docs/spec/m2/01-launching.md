@@ -14,7 +14,7 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 ## Legato
 
 - **GRID-36** Each clip has a *Legato* switch, off by default. When a clip with Legato on replaces another on its track, it starts as far into itself as it would be had it been launched when the clip before it was. Loops of the same length therefore stay in step, and a chain of Legato launches keeps the first clip's start *(proposed)*.
-- **GRID-37** Legato does not change when a launch happens: the clip's launch quantization still applies. If the track was not playing a clip, a Legato clip starts from its start. If the time reached lies after the end of a clip that does not loop, the clip ends at once and the track is silent *(proposed)*.
+- **GRID-37** Legato does not change when a launch happens: the clip's launch quantization still applies. If the track was not playing a clip, a Legato clip starts from its start, and so does one launched again while it plays itself *(proposed)*. A note that would have begun before the moment it takes over is not heard. If the time reached lies after the end of a clip that does not loop, the clip ends at once and the track is silent *(proposed)*.
 
 ## Stopping, cancelling and selecting
 

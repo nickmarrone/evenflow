@@ -216,6 +216,7 @@ struct FullProject {
         project.set_midi_clip_launch_quantization(
             keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
         project.set_midi_clip_launch_mode(keys, 1, LaunchMode::toggle);
+        project.set_midi_clip_legato(keys, 1, true);
         (void)project.create_midi_clip(keys, 3);
         project.set_midi_clip_active(keys, 3, false);
         project.set_midi_clip_loop(keys, 3, false);
@@ -231,6 +232,7 @@ struct FullProject {
         project.set_clip_time_signature(drums, 2, TimeSignature{.numerator = 3, .denominator = 4});
         project.set_clip_launch_quantization(drums, 2, LaunchQuantization::none());
         project.set_clip_launch_mode(drums, 2, LaunchMode::gate);
+        project.set_clip_legato(drums, 2, true);
         project.set_clip_launch_mode(drums, 0, LaunchMode::repeat);
         (void)project.import_audio_clip(pads, 3, pad);
         project.set_clip_gain_db(pads, 3, 1.5);
@@ -267,6 +269,7 @@ void check_same_midi_clip(const MidiClip& a, const MidiClip& b)
     CHECK(a.loop_start == b.loop_start);
     CHECK(a.loop_length == b.loop_length);
     CHECK(a.launch_mode == b.launch_mode);
+    CHECK(a.legato == b.legato);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
@@ -282,6 +285,7 @@ void check_same_clip(const AudioClip& a, const AudioClip& b)
     CHECK(a.name == b.name);
     CHECK(a.file == b.file);
     CHECK(a.launch_mode == b.launch_mode);
+    CHECK(a.legato == b.legato);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
@@ -1191,7 +1195,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
         "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output",
-        "launch_mode"};
+        "launch_mode", "legato"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

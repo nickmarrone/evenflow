@@ -172,6 +172,13 @@ struct Voice {
     return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
 }
 
+// How long after its start marker a clip starts (Legato, GRID-36): a stretched one in
+// ticks, another in frames.
+struct Into {
+    double ticks = 0.0;
+    std::size_t frames = 0;
+};
+
 // The sound of an Audio Track's clips: at most one plays at a time (GRID-2),
 // and clips that were stopped, replaced or removed fade out (RT-2). Every fade
 // lasts exactly the fade length it was started with, so a voice that began
@@ -182,16 +189,17 @@ struct Voice {
 // to the next without allocating.
 class AudioPlayer {
 public:
-    // Plays `clip` from its start marker, and the clip playing until now fades
-    // out.
-    void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
+    // Plays `clip` from its start marker, or from `into` after it, where it fades in; if
+    // it would be over by then, nothing plays. The clip playing until now fades out.
+    void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames,
+               Into into = {}) noexcept EVENFLOW_REALTIME;
     // Gets `clip` ready to start() in `lead` frames, after the `frames` frames now
     // rendered: in High quality, what its stretcher must be fed before it gives
     // the clip's first sample, a little in each call. The stretcher is the
-    // clip's until it starts, another is got ready, or drop_prepared().
+    // clip's until it starts, another is got ready, or drop_prepared(). `into` is where it
+    // will start if the tempo stays; if it then starts elsewhere, this was in vain.
     void prepare(ClipId id, const AudioClipNode& clip, std::size_t frames, std::size_t lead,
-                 double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                 double ticks_per_frame, Into into = {}) noexcept EVENFLOW_REALTIME;
     void drop_prepared() noexcept EVENFLOW_REALTIME;
     // The clip got ready; audio is nullptr if none is.
     [[nodiscard]] const Voice& prepared() const noexcept { return prepared_; }
@@ -245,6 +253,7 @@ private:
     // The clip to start next, silent till then; what is left to do for it, about,
     // and the frames until the next bit of that.
     Voice prepared_;
+    double prepared_into_ = 0.0; // Into::ticks
     std::size_t prepare_steps_ = 0;
     std::size_t prepare_wait_ = 0;
 };

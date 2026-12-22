@@ -52,9 +52,10 @@ struct MidiClipNode {
 class MidiPlayer {
 public:
     // Plays `clip` from its start marker, which falls on tick `at` of the
-    // transport. The clip playing until now ends its notes on `frame`.
+    // transport, or from `into` ticks after that: a note that would have begun by then
+    // is not heard. The clip playing until now ends its notes on `frame`.
     void start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
-               BlockNotes& out) noexcept EVENFLOW_REALTIME;
+               BlockNotes& out, Tick into = 0) noexcept EVENFLOW_REALTIME;
     // Ends the clip playing, and its notes on `frame`.
     void stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 

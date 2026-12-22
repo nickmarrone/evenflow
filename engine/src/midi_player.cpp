@@ -35,14 +35,22 @@ void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW
 }
 
 void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
-                       BlockNotes& out) noexcept EVENFLOW_REALTIME
+                       BlockNotes& out, Tick into) noexcept EVENFLOW_REALTIME
 {
+    Tick from = clip.start + into;
+    if (from >= clip.segment_end() && into > 0) {
+        if (!clip.loop || clip.loop_end <= clip.loop_begin) {
+            stop(frame, out); // it would be over
+            return;
+        }
+        from = clip.loop_begin + (from - clip.loop_begin) % (clip.loop_end - clip.loop_begin);
+    }
     end_all(frame, out);
     playing_ = true;
     clip_ = id;
-    anchor_clip_ = clip.start;
+    anchor_clip_ = from;
     anchor_transport_ = at;
-    position_ = clip.start;
+    position_ = from;
 }
 
 void MidiPlayer::stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME

@@ -2661,6 +2661,11 @@ void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
     clip_in(track, scene).launch_quantization = quantization;
 }
 
+void Project::set_clip_legato(TrackId track, std::size_t scene, bool legato)
+{
+    clip_in(track, scene).legato = legato;
+}
+
 void Project::set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
 {
     clip_in(track, scene).launch_mode = mode;
@@ -3060,6 +3065,11 @@ void Project::set_midi_clip_launch_quantization(TrackId track, std::size_t scene
                                                 std::optional<LaunchQuantization> quantization)
 {
     midi_clip_in(track, scene).launch_quantization = quantization;
+}
+
+void Project::set_midi_clip_legato(TrackId track, std::size_t scene, bool legato)
+{
+    midi_clip_in(track, scene).legato = legato;
 }
 
 void Project::set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)

@@ -253,33 +253,54 @@ void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW
     }
 }
 
-void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_frames) noexcept
-    EVENFLOW_REALTIME
+void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_frames,
+                        Into into) noexcept EVENFLOW_REALTIME
 {
+    // Far less than a frame, and far more than the rounding in the two.
+    constexpr double same_place = 1.0e-3;
+    const bool part_way = into.frames != 0;
+    // Part way in it is in the middle of its sound, which must not step.
+    const auto fade_in = [&]() noexcept EVENFLOW_REALTIME {
+        if (part_way) {
+            const double gain = playing_.gain_target;
+            playing_.gain = 0.0;
+            playing_.gain_target = 0.0;
+            playing_.set_gain_target(gain, fade_frames);
+        }
+    };
     const AudioData* const audio = node.audio.get();
     const ClipSettings& settings = node.settings;
     stop(fade_frames);
     if (prepared_.audio != nullptr && prepared_.clip == id && prepared_.audio == audio
-        && prepared_.plan == settings.stretch) {
+        && prepared_.plan == settings.stretch
+        && std::abs(prepared_into_ - into.ticks) < same_place) {
         playing_ = prepared_;
         prepared_ = Voice{};
         playing_.gain = settings.gain;
         playing_.gain_target = settings.gain;
+        fade_in();
         return;
     }
     drop_prepared();
     if (settings.stretch != nullptr && audio != nullptr) {
         // From the clip's start marker, in ticks (AUD-40).
+        const double tick = settings.stretch->start_tick + into.ticks;
+        if (part_way && !settings.stretch->loop && tick >= settings.stretch->end_tick) {
+            return;
+        }
         playing_ = Voice{.audio = audio,
                          .clip = id,
                          .gain = settings.gain,
                          .gain_target = settings.gain,
                          .plan = settings.stretch,
-                         .tick = settings.stretch->start_tick};
-        // In High quality, from silence, so it starts on this sample (AUD-34).
+                         .tick = tick};
+        playing_.tick = stretched_tick(playing_); // inside the loop
+        fade_in();
+        // In High quality, from silence, so it starts on this sample (AUD-34); part way
+        // in, from what comes before.
         if (settings.stretch->stretchers != nullptr) {
             if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
-                start_high_quality(playing_, *stretcher, settings.stretch->start_tick, false);
+                start_high_quality(playing_, *stretcher, tick, part_way);
             }
         }
         return;
@@ -287,21 +308,26 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     const std::size_t frames = audio != nullptr ? audio->frames() : 0;
     const std::size_t end = std::min(settings.end, frames);
     const std::size_t first = std::min(settings.start, end);
+    if (part_way && into.frames >= end - first) {
+        return;
+    }
     // The fades go where playback starts or ends inside the file: the file's
     // own edges play as stored (AUD-32).
     playing_ = Voice{.audio = audio,
                      .clip = id,
-                     .position = first,
+                     .position = first + into.frames,
                      .start = first,
                      .end = end,
                      .fade_in = settings.declick && first > 0 ? fade_frames : 0,
                      .fade_out = settings.declick && end < frames ? fade_frames : 0,
                      .gain = settings.gain,
                      .gain_target = settings.gain};
+    fade_in();
 }
 
 void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t frames,
-                          std::size_t lead, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                          std::size_t lead, double ticks_per_frame, Into into) noexcept
+    EVENFLOW_REALTIME
 {
     const AudioData* const audio = node.audio.get();
     const StretchPlan* const plan = node.settings.stretch;
@@ -322,7 +348,9 @@ void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t fram
             return;
         }
         prepared_ = Voice{.audio = audio, .clip = id, .plan = plan};
-        start_high_quality(prepared_, *stretcher, plan->start_tick, false);
+        start_high_quality(prepared_, *stretcher, plan->start_tick + into.ticks,
+                           into.frames != 0);
+        prepared_into_ = into.ticks;
         prepare_steps_ = expected_steps;
         // A Scene's clips are all asked for at once: each starts at a moment of its
         // own, so that their steps fall in different blocks.
