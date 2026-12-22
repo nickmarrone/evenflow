@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Draws every picture of the design, and measures them.
+
+  python3 build.py --check          only measures, without FigCraft
+  python3 build.py <work folder>    also draws main-window.figcraft and the PNGs there
+
+It works FigCraft's command line without a window, never a running app. Give it
+a work folder outside the repository, and copy the result to docs/design/.
+Needs Python 3 with Pillow, and FigCraft as a Flatpak.
+"""
+import os
+import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kit  # noqa: E402
+import projects  # noqa: E402
+import sheets  # noqa: E402
+from frame import draw  # noqa: E402
+
+
+def pictures():
+    small, forty, empty = projects.small(), projects.forty(), projects.empty()
+    out = []
+
+    def add(name, *a, **k):
+        c, p = draw(name, *a, **k)
+        c.plan = p
+        out.append(c)
+    add('frame-1-build-1440x800', 1440, 800, small)
+    add('frame-2-perform-1440x800', 1440, 800, small, perform=True)
+    add('frame-3-forty-tracks-1440x800', 1440, 800, forty, first=0)
+    add('frame-4-empty-project-1440x800', 1440, 800, empty, left=True)
+    add('frame-5-large-screen-2560x1440', 2560, 1440, forty)
+    add('frame-6-perform-large-screen-1920x1080', 1920, 1080, small, perform=True)
+    add('frame-7-smallest-1280x720', 1280, 720, small)
+    add('frame-8-room-for-later-1920x1080', 1920, 1080, small, later=True)
+    out.append(sheets.typefaces())
+    out.append(sheets.giving_way())
+    return out
+
+
+def report(cs):
+    bad = 0
+    for c in cs:
+        r = c.check()
+        t, e, s = (min(r[k])[:2] if r[k] else (99, '') for k in ('text', 'edge', 'sign'))
+        small = [q for q in r['target'] if q[3]]
+        print(f"{c.name}: text {t[0]:.2f}, outlines {e[0]:.2f}, signs {s[0]:.2f}; {r['targets']} targets, {len(r['target'])} under 24 px, {len(small)} of them crowded;"
+              f" smallest text {min((q[2] for q in r['text']), default=0)} px")
+        for k, low in (('text', 4.5), ('edge', 3), ('sign', 3)):
+            for q in sorted(set(q for q in r[k] if q[0] < low))[:12]:
+                print('   FAIL', k, f'{q[0]:.2f}', q[1:])
+                bad += 1
+        for k, l in (('target', small), ('clipped', r['clipped']), ('overlap', r['overlap'])):
+            for q in l[:12]:
+                print('   FAIL', k, q)
+                bad += 1
+        if r['target']:
+            print('   under 24 px:', ', '.join(sorted({f'{q[0]} {q[1]:g} x {q[2]:g}' for q in r['target']})[:8]))
+        if c.cut:
+            print('   shortened:', ', '.join(sorted({f'{a} > {b}' for a, b in c.cut})[:14]))
+        if hasattr(c, 'plan'):
+            p = c.plan
+            print(f"   lower area {p.lower}, strips {'level, M, S' if p.compact else 'full'}, {p.scenes} Scenes, {p.returns_seen} Returns, right side {p.right:.0f} px = {p.right / p.w:.0%}, spare in the transport {c.spare:.0f} px")
+    return bad
+
+
+def fonts_conf(folder):
+    fonts = os.path.join(folder, 'fonts')
+    shutil.copytree(kit.FONTS, fonts, dirs_exist_ok=True)
+    with open(os.path.join(folder, 'fonts.conf'), 'w') as f:
+        f.write(f'<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>{fonts}</dir><cachedir>{folder}/cache</cachedir>'
+                '<include ignore_missing="yes">/etc/fonts/fonts.conf</include></fontconfig>')
+
+
+def main():
+    cs = pictures()
+    bad = report(cs)
+    if '--check' in sys.argv:
+        return 1 if bad else 0
+    from figcraft import FigCraft
+    folder = os.path.abspath(sys.argv[1])
+    os.makedirs(folder, exist_ok=True)
+    fonts_conf(folder)
+    f = FigCraft(folder)
+    f.command('variable.createCollection', name='Colours')
+    for n, v in kit.COLOURS.items():
+        f.command('variable.create', collection='Colours', name=n, type='color', value=v)
+    page = f.command('page.list')
+    page = (page.get('pages') if isinstance(page, dict) else page)[0]['id']
+    f.command('page.rename', id=page, name='The frame')
+    f.command('page.setBackground', color='#0b1f1a')
+    x = y = row = 0
+    for c in cs:
+        if x and x + c.w > 5400:
+            x, y, row = 0, y + row + 160, 0
+        node = dict(c.root, x=x, y=y)
+        i = f.command('node.create', select=False, **node)['id']
+        f.picture(i, os.path.join(folder, c.name + '.png'))
+        x, row = x + c.w + 120, max(row, c.h)
+        print('drawn', c.name)
+    path = os.path.join(folder, 'main-window.figcraft')
+    if os.path.exists(path):
+        os.remove(path)
+    f.tool('save_file', {'path': path})
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
