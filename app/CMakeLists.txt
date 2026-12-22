@@ -48,6 +48,7 @@ add_library(evenflow_app_ui
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
     ui/src/status_model.cpp
+    ui/src/find.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
     ui/src/undo_history.cpp
@@ -175,6 +176,7 @@ if(EVENFLOW_WITH_JACK)
         src/next_panel.cpp
         src/slot_painter.cpp
         src/history_window.cpp
+        src/find_panel.cpp
         src/look_and_feel.cpp
         src/main.cpp
         src/media_link_actions.cpp

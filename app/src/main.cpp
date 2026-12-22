@@ -13,6 +13,7 @@
 #include "clip_view.hpp"
 #include "detail_area.hpp"
 #include "grid_view.hpp"
+#include "find_panel.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
 #include "left_panel.hpp"
@@ -137,6 +138,7 @@ public:
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
+        find_.setTitle("Find");
         detail_.setTitle("Lower area");
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");
@@ -147,6 +149,7 @@ public:
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
         addChildComponent(problems_);
+        addChildComponent(find_);
         status_.on_settings = show_settings;
         status_.show_audio(audio_.runs_on());
         audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
@@ -192,6 +195,11 @@ public:
                 problems_.open();
             }
         };
+        find_.on_search = [&session](const std::string& text) {
+            return find_in(session.project(), text);
+        };
+        find_.on_go = [this](const Found& to) { go_to(to); };
+        find_.on_resize = [this] { place_find(); };
         problems_.on_resize = [this] { place_problems(); };
         problems_.is_searching = [this] { return media_.searching(); };
         problems_.on_act = [this, &session, show_settings](StatusModel::Action action,
@@ -319,6 +327,35 @@ public:
         place(detail_, now.lower);
         place(status_, now.status);
         place_problems();
+        place_find();
+    }
+
+    // Finds something by its name (UI-77).
+    void find() { find_.open(); }
+    void go_to(const Found& to)
+    {
+        if (choices_.lower_fills && to.kind != Found::Kind::device) {
+            fill_or_restore(); // the Grid is out of sight
+        }
+        switch (to.kind) {
+        case Found::Kind::track: grid_.go_to(to.track); break;
+        case Found::Kind::scene: grid_.go_to(to.scene); break;
+        case Found::Kind::clip: grid_.go_to(to.track, to.clip); break;
+        case Found::Kind::device:
+            grid_.go_to(to.track);
+            detail_.show_chain();
+            chain_.go_to(to.device);
+            break;
+        }
+    }
+
+    // Under the transport bar, in the middle.
+    void place_find()
+    {
+        const Frame now = frame();
+        const int width = std::min(FindPanel::widest, getWidth() - 16);
+        find_.setBounds((getWidth() - width) / 2, now.transport.bottom() + 8, width,
+                        find_.wanted_height());
     }
 
     // Over the lower left, as high as it needs to be, up to the transport bar.
@@ -411,6 +448,7 @@ private:
     MixerView mixer_;
     StatusBar status_;
     ProblemList problems_;
+    FindPanel find_;
     MediaLinkActions media_;
 };
 
@@ -441,6 +479,7 @@ enum CommandId : juce::CommandID {
     fill_command,
     new_command,
     report_command,
+    find_command,
 };
 
 // The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
@@ -465,6 +504,7 @@ public:
             menu.addCommandItem(&commands_, undo_command);
             menu.addCommandItem(&commands_, redo_command);
             menu.addCommandItem(&commands_, history_command);
+            menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
@@ -784,7 +824,7 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command, report_command});
+                           history_command, plugin_windows_command, fill_command, report_command, find_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -860,6 +900,11 @@ public:
             info.setActive(editors_ != nullptr && editors_->any_open());
             break;
         }
+        case find_command:
+            info.setInfo("Find...", "Finds a track, Scene, clip or device by its name", "Edit", 0);
+            info.addDefaultKeypress('f', command);
+            info.setActive(main_view() != nullptr);
+            break;
         case fill_command:
             info.setInfo("Fill Window with Lower Area",
                          "Makes the lower area fill the window, or brings the Grid back", "View", 0);
@@ -1008,6 +1053,11 @@ public:
             return true;
         case plugin_windows_command:
             hide_or_show_plugin_windows();
+            return true;
+        case find_command:
+            if (main_view() != nullptr) {
+                main_view()->find();
+            }
             return true;
         case fill_command:
             if (main_view() != nullptr) {

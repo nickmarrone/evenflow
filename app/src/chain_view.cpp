@@ -3381,6 +3381,26 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     startTimerHz(refreshes_per_second);
 }
 
+void ChainView::go_to(engine::DeviceId device)
+{
+    model_.go_to(device);
+    refresh();
+    const auto show = [this, device](const auto& devices, const char* title) {
+        const auto at = std::ranges::find_if(
+            devices, [device](const auto& each) { return each.id == device; });
+        if (at != devices.end()) {
+            show_card(numbered(title, static_cast<std::size_t>(at - devices.begin())));
+        }
+    };
+    show(view_.effects, "Effect");
+    show(view_.cv_devices, "CV level");
+    show(view_.clock_devices, "Clock");
+    if (view_.instrument_device == device || (view_.pitch_gate && view_.pitch_gate->id == device)
+        || (view_.instrument_stack && view_.instrument_stack->id == device)) {
+        viewport_.setViewPosition(0, 0); // it stands first
+    }
+}
+
 void ChainView::duplicate_selected()
 {
     refresh();

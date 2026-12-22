@@ -1036,6 +1036,41 @@ void GridView::show_overview()
     overview_.show(std::move(tracks), in_sight);
 }
 
+void GridView::go_to(engine::TrackId track)
+{
+    if (track == engine::main_track) {
+        finish_rename(false);
+        end_drag();
+        model_.select_main();
+        edited();
+    } else if (const auto position = model_.track_position(track)) {
+        go_to(*position);
+    }
+}
+
+void GridView::go_to(engine::SceneId scene)
+{
+    if (const auto position = model_.scene_position(scene)) {
+        finish_rename(false);
+        end_drag();
+        model_.select_scene(*position);
+        edited();
+        reveal_scene(*position);
+    }
+}
+
+void GridView::go_to(engine::TrackId track, engine::ClipId clip)
+{
+    const auto position = model_.track_position(track);
+    const auto scene = position ? model_.scene_of(*position, clip) : std::nullopt;
+    if (scene) {
+        go_to(*position); // which unfolds the Groups
+        model_.select_slot(*position, *scene);
+        edited();
+        reveal_scene(*scene);
+    }
+}
+
 void GridView::go_to(std::size_t track)
 {
     if (track >= model_.track_count()) {

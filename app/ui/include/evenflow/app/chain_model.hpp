@@ -513,6 +513,9 @@ public:
     // Shows the chain of this Layer of the selected track, or the track's own with
     // none. Not an edit: it is not undone.
     void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }
+    // Shows the chain that holds this Device of the selected track, whatever Stacks it is
+    // in, and selects it.
+    void go_to(engine::DeviceId device);
     // Adds an empty Layer to the Stack, and shows it.
     std::string add_layer(const Target& target, engine::DeviceId stack);
     std::string remove_layer(const Target& target, engine::LayerId layer);

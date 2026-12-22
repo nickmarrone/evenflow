@@ -144,6 +144,8 @@ public:
     [[nodiscard]] std::vector<engine::SceneId> scene_ids() const;
     [[nodiscard]] std::optional<std::size_t> track_position(engine::TrackId track) const;
     [[nodiscard]] std::optional<std::size_t> scene_position(engine::SceneId scene) const;
+    // The Scene whose Slot on this track holds the clip; none if it has gone.
+    [[nodiscard]] std::optional<std::size_t> scene_of(std::size_t track, engine::ClipId clip) const;
     // Throw std::out_of_range for a position that does not exist.
     [[nodiscard]] engine::TrackId track_id(std::size_t track) const;
     [[nodiscard]] engine::SceneId scene_id(std::size_t scene) const;
