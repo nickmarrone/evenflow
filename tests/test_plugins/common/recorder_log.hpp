@@ -58,6 +58,10 @@
 // instance is created, in the Sandbox process, which inherits the environment
 // of the process that started it, so a test sets it before the Sandbox starts.
 //
+// Ends of notes. With EVENFLOW_TEST_PLUGIN_RELEASE set to a number of frames, a CLAP
+// plugin says that a note has ended that long after it was let go, with the block in which
+// that is (TEST-8). Unset, it says nothing of it, as many plugins do not.
+//
 // Edits of its own. With EVENFLOW_TEST_PLUGIN_EDITS set to anything, a plugin does
 // to its own parameters what its user would do in its editor (PLG-22), each time
 // its Mode parameter changes: see `scripted_edits()` in plugin_spec.hpp. A CLAP
@@ -98,6 +102,7 @@ inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
 inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
+inline constexpr const char* release_env = "EVENFLOW_TEST_PLUGIN_RELEASE";
 inline constexpr const char* edits_env = "EVENFLOW_TEST_PLUGIN_EDITS";
 inline constexpr const char* editor_env = "EVENFLOW_TEST_PLUGIN_EDITOR";
 // Set to anything: a plugin offers no state extension, as some plugins do not.

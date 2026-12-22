@@ -284,7 +284,7 @@ TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD
 }
 
 TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
-          "[ui][PLG-20][PLG-21][MOD-9][serial]")
+          "[ui][PLG-20][PLG-21][MOD-9][VOX-3][VOX-5][UI-37][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
     add_midi_track(app);
@@ -316,6 +316,12 @@ TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
     add_track_lfo(app);
     map(app, "LFO 1", in_window("Gain", "Map"), "MIDI 1: Gain (" + test_instrument + ")");
     app.wait_for(in_window("Gain", "Value now"));
+
+    // The plugin takes modulation of each note there, and a volume does not.
+    const std::string mapped = "MIDI 1: Gain (" + test_instrument + ") voices";
+    app.wait_gone(in_view(mapped));
+    app.click(in_view("Per voice"));
+    app.wait_value(in_view(mapped), "Per voice");
     app.close_window(title);
     app.wait_gone(window);
 }
@@ -489,7 +495,7 @@ TEST_CASE("A Modulator is switched to one for each voice, and its mappings say t
     app.wait_value(in_view("Mappings title"), "Note velocity mappings: none (press Map)");
     pick_source(app, "Note velocity");
     app.wait_until(in_view("Mappings title"), "mono", [](const Part& part) {
-        return part.value.ends_with("(mono: one value for all notes)");
+        return part.value.ends_with("(mono, but for what has a value for each note)");
     });
     app.click(in_view("button:Map Note velocity"));
     app.wait_value(in_view("button:Map Note velocity"), "Map");

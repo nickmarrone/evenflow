@@ -207,6 +207,7 @@ add_executable(evenflow_tests
     plugins/instrument_playback_test.cpp
     plugins/instrument_stack_playback_test.cpp
     plugins/parameter_modulation_test.cpp
+    plugins/per_note_modulation_test.cpp
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp
     plugins/latency_compensation_test.cpp

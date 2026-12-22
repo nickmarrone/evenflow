@@ -247,12 +247,60 @@ std::string note_name(engine::NoteValue value)
     return "Note random";
 }
 
-// Whether the Source has a value for each voice of a track (VOX-1, VOX-2).
-bool is_per_voice(const engine::Project& project, const engine::ModulationSource& source)
+// The MIDI Track whose voices the Source has a value for each of (VOX-1, VOX-2).
+std::optional<engine::TrackId> track_of_voices(const engine::Project& project,
+                                               const engine::ModulationSource& source)
 {
+    if (const auto* const note = std::get_if<engine::NoteValueSource>(&source)) {
+        return note->track;
+    }
     const auto* const modulator = std::get_if<engine::ModulatorId>(&source);
-    return std::holds_alternative<engine::NoteValueSource>(source)
-           || (modulator != nullptr && project.per_voice(*modulator));
+    return modulator != nullptr && project.per_voice(*modulator)
+               ? project.modulator_owner(*modulator).track
+               : std::nullopt;
+}
+
+// Whether the Destination has a value for each voice of the track (VOX-3): a parameter of
+// the Instrument it plays that takes modulation of each note, or what moves something else
+// per voice.
+bool takes_voices(const engine::Project& project, engine::Engine& engine, engine::TrackId from,
+                  const engine::ModulationDestination& destination)
+{
+    if (const auto* const to = std::get_if<engine::PluginParameterDestination>(&destination)) {
+        const engine::Track* const track = project.track_with(to->device);
+        if (track == nullptr) {
+            return false;
+        }
+        const auto* const plugin = track->device<engine::PluginDevice>(to->device);
+        const auto& sent = project.track(from).midi_output;
+        const auto parameter = engine.plugins().parameter(to->device, to->parameter);
+        return plugin != nullptr && plugin->role == engine::PluginRole::instrument
+               && (track->id == from || (sent && sent->track == track->id)) && parameter
+               && parameter->per_note;
+    }
+    if (const auto* const to = std::get_if<engine::ModulatorSettingDestination>(&destination)) {
+        return track_of_voices(project, to->modulator) == from;
+    }
+    if (const auto* const to = std::get_if<engine::AmountDestination>(&destination)) {
+        const auto moved = std::ranges::find(project.amounts(), to->amount,
+                                             &engine::ModulationAmount::id);
+        return moved != project.amounts().end()
+               && (track_of_voices(project, moved->source) == from
+                   || takes_voices(project, engine, from, moved->destination));
+    }
+    return false;
+}
+
+// "Per voice" or "Mono" (VOX-5), or empty for a Source with one value.
+std::string voices_text(const engine::Project& project, engine::Engine& engine,
+                        const engine::ModulationSource& source,
+                        const engine::ModulationDestination& destination)
+{
+    const auto from = track_of_voices(project, source);
+    if (!from) {
+        return "";
+    }
+    return takes_voices(project, engine, *from, destination) ? "Per voice" : "Mono";
 }
 
 // The Stack that has the Macro, and its place there; null if it is gone.
@@ -799,6 +847,12 @@ bool ModulationModel::has(const Picked& picked) const
     return picked.project == session_.generation() && session_.project().has(picked.source);
 }
 
+std::string ModulationModel::mapped_voices(const engine::ModulationDestination& destination) const
+{
+    return mapping() ? voices_text(session_.project(), engine_, mapping_->source, destination)
+                     : std::string();
+}
+
 ModulationModel::View ModulationModel::view() const
 {
     View view;
@@ -961,14 +1015,15 @@ ModulationModel::View ModulationModel::view() const
     if (mapping()) {
         view.mapping = mapping_->source;
         view.mapping_source = full_name(project, mapping_->source);
-        view.mapping_per_voice = is_per_voice(project, mapping_->source);
+        view.mapping_per_voice = track_of_voices(project, mapping_->source).has_value();
     }
     if (const auto touched = session_.touched()) {
         const auto parameter = engine_.plugins().parameter(touched->device, touched->parameter);
         view.touched = TouchedView{
             .destination = *touched,
             .name = destination_name(*touched),
-            .mappable = view.mapping && parameter && engine::is_destination(*parameter)};
+            .mappable = view.mapping && parameter && engine::is_destination(*parameter),
+            .voices = mapped_voices(*touched)};
     }
     if (!view.selected) {
         return view;
@@ -977,7 +1032,6 @@ ModulationModel::View ModulationModel::view() const
         view.can_be_per_voice = project.can_be_per_voice(*modulator);
         view.per_voice = project.per_voice(*modulator);
     }
-    const bool per_voice = is_per_voice(project, *view.selected);
     for (const engine::ModulationAmount& amount : project.amounts()) {
         if (amount.source != *view.selected) {
             continue;
@@ -989,7 +1043,7 @@ ModulationModel::View ModulationModel::view() const
                          .source_unipolar = engine::is_unipolar(amount.source),
                          .mode = amount.mode};
         shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
-        shown.voices = per_voice ? "Mono" : "";
+        shown.voices = voices_text(project, engine_, amount.source, amount.destination);
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
             shown.modulation =
@@ -2135,6 +2189,9 @@ ParameterSource ModulationModel::parameter_source()
                                   engine::PluginParameterDestination{device, parameter});
     };
     source.mapping = [this] { return mapping(); };
+    source.mapped_voices = [this](engine::DeviceId device, std::uint32_t parameter) {
+        return mapped_voices(engine::PluginParameterDestination{device, parameter});
+    };
     source.map = [this](engine::DeviceId device, std::uint32_t parameter) {
         return click_plugin_parameter(device, parameter);
     };

@@ -149,6 +149,7 @@ private:
                 core_.crash_if_commanded_by_note(note.key);
             } else {
                 core_.note_off(note.key);
+                releasing_.push_back({.note = note, .left = release_frames()});
             }
             break;
         }
@@ -311,8 +312,35 @@ private:
         while (next_event < event_count) {
             handle(*events->get(events, next_event++));
         }
+        end_notes(process.frames_count);
         core_.log().end_block();
         return CLAP_PROCESS_CONTINUE;
+    }
+
+    // How long a note goes on after it was let go, for its end to be reported (TEST-8).
+    static std::int64_t release_frames()
+    {
+        const std::string frames = environment(release_env);
+        return frames.empty() ? 0 : std::stoll(frames);
+    }
+
+    // Tells the host of the notes that are over with this block.
+    void end_notes(std::uint32_t frames)
+    {
+        if (environment(release_env).empty()) {
+            releasing_.clear();
+            return;
+        }
+        for (Releasing& each : releasing_) {
+            each.left -= frames;
+            if (each.left <= 0) {
+                clap_event_note_t event = each.note;
+                event.header = {sizeof event, frames - 1, CLAP_CORE_EVENT_SPACE_ID,
+                                CLAP_EVENT_NOTE_END, 0};
+                out_events_->try_push(out_events_, &event.header);
+            }
+        }
+        std::erase_if(releasing_, [](const Releasing& each) { return each.left <= 0; });
     }
 
     void render(float** in, float** side, float** out, std::uint32_t start, std::uint32_t count)
@@ -727,6 +755,11 @@ private:
     clap_plugin_t plugin_{};
     PluginCore core_;
     const clap_host_t* host_;
+    struct Releasing {
+        clap_event_note_t note{};
+        std::int64_t left = 0;
+    };
+    std::vector<Releasing> releasing_;
     const clap_output_events_t* out_events_ = nullptr; // of the block or flush that runs
     std::atomic<bool> values_changed_{false};
     std::atomic<bool> editor_edits_{false};

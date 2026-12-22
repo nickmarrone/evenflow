@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -73,6 +74,14 @@ struct PluginEvent {
     std::array<std::uint8_t, 3> midi{};
 };
 
+// A note that a plugin says has ended, its release too (VOX-7), as the note that started it
+// had them; -1 where the plugin did not say.
+struct EndedNote {
+    std::int32_t note_id = -1;
+    std::int16_t channel = -1;
+    std::int16_t key = -1;
+};
+
 // One parameter a plugin publishes (PLG-20): what a generic panel lists and
 // what a value change names. Format neutral; the values are the plugin's plain
 // ones, in its own range.
@@ -95,6 +104,8 @@ struct PluginParameter {
     // The plugin takes modulation of it (param_mod), which leaves its value alone
     // (PLG-23).
     bool modulatable = false;
+    // And of each note for itself, by its note id (VOX-3).
+    bool per_note = false;
 };
 
 // What the plugin itself did to one of its parameters, most often because its
@@ -318,6 +329,11 @@ public:
     // `slot`'s output in the block that is done: `channel` 0 or 1, as many
     // frames as the block.
     [[nodiscard]] const float* output(SandboxSlot slot, std::size_t channel) const noexcept
+        EVENFLOW_REALTIME;
+
+    // The notes that `slot`'s plugin said have ended, in the block that is done.
+    static constexpr std::uint32_t ended_capacity = 256;
+    [[nodiscard]] std::span<const EndedNote> ended_notes(SandboxSlot slot) const noexcept
         EVENFLOW_REALTIME;
 
     // What want_outputs() put at `place`, as output(), until the next submit(). Silence if

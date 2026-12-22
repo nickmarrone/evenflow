@@ -97,6 +97,9 @@ public:
     {
         slider_.follow(row.value);
         chosen_.setToggleState(row.chosen, juce::dontSendNotification);
+        // VOX-5: said before it is mapped.
+        modulated_.map.setButtonText(row.voices.empty() ? juce::String("Map")
+                                                        : "Map: " + juce::String(row.voices));
         // MOD-6: the mark, and the value moving.
         if (modulated_.show(slider_, row.modulation,
                             [this](double value) { return slider_.getTextFromValue(value); },

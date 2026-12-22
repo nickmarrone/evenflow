@@ -246,8 +246,9 @@ public:
         // How late it is, as the engine played it last, such as "10.0 ms late"
         // or "A block late"; empty when it is in time (FOL-7, FOL-8, UI-37).
         std::string lateness{};
-        // "Mono" for a Source with a value for each voice where the Destination has one for
-        // all notes (VOX-5, UI-37); empty for a Source with one value.
+        // For a Source with a value for each voice (VOX-5, UI-37): "Per voice" where the
+        // Destination has one too, "Mono" where that has one for all notes. Empty for a
+        // Source with one value.
         std::string voices{};
     };
 
@@ -257,6 +258,8 @@ public:
         std::string name; // "Bass: Gain (Amp)"
         // A Source is picked, and this can be modulated.
         bool mappable = false;
+        // As mapped_voices().
+        std::string voices;
     };
 
     struct View {
@@ -497,6 +500,10 @@ public:
     void cancel_mapping() noexcept { mapping_.reset(); }
     // A Source is picked and is still there.
     [[nodiscard]] bool mapping() const;
+    // How the Source picked would work there (VOX-5): "Per voice", "Mono", or empty if it has
+    // one value for all notes.
+    [[nodiscard]] std::string
+    mapped_voices(const engine::ModulationDestination& destination) const;
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);

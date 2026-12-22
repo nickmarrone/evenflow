@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +115,11 @@ public:
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const float* const* sidechain, const engine::PluginEvent* events,
                          std::uint32_t event_count) noexcept = 0;
+    // The notes that ended in the last process(), at most Sandbox::ended_capacity.
+    [[nodiscard]] virtual std::span<const engine::EndedNote> ended_notes() const noexcept
+    {
+        return {};
+    }
     // The channels of number `n` of further_outputs(), for left and right, which are the
     // same if it has only one (TRK-4). Null if there is no such output, or no sound in it.
     // process() adds nothing to what is in them, but may leave it as it is.

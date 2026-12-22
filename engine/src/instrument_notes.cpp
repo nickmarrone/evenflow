@@ -38,20 +38,22 @@ void InstrumentNotes::begin_block() noexcept EVENFLOW_REALTIME
     in_order_ = true;
 }
 
-void InstrumentNotes::push(std::uint32_t frame, const Held& note, std::uint8_t velocity) noexcept
-    EVENFLOW_REALTIME
+void InstrumentNotes::push(std::uint32_t frame, const Held& note, std::uint8_t velocity,
+                           std::optional<NoteVoices::Place> voice) noexcept EVENFLOW_REALTIME
 {
     in_order_ = in_order_ && (size_ == 0 || events_[size_ - 1].frame <= frame);
     events_[size_] = Event{.frame = frame,
                            .order = static_cast<std::uint16_t>(size_),
                            .key = note.key,
                            .velocity = velocity,
-                           .from = note.from};
+                           .from = note.from,
+                           .voice = voice};
     ++size_;
 }
 
 bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                              std::uint8_t velocity, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+                              std::uint8_t velocity, std::uint32_t frame,
+                              std::optional<NoteVoices::Place> voice) noexcept EVENFLOW_REALTIME
 {
     // With this start, every note held has room to end.
     if (held_ == max_held || size_ + held_ + 2 > capacity) {
@@ -59,7 +61,7 @@ bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
     }
     const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
     held_notes_[held_++] = note;
-    push(frame, note, velocity);
+    push(frame, note, velocity, voice);
     return true;
 }
 
@@ -126,6 +128,9 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
                            std::uint32_t frames, std::span<const LayerChoice> choices,
                            const DestinationValues& values) noexcept EVENFLOW_REALTIME
 {
+    for (Sounding& each : sounding_) {
+        each.started = false;
+    }
     // All of it fits (see `capacity`), so no event is refused. A pitch that is started
     // again while it sounds ends once more than it is told to, and that uses the room of
     // an end that will tell the plugin nothing.
@@ -163,10 +168,73 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
             playing_[event->key] = next_id_;
             next_id_ = next_id_ == std::numeric_limits<std::int32_t>::max() ? 0 : next_id_ + 1;
             tell(PluginEvent::Kind::note_on, event->key, offset, velocity);
+            add_sounding(*event, offset);
         } else if (take_kept_out(*event)) {
             continue;
         } else if (players != 0 && --players == 0) {
             end(event->key, offset);
+        }
+    }
+}
+
+void InstrumentNotes::add_sounding(const Event& event, std::uint32_t offset) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!event.voice) {
+        return;
+    }
+    // In place of the note that had the voice, or else where there is room; with none it has
+    // only the modulation that all have.
+    Sounding* place = nullptr;
+    for (Sounding& each : sounding_) {
+        if (each.in_use && each.from == event.from && each.voice == event.voice->voice) {
+            place = &each;
+            break;
+        }
+        if (place == nullptr && !each.in_use) {
+            place = &each;
+        }
+    }
+    if (place != nullptr) {
+        *place = {.in_use = true,
+                  .started = true,
+                  .offset = offset,
+                  .from = event.from,
+                  .voice = event.voice->voice,
+                  .began = event.voice->began,
+                  .id = playing_[event.key],
+                  .key = event.key};
+    }
+}
+
+void InstrumentNotes::end(std::span<const EndedNote> notes) noexcept EVENFLOW_REALTIME
+{
+    tells_ends_ = tells_ends_ || !notes.empty();
+    for (const EndedNote& note : notes) {
+        for (Sounding& each : sounding_) {
+            const bool same = note.note_id >= 0
+                                  ? each.id == note.note_id
+                                  : (note.key < 0 || note.key == each.pitch())
+                                        && (note.channel < 0 || note.channel == each.channel());
+            each.ended = each.ended || (each.in_use && same);
+        }
+    }
+}
+
+void InstrumentNotes::follow(TrackId from, const NoteVoices& voices,
+                             std::bitset<NoteVoices::count>& known,
+                             std::bitset<NoteVoices::count>& plays) noexcept EVENFLOW_REALTIME
+{
+    for (Sounding& each : sounding_) {
+        if (!each.in_use || each.from != from) {
+            continue;
+        }
+        const NoteVoices::Voice& voice = voices.voice(each.voice);
+        if (!voice.in_use || voice.began != each.began) {
+            each.in_use = false;
+        } else if (tells_ends_) {
+            known[each.voice] = true;
+            plays[each.voice] = plays[each.voice] || !each.ended;
         }
     }
 }

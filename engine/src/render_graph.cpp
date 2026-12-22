@@ -1178,9 +1178,15 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         track.notes_sent.begin_block();
         if (track.kind == TrackKind::midi) {
             // What sounded in the block before keeps its voices (VOX-7).
-            track.playing.voices.end_block(static_cast<double>(block.frames())
-                                               * modulation_time_.seconds_per_frame,
-                                           destinations_.sounding(track.playing.voices));
+            NoteVoices& voices = track.playing.voices;
+            std::bitset<NoteVoices::count> known;
+            std::bitset<NoteVoices::count> plays;
+            for (const TrackInstrument& each : instruments) {
+                each.notes->follow(track.id, voices, known, plays);
+            }
+            voices.end_block(static_cast<double>(block.frames())
+                                 * modulation_time_.seconds_per_frame,
+                             (destinations_.sounding(voices) & ~known) | plays);
             track.playing.voices.begin_block();
         }
         const NoteOutputs out{.ports = ports,

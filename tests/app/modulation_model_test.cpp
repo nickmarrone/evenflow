@@ -1274,6 +1274,24 @@ TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
     CHECK_FALSE(rig.modulation.set_per_voice(drums, other, true).empty());
 }
 
+TEST_CASE("A per-voice Source says it is per voice on the setting of another per-voice one",
+          "[app][VOX-3][VOX-5][UI-37]")
+{
+    VoiceRig rig;
+    const auto target = rig.target(rig.lead);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto lfo = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    const ModulationSource velocity = rig.modulation.view().notes.at(0).source;
+    rig.modulation.start_mapping(velocity);
+    REQUIRE(
+        rig.modulation.click_lfo_setting(lfo, ModulationModel::LfoSetting::level).empty());
+    // The LFO is one for all notes until it is switched.
+    CHECK(rig.modulation.view().amounts.at(0).voices == "Mono");
+    REQUIRE(rig.modulation.set_per_voice(target, lfo, true).empty());
+    rig.modulation.select(velocity);
+    CHECK(rig.modulation.view().amounts.at(0).voices == "Per voice");
+}
+
 TEST_CASE("A voice's gate is mapped to a volume as an LFO is", "[app][CV-17][MOD-10][MOD-16]")
 {
     VoiceRig rig;

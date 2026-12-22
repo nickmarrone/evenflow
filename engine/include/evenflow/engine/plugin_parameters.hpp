@@ -40,6 +40,8 @@ namespace evenflow::engine {
 // The range it moves in, for one that is.
 [[nodiscard]] DestinationRange destination_range(const PluginParameter& parameter) noexcept;
 
+class InstrumentNotes;
+
 struct ParameterValue {
     std::uint32_t parameter = 0;
     double value = 0.0;
@@ -102,8 +104,12 @@ public:
     // Adds what the plugin in `slot` is to hear of the block of `frames` frames
     // that is being put together for it. Events there is no room for wait for
     // the next block.
+    // `notes` are those it plays, which were sent for the block, or null: a parameter that
+    // takes modulation of each note gets each one's own from the frame it starts on (VOX-9).
+    // As CLAP has it, that takes the place of what all have, and holds it too.
     void send(Sandbox& sandbox, SandboxSlot slot, std::span<const Modulated> modulated,
-              const DestinationValues& values, std::size_t frames) noexcept EVENFLOW_REALTIME;
+              const DestinationValues& values, std::size_t frames,
+              const InstrumentNotes* notes = nullptr) noexcept EVENFLOW_REALTIME;
 
 private:
     struct Parameter {
@@ -129,6 +135,9 @@ private:
         // What the plugin has: its value, and the modulation on it.
         double value = 0.0;
         double modulation = 0.0;
+        // The same of each note, by its place (InstrumentNotes::sounding()): NaN for one that
+        // was sent none. Empty unless it takes them.
+        std::vector<double> of_notes{};
     };
 
     [[nodiscard]] Parameter* parameter(std::uint32_t id) noexcept;
@@ -139,6 +148,11 @@ private:
     static void send_point(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
                            const DestinationBlock& block, std::size_t frame,
                            std::size_t next) noexcept EVENFLOW_REALTIME;
+
+    static void send_to_note(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
+                             DestinationValues::Index destination, const InstrumentNotes& notes,
+                             std::size_t place, const DestinationValues& values,
+                             std::size_t frame) noexcept EVENFLOW_REALTIME;
 
     // In the order of their ids. Never resized: they hold atomics.
     std::vector<Parameter> parameters_;

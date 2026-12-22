@@ -314,6 +314,9 @@ ParameterPanelModel::View ParameterPanelModel::view() const
         row.stepped = parameter.info.stepped;
         row.modulation = modulation_of(row.id);
         row.mappable = mapping && engine::is_destination(parameter.info);
+        if (row.mappable && source_.mapped_voices) {
+            row.voices = source_.mapped_voices(device_, row.id);
+        }
         row.chosen = std::ranges::find(ids, row.id) != ids.end();
         row.control = control_of(parameter.info);
         view.rows.push_back(std::move(row));

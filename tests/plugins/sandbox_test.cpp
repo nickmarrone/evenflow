@@ -358,6 +358,7 @@ TEST_CASE("A Sandbox lists a plugin's parameters with their ranges, values and f
         CHECK(got.read_only == wanted.read_only);
         // Only a CLAP parameter can say that it takes modulation (PLG-23).
         CHECK(got.modulatable == (format == tp::Format::clap && wanted.steps == 0));
+        CHECK(got.per_note == got.modulatable);
     }
     CHECK(std::count_if(parameters.begin(), parameters.end(),
                         [](const PluginParameter& p) { return p.hidden; }) == 1);

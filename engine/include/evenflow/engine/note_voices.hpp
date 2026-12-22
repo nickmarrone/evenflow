@@ -59,15 +59,23 @@ public:
         double random = 0.0;
     };
 
-    // `seed` picks the random values.
-    explicit NoteVoices(std::uint64_t seed = 0) noexcept : random_(seed) {}
+    // `track` tells them from those of other tracks, and picks the random values.
+    explicit NoteVoices(std::uint64_t track = 0) noexcept : track_(track), random_(track) {}
+    [[nodiscard]] std::uint64_t track() const noexcept EVENFLOW_REALTIME { return track_; }
+
+    // The voice a note got, and which of the notes it has had that is (Voice::began).
+    struct Place {
+        std::uint8_t voice = 0;
+        std::uint64_t began = 0;
+    };
 
     // The events of the block before are done with.
     void begin_block() noexcept EVENFLOW_REALTIME;
 
     // In the order of their frames. A pitch that the same player still holds ends first.
-    void note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
-                 std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // Nothing if there is no room for the note, which then has no voice.
+    std::optional<Place> note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
+                                 std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     // Every note at the pitch ends, whoever plays it.
@@ -120,6 +128,7 @@ private:
     std::size_t events_size_ = 0;
     std::size_t held_ = 0;
     std::uint64_t moments_ = 0;
+    std::uint64_t track_ = 0;
     std::uint64_t random_ = 0;
     std::bitset<count> in_use_before_{};
     std::optional<std::size_t> followed_{};
