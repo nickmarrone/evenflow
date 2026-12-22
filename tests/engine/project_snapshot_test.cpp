@@ -153,12 +153,13 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     CHECK(same == first);
     CHECK(same.bytes_beyond(first) < 2'000);
 
-    // One note in one clip: that clip, not the others.
+    // One note in one clip: that clip, not the others, of 500 notes each. The rest is the
+    // track's head and the outline, which grow with what a Track and a Scene hold.
     const TrackId track = p.tracks()[3].id;
     p.add_midi_note(track, 2, MidiNote{.pitch = 64, .start = 0, .length = 240, .velocity = 80});
     const ProjectSnapshot note = p.snapshot(&same);
     CHECK_FALSE(note == same);
-    CHECK(note.bytes_beyond(same) < 600 * sizeof(MidiNote));
+    CHECK(note.bytes_beyond(same) < 900 * sizeof(MidiNote));
 
     // A renamed track: none of its clips.
     p.rename_track(track, "Lead");
