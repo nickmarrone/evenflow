@@ -453,16 +453,60 @@ std::vector<engine::TrackId> GridModel::duplicate_tracks(const std::vector<engin
     std::vector<engine::TrackId> copies;
     editor_.edit(tracks.size() > 1 ? "Duplicate Tracks" : "Duplicate Track", [&] {
         for (const engine::TrackId track : outermost) {
-            copies.push_back(project_.duplicate_track(track));
+            copies.push_back(copy_track(track));
         }
     });
     return copies;
 }
 
+engine::TrackId GridModel::copy_track(engine::TrackId track)
+{
+    const engine::TrackId copy = project_.duplicate_track(track);
+    start_track_plugins(project_, track, copy, states_now(engine_.plugins()));
+    return copy;
+}
+
+void GridModel::start_track_plugins(const engine::Project& from, engine::TrackId original,
+                                    engine::TrackId copy, const PluginStateOf& state_of)
+{
+    const auto position_in = [](const engine::Project& project, engine::TrackId track) {
+        return static_cast<std::size_t>(
+            std::ranges::find(project.tracks(), track, &engine::Track::id)
+            - project.tracks().begin());
+    };
+    const std::size_t first = position_in(from, original);
+    const std::size_t first_copy = position_in(project_, copy);
+    for (std::size_t n = 0; first + n < from.track_end(first); ++n) {
+        start_copies(engine_.plugins(), from.tracks()[first + n].devices,
+                     project_.tracks()[first_copy + n].devices, state_of);
+    }
+}
+
+void GridModel::paste_tracks(const engine::Project& from,
+                             const std::vector<engine::TrackId>& tracks,
+                             const PluginStateOf& state_of)
+{
+    std::optional<engine::TrackId> after;
+    if (const std::vector<engine::TrackId> selected = selected_track_ids(); !selected.empty()) {
+        after = selected.back();
+    } else if (const Selection at = selection();
+               at.kind == Selection::Kind::clip || at.kind == Selection::Kind::empty_slot) {
+        after = track_id(at.track);
+    }
+    std::vector<engine::TrackId> copies;
+    editor_.edit(tracks.size() > 1 ? "Paste Tracks" : "Paste Track", [&] {
+        copies = project_.paste_tracks(from, tracks, after);
+        for (std::size_t n = 0; n < copies.size(); ++n) {
+            start_track_plugins(from, tracks[n], copies[n], state_of);
+        }
+    });
+    select_track_ids(copies);
+}
+
 std::size_t GridModel::duplicate_track(std::size_t track)
 {
     engine::TrackId copy{};
-    editor_.edit("Duplicate Track", [&] { copy = project_.duplicate_track(track_id(track)); });
+    editor_.edit("Duplicate Track", [&] { copy = copy_track(track_id(track)); });
     return track_position(copy).value_or(track);
 }
 

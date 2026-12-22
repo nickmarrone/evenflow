@@ -20,6 +20,7 @@ add_executable(evenflow_tests
     app/chain_model_test.cpp
     app/effect_stack_model_test.cpp
     app/instrument_stack_model_test.cpp
+    app/clipboard_test.cpp
     app/macro_model_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
@@ -107,6 +108,7 @@ add_executable(evenflow_tests
     engine/effect_playback_test.cpp
     engine/effect_stack_test.cpp
     engine/macro_test.cpp
+    engine/paste_test.cpp
     engine/stack_modulator_test.cpp
     engine/instrument_stack_test.cpp
     engine/note_zones_test.cpp

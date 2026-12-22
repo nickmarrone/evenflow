@@ -131,9 +131,23 @@ void PluginHost::set_state_folders(std::vector<std::filesystem::path> folders)
     state_folders_ = std::move(folders);
 }
 
+void PluginHost::start_with(DeviceId device, std::string state)
+{
+    std::erase_if(start_states_, [device](const auto& held) { return held.first == device; });
+    start_states_.emplace_back(device, std::move(state));
+}
+
+const std::string* PluginHost::start_state(DeviceId device) const noexcept
+{
+    const auto held =
+        std::ranges::find(start_states_, device, &std::pair<DeviceId, std::string>::first);
+    return held != start_states_.end() ? &held->second : nullptr;
+}
+
 void PluginHost::forget() noexcept
 {
     entries_.clear();
+    start_states_.clear();
     prune_cells();
 }
 
@@ -384,19 +398,40 @@ std::vector<DevicePluginEdit> PluginHost::take_edits()
 PluginStateAnswer PluginHost::state(DeviceId device)
 {
     const std::shared_ptr<HostedPlugin> plugin = find(device);
-    if (plugin == nullptr || state_refused(device)) {
+    if (state_refused(device)) {
         return {};
+    }
+    const std::string* const start = start_state(device);
+    if (plugin == nullptr) {
+        // One that crashed may have moved on from there.
+        return start != nullptr && std::ranges::count(crashed(), device) == 0
+                   ? PluginStateAnswer{.state = *start}
+                   : PluginStateAnswer{};
     }
     try {
         std::optional<std::string> bytes = plugin->sandbox().save_state(plugin->slot());
         if (!bytes) {
             return {};
         }
-        return {.state = write_plugin_state({.bytes = std::move(*bytes),
-                                             .values = plugin->parameters().held_values()})};
+        std::string state = write_plugin_state(
+            {.bytes = std::move(*bytes), .values = plugin->parameters().held_values()});
+        if (start != nullptr) {
+            start_with(device, state);
+        }
+        return {.state = std::move(state)};
     } catch (const SandboxError&) {
         return {.unreadable = true};
     }
+}
+
+std::optional<std::string> PluginHost::state_to_copy(DeviceId device)
+{
+    if (PluginStateAnswer answer = state(device); answer.state) {
+        return std::move(answer.state);
+    }
+    StateFile file = read_state_file(
+        !state_folders_.empty() ? state_folders_ : std::vector{own_states_}, device);
+    return file.found && !file.unreadable ? std::optional(std::move(file.bytes)) : std::nullopt;
 }
 
 std::vector<PluginParameter> PluginHost::parameters(DeviceId device)
@@ -616,9 +651,11 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
         !entry.reload_folders.empty() ? entry.reload_folders
         : !state_folders_.empty()     ? state_folders_
                                       : std::vector{own_states_};
+    const std::string* const held = start_state(device.id);
+    std::optional<std::string> start = held != nullptr ? std::optional(*held) : std::nullopt;
     loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
-                   folders = std::move(folders), device_id = device.id,
+                   folders = std::move(folders), device_id = device.id, start = std::move(start),
                    sidechain = device.sidechain.source.has_value()] {
         std::shared_ptr<Sandbox> sandbox;
         try {
@@ -637,7 +674,13 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                 sandbox = cell->sandbox;
             }
             if (sandbox != nullptr) {
-                const StateFile file_read = read_state_file(folders, device_id);
+                StateFile file_read;
+                if (start) {
+                    file_read.found = true;
+                    file_read.bytes = *start;
+                } else {
+                    file_read = read_state_file(folders, device_id);
+                }
                 std::optional<PluginState> state = read_plugin_state(file_read.bytes);
                 SandboxSlot slot = sandbox->load(format, file, id, rate, frames, sidechain);
                 // Its state goes in before it plays: the job is done only after.

@@ -1265,3 +1265,47 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.set(in_zones("slider:Highest"), "20");
     app.wait_value(in_zones("marker:Highest handle"), "20");
 }
+
+TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][PRJ-42][UI-20]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    app.wait_for({"Chain", "component:Effect 1"});
+
+    // A device, by the keys; Duplicate goes to it too, not to the track.
+    app.click({"Chain", "component:Effect 1", "Caption"});
+    app.press("ctrl+c");
+    app.press("ctrl+v");
+    app.wait_for({"Chain", "component:Effect 2"});
+    app.press("ctrl+d");
+    app.wait_for({"Chain", "component:Effect 3"});
+    app.press("ctrl+z");
+    app.press("ctrl+z");
+    app.wait_gone({"Chain", "component:Effect 2"});
+
+    // A track, by the menu.
+    app.click({"Grid", "track:Audio 1"});
+    app.pick_from_menu({"Edit", "Copy"});
+    app.pick_from_menu({"Edit", "Paste Track"});
+    app.wait_for({"Grid", "track:Audio 1 copy"});
+    CHECK(app.shows({"Chain", "component:Effect 1"}));
+
+    // A Modulator, on the track pasted.
+    app.click({"Modulation", "+ Project LFO"});
+    app.click({"Modulation", "button:Project LFO 1"});
+    app.press("ctrl+c");
+    app.press("ctrl+v");
+    app.wait_value({"Modulation", "Mappings title"}, "Project LFO 1 mappings: none (press Map)");
+    app.pick_from_menu({"Edit", "Undo Paste LFO"});
+
+    // A Layer, by its menu.
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    app.click({"Chain", "component:Layer 1", "Layer menu"});
+    app.pick({"Copy"});
+    app.pick_from_menu({"Edit", "Paste Layer"});
+    app.wait_for({"Chain", "component:Layer 2"});
+}

@@ -27,6 +27,7 @@
 
 #include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/history_model.hpp>
@@ -122,7 +123,7 @@ private:
 // middle with the mixer strips under it, the detail area (UI-4) of the selected
 // track's chain and the selected clip, then a line saying whether audio runs,
 // and the problems status area (UI-22) at the bottom.
-class MainView final : public juce::Component {
+class MainView final : public juce::Component, private juce::FocusChangeListener {
 public:
     static constexpr int status_area_height = 52; // two messages
     static constexpr int audio_status_height = 28;
@@ -134,7 +135,7 @@ public:
              NoteEditorModel& notes, PluginEditorsModel& editors, const PluginCatalog& plugins,
              AudioController& audio,
              juce::KeyListener& keys, std::function<void()> show_settings)
-        : audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
+        : session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
@@ -184,11 +185,79 @@ public:
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
+        chain_.on_copy_layer = [this](engine::LayerId layer) {
+            return clipboard_.copy_layer(layer);
+        };
+        juce::Desktop::getInstance().addFocusChangeListener(this);
     }
 
     GridView& grid() { return grid_; }
 
-    ~MainView() override { audio_.on_status_changed = nullptr; }
+    ~MainView() override
+    {
+        juce::Desktop::getInstance().removeFocusChangeListener(this);
+        audio_.on_status_changed = nullptr;
+    }
+
+    // ---- Copy, Paste and Duplicate (PRJ-42) ---------------------------------
+    //
+    // Copy and Duplicate take what is selected in the part of the window that was clicked
+    // last: the Grid's tracks, the chain's devices, or a Modulator. Paste goes by what
+    // was copied.
+    [[nodiscard]] bool can_copy() const
+    {
+        switch (part_) {
+        case Part::grid:
+            return session_.grid().selection().kind == GridModel::Selection::Kind::track;
+        case Part::chain:
+            return true; // it says what to select first
+        case Part::modulation:
+            return modulation_.modulator_shown().has_value();
+        case Part::other:
+            break;
+        }
+        return false;
+    }
+    void copy()
+    {
+        if (part_ == Part::chain) {
+            chain_.say(clipboard_.copy_devices());
+        } else if (const auto modulator = modulation_.modulator_shown();
+                   part_ == Part::modulation && modulator) {
+            modulation_.say(clipboard_.copy_modulator(*modulator));
+        } else if (part_ == Part::grid) {
+            grid_.show_message(clipboard_.copy_tracks());
+        }
+    }
+    // Such as "Track"; empty if there is nothing to paste.
+    [[nodiscard]] std::string pastes() const { return clipboard_.holds(); }
+    void paste()
+    {
+        std::string message;
+        try {
+            message = clipboard_.paste();
+        } catch (const std::exception& problem) {
+            juce::Logger::writeToLog(juce::String("Paste: ") + problem.what());
+            message = "It could not be pasted.";
+        }
+        if (const auto modulator = clipboard_.pasted_modulator()) {
+            modulation_model_.select(*modulator);
+        }
+        grid_.pasted(message);
+    }
+    // Whether Duplicate is for something other than the Grid's selection.
+    [[nodiscard]] bool duplicates_in_detail() const
+    {
+        return part_ == Part::chain || part_ == Part::modulation;
+    }
+    void duplicate_in_detail()
+    {
+        if (part_ == Part::chain) {
+            chain_.duplicate_selected();
+        } else {
+            modulation_.duplicate_shown();
+        }
+    }
 
     void resized() override
     {
@@ -223,6 +292,26 @@ private:
         }
     }
 
+    enum class Part { grid, chain, modulation, other };
+
+    void globalFocusChanged(juce::Component* focused) override
+    {
+        const auto within = [focused](const juce::Component& part) {
+            return focused == &part || part.isParentOf(focused);
+        };
+        // A menu or another window takes the focus for a while.
+        if (focused == nullptr || !isParentOf(focused)) {
+            return;
+        }
+        part_ = within(grid_)         ? Part::grid
+                : within(chain_)      ? Part::chain
+                : within(modulation_) ? Part::modulation
+                                      : Part::other;
+    }
+
+    Part part_ = Part::grid;
+    ProjectSession& session_;
+    Clipboard clipboard_;
     AudioController& audio_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
@@ -250,6 +339,8 @@ enum CommandId : juce::CommandID {
     play_stop_command,
     launch_command,
     duplicate_command,
+    copy_command,
+    paste_command,
     delete_command,
     group_command,
     ungroup_command,
@@ -287,6 +378,8 @@ public:
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
+            menu.addCommandItem(&commands_, copy_command);
+            menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, delete_command);
             menu.addCommandItem(&commands_, group_command);
@@ -376,9 +469,10 @@ public:
     // The Grid in the window, or none while the Project is being replaced.
     GridView* grid()
     {
-        auto* view = dynamic_cast<MainView*>(getContentComponent());
-        return view == nullptr ? nullptr : &view->grid();
+        MainView* const shown = view();
+        return shown == nullptr ? nullptr : &shown->grid();
     }
+    MainView* view() { return dynamic_cast<MainView*>(getContentComponent()); }
 
     // The window as the desktop knows it, for the plugins' windows to stay above.
     std::uint64_t desktop_id() const
@@ -540,7 +634,7 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
-                           launch_command, duplicate_command, delete_command,
+                           launch_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command});
@@ -621,10 +715,27 @@ public:
             info.setActive(session_ && session_->grid().can_launch_selection());
             break;
         case duplicate_command:
-            info.setInfo("Duplicate", "Duplicates the selected clip, tracks or Scene", "Edit", 0);
+            info.setInfo("Duplicate",
+                         "Duplicates the selected clip, tracks, Scene, devices or Modulator",
+                         "Edit", 0);
             info.addDefaultKeypress('d', command);
-            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
+            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
+                           || (main_view() != nullptr && main_view()->duplicates_in_detail()));
             break;
+        case copy_command:
+            info.setInfo("Copy", "Copies the selected tracks, devices or Modulator", "Edit", 0);
+            info.addDefaultKeypress('c', command);
+            info.setActive(typing_in() != nullptr
+                           || (main_view() != nullptr && main_view()->can_copy()));
+            break;
+        case paste_command: {
+            const std::string what = main_view() != nullptr ? main_view()->pastes() : "";
+            info.setInfo("Paste" + juce::String(what.empty() ? "" : " " + what),
+                         "Pastes what was copied last", "Edit", 0);
+            info.addDefaultKeypress('v', command);
+            info.setActive(typing_in() != nullptr || !what.empty());
+            break;
+        }
         case delete_command:
             info.setInfo("Delete", "Deletes the selected clip, tracks or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
@@ -696,6 +807,9 @@ public:
         case plugin_windows_command:
             hide_or_show_plugin_windows();
             return true;
+        case copy_command:
+        case paste_command:
+            return copy_or_paste(info.commandID == copy_command);
         case launch_command:
         case duplicate_command:
         case delete_command:
@@ -904,6 +1018,35 @@ private:
         return true;
     }
 
+    MainView* main_view() const { return window_ != nullptr ? window_->view() : nullptr; }
+    static juce::TextEditor* typing_in()
+    {
+        return dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent());
+    }
+
+    // Copy and Paste (PRJ-42), or the text field's own while one is typed in.
+    bool copy_or_paste(bool copy)
+    {
+        if (juce::TextEditor* const editor = typing_in()) {
+            if (copy) {
+                editor->copyToClipboard();
+            } else {
+                editor->pasteFromClipboard();
+            }
+            return true;
+        }
+        if (main_view() == nullptr) {
+            return false;
+        }
+        if (copy) {
+            main_view()->copy();
+        } else {
+            main_view()->paste();
+        }
+        commands_.commandStatusChanged();
+        return true;
+    }
+
     // Delete, Duplicate, Group, Ungroup and Launch act on the Grid's selection. From the keyboard
     // they apply only while the Grid has the focus, so Delete pressed with a
     // slider or the transport focused never removes a track.
@@ -912,6 +1055,10 @@ private:
         GridView* grid = window_ != nullptr ? window_->grid() : nullptr;
         if (grid == nullptr) {
             return false;
+        }
+        if (info.commandID == duplicate_command && main_view()->duplicates_in_detail()) {
+            main_view()->duplicate_in_detail();
+            return true;
         }
         if (info.invocationMethod == InvocationInfo::fromKeyPress) {
             auto* focused = juce::Component::getCurrentlyFocusedComponent();

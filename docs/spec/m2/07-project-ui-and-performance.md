@@ -5,6 +5,8 @@
 - **PRJ-40** A Project made in milestone 1 opens with the same tracks, clips and mappings, and sounds the same. What this milestone adds to the document is optional, and the document's schema version stays as it is.
 - **PRJ-41** Everything this milestone adds is saved, autosaved, undone and redone as the rest is ([Projects, saving and undo](../m1/08-project.md)), save for what its file calls not saved or not an undo step.
 - **PRJ-42** Copying, pasting and duplicating work for devices, Stacks, Layers, Modulators, tracks and Groups, within a Project. Where the thing pasted brings a plugin, it comes with that plugin's state.
+  - *Detail (proposed).* *Copy* (Ctrl+C, Cmd+C on macOS) and *Duplicate* take what is selected in the part of the window clicked last: tracks in the Grid, devices in the chain, or a Modulator; a Layer is copied from its menu. What is copied is as it was then, and stays so when the original changes or goes.
+  - *Detail (proposed).* *Paste* (Ctrl+V) goes by what was copied: tracks after those selected, devices after those selected in the chain or at its end, a Layer after the one shown, a Modulator to the Stack or track shown. An Instrument takes the place of the one there; if one of several devices cannot go in the chain, none does. Mappings are copied as with a Stack ([STK-31](03-stacks.md)), so a pasted Modulator moves nothing yet. A route to a track that is gone, or that would now close a loop, is dropped.
 
 ## Window
 

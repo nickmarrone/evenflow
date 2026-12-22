@@ -249,3 +249,29 @@ TEST_CASE("The document does not change with plugin state", "[engine][PRJ-13][PR
     CHECK(read(f.folder.path() / "project.json") == document);
     CHECK(document.find("\"schema_version\": 1") != std::string::npos);
 }
+
+TEST_CASE("A new device never finds the state file of one that is gone", "[engine][PRJ-13]")
+{
+    TempFolder folder;
+    DeviceId gone{};
+    {
+        Project project{folder.path(), 1};
+        const TrackId track = project.add_audio_track("Audio");
+        const ProjectSnapshot before = project.snapshot();
+        gone = project.add_plugin_effect(track, plugin("org.example.gone"));
+        save_project(project, {}, source_of({{gone, "its state"}}));
+        // Undone, the document no longer counts its id as used.
+        project.restore(before);
+        save_project(project, {}, source_of({}));
+    }
+    REQUIRE(fs::exists(state_of(folder.path(), gone)));
+    Project opened = open_project(folder.path());
+    const std::string document = project_document(opened);
+    const DeviceId added = opened.add_plugin_effect(opened.tracks().front().id,
+                                                    plugin("org.example.other"));
+    CHECK(added != gone);
+    CHECK_FALSE(fs::exists(state_of(folder.path(), added)));
+
+    // Opening it changes nothing in the document.
+    CHECK(project_document(open_project(folder.path())) == document);
+}

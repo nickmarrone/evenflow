@@ -60,6 +60,13 @@ public:
     // A picker with more plugins than this groups them by vendor.
     static constexpr std::size_t flat_menu_limit = 12;
 
+    // Copies a Layer for Paste (PRJ-42).
+    std::function<std::string(engine::LayerId)> on_copy_layer;
+    // Duplicate, for the devices selected.
+    void duplicate_selected();
+    // Says why something could not be done, or nothing.
+    void say(const std::string& message) { done(message); }
+
     // The parameter window passes the keys it does not use to `keys`.
     // A CV level's card maps to it through `modulation` (MOD-10).
     ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors,

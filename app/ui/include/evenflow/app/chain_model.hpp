@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/control_modulation.hpp>
@@ -493,6 +494,17 @@ public:
     std::string unstack(const Target& target, engine::DeviceId stack);
     // Puts a copy of the Effect Stack after it (STK-30, STK-31).
     std::string duplicate_stack(const Target& target, engine::DeviceId stack);
+    // Puts copies of the Devices selected after them, and selects those (PRJ-42).
+    std::string duplicate_selected(const Target& target);
+    // Puts copies of neighbouring Devices of `from`, the Project as it was, after those
+    // selected, or else at the end, and selects them. An Instrument takes the place of the
+    // one there.
+    std::string paste_devices(const Target& target, const engine::Project& from,
+                              const std::vector<engine::DeviceId>& devices,
+                              const PluginStateOf& state_of);
+    // Puts a copy of a Layer of `from` after the one shown, and shows it.
+    std::string paste_layer(const Target& target, const engine::Project& from,
+                            engine::LayerId layer, const PluginStateOf& state_of);
     // Shows the chain of this Layer of the selected track, or the track's own with
     // none. Not an edit: it is not undone.
     void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }
@@ -750,6 +762,11 @@ private:
     engine::DeviceId band_device_{};
     std::optional<std::size_t> band_listened_;
 
+    // Within an edit: pastes them after `after`, with their plugins' states, and selects
+    // them.
+    std::string put_copies(const Target& target, const engine::Project& from,
+                           const std::vector<engine::DeviceId>& devices,
+                           std::optional<engine::DeviceId> after, const PluginStateOf& state_of);
     // The Layer whose chain is shown, if it is still in the selected track.
     engine::LayerId shown_layer_{};
     // The first and the last Device selected, in either order; ids no device has if none.

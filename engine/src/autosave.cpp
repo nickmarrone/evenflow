@@ -51,7 +51,10 @@ Project read_recovery(const fs::path& project_folder, MediaServices services)
     }
     const std::string document((std::istreambuf_iterator<char>(in)),
                                std::istreambuf_iterator<char>());
-    return read_project_document(document, project_folder, std::move(services));
+    Project project = read_project_document(document, project_folder, std::move(services));
+    skip_ids_with_state(project, project_folder / "state");
+    skip_ids_with_state(project, autosave_state_folder(project_folder));
+    return project;
 }
 
 void discard_recovery(const fs::path& project_folder) noexcept

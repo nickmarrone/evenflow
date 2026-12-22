@@ -19,6 +19,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
   - *Clarification (proposed): Collect with offline media (AUD-50).* Collect leaves a clip that is offline as it is, its reference included, and does not fail because of it; only the clips that changed are counted.
 - **PRJ-13** Plugin state is written to `state/<id>.bin` when the Project is saved and when autosaved. A plugin whose state cannot be read is loaded with its defaults and flagged.
   - *Clarification (proposed).* "When autosaved" means into the recovery copy, `autosave/state/<id>.bin`, never over `state/`, which holds what the user saved (PRJ-22); restoring the copy reads it first. A plugin that is missing, or whose state was refused, has its file left exactly as it is by every save and autosave. So has one that crashed ([PLG-12](06-plugins.md)), except that a save, which discards the recovery copy, first keeps the state that copy holds of it, if it was written since the last save. Where modulation moves a parameter by its value ([PLG-23](06-plugins.md)), the file also holds the value the user set, before the plugin's own bytes, and loading puts it back.
+  - *Clarification (proposed).* A new device never gets the id of a state file that is there already, as after its adding was undone and the Project saved: it would load another plugin's state.
 
 ## Autosave and recovery
 

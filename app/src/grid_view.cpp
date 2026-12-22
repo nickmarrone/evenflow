@@ -1419,6 +1419,18 @@ void GridView::delete_selected()
     edited();
 }
 
+void GridView::pasted(const std::string& message)
+{
+    finish_rename(false);
+    end_drag();
+    show_message(message);
+    const auto now = model_.selection();
+    edited();
+    if (now.kind == GridModel::Selection::Kind::track) {
+        reveal_track(now.track);
+    }
+}
+
 void GridView::duplicate_selected()
 {
     const auto before = model_.selection();

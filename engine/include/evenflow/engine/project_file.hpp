@@ -105,6 +105,12 @@ struct OpenedProject {
                                                             std::filesystem::path folder,
                                                             MediaServices services = {});
 
+// New ids in the Project come after that of every state file in `state_folder`
+// (PRJ-13). An id can be free again there: that of a device whose adding was undone
+// before a save. A new device with it would find a state that is not its own. The
+// open_project() functions do so for the Project's own folder.
+void skip_ids_with_state(Project& project, const std::filesystem::path& state_folder);
+
 // The ids of the plugin devices of `project`, in track order: an Instrument,
 // then the effects, of each track.
 [[nodiscard]] std::vector<DeviceId> plugin_devices(const Project& project);

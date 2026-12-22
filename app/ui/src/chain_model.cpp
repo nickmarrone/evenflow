@@ -27,6 +27,8 @@ const char* const could_not = "That could not be done to this track.";
 const char* const effect_gone = "That effect is no longer in the chain.";
 const char* const layer_gone = "That Layer is no longer in the chain.";
 const char* const stack_gone = "That Stack is no longer in the chain.";
+const char* const one_instrument =
+    "A chain has one Instrument: it is copied with its track or Layer.";
 
 // A Stack and the Layer of it on the way to a chain.
 using PathPart = std::pair<const engine::StackDevice*, const engine::Layer*>;
@@ -1216,9 +1218,83 @@ std::string ChainModel::duplicate_stack(const Target& target, engine::DeviceId s
             return stack_gone;
         }
         if (found->role != engine::StackRole::effect) {
-            return "An Instrument Stack is copied with its track or Layer.";
+            return one_instrument;
         }
-        (void)session_.project().duplicate_stack(stack);
+        return put_copies(target, session_.project(), {stack}, stack,
+                          states_now(engine_.plugins()));
+    });
+}
+
+std::string ChainModel::duplicate_selected(const Target& target)
+{
+    return edit(target, "Duplicate Devices", [&](const engine::Track& track) -> std::string {
+        const std::vector<engine::DeviceId> devices = selected_in(chain_of(track, target.layer));
+        if (devices.empty()) {
+            return "Select the devices to duplicate first: click one, then Shift-click another.";
+        }
+        if (engine::takes_instrument_position(*track.device(devices.front()))) {
+            return one_instrument;
+        }
+        return put_copies(target, session_.project(), devices, devices.back(),
+                          states_now(engine_.plugins()));
+    });
+}
+
+std::string ChainModel::paste_devices(const Target& target, const engine::Project& from,
+                                      const std::vector<engine::DeviceId>& devices,
+                                      const PluginStateOf& state_of)
+{
+    return edit(target, devices.size() > 1 ? "Paste Devices" : "Paste Device",
+                [&](const engine::Track& track) -> std::string {
+                    const auto selected = selected_in(chain_of(track, target.layer));
+                    return put_copies(target, from, devices,
+                                      selected.empty() ? std::nullopt
+                                                       : std::optional(selected.back()),
+                                      state_of);
+                });
+}
+
+std::string ChainModel::put_copies(const Target& target, const engine::Project& from,
+                                   const std::vector<engine::DeviceId>& devices,
+                                   std::optional<engine::DeviceId> after,
+                                   const PluginStateOf& state_of)
+{
+    engine::Project& project = session_.project();
+    const auto layer =
+        target.layer != engine::LayerId{} ? std::optional(target.layer) : std::nullopt;
+    std::vector<engine::DeviceId> copies;
+    try {
+        copies = project.paste_devices(from, devices, target.track, layer, after);
+    } catch (const std::invalid_argument&) {
+        return "What was copied does not go in this chain.";
+    }
+    for (std::size_t n = 0; n < copies.size(); ++n) {
+        start_copies(engine_.plugins(), {*from.track_with(devices[n])->device(devices[n])},
+                     {*project.track_with(copies[n])->device(copies[n])}, state_of);
+    }
+    selected_from_ = copies.front();
+    selected_to_ = copies.back();
+    return {};
+}
+
+std::string ChainModel::paste_layer(const Target& target, const engine::Project& from,
+                                    engine::LayerId layer, const PluginStateOf& state_of)
+{
+    return edit(target, "Paste Layer", [&](const engine::Track& track) -> std::string {
+        const auto path = path_in(track, target.layer);
+        if (path.empty()) {
+            return "Open the Stack to paste the Layer into first.";
+        }
+        engine::Project& project = session_.project();
+        engine::LayerId copy{};
+        try {
+            copy = project.paste_layer(from, layer, path.back().first->id, target.layer);
+        } catch (const std::invalid_argument&) {
+            return "That Layer does not go in this Stack.";
+        }
+        start_copies(engine_.plugins(), from.layer(layer)->devices, project.layer(copy)->devices,
+                     state_of);
+        shown_layer_ = copy;
         return {};
     });
 }
@@ -1278,7 +1354,10 @@ std::string ChainModel::duplicate_layer(const Target& target, engine::LayerId la
         if (path_in(track, layer).empty()) {
             return layer_gone;
         }
-        shown_layer_ = session_.project().duplicate_layer(layer);
+        engine::Project& project = session_.project();
+        shown_layer_ = project.duplicate_layer(layer);
+        start_copies(engine_.plugins(), project.layer(layer)->devices,
+                     project.layer(shown_layer_)->devices, states_now(engine_.plugins()));
         return {};
     });
 }
