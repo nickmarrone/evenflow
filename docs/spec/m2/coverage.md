@@ -274,7 +274,6 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | UI-35 | `engine/next_action_test.cpp`, `ui/grid_view_test.cpp`, `ui/clip_view_test.cpp` |
 | UI-36 | `ui/clip_view_test.cpp`, `ui/main_window_test.cpp` |
 | UI-37 | `app/modulation_model_test.cpp`, `app/follower_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| UI-38 | `app/window_controls_test.cpp`, with [the list of controls](../../../tests/ui/controls.md); by eye |
 | UI-39 | `app/crash_handler_test.cpp`, `app/crash_report_test.cpp`, `ui/report_window_test.cpp` |
 | UI-40 | `app/crash_report_test.cpp`, `ui/report_window_test.cpp` |
 | PERF-4 | The benchmark `grouped-mix` |

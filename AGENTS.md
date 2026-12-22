@@ -66,7 +66,7 @@ Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the
 
 ## Tests
 
-Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. [docs/spec/m1/coverage.md](docs/spec/m1/coverage.md) and [docs/spec/m2/coverage.md](docs/spec/m2/coverage.md) name what checks each requirement; the CTests `spec.coverage.m1` and `spec.coverage.m2` fail if one has no row there, or if a file it names no longer has a test with that tag. Engine tests run without a window or audio device.
+Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. [docs/spec/m1/coverage.md](docs/spec/m1/coverage.md) and [docs/spec/m2/coverage.md](docs/spec/m2/coverage.md) name what checks each requirement, as does [docs/spec/look/coverage.md](docs/spec/look/coverage.md) for the new look; the CTests `spec.coverage.m1`, `spec.coverage.m2` and `spec.coverage.look` fail if one has no row there, or if a file it names no longer has a test with that tag. Engine tests run without a window or audio device.
 
 ## Cleanroom
 

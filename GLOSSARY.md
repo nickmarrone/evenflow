@@ -18,6 +18,15 @@ _Avoid_: Arrangement
 The performance view, where clips are launched live rather than placed in time.
 _Avoid_: Session view
 
+**Perform**:
+The layout of the window for playing live, large enough to read at arm's length.
+
+**Build**:
+The layout of the window for making tracks, from which everything can be reached.
+
+**Lock**:
+A switch against accidental edits. It never holds back playing.
+
 **Scene**:
 A row of the Grid whose clips launch together.
 
@@ -40,6 +49,10 @@ The one play, stop and musical position that drives the whole Project, whether o
 **Tick**:
 The unit of musical time: 80 640 to the quarter note. Positions and lengths are whole ticks; the Transport's position also carries a fraction of a tick.
 _Avoid_: PPQ, pulse
+
+**Stop all sound**:
+Silences everything at once: stops the Transport and empties every Device.
+_Avoid_: Panic
 
 ### Tracks and clips
 
@@ -112,10 +125,19 @@ A third-party Device in VST3, CLAP, AU or LV2 format.
 **Sandbox**:
 A separate process that runs plugins, so a crashing plugin cannot take the app down.
 
+**Clear sound**:
+Empties the Devices of one Chain of what still sounds in them, while its clip plays on.
+
 ### Modulation
 
 **Modulation Source**:
-Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV.
+Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV. *Source* alone means the same.
+
+**Tag**:
+A letter and a number that name a Source wherever it is mapped, such as L1.
+
+**Patch view**:
+Shows Sources and Destinations as jacks and the mappings between them as cables.
 
 **Modulator**:
 A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random. It belongs to a Track, a Stack or the Project.
@@ -142,6 +164,9 @@ The Modulation Amount mode that adds to a Destination's Base Value. Several can 
 **Range**:
 The Modulation Amount mode that sets a Destination's Base Value absolutely, between a minimum and a maximum. A Destination has at most one.
 _Avoid_: Macro mapping (Range is not limited to Macros)
+
+**Take over**:
+To move by hand a control that a Range drives. The mapping waits until the control is released.
 
 **Base Value**:
 The value of a parameter before Offset modulation, as set by its control, its automation, or a Range mapping.

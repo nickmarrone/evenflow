@@ -1,0 +1,95 @@
+# What checks each requirement of the new look
+
+As for [milestone 2](../m2/coverage.md): each requirement and each [scenario](06-acceptance.md#scenarios), with the files that test it, under `tests/`, or what does where no test can tell. What is not built yet names the ticket that will build it, and that ticket puts its tests here.
+
+The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have. The look is accepted (#377) once no row says *Not built yet*.
+
+## The window
+
+| Requirement | Checked by |
+|---|---|
+| UI-50 | Not built yet: #361 |
+| UI-51 | Not built yet: #374 |
+| UI-52 | Not built yet: #374 |
+| UI-53 | Not built yet: #361 |
+| UI-54 | Not built yet: #361 |
+| UI-55 | Not built yet: #361 |
+| UI-56 | Not built yet: #362 |
+| UI-57 | Not built yet: #362 |
+| UI-58 | Not built yet: #362 |
+| UI-59 | Not built yet: #369 |
+| UI-60 | Not built yet: #360 |
+| UI-61 | Not built yet: #360 |
+| UI-62 | Not built yet: #360 |
+| UI-63 | Not built yet: #360 |
+| UI-64 | Not built yet: #370 |
+| UI-65 | Not built yet: #370 |
+| UI-66 | Not built yet: #377 |
+
+## Grid and mixer
+
+| Requirement | Checked by |
+|---|---|
+| UI-70 | Not built yet: #363 |
+| UI-71 | Not built yet: #363 |
+| UI-72 | Not built yet: #363 |
+| UI-73 | Not built yet: #363 |
+| UI-74 | Not built yet: #363 |
+| UI-75 | Not built yet: #364 |
+| UI-76 | Not built yet: #364 |
+| UI-77 | Not built yet: #365 |
+
+## The lower area
+
+| Requirement | Checked by |
+|---|---|
+| UI-80 | Not built yet: #361 |
+| UI-81 | Not built yet: #366 |
+| UI-82 | Not built yet: #366 |
+| UI-83 | Not built yet: #366 |
+| UI-84 | Not built yet: #367 |
+| UI-85 | Not built yet: #368 |
+| UI-86 | Not built yet: #368 |
+
+## Sources, Patch view and taking over
+
+| Requirement | Checked by |
+|---|---|
+| UI-90 | Not built yet: #369 |
+| MOD-23 | Not built yet: #369 |
+| UI-91 | Not built yet: #369 |
+| UI-92 | Not built yet: #369 |
+| UI-93 | Not built yet: #369 |
+| UI-94 | Not built yet: #372 |
+| UI-95 | Not built yet: #372 |
+| UI-96 | Not built yet: #372 |
+| UI-97 | Not built yet: #372 |
+| MOD-24 | Not built yet: #371 |
+| MOD-25 | Not built yet: #371 |
+
+## Perform and Lock
+
+| Requirement | Checked by |
+|---|---|
+| UI-100 | Not built yet: #374 |
+| UI-101 | Not built yet: #374 |
+| UI-102 | Not built yet: #374 |
+| UI-103 | Not built yet: #375 |
+| PRJ-43 | Not built yet: #375 |
+| UI-104 | Not built yet: #375 |
+| UI-105 | Not built yet: #376 |
+| UI-110 | Not built yet: #373 |
+| UI-111 | Not built yet: #373 |
+
+## Acceptance
+
+| Requirement | Checked by |
+|---|---|
+| TEST-10 | Not built yet: #360 |
+| TEST-11 | Not built yet: #370 |
+| TEST-12 | Not built yet: #377 |
+| 24 | Not built yet: #377 |
+| 25 | Not built yet: #377 |
+| 26 | Not built yet: #362 |
+| 27 | Not built yet: #374 |
+| 28 | Not built yet: #369 |

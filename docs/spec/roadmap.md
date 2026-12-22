@@ -27,7 +27,9 @@ Detailed in [m2/](m2/README.md).
 
 ## After milestone 2: Evenflow's own look
 
-The main window is rebuilt to the [agreed design](../design/README.md): two layouts, Perform and Build, and a view that shows modulation as patch cables. The spec is changed for it first.
+Detailed in [look/](look/README.md).
+
+The main window is rebuilt to the [approved design](../design/README.md): two layouts, Perform and Build, a view that shows modulation as patch cables, and a lock against accidental edits.
 
 ## Milestone 3: Timeline and automation
 
