@@ -8,7 +8,9 @@
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace evenflow::engine {
@@ -175,6 +177,10 @@ void check_settings(const Lfo& lfo);
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,
                                 std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
 
+// The outputs at many places, put where these were: for a waveform that is the same in
+// every cycle, so neither random nor with jitter.
+void lfo_outputs(const Lfo& lfo, std::span<double> phases) noexcept EVENFLOW_REALTIME;
+
 // A value from -1 to +1 that goes by its place in its series only, though it looks
 // like chance: a random LFO's, a step sequencer's (SEQ-6).
 [[nodiscard]] double random_value(std::uint64_t series, std::uint64_t place) noexcept
@@ -184,5 +190,21 @@ void check_settings(const Lfo& lfo);
 // of it becomes 0.5 + 0.4 * curve. Its slope is finite everywhere, so a smooth
 // output stays smooth, and the opposite curve undoes it.
 [[nodiscard]] double bent(double output, double curve) noexcept EVENFLOW_REALTIME;
+
+// The same for many outputs, with what depends on the curve worked out once.
+class Bend {
+public:
+    explicit Bend(double curve) noexcept EVENFLOW_REALTIME
+        : give_(1.0 / (0.5 + 0.4 * curve) - 2.0)
+    {
+    }
+    [[nodiscard]] double of(double output) const noexcept EVENFLOW_REALTIME
+    {
+        return output / (give_ * (1.0 - std::abs(output)) + 1.0);
+    }
+
+private:
+    double give_;
+};
 
 } // namespace evenflow::engine

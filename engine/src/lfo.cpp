@@ -5,8 +5,11 @@
 #include "setting_limits.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -22,9 +25,7 @@ void check_settings(const Lfo& lfo)
 
 double bent(double output, double curve) noexcept EVENFLOW_REALTIME
 {
-    const double half = 0.5 + 0.4 * curve;
-    const double size = std::abs(output);
-    return output / ((1.0 / half - 2.0) * (1.0 - size) + 1.0);
+    return Bend(curve).of(output);
 }
 
 namespace {
@@ -51,6 +52,31 @@ double stepped(double output, int steps) noexcept EVENFLOW_REALTIME
     return 2.0 * std::clamp(part, 0.0, steps - 1.0) / (steps - 1.0) - 1.0;
 }
 
+// The sine of `quarters` quarters of a turn, from -1 to +1: its series, which is as exact
+// as std::sin() there with these terms, and which a compiler can work out several at a time.
+double sine_of(double quarters) noexcept EVENFLOW_REALTIME
+{
+    constexpr int terms = 11;
+    constexpr auto series = [] {
+        std::array<double, terms> of{};
+        long double term = std::numbers::pi_v<long double> / 2;
+        const long double square = term * term;
+        for (int n = 0; n < terms; ++n) {
+            of[static_cast<std::size_t>(n)] = static_cast<double>(term);
+            term *= -square / static_cast<long double>((2 * n + 2) * (2 * n + 3));
+        }
+        of[0] = static_cast<double>(std::numbers::pi_v<long double> / 2 - 1);
+        return of;
+    }();
+    const double square = quarters * quarters;
+    double sum = series[terms - 1];
+    for (std::size_t n = terms - 1; n-- > 0;) {
+        sum = sum * square + series[n];
+    }
+    // The whole of the first term is added last, which makes the ends exactly 1.
+    return quarters + quarters * sum;
+}
+
 // The waveform, with its Shape and Steps.
 double waveform_output(const Lfo& lfo, double phase, std::uint64_t cycle,
                        std::uint64_t seed) noexcept
@@ -61,7 +87,7 @@ double waveform_output(const Lfo& lfo, double phase, std::uint64_t cycle,
     double output = 0.0;
     switch (lfo.waveform) {
     case LfoWaveform::sine:
-        output = std::sin(0.5 * std::numbers::pi * triangle(phase, first));
+        output = sine_of(triangle(phase, first));
         break;
     case LfoWaveform::triangle: output = triangle(phase, first); break;
     case LfoWaveform::ramp_up: output = 2.0 * bent(phase, -lfo.shape) - 1.0; break;
@@ -99,6 +125,23 @@ double random_value(std::uint64_t series, std::uint64_t place) noexcept EVENFLOW
     const std::uint64_t bits = mix(mix(series) ^ place);
     // The upper 53 bits: as many as a double holds.
     return static_cast<double>(bits >> 11U) * 0x1.0p-52 - 1.0;
+}
+
+void lfo_outputs(const Lfo& lfo, std::span<double> phases) noexcept EVENFLOW_REALTIME
+{
+    if (lfo.waveform == LfoWaveform::sine && lfo.steps < Lfo::min_steps) {
+        const double first = 0.5 + 0.5 * lfo.shape;
+        for (double& place : phases) {
+            place = triangle(place, first);
+        }
+        for (double& place : phases) {
+            place = sine_of(place);
+        }
+        return;
+    }
+    for (double& place : phases) {
+        place = waveform_output(lfo, place, 0, 0);
+    }
 }
 
 double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle, std::uint64_t seed) noexcept

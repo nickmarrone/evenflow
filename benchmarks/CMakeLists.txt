@@ -1,25 +1,37 @@
-# The benchmarks for the performance targets (PERF-1 to PERF-3). Run them on
+# The benchmarks for the performance targets (PERF-1 to PERF-7). Run them on
 # demand, from a Release build on an otherwise idle machine; CTest only checks
 # that they run, with short versions that measure nothing.
 find_package(Threads REQUIRED)
 add_executable(evenflow_benchmarks
+    effects.cpp
     job_progress.cpp
     lfo_destinations.cpp
     main.cpp
     open_project.cpp
+    paced_playback.cpp
     stretched_tracks.cpp
+    voice_modulators.cpp
 )
 set_target_properties(evenflow_benchmarks PROPERTIES OUTPUT_NAME evenflow-benchmarks)
 # Media the benchmarks write goes on a disk, as a user's does, not in /tmp.
 target_compile_definitions(evenflow_benchmarks PRIVATE
     EVENFLOW_BENCHMARK_FOLDER="${CMAKE_CURRENT_BINARY_DIR}"
+    EVENFLOW_SANDBOX="$<TARGET_FILE:evenflow_sandbox>"
     EVENFLOW_BENCHMARK_PROJECT="${PROJECT_SOURCE_DIR}"
     EVENFLOW_BENCHMARK_BUILD="$<CONFIG>${EVENFLOW_SANITIZER}")
 target_include_directories(evenflow_benchmarks PRIVATE "${PROJECT_SOURCE_DIR}/tests/engine")
 target_link_libraries(evenflow_benchmarks PRIVATE
-    evenflow::engine evenflow::app_ui Threads::Threads)
+    evenflow::engine evenflow::app_ui evenflow_test_plugin_host Threads::Threads)
+add_dependencies(evenflow_benchmarks evenflow_sandbox)
 evenflow_target_defaults(evenflow_benchmarks)
 
 add_test(NAME benchmarks.run COMMAND evenflow_benchmarks --brief)
 set_tests_properties(benchmarks.run PROPERTIES
-    LABELS "benchmarks;PERF-1;PERF-2;PERF-3" RUN_SERIAL TRUE)
+    LABELS "benchmarks;PERF-1;PERF-2;PERF-3;PERF-4;PERF-5;PERF-6" RUN_SERIAL TRUE)
+
+# PERF-7: against_milestone_1.py builds it in milestone 1's sources too.
+add_executable(evenflow_milestone_1_project EXCLUDE_FROM_ALL milestone_1_project.cpp)
+target_include_directories(evenflow_milestone_1_project PRIVATE
+    "${PROJECT_SOURCE_DIR}/tests/engine")
+target_link_libraries(evenflow_milestone_1_project PRIVATE evenflow::engine)
+evenflow_target_defaults(evenflow_milestone_1_project)

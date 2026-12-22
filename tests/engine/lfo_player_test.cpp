@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <vector>
 
 using Catch::Approx;
@@ -417,4 +418,48 @@ TEST_CASE("Smooth slews a retriggered LFO's jump", "[engine][LFO-5][LFO-8]")
     const std::vector<double> after = run(player, cycle / 2);
     values.insert(values.end(), after.begin(), after.end());
     CHECK(largest_step(values) <= 8.0 / static_cast<double>(cycle) + 1e-9);
+}
+
+TEST_CASE("An LFO gives the same outputs one by one and many at a time", "[engine][LFO-3][LFO-5]")
+{
+    Lfo lfo{.waveform = GENERATE(LfoWaveform::sine, LfoWaveform::triangle, LfoWaveform::ramp_up,
+                                 LfoWaveform::ramp_down, LfoWaveform::square, LfoWaveform::random),
+            .rate_hz = 37.0,
+            .phase_degrees = 100.0};
+    SECTION("plain") {}
+    SECTION("shaped, in steps") { lfo.shape = 0.4, lfo.steps = 5; }
+    SECTION("with jitter") { lfo.jitter = 0.3; }
+    SECTION("smooth") { lfo.smooth = 0.5; }
+    LfoPlayer one(lfo);
+    LfoPlayer many(lfo);
+    bool same = true;
+    for (const std::size_t frames : {1U, 7U, 256U, 100U, 3000U}) {
+        if (frames == 100U) { // an edit, which both go over to
+            lfo.shape = lfo.shape == 0.0 ? 0.2 : 0.0;
+            one.change(lfo);
+            many.change(lfo);
+        }
+        const ModulationTime time{.seconds_per_frame = frame_seconds};
+        one.start_block(time, ramp);
+        many.start_block(time, ramp);
+        std::vector<double> outputs(frames);
+        many.run(outputs);
+        for (const double output : outputs) {
+            same = same && output == one.next();
+        }
+    }
+    CHECK(same);
+}
+
+TEST_CASE("An LFO's sine is exact", "[engine][LFO-3]")
+{
+    double furthest = 0.0;
+    for (int n = 0; n < 10'000; ++n) {
+        const double phase = n / 10'000.0;
+        furthest = std::max(furthest, std::abs(lfo_output({}, phase, 0)
+                                               - std::sin(2.0 * std::numbers::pi * phase)));
+    }
+    CHECK(furthest < 2.0e-15);
+    CHECK(lfo_output({}, 0.25, 0) == 1.0);
+    CHECK(lfo_output({}, 0.75, 0) == -1.0);
 }

@@ -865,9 +865,7 @@ void DestinationValues::run_lfo(Source& source, double* values, std::size_t fram
                                 }
                                 lfo.change(settings);
                             }
-                            for (std::size_t n = from; n < to; ++n) {
-                                values[n] = lfo.next();
-                            }
+                            lfo.run({values + from, to - from});
                         });
 }
 
@@ -891,9 +889,7 @@ void DestinationValues::run_envelope(Source& source, double* values, std::size_t
                                 }
                                 envelope.change(settings);
                             }
-                            for (std::size_t n = from; n < to; ++n) {
-                                values[n] = envelope.next();
-                            }
+                            envelope.run({values + from, to - from});
                         });
 }
 
@@ -1102,16 +1098,36 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
             continue;
         }
         set_copy(source, voice, copy, from, moves);
-        for (std::size_t n = from; n < to; ++n) {
-            values[n] = copy.lfo         ? copy.lfo->next()
-                        : copy.envelope  ? copy.envelope->next()
-                        : copy.sequencer ? copy.sequencer->next()
-                                         : copy.value;
+        const std::span<double> outputs{values + from, to - from};
+        if (copy.lfo) {
+            copy.lfo->run(outputs);
+        } else if (copy.envelope) {
+            copy.envelope->run(outputs);
+        } else if (copy.sequencer) {
+            for (double& output : outputs) {
+                output = copy.sequencer->next();
+            }
+        } else {
+            std::ranges::fill(outputs, copy.value);
         }
         from = to;
     }
     if (source.level && source.bias) {
         const double low = source.unipolar ? 0.0 : -1.0;
+        // Most of the time they stand still, for every voice.
+        const auto stands = [this](const SettingLink& link) noexcept EVENFLOW_REALTIME {
+            const Destination& destination = destinations_[link.destination];
+            return link.late() || (!destination.hears_voices && destination.block.steady);
+        };
+        if (stands(*source.level) && stands(*source.bias)) {
+            const double level = setting_at(*source.level, 0);
+            const double bias = setting_at(*source.bias, 0);
+            for (std::size_t n = 0; n < frames; ++n) {
+                values[n] = std::clamp(values[n] * level + bias, low, 1.0);
+            }
+            copy.last = values[frames - 1];
+            return;
+        }
         for (std::size_t n = 0; n < frames; ++n) {
             values[n] = std::clamp(values[n] * setting_for(source, voice, *source.level, n)
                                        + setting_for(source, voice, *source.bias, n),

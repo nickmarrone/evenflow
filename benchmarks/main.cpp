@@ -31,6 +31,9 @@ constexpr Benchmark benchmarks[] = {
     {"stretched-tracks", "PERF-1", stretched_tracks},
     {"lfo-destinations", "PERF-2", lfo_destinations},
     {"open-project", "PERF-3", open_project},
+    {"grouped-mix", "PERF-4", grouped_mix},
+    {"voice-modulators", "PERF-5", voice_modulators},
+    {"effects", "PERF-6", effects},
 };
 
 int usage(std::ostream& out)

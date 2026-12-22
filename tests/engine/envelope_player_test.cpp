@@ -266,3 +266,40 @@ TEST_CASE("An envelope takes changed times from the next frame", "[engine][ENV-2
         CHECK(next.stage() == EnvelopePlayer::Stage::hold);
     }
 }
+
+TEST_CASE("An envelope gives the same outputs one by one and many at a time",
+          "[engine][ENV-1][ENV-3][ENV-4]")
+{
+    Envelope envelope = straight();
+    envelope.attack_curve = 0.5;
+    envelope.decay_curve = -0.7;
+    envelope.release_curve = 0.3;
+    envelope.mode = GENERATE(EnvelopeMode::held, EnvelopeMode::once, EnvelopeMode::loop);
+    SECTION("every stage") {}
+    SECTION("no delay, no hold") { envelope.delay_s = envelope.hold_s = 0.0; }
+    SECTION("no time at all") { envelope.delay_s = envelope.attack_s = envelope.hold_s = envelope.decay_s = 0.0; }
+    EnvelopePlayer one(envelope);
+    EnvelopePlayer many(envelope);
+    bool same = true;
+    const auto play = [&](std::size_t frames) {
+        const ModulationTime time{.seconds_per_frame = frame_seconds / 1.7};
+        one.start_block(time);
+        many.start_block(time);
+        std::vector<double> outputs(frames);
+        many.run(outputs);
+        for (const double output : outputs) {
+            same = same && output == one.next();
+        }
+        same = same && one.stage() == many.stage();
+    };
+    play(5);
+    one.start(0.6), many.start(0.6);
+    for (const std::size_t frames : {1U, 13U, 40U, 64U, 100U, 7U}) {
+        play(frames);
+    }
+    one.let_go(), many.let_go();
+    for (const std::size_t frames : {3U, 64U, 100U}) {
+        play(frames);
+    }
+    CHECK(same);
+}

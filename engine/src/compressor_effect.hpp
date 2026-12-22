@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -44,6 +45,26 @@ public:
 
 private:
     using Frame = std::array<double, 2>;
+
+    // What a costly function gave for what it was last asked. Most settings stay as they
+    // are from frame to frame, and so does what follows from them.
+    class Remembered {
+    public:
+        template <typename Function>
+        [[nodiscard]] double of(double asked, const Function& function) noexcept
+            EVENFLOW_REALTIME
+        {
+            if (!(asked == asked_)) { // never NaN's
+                asked_ = asked;
+                given_ = function(asked);
+            }
+            return given_;
+        }
+
+    private:
+        double asked_ = std::numeric_limits<double>::quiet_NaN();
+        double given_ = 0.0;
+    };
 
     [[nodiscard]] std::size_t latency_for(double place) const noexcept EVENFLOW_REALTIME;
     // Goes over to another look-ahead (FX-7), over a fade once it has started.
@@ -90,6 +111,12 @@ private:
     double auto_work_ = 0.0;
     double rms_alpha_ = 0.0;
     double auto_release_alpha_ = 0.0;
+
+    Remembered attack_alpha_{};
+    Remembered release_alpha_{};
+    Remembered manual_makeup_{};
+    Remembered auto_makeup_{};
+    Remembered reduction_gain_{};
 
     // Switches and lists fade over about 10 ms (FX-2).
     GainRamp limit_mix_{};

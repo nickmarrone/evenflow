@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The benchmarks for milestone 1's performance targets (PERF-1 to PERF-3),
-// each judged against its target.
+// The benchmarks for the performance targets (PERF-1 to PERF-6), each judged against its
+// target. against_milestone_1.py measures PERF-7.
 
 #include "job_progress.hpp"
 #include "wav_writer.hpp"
+
+#include <evenflow/engine/devices.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -39,6 +41,16 @@ Result stretched_tracks(const Options& options, JobProgress& progress);
 Result lfo_destinations(const Options& options, JobProgress& progress);
 // Opening a Project with 64 tracks (PERF-3).
 Result open_project(const Options& options, JobProgress& progress);
+// The tracks of PERF-1 in Groups, with effects and Sends (PERF-4).
+Result grouped_mix(const Options& options, JobProgress& progress);
+// 64 voices with three Modulators each (PERF-5).
+Result voice_modulators(const Options& options, JobProgress& progress);
+// One of each effect that has a target (PERF-6).
+Result effects(const Options& options, JobProgress& progress);
+
+// A parametric EQ with all eight bands at work, and a compressor that is never at rest.
+engine::EffectDevice working_eq();
+engine::EffectDevice working_compressor();
 
 // A new folder in `parent`, removed with everything in it at the end.
 class WorkFolder {
