@@ -2,7 +2,7 @@
 
 The main window rebuilt to the drawings that the user approved on 2026-12-22. It comes after [milestone 2](../m2/README.md) and before milestone 3. It changes how the window looks and is worked, and adds Patch view, Lock, taking over a control by hand, and two layouts, Perform and Build. The sound stays as it is.
 
-The [design](../../design/README.md) has the pictures and says where every control is. Where a picture and a rule here differ, the rule holds. This is not agreed yet: what the user has not decided is marked *(proposed)*.
+The [design](../../design/README.md) has the pictures and says where every control is. Where a picture and a rule here differ, the rule holds. Agreed with the user on 2026-12-22. Values marked *(proposed)* were accepted as starting points, and may still change once they can be used.
 
 | File | Requirement ids |
 |---|---|
@@ -14,6 +14,13 @@ The [design](../../design/README.md) has the pictures and says where every contr
 | [Acceptance](06-acceptance.md) | TEST-10 on, scenarios 24 on |
 
 [coverage.md](coverage.md) says what checks each of them, or which ticket will build it.
+
+## Decided in review
+
+1. Lock holds back Undo and Redo too, since a stray key on stage would change the set (UI-110). It is off at every start (UI-111).
+2. Taking over a control pauses its Range only; Offsets on it go on. *Release* glides back in about 50 ms, and Stop does not release (MOD-24, MOD-25).
+3. *Clear* on a frozen Device in *Still sounding* also switches *Freeze* off, as one undo step (UI-105). *Clear sound* on a track leaves *Freeze* as it is ([SIG-6](../m2/02-routing.md)).
+4. A plug let go where there is no jack removes the mapping; on another jack it takes the mapping there with its settings (UI-96).
 
 ## What it changes in the milestones before
 
