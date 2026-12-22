@@ -87,6 +87,8 @@ public:
     // The shortcuts' actions, on the selection (UI-20).
     void delete_selected();
     void duplicate_selected();
+    // Shows what was just pasted, or why nothing was.
+    void pasted(const std::string& message);
     void group_selected();
     void ungroup_selected();
     void launch_selected();

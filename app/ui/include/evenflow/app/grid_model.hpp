@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/grid_layout.hpp>
+#include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -317,6 +318,13 @@ public:
     void set_clip_launch_quantization(std::size_t track, std::size_t scene,
                                       std::optional<engine::LaunchQuantization> quantization);
 
+    // The tracks selected, a clip's or a Slot's not among them.
+    [[nodiscard]] std::vector<engine::TrackId> selected_track_ids() const;
+    // Puts copies of tracks of `from`, the Project as it was, after the last one selected,
+    // or else after the others, and selects them (PRJ-42).
+    void paste_tracks(const engine::Project& from, const std::vector<engine::TrackId>& tracks,
+                      const PluginStateOf& state_of);
+
 private:
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
@@ -324,6 +332,11 @@ private:
     // Each with what it holds, as one step.
     void remove_tracks(const std::vector<engine::TrackId>& tracks);
     std::vector<engine::TrackId> duplicate_tracks(const std::vector<engine::TrackId>& tracks);
+    // Puts a copy after it, within an edit, its plugins in the state of the originals'.
+    engine::TrackId copy_track(engine::TrackId track);
+    // Lets the plugins of the copy, and of what it holds, start as the original's are.
+    void start_track_plugins(const engine::Project& from, engine::TrackId original,
+                             engine::TrackId copy, const PluginStateOf& state_of);
 
     enum class Target { none, track, scene, slot, main };
     // Every change of the selection goes through this: it tells the engine which
@@ -335,7 +348,6 @@ private:
     // What a drag of the track moves.
     [[nodiscard]] std::vector<engine::TrackId> dragged_with(std::size_t track) const;
     std::vector<engine::TrackId> selected_tracks_; // in no order, with selected_track_
-    [[nodiscard]] std::vector<engine::TrackId> selected_track_ids() const;
     void select_track_ids(std::vector<engine::TrackId> tracks);
     engine::SceneId selected_scene_{};
 

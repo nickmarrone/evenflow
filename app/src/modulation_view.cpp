@@ -652,6 +652,7 @@ ModulationView::ModulationView(ModulationModel& model)
         macro_header_.addAndMakeVisible(*button);
     }
     addChildComponent(macro_header_);
+    setWantsKeyboardFocus(true);
     addChildComponent(lfo_settings_);
     make_envelope_settings();
     addChildComponent(envelope_settings_);
@@ -1130,6 +1131,7 @@ ModulationView::SourceRow& ModulationView::add_source(const engine::ModulationSo
 {
     SourceRow& row = *sources_.emplace_back(std::make_unique<SourceRow>(source, modulator));
     row.name.onClick = [this, source] {
+        grabKeyboardFocus(); // for the keys of Copy and Duplicate
         model_.select(source);
         triggerAsyncUpdate();
     };
@@ -1653,6 +1655,19 @@ void ModulationView::show_macro()
                             macro->colour ? juce_colour(*macro->colour).withAlpha(0.6f)
                                           : getLookAndFeel().findColour(
                                                 juce::TextButton::buttonColourId));
+}
+
+std::optional<engine::ModulatorId> ModulationView::modulator_shown() const
+{
+    const auto selected = selected_modulator();
+    return selected ? std::optional(selected->id) : std::nullopt;
+}
+
+void ModulationView::duplicate_shown()
+{
+    if (const auto selected = selected_modulator()) {
+        done(model_.duplicate_modulator(selected->target, selected->id, false));
+    }
 }
 
 void ModulationView::show_duplicate_menu()

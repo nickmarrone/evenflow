@@ -849,6 +849,33 @@ public:
     // copies of what it holds (GRP-7), with the names they have. The copies send
     // what the originals do; nothing sends to a Return's copy yet (proposed).
     TrackId duplicate_track(TrackId track);
+
+    // ---- Pasting (PRJ-42) -----------------------------------------------------
+    //
+    // Each puts copies of what `from` holds into this Project, with new ids, and
+    // returns those. `from` is this Project as it is, or as it was when something was
+    // copied. The Amounts that reach what is copied come along, as in every copy
+    // (STK-31), and what names something that is gone by now, or would close a loop
+    // now, names nothing. A copy whose name is taken where it goes is "<name> copy",
+    // or for a Layer the next "Layer n". Each throws std::out_of_range for something
+    // there is not and std::invalid_argument for what cannot go there; the Project is
+    // then unchanged.
+
+    // Tracks, a Group with all it holds. They go after `after`, into its Group if it is
+    // in one; Returns among the Returns; without `after`, at the end.
+    std::vector<TrackId> paste_tracks(const Project& from, const std::vector<TrackId>& tracks,
+                                      std::optional<TrackId> after);
+    // Devices of one chain, in its order, into the Layer's chain or the track's own: after
+    // `after`, or at the end. An Instrument takes the place of the one there.
+    std::vector<DeviceId> paste_devices(const Project& from, const std::vector<DeviceId>& devices,
+                                        TrackId track, std::optional<LayerId> layer,
+                                        std::optional<DeviceId> after);
+    // A Layer into a Stack of the same kind, after `after` or at the end.
+    LayerId paste_layer(const Project& from, LayerId layer, DeviceId stack,
+                        std::optional<LayerId> after);
+    // A Modulator, after the owner's others. What it moves is not copied: that would move
+    // something else's controls.
+    ModulatorId paste_modulator(const Project& from, ModulatorId modulator, ModulatorOwner owner);
     void rename_track(TrackId track, std::string name);
     void set_track_colour(TrackId track, std::optional<Colour> colour);
     // Moves the track to where the track at position `index` (clamped to the
@@ -1333,7 +1360,8 @@ private:
     // Source where that was copied too, and otherwise from the same Source. What the
     // originals' Sources do to anything else is not copied, so that a copy never moves
     // something else's controls (STK-31, MOD-11).
-    void copy_amounts(const RenewedIds& renewed);
+    // `amounts` are those of the Project that the originals are in.
+    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts);
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);

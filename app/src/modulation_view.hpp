@@ -69,6 +69,12 @@ class ModulationView final : public juce::Component,
 public:
     static constexpr int preferred_height = 192;
 
+    // The Modulator whose mappings show, for Copy (PRJ-42); none for another Source.
+    [[nodiscard]] std::optional<engine::ModulatorId> modulator_shown() const;
+    // Duplicate, for that one, without its mappings.
+    void duplicate_shown();
+    void say(const std::string& message) { done(message); }
+
     explicit ModulationView(ModulationModel& model);
     ~ModulationView() override;
 

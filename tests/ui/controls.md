@@ -37,7 +37,8 @@ says "None:" and why.
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
-| `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted |
+| `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
+| `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
 
@@ -127,6 +128,7 @@ says "None:" and why.
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `Effect Stack` in the menu of `+ Effect...`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
 | A Layer's strip: `Layer volume`, `Layer pan`, `M`, `S`, and its meter `Layer level` | A Layer's strip is set, and its meter shows what it plays |

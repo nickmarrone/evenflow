@@ -808,11 +808,26 @@ std::optional<Id> copy_among(const std::vector<std::pair<Id, Id>>& copies, Id or
 
 TrackId Project::duplicate_track(TrackId track)
 {
-    const std::size_t from = position_of(track);
-    const std::size_t end = track_end(from);
+    return paste_tracks(*this, {track}, track).front();
+}
+
+std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vector<TrackId>& originals,
+                                           std::optional<TrackId> after)
+{
+    const std::vector<TrackId> outermost = from.outermost(originals);
+    const std::optional<std::size_t> after_position =
+        after ? std::optional(position_of(*after)) : std::nullopt;
+    const bool after_return =
+        after_position && tracks_[*after_position].kind == TrackKind::return_track;
+    const std::optional<TrackId> group =
+        after_position ? tracks_[*after_position].group : std::nullopt;
     // Copied first: adding to tracks_ may move the originals.
-    std::vector<Track> copies(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
-                              tracks_.begin() + static_cast<std::ptrdiff_t>(end));
+    std::vector<Track> copies;
+    for (const TrackId track : outermost) {
+        const std::size_t first = from.position_of(track);
+        copies.insert(copies.end(), from.tracks_.begin() + static_cast<std::ptrdiff_t>(first),
+                      from.tracks_.begin() + static_cast<std::ptrdiff_t>(from.track_end(first)));
+    }
     RenewedIds renewed;
     const auto& tracks = renewed.tracks;
     std::vector<Sidechain*> listeners;
@@ -821,14 +836,21 @@ TrackId Project::duplicate_track(TrackId track)
         const TrackId original = copy.id;
         copy.id = TrackId{new_id()};
         renewed.tracks.emplace_back(original, copy.id);
-        if (is_folded(original)) {
+        if (from.is_folded(original)) {
             folded_.push_back(copy.id);
         }
-        // A Group comes before what it holds, so it has its copy by now. The
-        // first copy stays in the Group that its original is in.
-        if (copy.group) {
-            copy.group = copy_among(tracks, *copy.group).value_or(*copy.group);
+        // A Group comes before what it holds, so it has its copy by now.
+        const bool is_outermost = std::ranges::find(outermost, original) != outermost.end();
+        if (!is_outermost) {
+            copy.group = copy_among(tracks, *copy.group);
+        } else {
+            copy.group = copy.kind == TrackKind::return_track ? std::nullopt : group;
+            if (std::ranges::count(tracks_, copy.name, &Track::name) > 0) {
+                copy.name += " copy";
+            }
         }
+        // There may be more Scenes now, or fewer.
+        copy.slots.resize(scenes_.size());
         // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
         copy.mixer.solo = false;
         for (Slot& slot : copy.slots) {
@@ -865,13 +887,42 @@ TrackId Project::duplicate_track(TrackId track)
     for (std::optional<TrackId>* const source : followers) {
         *source = copy_among(tracks, **source).value_or(**source);
     }
-    copies.front().name += " copy";
-    copy_amounts(renewed);
-    const TrackId id = copies.front().id;
-    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(end),
-                   std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
+    copy_amounts(renewed, from.amounts_);
+    std::vector<TrackId> ids;
+    for (const TrackId track : outermost) {
+        ids.push_back(*copy_among(tracks, track));
+    }
+    // The Returns stay after all the others.
+    const auto returns = std::ranges::stable_partition(
+        copies, [](const Track& copy) { return copy.kind != TrackKind::return_track; });
+    const std::size_t place =
+        after_position && !after_return ? track_end(*after_position) : first_return();
+    std::size_t return_place = after_return ? *after_position + 1 : tracks_.size();
+    return_place += static_cast<std::size_t>(returns.begin() - copies.begin());
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(place),
+                   std::make_move_iterator(copies.begin()),
+                   std::make_move_iterator(returns.begin()));
+    tracks_.insert(tracks_.begin() + static_cast<std::ptrdiff_t>(return_place),
+                   std::make_move_iterator(returns.begin()),
+                   std::make_move_iterator(returns.end()));
     arrange_sends();
-    return id;
+    drop_loose_routes();
+    for (const auto& [original, copy] : tracks) {
+        Track& track = find_track(tracks_, copy);
+        if (track.audio_input.track && !loop_of_input(copy, *track.audio_input.track).empty()) {
+            track.audio_input.track.reset();
+            track.audio_input.output.reset();
+        }
+        if (track.audio_output.kind == AudioOutput::Kind::track
+            && !loop_of_output(copy, track.audio_output).empty()) {
+            track.audio_output = AudioOutput::sends_only();
+        }
+        if (track.midi_input.track && !loop_of_midi_input(copy, *track.midi_input.track).empty()) {
+            track.midi_input.track.reset();
+        }
+    }
+    drop_loose_amounts();
+    return ids;
 }
 
 // ---- Modulation ---------------------------------------------------------------
@@ -1140,6 +1191,24 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     return id;
 }
 
+ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
+                                     ModulatorOwner owner)
+{
+    std::vector<Modulator>& modulators = modulators_of(owner);
+    std::vector<Modulator> copy{from.modulator(modulator)};
+    if (std::ranges::count(modulators, copy.front().name, &Modulator::name) > 0) {
+        copy.front().name += " copy";
+    }
+    RenewedIds renewed;
+    renew_ids(copy, renewed);
+    copy_amounts(renewed, from.amounts_);
+    const ModulatorId id = copy.front().id;
+    modulators.push_back(std::move(copy.front()));
+    drop_loose_routes();
+    drop_loose_amounts();
+    return id;
+}
+
 void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
 {
     std::vector<Modulator>& to = modulators_of(owner); // throws for no such owner
@@ -1308,20 +1377,75 @@ DeviceId Project::duplicate_stack(DeviceId stack)
     if (track == nullptr) {
         throw std::out_of_range("Project: no such Stack");
     }
-    std::vector<Device>& chain = chain_of(track == &main_ ? main_track : track->id, stack);
-    const std::size_t place = place_of(chain, stack);
-    const auto* const found = std::get_if<StackDevice>(&chain[place]);
+    const auto* const found = track->device<StackDevice>(stack);
     if (found == nullptr || found->role != StackRole::effect) {
         throw std::invalid_argument("Project: only an Effect Stack is copied in its chain");
     }
-    Device copy = *found;
-    std::get<StackDevice>(copy).name += " copy";
+    const TrackId on = track == &main_ ? main_track : track->id;
+    std::optional<LayerId> layer;
+    for_each_layer(track->devices, [&](const StackDevice&, const Layer& each) {
+        if (std::ranges::count(each.devices, stack, id_of) > 0) {
+            layer = each.id;
+        }
+    });
+    return paste_devices(*this, {stack}, on, layer, stack).front();
+}
+
+std::vector<DeviceId> Project::paste_devices(const Project& from,
+                                             const std::vector<DeviceId>& originals, TrackId track,
+                                             std::optional<LayerId> layer,
+                                             std::optional<DeviceId> after)
+{
+    std::vector<Device>& on_track = devices_on(track);
+    if (layer && find_layer(on_track, *layer) == nullptr) {
+        throw std::out_of_range("Project: no such Layer on the track");
+    }
+    std::vector<Device>& chain = layer ? layer_in(*layer).devices : on_track;
+    std::vector<Device> copies;
+    for (const DeviceId original : originals) {
+        const Track* const holds = from.track_with(original);
+        if (holds == nullptr) {
+            throw std::out_of_range("Project: no such device to paste");
+        }
+        copies.push_back(*holds->device(original));
+        const Device& copy = copies.back();
+        check_place(track, copy);
+        if (takes_instrument_position(copy)
+            && (copies.size() > 1 || (layer && stack_of(*layer)->role == StackRole::effect))) {
+            throw std::invalid_argument("Project: an Instrument goes first in its chain");
+        }
+    }
+    std::size_t place = after ? place_of(chain, *after) + 1 : chain.size();
     RenewedIds renewed;
-    renew_ids(copy, renewed);
-    copy_amounts(renewed);
-    const DeviceId id = id_of(copy);
-    chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place) + 1, std::move(copy));
-    return id;
+    std::vector<DeviceId> ids;
+    for (Device& copy : copies) {
+        if (auto* const stack = std::get_if<StackDevice>(&copy);
+            stack != nullptr && std::ranges::any_of(chain, [stack](const Device& there) {
+                const auto* const other = std::get_if<StackDevice>(&there);
+                return other != nullptr && other->name == stack->name;
+            })) {
+            stack->name += " copy";
+        }
+        renew_ids(copy, renewed);
+        ids.push_back(id_of(copy));
+    }
+    copy_amounts(renewed, from.amounts_);
+    auto first = copies.begin();
+    if (first != copies.end() && takes_instrument_position(*first)) {
+        if (instrument_position_taken(chain)) {
+            chain.front() = std::move(*first);
+        } else {
+            chain.insert(chain.begin(), std::move(*first));
+            ++place;
+        }
+        ++first;
+        place = std::max<std::size_t>(place, 1);
+    }
+    chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place),
+                 std::make_move_iterator(first), std::make_move_iterator(copies.end()));
+    drop_loose_routes();
+    drop_loose_amounts();
+    return ids;
 }
 
 LayerId Project::add_layer(TrackId track, DeviceId stack)
@@ -1348,23 +1472,54 @@ void Project::remove_layer(LayerId layer)
 
 LayerId Project::duplicate_layer(LayerId layer)
 {
-    Track& track = track_holding(layer);
-    StackDevice& stack = *stack_holding(track.devices, layer);
-    const auto place = static_cast<std::size_t>(
-        std::ranges::find(stack.layers, layer, &Layer::id) - stack.layers.begin());
-    Layer copy = stack.layers[place];
-    copy.name = new_layer_name(stack);
+    const DeviceId stack = stack_holding(track_holding(layer).devices, layer)->id;
+    return paste_layer(*this, layer, stack, layer);
+}
+
+LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
+                             std::optional<LayerId> after)
+{
+    const Layer* const original = from.layer(layer);
+    const StackDevice* const original_stack = from.stack_of(layer);
+    const Track* const track = track_with(stack);
+    Device* const device =
+        track != nullptr ? find_device(devices_on(track == &main_ ? main_track : track->id), stack)
+                         : nullptr;
+    auto* const into = device != nullptr ? std::get_if<StackDevice>(device) : nullptr;
+    if (original == nullptr || original_stack == nullptr || into == nullptr) {
+        throw std::out_of_range("Project: no such Layer or Stack");
+    }
+    if (original_stack->role != into->role) {
+        throw std::invalid_argument("Project: a Layer goes into a Stack of the same kind");
+    }
+    for (const Device& held : original->devices) {
+        check_place(track == &main_ ? main_track : track->id, held);
+    }
+    std::size_t place = into->layers.size();
+    if (after) {
+        const auto found = std::ranges::find(into->layers, *after, &Layer::id);
+        if (found == into->layers.end()) {
+            throw std::out_of_range("Project: no such Layer in the Stack");
+        }
+        place = static_cast<std::size_t>(found - into->layers.begin()) + 1;
+    }
+    Layer copy = *original;
+    if (std::ranges::count(into->layers, copy.name, &Layer::name) > 0) {
+        copy.name = new_layer_name(*into);
+    }
     copy.strip.solo = false; // as a copied track's (MIX-4)
     RenewedIds renewed;
     copy.id = LayerId{new_id()};
     renewed.layers.emplace_back(layer, copy.id);
-    for (Device& device : copy.devices) {
-        renew_ids(device, renewed);
+    for (Device& held : copy.devices) {
+        renew_ids(held, renewed);
     }
-    copy_amounts(renewed);
+    copy_amounts(renewed, from.amounts_);
     const LayerId id = copy.id;
-    stack.layers.insert(stack.layers.begin() + static_cast<std::ptrdiff_t>(place) + 1,
+    into->layers.insert(into->layers.begin() + static_cast<std::ptrdiff_t>(place),
                         std::move(copy));
+    drop_loose_routes();
+    drop_loose_amounts();
     return id;
 }
 
@@ -1771,7 +1926,8 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
     }
 }
 
-void Project::copy_amounts(const RenewedIds& renewed)
+void Project::copy_amounts(const RenewedIds& renewed,
+                           const std::vector<ModulationAmount>& originals)
 {
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
@@ -1785,7 +1941,7 @@ void Project::copy_amounts(const RenewedIds& renewed)
     // An Amount is copied with the one whose strength it moves, which may come
     // after it: so until no more are found.
     for (std::size_t before = 0;;) {
-        for (const ModulationAmount& amount : amounts_) {
+        for (const ModulationAmount& amount : originals) {
             if (!copy_among(copied, amount.id) && redirected(amount.destination)) {
                 copied.emplace_back(amount.id, AmountId{new_id()});
             }
@@ -1796,7 +1952,7 @@ void Project::copy_amounts(const RenewedIds& renewed)
         before = copied.size();
     }
     std::vector<ModulationAmount> amounts;
-    for (const ModulationAmount& original : amounts_) {
+    for (const ModulationAmount& original : originals) {
         if (const std::optional<AmountId> own = copy_among(copied, original.id)) {
             ModulationAmount amount = original;
             amount.id = *own;

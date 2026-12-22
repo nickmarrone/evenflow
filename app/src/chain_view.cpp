@@ -208,6 +208,10 @@ public:
     void mouseDown(const juce::MouseEvent& event) override
     {
         if (event.mods.isLeftButtonDown() && device() != engine::DeviceId{}) {
+            // The keys for Copy and Duplicate go to what was clicked last.
+            if (auto* const view = findParentComponentOfClass<ChainView>()) {
+                view->grabKeyboardFocus();
+            }
             model().select_device(device(), event.mods.isShiftDown());
             done({});
         }
@@ -2649,6 +2653,12 @@ private:
         menu.addItem("Duplicate", act([](LayerCard& card) {
                          return card.model().duplicate_layer(card.target_, card.layer_);
                      }));
+        menu.addItem("Copy", act([](LayerCard& card) {
+                         auto* const view = card.findParentComponentOfClass<ChainView>();
+                         return view != nullptr && view->on_copy_layer
+                                    ? view->on_copy_layer(card.layer_)
+                                    : std::string();
+                     }));
         menu.addItem("Move earlier", position_ > 0, false, act([](LayerCard& card) {
                          return card.model().move_layer(card.target_, card.layer_,
                                                         card.position_ - 1);
@@ -3239,6 +3249,7 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
       parameters_(modulation.parameter_source()),
       strip_(std::make_unique<Strip>())
 {
+    setWantsKeyboardFocus(true);
     viewport_.setViewedComponent(strip_.get(), false);
     viewport_.setScrollBarsShown(false, true);
     viewport_.setScrollBarThickness(8);
@@ -3279,6 +3290,14 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     }
     refresh();
     startTimerHz(refreshes_per_second);
+}
+
+void ChainView::duplicate_selected()
+{
+    refresh();
+    if (view_.shown) {
+        done(model_.duplicate_selected(view_.target));
+    }
 }
 
 ChainView::~ChainView()

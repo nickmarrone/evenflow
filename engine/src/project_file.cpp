@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -1244,6 +1245,12 @@ namespace detail {
 // Reads and writes the Project's private state for the document.
 struct ProjectFileAccess {
     static std::uint64_t next_id(const Project& project) noexcept { return project.next_id_; }
+
+    // New ids come after this one, which leaves the document as it is.
+    static void skip_id(Project& project, std::uint64_t id) noexcept
+    {
+        project.unmade_id_ = std::max(project.unmade_id_, id + 1);
+    }
 
     static void move_to(Project& project, fs::path folder) { project.folder_ = std::move(folder); }
 
@@ -2552,7 +2559,24 @@ OpenedProject open_project_migrating(const std::filesystem::path& folder, MediaS
                                std::string(project_document_name) + ") in \"" + utf8(folder) +
                                "\"");
     }
-    return read_project_document_migrating(document, folder, std::move(services));
+    OpenedProject opened = read_project_document_migrating(document, folder, std::move(services));
+    skip_ids_with_state(opened.project, folder / "state");
+    return opened;
+}
+
+void skip_ids_with_state(Project& project, const std::filesystem::path& state_folder)
+{
+    std::error_code ec;
+    for (fs::directory_iterator file(state_folder, ec), end; !ec && file != end;
+         file.increment(ec)) {
+        const std::string name = utf8(file->path().stem());
+        std::uint64_t id = 0;
+        const auto [rest, error] = std::from_chars(name.data(), name.data() + name.size(), id);
+        // Ids are counted from 1: none gets near the most that a document can hold.
+        if (error == std::errc{} && rest == name.data() + name.size() && id < (1ULL << 52)) {
+            detail::ProjectFileAccess::skip_id(project, id);
+        }
+    }
 }
 
 Project open_project(const std::filesystem::path& folder, MediaServices services)

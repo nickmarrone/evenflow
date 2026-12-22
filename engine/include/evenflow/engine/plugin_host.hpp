@@ -212,6 +212,12 @@ public:
     // copy's state is read first from `autosave/state` (PRJ-22).
     void set_state_folders(std::vector<std::filesystem::path> folders);
 
+    // The state that the device's plugin loads with, in place of a file's: for a copy of
+    // another (PRJ-42), which has no file until the Project is saved. In the form state()
+    // gives. It holds for every load from now on, as after an undo and a redo, and state()
+    // brings it up to date.
+    void start_with(DeviceId device, std::string state);
+
     // The next Engine::update() is for a different Project: lets go of every
     // instance and load in progress, so each plugin of the new one loads afresh,
     // with its own state. (Without it, an instance of the same plugin under the
@@ -255,9 +261,13 @@ public:
     // with the values the user set of the parameters that modulation moves by their
     // value. There is none if the device is missing or still loading, its state was
     // refused when it loaded (what is on disk is then left alone), or the plugin has
-    // no state. A round trip to the Sandbox. A parameter value just set shows once
+    // no state. For one that is to start_with() a state and has not loaded, it is that.
+    // A round trip to the Sandbox. A parameter value just set shows once
     // the plugin has run the block it went with.
     [[nodiscard]] PluginStateAnswer state(DeviceId device);
+    // What a copy of the device is to start_with(): its state(), or if it gives none, what
+    // its file holds; nothing if it has neither.
+    [[nodiscard]] std::optional<std::string> state_to_copy(DeviceId device);
 
     // The parameters it publishes, hidden and read-only ones included, with their
     // current values (PLG-20); empty if the device has no plugin loaded, or the
@@ -356,6 +366,9 @@ private:
         std::string key;
         std::shared_ptr<SandboxCell> cell;
     };
+    // What start_with() was given, for devices that need not be in the Project.
+    std::vector<std::pair<DeviceId, std::string>> start_states_;
+
     struct Entry {
         DeviceId id{};
         PluginFormat format = PluginFormat::clap;
@@ -374,6 +387,7 @@ private:
         std::vector<std::filesystem::path> reload_folders{};
     };
 
+    [[nodiscard]] const std::string* start_state(DeviceId device) const noexcept;
     // Starts loading the plugin of `entry`, and in the `blocking` way waits for it.
     void load(Entry& entry, const PluginDevice& device);
     // Takes what the load that is done made.

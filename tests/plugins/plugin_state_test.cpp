@@ -250,3 +250,49 @@ TEST_CASE("A plugin that keeps no state gives none, and a Save writes no file fo
     CHECK_FALSE(std::filesystem::exists(state_file(folder.path(), device)));
     CHECK(rig.engine.plugins().state_refused().empty());
 }
+
+TEST_CASE("A copied plugin starts with the state of the one copied, before any Save",
+          "[engine][PRJ-42][PRJ-13][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    Rig rig(project);
+    rig.engine.update(project);
+    PluginHost& plugins = rig.engine.plugins();
+    REQUIRE(plugins.set_parameter(device, tp::param_gain, -9.0));
+    rig.run_block();
+
+    const Project before = project;
+    const DeviceId copy = project.add_plugin_effect(track, recorder_effect());
+    const std::optional<std::string> state = plugins.state_to_copy(device);
+    REQUIRE(state);
+    plugins.start_with(copy, *state);
+    // Until it has loaded, a Save would write what it is to start with.
+    CHECK(plugins.state(copy).state == state);
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, copy) == -9.0);
+    CHECK(gain_of(rig.engine, device) == -9.0);
+
+    // Undone and done again, it comes back as it was last read.
+    REQUIRE(plugins.set_parameter(copy, tp::param_gain, -3.0));
+    rig.run_block();
+    REQUIRE(plugins.state(copy).state);
+    rig.engine.update(before);
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, copy) == -3.0);
+
+    // Of one that is not loaded, its file is copied.
+    Rig none(project);
+    none.engine.plugins().set_hosting({});
+    write_state_file(folder.path(), device, *state);
+    none.engine.update(project);
+    CHECK(none.engine.plugins().state_to_copy(device) == state);
+    CHECK_FALSE(none.engine.plugins().state_to_copy(copy));
+
+    plugins.forget();
+    rig.engine.update(project);
+    CHECK(gain_of(rig.engine, copy) == 0.0);
+}
