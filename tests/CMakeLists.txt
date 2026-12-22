@@ -114,6 +114,8 @@ add_executable(evenflow_tests
     engine/preset_test.cpp
     engine/stack_modulator_test.cpp
     engine/instrument_stack_test.cpp
+    engine/note_voices_test.cpp
+    engine/per_voice_modulation_test.cpp
     engine/note_zones_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp

@@ -1003,7 +1003,10 @@ ModulatorId Project::add_envelope(ModulatorOwner owner)
                       ? TriggerKind::notes
                       : TriggerKind::launches;
     }
-    return add_modulator(owner, {.kind = Envelope{}, .trigger = {.kind = trigger}});
+    // On a MIDI Track, one for each voice (VOX-1).
+    return add_modulator(owner, {.kind = Envelope{},
+                                 .trigger = {.kind = trigger},
+                                 .per_voice = trigger == TriggerKind::notes});
 }
 
 ModulatorId Project::add_follower(ModulatorOwner owner)
@@ -1073,6 +1076,36 @@ const Lfo& Project::lfo(ModulatorId lfo) const
         throw std::out_of_range("Project: that Modulator is not an LFO");
     }
     return *found;
+}
+
+bool Project::can_be_per_voice(ModulatorId modulator) const noexcept
+{
+    const auto has_it = [modulator](const Track& track) {
+        bool found = false;
+        for_each_modulators(track, [&](const std::vector<Modulator>& modulators, const auto&) {
+            found = found || std::ranges::any_of(modulators, [modulator](const Modulator& each) {
+                return each.id == modulator && each.follower() == nullptr;
+            });
+        });
+        return found;
+    };
+    return std::ranges::any_of(tracks_, [&](const Track& track) {
+        return track.kind == TrackKind::midi && has_it(track);
+    });
+}
+
+bool Project::per_voice(ModulatorId modulator) const noexcept
+{
+    const Modulator* const found = find_modulator(modulator);
+    return found != nullptr && found->per_voice && can_be_per_voice(modulator);
+}
+
+void Project::hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const
+{
+    const auto found = std::ranges::find(tracks_, to, &Track::id);
+    if (found != tracks_.end() && found->kind == TrackKind::midi) {
+        renewed.notes.emplace_back(from, to);
+    }
 }
 
 ModulatorOwner Project::modulator_owner(ModulatorId modulator) const
@@ -1202,6 +1235,11 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     }
     RenewedIds renewed;
     renew_ids(copy, renewed);
+    const Track* const beside = owner.stack ? track_with(*owner.stack) : nullptr;
+    const std::optional<TrackId> onto = beside != nullptr ? std::optional(beside->id) : owner.track;
+    if (const std::optional<TrackId> off = from.modulator_owner(modulator).track; onto && off) {
+        hear_notes_of(*onto, *off, renewed);
+    }
     copy_amounts(renewed, from.amounts_);
     const ModulatorId id = copy.front().id;
     modulators.push_back(std::move(copy.front()));
@@ -1254,6 +1292,10 @@ bool Project::has(const ModulationSource& source) const noexcept
     }
     if (const auto* const own = std::get_if<MacroId>(&source)) {
         return macro(*own) != nullptr;
+    }
+    if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+        const auto found = std::ranges::find(tracks_, note->track, &Track::id);
+        return found != tracks_.end() && found->kind == TrackKind::midi;
     }
     const auto* const modulator = std::get_if<ModulatorId>(&source);
     return modulator != nullptr && find_modulator(*modulator) != nullptr;
@@ -1430,6 +1472,9 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
         renew_ids(copy, renewed);
         ids.push_back(id_of(copy));
     }
+    for (const DeviceId original : originals) {
+        hear_notes_of(track, from.track_with(original)->id, renewed);
+    }
     copy_amounts(renewed, from.amounts_);
     auto first = copies.begin();
     if (first != copies.end() && takes_instrument_position(*first)) {
@@ -1490,6 +1535,7 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
     // The Stack itself stays the one it is.
     set_id(copy, device);
     renewed.devices.front().second = device;
+    hear_notes_of(track, from.track_with(source)->id, renewed);
     auto& settings = std::get<StackDevice>(copy);
     settings.name = name;
     settings.enabled = stack->enabled;
@@ -1526,6 +1572,10 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     kept = std::move(changed);
     RenewedIds renewed;
     renewed.modulators.emplace_back(source, modulator);
+    const std::optional<TrackId> onto = modulator_owner(modulator).track;
+    if (const std::optional<TrackId> off = from.modulator_owner(source).track; onto && off) {
+        hear_notes_of(*onto, *off, renewed);
+    }
     copy_amounts(renewed, from.amounts_);
     drop_loose_amounts();
 }
@@ -1600,6 +1650,9 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     renewed.layers.emplace_back(layer, copy.id);
     for (Device& held : copy.devices) {
         renew_ids(held, renewed);
+    }
+    if (const Track* const off = from.track_with(layer)) {
+        hear_notes_of(track->id, off->id, renewed);
     }
     copy_amounts(renewed, from.amounts_);
     const LayerId id = copy.id;
@@ -2047,6 +2100,10 @@ void Project::copy_amounts(const RenewedIds& renewed,
                 *modulator = copy_among(renewed.modulators, *modulator).value_or(*modulator);
             } else if (auto* const voice = std::get_if<VoiceSource>(&amount.source)) {
                 voice->device = copy_among(renewed.devices, voice->device).value_or(voice->device);
+            } else if (auto* const note = std::get_if<NoteValueSource>(&amount.source)) {
+                note->track = copy_among(renewed.tracks, note->track)
+                                  .value_or(copy_among(renewed.notes, note->track)
+                                                .value_or(note->track));
             } else if (auto* const macro = std::get_if<MacroId>(&amount.source)) {
                 *macro = copy_among(renewed.macros, *macro).value_or(*macro);
             }

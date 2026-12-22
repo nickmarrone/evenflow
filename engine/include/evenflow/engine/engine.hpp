@@ -462,6 +462,8 @@ public:
     // The Modulator's output at the last frame rendered, from -1 to +1, after its
     // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
+    // The same for each voice that is in use, of one that is per voice (VOX-1).
+    [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator);
     // What an effect that comes with Evenflow published for its panel since the
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.

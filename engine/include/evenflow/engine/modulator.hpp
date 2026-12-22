@@ -71,6 +71,10 @@ struct Modulator {
     double bias = 0.0;
     ModulatorKind kind{};
     ModulatorTrigger trigger{};
+    // VOX-1: a copy for each voice, which starts with its note, whatever `trigger` says.
+    // Only where there are notes: anywhere but on a MIDI Track or a Stack inside one, and
+    // for a follower, it does nothing (Project::per_voice()).
+    bool per_voice = false;
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
@@ -80,6 +84,7 @@ struct Modulator {
         settings.flag("on", modulator.on, true);
         settings.number("level", modulator.level, 0.0, 1.0);
         settings.number("bias", modulator.bias, -1.0, 1.0);
+        settings.flag("per_voice", modulator.per_voice, false);
     }
 
     [[nodiscard]] const Lfo* lfo() const noexcept { return std::get_if<Lfo>(&kind); }

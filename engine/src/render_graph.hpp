@@ -271,6 +271,8 @@ struct TrackPlaying {
     // and of its input's.
     NotePreviews previews;
     TrackNotes notes;
+    // A voice for each of those notes (VOX-1), which per-voice Sources go by.
+    NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
     // Where its sound went until the last edit that gave it another output, and how
@@ -786,6 +788,13 @@ public:
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) const noexcept
     {
         return destinations_.output_of(modulator);
+    }
+    [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator) const
+    {
+        std::vector<double> outputs(NoteVoices::count);
+        outputs.resize(destinations_.voice_outputs_of(
+            modulator, std::span<double, NoteVoices::count>(outputs.data(), NoteVoices::count)));
+        return outputs;
     }
 
     // What an effect of Evenflow's own published for its panel since the last

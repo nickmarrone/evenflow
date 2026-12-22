@@ -115,6 +115,7 @@ private:
         std::optional<engine::ModulatorId> modulator_;
         juce::Colour colour_;
         std::deque<double> outputs_;
+        std::vector<double> voices_; // where each voice is now, of one per voice
     };
 
     // A step sequencer's steps, as bars up from the centre line or down from
@@ -177,6 +178,7 @@ private:
         juce::Label destination;
         // How late it is, if it is (FOL-7, FOL-8).
         juce::Label lateness;
+        juce::Label voices;
         // An Offset's strength, or a Range mapping's two ends.
         std::unique_ptr<ValueSlider> strength;
         std::unique_ptr<ValueSlider> minimum;
@@ -309,6 +311,7 @@ private:
     juce::TextButton press_{"Retrigger"};
     juce::TextButton from_zero_{"From zero"};
     juce::TextButton legato_{"Legato"};
+    juce::TextButton per_voice_{"Per voice"};
     struct EnvelopeControl {
         explicit EnvelopeControl(ModulationModel::EnvelopeSetting shown)
             : setting(shown), slider(ModulationModel::envelope_control(shown))

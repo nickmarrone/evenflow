@@ -66,12 +66,14 @@
 #include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -242,6 +244,13 @@ public:
     }
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
+    [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
+    // One that every note has a value of (VOX-2). It needs set_voices().
+    SourceIndex add_note_value(const NoteValueSource& source);
+    // Makes the Source per voice (VOX-1): a copy for each of `voices`, which must outlive
+    // this. What has one value for all notes hears the voice they follow (VOX-4). Before
+    // reserve_block(); not for a follower.
+    void set_voices(SourceIndex source, const NoteVoices& voices);
     // One whose output depends on `needs`, Destinations added before: `feed`, which must
     // outlive this, hands it over when they are known. In a loop it goes by where they were
     // in the block before.
@@ -298,8 +307,16 @@ public:
     // read by then. Without it, the Source stays where it last was.
     void set_output(SourceIndex source, const double* output) noexcept EVENFLOW_REALTIME;
     // Starts the next `frames` frames, and works out every value that is at point 0.
-    // What moves gets to where it is going in `ramp_frames` frames.
-    void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames) noexcept
+    // What moves gets to where it is going in `ramp_frames` frames. The events of the
+    // voices count from `first` frames before the first of them.
+    void run(std::size_t frames, const ModulationTime& time, std::size_t ramp_frames,
+             std::size_t first = 0) noexcept EVENFLOW_REALTIME;
+    // Which of these voices an envelope of theirs still plays (VOX-7), after the run.
+    [[nodiscard]] std::bitset<NoteVoices::count> sounding(const NoteVoices& voices) const noexcept
+        EVENFLOW_REALTIME;
+    // What the Source puts out for a voice over the frames last run, one value each; null
+    // if it is not per voice, or that voice was not in use.
+    [[nodiscard]] const double* voice_output(SourceIndex source, std::size_t voice) const noexcept
         EVENFLOW_REALTIME;
     // The sound a follower hears in the frames of the run, until it has measured it;
     // null for silence.
@@ -342,7 +359,12 @@ public:
     modulated_setting(const ModulationDestination& destination) const noexcept;
     // Any thread: the Modulator's output at the last frame run, -1 to +1, for
     // what shows it (UI-34); nothing if it is not here or has not run.
+    // Of one that is per voice, that of the voice heard in what has one value.
     [[nodiscard]] std::optional<double> output_of(ModulatorId modulator) const noexcept;
+    // Any thread: the output for each voice in use, in the order of their places, put in
+    // `outputs`; how many there are, 0 for one that is not per voice.
+    std::size_t voice_outputs_of(ModulatorId modulator,
+                                 std::span<double, NoteVoices::count> outputs) const noexcept;
 
 private:
     // A setting of a Modulator that is a Destination.
@@ -367,8 +389,34 @@ private:
         bool down = true;
     };
 
+    // A Source's copy for one voice (VOX-1): a Modulator's player, or a note's value.
+    struct VoiceCopy {
+        std::optional<LfoPlayer> lfo{};
+        std::optional<EnvelopePlayer> envelope{};
+        std::optional<StepSequencerPlayer> sequencer{};
+        double value = 0.0;
+        // Its voice is in use, or was in a frame of the block last run.
+        bool running = false;
+        bool ran = false;
+        // For voice_outputs_of(): NaN while its voice is not in use.
+        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
+    };
+
     struct Source {
         ModulationSource id{};
+        // One that is per voice: the voices, a copy for each, and what each put out over
+        // the block, one after the other, `voice_room` frames each.
+        const NoteVoices* notes = nullptr;
+        std::vector<VoiceCopy> copies{};
+        std::vector<double> voiced{};
+        std::size_t voice_room = 0;
+        // The voice heard in what has one value for all notes (VOX-4), and whether it has
+        // been heard for a frame yet.
+        std::optional<std::size_t> followed{};
+        bool heard = false;
+        // Another output takes over from the one it was at, which fades out.
+        double left_at = 0.0;
+        GainRamp leaving{};
         std::optional<LfoPlayer> lfo{};
         std::optional<EnvelopePlayer> envelope{};
         std::optional<StepSequencerPlayer> sequencer{};
@@ -423,6 +471,13 @@ private:
         std::vector<double> output{};
         std::size_t position = 0; // where the next frame goes
         std::size_t known = 0;    // how many went in, at most all of them
+
+        // Its output goes over from where it was to what comes next, in the ramp.
+        void leave() noexcept EVENFLOW_REALTIME;
+        [[nodiscard]] double last_put() const noexcept EVENFLOW_REALTIME
+        {
+            return output[position == 0 ? output.size() - 1 : position - 1];
+        }
 
         void reserve_block(std::size_t frames);
         // The follower's delay line, as long as its longest delay.
@@ -566,6 +621,16 @@ private:
         EVENFLOW_REALTIME;
     void run_sequencer(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
+    // One that is per voice: its copies, then what is heard of them (VOX-4).
+    void run_voices(Source& source, std::size_t frames, const ModulationTime& time,
+                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    void run_copy(Source& source, std::size_t voice, std::size_t frames,
+                  const ModulationTime& time, std::size_t ramp_frames, bool moves) noexcept
+        EVENFLOW_REALTIME;
+    void set_copy(const Source& source, VoiceCopy& copy, std::size_t frame, bool moves) const
+        noexcept EVENFLOW_REALTIME;
+    static void follow(Source& source, std::optional<std::size_t> voice,
+                       std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void run_follower(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     // The follower's delay in frames, at most what its line holds.
@@ -610,6 +675,7 @@ private:
     std::size_t frames_ = 0;
     ModulationTime time_{};
     std::size_t ramp_frames_ = 0;
+    std::size_t first_ = 0; // of the frames of the run, in the block of the voices
     // The Modulators' output, before Level and Bias, for the block.
     std::vector<double> raw_{};
     // Whether the transport played in the last run, for its stops.

@@ -841,6 +841,12 @@ std::optional<double> Engine::modulator_output(ModulatorId modulator) noexcept
     return graph != nullptr ? graph->modulator_output(modulator) : std::nullopt;
 }
 
+std::vector<double> Engine::voice_outputs(ModulatorId modulator)
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->voice_outputs(modulator) : std::vector<double>{};
+}
+
 std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
 {
     RenderGraph* const graph = graphs_.seen_playing();

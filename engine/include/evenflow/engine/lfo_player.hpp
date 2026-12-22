@@ -56,6 +56,9 @@ public:
     // the transport, and one that is held where it is.
     void retrigger() noexcept EVENFLOW_REALTIME;
 
+    // As if it had not run before: a voice's copy, as its note starts (VOX-1).
+    void restart() noexcept EVENFLOW_REALTIME { running_ = {}; }
+
     // Goes on from where `previous` is, which has the settings from before an edit.
     void take_over_from(const LfoPlayer& previous) noexcept EVENFLOW_REALTIME;
 

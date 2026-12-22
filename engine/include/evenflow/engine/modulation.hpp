@@ -38,14 +38,34 @@ struct VoiceSource {
     friend bool operator==(const VoiceSource&, const VoiceSource&) = default;
 };
 
-// A Modulation Source: a Modulator, by its id, what a voice puts out, or a Macro of a
-// Stack (MAC-1), whose output is its value.
-using ModulationSource = std::variant<ModulatorId, VoiceSource, MacroId>;
+// What every note of a MIDI Track has of its own (VOX-2).
+enum class NoteValue : std::uint8_t { velocity, pitch, random };
+
+// One of them as a Modulation Source, a value for each voice. The velocity is unipolar:
+// from 0 for velocity 1 to 1 for velocity 127. The pitch is bipolar: 0 at note 60, and -1
+// and +1 five octaves below and above it, where it stays beyond. The random value is
+// bipolar, and drawn when the note starts.
+struct NoteValueSource {
+    static constexpr int middle_pitch = 60;
+    static constexpr double pitch_octaves = 5.0;
+
+    TrackId track{};
+    NoteValue value = NoteValue::velocity;
+
+    friend bool operator==(const NoteValueSource&, const NoteValueSource&) = default;
+};
+
+// A Modulation Source: a Modulator, by its id, what a voice puts out, a Macro of a
+// Stack (MAC-1), whose output is its value, or what every note of a track has.
+using ModulationSource = std::variant<ModulatorId, VoiceSource, MacroId, NoteValueSource>;
 
 // Whether the Source puts out 0 to 1, rather than -1 to +1 as every Modulator does.
 [[nodiscard]] constexpr bool is_unipolar(const ModulationSource& source) noexcept
 {
     const auto* const voice = std::get_if<VoiceSource>(&source);
+    if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+        return note->value == NoteValue::velocity;
+    }
     return std::holds_alternative<MacroId>(source)
            || (voice != nullptr && voice->output != VoiceOutput::pitch);
 }

@@ -756,7 +756,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         press_triggers(first, frames);
     }
     block_frames_ = frames;
-    destinations_.run(frames, modulation_time_, ramp_frames);
+    destinations_.run(frames, modulation_time_, ramp_frames, first);
     if (!in_time_) {
         // The tracks render in other stages than the wait points were worked out for,
         // while one graph replaces another: what the followers heard in the block
@@ -1176,10 +1176,18 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
             each.begin_block();
         }
         track.notes_sent.begin_block();
+        if (track.kind == TrackKind::midi) {
+            // What sounded in the block before keeps its voices (VOX-7).
+            track.playing.voices.end_block(static_cast<double>(block.frames())
+                                               * modulation_time_.seconds_per_frame,
+                                           destinations_.sounding(track.playing.voices));
+            track.playing.voices.begin_block();
+        }
         const NoteOutputs out{.ports = ports,
                               .instruments = instruments,
                               .pitch_gates = track.pitch_gate_voices,
-                              .tape = &track.notes_sent};
+                              .tape = &track.notes_sent,
+                              .voices = replaced_ ? nullptr : &track.playing.voices};
         if (replaced_) {
             // The notes of a track the edit removed end where they were sent.
             track.playing.notes.end_all(out);
@@ -1219,6 +1227,7 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
             track.playing.player = {};
         }
         track.playing.previews = {};
+        track.playing.voices.clear();
         for (const TrackVoices& each : track.pitch_gate_voices) {
             each.voices->silence();
         }
@@ -2001,7 +2010,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     const auto add_modulator = [&](const Modulator& modulator, std::optional<TrackId> owner) {
         const DestinationValues::SourceIndex source =
             destinations_.add_modulator(modulator, ticks_per_bar, owner, sample_rate);
-        link_trigger(source);
+        if (project.per_voice(modulator.id)) {
+            destinations_.set_voices(source, find(*owner)->playing.voices);
+        } else {
+            link_trigger(source);
+        }
         if (modulator.follower() != nullptr) {
             followers.emplace_back(source, owner);
         }
@@ -2042,6 +2055,18 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         });
     };
+    // The same for what the notes of a track have (VOX-2), random values of its own for
+    // each track.
+    for (TrackNode& node : tracks_) {
+        node.playing.voices = NoteVoices(static_cast<std::uint64_t>(node.id));
+    }
+    for (const ModulationAmount& amount : project.amounts()) {
+        const auto* const note = std::get_if<NoteValueSource>(&amount.source);
+        TrackNode* const track = note != nullptr ? find(note->track) : nullptr;
+        if (track != nullptr && !destinations_.has(amount.source)) {
+            destinations_.set_voices(destinations_.add_note_value(*note), track->playing.voices);
+        }
+    }
     add_macros(project.main());
     std::ranges::for_each(project.tracks(), add_macros);
     destinations_.connect(project.amounts());

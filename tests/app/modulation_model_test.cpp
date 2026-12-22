@@ -1218,6 +1218,62 @@ TEST_CASE("The voices of the selected track are listed as Sources", "[app][CV-17
     CHECK_FALSE(rig.modulation.view().selected);
 }
 
+TEST_CASE("What the notes of a MIDI Track have is listed as Sources, and mapped as mono",
+          "[app][VOX-2][VOX-5][UI-5][UI-37]")
+{
+    VoiceRig rig;
+    auto view = rig.modulation.view();
+    REQUIRE(view.notes.size() == 3);
+    CHECK(view.notes[0].name == "Note velocity");
+    CHECK(view.notes[1].name == "Note pitch");
+    CHECK(view.notes[2].name == "Note random");
+    const ModulationSource velocity = view.notes[0].source;
+    rig.modulation.start_mapping(velocity);
+    view = rig.modulation.view();
+    CHECK(view.mapping_source == "Lead: Note velocity");
+    CHECK(view.mapping_per_voice); // said before it is mapped
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    view = rig.modulation.view();
+    CHECK_FALSE(view.can_be_per_voice); // it always is
+    REQUIRE(view.amounts.size() == 1);
+    CHECK(view.amounts[0].voices == "Mono");
+    CHECK(view.amounts[0].source_unipolar);
+
+    // An Audio Track has no notes.
+    rig.session.grid().select_track(rig.first);
+    CHECK(rig.modulation.view().notes.empty());
+}
+
+TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
+          "[app][VOX-1][VOX-5][UI-37]")
+{
+    VoiceRig rig;
+    const auto target = rig.target(rig.lead);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto lfo = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    CHECK(rig.modulation.view().can_be_per_voice);
+    CHECK_FALSE(rig.modulation.view().per_voice);
+    rig.modulation.start_mapping(lfo);
+    CHECK_FALSE(rig.modulation.view().mapping_per_voice);
+    REQUIRE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
+    CHECK(rig.modulation.view().amounts.at(0).voices.empty());
+    REQUIRE(rig.modulation.set_per_voice(target, lfo, true).empty());
+    CHECK(rig.modulation.view().per_voice);
+    CHECK(rig.modulation.view().amounts.at(0).voices == "Mono");
+    rig.session.undo();
+    CHECK_FALSE(rig.modulation.view().per_voice);
+
+    // An envelope there is from the start; elsewhere none can be.
+    REQUIRE(rig.modulation.add_envelope(target).empty());
+    CHECK(rig.modulation.view().per_voice);
+    rig.session.grid().select_track(rig.first);
+    const auto drums = rig.target(rig.first);
+    REQUIRE(rig.modulation.add_lfo(drums).empty());
+    const auto other = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    CHECK_FALSE(rig.modulation.view().can_be_per_voice);
+    CHECK_FALSE(rig.modulation.set_per_voice(drums, other, true).empty());
+}
+
 TEST_CASE("A voice's gate is mapped to a volume as an LFO is", "[app][CV-17][MOD-10][MOD-16]")
 {
     VoiceRig rig;

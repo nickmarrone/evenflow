@@ -197,6 +197,12 @@ public:
         std::string name; // "Voice 1 pitch"
     };
 
+    // What every note of the track has (VOX-2).
+    struct NoteView {
+        engine::NoteValueSource source;
+        std::string name; // "Note velocity"
+    };
+
     // A Macro of a Stack (MAC-1).
     struct MacroView {
         engine::MacroId id{};
@@ -240,6 +246,9 @@ public:
         // How late it is, as the engine played it last, such as "10.0 ms late"
         // or "A block late"; empty when it is in time (FOL-7, FOL-8, UI-37).
         std::string lateness{};
+        // "Mono" for a Source with a value for each voice where the Destination has one for
+        // all notes (VOX-5, UI-37); empty for a Source with one value.
+        std::string voices{};
     };
 
     // The parameter the user last touched in a plugin's own editor (PLG-21).
@@ -265,6 +274,8 @@ public:
         // The pitch, gate and velocity of each voice of the track's pitch and
         // gate device.
         std::vector<VoiceView> voices;
+        // Of a MIDI Track.
+        std::vector<NoteView> notes;
         // The Macros of the Stacks that lead to the chain shown, or else of those in the
         // track's own chain.
         std::vector<MacroView> macros;
@@ -272,12 +283,18 @@ public:
         std::optional<engine::ModulationSource> selected;
         // Its name in these lists; empty without one.
         std::string selected_name;
+        // For a Modulator: whether it can have a copy for each voice, and has (VOX-1).
+        bool can_be_per_voice = false;
+        bool per_voice = false;
         std::vector<AmountView> amounts;
         // The Source that is picked, which the next parameter clicked maps. It
         // may be on a track that is not the selected one.
         std::optional<engine::ModulationSource> mapping;
         // Its name, such as "Drums: LFO 1"; empty without one.
         std::string mapping_source;
+        // It has a value for each voice, so that what is clicked says before it is mapped
+        // whether it gets that or one for all notes (VOX-5).
+        bool mapping_per_voice = false;
         // Click it with click_plugin_parameter().
         std::optional<TouchedView> touched;
     };
@@ -403,6 +420,9 @@ public:
     // None gives it its owner's.
     std::string set_modulator_colour(const Target& target, engine::ModulatorId modulator,
                                      std::optional<engine::Colour> colour);
+    // A copy for each voice, or one for all notes (VOX-1). Refused where there are no notes.
+    std::string set_per_voice(const Target& target, engine::ModulatorId modulator,
+                              bool per_voice);
     // Off fades out all its mappings within a few milliseconds.
     std::string set_modulator_on(const Target& target, engine::ModulatorId modulator, bool on);
     // A copy after it, selected; with its mappings, or without.
@@ -432,6 +452,11 @@ public:
     [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
     {
         return engine_.modulator_output(modulator);
+    }
+    // The same for each voice in use, of one that is per voice (UI-34).
+    [[nodiscard]] std::vector<double> voice_outputs(engine::ModulatorId modulator) const
+    {
+        return engine_.voice_outputs(modulator);
     }
     // The Source the panel lists the Amounts of.
     void select(const engine::ModulationSource& source)

@@ -1263,6 +1263,10 @@ public:
     [[nodiscard]] const Modulator& modulator(ModulatorId modulator) const;
     // The same, or null if there is none.
     [[nodiscard]] const Modulator* find_modulator(ModulatorId modulator) const noexcept;
+    // Whether a Modulator can have a copy for each voice (VOX-1): on a MIDI Track or a Stack
+    // inside one, and not a follower. And whether it is there and has them.
+    [[nodiscard]] bool can_be_per_voice(ModulatorId modulator) const noexcept;
+    [[nodiscard]] bool per_voice(ModulatorId modulator) const noexcept;
     // Its LFO; throws std::out_of_range if it is another kind.
     [[nodiscard]] const Lfo& lfo(ModulatorId lfo) const;
 
@@ -1271,7 +1275,8 @@ public:
     // What is known of the setting an effect has there; null if there is none.
     [[nodiscard]] const EffectSetting*
     effect_setting(const EffectSettingDestination& set) const noexcept;
-    // The same for a Source: a Modulator, or a voice of a pitch and gate device.
+    // The same for a Source: a Modulator, a Macro, a voice of a pitch and gate device, or
+    // what the notes of a MIDI Track have.
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
 
     // Every Amount, in the order they were made (MOD-9: no limit).
@@ -1362,7 +1367,12 @@ private:
         std::vector<std::pair<LayerId, LayerId>> layers;
         std::vector<std::pair<MacroId, MacroId>> macros;
         std::vector<std::pair<ModulatorId, ModulatorId>> modulators;
+        // A track that something was copied from, and the one the copy is on, whose notes
+        // it hears instead (VOX-2).
+        std::vector<std::pair<TrackId, TrackId>> notes;
     };
+    // The copies are on `to`, if that has notes; `from` is of the Project copied from.
+    void hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const;
     // Gives the Device, and all that a Stack holds, new ids, which are added to `renewed`.
     void renew_ids(Device& device, RenewedIds& renewed);
     void renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed);

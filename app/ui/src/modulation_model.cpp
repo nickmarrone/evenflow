@@ -236,6 +236,25 @@ std::string voice_name(const engine::Project& project, engine::DeviceId device, 
     return "?";
 }
 
+// "Note velocity".
+std::string note_name(engine::NoteValue value)
+{
+    switch (value) {
+    case engine::NoteValue::velocity: return "Note velocity";
+    case engine::NoteValue::pitch: return "Note pitch";
+    case engine::NoteValue::random: break;
+    }
+    return "Note random";
+}
+
+// Whether the Source has a value for each voice of a track (VOX-1, VOX-2).
+bool is_per_voice(const engine::Project& project, const engine::ModulationSource& source)
+{
+    const auto* const modulator = std::get_if<engine::ModulatorId>(&source);
+    return std::holds_alternative<engine::NoteValueSource>(source)
+           || (modulator != nullptr && project.per_voice(*modulator));
+}
+
 // The Stack that has the Macro, and its place there; null if it is gone.
 std::pair<const engine::StackDevice*, std::size_t> stack_with(const engine::Track& track,
                                                               engine::MacroId macro)
@@ -271,6 +290,10 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
     }
     if (const auto* macro = std::get_if<engine::MacroId>(&source)) {
         return macro_name(project, *macro);
+    }
+    if (const auto* note = std::get_if<engine::NoteValueSource>(&source)) {
+        return project.has(source) ? project.track(note->track).name + ": " + note_name(note->value)
+                                   : "?";
     }
     const auto id = std::get<engine::ModulatorId>(source);
     const engine::Modulator* const modulator = project.find_modulator(id);
@@ -902,6 +925,14 @@ ModulationModel::View ModulationModel::view() const
             }
         }
     }
+    if (view.track && project.track(*view.track->track).kind == engine::TrackKind::midi) {
+        using enum engine::NoteValue;
+        for (const engine::NoteValue value : {velocity, pitch, random}) {
+            view.notes.push_back(
+                {.source = {.track = *view.track->track, .value = value}, .name = note_name(value)});
+            list(view.notes.back().source, view.notes.back().name);
+        }
+    }
     if (selection.kind == Kind::main) {
         view.track = Target{session_.generation(), engine::main_track};
         view.track_name = "Main";
@@ -930,6 +961,7 @@ ModulationModel::View ModulationModel::view() const
     if (mapping()) {
         view.mapping = mapping_->source;
         view.mapping_source = full_name(project, mapping_->source);
+        view.mapping_per_voice = is_per_voice(project, mapping_->source);
     }
     if (const auto touched = session_.touched()) {
         const auto parameter = engine_.plugins().parameter(touched->device, touched->parameter);
@@ -941,6 +973,11 @@ ModulationModel::View ModulationModel::view() const
     if (!view.selected) {
         return view;
     }
+    if (const auto* const modulator = std::get_if<engine::ModulatorId>(&*view.selected)) {
+        view.can_be_per_voice = project.can_be_per_voice(*modulator);
+        view.per_voice = project.per_voice(*modulator);
+    }
+    const bool per_voice = is_per_voice(project, *view.selected);
     for (const engine::ModulationAmount& amount : project.amounts()) {
         if (amount.source != *view.selected) {
             continue;
@@ -952,6 +989,7 @@ ModulationModel::View ModulationModel::view() const
                          .source_unipolar = engine::is_unipolar(amount.source),
                          .mode = amount.mode};
         shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
+        shown.voices = per_voice ? "Mono" : "";
         if (amount.mode == engine::ModulationMode::offset) {
             shown.strength = amount.strength;
             shown.modulation =
@@ -1707,6 +1745,19 @@ std::string ModulationModel::set_modulator_on(const Target& target, engine::Modu
     return change_modulator(target, id, "Switch " + kind_name(id) + (on ? " On" : " Off"), {},
                             [&](engine::Modulator& modulator) -> std::string {
                                 modulator.on = on;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_per_voice(const Target& target, engine::ModulatorId id,
+                                           bool per_voice)
+{
+    return change_modulator(target, id, "Change " + kind_name(id) + " Per Voice", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                if (!session_.project().can_be_per_voice(id)) {
+                                    return "Only on a MIDI Track is there a voice for each note.";
+                                }
+                                modulator.per_voice = per_voice;
                                 return {};
                             });
 }
