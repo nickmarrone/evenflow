@@ -274,7 +274,9 @@ TEST_CASE("Synced, a place in the song has the same value; Wander goes on from i
         // To the sixth step.
         at.tick = 3.36 * static_cast<double>(5 * sixteenth);
         const auto after = run(player, 2 * sixteenth, at);
-        CHECK(largest_step(after, before.back()) < 0.02);
+        // Up to the next step, where Hold jumps of its own accord.
+        const std::vector<double> arriving(after.begin(), after.begin() + sixteenth - 10);
+        CHECK(largest_step(arriving, before.back()) < 0.02);
         if (word.value == RandomCharacter::wander) {
             CHECK(after.front() == Approx(before.back()).margin(1e-3));
             CHECK(after[sixteenth - 100] == Approx(before.back()).margin(1e-3));
