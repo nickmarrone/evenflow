@@ -12,6 +12,7 @@ Each column is a track, and each row a **Scene**. Where they cross is a **Slot**
 | --- | --- |
 | **Play** | Starts from where the transport is |
 | **Stop** | Stops there. A second click on Stop goes back to the start |
+| **Stop all sound** | [Silences everything](#stop-all-sound) at once |
 | Position | Bar, beat, and the fine position within the beat |
 | **Launch** | The [launch quantization](#when-a-launch-takes-effect) |
 | **Next** | Whether [Next Actions](#next-actions) happen |
@@ -42,6 +43,12 @@ A clip can have a launch quantization of its own: right-click it and open **Laun
 - An empty Slot has a small square, its **stop mark**. Click it to stop the track. Right-click the Slot and untick **Stop mark**, and a Scene launched leaves what the track plays alone.
 - **Stop All Clips** (Ctrl+.) stops every track's clip. The transport runs on.
 - **Cancel Pending Launches** (Ctrl+Shift+.) drops every launch and stop that still waits. To drop one, right-click its Slot or Scene and choose **Cancel launch**.
+
+### Stop all sound
+
+When something howls, hangs or will not end, press the red button **Stop all sound**, or Ctrl+Shift+Space. It silences everything at once: the transport and every clip stop, held notes end, and the tails of all effects and plugins are gone. Gates and clocks on the CV outputs drop to 0 V, and your MIDI instruments are told to end their notes and sounds.
+
+Your settings stay as they are, but each **Freeze** that is on is switched off; Undo brings it back.
 
 ### What holding the triangle does
 

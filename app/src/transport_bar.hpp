@@ -61,6 +61,7 @@ private:
     const engine::PerformanceMonitor& performance_;
     juce::TextButton play_{"Play"};
     juce::TextButton stop_{"Stop"};
+    juce::TextButton stop_all_sound_{"Stop all sound"};
     juce::Label position_;
     juce::Label dropouts_;
     juce::Label cpu_;

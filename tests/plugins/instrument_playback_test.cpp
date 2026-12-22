@@ -363,6 +363,26 @@ TEST_CASE("An instrument on a MIDI Track receives every note at its sample offse
     CHECK(problems_of(rig.engine).empty());
 }
 
+TEST_CASE("Stop all sound ends an instrument's held note, and it stays silent",
+          "[engine][TR-14][test_plugins][TEST-5]")
+{
+    Rig rig;
+    const ClipId clip = rig.clip(0, {{.pitch = 60, .start = 0, .length = 240'000, .velocity = 100}});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.track, clip));
+    rig.run(6'400);
+    REQUIRE_FALSE(silent(rig.left, 3'200, 6'400));
+    rig.engine.stop_all_sound();
+    rig.run(960); // 20 ms
+    const std::uint64_t quiet = rig.frames_run;
+    rig.run(48'000);
+    REQUIRE(rig.engine.transport().play());
+    rig.run(48'000);
+    CHECK(silent(rig.left, quiet, rig.frames_run));
+    CHECK(silent(rig.right, quiet, rig.frames_run));
+    CHECK(check_note_ids(rig.heard()).empty());
+}
+
 TEST_CASE("A clip imported from a MIDI file plays an instrument, each note at its offset",
           "[engine][MID-2][PLG-24][PLG-4][test_plugins][TEST-5][acceptance][scenario-3]")
 {

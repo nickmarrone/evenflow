@@ -1049,6 +1049,16 @@ void RenderGraph::forget_broken_loops() noexcept EVENFLOW_REALTIME
     }
 }
 
+void RenderGraph::forget_all_sound() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.forget_sound();
+    }
+    main_.chain.reset();
+    main_.delay.clear();
+    click_delay_.clear();
+}
+
 bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t first,
                                std::size_t frames, std::size_t fade_frames,
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME

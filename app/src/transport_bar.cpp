@@ -59,6 +59,11 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     play_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkgreen);
     addAndMakeVisible(play_);
     addAndMakeVisible(stop_);
+    // Red, so that nobody takes it for Stop.
+    stop_all_sound_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff8b1a1a));
+    stop_all_sound_.setTooltip("Silences everything at once: clips, notes, effects and plugins");
+    stop_all_sound_.onClick = [this] { grid_.stop_all_sound(); };
+    addAndMakeVisible(stop_all_sound_);
 
     position_.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 20.0f,
                                         juce::Font::plain));
@@ -179,26 +184,25 @@ void TransportBar::resized()
 {
     // All of it fits the window at its default width.
     auto area = getLocalBounds().reduced(8, 6);
-    play_.setBounds(area.removeFromLeft(62));
+    play_.setBounds(area.removeFromLeft(50));
     area.removeFromLeft(6);
-    stop_.setBounds(area.removeFromLeft(62));
+    stop_.setBounds(area.removeFromLeft(50));
     area.removeFromLeft(6);
+    stop_all_sound_.setBounds(area.removeFromLeft(62));
     position_.setBounds(area.removeFromLeft(114));
-    quantization_caption_.setBounds(area.removeFromLeft(54));
+    quantization_caption_.setBounds(area.removeFromLeft(48));
     quantization_.setBounds(area.removeFromLeft(112).reduced(0, 4));
-    next_actions_.setBounds(area.removeFromLeft(60));
+    next_actions_.setBounds(area.removeFromLeft(56));
     cpu_.setBounds(area.removeFromRight(72));
     dropouts_.setBounds(area.removeFromRight(88));
-    area.removeFromRight(4);
     tempo_.setBounds(area.removeFromRight(142));
-    tempo_caption_.setBounds(area.removeFromRight(70));
+    tempo_caption_.setBounds(area.removeFromRight(66));
     metronome_volume_.setBounds(area.removeFromRight(80));
-    metronome_.setBounds(area.removeFromRight(98));
-    area.removeFromRight(4);
+    metronome_.setBounds(area.removeFromRight(94));
     denominator_.setBounds(area.removeFromRight(54));
     over_.setBounds(area.removeFromRight(14));
     numerator_.setBounds(area.removeFromRight(86));
-    signature_caption_.setBounds(area.removeFromRight(72));
+    signature_caption_.setBounds(area.removeFromRight(66));
 }
 
 void TransportBar::timerCallback()

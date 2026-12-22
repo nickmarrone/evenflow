@@ -129,7 +129,7 @@ std::set<std::string> shortcuts_in(const std::string& text)
     for (std::size_t at = text.find(call); at != std::string::npos; at = text.find(call, at + 1)) {
         const std::size_t key = at + call.size();
         // The comma after the key, which can be a comma itself.
-        const std::size_t comma = text.find(", ", key + 1);
+        const std::size_t comma = text.find(',', key + 2);
         shortcuts.insert(with_shortcuts_spelled(
             text.substr(key, comma - key), text.substr(comma, text.find(");", comma) - comma)));
     }
