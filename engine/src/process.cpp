@@ -8,6 +8,8 @@
 #include <cerrno>
 #include <cstring>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -58,6 +60,64 @@ std::wstring quote_argument(const std::wstring& argument)
     return result;
 }
 
+StartedChild start_child(const std::filesystem::path& executable, std::wstring command_line)
+{
+    // The child's standard handles all go to NUL.
+    SECURITY_ATTRIBUTES inheritable{};
+    inheritable.nLength = sizeof inheritable;
+    inheritable.bInheritHandle = TRUE;
+    HANDLE null_device = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable,
+                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    // Without the list a child gets every inheritable handle there is, and the C++
+    // library's files are: one that is open now would stay open, and could not be renamed
+    // or replaced, for as long as the child runs.
+    std::vector<unsigned char> memory;
+    LPPROC_THREAD_ATTRIBUTE_LIST list = nullptr;
+    if (null_device != INVALID_HANDLE_VALUE) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size); // says how much it takes
+        memory.resize(size);
+        auto* const made = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(memory.data());
+        if (InitializeProcThreadAttributeList(made, 1, 0, &size)) {
+            list = made;
+        }
+    }
+    const bool passes_null =
+        list != nullptr
+        && UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &null_device,
+                                     sizeof null_device, nullptr, nullptr);
+
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb =
+        static_cast<DWORD>(passes_null ? sizeof startup : sizeof startup.StartupInfo);
+    if (passes_null) {
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = null_device;
+        startup.StartupInfo.hStdOutput = null_device;
+        startup.StartupInfo.hStdError = null_device;
+        startup.lpAttributeList = list;
+    }
+    const DWORD flags = CREATE_NO_WINDOW | (passes_null ? EXTENDED_STARTUPINFO_PRESENT : 0UL);
+    PROCESS_INFORMATION process{};
+    const BOOL started = CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr,
+                                        passes_null ? TRUE : FALSE, flags, nullptr, nullptr,
+                                        &startup.StartupInfo, &process);
+    const DWORD error = GetLastError();
+    if (list != nullptr) {
+        DeleteProcThreadAttributeList(list);
+    }
+    if (null_device != INVALID_HANDLE_VALUE) {
+        CloseHandle(null_device);
+    }
+    if (!started) {
+        return {.process = nullptr, .id = 0, .error = error};
+    }
+    CloseHandle(process.hThread);
+    return {.process = process.hProcess, .id = process.dwProcessId, .error = 0};
+}
+
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,
                            std::chrono::milliseconds timeout, const std::atomic<bool>* cancel)
@@ -70,38 +130,14 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
         command_line += quote_argument(argument.native());
     }
 
-    // The child's standard handles all go to NUL.
-    SECURITY_ATTRIBUTES inheritable{};
-    inheritable.nLength = sizeof inheritable;
-    inheritable.bInheritHandle = TRUE;
-    HANDLE null_device = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
-                                     FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable,
-                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    const bool have_null = null_device != INVALID_HANDLE_VALUE;
-
-    STARTUPINFOW startup{};
-    startup.cb = sizeof startup;
-    if (have_null) {
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = null_device;
-        startup.hStdOutput = null_device;
-        startup.hStdError = null_device;
-    }
-    PROCESS_INFORMATION process{};
-    const BOOL started = CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr,
-                                        have_null ? TRUE : FALSE, CREATE_NO_WINDOW, nullptr,
-                                        nullptr, &startup, &process);
-    const DWORD start_error = GetLastError();
-    if (have_null) {
-        CloseHandle(null_device);
-    }
-    if (!started) {
+    const StartedChild child = start_child(executable, std::move(command_line));
+    if (child.process == nullptr) {
         outcome.state = ProcessOutcome::State::not_started;
-        outcome.detail = "cannot start " + utf8(executable) + ": error " +
-                         std::to_string(start_error);
+        outcome.detail =
+            "cannot start " + utf8(executable) + ": error " + std::to_string(child.error);
         return outcome;
     }
-    CloseHandle(process.hThread);
+    const HANDLE process = child.process;
 
     // Waits in short slices, so a cancel is noticed promptly.
     const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -110,22 +146,22 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
             deadline - std::chrono::steady_clock::now());
         const auto slice = static_cast<DWORD>(
             std::clamp<std::chrono::milliseconds::rep>(left.count(), 0, 10));
-        if (WaitForSingleObject(process.hProcess, slice) != WAIT_TIMEOUT) {
+        if (WaitForSingleObject(process, slice) != WAIT_TIMEOUT) {
             break;
         }
         const bool cancelled = cancel != nullptr && cancel->load();
         if (cancelled || left.count() <= 0) {
-            TerminateProcess(process.hProcess, 1);
-            WaitForSingleObject(process.hProcess, INFINITE);
+            TerminateProcess(process, 1);
+            WaitForSingleObject(process, INFINITE);
             outcome.state = cancelled ? ProcessOutcome::State::cancelled
                                       : ProcessOutcome::State::timed_out;
-            CloseHandle(process.hProcess);
+            CloseHandle(process);
             return outcome;
         }
     }
     DWORD code = 0;
-    GetExitCodeProcess(process.hProcess, &code);
-    CloseHandle(process.hProcess);
+    GetExitCodeProcess(process, &code);
+    CloseHandle(process);
     // Fatal exceptions (access violation, stack overflow, ...) end a process
     // with a code whose top bits are 0xC0000000.
     if ((code & 0xF0000000u) == 0xC0000000u) {

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <utility>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -265,38 +266,14 @@ ChildProcess ChildProcess::start(const std::filesystem::path& executable,
         command_line += detail::quote_argument(wide(argument));
     }
 
-    // Standard input, output and error all go to NUL.
-    SECURITY_ATTRIBUTES inheritable{};
-    inheritable.nLength = sizeof inheritable;
-    inheritable.bInheritHandle = TRUE;
-    HANDLE null_device = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
-                                     FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable,
-                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    const bool have_null = null_device != INVALID_HANDLE_VALUE;
-    STARTUPINFOW startup{};
-    startup.cb = sizeof startup;
-    if (have_null) {
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = null_device;
-        startup.hStdOutput = null_device;
-        startup.hStdError = null_device;
+    const detail::StartedChild started = detail::start_child(executable, std::move(command_line));
+    if (started.process == nullptr) {
+        throw IpcError("cannot start " + utf8(executable) + ": " + error_text(started.error));
     }
-    PROCESS_INFORMATION process{};
-    const BOOL started = CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr,
-                                        have_null ? TRUE : FALSE, CREATE_NO_WINDOW, nullptr,
-                                        nullptr, &startup, &process);
-    const DWORD error = GetLastError();
-    if (have_null) {
-        CloseHandle(null_device);
-    }
-    if (!started) {
-        throw IpcError("cannot start " + utf8(executable) + ": " + error_text(error));
-    }
-    CloseHandle(process.hThread);
     ChildProcess child;
-    child.id_ = static_cast<std::int64_t>(process.dwProcessId);
+    child.id_ = static_cast<std::int64_t>(started.id);
     child.ended_ = false;
-    child.handle_ = process.hProcess;
+    child.handle_ = started.process;
     return child;
 }
 

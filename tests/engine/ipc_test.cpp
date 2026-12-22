@@ -5,6 +5,7 @@
 // one, through two mappings of one region; the Sandbox tests cross a real
 // process boundary.
 
+#include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/ipc.hpp>
 
 #include "host/plugin_paths.hpp"
@@ -15,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <new>
 #include <thread>
 
@@ -174,6 +176,46 @@ TEST_CASE("A child process that hangs is ended by kill and by its destructor",
     CHECK_FALSE(watch.alive());
     std::error_code ignored;
     std::filesystem::remove(answer, ignored);
+}
+
+TEST_CASE("A child process does not keep the files open that were when it started",
+          "[engine][PLG-11][PRJ-10][test_plugins][TEST-5]")
+{
+    // On Windows nobody could then replace them while it runs.
+    namespace fs = std::filesystem;
+    namespace tp = evenflow::test_plugins;
+    const std::string id = std::to_string(current_process_id());
+    const fs::path folder = fs::temp_directory_path() / ("evenflow-ipc-files-" + id);
+    fs::create_directories(folder);
+    const fs::path written = folder / "written";
+    const fs::path read = folder / "read";
+    std::ofstream(read) << "old";
+
+    std::ofstream writer(written, std::ios::binary);
+    std::ifstream reader(read, std::ios::binary);
+    REQUIRE(writer.is_open());
+    REQUIRE(reader.is_open());
+    tp::set_environment("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR", "hang");
+    ChildProcess child = ChildProcess::start(
+        EVENFLOW_PLUGIN_SCANNER,
+        {tp::plugin_bundle(tp::Format::clap, "crash").string(), (folder / "answer").string(), id});
+    tp::clear_environment("EVENFLOW_TEST_PLUGIN_SCAN_BEHAVIOUR");
+    writer << "new";
+    writer.close();
+    reader.close();
+
+    CHECK(child.running());
+    std::string failed;
+    try {
+        evenflow::engine::replace_file(written, read);
+    } catch (const std::exception& error) {
+        failed = error.what();
+    }
+    CHECK(failed.empty());
+    CHECK(child.running());
+    child.kill();
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
 }
 
 TEST_CASE("A scanner whose plugin hangs ends when the app has gone",
