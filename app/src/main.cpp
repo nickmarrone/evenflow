@@ -15,6 +15,7 @@
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
 #include "modulation_view.hpp"
+#include "report_window.hpp"
 #include "settings_folder.hpp"
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
@@ -30,6 +31,8 @@
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/crash_handler.hpp>
+#include <evenflow/app/crash_report.hpp>
 #include <evenflow/app/history_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -49,6 +52,8 @@
 #include <evenflow/engine/version.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <sys/utsname.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -373,6 +378,7 @@ enum CommandId : juce::CommandID {
     history_command,
     plugin_windows_command,
     new_command,
+    report_command,
 };
 
 // The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
@@ -428,6 +434,7 @@ public:
         menu.addCommandItem(&commands_, collect_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, settings_command);
+        menu.addCommandItem(&commands_, report_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
@@ -539,6 +546,26 @@ private:
     std::function<void()> show_settings_;
 };
 
+// The system and what it runs on, for a report.
+std::string system_text()
+{
+    juce::String name;
+    for (const juce::String& line : juce::StringArray::fromLines(
+             juce::File("/etc/os-release").loadFileAsString())) {
+        if (line.startsWith("PRETTY_NAME=")) {
+            name = line.fromFirstOccurrenceOf("=", false, false).unquoted();
+        }
+    }
+    utsname kernel{};
+    (void)::uname(&kernel);
+    const auto text = [](const char* of_kernel) { return juce::String::fromUTF8(of_kernel); };
+    return (name + ", " + text(kernel.sysname) + " " + text(kernel.release) + " "
+            + text(kernel.machine) + ", "
+            + juce::SystemStats::getCpuModel() + ", "
+            + juce::String(juce::SystemStats::getNumCpus()) + " threads")
+        .toStdString();
+}
+
 class Application final : public juce::JUCEApplication, private juce::Timer {
 public:
     const juce::String getApplicationName() override { return application_name; }
@@ -557,6 +584,9 @@ public:
             quit();
             return;
         }
+#if !EVENFLOW_SANITIZED
+        (void)install_crash_handler(reports_.folder());
+#endif
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
@@ -596,7 +626,12 @@ public:
             upkeep_->tick();
             editors_->follow();
         });
-        edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
+        edits_timer_.start(edits_milliseconds, [this] {
+            session_->editor().poll();
+            follow_actions();
+        });
+        keep_crash_state();
+        offer_crash_report();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
 #endif
@@ -620,6 +655,7 @@ public:
         }
         chooser_.reset();
         save_chooser_.reset();
+        report_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -670,7 +706,7 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command});
+                           history_command, plugin_windows_command, report_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -703,6 +739,10 @@ public:
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::spaceKey, 0);
+            break;
+        case report_command:
+            info.setInfo("Export Report...", "Shows what Evenflow is doing, to save as a file for "
+                         "whoever looks for a fault", "File", 0);
             break;
         case settings_command:
             info.setInfo("Settings...", "Opens the audio, MIDI, plugin and general settings",
@@ -876,6 +916,11 @@ public:
             return undo_or_redo(info.commandID == undo_command);
         case history_command:
             show_history();
+            return true;
+        case report_command:
+            show_report("What Evenflow is doing now. Read it, and save it for whoever looks "
+                        "for the fault.",
+                        "Evenflow report\n" + describe(situation()));
             return true;
         case plugin_windows_command:
             hide_or_show_plugin_windows();
@@ -1067,6 +1112,69 @@ private:
 
     // The history list (PRJ-32), in a window of its own, made on first use. A
     // jump changes what Undo and Redo are called, so the menu is told.
+    // What a report says of the app (UI-39, UI-40).
+    Situation situation()
+    {
+        Situation now;
+        now.version = std::string(engine::version());
+        now.commit = std::string(built_from());
+        now.system = system_;
+        now.audio = audio_.status_line().toStdString();
+        if (const auto* const display =
+                juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const auto size = display->logicalBounds.toNearestInt();
+            now.display = std::to_string(size.getWidth()) + " x "
+                          + std::to_string(size.getHeight()) + ", scale "
+                          + juce::String(display->scale, 2).toStdString()
+                          + ", X11, drawn without the graphics card";
+        }
+        now.cpu_load = engine_.performance().cpu_load();
+        now.dropouts = engine_.performance().dropouts();
+        if (session_ != nullptr && plugins_ != nullptr) {
+            now.plugins = plugins_of(session_->project(), plugins_->catalog());
+            now.actions = last_actions(session_->history());
+        }
+        now.problems = status_.entries();
+        return now;
+    }
+
+    // Keeps what a crash would report up to date: each second, and as soon as a step is
+    // done or taken back, so that the last one is in it.
+    void keep_crash_state() { set_crash_state(describe(situation())); }
+    void follow_actions()
+    {
+        const auto now = std::pair{session_->history().size(), session_->history().position()};
+        if (std::exchange(actions_seen_, now) != now) {
+            keep_crash_state();
+        }
+    }
+
+    // Offers the report of the crash that ended Evenflow last time, once (UI-39).
+    void offer_crash_report()
+    {
+        reports_.drop_old();
+        const auto report = reports_.waiting();
+        if (!report) {
+            return;
+        }
+        const juce::String text = juce::File(report->string()).loadFileAsString();
+        show_report("Evenflow crashed when it last ran. This report says where. Read it, and "
+                    "save it for whoever looks for the cause; nothing is sent by itself.",
+                    with_places(text.toStdString(),
+                                path_of(juce::File::getSpecialLocation(
+                                    juce::File::currentExecutableFile))));
+        report_window_->on_closed = [this] { reports_.dealt_with(); };
+    }
+
+    void show_report(const juce::String& heading, std::string report)
+    {
+        report_window_.reset(); // the one before is of another time
+        report_window_ = std::make_unique<ReportWindow>("Report", *window_,
+                                                        *commands_.getKeyMappings(), heading,
+                                                        std::move(report));
+        report_window_->bring_forward();
+    }
+
     void show_history()
     {
         try {
@@ -1311,6 +1419,7 @@ private:
     void timerCallback() override
     {
         session_->poll_autosave();
+        keep_crash_state();
     }
 
     // A Project with a recovery copy newer than its saved document asks first
@@ -1477,6 +1586,11 @@ private:
     std::unique_ptr<SettingsWindow> settings_window_;
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
+    const CrashReports reports_{path_of(settings_folder()) / "reports"};
+    const std::string system_ = system_text();
+    // How many steps there were and where in them it stood, when last looked at.
+    std::pair<std::size_t, std::size_t> actions_seen_{};
+    std::unique_ptr<ReportWindow> report_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
 #ifdef EVENFLOW_HAS_WINDOW_PROBE

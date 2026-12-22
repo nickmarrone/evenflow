@@ -19,6 +19,8 @@
 - **UI-36** The clip's detail area has a section for launching: mode, quantization, Legato and Next Action. The selected Scene has one for its tempo, time signature and Next Action.
 - **UI-37** The modulation panel shows for each Amount whether it is per voice or mono ([VOX-5](04-modulators.md)), and how late it is, if it is ([FOL-7](04-modulators.md)).
 - **UI-38** As in milestone 1, the window is plain: everything is reachable and legible, and Evenflow's own look comes later. Every action added here can be reached by mouse ([UI-20](../m1/10-ui.md)), and is listed in the [window tests](../../../tests/ui/controls.md).
+- **UI-39** When Evenflow crashes, on whichever thread, it leaves a report: its version and commit, the system, the kind of crash, the stack of every thread, the audio and the display, the Project's plugins with their versions, the problems listed, dropouts, CPU load, and the names of the last 20 undo steps. It is written without allocating memory or taking a lock, and Evenflow ends within ten seconds even if writing it fails. The next start shows the report and offers to save it as a file, once. The user can write down there what they were doing and what is broken, which goes at the top of the file; nothing is ever sent. Lines that can name a folder, a file or a track are left out, and it says so, unless the user ticks a box. The last ten reports are kept in Evenflow's folder. Linux only for now *(proposed)*.
+- **UI-40** *Export Report...* in the File menu shows the same of the running app, without a crash and so without stacks, to write about and save in the same way *(proposed)*.
 
 ## Performance
 

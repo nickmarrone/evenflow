@@ -13,6 +13,9 @@ function(evenflow_target_defaults target)
             -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough -Wundef>
         $<$<CXX_COMPILER_ID:MSVC>:/W4 /wd4324 /permissive- /utf-8 /Zc:__cplusplus>
     )
+    # Lines for the addresses in a crash report (UI-39); they cost disk space, not time.
+    target_compile_options(${target} PRIVATE
+        $<$<AND:$<CONFIG:Release>,$<PLATFORM_ID:Linux>>:-g1>)
     if(EVENFLOW_WARNINGS_AS_ERRORS)
         set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ON)
     endif()

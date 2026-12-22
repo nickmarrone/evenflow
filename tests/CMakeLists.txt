@@ -40,6 +40,7 @@ add_executable(evenflow_tests
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
     app/control_modulation_test.cpp
+    app/crash_report_test.cpp
     app/mixer_model_test.cpp
     app/envelope_model_test.cpp
     app/random_model_test.cpp
@@ -291,6 +292,16 @@ if(EVENFLOW_WITH_JACK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_app_programs.cmake")
     set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
 
+    # Crashes on purpose, so that the tests can read its report (UI-39).
+    add_executable(evenflow_crash_probe crash_probe/main.cpp)
+    evenflow_target_defaults(evenflow_crash_probe)
+    target_link_libraries(evenflow_crash_probe PRIVATE evenflow::app_crash Threads::Threads)
+    target_sources(evenflow_tests PRIVATE app/crash_handler_test.cpp)
+    target_link_libraries(evenflow_tests PRIVATE evenflow::app_crash)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_CRASH_PROBE="$<TARGET_FILE:evenflow_crash_probe>")
+    add_dependencies(evenflow_tests evenflow_crash_probe)
+
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
@@ -305,6 +316,7 @@ if(EVENFLOW_WITH_JACK)
         ui/note_editor_test.cpp
         ui/png_writer.cpp
         ui/project_files_test.cpp
+        ui/report_window_test.cpp
         ui/settings_window_test.cpp
         ui/status_area_test.cpp
         ui/transport_bar_test.cpp
