@@ -160,6 +160,7 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     main_->meter.on_clear_clip = [this] { model_.reset_main_clip(); };
     select_main_.setTooltip("Shows the effects on Main");
     select_main_.setMouseClickGrabsKeyboardFocus(false);
+    select_main_.addMouseListener(this, false); // for its menu
     select_main_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::steelblue);
     select_main_.onClick = [this] {
         grid_.select_main();
@@ -847,6 +848,23 @@ void MixerView::scroll_moved()
     // strips would be too narrow and would hold the scroll short of it.
     sync_strips();
     apply_scroll();
+}
+
+void MixerView::mouseDown(const juce::MouseEvent& event)
+{
+    if (event.eventComponent != &select_main_ || !event.mods.isPopupMenu()) {
+        return;
+    }
+    grid_.select_main();
+    show_state();
+    juce::PopupMenu menu;
+    menu.addItem("Clear sound", [self = juce::Component::SafePointer<MixerView>(this)] {
+        if (self != nullptr) {
+            self->grid_.clear_sound_of_selection();
+        }
+    });
+    menu.showMenuAsync(
+        juce::PopupMenu::Options().withTargetComponent(select_main_).withMousePosition());
 }
 
 void MixerView::mouseWheelMove(const juce::MouseEvent& event,

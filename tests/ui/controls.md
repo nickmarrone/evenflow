@@ -65,6 +65,7 @@ says "None:" and why.
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
+| `Clear sound` | Clear sound ends what goes round in the effects of a track and of Main |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
@@ -89,6 +90,7 @@ says "None:" and why.
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
 | `Main` | Effects are put on Main from the mixer |
+| `Clear sound` in the menu of `Main` | Clear sound ends what goes round in the effects of a track and of Main |
 | A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
 | An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |

@@ -248,6 +248,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
             performance_.end_phase(BlockPhase::plugins);
         }
         main.chain.finish();
+        main.clearing.apply(left, right, frames);
         current->reach_main(RenderGraph::MixPass::chain, left, right);
         main.delay.process({left, right}, frames, fade_frames_);
         if (loop_broke) {

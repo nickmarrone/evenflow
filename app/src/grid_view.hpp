@@ -90,6 +90,7 @@ public:
     // Shows what was just pasted, or why nothing was.
     void pasted(const std::string& message);
     void group_selected();
+    void clear_sound_of_selected();
     void ungroup_selected();
     void launch_selected();
     // The same with a key, which goes down and up (GRID-30).

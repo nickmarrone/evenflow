@@ -713,6 +713,55 @@ TEST_CASE("Effects are put on Main from the mixer",
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1"}));
 }
 
+TEST_CASE("Clear sound ends what goes round in the effects of a track and of Main",
+          "[ui][SIG-6][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app); // after that: at the top of the screen the list is cut off
+    const Path clip{"Grid", "slot:Audio 1, 2"};
+    const Path track{"Grid", "track:Audio 1"};
+    const Path main{"Mixer", "button:Main"};
+    const Path track_level{"Mixer", "Audio 1 level", "meter:Peak"};
+    const Path main_level{"Mixer", "Main level", "meter:Peak"};
+    const auto sounds = [](const Part& part) { return part.value != "silent"; };
+    const auto is_silent = [](const Part& part) { return part.value == "silent"; };
+    const auto add_endless_delay = [&] {
+        app.click({"Chain", "+ Effect..."});
+        app.pick({"Delay"});
+        app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+        app.set({"Chain", "component:Effect 1 settings", "slider:Feedback"}, "100");
+    };
+    const auto play_and_stop = [&](const Path& level) {
+        launch(app, clip);
+        app.wait_until(level, "shows the tone", sounds);
+        app.click({"Grid", "Stop Audio 1"});
+        app.wait_until(clip, "has stopped", [](const Part& part) { return !part.on; });
+    };
+
+    app.click(track);
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    add_endless_delay();
+    play_and_stop(track_level);
+    app.wait_until(track_level, "still sounds", sounds);
+    app.right_click(track);
+    app.pick({"Clear sound"});
+    app.wait_until(track_level, "is silent", is_silent);
+    app.click({"Chain", "component:Effect 1", "Remove"});
+
+    app.click(main);
+    app.wait_value({"Chain", "Track"}, "Main");
+    add_endless_delay();
+    play_and_stop(main_level);
+    app.wait_until(track_level, "is silent", is_silent);
+    CHECK(sounds(app.part(main_level)));
+    app.right_click(main);
+    app.pick({"Clear sound"});
+    app.wait_until(main_level, "is silent", is_silent);
+}
+
 TEST_CASE("A device just added is in sight", "[ui][UI-4]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};

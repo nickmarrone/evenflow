@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -13,7 +14,6 @@
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_ports.hpp>
-#include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -433,6 +433,11 @@ public:
     // output is told to end its notes and sounds. Changes nothing in the Project.
     void stop_all_sound() noexcept { silence_requested_.store(true, std::memory_order_release); }
 
+    // Empties the effects and plugins of one track, Group or Return, or of `main_track`
+    // (SIG-6): its sound fades out and in again, in a few milliseconds each, and its clip
+    // plays on. No other track changes. Returns false if too many commands are waiting.
+    bool clear_sound(TrackId track) noexcept { return clears_.try_push(track); }
+
     // Drops the launches and stops that have not happened yet (GRID-41): all of them,
     // those of a track or of a Group's tracks, or those that launching a Scene asked for.
     // What is playing plays on. Each returns false if too many commands are waiting.
@@ -655,6 +660,8 @@ private:
     DeviceId listened_{}; // what it was told to listen to
 
     // Audio thread only (and prepare(), while no block is processed).
+    // The tracks whose sound is to be cleared.
+    SpscQueue<TrackId, command_capacity> clears_;
     // Launches that arrived in a block where the transport was stopped, kept
     // for one block: the transport's play sent with them may come one block
     // later (see launch_clip()).
@@ -675,11 +682,8 @@ private:
     void end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
     void silence_outputs(const AudioBlock& block, std::size_t first,
                          std::size_t frames) noexcept EVENFLOW_REALTIME;
-    void go_on_with_silence() noexcept EVENFLOW_REALTIME;
-    enum class Silence : std::uint8_t { none, fades_out, waits };
-    Silence silence_ = Silence::none;
-    GainRamp open_{}; // open once prepared
-    int silent_blocks_ = 0;
+    void go_on_clearing() noexcept EVENFLOW_REALTIME;
+    Clearing silence_;
     bool notes_end_ = false; // in the block to come
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
