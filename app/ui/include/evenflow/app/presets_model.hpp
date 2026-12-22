@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/chain_model.hpp>
+#include <evenflow/app/preset_use.hpp>
+#include <evenflow/engine/preset.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace evenflow::engine {
+class Engine;
+}
+
+namespace evenflow::app {
+
+class ProjectSession;
+
+// The user's presets of devices, plugins, Stacks and Modulators, and the defaults for new
+// ones (DEV-3 to DEV-6), in the folders `Presets` and `Defaults` of the app's settings.
+//
+// Nothing here throws. What can go wrong is returned as a message for the user, empty if
+// nothing did. UI thread only. What it is given must outlive it.
+class PresetsModel {
+public:
+    PresetsModel(ProjectSession& session, engine::Engine& engine, ChainModel& chain,
+                 const std::filesystem::path& settings_folder);
+
+    // A device or a Modulator of the Project that was open when this was made.
+    struct Subject {
+        std::uint64_t project = 0;
+        std::variant<engine::DeviceId, engine::ModulatorId> id;
+    };
+    [[nodiscard]] Subject of(std::variant<engine::DeviceId, engine::ModulatorId> id) const;
+
+    // The presets for a thing of its kind, by name, those that cannot be read included.
+    [[nodiscard]] std::vector<engine::PresetEntry> presets_for(const Subject& subject) const;
+    // Why it cannot be saved under this name; empty if it can.
+    [[nodiscard]] std::string name_refused(const std::string& name) const;
+    [[nodiscard]] bool exists(const Subject& subject, const std::string& name) const;
+
+    // Saves its settings as they are now, in place of a preset of the same name.
+    std::string save(const Subject& subject, const std::string& name);
+    // Gives it the settings of a preset, as one undo step.
+    std::string load(const Subject& subject, const std::string& name);
+
+    // Makes its settings those that a new one of its kind starts with, or these Evenflow's or
+    // the plugin's own again (DEV-6).
+    std::string save_as_default(const Subject& subject);
+    std::string forget_default(const Subject& subject);
+    [[nodiscard]] bool has_default(const Subject& subject) const;
+    [[nodiscard]] std::optional<engine::Preset> default_for(const std::string& kind) const;
+
+    // The presets that can be added to a chain, by what they are for: Instruments, or effects.
+    struct Group {
+        std::string name; // such as "Utility"
+        std::string kind;
+        std::vector<engine::PresetEntry> presets; // those that can be read
+    };
+    [[nodiscard]] std::vector<Group> groups(bool instruments) const;
+    // Adds a device from a preset, as one undo step.
+    std::string add(const ChainModel::Target& target, const std::string& kind,
+                    const std::string& name);
+
+private:
+    [[nodiscard]] const engine::Device* device(const Subject& subject) const;
+    [[nodiscard]] const engine::Modulator* modulator(const Subject& subject) const;
+    // Empty if it is gone.
+    [[nodiscard]] std::string kind_of(const Subject& subject) const;
+    std::string write(const Subject& subject, const std::filesystem::path& folder);
+
+    ProjectSession& session_;
+    engine::Engine& engine_;
+    ChainModel& chain_;
+    std::filesystem::path presets_;
+    std::filesystem::path defaults_;
+};
+
+} // namespace evenflow::app

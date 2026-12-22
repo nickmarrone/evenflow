@@ -7,6 +7,7 @@
 #include "value_slider.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/presets_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -75,7 +76,7 @@ public:
     void duplicate_shown();
     void say(const std::string& message) { done(message); }
 
-    explicit ModulationView(ModulationModel& model);
+    ModulationView(ModulationModel& model, PresetsModel& presets);
     ~ModulationView() override;
 
     ModulationView(const ModulationView&) = delete;
@@ -249,6 +250,8 @@ private:
     [[nodiscard]] bool maps_from_elsewhere() const;
 
     ModulationModel& model_;
+    PresetsModel& presets_;
+    juce::TextButton presets_button_{"Presets"};
     ModulationModel::View view_;
     // What the rows were built for: they are rebuilt when it changes.
     std::string structure_;

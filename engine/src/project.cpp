@@ -3,6 +3,7 @@
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <evenflow/engine/preset.hpp>
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/file_tempo.hpp>
@@ -1446,6 +1447,86 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     drop_loose_routes();
     drop_loose_amounts();
     return ids;
+}
+
+void Project::replace_settings(DeviceId device, const Project& from, DeviceId source)
+{
+    const Track* const holds = track_with(device);
+    const Track* const has = from.track_with(source);
+    if (holds == nullptr || has == nullptr) {
+        throw std::out_of_range("Project: no such device");
+    }
+    const Device& now = *holds->device(device);
+    Device copy = *has->device(source);
+    if (!has_presets(now) || preset_kind(now) != preset_kind(copy)) {
+        throw std::invalid_argument("Project: those are the settings of another kind of device");
+    }
+    if (const auto* const effect = std::get_if<EffectDevice>(&now)) {
+        const auto& settings = std::get<EffectDevice>(copy);
+        EffectDevice changed = *effect;
+        changed.values = settings.values;
+        if (changed.other.empty()) {
+            changed.other = effect->values; // that stays as it is
+        }
+        change_device<EffectDevice>(holds->id, device,
+                                    [&](EffectDevice& kept) { kept = std::move(changed); });
+        return;
+    }
+    const auto* const stack = std::get_if<StackDevice>(&now);
+    if (stack == nullptr) {
+        return; // a plugin's are in its state
+    }
+    check_place(holds->id, copy);
+    const TrackId track = holds->id;
+    const std::string name = stack->name;
+    RenewedIds renewed;
+    renew_ids(copy, renewed);
+    // The Stack itself stays the one it is.
+    set_id(copy, device);
+    renewed.devices.front().second = device;
+    auto& settings = std::get<StackDevice>(copy);
+    settings.name = name;
+    settings.enabled = stack->enabled;
+    std::vector<Device>& chain = chain_of(track, device);
+    chain[place_of(chain, device)] = std::move(copy);
+    copy_amounts(renewed, from.amounts_);
+    drop_loose_routes();
+    drop_loose_amounts();
+}
+
+void Project::replace_settings(ModulatorId modulator, const Project& from, ModulatorId source)
+{
+    Modulator& kept = modulator_in(modulator);
+    const Modulator& settings = from.modulator(source);
+    if (kept.kind.index() != settings.kind.index()) {
+        throw std::invalid_argument("Project: those are the settings of another Modulator");
+    }
+    // What it does to itself is a setting too.
+    const std::vector<std::pair<ModulatorId, ModulatorId>> itself{{modulator, modulator}};
+    std::erase_if(amounts_, [&](const ModulationAmount& amount) {
+        const auto* const of = std::get_if<ModulatorId>(&amount.source);
+        return of != nullptr && *of == modulator
+               && copied_destination(amount.destination, {.modulators = itself}).has_value();
+    });
+    Modulator changed = settings;
+    changed.id = kept.id;
+    changed.name = kept.name;
+    changed.colour = kept.colour;
+    changed.on = kept.on;
+    changed.trigger.track = kept.trigger.track;
+    if (Follower* const follower = changed.follower()) {
+        follower->source = kept.follower()->source;
+    }
+    kept = std::move(changed);
+    RenewedIds renewed;
+    renewed.modulators.emplace_back(source, modulator);
+    copy_amounts(renewed, from.amounts_);
+    drop_loose_amounts();
+}
+
+void Project::skip_ids_of(const Project& other) noexcept
+{
+    unmade_id_ = std::max({unmade_id_, other.next_id_, other.unmade_id_});
 }
 
 LayerId Project::add_layer(TrackId track, DeviceId stack)

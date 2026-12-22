@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/preset_use.hpp>
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -286,6 +287,10 @@ public:
     [[nodiscard]] View view() const;
 
     // ---- LFOs (LFO-1) -------------------------------------------------------
+
+    // What a Modulator added from now on starts with, if there is a default for its kind
+    // (DEV-6).
+    void set_default_presets(DefaultPreset presets) { default_preset_ = std::move(presets); }
 
     // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
     std::string add_lfo(const Target& target);
@@ -573,6 +578,8 @@ public:
     [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
+    engine::ModulatorId with_default(engine::ModulatorId added);
+    DefaultPreset default_preset_;
     // The Stacks whose Macros and Modulators are in the view: those on the way to the
     // chain shown, or else those in the track's own chain.
     [[nodiscard]] std::vector<const engine::StackDevice*>

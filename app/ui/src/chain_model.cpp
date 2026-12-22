@@ -1132,9 +1132,39 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
 engine::DeviceId ChainModel::add_to_chain(const Target& target, engine::Device device)
 {
     engine::Project& project = session_.project();
-    return target.layer == engine::LayerId{}
-               ? project.add_device(target.track, std::move(device))
-               : project.add_device_to_layer(target.layer, std::move(device));
+    const std::optional<engine::Preset> preset =
+        default_preset_ && engine::has_presets(device)
+            ? default_preset_(engine::preset_kind(device))
+            : std::nullopt;
+    const engine::DeviceId id = target.layer == engine::LayerId{}
+                                    ? project.add_device(target.track, std::move(device))
+                                    : project.add_device_to_layer(target.layer, std::move(device));
+    if (preset) {
+        try {
+            start_with_preset(project, engine_.plugins(), id, *preset);
+        } catch (const std::invalid_argument&) {
+            // Such as a Stack with something that does not go here: a plain one, then.
+        }
+    }
+    return id;
+}
+
+void ChainModel::show_first_layer(engine::TrackId track, engine::DeviceId stack)
+{
+    engine::Project& project = session_.project();
+    const auto& layers = project.track_with(stack)->device<engine::StackDevice>(stack)->layers;
+    // One made from the default has its Layers.
+    shown_layer_ = layers.empty() ? project.add_layer(track, stack) : layers.front().id;
+}
+
+std::string ChainModel::add_preset(const Target& target, const engine::Preset& preset)
+{
+    return edit(target, "Add From Preset", [&](const engine::Track&) -> std::string {
+        const std::string refused = put_copies(
+            target, preset.content, {std::get<engine::DeviceId>(preset.what)}, std::nullopt,
+            states_in(preset));
+        return refused.empty() ? refused : "That preset does not go in this chain.";
+    });
 }
 
 std::string ChainModel::add_effect_stack(const Target& target)
@@ -1144,7 +1174,7 @@ std::string ChainModel::add_effect_stack(const Target& target)
             return refused;
         }
         const engine::DeviceId stack = add_to_chain(target, engine::StackDevice::of(engine::StackRole::effect));
-        shown_layer_ = session_.project().add_layer(target.track, stack);
+        show_first_layer(target.track, stack);
         return {};
     });
 }
@@ -1157,7 +1187,7 @@ std::string ChainModel::add_instrument_stack(const Target& target)
         }
         const engine::DeviceId stack =
             add_to_chain(target, engine::StackDevice::of(engine::StackRole::instrument));
-        shown_layer_ = session_.project().add_layer(target.track, stack);
+        show_first_layer(target.track, stack);
         return {};
     });
 }

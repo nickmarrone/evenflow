@@ -8,6 +8,7 @@
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/plugin_editors_model.hpp>
+#include <evenflow/app/presets_model.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -69,7 +70,7 @@ public:
 
     // The parameter window passes the keys it does not use to `keys`.
     // A CV level's card maps to it through `modulation` (MOD-10).
-    ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors,
+    ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors, PresetsModel& presets,
               const PluginCatalog& catalog, juce::KeyListener& keys);
     ~ChainView() override;
 
@@ -130,6 +131,7 @@ private:
     ChainModel& model_;
     ModulationModel& modulation_;
     PluginEditorsModel& editors_;
+    PresetsModel& presets_;
     const PluginCatalog& catalog_;
     juce::KeyListener& keys_;
     ChainModel::View view_;

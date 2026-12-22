@@ -11,6 +11,8 @@ add_library(evenflow_app_ui
     ui/src/chain_model.cpp
     ui/src/clipboard.cpp
     ui/src/plugin_state_copies.cpp
+    ui/src/preset_use.cpp
+    ui/src/presets_model.cpp
     ui/src/clip_model.cpp
     ui/src/clip_region.cpp
     ui/src/control_model.cpp
@@ -108,6 +110,7 @@ if(EVENFLOW_WITH_JACK)
         src/audio_controller.cpp
         src/audio_settings_page.cpp
         src/chain_view.cpp
+        src/preset_menu.cpp
         src/clip_view.cpp
         src/detail_area.cpp
         src/note_editor_view.cpp

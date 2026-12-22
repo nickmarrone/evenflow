@@ -876,6 +876,16 @@ public:
     // A Modulator, after the owner's others. What it moves is not copied: that would move
     // something else's controls.
     ModulatorId paste_modulator(const Project& from, ModulatorId modulator, ModulatorOwner owner);
+    // Makes the settings of the device, of a Stack all that is in it, those of `source` in
+    // `from`, which is of the same kind (preset_kind()): for a preset (DEV-3). It keeps its
+    // id, and with it the mappings to it; whether it is on; what it listens to; and its
+    // other state. Throws std::invalid_argument for one of another kind.
+    void replace_settings(DeviceId device, const Project& from, DeviceId source);
+    // The same for a Modulator, which keeps its name, its colour and the track that starts it
+    // or that it follows.
+    void replace_settings(ModulatorId modulator, const Project& from, ModulatorId source);
+    // New ids here are none of those that `other` has.
+    void skip_ids_of(const Project& other) noexcept;
     void rename_track(TrackId track, std::string name);
     void set_track_colour(TrackId track, std::optional<Colour> colour);
     // Moves the track to where the track at position `index` (clamped to the

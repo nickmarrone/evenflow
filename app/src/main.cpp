@@ -35,6 +35,7 @@
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/note_editor_model.hpp>
 #include <evenflow/app/plugin_editors_model.hpp>
+#include <evenflow/app/presets_model.hpp>
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
@@ -132,16 +133,16 @@ public:
 
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
-             NoteEditorModel& notes, PluginEditorsModel& editors, const PluginCatalog& plugins,
-             AudioController& audio,
+             NoteEditorModel& notes, PluginEditorsModel& editors, PresetsModel& presets,
+             const PluginCatalog& plugins, AudioController& audio,
              juce::KeyListener& keys, std::function<void()> show_settings)
         : session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
                             }),
-          chain_(chain, modulation_model_, editors, plugins, keys),
-          modulation_(modulation_model_),
+          chain_(chain, modulation_model_, editors, presets, plugins, keys),
+          modulation_(modulation_model_, presets),
           clip_(clips, notes), detail_(grid, chain_, modulation_, clip_),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(status),
@@ -154,6 +155,8 @@ public:
         mixer_.setTitle("Mixer");
         chain_.setTitle("Chain");
         modulation_.setTitle("Modulation");
+        modulation_model_.set_default_presets(
+            [&presets](const std::string& kind) { return presets.default_for(kind); });
         modulation_model_.set_open_stacks([&chain] { return chain.open_stacks(); });
         clip_.setTitle("Clip");
         status_.setTitle("Audio status");
@@ -429,14 +432,14 @@ class MainWindow final : public juce::DocumentWindow {
 public:
     MainWindow(engine::Engine& engine, StatusModel& status, ProjectSession& session, ChainModel& chain,
                ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
-               PluginEditorsModel& editors, const PluginCatalog& plugins,
+               PluginEditorsModel& editors, PresetsModel& presets, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_settings)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), plugins_(plugins), audio_(audio),
+          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()),
           show_settings_(std::move(show_settings))
     {
@@ -473,6 +476,7 @@ public:
         clearContentComponent();
         setContentOwned(new MainView(engine_, status_, session_, session_.grid(),
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
+                                     presets_,
                                      plugins_, audio_,
                                      keys_, show_settings_),
                         false);
@@ -516,6 +520,7 @@ private:
     MediaRelinkModel& relink_;
     NoteEditorModel& notes_;
     PluginEditorsModel& editors_;
+    PresetsModel& presets_;
     const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
@@ -563,7 +568,7 @@ public:
         });
         start_plugin_scan();
         window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
-                                               *editors_, plugins_->catalog(),
+                                               *editors_, *presets_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
                                                [this] { show_settings(); });
         status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
@@ -610,6 +615,7 @@ public:
         midi_ports_.reset();
         window_.reset();
         menu_.reset();
+        presets_.reset();
         editors_.reset();
         chain_.reset();
         notes_.reset();
@@ -910,6 +916,10 @@ private:
             *session_, engine_, plugins_->catalog(),
             [this] { return device_ports_of(audio_.settings()); });
         editors_ = std::make_unique<PluginEditorsModel>(*session_, engine_.plugins());
+        presets_ = std::make_unique<PresetsModel>(*session_, engine_, *chain_,
+                                                  path_of(settings_folder()));
+        chain_->set_default_presets(
+            [this](const std::string& kind) { return presets_->default_for(kind); });
         clips_ = std::make_unique<ClipModel>(*session_);
         relink_ = std::make_unique<MediaRelinkModel>(*session_);
         notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
@@ -1367,6 +1377,7 @@ private:
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
     std::unique_ptr<ChainModel> chain_;
     std::unique_ptr<PluginEditorsModel> editors_;
+    std::unique_ptr<PresetsModel> presets_;
     std::unique_ptr<ClipModel> clips_;
     std::unique_ptr<MediaRelinkModel> relink_;
     std::unique_ptr<NoteEditorModel> notes_;

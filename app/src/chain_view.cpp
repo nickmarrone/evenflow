@@ -2,6 +2,8 @@
 
 #include "chain_view.hpp"
 
+#include "preset_menu.hpp"
+
 #include "choice_box.hpp"
 #include "keyboard_focus.hpp"
 #include "meter_bar.hpp"
@@ -41,6 +43,7 @@ constexpr int gap = 6;
 constexpr int power_width = 48;
 constexpr int move_width = 28;
 constexpr int instrument_width = 476;
+constexpr int presets_width = 64;
 constexpr int midi_out_width = 220;
 constexpr int midi_in_width = 270;
 constexpr int channel_width = 64;
@@ -291,6 +294,19 @@ protected:
             repaint();
         }
     }
+    // The button of the device's presets (DEV-3), in the first row, `before` its end.
+    void add_presets_button(juce::TextButton& button)
+    {
+        add_button(button, "Loads a preset, and saves the settings as one or as the default");
+        button.onClick = [this, &button] {
+            show_presets(button, owner_, owner_.presets_, owner_.presets_.of(device()),
+                         [owner = &owner_](const std::string& message) { owner->done(message); });
+        };
+    }
+    void place_presets_button(juce::TextButton& button, int before) const
+    {
+        button.setBounds(first_row().withTrimmedRight(before).removeFromRight(presets_width));
+    }
     void place_outputs_button(juce::TextButton& button) const
     {
         button.setBounds(first_row().removeFromRight(outputs_width));
@@ -408,6 +424,7 @@ public:
     {
         add_button(pick_, "Picks the Instrument this MIDI Track plays through", "Choose");
         pick_.onClick = [this] { show_instruments(pick_); };
+        add_presets_button(presets_);
         add_button(remove_, "Takes the Instrument off this MIDI Track");
         remove_.onClick = [this] {
             done(pitch_gate_ ? model().remove_pitch_gate_device(target_)
@@ -447,6 +464,7 @@ public:
         power_.setEnabled(view.instrument.has_value());
         show_outputs_button(outputs_, view.instrument_outputs);
         states_.show(view.instrument_in_b, view.instrument.has_value());
+        presets_.setEnabled(view.instrument.has_value());
         if (pitch_gate_) {
             // The device makes CV, not sound: it has no parameters to list and
             // nothing to switch off.
@@ -499,12 +517,14 @@ public:
         states_.place(first_row()
                           .withTrimmedRight(outputs_width + gap)
                           .removeFromRight(StateButtons::width));
+        place_presets_button(presets_, outputs_width + gap + StateButtons::width + gap);
     }
 
 protected:
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
-        return first_row().withTrimmedRight(outputs_width + gap + StateButtons::width + gap);
+        return first_row().withTrimmedRight(outputs_width + gap + StateButtons::width + gap
+                                            + presets_width + gap);
     }
 
 private:
@@ -515,6 +535,7 @@ private:
     juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
     StateButtons states_;
+    juce::TextButton presets_{"Presets"};
     engine::DeviceId device_{};
     bool enabled_ = true;
     bool pitch_gate_ = false;
@@ -972,6 +993,7 @@ public:
                const ChainModel::EffectView& effect)
         : Card(owner, target), device_(effect.id), built_in_(effect.built_in)
     {
+        add_presets_button(presets_);
         add_button(remove_, "Takes this effect out of the chain");
         remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
         add_button(parameters_, "Lists the effect's parameters, to search and change them");
@@ -1046,12 +1068,14 @@ public:
         row.removeFromRight(gap);
         parameters_.setBounds(row.removeFromRight(parameters_width));
         place_outputs_button(outputs_);
+        place_presets_button(presets_, built_in_ ? 0 : outputs_width + gap);
     }
 
 protected:
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
-        return beside(outputs_);
+        return first_row().withTrimmedRight(presets_width + gap
+                                            + (built_in_ ? 0 : outputs_width + gap));
     }
 
 private:
@@ -1063,6 +1087,7 @@ private:
     juce::TextButton editor_{"Editor"};
     juce::TextButton power_{"On"};
     StateButtons states_;
+    juce::TextButton presets_{"Presets"};
     juce::TextButton earlier_{"<"};
     juce::TextButton later_{">"};
     bool enabled_ = true;
@@ -2275,6 +2300,7 @@ public:
                               : "Switches the Stack off: it then passes the audio through",
                    "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        add_presets_button(presets_);
         add_button(earlier_, "Moves the Stack earlier in the chain", "Move earlier");
         earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
         add_button(later_, "Moves the Stack later in the chain", "Move later");
@@ -2333,6 +2359,7 @@ public:
 
     void resized() override
     {
+        place_presets_button(presets_, 0);
         auto row = second_row();
         power_.setBounds(row.removeFromLeft(power_width));
         row.removeFromLeft(gap);
@@ -2350,7 +2377,14 @@ public:
         open_.setBounds(row.removeFromRight(70));
     }
 
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return first_row().withTrimmedRight(presets_width + gap);
+    }
+
 private:
+    juce::TextButton presets_{"Presets"};
     engine::DeviceId device_;
     std::vector<engine::LayerId> layers_;
     bool instrument_;
@@ -3287,11 +3321,12 @@ private:
 
 // ---- The view ----------------------------------------------------------------
 
-ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors,
+ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEditorsModel& editors, PresetsModel& presets,
                      const PluginCatalog& catalog, juce::KeyListener& keys)
     : model_(model),
       modulation_(modulation),
       editors_(editors),
+      presets_(presets),
       catalog_(catalog),
       keys_(keys),
       parameters_(modulation.parameter_source()),
@@ -3548,6 +3583,8 @@ void ChainView::show_instruments(juce::Component& under)
     const auto device = [self, target = view_.target,
                          chosen = view_.pitch_gate.has_value(),
                          stacked = view_.instrument_stack.has_value()](juce::PopupMenu& menu) {
+        add_preset_menu(menu, *self, self->presets_, target, true,
+                        [self](const std::string& message) { self->done(message); });
         menu.addItem("Instrument Stack", true, stacked, [self, target] {
             if (self != nullptr) {
                 self->done(self->model_.add_instrument_stack(target));
@@ -3616,6 +3653,8 @@ void ChainView::show_effects(juce::Component& under)
     // The effects that come with Evenflow (FX-1), ahead of the plugins.
     juce::Component::SafePointer<ChainView> self(this);
     const auto own = [self, target = view_.target](juce::PopupMenu& menu) {
+        add_preset_menu(menu, *self, self->presets_, target, false,
+                        [self](const std::string& message) { self->done(message); });
         // A Stack of chains side by side (STK-1), first.
         menu.addItem("Effect Stack", [self, target] {
             if (self != nullptr) {
