@@ -138,6 +138,7 @@ private:
     // Notes of an Instrument that `out` no longer holds are let go of: it plays
     // no more. False if it has no room for the note.
     [[nodiscard]] bool send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
+                               std::optional<NoteVoices::Place> voice,
                                const NoteOutputs& out) const noexcept EVENFLOW_REALTIME;
     void send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const noexcept
         EVENFLOW_REALTIME;

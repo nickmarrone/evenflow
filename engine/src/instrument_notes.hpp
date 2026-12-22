@@ -33,13 +33,16 @@
 
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_note.hpp>
+#include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace evenflow::engine {
@@ -47,6 +50,9 @@ namespace evenflow::engine {
 // Audio thread only, once made. Holds no memory of its own elsewhere, so
 // taking over another's state allocates nothing.
 class InstrumentNotes {
+    static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
+    static constexpr std::int32_t no_note = -1;
+
 public:
     explicit InstrumentNotes(const HostedPlugin& plugin) noexcept : plugin_(&plugin) {}
 
@@ -62,7 +68,9 @@ public:
     // start again. False if there is no room for the note: it is left out. The end of one
     // that was left out, or never came, does nothing.
     [[nodiscard]] bool note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
-                               std::uint8_t velocity, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+                               std::uint8_t velocity, std::uint32_t frame,
+                               std::optional<NoteVoices::Place> voice = std::nullopt) noexcept
+        EVENFLOW_REALTIME;
     void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                   std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
@@ -76,6 +84,46 @@ public:
     // The Sandbox does not take that part of the block.
     void skip(std::uint32_t first, std::uint32_t frames) noexcept EVENFLOW_REALTIME;
 
+    // A note of the plugin that has a voice, until the voice is another note's or in use no
+    // more: what has a value for each note goes to it (VOX-3).
+    struct Sounding {
+        bool in_use = false;
+        // The plugin said it has ended.
+        bool ended = false;
+        // It started in the frames last sent, at `offset` in them.
+        bool started = false;
+        std::uint32_t offset = 0;
+        TrackId from{};
+        std::uint8_t voice = 0;
+        std::uint64_t began = 0;
+        std::int32_t id = no_note;
+        std::uint16_t key = 0;
+
+        [[nodiscard]] std::uint8_t channel() const noexcept EVENFLOW_REALTIME
+        {
+            return static_cast<std::uint8_t>(key / pitches);
+        }
+        [[nodiscard]] std::uint8_t pitch() const noexcept EVENFLOW_REALTIME
+        {
+            return static_cast<std::uint8_t>(key % pitches);
+        }
+    };
+    static constexpr std::size_t max_sounding = 128;
+    // Each stays at its place.
+    [[nodiscard]] const std::array<Sounding, max_sounding>& sounding() const noexcept
+        EVENFLOW_REALTIME
+    {
+        return sounding_;
+    }
+    // The plugin says these have ended.
+    void end(std::span<const EndedNote> notes) noexcept EVENFLOW_REALTIME;
+    // Before a block's notes: lets go of those whose voice of the track is not theirs any
+    // more. Puts in `known` the voices of which the plugin tells when they end, which it is
+    // taken to once it has told so of any note (VOX-7), and in `plays` those of them that it
+    // still plays.
+    void follow(TrackId from, const NoteVoices& voices, std::bitset<NoteVoices::count>& known,
+                std::bitset<NoteVoices::count>& plays) noexcept EVENFLOW_REALTIME;
+
     // The Layer it is in rests (STK-25): no note gets in until wake(), at `first` of the
     // device block.
     void rest() noexcept EVENFLOW_REALTIME { resting_ = true; }
@@ -84,13 +132,11 @@ public:
     [[nodiscard]] bool silent() const noexcept EVENFLOW_REALTIME;
 
 private:
-    static constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
     static constexpr std::size_t channels = 16;
     // How many notes the tracks can hold at once, all channels together.
     static constexpr std::size_t max_held = 256;
     static constexpr std::size_t capacity = Sandbox::event_capacity - max_held;
     static_assert(Sandbox::event_capacity >= 2 * max_held);
-    static constexpr std::int32_t no_note = -1;
 
     // A pitch on a channel.
     using Key = std::uint16_t;
@@ -109,6 +155,7 @@ private:
         Key key = 0;
         std::uint8_t velocity = 0; // 0: it ends
         TrackId from{};
+        std::optional<NoteVoices::Place> voice{}; // of one that starts
     };
 
     static constexpr std::array<std::int32_t, keys> make_no_notes() noexcept
@@ -120,8 +167,9 @@ private:
         return notes;
     }
 
-    void push(std::uint32_t frame, const Held& note, std::uint8_t velocity) noexcept
-        EVENFLOW_REALTIME;
+    void push(std::uint32_t frame, const Held& note, std::uint8_t velocity,
+              std::optional<NoteVoices::Place> voice = std::nullopt) noexcept EVENFLOW_REALTIME;
+    void add_sounding(const Event& event, std::uint32_t offset) noexcept EVENFLOW_REALTIME;
     // The note that the event starts is kept out; and whether the one it ends was, which is
     // then forgotten.
     void keep_out(const Event& event) noexcept EVENFLOW_REALTIME;
@@ -153,6 +201,8 @@ private:
     std::array<bool, keys> owed_{};
     std::size_t owed_count_ = 0;
     std::int32_t next_id_ = 0;
+    std::array<Sounding, max_sounding> sounding_{};
+    bool tells_ends_ = false;
 };
 
 } // namespace evenflow::engine

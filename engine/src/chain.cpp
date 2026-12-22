@@ -948,6 +948,9 @@ void Chain::take_sides() noexcept EVENFLOW_REALTIME
         std::copy_n(sandbox.output(instrument_->slot(), 0), block_.frames, block_.dry_left);
         std::copy_n(sandbox.output(instrument_->slot(), 1), block_.frames, block_.dry_right);
     }
+    if (instrument_ != nullptr && notes_ != nullptr) {
+        notes_->end(instrument_->sandbox().ended_notes(instrument_->slot()));
+    }
     instrument_ = nullptr;
     for (Entry& entry : entries_) {
         auto* const plugin = std::get_if<Plugin>(&entry);
@@ -1131,7 +1134,8 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
                          static_cast<std::uint32_t>(frames), choices_, values);
             notes_sent_ = true;
         }
-        hosted.parameters().send(*sandbox, slot, plugin->modulated, values, frames);
+        hosted.parameters().send(*sandbox, slot, plugin->modulated, values, frames,
+                                 plugin->is_instrument ? notes_.get() : nullptr);
         instrument_ = plugin->is_instrument ? &hosted : instrument_;
         tail_ = &hosted;
         is_head = false;

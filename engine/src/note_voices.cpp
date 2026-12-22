@@ -34,12 +34,13 @@ std::size_t NoteVoices::voice_for_new() const noexcept EVENFLOW_REALTIME
     return best;
 }
 
-void NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
-                         std::uint32_t frame) noexcept EVENFLOW_REALTIME
+std::optional<NoteVoices::Place>
+NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocity,
+                    std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
     note_off(player, pitch, frame);
     if (events_size_ + held_ + 2 > events_.size()) {
-        return;
+        return std::nullopt;
     }
     const std::size_t place = voice_for_new();
     Voice& voice = voices_[place];
@@ -56,6 +57,7 @@ void NoteVoices::note_on(Player player, std::uint8_t pitch, std::uint8_t velocit
     ++held_;
     followed_ = place;
     put(place, frame, true);
+    return Place{.voice = static_cast<std::uint8_t>(place), .began = voice.began};
 }
 
 void NoteVoices::note_off(Player player, std::uint8_t pitch, std::uint32_t frame) noexcept

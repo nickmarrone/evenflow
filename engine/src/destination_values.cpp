@@ -311,6 +311,21 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
     put_in_order();
     spread_lateness();
     schedule({});
+    for (bool more = true; more;) {
+        more = false;
+        for (Destination& destination : destinations_) {
+            const bool hears =
+                std::ranges::any_of(destination.offsets,
+                                    [this](const Offset& offset) {
+                                        return sources_[offset.source].notes != nullptr
+                                               || destinations_[offset.strength].hears_voices;
+                                    })
+                || (destination.mapping
+                    && sources_[destination.mapping->source].notes != nullptr);
+            more = more || hears != destination.hears_voices;
+            destination.hears_voices = hears || destination.hears_voices;
+        }
+    }
 }
 
 bool DestinationValues::inner(const Destination& destination) const noexcept
@@ -716,6 +731,9 @@ void DestinationValues::reserve_block(std::size_t frames)
     raw_.resize(std::max(frames, raw_.size()));
     for (Destination& destination : destinations_) {
         destination.values.resize(std::max(frames, destination.values.size()));
+        if (destination.hears_voices) {
+            destination.travels.resize(std::max(frames, destination.travels.size()));
+        }
     }
 }
 
@@ -979,14 +997,23 @@ void DestinationValues::follow(Source& source, std::optional<std::size_t> voice,
     source.heard = false;
 }
 
-void DestinationValues::set_copy(const Source& source, VoiceCopy& copy, std::size_t frame,
-                                 bool moves) const noexcept EVENFLOW_REALTIME
+double DestinationValues::setting_for(const Source& source, std::size_t voice,
+                                      const SettingLink& link, std::size_t frame) const noexcept
+    EVENFLOW_REALTIME
+{
+    return !link.late() && destinations_[link.destination].hears_voices
+               ? voice_at(link.destination, source.notes->track(), voice, frame)
+               : setting_at(link, frame);
+}
+
+void DestinationValues::set_copy(const Source& source, std::size_t voice, VoiceCopy& copy,
+                                 std::size_t frame, bool moves) const noexcept EVENFLOW_REALTIME
 {
     if (copy.lfo) {
         Lfo settings = *source.settings;
         for (const SettingLink& link : source.links) {
             if (moves) {
-                set_lfo_setting(settings, link.setting, setting_at(link, frame));
+                set_lfo_setting(settings, link.setting, setting_for(source, voice, link, frame));
             }
         }
         copy.lfo->change(settings);
@@ -994,7 +1021,7 @@ void DestinationValues::set_copy(const Source& source, VoiceCopy& copy, std::siz
         Envelope settings = *source.envelope_settings;
         for (const SettingLink& link : source.links) {
             if (moves) {
-                set_envelope_setting(settings, link.setting, setting_at(link, frame));
+                set_envelope_setting(settings, link.setting, setting_for(source, voice, link, frame));
             }
         }
         copy.envelope->change(settings);
@@ -1002,7 +1029,7 @@ void DestinationValues::set_copy(const Source& source, VoiceCopy& copy, std::siz
         StepSequencer settings = *source.sequencer_settings;
         for (const SettingLink& link : source.links) {
             if (moves) {
-                set_step_sequencer_setting(settings, link.setting, setting_at(link, frame));
+                set_step_sequencer_setting(settings, link.setting, setting_for(source, voice, link, frame));
             }
         }
         copy.sequencer->change(settings);
@@ -1061,7 +1088,7 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
             }
             start_block(later(time, from));
             if (copy.envelope) {
-                set_copy(source, copy, from, moves);
+                set_copy(source, voice, copy, from, moves);
                 copy.envelope->start(static_cast<double>(event.velocity) / 127.0);
             }
         }
@@ -1074,7 +1101,7 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
             from = to;
             continue;
         }
-        set_copy(source, copy, from, moves);
+        set_copy(source, voice, copy, from, moves);
         for (std::size_t n = from; n < to; ++n) {
             values[n] = copy.lfo         ? copy.lfo->next()
                         : copy.envelope  ? copy.envelope->next()
@@ -1086,11 +1113,12 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
     if (source.level && source.bias) {
         const double low = source.unipolar ? 0.0 : -1.0;
         for (std::size_t n = 0; n < frames; ++n) {
-            values[n] = std::clamp(values[n] * setting_at(*source.level, n)
-                                       + setting_at(*source.bias, n),
+            values[n] = std::clamp(values[n] * setting_for(source, voice, *source.level, n)
+                                       + setting_for(source, voice, *source.bias, n),
                                    low, 1.0);
         }
     }
+    copy.last = values[frames - 1];
 }
 
 void DestinationValues::run_voices(Source& source, std::size_t frames, const ModulationTime& time,
@@ -1350,6 +1378,7 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
                 copy.sequencer->take_over_from(*before.sequencer);
             }
             copy.value = before.value;
+            copy.last = before.last;
             copy.running = before.running;
         }
         followed = previous.followed;
@@ -1402,6 +1431,14 @@ double DestinationValues::Shape::next(double output) noexcept EVENFLOW_REALTIME
     const double one_way = source_unipolar ? output : 0.5 * (output + 1.0);
     output += unipolar_ramp.next() * (one_way - output);
     const double bend = curve_ramp.next();
+    return bend == 0.0 ? output : bent(output, bend);
+}
+
+double DestinationValues::Shape::now(double output) const noexcept EVENFLOW_REALTIME
+{
+    const double one_way = source_unipolar ? output : 0.5 * (output + 1.0);
+    output += unipolar_ramp.value() * (one_way - output);
+    const double bend = curve_ramp.value();
     return bend == 0.0 ? output : bent(output, bend);
 }
 
@@ -1517,6 +1554,9 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] = range.travel_of(base.next());
         }
     }
+    if (destination.hears_voices) {
+        std::copy_n(values, frames, destination.travels.data());
+    }
     if (destination.mapping) {
         RangeMapping& mapping = *destination.mapping;
         const Source& source = sources_[mapping.source];
@@ -1612,6 +1652,41 @@ void DestinationValues::add_settled(Offset& offset, double* values, std::size_t 
     }
     offset.added = share * strength.at(frames - 1)
                    * offset.shape.next(source.ago(first - (frames - 1)));
+}
+
+double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t voice,
+                                   std::size_t frame) const noexcept EVENFLOW_REALTIME
+{
+    const Destination& destination = destinations_[index];
+    if (!destination.hears_voices) {
+        return destination.block.at(frame);
+    }
+    const auto output_of = [&](std::size_t from, std::size_t shift) noexcept EVENFLOW_REALTIME {
+        const Source& source = sources_[from];
+        if (source.notes == nullptr || source.notes->track() != track) {
+            return source.ago(destination.lateness - shift + frames_ - frame);
+        }
+        const VoiceCopy& copy = source.copies[voice];
+        // One that has ended stays where it was.
+        return copy.ran ? source.voiced[voice * source.voice_room + frame] : copy.last;
+    };
+    double travel = destination.travels[frame];
+    if (destination.mapping) {
+        const RangeMapping& mapping = *destination.mapping;
+        const double low = mapping.low_ramp.value();
+        const double part = mapping.shape.now(output_of(mapping.source, mapping.shift));
+        const double share =
+            mapping.share.value() * sources_[mapping.source].presence_at(frame);
+        travel += share * (low + part * (mapping.high_ramp.value() - low) - travel);
+    }
+    for (const Offset& offset : destination.offsets) {
+        const bool late = offset.closes_loop || offset.strength_cut;
+        const double by = late ? destinations_[offset.strength].last
+                               : voice_at(offset.strength, track, voice, frame);
+        travel += offset.share.value() * sources_[offset.source].presence_at(frame) * by
+                  * offset.shape.now(output_of(offset.source, offset.shift));
+    }
+    return destination.range.value_at(std::clamp(travel, 0.0, 1.0));
 }
 
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME

@@ -86,13 +86,14 @@ void TrackNotes::note_on(NoteSource source, std::uint8_t pitch, std::uint8_t vel
         send_off(pitch, frame, out);
     }
     played_by_[pitch] = static_cast<std::uint8_t>(played_by_[pitch] | bit_of(source));
-    if (!send_on(pitch, velocity, frame, out)) {
+    const std::optional<NoteVoices::Place> voice =
+        out.voices != nullptr ? out.voices->note_on(bit_of(source), pitch, velocity, frame)
+                              : std::nullopt;
+    if (!send_on(pitch, velocity, frame, voice, out)) {
         played_by_[pitch] = 0; // left out whole: its end goes nowhere either
         if (out.voices != nullptr) {
             out.voices->end_pitch(pitch, frame);
         }
-    } else if (out.voices != nullptr) {
-        out.voices->note_on(bit_of(source), pitch, velocity, frame);
     }
 }
 
@@ -132,7 +133,7 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 }
 
 bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                         const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
+                         std::optional<NoteVoices::Place> voice, const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instruments) {
         bool taken = false;
@@ -149,7 +150,7 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
             }
             if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
                 const bool took = each.notes->note_on(sent_to_.source, sent_to_.channel, pitch,
-                                                      passed, frame);
+                                                      passed, frame, voice);
                 taken = taken || took;
                 refused = refused || !took;
             }

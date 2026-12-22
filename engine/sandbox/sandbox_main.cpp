@@ -366,6 +366,7 @@ public:
             }
         };
         silence();
+        ran_ = false;
         if (!ready_.load(std::memory_order_acquire)) {
             return false;
         }
@@ -399,6 +400,7 @@ public:
         } else {
             plugin_->process(frames, in, out, sidechain, events, event_count);
         }
+        ran_ = true;
         const bool was_broken = broken_;
         broken_ = !all_finite(out[0], frames) || !all_finite(out[1], frames);
         for_wanted(wanted, [&](sandbox::PluginInstance::Channels from, std::size_t n) noexcept {
@@ -411,6 +413,12 @@ public:
             plugin_->reset();
         }
         return broken_ && !was_broken;
+    }
+
+    // The notes that ended in that block.
+    [[nodiscard]] std::span<const EndedNote> ended_notes() const noexcept
+    {
+        return ran_ ? plugin_->ended_notes() : std::span<const EndedNote>{};
     }
 
 private:
@@ -488,7 +496,8 @@ private:
     bool active_ = false;      // main thread
     bool processing_ = false;  // audio thread
     bool sidechain_ = false;   // main thread: it is activated with its sidechain input
-    bool broken_ = false;      // audio thread: its last block was not finite
+    bool broken_ = false;
+    bool ran_ = false; // the plugin, in the last block      // audio thread: its last block was not finite
     double sample_rate_ = 0.0;
     std::uint32_t max_frames_ = 0;
     // Audio thread while the plugin is ready: see miss().
@@ -903,6 +912,11 @@ private:
                     shared_.further + (fits ? entry.further_at : 0))) {
                 shared_.broken[entry.slot].fetch_add(1, std::memory_order_release);
             }
+            const std::span<const EndedNote> ended =
+                instances_[entry.slot]->ended_notes();
+            slot.ended_count = static_cast<std::uint32_t>(
+                std::min<std::size_t>(ended.size(), Sandbox::ended_capacity));
+            std::copy_n(ended.begin(), slot.ended_count, slot.ended);
             previous[0] = out[0];
             previous[1] = out[1];
         }

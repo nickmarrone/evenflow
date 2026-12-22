@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/plugin_parameters.hpp>
 
+#include "instrument_notes.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -42,6 +44,10 @@ PluginParameters::PluginParameters(const std::vector<PluginParameter>& parameter
         parameters_[n].info = *sorted[n];
         parameters_[n].base = sorted[n]->value;
         parameters_[n].value = sorted[n]->value;
+        if (sorted[n]->per_note) {
+            parameters_[n].of_notes.assign(InstrumentNotes::max_sounding,
+                                           std::numeric_limits<double>::quiet_NaN());
+        }
     }
 }
 
@@ -220,9 +226,38 @@ void PluginParameters::send_point(Sandbox& sandbox, SandboxSlot slot, Parameter&
     }
 }
 
+void PluginParameters::send_to_note(Sandbox& sandbox, SandboxSlot slot, Parameter& moved,
+                                    DestinationValues::Index destination,
+                                    const InstrumentNotes& notes, std::size_t place,
+                                    const DestinationValues& values, std::size_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    const InstrumentNotes::Sounding& note = notes.sounding()[place];
+    double& sent = moved.of_notes[place];
+    // Once a note has its own it goes on, also when an edit took away what made it differ.
+    if (!values.hears_voices(destination) && std::isnan(sent)) {
+        return;
+    }
+    PluginEvent event;
+    event.kind = PluginEvent::Kind::param_mod;
+    event.offset = static_cast<std::uint32_t>(frame);
+    event.note_id = note.id;
+    event.port = 0;
+    event.channel = note.channel();
+    event.key = note.pitch();
+    event.id = moved.info.id;
+    event.value = values.voice_at(destination, static_cast<std::uint64_t>(note.from), note.voice,
+                                  frame)
+                  - moved.value;
+    if (event.value != sent && sandbox.add_event(slot, event)) {
+        sent = event.value;
+    }
+}
+
 void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
                             std::span<const Modulated> modulated, const DestinationValues& values,
-                            std::size_t frames) noexcept EVENFLOW_REALTIME
+                            std::size_t frames, const InstrumentNotes* notes) noexcept
+    EVENFLOW_REALTIME
 {
     for (const Modulated& each : modulated) {
         Parameter& moved = parameters_[each.parameter];
@@ -239,13 +274,53 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
         for (Parameter& each : parameters_) {
             // It differs from every other, so it is sent.
             each.modulation = std::numeric_limits<double>::quiet_NaN();
+            std::fill(each.of_notes.begin(), each.of_notes.end(),
+                      std::numeric_limits<double>::quiet_NaN());
         }
     }
     if (modulated.empty() || frames == 0) {
         return;
     }
+    const auto for_notes = [&](std::size_t frame, bool starting) noexcept EVENFLOW_REALTIME {
+        if (notes == nullptr) {
+            return;
+        }
+        for (const Modulated& each : modulated) {
+            Parameter& moved = parameters_[each.parameter];
+            for (std::size_t place = 0; place < moved.of_notes.size(); ++place) {
+                const InstrumentNotes::Sounding& note = notes->sounding()[place];
+                if (!note.in_use || note.ended) {
+                    continue;
+                }
+                if (starting && note.started) {
+                    moved.of_notes[place] = std::numeric_limits<double>::quiet_NaN();
+                    send_to_note(sandbox, slot, moved, each.destination, *notes, place, values,
+                                 std::min<std::size_t>(note.offset, frames - 1));
+                } else if (!starting && (!note.started || note.offset < frame)) {
+                    send_to_note(sandbox, slot, moved, each.destination, *notes, place, values,
+                                 frame);
+                }
+            }
+        }
+    };
+    // First what each note starts with, which it must not go without.
+    for_notes(0, true);
+    std::size_t lines = modulated.size();
+    if (notes != nullptr) {
+        const auto playing = static_cast<std::size_t>(
+            std::count_if(notes->sounding().begin(), notes->sounding().end(),
+                          [](const InstrumentNotes::Sounding& note) noexcept {
+                              return note.in_use && !note.ended;
+                          }));
+        for (const Modulated& each : modulated) {
+            lines += parameters_[each.parameter].of_notes.empty()
+                             || !values.hears_voices(each.destination)
+                         ? 0
+                         : playing;
+        }
+    }
     // Fewer points for each, further apart, where there is no room for them all.
-    const std::size_t room = sandbox.event_room(slot) / modulated.size();
+    const std::size_t room = sandbox.event_room(slot) / lines;
     std::size_t spacing = point_spacing;
     while (spacing < frames && (frames + spacing - 1) / spacing + 1 > room) {
         spacing *= 2;
@@ -259,6 +334,7 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
             send_point(sandbox, slot, parameters_[each.parameter], values.at(each.destination),
                        frame, next);
         }
+        for_notes(frame, false);
         if (frame == last) {
             break;
         }

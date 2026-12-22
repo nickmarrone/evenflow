@@ -430,6 +430,11 @@ public:
                            | flag(CLAP_PARAM_IS_HIDDEN, protocol::parameter_hidden)
                            | flag(CLAP_PARAM_IS_READONLY, protocol::parameter_read_only)
                            | flag(CLAP_PARAM_IS_MODULATABLE, protocol::parameter_modulatable);
+            // A note sent as MIDI has no id to name it by.
+            if ((info.flags & CLAP_PARAM_IS_MODULATABLE) != 0 && !midi_notes_) {
+                record.flags |=
+                    flag(CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID, protocol::parameter_per_note);
+            }
             record.min = info.min_value;
             record.max = info.max_value;
             record.default_value = info.default_value;
@@ -559,6 +564,7 @@ public:
             }
         }
 
+        ended_count_ = 0;
         event_count_ = std::min(event_count, Sandbox::event_capacity);
         order_by_time(events, event_count_, frames, order_.data());
         for (std::uint32_t n = 0; n < event_count_; ++n) {
@@ -588,6 +594,11 @@ public:
         if (main_output_ >= 0 && outputs_[static_cast<std::size_t>(main_output_)].channels == 1) {
             std::copy_n(out[0], frames, out[1]);
         }
+    }
+
+    [[nodiscard]] std::span<const engine::EndedNote> ended_notes() const noexcept override
+    {
+        return std::span<const engine::EndedNote>(ended_.data(), ended_count_);
     }
 
     [[nodiscard]] Channels further_output(std::size_t n) noexcept override
@@ -737,12 +748,20 @@ private:
         return &self->events_[self->order_[index]].header;
     }
 
-    // Audio thread: an event from the plugin. Only what it does to a parameter as a
-    // whole matters here.
+    // Audio thread: an event from the plugin. Only the ends of notes, and what it does to a
+    // parameter as a whole, matter here.
     static bool take_event(const clap_output_events_t* list, const clap_event_header_t* event)
     {
         auto* const self = static_cast<ClapPlugin*>(list->ctx);
         if (event->space_id != CLAP_CORE_EVENT_SPACE_ID) {
+            return true;
+        }
+        if (event->type == CLAP_EVENT_NOTE_END) {
+            const auto& note = *reinterpret_cast<const clap_event_note_t*>(event);
+            if (self->ended_count_ < self->ended_.size()) {
+                self->ended_[self->ended_count_++] = {
+                    .note_id = note.note_id, .channel = note.channel, .key = note.key};
+            }
             return true;
         }
         PluginEdit edit;
@@ -872,6 +891,8 @@ private:
     std::vector<ClapEvent> events_;
     std::vector<std::uint32_t> order_;
     std::uint32_t event_count_ = 0;
+    std::array<engine::EndedNote, Sandbox::ended_capacity> ended_{};
+    std::size_t ended_count_ = 0;
 };
 
 } // namespace

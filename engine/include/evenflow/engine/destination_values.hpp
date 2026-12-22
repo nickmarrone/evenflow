@@ -344,6 +344,17 @@ public:
     [[nodiscard]] DestinationBlock at(Index destination) const noexcept EVENFLOW_REALTIME;
     // The value at the last frame run.
     [[nodiscard]] double last(Index destination) const noexcept EVENFLOW_REALTIME;
+    // Whether voices can differ there: a per-voice Source moves it, or the strength of an
+    // Amount that does (VOX-3).
+    [[nodiscard]] bool hears_voices(Index destination) const noexcept EVENFLOW_REALTIME
+    {
+        return destinations_[destination].hears_voices;
+    }
+    // The value for a voice of a track (NoteVoices::track()) at a frame of the last run:
+    // the Base Value, the ordinary Offsets and the voice's own (VOX-6). What is not of that
+    // track counts as it does in the one value for all.
+    [[nodiscard]] double voice_at(Index destination, std::uint64_t track, std::size_t voice,
+                                  std::size_t frame) const noexcept EVENFLOW_REALTIME;
     // Goes on from where `previous`, which an edit replaces, is: the Sources
     // from their place in their cycles, and each Destination that was there
     // from its value.
@@ -395,6 +406,8 @@ private:
         std::optional<EnvelopePlayer> envelope{};
         std::optional<StepSequencerPlayer> sequencer{};
         double value = 0.0;
+        // Its output at the last frame it ran.
+        double last = 0.0;
         // Its voice is in use, or was in a frame of the block last run.
         bool running = false;
         bool ran = false;
@@ -515,6 +528,8 @@ private:
         void set_targets(std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
         // For the next frame, in which the Source is at `output`.
         [[nodiscard]] double next(double output) noexcept EVENFLOW_REALTIME;
+        // The same as it is now, moving nothing on.
+        [[nodiscard]] double now(double output) const noexcept EVENFLOW_REALTIME;
         // Neither changes: next() makes the same of the same output, every time.
         [[nodiscard]] bool settled() const noexcept EVENFLOW_REALTIME
         {
@@ -591,6 +606,9 @@ private:
         GainRamp leaving{};
         DestinationBlock block{};
         std::vector<double> values{};
+        // hears_voices(): and then the control's value on the travel, for each frame.
+        bool hears_voices = false;
+        std::vector<double> travels{};
         // The value at the last frame run.
         double last = 0.0;
         // For modulated(): NaN while nothing modulates it.
@@ -627,8 +645,12 @@ private:
     void run_copy(Source& source, std::size_t voice, std::size_t frames,
                   const ModulationTime& time, std::size_t ramp_frames, bool moves) noexcept
         EVENFLOW_REALTIME;
-    void set_copy(const Source& source, VoiceCopy& copy, std::size_t frame, bool moves) const
-        noexcept EVENFLOW_REALTIME;
+    void set_copy(const Source& source, std::size_t voice, VoiceCopy& copy, std::size_t frame,
+                  bool moves) const noexcept EVENFLOW_REALTIME;
+    // A Modulator's setting for the copy of a voice.
+    [[nodiscard]] double setting_for(const Source& source, std::size_t voice,
+                                     const SettingLink& link, std::size_t frame) const noexcept
+        EVENFLOW_REALTIME;
     static void follow(Source& source, std::optional<std::size_t> voice,
                        std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void run_follower(Source& source, double* values, std::size_t frames) noexcept

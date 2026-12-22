@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 10;
+inline constexpr std::uint32_t version = 11;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -61,6 +61,7 @@ inline constexpr std::uint32_t parameter_stepped = 1;
 inline constexpr std::uint32_t parameter_hidden = 2;
 inline constexpr std::uint32_t parameter_read_only = 4;
 inline constexpr std::uint32_t parameter_modulatable = 8;
+inline constexpr std::uint32_t parameter_per_note = 16;
 
 // One parameter in a reply.
 struct ParameterRecord {
@@ -126,6 +127,8 @@ struct SlotMemory {
     float sidechain[2][Sandbox::max_block_frames];
     std::uint32_t event_count;
     PluginEvent events[Sandbox::event_capacity];
+    std::uint32_t ended_count;
+    EndedNote ended[Sandbox::ended_capacity];
 };
 
 // An output of a plugin after its first, in a block.

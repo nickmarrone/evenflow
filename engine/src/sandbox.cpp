@@ -235,7 +235,8 @@ std::vector<PluginParameter> Sandbox::parameters_locked(SandboxSlot slot)
                 .stepped = (record.flags & sandbox_protocol::parameter_stepped) != 0,
                 .hidden = (record.flags & sandbox_protocol::parameter_hidden) != 0,
                 .read_only = (record.flags & sandbox_protocol::parameter_read_only) != 0,
-                .modulatable = (record.flags & sandbox_protocol::parameter_modulatable) != 0});
+                .modulatable = (record.flags & sandbox_protocol::parameter_modulatable) != 0,
+                .per_note = (record.flags & sandbox_protocol::parameter_per_note) != 0});
         }
         next += count;
         if (count == 0) {
@@ -589,6 +590,7 @@ void Sandbox::add_to_block(SandboxSlot slot, bool chained, bool reset) noexcept 
                                 .reset = reset ? 1u : 0u, .outputs = 0, .further_at = 0,
                                 .sidechain = 0};
     shared_->slots[index].event_count = 0;
+    shared_->slots[index].ended_count = 0;
 }
 
 std::optional<std::uint32_t> Sandbox::want_outputs(std::uint32_t outputs) noexcept
@@ -686,6 +688,14 @@ const float* Sandbox::output(SandboxSlot slot, std::size_t channel) const noexce
 {
     const auto index = std::min(static_cast<std::uint32_t>(slot), slot_capacity - 1);
     return shared_->slots[index].output[std::min<std::size_t>(channel, 1)];
+}
+
+std::span<const EndedNote> Sandbox::ended_notes(SandboxSlot slot) const noexcept
+    EVENFLOW_REALTIME
+{
+    const auto index = std::min(static_cast<std::uint32_t>(slot), slot_capacity - 1);
+    const sandbox_protocol::SlotMemory& memory = shared_->slots[index];
+    return std::span<const EndedNote>(memory.ended, std::min(memory.ended_count, ended_capacity));
 }
 
 } // namespace evenflow::engine
