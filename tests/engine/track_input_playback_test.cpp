@@ -7,6 +7,7 @@
 
 #include "level_mix.hpp"
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/project.hpp>

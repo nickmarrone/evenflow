@@ -2,6 +2,8 @@
 
 #include "eq_effect.hpp"
 
+#include <evenflow/engine/effects.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>

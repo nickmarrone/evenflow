@@ -4,7 +4,7 @@
 // A step sequencer as it runs (SEQ-2 to SEQ-6): its output frame by frame, from -1
 // to +1, before the Modulator's Level and Bias (DestinationValues).
 
-#include <evenflow/engine/lfo_player.hpp>
+#include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/step_sequencer.hpp>

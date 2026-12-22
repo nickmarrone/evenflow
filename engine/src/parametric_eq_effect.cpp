@@ -2,6 +2,7 @@
 
 #include "parametric_eq_effect.hpp"
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/parametric_eq_curve.hpp>
 
 #include <algorithm>

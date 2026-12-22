@@ -9,6 +9,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/upkeep.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>

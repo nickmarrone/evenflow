@@ -3,6 +3,7 @@
 #include "compressor_effect.hpp"
 
 #include <evenflow/engine/compressor_curve.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/mixer.hpp>
 
 #include <algorithm>

@@ -5,6 +5,7 @@
 // (LFO-3, LFO-5, LFO-7 to LFO-9). The Modulator's Level and Bias come after
 // (DestinationValues).
 
+#include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/musical_time.hpp>
@@ -14,22 +15,6 @@
 #include <cstdint>
 
 namespace evenflow::engine {
-
-// What the LFOs run by over a run of frames: time, and the transport.
-struct ModulationTime {
-    double seconds_per_frame = 0.0;
-    // At the transport's tempo, whether or not it plays.
-    double ticks_per_frame = 0.0;
-    // Where the transport is at the first frame: in whole ticks, and how far into
-    // the next.
-    Tick tick = 0;
-    double into_tick = 0.0;
-    bool playing = false;
-    // Playing starts with the first frame.
-    bool starts = false;
-    // The Project's bar length, for a cycle counted in bars.
-    Tick ticks_per_bar = TimeSignature{}.ticks_per_bar();
-};
 
 // Used by one thread at a time; trivially copyable.
 class LfoPlayer {

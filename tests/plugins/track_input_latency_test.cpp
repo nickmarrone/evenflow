@@ -7,6 +7,7 @@
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/offline_renderer.hpp>

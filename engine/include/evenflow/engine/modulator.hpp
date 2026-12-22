@@ -6,7 +6,6 @@
 // Destinations.
 
 #include <evenflow/engine/colour.hpp>
-#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -22,6 +21,8 @@
 #include <variant>
 
 namespace evenflow::engine {
+
+struct EffectSetting;
 
 // A Modulator's stable identity, unique across the Project like every other id,
 // so a Source can name it wherever it lives: on a track, Main included, or on the

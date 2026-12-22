@@ -6,6 +6,7 @@
 // effect_playback_test.cpp.
 
 #include <evenflow/engine/destination_values.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
