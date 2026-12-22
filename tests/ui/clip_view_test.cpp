@@ -80,6 +80,12 @@ TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD
 
     pick_for(app, "Colour", "Teal", "Teal");
     pick_for(app, "Colour", "Track's colour", "Colour");
+    CHECK(app.value(in_clip("button:Launch mode")) == "Trigger");
+    pick_for(app, "Launch mode", "Repeat", "Repeat");
+    app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone, Repeat");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("button:Launch mode"), "Trigger");
+    app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone");
     pick_for(app, "Launch quantization", "1/4", "Launch: 1/4");
     pick_for(app, "Launch quantization", "Global", "Launch: Global");
     pick_for(app, "Time signature", "3/4", "3/4");

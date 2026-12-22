@@ -141,6 +141,9 @@ public:
     void hover(const Path& path);
     // Presses the left button on the part's middle, does `meanwhile`, and lets go.
     void press_and_hold(const Path& path, const std::function<void()>& meanwhile);
+    // The same at a place in the part, and with a key.
+    void press_and_hold_at(const Path& path, Point offset, const std::function<void()>& meanwhile);
+    void hold_key(const std::string& keys, const std::function<void()>& meanwhile);
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
@@ -196,6 +199,7 @@ private:
     // Where the part is once it can be worked.
     [[nodiscard]] Part ready(const Path& path) const;
     void wait_for_keyboard();
+    void hold_point(Point at, const std::function<void()>& meanwhile);
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);
     void drag_points(Point from, Point to, const std::string& held);

@@ -322,6 +322,7 @@ ClipModel::View ClipModel::view() const
         view.name = clip.name;
         view.colour = clip.colour;
         view.active = clip.active;
+        view.launch_mode = clip.launch_mode;
         view.launch_quantization = clip.launch_quantization;
         view.time_signature = clip.time_signature;
         view.loop = clip.loop;
@@ -535,6 +536,18 @@ std::string ClipModel::set_active(const Target& target, bool active)
             session_.project().set_midi_clip_active(place.track, place.scene, active);
         } else {
             session_.project().set_clip_active(place.track, place.scene, active);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode mode)
+{
+    return edit(target, "Change Launch Mode", [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_launch_mode(place.track, place.scene, mode);
+        } else {
+            session_.project().set_clip_launch_mode(place.track, place.scene, mode);
         }
         return {};
     });

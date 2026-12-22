@@ -6,6 +6,7 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <chrono>
@@ -84,6 +85,7 @@ public:
         std::string name;
         std::optional<engine::Colour> colour; // the clip's own
         bool active = true;
+        engine::LaunchMode launch_mode = engine::LaunchMode::trigger;
         std::optional<engine::LaunchQuantization> launch_quantization; // the clip's own
         std::optional<engine::TimeSignature> time_signature;           // the clip's own
 
@@ -146,6 +148,7 @@ public:
     // Empty: the track's colour.
     std::string set_colour(const Target& target, std::optional<engine::Colour> colour);
     std::string set_active(const Target& target, bool active);
+    std::string set_launch_mode(const Target& target, engine::LaunchMode mode);
     // Empty: the Project's, Global.
     std::string set_launch_quantization(const Target& target,
                                         std::optional<engine::LaunchQuantization> quantization);

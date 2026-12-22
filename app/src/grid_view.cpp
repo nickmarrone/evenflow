@@ -363,12 +363,21 @@ public:
                         g.fillRect(bar.withWidth(bar.getWidth() * static_cast<float>(slot.progress)));
                     }
                     g.setColour(juce::Colours::white);
+                    auto text = bounds.reduced(8.0f, 0.0f);
+                    if (slot.launch_mode != engine::LaunchMode::trigger) {
+                        // What its left edge does, if not only launch (UI-35).
+                        g.setFont(juce::FontOptions(11.0f));
+                        g.drawText(juce::String(launch_mode_name(slot.launch_mode)),
+                                   text.removeFromRight(40.0f), juce::Justification::centredRight,
+                                   false);
+                        g.setFont(juce::FontOptions(14.0f));
+                    }
                     const juce::String marker = slot.playing
                                                     ? juce::String::fromUTF8("\xe2\x96\xb6 ")
                                                     : juce::String::fromUTF8("\xe2\x96\xb7 ");
                     g.drawText(marker + juce::String(slot.name)
                                    + (slot.offline ? juce::String(" (offline)") : juce::String()),
-                               bounds.reduced(8.0f, 0.0f), juce::Justification::centredLeft, true);
+                               text, juce::Justification::centredLeft, true);
                 }
                 if (selected) {
                     g.setColour(juce::Colours::white);
@@ -432,6 +441,9 @@ public:
                             + text_of(model.scene_label(scene));
                 if (slot.filled) {
                     part.value = text_of(slot.name) + (slot.offline ? " (offline)" : "");
+                    if (slot.launch_mode != engine::LaunchMode::trigger) {
+                        part.value << ", " << juce::String(launch_mode_name(slot.launch_mode));
+                    }
                     part.colour = colour_of_part(slot.colour);
                 }
                 part.bounds = slot_bounds(column, scene);
@@ -467,11 +479,11 @@ public:
             // Nothing goes in a Group's Slot (GRP-3), but its tracks' clips are
             // launched from there (GRP-6).
             if (on_launch_zone(*cell, event.x)) {
-                model.launch(cell->track, cell->scene);
+                model.press_launch(cell->track, cell->scene);
             }
         } else if (model.slot(cell->track, cell->scene).filled) {
             if (on_launch_zone(*cell, event.x)) {
-                model.launch(cell->track, cell->scene);
+                model.press_launch(cell->track, cell->scene);
             } else {
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
@@ -500,6 +512,7 @@ public:
 
     void mouseUp(const juce::MouseEvent& event) override
     {
+        owner_.model_.release_launch();
         if (owner_.drag_.kind == Drag::Kind::clip && owner_.drag_.active) {
             owner_.drag_.copy = event.mods.isAltDown() || event.mods.isCtrlDown();
             owner_.finish_drag(event.getPosition());
@@ -1343,6 +1356,15 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                                     view.model_.set_clip_colour(cell.track, cell.scene, colour);
                                 })();
                             });
+            juce::PopupMenu modes;
+            for (const engine::LaunchMode mode : launch_mode_choices) {
+                modes.addItem(juce::String(launch_mode_name(mode)), true,
+                              model_.slot(selected.track, selected.scene).launch_mode == mode,
+                              with_slot(track, scene, [mode](GridView& view, Cell cell) {
+                                  view.model_.set_clip_launch_mode(cell.track, cell.scene, mode);
+                              }));
+            }
+            menu.addSubMenu("Launch mode", modes);
             // The clip's own launch quantization, or Global (TR-11).
             const auto own = model_.clip_launch_quantization(selected.track, selected.scene);
             juce::PopupMenu quantization;
@@ -1471,6 +1493,24 @@ void GridView::ungroup_selected()
 void GridView::launch_selected()
 {
     (void)model_.launch_selection();
+}
+
+void GridView::press_launch_selected()
+{
+    (void)model_.press_launch_selection();
+}
+
+void GridView::release_launch()
+{
+    model_.release_launch();
+}
+
+void GridView::focusLost(FocusChangeType)
+{
+    // A key that goes up elsewhere is not heard here.
+    if (!isMouseButtonDown(true)) {
+        model_.release_launch();
+    }
 }
 
 void GridView::show_message(const std::string& message)

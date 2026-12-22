@@ -51,6 +51,17 @@ std::vector<LaunchQuantization> launch_quantization_choices()
     return choices;
 }
 
+std::string launch_mode_name(engine::LaunchMode mode)
+{
+    switch (mode) {
+    case engine::LaunchMode::trigger: return "Trigger";
+    case engine::LaunchMode::gate: return "Gate";
+    case engine::LaunchMode::toggle: return "Toggle";
+    case engine::LaunchMode::repeat: return "Repeat";
+    }
+    return {};
+}
+
 std::string launch_quantization_name(LaunchQuantization quantization)
 {
     std::string name;
@@ -179,9 +190,11 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     engine::ClipId id{};
     if (const auto& midi = holds.midi_clip) {
         view = {.filled = true, .name = midi->name, .colour = midi->colour};
+        view.launch_mode = midi->launch_mode;
         id = midi->id;
     } else if (const auto& clip = holds.clip) {
         view = {.filled = true, .name = clip->name, .colour = clip->colour};
+        view.launch_mode = clip->launch_mode;
         id = clip->id;
         if (clip->offline()) {
             view.offline = true;
@@ -1010,11 +1023,47 @@ bool GridModel::launch_selection()
     return true;
 }
 
+bool GridModel::press_launch_selection()
+{
+    const Selection selected = selection();
+    if (selected.kind != Selection::Kind::clip) {
+        return launch_selection();
+    }
+    press_launch(selected.track, selected.scene);
+    return true;
+}
+
 bool GridModel::can_launch_selection() const
 {
     const Selection selected = selection();
     return selected.kind == Selection::Kind::scene || selected.kind == Selection::Kind::clip
            || (selected.kind == Selection::Kind::empty_slot && is_group(selected.track));
+}
+
+void GridModel::press_launch(std::size_t track, std::size_t scene)
+{
+    release_launch(); // had it gone up unseen
+    if (is_group(track)) {
+        launch(track, scene);
+        return;
+    }
+    const engine::Track& column = project_.tracks().at(track);
+    const engine::Slot& slot = column.slots.at(scene);
+    if (!slot.clip && !slot.midi_clip) {
+        return;
+    }
+    const engine::ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+    if (engine_.press_clip(column.id, clip)) {
+        pressed_.emplace(column.id, clip);
+    }
+}
+
+void GridModel::release_launch()
+{
+    if (pressed_) {
+        (void)engine_.release_clip(pressed_->first, pressed_->second);
+        pressed_.reset();
+    }
 }
 
 void GridModel::launch(std::size_t track, std::size_t scene)
@@ -1050,6 +1099,18 @@ void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
     editor_.edit("Change Launch Quantization",
                  [&] { project_.set_launch_quantization(quantization); });
+}
+
+void GridModel::set_clip_launch_mode(std::size_t track, std::size_t scene,
+                                     engine::LaunchMode mode)
+{
+    editor_.edit("Change Launch Mode", [&] {
+        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
+            project_.set_midi_clip_launch_mode(track_id(track), scene, mode);
+        } else {
+            project_.set_clip_launch_mode(track_id(track), scene, mode);
+        }
+    });
 }
 
 std::optional<engine::LaunchQuantization>

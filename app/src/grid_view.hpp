@@ -92,6 +92,10 @@ public:
     void group_selected();
     void ungroup_selected();
     void launch_selected();
+    // The same with a key, which goes down and up (GRID-30).
+    void press_launch_selected();
+    void release_launch();
+    void focusLost(FocusChangeType cause) override;
     // Says something under the Grid (empty clears it).
     void show_message(const std::string& message);
 
