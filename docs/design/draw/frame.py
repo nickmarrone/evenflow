@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The main window at any size: what stands where, and what gives way."""
-import math
+import copy
 
 from kit import Canvas, text_width
-from parts import (arrow_down, button, chip, cv_large, cv_row, field, meter_pair, num, overview, param, play_sign, scene, segments, slider, slot, source_row, stop_mark, strip, tabs,
-                   track_head, volt_bar, warn_sign)
+from parts import button, chip, cv_large, cv_row, field, fold_button, num, overview, play_sign, scene, segments, slider, slot, source_row, strip, tabs, track_head, volt_bar, warn_sign
 from projects import Track
+import devices
 
 TOP, STATUS, GAP = 52, 30, 6
 
@@ -15,7 +15,7 @@ class Plan:
     strips keep only level, Mute and Solo, then the lower area gets shorter, and
     the Grid shrinks last."""
 
-    def __init__(self, w, h, perform, project, left=None, timeline=False):
+    def __init__(self, w, h, perform, project, left=None, lower=None):
         self.w, self.h, self.perform = w, h, perform
         self.left_open = left if left is not None else w >= 1600
         self.left = 244 if self.left_open else 76 if perform else 40
@@ -26,7 +26,7 @@ class Plan:
         self.wait = 44 if perform else 0
         self.slot_h, self.pitch = (42, 44) if perform else (24, 26)
         n = len(project.returns)
-        self.rows = [] if perform else ['Pan'] + ['Send ' + r.name[0] for r in project.returns] + ['Input', 'Output']
+        self.rows = [] if perform else ['Pan'] + ['Send ' + r.name[0] for r in project.returns] + ['Input', 'Taken at', 'Output', 'Delay', 'Macro 1', 'Macro 2']
         small = 130 if perform else 112
         pref, least = (134, 92) if perform else (344, 252)
         body = h - TOP - STATUS - 28 - self.head - self.wait - 4 * GAP
@@ -38,7 +38,8 @@ class Plan:
         self.compact = perform or fit < min(4, len(self.rows))
         self.rows_seen = 0 if self.compact else min(fit, len(self.rows))
         self.strip = small if self.compact else 130 + 26 * self.rows_seen
-        self.lower = max(least, min(pref, body - self.strip - want))
+        everything = lower == 'all'  # the lower area fills the window
+        self.lower = lower if lower and not everything else max(least, min(pref, body - self.strip - want))
         # whole Scenes only; what is left over goes to the lower area
         self.scenes = max(1, int((body - self.strip - self.lower + 2) // self.pitch))
         self.grid = self.scenes * self.pitch
@@ -60,6 +61,10 @@ class Plan:
         self.y_mix = self.y_grid + self.grid + GAP - 2
         self.y_low = self.y_mix + self.strip + GAP
         self.y_status = h - STATUS
+        self.filled = everything
+        if everything:
+            self.y_low = TOP + GAP
+            self.lower = self.y_status - self.y_low - GAP
 
 
 def widths(p, tracks, first=0):
@@ -73,12 +78,24 @@ def widths(p, tracks, first=0):
     return [w + wider for w in ws], n
 
 
-def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None):
-    p = Plan(w, h, perform, project, left)
+def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device'):
+    if title and title[1].startswith('Scene'):
+        project = copy.copy(project)
+        project.selected_slot = None
+    if select:
+        project = copy.copy(project)
+        project.selected = select
+        s = next(t for t in project.tracks if t.name == select)
+        project.selected_slot = (select, 3)
+        project.launch = (s.clips[3], s.colour, project.launch[2])
+    p = Plan(w, h, perform, project, left, lower_h)
+    p.content, p.more, p.title, p.add = content, more, title, add
     c = Canvas(name, w, h)
+    c.map = mapping
     transport(c, p, project, later)
     left_panel(c, p, project, later)
-    grid(c, p, project, first, later)
+    if not p.filled:
+        grid(c, p, project, first, later)
     lower(c, p, project, tab)
     status(c, p, project)
     return c, p
@@ -204,12 +221,6 @@ def left_panel(c, p, pr, later):
                 cv_row(c, 8, y + 26 + i * 26, W, i, it, i == 3)
 
 
-def fold_button(c, x, y, opened, w=28):
-    c.box(x, y, w, 26, 'field', r=3, stroke='edge', name='Fold the panel', edge=True)
-    c.path(x + w / 2 - 6, y + 8, 'M5 0L0 5L5 10M11 0L6 5L11 10' if opened else 'M0 0L5 5L0 10M6 0L11 5L6 10', stroke='ink', sw=1.8, name='Fold')
-    c.target(x, y, w, 26, 'Fold the panel')
-
-
 def rail(c, p, pr, top, H):
     """The panel folded: the Sources' tags, and the CV outputs with their voltage."""
     w = p.left - 1
@@ -307,8 +318,12 @@ def grid(c, p, pr, first, later):
         with c.area('Scenes', p.gx, p.y_grid, p.scene_w, p.grid, clip=True):
             for i in range(p.scenes):
                 scene(c, p.gx, p.y_grid + i * p.pitch, p.scene_w, p.slot_h, i, pr.scenes[i], i == pr.playing_scene, big)
+                if p.title and p.title[1] == f'Scene {i + 1}':
+                    c.box(p.gx + 1, p.y_grid + i * p.pitch + 1, p.scene_w - 2, p.slot_h - 2, None, stroke='ink', sw=2, name='Selected')
         if p.rows:
             names(c, p)
+        elif not p.perform:
+            button(c, p.gx + 6, p.y_mix + p.strip - 28, p.scene_w - 12, 24, 'Show all rows')
         x = p.tx
         cut = p.tx + p.tracks_w
         with c.area('Tracks', p.tx - 3, p.y_head, p.tracks_w + 6, p.y_low - p.y_head, clip=True):
@@ -343,13 +358,15 @@ def names(c, p):
         cy = y + k * 26 + 13
         label = r
         c.text(p.gx + 10, cy, label, 13, fill='muted')
+        if r.startswith('Macro') and r != 'Macro 1' or r == 'Taken at':
+            continue
         if r.startswith('Send'):
             if done:
                 continue
             done = True
             what = 'Sends'
         else:
-            what = r + 's'
+            what = 'Macros' if r == 'Macro 1' else r + 's'
         if r == 'Pan':
             continue
         button(c, p.gx + p.scene_w - 44, cy - 12, 38, 24, 'Hide', name='Hide ' + what)
@@ -536,8 +553,9 @@ def lower(c, p, pr, tab):
         t = next(q for q in pr.tracks if q.name == pr.selected)
         kind = {'Audio': 'Audio Track', 'MIDI': 'MIDI Track', 'CV': 'MIDI Track'}[t.kind]
         cy = y + 20
-        c.box(x0 + 10, cy - 9, 5, 18, 'track ' + t.colour, name='Colour')
-        tw = c.text(x0 + 22, cy, t.name, 18, 600)
+        name, kind, colour = p.title or (t.name, kind, t.colour)
+        c.box(x0 + 10, cy - 9, 5, 18, colour if ' ' in colour else 'track ' + colour, name='Colour')
+        tw = c.text(x0 + 22, cy, name, 18, 600)
         c.text(x0 + 22 + tw + 8, cy + 1, kind, 13, fill='muted')
         names_ = ['Controls', 'Devices'] if p.perform else ['Chain', 'Clip', 'Scene', 'Source']
         end = tabs(c, x0 + 210, y + 6, names_, tab or names_[0], 28, 15 if p.perform else 14)
@@ -550,15 +568,18 @@ def lower(c, p, pr, tab):
             c.box(r + 4, y + 15 + k * 4, 20, 2, 'edge', name='Grip', edge=k == 1)
         c.target(r, y + 7, 28, 26, 'Drag taller')
         if not p.perform:
-            r -= 90
-            button(c, r, y + 7, 82, 26, '+ Device')
+            for label, wd in ((p.add, 82),) * bool(p.add) + tuple(p.more):
+                r -= wd + 8
+                button(c, r, y + 7, wd, 26, label)
         c.box(x0, y + 34, W, 1, 'line', name='Line')
-        if p.perform:
+        if p.content:
+            p.content(c, x0 + 8, y + 42, W - 16, H - 50, pr, t, (end, y + 7, r - 10))
+        elif p.perform:
             controls(c, x0, y + 40, W, H - 46)
         elif pr.empty:
             c.text(x0 + 22, y + 64, 'No Devices yet. Add an effect, or an Instrument on a MIDI Track.', 14, fill='muted')
         else:
-            chain(c, x0 + 8, y + 42, W - 16, H - 50, t)
+            devices.sketch(c, x0 + 8, y + 42, W - 16, H - 50, t)
 
 
 TILES = [('Tone', '62 %', .62, None), ('Space', '35 %', .35, None), ('Motion', '48 %', .48, None), ('Dirt', '12 %', .12, None),
@@ -590,85 +611,6 @@ def controls(c, x0, y, W, H):
             c.box(x + 9 + gw * m[3], gy, gw * (m[4] - m[3]), gh, 'source ' + m[1], name='Range')
             c.box(x + 6 + gw * q, gy - 3, 8, gh + 6, 'ground', r=1, stroke='ink', sw=2, name='Handle')
         c.target(x, yy, w, h, l)
-
-
-FILTER = [('Type', 'Low pass', 'menu'), ('Slope', '24 dB', 'menu'), ('Frequency', '1.84 kHz', .58, ('L1', 'LFO', 'Offset', .34, .82)), ('Resonance', '31 %', .31), ('Drive', '4.0 dB', .3),
-          ('Envelope', '0 %', .5), ('Attack', '10 ms', .2), ('Release', '200 ms', .4), ('LFO', '0 %', .5), ('LFO Wave', 'Sine', 'menu'),
-          ('LFO Sync', '', 'on'), ('LFO Cycle', '1/4', 'menu'), ('LFO Rate', '1.0 Hz', .4), ('Stereo Phase', '0°', .02), ('Mix', '100 %', 1)]
-DELAY = [('Sync', '', 'on'), ('Link', '', 'on'), ('Left Note', '3/16', 'menu'), ('Right Note', '3/16', 'menu'), ('Offset', '0 %', .5),
-         ('Feedback', '42 %', .42, ('F1', 'Follower', 'Range', .2, .7)), ('Ping-pong', '', 'off'), ('Change', 'Fade', 'menu'), ('Freeze', '', 'off'), ('Mix', '25 %', .25),
-         ('Low Cut', '', 'on'), ('Low Cut Freq', '180 Hz', .3), ('High Cut', '', 'on'), ('High Cut Freq', '7.2 kHz', .8)]
-PLUGIN = [('Detune', '12 ct', .4), ('Attack', '480 ms', .55), ('Release', '2.1 s', .7), ('Spread', '64 %', .64, ('E1', 'Envelope', 'Offset', .64, .9)), ('Level', '−3.0 dB', .8)]
-
-
-def chain(c, x, y, W, H, t):
-    audio = t.kind == 'Audio'
-    cards = [] if audio else [('Instrument', PLUGIN, 190, True)]
-    cards += [('Filter', FILTER, None, True), ('Delay', DELAY, None, True)]
-    per = max(1, int((H - 34) // 34))
-    end = x + W
-    if not audio:
-        with c.area('Notes in', x, y, 104, H, 'panel', r=4):
-            c.text(x + 10, y + 16, 'Notes in', 14, 600)
-            field(c, x + 8, y + 34, 88, 24, 'All ports', menu=True)
-            field(c, x + 8, y + 62, 88, 24, 'All ch', menu=True)
-        x += 110
-    for name, ps, w, on in cards:
-        cols = math.ceil(len(ps) / per)
-        w = max(w or 0, cols * 142 + (cols + 1) * 12)
-        if x + w > end - 46 * (2 + len(cards) - 1 - [q[0] for q in cards].index(name)) + 6:
-            folded(c, x, y, 40, H, name, on)
-            x += 46
-            continue
-        with c.area(name, x, y, w, H, 'panel', r=4):
-            card_head(c, x, y, w, name, on)
-            for i, q in enumerate(ps):
-                cw = (w - 12 * (cols + 1)) / cols
-                param(c, x + 12 + (i // per) * (cw + 12), y + 33 + (i % per) * 34, cw, q)
-        x += w + 6
-    for name, on in (('Reverb', True), ('Utility', False)):
-        if x + 40 > end:
-            break
-        folded(c, x, y, 40, H, name, on)
-        x += 46
-
-
-def power(c, x, y, on, name):
-    c.dot(x + 6, y + 6, 14, 'live' if on else None, None if on else 'edge', 2, name + ' on', edge=True)
-    if on:
-        c.box(x + 12, y + 9, 2, 5, 'ink on light', name='On')
-    c.target(x, y, 26, 26, name + ' On')
-
-
-def card_head(c, x, y, w, name, on):
-    c.box(x, y + 31, w, 1, 'line', name='Line')
-    power(c, x + 4, y + 3, on, name)
-    r = x + w - 30
-    fold_button(c, r, y + 3, True, 26)
-    r -= 28
-    for k in range(3):
-        c.dot(r + 5 + k * 6, y + 14, 4, 'ink', name='More')
-    c.target(r, y + 3, 26, 26, name + ' menu')
-    if w > 300:
-        r -= 78
-        c.box(r, y + 4, 74, 24, 'field', r=3, stroke='edge', name='Presets', edge=True)
-        c.text(r + 8, y + 16, 'Presets', 13)
-        arrow_down(c, r + 58, y + 16)
-        c.target(r, y + 4, 74, 24, name + ' Presets')
-        r -= 56
-        segments(c, r, y + 4, ['A', 'B'], 'A', 24, 13, [26, 26], name + ' state')
-    c.text(x + 32, y + 16, name, 15, 600, width=r - x - 36)
-
-
-def folded(c, x, y, w, H, name, on):
-    with c.area(name + ', folded', x, y, w, H, 'panel', r=4):
-        fold_button(c, x + 6, y + 3, False)
-        power(c, x + 7, y + 32, on, name)
-        c.text(x + 13, y + H - 10, name, 14, 600, 'ink' if on else 'muted', up=True)
-        if not on:
-            c.text(x + w / 2, y + 66, 'Off', 13, 600, 'muted', 'centre')
-        else:
-            meter_pair(c, x + 23, y + 64, H - 74, .6, 5)
 
 
 # ---------------------------------------------------------------- the status bar

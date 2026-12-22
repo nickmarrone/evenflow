@@ -85,6 +85,7 @@ class Canvas:
         self.stack = [(self.root, 0, 0, (0, 0, w, h))]
         self.flat = [dict(kind='box', box=(0, 0, w, h), fill=fill, clip=(0, 0, w, h))]
         self.targets, self.cut = [], []
+        self.map = None  # (tag, kind) of the Source that waits for a Destination
 
     def _c(self, name):
         return {'$var': name} if name else 'none'
