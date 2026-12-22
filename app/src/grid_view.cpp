@@ -21,6 +21,12 @@ namespace evenflow::app {
 
 namespace {
 
+// How far along a bar of this width is, as it is drawn: still a part of it, from 0 to 1.
+double in_whole_pixels(double progress, int width)
+{
+    return width > 0 ? std::floor(progress * width) / width : 0.0;
+}
+
 namespace layout = grid_layout;
 
 constexpr int refreshes_per_second = 30;
@@ -457,7 +463,10 @@ public:
                 if (slot.playing) {
                     parts.push_back({.role = "progress",
                                      .name = part.name,
-                                     .value = juce::String(100.0 * slot.progress, 1) + " %",
+                                     .value = juce::String(100.0 * in_whole_pixels(
+                                                               slot.progress, part.bounds.getWidth()),
+                                                           1)
+                                              + " %",
                                      .bounds = part.bounds});
                 }
                 for (const auto& [role, left] : {std::pair{"starts in", slot.pending_left},
@@ -1268,7 +1277,7 @@ std::vector<GridView::SeenSlot> GridView::visible_slots() const
                          slot_selected && selection.track == columns[column]
                              && selection.scene == scene};
             // Its bar moves by whole pixels.
-            one.slot.progress = std::floor(one.slot.progress * bounds.getWidth());
+            one.slot.progress = in_whole_pixels(one.slot.progress, bounds.getWidth());
             seen.push_back(std::move(one));
         }
     }
