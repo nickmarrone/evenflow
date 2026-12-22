@@ -10,6 +10,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -25,6 +26,8 @@ public:
     void start_block(const ModulationTime& time) noexcept EVENFLOW_REALTIME;
     // The output for the next frame, from 0 to 1.
     [[nodiscard]] double next() noexcept EVENFLOW_REALTIME;
+    // The outputs for the next frames, as next() would give them.
+    void run(std::span<double> outputs) noexcept EVENFLOW_REALTIME;
 
     // From the next frame: starts it, from where it is unless it is set to start
     // from 0 (ENV-5), with its peak scaled by `velocity`, from 0 to 1, as much as
@@ -51,6 +54,9 @@ public:
     }
 
 private:
+    // Ends the stages whose time is over.
+    void pass_stages() noexcept EVENFLOW_REALTIME;
+
     struct Running {
         Stage stage = Stage::idle;
         // How long it has been in its stage, in seconds.

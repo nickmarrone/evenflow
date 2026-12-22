@@ -122,6 +122,34 @@ double LfoPlayer::next() noexcept EVENFLOW_REALTIME
     return now.output;
 }
 
+void LfoPlayer::run(std::span<double> outputs) noexcept EVENFLOW_REALTIME
+{
+    Running& now = running_;
+    const bool plain = !lfo_.hold && lfo_.waveform != LfoWaveform::random && lfo_.jitter == 0.0
+                       && lfo_.smooth <= 0.0 && now.leaving.settled()
+                       && now.leaving.value() == 0.0;
+    if (!plain || outputs.empty()) {
+        for (double& output : outputs) {
+            output = next();
+        }
+        return;
+    }
+    for (double& output : outputs) {
+        double place = now.phase + offset_;
+        if (!(place >= 0.0 && place < 1.0)) {
+            place -= std::floor(place);
+        }
+        output = place;
+        now.phase += step_;
+        if (!(now.phase >= 0.0 && now.phase < 1.0)) {
+            wrap();
+        }
+    }
+    lfo_outputs(lfo_, outputs);
+    now.started = true;
+    now.output = now.smoothed = outputs.back();
+}
+
 void LfoPlayer::retrigger() noexcept EVENFLOW_REALTIME
 {
     if (!lfo_.synced && !held()) {

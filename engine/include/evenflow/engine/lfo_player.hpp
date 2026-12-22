@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -29,6 +30,8 @@ public:
         EVENFLOW_REALTIME;
     // The output for the next frame, from -1 to +1.
     [[nodiscard]] double next() noexcept EVENFLOW_REALTIME;
+    // The outputs for the next frames, as next() would give them.
+    void run(std::span<double> outputs) noexcept EVENFLOW_REALTIME;
 
     // Runs on from the next frame with these settings, which modulation moves
     // (MOD-19). Where its output is no longer the same, it goes over to the new one

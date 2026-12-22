@@ -6,7 +6,10 @@
 
 #include "setting_limits.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -116,7 +119,7 @@ double EnvelopePlayer::at(double done) const noexcept EVENFLOW_REALTIME
     return 0.0;
 }
 
-double EnvelopePlayer::next() noexcept EVENFLOW_REALTIME
+void EnvelopePlayer::pass_stages() noexcept EVENFLOW_REALTIME
 {
     Running& now = running_;
     // Past the end of its stage, it goes on into the next by as much: a stage that
@@ -127,6 +130,12 @@ double EnvelopePlayer::next() noexcept EVENFLOW_REALTIME
         now.from = end(now.stage);
         now.stage = after(now.stage);
     }
+}
+
+double EnvelopePlayer::next() noexcept EVENFLOW_REALTIME
+{
+    pass_stages();
+    Running& now = running_;
     const double stage_length = length(now.stage);
     now.value = at(stage_length > 0.0 && stage_length < std::numeric_limits<double>::infinity()
                        ? now.elapsed / stage_length
@@ -135,6 +144,57 @@ double EnvelopePlayer::next() noexcept EVENFLOW_REALTIME
         now.elapsed += seconds_per_frame_;
     }
     return now.value;
+}
+
+void EnvelopePlayer::run(std::span<double> outputs) noexcept EVENFLOW_REALTIME
+{
+    Running& now = running_;
+    for (std::size_t n = 0; n < outputs.size();) {
+        pass_stages();
+        const double stage_length = length(now.stage);
+        if (stage_length == std::numeric_limits<double>::infinity()) {
+            // It waits. How long it has does not matter.
+            now.value = at(0.0);
+            std::fill(outputs.begin() + static_cast<std::ptrdiff_t>(n), outputs.end(), now.value);
+            return;
+        }
+        const Running stage = now;
+        double elapsed = now.elapsed;
+        const std::size_t first = n;
+        for (; n < outputs.size() && elapsed < stage_length; ++n) {
+            outputs[n] = elapsed / stage_length;
+            elapsed += seconds_per_frame_;
+        }
+        const auto frames = outputs.subspan(first, n - first);
+        // As at() does it, with what stays the same worked out once.
+        const auto curved = [&](double from, double by, double curve) noexcept EVENFLOW_REALTIME {
+            const Bend bend(curve);
+            for (double& output : frames) {
+                output = from + by * bend.of(output);
+            }
+        };
+        switch (stage.stage) {
+        case Stage::attack:
+            curved(stage.from, stage.peak - stage.from, envelope_.attack_curve);
+            break;
+        case Stage::decay:
+            curved(stage.from, end(Stage::decay) - stage.from, envelope_.decay_curve);
+            break;
+        case Stage::release: {
+            const Bend bend(envelope_.release_curve);
+            for (double& output : frames) {
+                output = stage.from * (1.0 - bend.of(output));
+            }
+            break;
+        }
+        case Stage::delay:
+        case Stage::hold:
+        case Stage::sustain:
+        case Stage::idle: std::ranges::fill(frames, at(0.0)); break;
+        }
+        now.elapsed = elapsed;
+        now.value = frames.back();
+    }
 }
 
 } // namespace evenflow::engine
