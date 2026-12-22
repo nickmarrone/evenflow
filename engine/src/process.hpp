@@ -41,6 +41,19 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
 // Quotes one argument of a command line the way CommandLineToArgvW and the C
 // runtime read it back.
 std::wstring quote_argument(const std::wstring& argument);
+
+// A child process and its HANDLE, which the caller closes; or without one, the system's
+// error.
+struct StartedChild
+{
+    void* process = nullptr;
+    unsigned long id = 0;
+    unsigned long error = 0;
+};
+
+// Starts `executable` with no console, input or output. It inherits nothing else of this
+// process: a file open here is not open there.
+StartedChild start_child(const std::filesystem::path& executable, std::wstring command_line);
 #endif
 
 } // namespace evenflow::engine::detail

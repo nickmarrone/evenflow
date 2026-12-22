@@ -51,7 +51,8 @@ void flush_file(const std::filesystem::path& file);
 void flush_folder(const std::filesystem::path& folder);
 
 // Renames `from` over `to` in one step, replacing `to` if it exists. Both must
-// be in the same folder (or at least on the same file system).
+// be in the same folder (or at least on the same file system). On Windows it waits,
+// for up to a second, while something else has `to` open.
 void replace_file(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // Makes `folder` and any missing folders above it, flushing the folder above
