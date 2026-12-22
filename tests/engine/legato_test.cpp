@@ -123,21 +123,22 @@ TEST_CASE("Stretched loops swapped with Legato at any moment stay in phase",
     const double bpm = high_quality ? 120.0 : GENERATE(120.0, 100.0, 133.37);
     CAPTURE(high_quality, bpm);
     Loops whole(high_quality, bpm);
-    whole.play(2'500, [&](Tick now) { whole.player.launch(whole.clips[0], now, 0); });
+    whole.play(2'500, [&](Tick now) { whole.player.launch(whole.clips[0], now, LaunchQuantization::none()); });
 
     Loops swapped(high_quality, bpm);
-    swapped.play(301, [&](Tick now) { swapped.player.launch(swapped.clips[0], now, 0); });
+    swapped.play(301, [&](Tick now) { swapped.player.launch(swapped.clips[0], now, LaunchQuantization::none()); });
     // At once, in the first pass and in the second.
-    swapped.play(802, [&](Tick now) { swapped.player.launch(swapped.clips[1], now, 0); });
+    swapped.play(802, [&](Tick now) { swapped.player.launch(swapped.clips[1], now, LaunchQuantization::none()); });
     REQUIRE(swapped.player.playing() == ClipId{2});
     CHECK(std::abs(swapped.progress() - std::fmod(1'103.0 * 128.0 * bpm / 120.0 / 96'000.0, 1.0))
           < 1.0e-6);
     std::swap(swapped.clips[0].legato, swapped.clips[1].legato);
-    swapped.play(397, [&](Tick now) { swapped.player.launch(swapped.clips[0], now, 0); });
+    swapped.play(397, [&](Tick now) { swapped.player.launch(swapped.clips[0], now, LaunchQuantization::none()); });
     swapped.clips[1].legato = true;
     // And on a boundary, inside a block.
     swapped.play(1'000, [&](Tick now) {
-        swapped.player.launch(swapped.clips[1], now, ticks_per_quarter_note / 3);
+        swapped.player.launch(swapped.clips[1], now,
+                               {.grid = QuantizationGrid::eighth_note, .triplet = true});
     });
     REQUIRE(swapped.player.playing() == ClipId{2});
 
@@ -155,11 +156,11 @@ TEST_CASE("A Legato launch that waits is got ready at the place it will start fr
           "[engine][GRID-36][PERF-1]")
 {
     Loops rig(true, 100.0);
-    rig.play(2 * rigs::slow_bar_blocks, [&](Tick now) { rig.player.launch(rig.clips[0], now, 0); });
+    rig.play(2 * rigs::slow_bar_blocks, [&](Tick now) { rig.player.launch(rig.clips[0], now, LaunchQuantization::none()); });
     const std::size_t before = rig.pushed.size();
     // Two and a half beats on, so in the middle of the loop.
     rig.play(200);
-    rig.play(600, [&](Tick now) { rig.player.launch(rig.clips[1], now, ticks_per_quarter_note / 2); });
+    rig.play(600, [&](Tick now) { rig.player.launch(rig.clips[1], now, {.grid = QuantizationGrid::eighth_note}); });
     REQUIRE(rig.player.playing() == ClipId{2});
     CHECK(rig.most_pushed(before) <= 4);
     const double played = static_cast<double>(rig.heard.size()) / rigs::slow_bar_frames;

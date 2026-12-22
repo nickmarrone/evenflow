@@ -22,6 +22,7 @@ ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, C
 std::string ProjectEditor::commit(std::string name, const std::function<std::string()>& make,
                                   Gesture gesture, Delivery delivery)
 {
+    follow_scenes();
     try {
         std::string refused = make();
         if (!refused.empty()) {
@@ -43,6 +44,13 @@ std::string ProjectEditor::commit(std::string name, const std::function<std::str
     }
 }
 
+void ProjectEditor::follow_scenes()
+{
+    while (const std::optional<engine::SceneChange> change = engine_.take_scene_change()) {
+        history_.set_unrecorded(change->tempo, change->time_signature);
+    }
+}
+
 void ProjectEditor::deliver(Delivery delivery)
 {
     switch (delivery.reach_) {
@@ -60,6 +68,7 @@ void ProjectEditor::deliver(Delivery delivery)
 
 bool ProjectEditor::undo()
 {
+    follow_scenes();
     if (!history_.undo()) {
         return false;
     }
@@ -69,6 +78,7 @@ bool ProjectEditor::undo()
 
 bool ProjectEditor::redo()
 {
+    follow_scenes();
     if (!history_.redo()) {
         return false;
     }
@@ -78,6 +88,7 @@ bool ProjectEditor::redo()
 
 bool ProjectEditor::go_to(std::size_t position)
 {
+    follow_scenes();
     if (!history_.go_to(position)) {
         return false;
     }

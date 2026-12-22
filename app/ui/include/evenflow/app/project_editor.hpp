@@ -135,13 +135,20 @@ public:
     bool redo();
     bool go_to(std::size_t position);
 
-    // Call regularly: hands over what a drag held back, when it is due.
-    void poll() noexcept { hand_over_.poll(); }
+    // Call regularly: hands over what a drag held back, when it is due, and gives the
+    // Project the tempo and the time signature of a Scene that has started (GRID-46), which
+    // is no step.
+    void poll()
+    {
+        follow_scenes();
+        hand_over_.poll();
+    }
 
 private:
     std::string commit(std::string name, const std::function<std::string()>& make,
                        Gesture gesture, Delivery delivery);
     void deliver(Delivery delivery);
+    void follow_scenes();
     // For the step of a change of the plugin of `device`.
     [[nodiscard]] std::optional<bool> plugin_in_b(engine::DeviceId device) const;
     void record_parameter(engine::DeviceId device, std::uint32_t parameter, double before,

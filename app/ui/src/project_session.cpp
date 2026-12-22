@@ -263,6 +263,9 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);
     engine_.transport().set_tempo(project_->tempo());
+    while (engine_.take_scene_change()) {
+        // Of the Project before.
+    }
     editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);

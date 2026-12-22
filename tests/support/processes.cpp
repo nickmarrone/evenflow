@@ -3,7 +3,9 @@
 #include "processes.hpp"
 
 #include <fcntl.h>
+#include <sys/ipc.h>
 #include <sys/prctl.h>
+#include <sys/shm.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -177,6 +179,32 @@ bool ChildProcess::wait_for_exit(milliseconds timeout)
     return wait_until([this] { return !running(); }, timeout);
 }
 
+namespace {
+
+// Frees the shared memory that `process` made for itself and, being killed, left behind:
+// JUCE's window images, 5 MB and more each time, which nothing else would free before the
+// machine restarts. What a server still has attached goes once it lets go.
+void free_shared_memory_of(pid_t process)
+{
+    std::ifstream segments("/proc/sysvipc/shm");
+    std::string line;
+    std::getline(segments, line); // the heading
+    while (std::getline(segments, line)) {
+        std::istringstream fields(line);
+        long key = 0;
+        int id = 0;
+        std::string permissions;
+        std::string size;
+        pid_t creator = 0;
+        if (fields >> key >> id >> permissions >> size >> creator && key == IPC_PRIVATE
+            && creator == process) {
+            ::shmctl(id, IPC_RMID, nullptr);
+        }
+    }
+}
+
+} // namespace
+
 void ChildProcess::kill_now()
 {
     if (pid_ > 0 && running()) {
@@ -184,6 +212,7 @@ void ChildProcess::kill_now()
         int status = 0;
         ::waitpid(pid_, &status, 0);
         exit_code_ = 128 + SIGKILL;
+        free_shared_memory_of(pid_);
     }
 }
 

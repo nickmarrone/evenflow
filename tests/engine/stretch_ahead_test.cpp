@@ -42,7 +42,7 @@ void do_steps(std::span<Stretcher* const> waiting)
 
 void launch_at_once(Rig& rig, std::size_t clip = 0)
 {
-    rig.play(1, [&](Tick now) { rig.player.launch(rig.clips[clip], now, 0); });
+    rig.play(1, [&](Tick now) { rig.player.launch(rig.clips[clip], now, LaunchQuantization::none()); });
 }
 
 // A clip that plays, launched again, changed for the other, stopped and launched
@@ -59,7 +59,7 @@ void play_session(Rig& rig)
     launch_at_once(rig, 1);
     rig.play(150);
     rig.transport.set_tempo(Tempo::from_bpm(71.0));
-    rig.play(150, [&](Tick now) { rig.player.stop(now, 0); });
+    rig.play(150, [&](Tick now) { rig.player.stop(now, LaunchQuantization::none()); });
     rig.play(slow_bar_blocks, [&](Tick now) { rig.launch(0, now); });
     rig.play(900);
 }
@@ -232,7 +232,7 @@ TEST_CASE("A clip that stops leaves no step behind", "[engine][PERF-1]")
         launch_at_once(rig, static_cast<std::size_t>(round % 2));
         rig.play(static_cast<std::size_t>(3 + round));
     }
-    rig.play(10, [&](Tick now) { rig.player.stop(now, 0); });
+    rig.play(10, [&](Tick now) { rig.player.stop(now, LaunchQuantization::none()); });
     CHECK(rig.player.idle());
     CHECK(rig.left_over.back() == 0);
     std::vector<Stretcher*> taken;

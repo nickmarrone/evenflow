@@ -26,10 +26,10 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 
 ## Scene tempo and time signature
 
-- **GRID-45** A Scene may have a tempo, a time signature, or both ([TR-4](../m1/02-transport-and-grid.md), [TR-5](../m1/02-transport-and-grid.md)). Each takes effect at the moment the Scene's clips start. A Scene without one leaves it as it is.
-- **GRID-46** A tempo or time signature set by a Scene becomes the Project's, as though the user had typed it, but it is not an undo step, since launches are not undoable ([PRJ-30](../m1/08-project.md)) *(proposed)*.
+- **GRID-45** A Scene may have a tempo, a time signature, or both ([TR-4](../m1/02-transport-and-grid.md), [TR-5](../m1/02-transport-and-grid.md)). Each takes effect at the moment the Scene's clips start. A Scene without one leaves it as it is. If the Scene's launch is cancelled, or another Scene's takes its place, before then, nothing changes; neither does launching only a Group's Slot in the Scene ([GRP-6](02-routing.md)) *(proposed)*.
+- **GRID-46** A tempo or time signature set by a Scene becomes the Project's, as though the user had typed it, but it is not an undo step, since launches are not undoable ([PRJ-30](../m1/08-project.md)). Undoing an edit of something else leaves it as the Scene set it *(proposed)*.
 - **GRID-47** While Evenflow follows an incoming MIDI clock, a Scene's tempo is ignored and shown as such ([SYNC-10](../m1/07-cv-and-sync.md)).
-- **TR-13** A time signature that changes while the transport runs starts a new bar at that moment. Bars, and with them launch boundaries, the metronome's downbeats and synced Modulators counted in bars, are counted from the last change; until there is one they are counted from tick 0, as in [TR-12](../m1/02-transport-and-grid.md). Returning the position to the start forgets the changes, and the signature stays what it last was *(proposed)*.
+- **TR-13** A time signature that changes while the transport runs starts a new bar at that moment. Bars, and with them launch boundaries, the metronome's downbeats and synced Modulators counted in bars, are counted from the last change; until there is one they are counted from tick 0, as in [TR-12](../m1/02-transport-and-grid.md). A launch that waits then does so for a boundary of the new bars. Returning the position to the start forgets the changes, and the signature stays what it last was *(proposed)*.
 
 ## Moving inside a playing clip
 

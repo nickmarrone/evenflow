@@ -76,5 +76,13 @@ static_assert(ticks_per_quarter_note % 8 == 0 && ticks_per_quarter_note / 8 % 3 
     }
     return (t + step - 1) / step * step;
 }
+// The same for the boundaries of `quantization`, counted as `meter`'s bars are (TR-13).
+[[nodiscard]] constexpr Tick next_launch_boundary(Tick t, const LaunchQuantization& quantization,
+                                                  const Meter& meter) noexcept
+{
+    return meter.origin
+           + next_launch_boundary(t - meter.origin,
+                                  quantization.step(meter.signature.ticks_per_bar()));
+}
 
 } // namespace evenflow::engine

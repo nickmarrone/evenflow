@@ -66,6 +66,34 @@ struct TimeSignature {
                        .tick = t % per_beat};
 }
 
+// Where the bars are (TR-13): those of `signature`, counted from tick `origin`, where
+// it last changed, and from 0 until it has. `bars_before` bars, the last of them maybe
+// cut short, came before that.
+struct Meter {
+    TimeSignature signature{};
+    Tick origin = 0;
+    std::int64_t bars_before = 0;
+
+    // With a new bar of another time signature at tick `at` (>= origin).
+    [[nodiscard]] constexpr Meter changed(const TimeSignature& to, Tick at) const noexcept
+    {
+        const Tick bar = signature.ticks_per_bar();
+        return {.signature = to,
+                .origin = at,
+                .bars_before = bars_before + (at - origin + bar - 1) / bar};
+    }
+
+    friend constexpr bool operator==(const Meter&, const Meter&) noexcept = default;
+};
+
+[[nodiscard]] constexpr BarBeatTick bar_beat_tick(Tick t, const Meter& meter) noexcept
+{
+    BarBeatTick at =
+        bar_beat_tick(t > meter.origin ? t - meter.origin : 0, meter.signature);
+    at.bar += meter.bars_before;
+    return at;
+}
+
 // A tempo, between 20 and 999 BPM in steps of 0.01 BPM, default 120 (TR-4).
 // Kept as a whole number of hundredths of a BPM, so every tempo the user can
 // set is exact and converts to samples without rounding (see TickRate).

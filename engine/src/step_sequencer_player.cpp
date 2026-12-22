@@ -16,6 +16,7 @@ StepSequencerPlayer::StepSequencerPlayer(const StepSequencer& sequencer, Tick ti
 void StepSequencerPlayer::start_block(const ModulationTime& time) noexcept EVENFLOW_REALTIME
 {
     time_ = time;
+    ticks_per_bar_ = time.ticks_per_bar;
     set_step();
     if (sequencer_.synced) {
         follow(time);
@@ -42,7 +43,7 @@ void StepSequencerPlayer::follow(const ModulationTime& time) noexcept EVENFLOW_R
     // A little ahead, so that rounding never makes a step a frame late.
     constexpr double ahead = 1.0e-9;
     const Tick length = sequencer_.length.ticks(ticks_per_bar_);
-    const Tick tick = std::max<Tick>(time.tick, 0);
+    const Tick tick = std::max<Tick>(time.counted(sequencer_.length.bars > 0), 0);
     running_.played = tick / length;
     running_.into = (static_cast<double>(tick % length) + time.into_tick)
                         / static_cast<double>(length)

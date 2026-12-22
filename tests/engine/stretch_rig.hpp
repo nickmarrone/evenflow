@@ -138,7 +138,7 @@ struct Rig {
                         .loop = true,
                         .loop_end_tick = static_cast<double>(bar)});
         return {.id = ClipId{id},
-                .launch_step = bar,
+                .launch_quantization = {},
                 .content = AudioClipNode{
                     .audio = std::make_shared<const AudioData>(
                         rate, std::vector<std::vector<float>>{samples}),
@@ -182,7 +182,7 @@ struct Rig {
     {
         play(blocks, [](Tick) {});
     }
-    void launch(std::size_t clip, Tick asked) { player.launch(clips[clip], asked, bar); }
+    void launch(std::size_t clip, Tick asked) { player.launch(clips[clip], asked, LaunchQuantization{}); }
 
     [[nodiscard]] int most_pushed(std::size_t from = 0) const
     {

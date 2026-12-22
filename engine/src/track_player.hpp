@@ -10,6 +10,7 @@
 #include "track_notes.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -29,9 +30,8 @@ struct ClipNode {
     ClipId id{};
     // An inactive clip does not play when launched (AUD-46).
     bool active = true;
-    // Ticks between the boundaries a launch waits for: the clip's own launch
-    // quantization or else the Project's (TR-11); 0 for at once.
-    Tick launch_step = 0;
+    // The clip's own, or else the Project's (TR-11).
+    LaunchQuantization launch_quantization = LaunchQuantization::none();
     LaunchMode launch_mode = LaunchMode::trigger;
     // Starts as far in as the clip it replaces is (GRID-36).
     bool legato = false;
@@ -54,13 +54,16 @@ struct ClipNode {
 class TrackPlayer {
 public:
     // Asked for at tick `asked`: plays `clip` from its start marker, in place of
-    // the clip playing until then, from the next boundary of `step` ticks, or at
-    // once if `step` is 0. Without `asked`, it waits for the transport to play, as
+    // the clip playing until then, from the next boundary of `quantization`, or at
+    // once without any. `tempo` is the one there will be then, if that is known to be
+    // another (GRID-45), so that it can be got ready. Without `asked`, it waits for the transport to play, as
     // if asked for then (TR-3). An inactive clip does nothing (AUD-46).
-    void launch(const ClipNode& clip, std::optional<Tick> asked, Tick step) noexcept
-        EVENFLOW_REALTIME;
+    void launch(const ClipNode& clip, std::optional<Tick> asked,
+                const LaunchQuantization& quantization,
+                std::optional<Tempo> tempo = std::nullopt) noexcept EVENFLOW_REALTIME;
     // The same for stopping the clip playing.
-    void stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
+    void stop(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
+        EVENFLOW_REALTIME;
 
     // Drops the launch or stop that waits, so that what plays plays on (GRID-41).
     void cancel() noexcept EVENFLOW_REALTIME;
@@ -76,6 +79,9 @@ public:
     // on if the song position moved under it, when what waits does so for a
     // boundary from there (SYNC-12).
     void follow_transport(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // A part of that, and all there is to do before the rest of a block that a Scene's time
+    // signature splits: what waits does so for a boundary of the new bars (TR-13).
+    void follow_meter(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
 
     // After an edit: goes on with `clips`. The clip playing takes up its new
     // settings, or stops if it is gone or no longer active; a launch of such a
@@ -138,8 +144,10 @@ private:
         enum class Kind : std::uint8_t { none, launch, stop };
         Kind kind = Kind::none;
         ClipId clip{}; // for a launch
-        Tick step = 0; // for one that waits: ticks between the boundaries it may take
-        Tick tick = 0; // and its boundary,
+        // For one that waits: the boundaries it may take,
+        LaunchQuantization quantization = LaunchQuantization::none();
+        Tick tick = 0; // the one it does,
+        std::optional<Tempo> tempo{}; // for a launch: see launch()
         bool held = false; // which is not known until the transport plays
     };
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
@@ -177,7 +185,13 @@ private:
     // After `done` took effect on its boundary: with Repeat held, the same waits for the
     // next, which may be in this block too.
     void repeat(const Action& done) noexcept EVENFLOW_REALTIME;
-    void ask(Action action, std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
+    void ask(Action action, std::optional<Tick> asked,
+             const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME;
+    // Ticks between its boundaries; 0 for at once.
+    [[nodiscard]] Tick step(const LaunchQuantization& quantization) const noexcept EVENFLOW_REALTIME
+    {
+        return quantization.step(meter_.signature.ticks_per_bar());
+    }
     // `action`, which this empties, on the frame about to be rendered.
     void carry_out(Action& action, std::span<const ClipNode> clips, std::size_t fade_frames,
                    double ticks_per_frame) noexcept EVENFLOW_REALTIME;
@@ -193,6 +207,7 @@ private:
     Action waiting_;
     Held held_;
     Since since_;
+    Meter meter_; // of the last block
     std::size_t block_left_ = 0; // frames of the block begun yet to render
     // Frames from here until waiting_ takes effect, or not_due if not in the
     // block begun.
@@ -200,6 +215,7 @@ private:
     // Frames from the end of the block begun until waiting_ launches its clip, or
     // not_due if that is further off than it takes to get ready.
     std::size_t lead_ = not_due;
+    double lead_rate_ = 0.0; // ticks per frame there, or 0 for the same as now
     std::array<Change, max_changes> changes_{};
     std::size_t change_count_ = 0;
     std::size_t due_change_ = 0; // which of them is waiting_'s

@@ -15,9 +15,9 @@ namespace {
 
 constexpr int refreshes_per_second = 30;
 
-juce::String format_position(engine::Tick tick, const engine::TimeSignature& signature)
+juce::String format_position(engine::Tick tick, const engine::Meter& meter)
 {
-    const auto position = engine::bar_beat_tick(tick, signature);
+    const auto position = engine::bar_beat_tick(tick, meter);
     return juce::String(position.bar) + "." + juce::String(position.beat) + "."
            + juce::String(position.tick).paddedLeft('0', 5);
 }
@@ -205,7 +205,7 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
-    position_.setText(format_position(state.tick, project_.time_signature()),
+    position_.setText(format_position(state.tick, state.meter),
                       juce::dontSendNotification);
     dropouts_.setText(format_dropouts(performance_.dropouts()), juce::dontSendNotification);
     cpu_.setText(format_cpu_load(performance_.cpu_load()), juce::dontSendNotification);

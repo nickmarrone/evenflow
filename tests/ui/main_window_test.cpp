@@ -93,6 +93,52 @@ TEST_CASE("The detail area shows what is selected", "[ui][UI-4]")
     app.wait_for({"component:Clip", "editor:Name"});
     app.click({"Grid", "track:Audio 1"});
     app.wait_value({"Chain", "Track"}, "Audio 1");
+
+    app.click({"Grid", "scene:2"});
+    app.wait_value({"component:Scene", "Scene shown"}, "2");
+    CHECK(app.part({"Show the Scene"}).on);
+    CHECK_FALSE(app.shows({"Chain"}));
+    app.click({"Show the chain"});
+    app.wait_value({"Chain", "Hint"}, "Select a track, or Main, to see its chain.");
+    app.click({"Show the Scene"});
+    app.wait_value({"component:Scene", "Scene shown"}, "2");
+}
+
+TEST_CASE("A Scene sets the tempo and the time signature as it starts",
+          "[ui][UI-36][GRID-45][GRID-46]")
+{
+    AppWindow app{{.sound = true}};
+    const Path sets_tempo{"component:Scene", "toggle:Sets the tempo"};
+    const Path tempo{"component:Scene", "slider:Scene tempo"};
+    const Path sets_signature{"component:Scene", "toggle:Sets the time signature"};
+    const Path beats{"component:Scene", "slider:Scene beats in a bar"};
+    const Path length{"component:Scene", "choice:Scene beat length"};
+    app.click({"Grid", "scene:2"});
+    app.wait_for(sets_tempo);
+    CHECK_FALSE(app.part(tempo).enabled);
+    CHECK_FALSE(app.part(beats).enabled);
+    app.click(sets_tempo);
+    app.wait_value({"Grid", "scene:2"}, "120 BPM");
+    app.set(tempo, "90");
+    app.wait_value({"Grid", "scene:2"}, "90 BPM");
+    app.click(sets_signature);
+    app.wait_value({"Grid", "scene:2"}, "90 BPM, 4/4");
+    app.set(beats, "6");
+    app.choose(length, "8");
+    app.wait_value({"Grid", "scene:2"}, "90 BPM, 6/8");
+
+    app.click({"Grid", "scene:2"}); // Return in the box would open it
+    app.press("return");
+    app.wait_value({"Transport", "slider:Tempo"}, "90.00 BPM");
+    app.wait_value({"Transport", "slider:Beats in a bar"}, "6");
+    // The step undone is the last edit, not the launch.
+    app.press("ctrl+z");
+    app.wait_value({"Grid", "scene:2"}, "90 BPM, 6/4");
+    CHECK(app.value({"Transport", "slider:Tempo"}) == "90.00 BPM");
+    app.click(sets_tempo);
+    app.wait_value({"Grid", "scene:2"}, "6/4");
+    app.click(sets_signature);
+    app.wait_value({"Grid", "scene:2"}, "");
 }
 
 TEST_CASE("The menus hold every command", "[ui][UI-20]")

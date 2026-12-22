@@ -34,9 +34,10 @@ public:
 
     constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
                              std::uint32_t frames, Tick first_tick, Tick end_tick,
-                             const Events& events) noexcept
+                             const Events& events, const Meter& meter = {}) noexcept
         : playing_(playing), start_(start), rate_(rate), frames_(frames),
-          first_tick_(first_tick), end_tick_(end_tick), events_(events)
+          first_tick_(first_tick), end_tick_(end_tick), events_(events),
+          meter_(meter)
     {
     }
 
@@ -63,6 +64,8 @@ public:
     // The sample rate and tempo for the whole block.
     [[nodiscard]] constexpr TickRate rate() const noexcept { return rate_; }
     [[nodiscard]] constexpr std::uint32_t frames() const noexcept { return frames_; }
+    // The bars, for the whole block (TR-13).
+    [[nodiscard]] constexpr const Meter& meter() const noexcept { return meter_; }
 
     // The ticks whose events sound in this block: first_tick() <= t < end_tick().
     [[nodiscard]] constexpr Tick first_tick() const noexcept { return first_tick_; }
@@ -88,6 +91,7 @@ private:
     Tick first_tick_;
     Tick end_tick_;
     Events events_;
+    Meter meter_;
 };
 
 // The transport as last reported by the audio thread, for display. The
@@ -96,6 +100,7 @@ struct TransportState {
     bool playing = false;
     Tick tick = 0; // the whole tick of the next block's first sample
     Tempo tempo;
+    Meter meter;
     // Plays on without the clock it followed (SYNC-13).
     bool clock_lost = false;
 };
@@ -138,6 +143,9 @@ public:
     bool stop() noexcept;
     // Sets the tempo (TR-4). Only the latest value set before a block counts.
     void set_tempo(Tempo tempo) noexcept;
+    // Sets the time signature (TR-5), in the same way. One that differs starts a new bar
+    // at once if the transport runs (TR-13).
+    void set_time_signature(const TimeSignature& signature) noexcept;
 
     // Any thread.
     [[nodiscard]] TransportState state() const noexcept;
@@ -159,6 +167,19 @@ public:
                                          const IncomingClock* clock = nullptr) noexcept
         EVENFLOW_REALTIME;
 
+    // A tempo or a time signature that comes in the middle of a block, as a Scene's does
+    // (GRID-45), ends the block there: the rest is a block of its own, which process_rest()
+    // plays. `block` is what process() has just returned, and holds `tick`. With no frames
+    // before `tick`, change() may follow, and process_rest() then plays the whole block, with
+    // what happened in it.
+    [[nodiscard]] TransportBlock end_before(const TransportBlock& block, Tick tick) noexcept
+        EVENFLOW_REALTIME;
+    // Sets them from here on, as though the user had, with a new bar if the time signature
+    // differs. Without a clock source only, for the tempo. Returns whether the tempo counts.
+    bool change(std::optional<Tempo> tempo, const std::optional<TimeSignature>& signature) noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] TransportBlock process_rest(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+
 private:
     enum class Command : std::uint8_t { play, play_for_launch, stop };
 
@@ -177,16 +198,37 @@ private:
     [[nodiscard]] double behind(const IncomingClock::Position& source) const noexcept
         EVENFLOW_REALTIME;
     void publish(Tempo tempo) noexcept EVENFLOW_REALTIME;
+    // Plays from the position, at `rate_`.
+    [[nodiscard]] TransportBlock advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    void take_time_signature() noexcept EVENFLOW_REALTIME;
+    void change_time_signature(const TimeSignature& signature) noexcept EVENFLOW_REALTIME;
+    // The position has moved: back before the last change of the time signature, that is
+    // forgotten (TR-13).
+    void place_bars() noexcept EVENFLOW_REALTIME;
+
+    // As one number, for an atomic.
+    [[nodiscard]] static constexpr std::int32_t packed(const TimeSignature& signature) noexcept
+    {
+        return signature.numerator * 256 + signature.denominator;
+    }
+    [[nodiscard]] static constexpr TimeSignature unpacked(std::int32_t signature) noexcept
+    {
+        return {.numerator = signature / 256, .denominator = signature % 256};
+    }
 
     // UI to audio thread.
     SpscQueue<Command, 64> commands_;
     std::atomic<std::int32_t> requested_tempo_{Tempo{}.hundredths_of_bpm()};
+    std::atomic<std::int32_t> requested_signature_{packed(TimeSignature{})};
 
     // Audio thread to UI.
     std::atomic<bool> published_playing_{false};
     std::atomic<bool> published_clock_lost_{false};
     std::atomic<Tick> published_tick_{0};
     std::atomic<std::int32_t> published_tempo_{Tempo{}.hundredths_of_bpm()};
+    std::atomic<std::int32_t> published_signature_{packed(TimeSignature{})};
+    std::atomic<Tick> published_origin_{0};
+    std::atomic<std::int64_t> published_bars_{0};
     static_assert(std::atomic<Tick>::is_always_lock_free);
     static_assert(std::atomic<std::int32_t>::is_always_lock_free);
 
@@ -199,6 +241,12 @@ private:
     TickPosition position_;
     // The first tick whose events have not sounded yet.
     Tick next_tick_ = 0;
+    Meter meter_;
+    std::int32_t taken_signature_ = packed(TimeSignature{}); // the last one requested
+    std::int32_t taken_tempo_ = Tempo{}.hundredths_of_bpm();
+    // The tempo to show, and whether it is the clock source's.
+    Tempo tempo_;
+    bool follows_ = false;
     // What to tell of the block being processed.
     TransportBlock::Events events_;
     // A launch waits for the clock source to play.

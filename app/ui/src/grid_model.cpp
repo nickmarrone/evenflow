@@ -1138,6 +1138,67 @@ void GridModel::launch_scene(std::size_t scene)
     }
 }
 
+void GridModel::set_scene_tempo(std::size_t scene, std::optional<engine::Tempo> tempo,
+                                Gesture gesture)
+{
+    editor_.edit("Change Scene Tempo", [&] { project_.set_scene_tempo(scene, tempo); }, gesture);
+}
+
+void GridModel::set_scene_time_signature(std::size_t scene,
+                                         std::optional<engine::TimeSignature> signature,
+                                         Gesture gesture)
+{
+    editor_.edit(
+        "Change Scene Time Signature",
+        [&] { project_.set_scene_time_signature(scene, signature); }, gesture);
+}
+
+std::optional<engine::Tempo> GridModel::scene_tempo(std::size_t scene) const
+{
+    return project_.scenes().at(scene).tempo;
+}
+
+std::optional<engine::TimeSignature> GridModel::scene_time_signature(std::size_t scene) const
+{
+    return project_.scenes().at(scene).time_signature;
+}
+
+std::string GridModel::scene_time_label(std::size_t scene) const
+{
+    std::string label;
+    if (const auto tempo = scene_tempo(scene)) {
+        const std::int32_t hundredths = tempo->hundredths_of_bpm();
+        label = std::to_string(hundredths / 100);
+        if (hundredths % 100 != 0) {
+            label += "." + std::to_string(hundredths % 100 / 10);
+            if (hundredths % 10 != 0) {
+                label += std::to_string(hundredths % 10);
+            }
+        }
+        label += ignores_scene_tempos() ? " BPM (ignored)" : " BPM";
+    }
+    if (const auto signature = scene_time_signature(scene)) {
+        label += (label.empty() ? "" : ", ") + std::to_string(signature->numerator) + "/"
+                 + std::to_string(signature->denominator);
+    }
+    return label;
+}
+
+engine::Tempo GridModel::project_tempo() const
+{
+    return project_.tempo();
+}
+
+engine::TimeSignature GridModel::project_time_signature() const
+{
+    return project_.time_signature();
+}
+
+bool GridModel::ignores_scene_tempos() const
+{
+    return engine_.follows_clock();
+}
+
 bool GridModel::scene_pending(std::size_t scene) const
 {
     for (std::size_t track = 0; track < project_.tracks().size(); ++track) {

@@ -72,8 +72,8 @@ public:
     // clicks of beats in the block that sound there, and the tails of earlier
     // ones, at the current volume. Beats start clicks only while the block plays
     // and the metronome is on. Never allocates, locks or waits (RT-1).
-    void render(const TransportBlock& block, const TimeSignature& signature, std::size_t begin,
-                std::size_t count, double* out) noexcept EVENFLOW_REALTIME;
+    void render(const TransportBlock& block, std::size_t begin, std::size_t count,
+                double* out) noexcept EVENFLOW_REALTIME;
 
 private:
     // The click sounding, if any.

@@ -47,12 +47,20 @@ void Transport::set_tempo(Tempo tempo) noexcept
     requested_tempo_.store(tempo.hundredths_of_bpm(), std::memory_order_relaxed);
 }
 
+void Transport::set_time_signature(const TimeSignature& signature) noexcept
+{
+    requested_signature_.store(packed(signature), std::memory_order_relaxed);
+}
+
 TransportState Transport::state() const noexcept
 {
     return TransportState{
         .playing = published_playing_.load(std::memory_order_relaxed),
         .tick = published_tick_.load(std::memory_order_relaxed),
         .tempo = Tempo::from_hundredths_of_bpm(published_tempo_.load(std::memory_order_relaxed)),
+        .meter = {.signature = unpacked(published_signature_.load(std::memory_order_relaxed)),
+                  .origin = published_origin_.load(std::memory_order_relaxed),
+                  .bars_before = published_bars_.load(std::memory_order_relaxed)},
         .clock_lost = published_clock_lost_.load(std::memory_order_relaxed),
     };
 }
@@ -68,7 +76,8 @@ void Transport::prepare(std::uint32_t sample_rate) noexcept
     in_time_ = false;
     launch_waits_ = false;
     clock_lost_ = false;
-    publish(rate_.tempo());
+    tempo_ = rate_.tempo();
+    publish(tempo_);
 }
 
 TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clock) noexcept
@@ -76,9 +85,11 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
 {
     events_ = {};
     const std::optional<Tempo> followed = clock != nullptr ? clock->tempo() : std::nullopt;
-    const Tempo tempo = followed.value_or(
-        Tempo::from_hundredths_of_bpm(requested_tempo_.load(std::memory_order_relaxed)));
-    rate_ = TickRate(rate_.sample_rate(), tempo);
+    taken_tempo_ = requested_tempo_.load(std::memory_order_relaxed);
+    follows_ = followed.has_value();
+    tempo_ = followed.value_or(Tempo::from_hundredths_of_bpm(taken_tempo_));
+    rate_ = TickRate(rate_.sample_rate(), tempo_);
+    take_time_signature();
 
     while (const auto command = commands_.try_pop()) {
         apply(*command, clock);
@@ -91,20 +102,97 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     } else if (launch_waits_ && clock->running()) {
         start_playing(clock);
     }
-    rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo, frames));
+    rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo_, frames));
 
-    const TickPosition start = position_;
-    const Tick first_tick = next_tick_;
     events_.starts = playing_ && starts_;
     events_.launches_wait = launch_waits_;
+    return advance(frames);
+}
+
+TransportBlock Transport::advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    const TickPosition start = position_;
+    const Tick first_tick = next_tick_;
     if (playing_ && frames > 0) {
         // The block holds every tick up to and including its last sample's.
         next_tick_ = rate_.advance(start, frames - 1).tick + 1;
         position_ = rate_.advance(start, frames);
         starts_ = false;
     }
-    publish(tempo);
-    return TransportBlock(playing_, start, rate_, frames, first_tick, next_tick_, events_);
+    publish(tempo_);
+    return TransportBlock(playing_, start, rate_, frames, first_tick, next_tick_, events_, meter_);
+}
+
+TransportBlock Transport::end_before(const TransportBlock& block, Tick tick) noexcept
+    EVENFLOW_REALTIME
+{
+    const std::uint32_t frames = block.sample_offset(tick);
+    position_ = rate_.advance(block.start(), frames);
+    next_tick_ = tick;
+    TransportBlock first(playing_, block.start(), rate_, frames, block.first_tick(), tick, events_,
+                         meter_);
+    if (frames > 0) {
+        events_ = {}; // told
+    }
+    return first;
+}
+
+bool Transport::change(std::optional<Tempo> tempo,
+                       const std::optional<TimeSignature>& signature) noexcept EVENFLOW_REALTIME
+{
+    if (signature) {
+        // Unless the user has just set another, which comes with the next block.
+        std::int32_t taken = taken_signature_;
+        if (requested_signature_.compare_exchange_strong(taken, packed(*signature),
+                                                         std::memory_order_relaxed)) {
+            taken_signature_ = packed(*signature);
+        }
+        change_time_signature(*signature);
+    }
+    if (!tempo || follows_) {
+        return false;
+    }
+    std::int32_t taken = taken_tempo_;
+    if (requested_tempo_.compare_exchange_strong(taken, tempo->hundredths_of_bpm(),
+                                                 std::memory_order_relaxed)) {
+        taken_tempo_ = tempo->hundredths_of_bpm();
+    }
+    tempo_ = *tempo;
+    rate_ = TickRate(rate_.sample_rate(), tempo_);
+    return true;
+}
+
+TransportBlock Transport::process_rest(std::uint32_t frames) noexcept EVENFLOW_REALTIME
+{
+    return advance(frames);
+}
+
+void Transport::take_time_signature() noexcept EVENFLOW_REALTIME
+{
+    const std::int32_t requested = requested_signature_.load(std::memory_order_relaxed);
+    if (requested != taken_signature_) {
+        taken_signature_ = requested;
+        change_time_signature(unpacked(requested));
+    }
+}
+
+void Transport::change_time_signature(const TimeSignature& signature) noexcept EVENFLOW_REALTIME
+{
+    if (signature == meter_.signature) {
+        return;
+    }
+    if (playing_) {
+        meter_ = meter_.changed(signature, next_tick_);
+    } else {
+        meter_.signature = signature;
+    }
+}
+
+void Transport::place_bars() noexcept EVENFLOW_REALTIME
+{
+    if (next_tick_ <= 0 || next_tick_ < meter_.origin) {
+        meter_ = {.signature = meter_.signature};
+    }
 }
 
 void Transport::apply(Command command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME
@@ -165,6 +253,7 @@ void Transport::place(TickPosition position) noexcept EVENFLOW_REALTIME
 {
     position_ = position;
     next_tick_ = position.tick + (position.fraction > 0 ? 1 : 0);
+    place_bars();
 }
 
 void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
@@ -182,6 +271,7 @@ void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
         events_.lead_in = start->frame;
         position_ = rate_.before(start->tick, start->frame);
         next_tick_ = start->tick;
+        place_bars();
         in_time_ = true;
         apart_ = 0;
         catching_up_ = false;
@@ -190,6 +280,7 @@ void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
             events_.moved = nearest_clocks(behind(*source));
             position_.tick += events_.moved;
             next_tick_ += events_.moved;
+            place_bars();
             starts_ = true;
             in_time_ = true;
             apart_ = 0;
@@ -249,6 +340,9 @@ void Transport::publish(Tempo tempo) noexcept EVENFLOW_REALTIME
     published_clock_lost_.store(clock_lost_, std::memory_order_relaxed);
     published_tick_.store(std::max<Tick>(position_.tick, 0), std::memory_order_relaxed);
     published_tempo_.store(tempo.hundredths_of_bpm(), std::memory_order_relaxed);
+    published_signature_.store(packed(meter_.signature), std::memory_order_relaxed);
+    published_origin_.store(meter_.origin, std::memory_order_relaxed);
+    published_bars_.store(meter_.bars_before, std::memory_order_relaxed);
 }
 
 } // namespace evenflow::engine

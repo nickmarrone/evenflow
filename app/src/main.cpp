@@ -143,7 +143,8 @@ public:
                             }),
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
           modulation_(modulation_model_, presets),
-          clip_(clips, notes), detail_(grid, chain_, modulation_, clip_),
+          clip_(clips, notes), scene_(session.grid()),
+          detail_(grid, chain_, modulation_, clip_, scene_),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -339,7 +340,8 @@ private:
     ChainView chain_;
     ModulationView modulation_;
     ClipView clip_;
-    DetailArea detail_; // shows the three above
+    SceneView scene_;
+    DetailArea detail_; // shows the four above
     MixerView mixer_;
     StatusView status_;
     StatusArea problems_;
