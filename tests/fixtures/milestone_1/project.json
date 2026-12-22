@@ -1,0 +1,177 @@
+{
+  "format": "evenflow-project",
+  "schema_version": 1,
+  "ticks_per_quarter_note": 80640,
+  "next_id": 18,
+  "tempo": 100,
+  "time_signature": {"numerator": 4, "denominator": 4},
+  "launch_quantization": {"grid": "one_bar", "triplet": false},
+  "main": {"volume_db": -3},
+  "scenes": [
+    {"id": 1, "name": "First", "colour": null},
+    {"id": 2, "name": "", "colour": null},
+    {"id": 3, "name": "", "colour": null}
+  ],
+  "tracks": [
+    {
+      "id": 4,
+      "kind": "audio",
+      "name": "Drums",
+      "colour": null,
+      "mixer": {"volume_db": -6, "pan": -0.25, "mute": false, "solo": false},
+      "chain": [
+        {"id": 6, "kind": "clock", "output": "Clock", "pulses_per_quarter": 4, "width_mode": "percent", "width_percent": 50, "width_ms": 5, "reset_output": null, "reset_width_ms": 10, "run_output": null}
+      ],
+      "clips": [
+        {
+          "id": 5,
+          "scene": 1,
+          "name": "loop",
+          "file": "media/loop.wav",
+          "start": 0,
+          "end": null,
+          "gain_db": -2,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null,
+          "stretch": true,
+          "stretch_mode": "repitch",
+          "transpose": 0,
+          "detune_cents": 0,
+          "preserve_formants": false,
+          "source_tempo": 120,
+          "anchors": [
+            {"sample": 0, "tick": 0},
+            {"sample": 96000, "tick": 322560}
+          ],
+          "start_tick": 0,
+          "end_tick": null,
+          "loop": true,
+          "loop_start": null,
+          "loop_length": null
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "kind": "audio",
+      "name": "Loop",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0.5, "mute": false, "solo": false},
+      "modulators": [
+        {"id": 16, "kind": "lfo", "waveform": "sine", "rate_hz": 0.3, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0}
+      ],
+      "clips": [
+        {
+          "id": 8,
+          "scene": 1,
+          "name": "loop",
+          "file": "media/loop.wav",
+          "start": 12000,
+          "end": 72000,
+          "gain_db": 0,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null,
+          "stretch": false,
+          "stretch_mode": "repitch",
+          "transpose": 0,
+          "detune_cents": 0,
+          "preserve_formants": false,
+          "source_tempo": 120,
+          "anchors": [],
+          "start_tick": 0,
+          "end_tick": null,
+          "loop": false,
+          "loop_start": null,
+          "loop_length": null
+        },
+        {
+          "id": 9,
+          "scene": 2,
+          "name": "loop",
+          "file": "media/loop.wav",
+          "start": 0,
+          "end": null,
+          "gain_db": 0,
+          "declick": true,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null,
+          "stretch": true,
+          "stretch_mode": "high_quality",
+          "transpose": 0,
+          "detune_cents": 0,
+          "preserve_formants": false,
+          "source_tempo": 120,
+          "anchors": [
+            {"sample": 0, "tick": 0},
+            {"sample": 96000, "tick": 322560}
+          ],
+          "start_tick": 0,
+          "end_tick": null,
+          "loop": true,
+          "loop_start": null,
+          "loop_length": null
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "kind": "midi",
+      "name": "Bass",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": false, "solo": false},
+      "chain": [
+        {"id": 12, "kind": "pitch_gate", "reference_note": 60, "transpose": 0, "fine_tune_cents": 0, "bend_range": 2, "gate_volts": 5, "retrigger_ms": 2, "velocity_max_volts": 5, "allocation": "rotate", "voices": [{"pitch": "Pitch", "gate": "Gate", "velocity": null}]}
+      ],
+      "clips": [
+        {
+          "id": 11,
+          "scene": 1,
+          "name": "MIDI clip",
+          "length": 322560,
+          "start": 0,
+          "end": null,
+          "loop": true,
+          "loop_start": null,
+          "loop_length": null,
+          "active": true,
+          "colour": null,
+          "time_signature": null,
+          "launch_quantization": null,
+          "notes": [
+            {"pitch": 48, "start": 0, "length": 26880, "velocity": 60},
+            {"pitch": 53, "start": 40320, "length": 26880, "velocity": 68},
+            {"pitch": 58, "start": 80640, "length": 26880, "velocity": 76},
+            {"pitch": 48, "start": 120960, "length": 26880, "velocity": 84},
+            {"pitch": 53, "start": 161280, "length": 26880, "velocity": 92},
+            {"pitch": 58, "start": 201600, "length": 26880, "velocity": 100},
+            {"pitch": 48, "start": 241920, "length": 26880, "velocity": 108},
+            {"pitch": 53, "start": 282240, "length": 26880, "velocity": 116}
+          ]
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "kind": "audio",
+      "name": "Muted",
+      "colour": null,
+      "mixer": {"volume_db": 0, "pan": 0, "mute": true, "solo": false},
+      "clips": []
+    }
+  ],
+  "modulators": [
+    {"id": 13, "kind": "lfo", "waveform": "sine", "rate_hz": 1.5, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0}
+  ],
+  "modulation": [
+    {"id": 14, "source": 13, "destination": {"kind": "track_volume", "track": 4}, "mode": "offset", "strength": 0.2},
+    {"id": 15, "source": 13, "destination": {"kind": "track_volume", "track": 7}, "curve": 0.4, "mode": "range", "minimum": -20, "maximum": -3}
+  ]
+}

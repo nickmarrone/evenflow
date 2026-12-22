@@ -1,9 +1,9 @@
-# Fails if docs/spec/m1/coverage.md leaves out a requirement or an acceptance
-# scenario of milestone 1, names a test file that does not exist or has no test
-# tagged with it, or has a row for something the spec does not have.
+# Fails if a milestone's docs/spec/<milestone>/coverage.md leaves out one of its
+# requirements or acceptance scenarios, names a test file that does not exist or
+# has no test tagged with it, or has a row for something the spec does not have.
 #
 # Run by CTest as `spec.coverage`:
-#   cmake -DSOURCE_DIR=<repo root> -P check_requirement_coverage.cmake
+#   cmake -DSOURCE_DIR=<repo root> -DMILESTONE=<m1 or m2> -P check_requirement_coverage.cmake
 
 # A script run on its own has the policies of no version unless it asks.
 cmake_minimum_required(VERSION 3.25)
@@ -11,10 +11,13 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED SOURCE_DIR)
     message(FATAL_ERROR "SOURCE_DIR is not set")
 endif()
+if(NOT DEFINED MILESTONE)
+    message(FATAL_ERROR "MILESTONE is not set")
+endif()
 
 # Whole files are searched as text, not split into lines: the brackets of links
 # would join the lines of a CMake list.
-set(spec "${SOURCE_DIR}/docs/spec/m1")
+set(spec "${SOURCE_DIR}/docs/spec/${MILESTONE}")
 file(READ "${spec}/coverage.md" coverage)
 
 # The requirement ids, each in bold where its requirement starts.
@@ -29,7 +32,8 @@ foreach(page IN LISTS pages)
     endforeach()
 endforeach()
 # The scenarios are the numbered list of the acceptance page.
-file(READ "${spec}/11-acceptance.md" text)
+file(GLOB acceptance "${spec}/[0-9]*-acceptance.md")
+file(READ "${acceptance}" text)
 string(REGEX MATCHALL "\n[0-9]+\\. \\*\\*" found "${text}")
 foreach(match IN LISTS found)
     string(REGEX MATCH "[0-9]+" number "${match}")
@@ -77,6 +81,6 @@ endforeach()
 
 if(problems)
     list(JOIN problems "\n  " report)
-    message(FATAL_ERROR "docs/spec/m1/coverage.md is not right:\n  ${report}")
+    message(FATAL_ERROR "docs/spec/${MILESTONE}/coverage.md is not right:\n  ${report}")
 endif()
 message(STATUS "Each of the ${count} requirements and scenarios names what checks it.")
