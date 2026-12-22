@@ -159,6 +159,10 @@ private:
         // it listens to.
         std::unique_ptr<juce::Label> trigger;
         std::unique_ptr<juce::TextButton> remove;
+        // A Macro's: its value, and that moving (MAC-4).
+        std::unique_ptr<ValueSlider> value;
+        double default_value = 0.0;
+        std::unique_ptr<ModulatedControl> modulated;
     };
     struct AmountRow {
         explicit AmountRow(const ModulationModel::AmountView& amount);
@@ -228,6 +232,10 @@ private:
     static void show_triggers(ChoiceBox& box, const std::vector<ModulationModel::TriggerView>& triggers,
                               const engine::ModulatorTrigger& trigger);
     void show_colour_menu();
+    // The same for the selected Macro, and its name.
+    void show_macro_colour_menu();
+    void show_macro();
+    [[nodiscard]] const ModulationModel::MacroView* selected_macro() const;
     void show_duplicate_menu();
     void show_move_menu();
     void show_touched();
@@ -269,6 +277,11 @@ private:
     juce::TextButton duplicate_{"Duplicate"};
     juce::TextButton move_{"Move to"};
     OutputTrace trace_{model_};
+    // The selected Macro's name, colour and default (MAC-2).
+    juce::Component macro_header_;
+    juce::Label macro_name_;
+    juce::TextButton macro_colour_{"Colour"};
+    juce::TextButton macro_default_{"Set default"};
     struct LfoControl {
         explicit LfoControl(ModulationModel::LfoSetting shown)
             : setting(shown), slider(ModulationModel::lfo_control(shown))

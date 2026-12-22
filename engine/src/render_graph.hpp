@@ -994,6 +994,14 @@ private:
     std::vector<SceneNode> scenes_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
+    // The mapped Macros of every Stack (MAC-1), with their controls, which the UI thread
+    // sets at any time (set_mixer()).
+    struct MacroNode {
+        MacroId id{};
+        DestinationValues::Index index = 0;
+        std::unique_ptr<std::atomic<double>> value = std::make_unique<std::atomic<double>>(0.0);
+    };
+    std::vector<MacroNode> macros_;
     std::vector<HardwareNode> hardware_;
     struct MidiOutputNode {
         bool sends_clock = false;

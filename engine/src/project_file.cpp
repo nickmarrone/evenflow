@@ -347,6 +347,21 @@ void fill_device(Value& entry, const Device& device)
         if (stack->colour) {
             entry.add("colour", colour_value(stack->colour));
         }
+        if (!stack->macros.empty()) {
+            Value& macros = entry.add("macros", Value::array(true));
+            for (const Macro& macro : stack->macros) {
+                Value& value = macros.push(Value::object(true));
+                value.add("id", id_value(macro.id));
+                if (!macro.name.empty()) {
+                    value.add("name", Value::string(macro.name));
+                }
+                if (macro.colour) {
+                    value.add("colour", colour_value(macro.colour));
+                }
+                value.add("value", Value::number(macro.value));
+                value.add("default", Value::number(macro.default_value));
+            }
+        }
         Value& layers = entry.add("layers", Value::array());
         for (const Layer& layer : stack->layers) {
             Value& value = layers.push(Value::object(true));
@@ -504,6 +519,11 @@ void add_fields(Value& value, const Project&, const LayerSelectorDestination& se
     value.add("stack", id_value(selector.stack));
 }
 
+void add_fields(Value& value, const Project&, const MacroDestination& set)
+{
+    value.add("macro", id_value(set.macro));
+}
+
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
                      const ModulationDestination& destination)
@@ -513,15 +533,21 @@ void add_destination(Value& amount, const Project& project,
     std::visit([&](const auto& kind) { add_fields(value, project, kind); }, destination);
 }
 
-// Adds an Amount's Source: a Modulator's id, or what a voice puts out (CV-17).
+// Adds an Amount's Source: a Modulator's id, a Macro (MAC-1), or what a voice puts out
+// (CV-17).
 void add_source(Value& amount, const ModulationSource& source)
 {
     if (const auto* const modulator = std::get_if<ModulatorId>(&source)) {
         amount.add("source", id_value(*modulator));
         return;
     }
-    const VoiceSource& voice = std::get<VoiceSource>(source);
     Value& value = amount.add("source", Value::object(true));
+    if (const auto* const macro = std::get_if<MacroId>(&source)) {
+        value.add("kind", Value::string("macro"));
+        value.add("macro", id_value(*macro));
+        return;
+    }
+    const VoiceSource& voice = std::get<VoiceSource>(source);
     for (const auto& [name, output] : voice_source_kinds) {
         if (output == voice.output) {
             value.add("kind", Value::string(std::string(name)));
@@ -1703,6 +1729,33 @@ private:
         }
     }
 
+    static void read_macros(const std::vector<Value>& list, const Value& entry,
+                            StackDevice& stack, Ids& ids)
+    {
+        if (list.size() > Macro::max_count) {
+            invalid(member(entry, "macros"), "a Stack has at most 16 Macros");
+        }
+        const auto part = [](const Value& value, const char* name) {
+            const double read = number(value, name);
+            if (!(read >= 0.0 && read <= 1.0)) {
+                invalid(member(value, name), "a Macro's value is from 0 to 1");
+            }
+            return read;
+        };
+        for (const Value& value : list) {
+            Macro macro{.id = MacroId{ids.take(value)}};
+            if (value.find("name") != nullptr) {
+                macro.name = text(value, "name");
+            }
+            if (value.find("colour") != nullptr) {
+                macro.colour = colour(value, "colour");
+            }
+            macro.value = part(value, "value");
+            macro.default_value = part(value, "default");
+            stack.macros.push_back(std::move(macro));
+        }
+    }
+
     // One Device of a track's chain, or of a Layer's of `in` unless that is null,
     // put at the end of `chain`.
     static void read_device(const Value& entry, Device device, const Track& track,
@@ -1728,6 +1781,9 @@ private:
         if (auto* const stack = std::get_if<StackDevice>(&device)) {
             if (entry.find("colour") != nullptr) {
                 stack->colour = colour(entry, "colour");
+            }
+            if (entry.find("macros") != nullptr) {
+                read_macros(array(entry, "macros"), entry, *stack, ids);
             }
             for (const Value& value : array(entry, "layers")) {
                 Layer layer{.id = LayerId{ids.take(value)}, .name = text(value, "name")};
@@ -1951,6 +2007,11 @@ private:
     {
         return {DeviceId{whole_number(value, "stack")}};
     }
+    static MacroDestination read_fields(const Value& value, const Project&,
+                                        std::type_identity<MacroDestination>)
+    {
+        return {MacroId{whole_number(value, "macro")}};
+    }
     // A setting of a Modulator (MOD-19), by its key in its kind's table.
     static ModulatorSettingDestination read_fields(
         const Value& value, const Project& project,
@@ -1996,7 +2057,8 @@ private:
         return *found;
     }
 
-    // A Source (CV-17): a Modulator's id, or an object for what a voice puts out.
+    // A Source: a Modulator's id, or an object for a Macro (MAC-1) or for what a voice puts
+    // out (CV-17).
     static ModulationSource read_source(const Value& value)
     {
         const Value& source = member(value, "source");
@@ -2004,6 +2066,9 @@ private:
             return ModulatorId{whole_number(value, "source")};
         }
         const std::string kind = text(source, "kind");
+        if (kind == "macro") {
+            return MacroId{whole_number(source, "macro")};
+        }
         for (const auto& [name, output] : voice_source_kinds) {
             if (kind == name) {
                 return VoiceSource{.device = DeviceId{whole_number(source, "device")},
@@ -2012,7 +2077,8 @@ private:
             }
         }
         invalid(member(source, "kind"),
-                "a Source's kind is \"voice_pitch\", \"voice_gate\" or \"voice_velocity\"");
+                "a Source's kind is \"macro\", \"voice_pitch\", \"voice_gate\" or "
+                "\"voice_velocity\"");
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)

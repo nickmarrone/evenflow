@@ -1138,7 +1138,7 @@ std::string ChainModel::add_effect_stack(const Target& target)
         if (std::string refused = effects_refused(track); !refused.empty()) {
             return refused;
         }
-        const engine::DeviceId stack = add_to_chain(target, engine::StackDevice{});
+        const engine::DeviceId stack = add_to_chain(target, engine::StackDevice::of(engine::StackRole::effect));
         shown_layer_ = session_.project().add_layer(target.track, stack);
         return {};
     });
@@ -1421,6 +1421,19 @@ std::string ChainModel::spread_selector_zones(const Target& target, engine::Devi
         session_.project().spread_selector_zones(target.track, stack);
         return {};
     });
+}
+
+std::vector<engine::DeviceId> ChainModel::open_stacks() const
+{
+    const engine::Project& project = session_.project();
+    const engine::Track* const track = project.track_with(shown_layer_);
+    std::vector<engine::DeviceId> stacks;
+    if (track != nullptr) {
+        for (const auto& [stack, layer] : path_in(*track, shown_layer_)) {
+            stacks.push_back(stack->id);
+        }
+    }
+    return stacks;
 }
 
 namespace {

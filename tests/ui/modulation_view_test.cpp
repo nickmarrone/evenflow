@@ -629,3 +629,60 @@ TEST_CASE("The Layer Selector is moved, mapped and spread over the Layers",
     app.wait_for({"Chain", path, "Layer Selector now"});
     app.wait_gone({"Chain", path, "Map Layer Selector"});
 }
+
+TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
+          "[ui][MAC-1][MAC-2][MAC-3][MAC-4][MAC-6][UI-32]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Effect Stack"});
+    app.wait_for(in_view("button:Macro 1"));
+
+    // Mapped to a volume at 0 dB, it goes to where that is, and takes its name.
+    app.click(in_view("button:Map Macro 1"));
+    app.wait_value(in_view("button:Map Macro 1"), "Cancel");
+    app.click({"Chain", "component:Layer 1", "Map Layer volume"});
+    app.wait_value(in_view("Destination 1"), "Audio 1: Layer 1 Volume");
+    const std::string name = "Layer 1 Volume";
+    const Path value = in_view("slider:" + name + " value");
+    app.wait_for(value);
+    app.set(value, "25");
+    app.wait_value(value, "25.0%");
+
+    // On the strip too, where the row can be hidden.
+    const Path strip{"Mixer", "slider:Audio 1 Macro " + name};
+    app.wait_value(strip, "25.0%");
+    app.set(strip, "50");
+    app.wait_value(value, "50.0%");
+    app.click({"Mixer", "button:Macros"});
+    app.wait_gone(strip);
+    app.click({"Mixer", "button:Macros"});
+    app.wait_for(strip);
+
+    // Its default, name and colour.
+    app.click(in_view("button:" + name));
+    app.click(in_view("Set default"));
+    app.set(value, "10");
+    app.wait_value(value, "10.0%");
+    app.double_click(value);
+    app.wait_value(value, "50.0%");
+    app.enter(in_view("Macro name"), "Air");
+    app.wait_value(in_view("slider:Air value"), "50.0%");
+    app.click(in_view("Macro colour"));
+    app.pick({"Red"});
+
+    // An LFO moves it, and it shows that.
+    add_track_lfo(app);
+    pick_source(app, "LFO 1");
+    app.click(in_view("Map Air value"));
+    app.wait_value(in_view("Destination 1"), "Audio 1: Air");
+    app.wait_for(in_view("Air value now"));
+
+    app.click(in_view("Remove Air"));
+    app.wait_gone(in_view("button:Air"));
+    app.wait_gone({"Mixer", "slider:Audio 1 Macro Air"});
+    app.click({"Chain", "component:Path", "+ Macro"});
+    app.wait_for(in_view("button:Macro 8"));
+}

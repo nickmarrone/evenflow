@@ -61,7 +61,7 @@ constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
 constexpr int stack_width = 420;
-constexpr int path_width = 560;
+constexpr int path_width = 620;
 constexpr int layer_width = 420;
 constexpr int zones_width = 520;
 
@@ -2320,6 +2320,8 @@ public:
         };
         add_button(add_layer_, "Adds an empty Layer to this Stack, beside the others");
         add_layer_.onClick = [this] { done(model().add_layer(target_, stack_)); };
+        add_button(add_macro_, "Adds a Macro to this Stack; they are listed with the Modulators");
+        add_macro_.onClick = [this] { done(modulation().add_macro(stack_)); };
         add_button(spread_, "Spread selector zones: gives each Layer an equal part of the range, in order");
         spread_.onClick = [this] { done(model().spread_selector_zones(target_, stack_)); };
 
@@ -2377,7 +2379,9 @@ public:
     {
         auto row = second_row();
         out_.setBounds(row.removeFromLeft(60));
-        add_layer_.setBounds(row.removeFromRight(80));
+        add_layer_.setBounds(row.removeFromRight(70));
+        row.removeFromRight(gap);
+        add_macro_.setBounds(row.removeFromRight(72));
         row.removeFromRight(gap);
         spread_.setBounds(row.removeFromRight(100));
         row.removeFromRight(gap);
@@ -2393,6 +2397,7 @@ public:
 private:
     juce::TextButton out_{"Out"};
     juce::TextButton add_layer_{"+ Layer"};
+    juce::TextButton add_macro_{"+ Macro"};
     juce::TextButton spread_{"Spread zones"};
     ValueSlider selector_{ChainModel::selector_control()};
     ModulatedControl modulated_;

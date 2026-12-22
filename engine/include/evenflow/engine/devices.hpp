@@ -29,6 +29,8 @@ namespace evenflow::engine {
 enum class DeviceId : std::uint64_t {};
 // A Layer's (STK-5), likewise.
 enum class LayerId : std::uint64_t {};
+// A Macro's (MAC-1).
+enum class MacroId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
 
 // Where an Audio Track's input or a sidechain takes the sound of a track (TRK-24,
@@ -340,6 +342,23 @@ struct EffectDevice {
 
 struct Layer;
 
+// A control of a Stack that is a Modulation Source (MAC-1), and a Destination (MAC-4).
+struct Macro {
+    // How many a Stack can have, and how many a new one has.
+    static constexpr std::size_t max_count = 16;
+    static constexpr std::size_t new_count = 8;
+
+    MacroId id{};
+    // Empty for that of the first Destination mapped to it (MAC-2).
+    std::string name{};
+    std::optional<Colour> colour{};
+    // From 0 to 1, and the value it is reset to.
+    double value = 0.0;
+    double default_value = 0.0;
+
+    friend bool operator==(const Macro&, const Macro&) = default;
+};
+
 // The two kinds of Stack (STK-1).
 enum class StackRole : std::uint8_t {
     effect,     // it stands where an audio effect does
@@ -370,9 +389,10 @@ struct StackDevice {
     // Its Layer Selector (STK-22): a Layer plays while this is in its selector zone.
     static constexpr int max_selector = 127;
     int selector = 0;
+    std::vector<Macro> macros{};
     std::vector<Layer> layers; // no initializer: Layer is complete only below
 
-    // An empty one, named by what it is.
+    // An empty one, named by what it is, with the Macros of a new one.
     [[nodiscard]] static StackDevice of(StackRole role);
 
     static constexpr std::string_view kind = "stack";
@@ -485,6 +505,10 @@ void for_each_layer(Devices& devices, Visit&& visit)
 [[nodiscard]] const Layer* find_layer(const std::vector<Device>& devices,
                                       LayerId wanted) noexcept;
 [[nodiscard]] Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept;
+// The same for a Macro of one of the Stacks there.
+[[nodiscard]] const Macro* find_macro(const std::vector<Device>& devices,
+                                      MacroId wanted) noexcept;
+[[nodiscard]] Macro* find_macro(std::vector<Device>& devices, MacroId wanted) noexcept;
 [[nodiscard]] StackDevice* stack_holding(std::vector<Device>& devices,
                                                LayerId wanted) noexcept;
 

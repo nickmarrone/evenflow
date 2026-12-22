@@ -144,6 +144,12 @@ struct DestinationRange {
         return stepped(0.0, StackDevice::max_selector, StackDevice::max_selector + 1);
     }
 
+    // A Macro's value (MAC-4), which moves without steps (MAC-5).
+    [[nodiscard]] static constexpr DestinationRange macro() noexcept
+    {
+        return {.min = 0.0, .max = 1.0};
+    }
+
     // An Amount's strength (MOD-7).
     [[nodiscard]] static constexpr DestinationRange strength() noexcept
     {
@@ -241,6 +247,10 @@ public:
     // in the block before.
     SourceIndex add_source(const ModulationSource& source, std::span<const Index> needs,
                            SourceFeed& feed);
+    // A Macro (MAC-1), set to `value`: a Source that puts out what its own Destination,
+    // the one returned, is at. In a loop it goes, in a straight line over the block, to
+    // where that was in the block before.
+    Index add_macro(MacroId macro, double value);
     Index add(const ModulationDestination& destination, const DestinationRange& range);
     // Another reading of a Destination added before, with a lateness of its own.
     // `reading`, which is not 0, tells it from the others of that Destination: across
@@ -401,6 +411,9 @@ private:
         Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
         // What was handed over for the next run(), if anything.
         const double* given = nullptr;
+        // A Macro's: the Destination it puts out is the only one of `links`.
+        bool macro = false;
+        GainRamp follow{};
         // What hands it over during the run, if it needs `links` for it.
         SourceFeed* feed = nullptr;
         // How late the latest of the Destinations it moves is, in frames.

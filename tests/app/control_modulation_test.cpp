@@ -41,6 +41,7 @@ struct EveryKind {
     DeviceId effect = project.add_device(audio, EffectDevice{});
     DeviceId gate = project.add_device(midi, PitchGateDevice{});
     DeviceId stack = project.add_device(audio, StackDevice{});
+    MacroId macro = project.add_macro(audio, stack);
     LayerId layer = project.add_layer(audio, stack);
     ModulatorId lfo = project.add_lfo(audio);
     ModulatorId other = project.add_lfo();
@@ -59,6 +60,7 @@ struct EveryKind {
                                                       .setting = evenflow::engine::LfoSetting::shape},
         LayerSettingDestination{.layer = layer, .setting = LayerSetting::pan},
         LayerSelectorDestination{stack},
+        MacroDestination{macro},
     };
     std::vector<AmountId> amounts;
 
@@ -75,7 +77,7 @@ struct EveryKind {
 TEST_CASE("Every control a mapping reaches shows its modulation, and refuses while driven",
           "[app][MOD-5][MOD-6][MOD-12]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 12,
+    static_assert(std::variant_size_v<ModulationDestination> == 13,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     std::set<std::size_t> kinds;

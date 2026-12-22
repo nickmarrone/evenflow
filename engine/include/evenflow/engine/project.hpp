@@ -752,7 +752,7 @@ public:
     // Takes every mixer setting from `other`: each track's strip and Sends (for
     // the tracks both have, matched by id) and Main's volume; and the settings of
     // the effects that come with Evenflow and the gains of sidechains, and the
-    // Layer Selectors of Stacks, which move alike. Never allocates, so
+    // Layer Selectors and Macros of Stacks, which move alike. Never allocates, so
     // the engine can keep a copy of the Project in step with update_mixer().
     void take_mixer_from(const Project& other) noexcept;
 
@@ -1024,6 +1024,17 @@ public:
     // without fades (STK-26). With more Layers than values, neighbours share one.
     void spread_selector_zones(TrackId track, DeviceId stack);
 
+    // Macros (MAC-1), which are Modulation Sources: a Stack has up to Macro::max_count.
+    // The Macro with this id, on any track or on Main, and that track; null if there is none.
+    [[nodiscard]] const Macro* macro(MacroId macro) const noexcept;
+    [[nodiscard]] const Track* track_with(MacroId macro) const noexcept;
+    // Adds one after the Stack's others.
+    MacroId add_macro(TrackId track, DeviceId stack);
+    // Removes it with its mappings (MOD-12). Throws std::out_of_range if there is none.
+    void remove_macro(MacroId macro);
+    // Gives the Macro with that id this name, colour, value and default value.
+    void set_macro(const Macro& macro);
+
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.
     //
@@ -1275,10 +1286,15 @@ private:
     // Puts it at the end of the chain, or first in it if it takes the Instrument position,
     // in place of what is there.
     void put_in(std::vector<Device>& chain, Device device);
-    // Gives the Device, its Layers and all they hold new ids, each with its original
-    // added to `devices` and `layers`.
-    void renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId>>& devices,
-                   std::vector<std::pair<LayerId, LayerId>>& layers);
+    // The ids that a copy's Devices, Layers and Macros had, each with its new one.
+    struct RenewedIds {
+        std::vector<std::pair<DeviceId, DeviceId>> devices;
+        std::vector<std::pair<LayerId, LayerId>> layers;
+        std::vector<std::pair<MacroId, MacroId>> macros;
+    };
+    // Gives the Device, its Layers and Macros and all they hold new ids, which are added
+    // to `renewed`.
+    void renew_ids(Device& device, RenewedIds& renewed);
     Modulator& modulator_in(ModulatorId modulator);
     // The Modulators of the track, Main included, or of the Project.
     std::vector<Modulator>& modulators_of(std::optional<TrackId> owner);

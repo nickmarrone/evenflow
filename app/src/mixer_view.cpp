@@ -173,6 +173,7 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     make_row_button(show_sends_, "Shows the strips' Sends to the Returns");
     make_row_button(show_delays_, "Shows each track's delay");
     show_delays_.setToggleState(false, juce::dontSendNotification);
+    make_row_button(show_macros_, "Shows the mapped Macros of the first Stack in each track's chain");
     vbar_.setAutoHide(false);
     vbar_.setTitle("Strips");
     vbar_.addListener(this);
@@ -224,7 +225,8 @@ int MixerView::wanted_height() const
            + (show_inputs_.getToggleState() ? (any_tap_ ? 2 : 1) * output_height : 0)
            + (show_outputs_.getToggleState() ? output_height : 0)
            + (show_sends_.getToggleState() ? static_cast<int>(returns_) * send_height : 0)
-           + (show_delays_.getToggleState() ? output_height : 0);
+           + (show_delays_.getToggleState() ? output_height : 0)
+           + (show_macros_.getToggleState() ? static_cast<int>(macros_) * send_height : 0);
 }
 
 void MixerView::height_changed()
@@ -491,6 +493,78 @@ void MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
     }
 }
 
+MixerView::MacroRow::MacroRow(engine::MacroId of)
+    : macro(of), value(ModulationModel::macro_control())
+{
+    name.setFont(juce::FontOptions(12.0f));
+    name.setMinimumHorizontalScale(0.8f);
+    modulated.now.setFont(juce::FontOptions(12.0f));
+    value.setSliderStyle(juce::Slider::LinearHorizontal);
+    value.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, send_level_height);
+    value.setTooltip("A Macro of the first Stack in this track's chain (double-click to reset)");
+    value.setScrollWheelEnabled(false);
+    modulated.map.setTooltip("Modulates this Macro with the Source picked");
+}
+
+bool MixerView::sync_macros(Strip& strip, const std::vector<ModulationModel::MacroView>& macros)
+{
+    if (std::ranges::equal(strip.macros, macros, {}, [](const auto& row) { return row->macro; },
+                           &ModulationModel::MacroView::id)) {
+        return false;
+    }
+    std::vector<std::unique_ptr<MacroRow>> rows;
+    for (const ModulationModel::MacroView& macro : macros) {
+        const auto old = std::ranges::find_if(strip.macros, [&macro](const auto& row) {
+            return row != nullptr && row->macro == macro.id;
+        });
+        if (old != strip.macros.end()) {
+            rows.push_back(std::move(*old));
+            continue;
+        }
+        MacroRow& row = *rows.emplace_back(std::make_unique<MacroRow>(macro.id));
+        row.value.onValueChange = [this, &row] {
+            say(modulation_.set_macro_value(row.macro, row.value.getValue(), row.value.gesture()));
+        };
+        row.modulated.map.onClick = [this, id = macro.id] { told(modulation_.click_macro(id)); };
+        content_->addChildComponent(row.name);
+        content_->addChildComponent(row.modulated.now);
+        content_->addChildComponent(row.value);
+        content_->addChildComponent(row.modulated.map);
+    }
+    strip.macros = std::move(rows);
+    return true;
+}
+
+void MixerView::show_macro(MacroRow& row, const ModulationModel::MacroView& view,
+                           const juce::String& track)
+{
+    const juce::String title = track + " Macro " + utf8(view.name);
+    row.name.setText(utf8(view.name), juce::dontSendNotification);
+    row.name.setColour(juce::Label::textColourId,
+                       view.colour ? juce::Colour(view.colour->red, view.colour->green,
+                                                  view.colour->blue)
+                                   : findColour(juce::Label::textColourId));
+    row.name.setTitle(title + " name");
+    row.value.setTitle(title);
+    row.modulated.now.setTitle(title + " now");
+    row.modulated.map.setTitle("Map " + title);
+    const bool shown = show_macros_.getToggleState();
+    row.name.setVisible(shown);
+    row.value.setVisible(shown);
+    if (row.default_value != view.default_value) {
+        row.default_value = view.default_value;
+        row.value.set_spec(ModulationModel::macro_control(view.default_value));
+    }
+    row.value.follow(view.value);
+    row.modulated.show(
+        row.value, view.modulation,
+        [&row](double value) { return row.value.getTextFromValue(100.0 * value); },
+        shown && modulation_.mapping());
+    if (!shown) {
+        row.modulated.now.setVisible(false);
+    }
+}
+
 void MixerView::sync_strips()
 {
     const auto tracks = model_.shown_track_ids();
@@ -571,6 +645,7 @@ void MixerView::layout(Strip& strip, int column)
         row.removeFromRight(4);
         strip.delay.setBounds(row);
     }
+    const int sends_top = area.getY();
     for (const auto& send : strip.sends) {
         area.removeFromTop(send_gap);
         auto title = area.removeFromTop(send_name_height);
@@ -579,6 +654,17 @@ void MixerView::layout(Strip& strip, int column)
         send->name.setBounds(title);
         send->level.setBounds(area.removeFromTop(send_level_height));
         send->modulated.map.setBounds(send->level.getBounds());
+    }
+    if (!show_sends_.getToggleState()) {
+        area = area.withTop(sends_top);
+    }
+    for (const auto& macro : strip.macros) {
+        area.removeFromTop(send_gap);
+        auto title = area.removeFromTop(send_name_height);
+        macro->modulated.now.setBounds(title.removeFromRight(text_box_width));
+        macro->name.setBounds(title);
+        macro->value.setBounds(area.removeFromTop(send_level_height));
+        macro->modulated.map.setBounds(macro->value.getBounds());
     }
 }
 
@@ -718,8 +804,11 @@ void MixerView::resized()
                             layout::column_width - 8, row_height);
     auto hide = main_->volume.getBounds().translated(0, row_height + row_gap);
     auto lower = hide.translated(0, row_height + row_gap);
-    show_sends_.setBounds(lower.removeFromLeft(lower.getWidth() / 2 - 2));
+    const int third = (lower.getWidth() - 8) / 3;
+    show_sends_.setBounds(lower.removeFromLeft(third));
     lower.removeFromLeft(4);
+    show_macros_.setBounds(lower.removeFromRight(third));
+    lower.removeFromRight(4);
     show_delays_.setBounds(lower);
     show_inputs_.setBounds(hide.removeFromLeft(hide.getWidth() / 2 - 2));
     hide.removeFromLeft(4);
@@ -795,6 +884,7 @@ void MixerView::show_state()
     bool sends_changed = false;
     bool any_tap = false;
     std::size_t returns = 0;
+    std::size_t most_macros = 0;
     for (std::size_t n = 0; n < strips_.size(); ++n) {
         const auto position = model_.track_position(ids_[n]);
         if (!position) {
@@ -837,9 +927,17 @@ void MixerView::show_state()
             show_send(*strip.sends[send], view.sends[send], name);
         }
         returns = view.sends.size();
+        const auto macros = modulation_.strip_macros(ids_[n]);
+        sends_changed |= sync_macros(strip, macros);
+        for (std::size_t macro = 0; macro < macros.size(); ++macro) {
+            show_macro(*strip.macros[macro], macros[macro], name);
+        }
+        most_macros = std::max(most_macros, macros.size());
     }
+    show_macros_.setEnabled(most_macros > 0);
     show_sends_.setEnabled(returns > 0);
-    if (sends_changed || returns != returns_ || any_tap != any_tap_) {
+    if (sends_changed || returns != returns_ || any_tap != any_tap_ || most_macros != macros_) {
+        macros_ = most_macros;
         returns_ = returns;
         any_tap_ = any_tap;
         height_changed();

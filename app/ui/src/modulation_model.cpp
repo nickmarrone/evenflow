@@ -30,6 +30,7 @@ const char* const not_envelope = "That Modulator is not an envelope.";
 const char* const not_sequencer = "That Modulator is not a step sequencer.";
 const char* const not_follower = "That Modulator is not a follower.";
 const char* const voice_gone = "That voice is no longer in the Project.";
+const char* const macro_gone = "That Macro is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
 const char* const no_strength =
@@ -235,11 +236,41 @@ std::string voice_name(const engine::Project& project, engine::DeviceId device, 
     return "?";
 }
 
+// The Stack that has the Macro, and its place there; null if it is gone.
+std::pair<const engine::StackDevice*, std::size_t> stack_with(const engine::Track& track,
+                                                              engine::MacroId macro)
+{
+    for (const engine::StackDevice* const stack : track.devices_of<engine::StackDevice>()) {
+        const auto found = std::ranges::find(stack->macros, macro, &engine::Macro::id);
+        if (found != stack->macros.end()) {
+            return {stack, static_cast<std::size_t>(found - stack->macros.begin())};
+        }
+    }
+    return {nullptr, 0};
+}
+
+// "Bass: Air", or "Bass: Effect Stack Macro 1" for a Macro without a name of its own;
+// "?" if it is gone.
+std::string macro_name(const engine::Project& project, engine::MacroId macro)
+{
+    const engine::Track* const track = project.track_with(macro);
+    if (track == nullptr) {
+        return "?";
+    }
+    const auto [stack, place] = stack_with(*track, macro);
+    const std::string& own = stack->macros[place].name;
+    return track->name + ": "
+           + (own.empty() ? stack->name + " Macro " + std::to_string(place + 1) : own);
+}
+
 // The Source's name with its track's, as it is told apart from any other.
 std::string full_name(const engine::Project& project, const engine::ModulationSource& source)
 {
     if (const auto* voice = std::get_if<engine::VoiceSource>(&source)) {
         return voice_name(project, voice->device, voice->voice, voice->output);
+    }
+    if (const auto* macro = std::get_if<engine::MacroId>(&source)) {
+        return macro_name(project, *macro);
     }
     const auto id = std::get<engine::ModulatorId>(source);
     const engine::Modulator* const modulator = project.find_modulator(id);
@@ -422,6 +453,32 @@ struct Shown<engine::LayerSelectorDestination> : AsItIs {
                                const engine::LayerSelectorDestination&)
     {
         return ChainModel::selector_control();
+    }
+};
+
+// A Macro (MAC-4), in percent.
+template <>
+struct Shown<engine::MacroDestination> {
+    static std::string name(const Seen& seen, const engine::MacroDestination& set)
+    {
+        return macro_name(seen.project, set.macro);
+    }
+    static ControlSpec control(const Seen& seen, const engine::DestinationReach&,
+                               const engine::MacroDestination& set)
+    {
+        const engine::Macro* const macro = seen.project.macro(set.macro);
+        return ModulationModel::macro_control(macro != nullptr ? 100.0 * macro->default_value
+                                                               : 0.0);
+    }
+    static double to_control(const engine::Project&, const engine::MacroDestination&,
+                             double setting)
+    {
+        return 100.0 * setting;
+    }
+    static double from_control(const engine::Project&, const engine::MacroDestination&,
+                               double value)
+    {
+        return value / 100.0;
     }
 };
 
@@ -842,6 +899,34 @@ ModulationModel::View ModulationModel::view() const
         view.track = Target{session_.generation(), engine::main_track};
         view.track_name = "Main";
         add(*view.track, project.main().modulators);
+    }
+    if (view.track) {
+        const engine::Track& track = *view.track->track == engine::main_track
+                                         ? project.main()
+                                         : project.track(*view.track->track);
+        std::vector<const engine::StackDevice*> stacks;
+        for (const engine::DeviceId open :
+             open_stacks_ ? open_stacks_() : std::vector<engine::DeviceId>{}) {
+            if (const auto* const stack = track.device<engine::StackDevice>(open)) {
+                stacks.push_back(stack);
+            }
+        }
+        if (stacks.empty()) {
+            for (const engine::Device& device : track.devices) {
+                if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
+                    stacks.push_back(stack);
+                }
+            }
+        }
+        for (const engine::StackDevice* const stack : stacks) {
+            for (std::size_t n = 0; n < stack->macros.size(); ++n) {
+                view.macros.push_back(macro_view(track, *stack, n));
+                if (stacks.size() > 1) {
+                    view.macros.back().name = stack->name + ": " + view.macros.back().name;
+                }
+                list(view.macros.back().id, view.macros.back().name);
+            }
+        }
     }
     if (mapping()) {
         view.mapping = mapping_->source;
@@ -1728,6 +1813,172 @@ double ModulationModel::lfo_control_from_setting(LfoSetting setting, double valu
     return value < 0.5 ? engine::Lfo::min_steps - 1.0 : value + engine::Lfo::min_steps - 1.0;
 }
 
+// ---- Macros -------------------------------------------------------------------
+
+ModulationModel::MacroView ModulationModel::macro_view(const engine::Track& track,
+                                                       const engine::StackDevice& stack,
+                                                       std::size_t place) const
+{
+    const engine::Project& project = session_.project();
+    const engine::Macro& macro = stack.macros[place];
+    std::string name = macro.name;
+    if (name.empty()) {
+        const auto first = std::ranges::find(project.amounts(),
+                                             engine::ModulationSource{macro.id},
+                                             &engine::ModulationAmount::source);
+        if (first != project.amounts().end()) {
+            // Without its track, where that is this one.
+            name = destination_name(first->destination);
+            const std::string own = track.name + ": ";
+            if (name.size() > own.size() && name.starts_with(own)) {
+                name.erase(0, own.size());
+            }
+        } else {
+            name = "Macro " + std::to_string(place + 1);
+        }
+    }
+    return {.id = macro.id,
+            .name = std::move(name),
+            .own_name = macro.name,
+            .colour = macro.colour,
+            .value = 100.0 * macro.value,
+            .default_value = 100.0 * macro.default_value,
+            .modulation =
+                control_modulation(project, engine_, engine::MacroDestination{macro.id})};
+}
+
+std::vector<ModulationModel::MacroView> ModulationModel::strip_macros(engine::TrackId id) const
+{
+    std::vector<MacroView> macros;
+    const engine::Project& project = session_.project();
+    const engine::Track* const track = track_of(project, id);
+    if (track == nullptr) {
+        return macros;
+    }
+    for (const engine::Device& device : track->devices) {
+        const auto* const stack = std::get_if<engine::StackDevice>(&device);
+        if (stack == nullptr) {
+            continue;
+        }
+        for (std::size_t n = 0; n < stack->macros.size(); ++n) {
+            if (std::ranges::count(project.amounts(),
+                                   engine::ModulationSource{stack->macros[n].id},
+                                   &engine::ModulationAmount::source)
+                > 0) {
+                macros.push_back(macro_view(*track, *stack, n));
+            }
+        }
+        break;
+    }
+    return macros;
+}
+
+ControlSpec ModulationModel::macro_control(double default_value)
+{
+    return {.min = 0.0,
+            .max = 100.0,
+            .default_value = default_value,
+            .unit = "%",
+            .decimals = 1};
+}
+
+template <class Change>
+std::string ModulationModel::change_macro(engine::MacroId id, std::string name, Gesture gesture,
+                                          Delivery delivery, Change&& change)
+{
+    const engine::Macro* const now = session_.project().macro(id);
+    if (now == nullptr) {
+        return macro_gone;
+    }
+    engine::Macro changed = *now;
+    std::forward<Change>(change)(changed);
+    if (changed == *now) {
+        return {};
+    }
+    return edit(
+        std::move(name),
+        [&]() -> std::string {
+            session_.project().set_macro(changed);
+            return {};
+        },
+        gesture, delivery);
+}
+
+std::string ModulationModel::set_macro_value(engine::MacroId macro, double value, Gesture gesture)
+{
+    if (std::string refused =
+            refusal_while_driven(session_.project(), engine::MacroDestination{macro});
+        !refused.empty()) {
+        return refused;
+    }
+    return change_macro(macro, "Change Macro", gesture, Delivery::mixer(),
+                        [value](engine::Macro& changed) {
+                            if (!std::isnan(value)) {
+                                changed.value = std::clamp(value / 100.0, 0.0, 1.0);
+                            }
+                        });
+}
+
+std::string ModulationModel::rename_macro(engine::MacroId macro, const std::string& name)
+{
+    return change_macro(macro, "Rename Macro", {}, {},
+                        [&name](engine::Macro& changed) { changed.name = name; });
+}
+
+std::string ModulationModel::set_macro_colour(engine::MacroId macro,
+                                              std::optional<engine::Colour> colour)
+{
+    return change_macro(macro, "Change Macro Colour", {}, {},
+                        [colour](engine::Macro& changed) { changed.colour = colour; });
+}
+
+std::string ModulationModel::set_macro_default(engine::MacroId macro)
+{
+    return change_macro(macro, "Set Macro Default", {}, {}, [](engine::Macro& changed) {
+        changed.default_value = changed.value;
+    });
+}
+
+std::string ModulationModel::add_macro(engine::DeviceId stack)
+{
+    const engine::Track* const track = session_.project().track_with(stack);
+    const auto* const found =
+        track != nullptr ? track->device<engine::StackDevice>(stack) : nullptr;
+    if (found == nullptr) {
+        return device_gone;
+    }
+    if (found->macros.size() >= engine::Macro::max_count) {
+        return "A Stack has at most 16 Macros.";
+    }
+    return edit("Add Macro", [&]() -> std::string {
+        select(session_.project().add_macro(track->id, stack));
+        return {};
+    });
+}
+
+std::string ModulationModel::remove_macro(engine::MacroId macro)
+{
+    if (session_.project().macro(macro) == nullptr) {
+        return macro_gone;
+    }
+    return edit("Remove Macro", [&]() -> std::string {
+        session_.project().remove_macro(macro);
+        if (mapping_ && mapping_->source == engine::ModulationSource{macro}) {
+            mapping_.reset();
+        }
+        return {};
+    });
+}
+
+std::string ModulationModel::click_macro(engine::MacroId macro)
+{
+    if (mapping_ && mapping_->source == engine::ModulationSource{macro}) {
+        mapping_.reset();
+        return "A Macro cannot drive itself.";
+    }
+    return map_to(engine::MacroDestination{macro}, macro_gone);
+}
+
 // ---- Mapping ------------------------------------------------------------------
 
 void ModulationModel::start_mapping(const engine::ModulationSource& source)
@@ -1836,12 +2087,41 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     const Picked picked = *mapping_;
     mapping_.reset();
     if (!has(picked)) {
-        return std::holds_alternative<engine::ModulatorId>(picked.source) ? lfo_gone : voice_gone;
+        return std::holds_alternative<engine::ModulatorId>(picked.source) ? lfo_gone
+               : std::holds_alternative<engine::MacroId>(picked.source)   ? macro_gone
+                                                                          : voice_gone;
     }
     if (!session_.project().has(destination)) {
         return gone;
     }
     const std::optional<Reach> reach = reach_of(destination);
+    if (const auto* const macro = std::get_if<engine::MacroId>(&picked.source)) {
+        // A Range mapping over all the Destination has (MAC-3).
+        if (!reach) {
+            return not_loaded;
+        }
+        if (session_.project().amounts_to(destination).range) {
+            return second_range;
+        }
+        return edit("Map Macro", [&]() -> std::string {
+            engine::Project& project = session_.project();
+            // Its first moves it to where the Destination is, which then stays there;
+            // unless something else drives the Macro.
+            const bool first = std::ranges::count(project.amounts(), picked.source,
+                                                  &engine::ModulationAmount::source)
+                               == 0;
+            if (first && !project.amounts_to(engine::MacroDestination{*macro}).range) {
+                engine::Macro moved = *project.macro(*macro);
+                moved.value =
+                    std::clamp(reach->range.travel_of_setting(reach->setting), 0.0, 1.0);
+                project.set_macro(moved);
+            }
+            const engine::AmountId amount = project.add_offset(picked.source, destination, 1.0);
+            project.set_amount_range(amount, reach->range.setting_at(0.0),
+                                     reach->range.setting_at(1.0));
+            return {};
+        });
+    }
     const double strength = reach && is_switch(reach->range)
                                 ? engine::ModulationAmount::max_strength
                                 : engine::ModulationAmount::default_strength;

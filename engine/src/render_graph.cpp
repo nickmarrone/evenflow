@@ -119,6 +119,11 @@ void RenderGraph::set_mixer(const Project& project) noexcept
         }
     }
     main_.gain.store(db_to_gain(project.main_volume_db()), std::memory_order_relaxed);
+    for (const MacroNode& node : macros_) {
+        if (const Macro* const macro = project.macro(node.id)) {
+            node.value->store(macro->value, std::memory_order_relaxed);
+        }
+    }
 }
 
 bool RenderGraph::has_sends_of(const Project& project) const noexcept
@@ -732,6 +737,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         track.chain.set_bases(destinations_);
     }
     main_.chain.set_bases(destinations_);
+    for (const MacroNode& macro : macros_) {
+        destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
+    }
     const TickRate rate = transport.rate();
     const TickPosition at =
         transport.playing() ? rate.advance(transport.start(), static_cast<std::int64_t>(first))
@@ -2009,6 +2017,30 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             add_modulator(modulator, track.id);
         }
     }
+    // Only the Macros that are mapped: the others move nothing and are moved by nothing.
+    const auto add_macros = [&](const Track& track) {
+        for_each_device(track.devices, [&](const Device& device) {
+            const auto* const stack = std::get_if<StackDevice>(&device);
+            if (stack == nullptr) {
+                return;
+            }
+            for (const Macro& macro : stack->macros) {
+                const bool mapped = std::ranges::any_of(
+                    project.amounts(), [&macro](const ModulationAmount& amount) {
+                        return amount.source == ModulationSource{macro.id}
+                               || amount.destination
+                                      == ModulationDestination{MacroDestination{macro.id}};
+                    });
+                if (mapped) {
+                    macros_.push_back({.id = macro.id,
+                                       .index = destinations_.add_macro(macro.id, macro.value)});
+                    macros_.back().value->store(macro.value, std::memory_order_relaxed);
+                }
+            }
+        });
+    };
+    add_macros(project.main());
+    std::ranges::for_each(project.tracks(), add_macros);
     destinations_.connect(project.amounts());
     set_uses();
     wire_followers(followers);
