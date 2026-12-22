@@ -262,10 +262,11 @@ TEST_CASE("A crash and a missing file are both listed and dealt with while anoth
     app.click(in(missing, "Link file..."));
     app.answer_chooser(chooser_for("bell.wav"), app.home() / "Found" / "bell.wav");
     app.wait_value(bell_slot, "bell");
+    // The list gets shorter from its top: until then "Reload" is about to move.
+    wait_no_problem(app, "bell.wav");
     CHECK(plays());
     app.click(in(problem(app, plugin), "Reload"));
     wait_no_problem(app, plugin);
-    CHECK_FALSE(find_problem(app, "bell.wav"));
     CHECK(plays());
 }
 
