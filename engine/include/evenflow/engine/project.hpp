@@ -1284,6 +1284,9 @@ public:
     // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
     // transport.
     ModulatorId add_step_sequencer(ModulatorOwner owner = {});
+    // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "Random 1", ...
+    // It drifts, synced, a 1/2 note a step (RND-2), and its trigger is the transport.
+    ModulatorId add_random(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept

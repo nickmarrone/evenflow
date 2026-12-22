@@ -506,6 +506,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (const Follower* const follower = modulator.follower()) {
             Follower::describe(*follower, writer);
         }
+        if (const RandomModulator* const random = modulator.random()) {
+            RandomModulator::describe(*random, writer);
+        }
         // An envelope's trigger depends on its owner, so it is always written; an
         // LFO's or a step sequencer's when it is not the transport, as an LFO's was in
         // milestone 1 (MOD-21).
@@ -2069,9 +2072,11 @@ private:
             modulator.kind = StepSequencer{};
         } else if (kind == modulator_kind_word(Follower{})) {
             modulator.kind = Follower{};
+        } else if (kind == modulator_kind_word(RandomModulator{})) {
+            modulator.kind = RandomModulator{};
         } else if (kind != modulator_kind_word(Lfo{})) {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
-                                           "\"step_sequencer\" or \"follower\"");
+                                           "\"step_sequencer\", \"follower\" or \"random\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {

@@ -3,6 +3,7 @@
 #include <evenflow/engine/destination_values.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <variant>
@@ -159,6 +160,11 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
                                                static_cast<std::uint64_t>(modulator.id));
         source.sequencer_settings = *sequencer;
     }
+    if (const RandomModulator* const random = modulator.random()) {
+        source.random =
+            RandomPlayer(*random, ticks_per_bar, static_cast<std::uint64_t>(modulator.id));
+        source.random_settings = *random;
+    }
     if (const Follower* const follower = modulator.follower()) {
         source.follower = FollowerPlayer(*follower, sample_rate);
         source.follower_settings = *follower;
@@ -222,11 +228,14 @@ void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
         } else if (source.sequencer_settings) {
             copy.sequencer =
                 StepSequencerPlayer(*source.sequencer_settings, source.ticks_per_bar, seed);
+        } else if (source.random_settings) {
+            copy.random = RandomPlayer(*source.random_settings, source.ticks_per_bar, seed);
         }
     }
     source.lfo.reset();
     source.envelope.reset();
     source.sequencer.reset();
+    source.random.reset();
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source,
@@ -763,7 +772,8 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
     source.leaving.set_target(0.0, ramp_frames);
     if (source.notes != nullptr) {
         run_voices(source, frames, time, ramp_frames);
-    } else if (source.lfo || source.envelope || source.sequencer || source.follower) {
+    } else if (source.lfo || source.envelope || source.sequencer || source.random
+               || source.follower) {
         if (source.follower) {
             run_follower(source, raw_.data(), frames);
         } else if (source.sequencer) {
@@ -771,6 +781,14 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
             source.sequencer->start_block(own);
             run_sequencer(source, raw_.data(), frames);
+        } else if (source.random) {
+            // What is synced has no trigger but the transport.
+            ModulationTime own = time;
+            own.starts = own.starts
+                         && (source.random_settings->synced
+                             || source.trigger.kind == TriggerKind::transport);
+            source.random->start_block(own, ramp_frames);
+            run_random(source, raw_.data(), frames);
         } else if (source.lfo) {
             // Only the transport starts it from where it would be if it had not
             // run before (MOD-21).
@@ -919,6 +937,30 @@ void DestinationValues::run_sequencer(Source& source, double* values, std::size_
                         });
 }
 
+void DestinationValues::run_random(Source& source, double* values, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    RandomPlayer& random = *source.random;
+    const bool moves = std::ranges::any_of(
+        source.links,
+        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
+    if (!moves) {
+        random.change(*source.random_settings);
+    }
+    run_between_presses(source, frames, moves ? setting_frames : frames,
+                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
+                            if (moves) {
+                                RandomModulator settings = *source.random_settings;
+                                for (const SettingLink& link : source.links) {
+                                    set_random_setting(settings, link.setting,
+                                                       setting_at(link, from));
+                                }
+                                random.change(settings);
+                            }
+                            random.run({values + from, to - from});
+                        });
+}
+
 std::size_t DestinationValues::delay_frames(const Source& source, const Follower& settings) const
     noexcept EVENFLOW_REALTIME
 {
@@ -1029,6 +1071,14 @@ void DestinationValues::set_copy(const Source& source, std::size_t voice, VoiceC
             }
         }
         copy.sequencer->change(settings);
+    } else if (copy.random) {
+        RandomModulator settings = *source.random_settings;
+        for (const SettingLink& link : source.links) {
+            if (moves) {
+                set_random_setting(settings, link.setting, setting_for(source, voice, link, frame));
+            }
+        }
+        copy.random->change(settings);
     }
 }
 
@@ -1045,6 +1095,8 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
             copy.envelope->start_block(now);
         } else if (copy.sequencer) {
             copy.sequencer->start_block(now);
+        } else if (copy.random) {
+            copy.random->start_block(now, ramp_frames);
         }
     };
     // Its note starts it, never the transport.
@@ -1081,6 +1133,9 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
                 copy.envelope->restart();
             } else if (copy.sequencer) {
                 copy.sequencer->restart();
+            } else if (copy.random) {
+                // Its note's own random value picks the sequence.
+                copy.random->restart(std::bit_cast<std::uint64_t>(event.random));
             }
             start_block(later(time, from));
             if (copy.envelope) {
@@ -1107,6 +1162,8 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
             for (double& output : outputs) {
                 output = copy.sequencer->next();
             }
+        } else if (copy.random) {
+            copy.random->run(outputs);
         } else {
             std::ranges::fill(outputs, copy.value);
         }
@@ -1292,7 +1349,7 @@ void DestinationValues::let_go(SourceIndex source, std::size_t frame) noexcept E
 
 void DestinationValues::add_press(Source& source, const Press& press) noexcept EVENFLOW_REALTIME
 {
-    if (!source.lfo && !source.envelope && !source.sequencer) {
+    if (!source.lfo && !source.envelope && !source.sequencer && !source.random) {
         return;
     }
     if (source.press_count == source.presses.size()) {
@@ -1328,6 +1385,8 @@ void DestinationValues::carry_out(Source& source, const Press& press) noexcept E
         source.lfo->retrigger();
     } else if (source.sequencer) {
         source.sequencer->retrigger();
+    } else if (source.random) {
+        source.random->retrigger();
     } else if (source.envelope && !(already && source.envelope->envelope().legato)) {
         source.envelope->start(press.velocity);
     }
@@ -1382,6 +1441,9 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     if (sequencer && previous.sequencer) {
         sequencer->take_over_from(*previous.sequencer);
     }
+    if (random && previous.random) {
+        random->take_over_from(*previous.random);
+    }
     if (!copies.empty() && copies.size() == previous.copies.size()) {
         for (std::size_t n = 0; n < copies.size(); ++n) {
             VoiceCopy& copy = copies[n];
@@ -1392,6 +1454,8 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
                 copy.envelope->take_over_from(*before.envelope);
             } else if (copy.sequencer && before.sequencer) {
                 copy.sequencer->take_over_from(*before.sequencer);
+            } else if (copy.random && before.random) {
+                copy.random->take_over_from(*before.random);
             }
             copy.value = before.value;
             copy.last = before.last;

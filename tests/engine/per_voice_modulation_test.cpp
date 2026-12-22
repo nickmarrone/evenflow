@@ -156,6 +156,26 @@ TEST_CASE("An LFO per voice starts its cycle with each note", "[engine][VOX-1]")
     CHECK(rig.last[1][400] == Approx(sine(160)).margin(1e-6));
 }
 
+TEST_CASE("A random Modulator per voice has a sequence for each note", "[engine][VOX-1][RND-5]")
+{
+    Rig rig(per_voice(RandomModulator{.synced = false, .rate_hz = 20.0}));
+    rig.next([](NoteVoices& voices) {
+        voices.note_on(0, 60, 127, 0);
+        voices.note_on(0, 64, 127, 0);
+    });
+    CHECK(rig.last[0][10] != rig.last[1][10]);
+    CHECK(rig.last[0][10] != rig.last[0][400]);
+    const double first_note = rig.last[0][10];
+    // A later note in the same voice does not repeat the one before.
+    rig.next([](NoteVoices& voices) {
+        voices.note_off(0, 60, 0);
+        voices.note_off(0, 64, 0);
+    });
+    rig.pass(200);
+    rig.next([](NoteVoices& voices) { voices.note_on(0, 60, 127, 0); });
+    CHECK(rig.last[0][10] != first_note);
+}
+
 TEST_CASE("What has one value follows the most recent note through its release, then the one held",
           "[engine][VOX-4][VOX-7]")
 {
