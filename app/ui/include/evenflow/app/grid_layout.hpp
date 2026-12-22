@@ -6,41 +6,26 @@
 
 namespace evenflow::app::grid_layout {
 
-// The geometry the Grid and the mixer strips share (UI-1): a column per
-// track, `column_width` wide with `gap` between, starting `margin` from the
-// left, and a row per Scene. Positions are in pixels in the scrolled content,
-// which the views draw with an offset; none of it needs a window, so it is
-// tested on its own.
+// Heights of the Grid (UI-50), a row per Scene, and how what is in it scrolls. In
+// points; none of it needs a window, so it is tested on its own. Across it, see
+// grid_columns.hpp.
 
-inline constexpr int margin = 8;
-inline constexpr int column_width = 170;
-inline constexpr int gap = 3;
-inline constexpr int slot_height = 30;
-inline constexpr int scrollbar_width = 12;
-// The pane at the right that does not scroll sideways: the Scene launch
-// controls in the Grid, and Main's strip under them. Main and the Scenes stay
-// reachable however many tracks there are.
-inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
+inline constexpr int overview_y = 6; // the strip of all tracks
+inline constexpr int overview_height = 28;
+inline constexpr int head_y = 40; // the names of the tracks
+inline constexpr int head_height = 30;
+inline constexpr int gap = 2;
+inline constexpr int slot_height = 24;
+inline constexpr int scrollbar_width = 10;
 
-// Where a track's column starts, and how wide the content of `tracks` columns
-// is.
-[[nodiscard]] constexpr int column_x(std::size_t track) noexcept
-{
-    return margin + static_cast<int>(track) * (column_width + gap);
-}
-[[nodiscard]] constexpr int content_width(std::size_t tracks) noexcept
-{
-    return margin + static_cast<int>(tracks) * (column_width + gap);
-}
-
-// The same for a Scene's row.
+// Where a Scene's row starts under those, and how high all are.
 [[nodiscard]] constexpr int row_y(std::size_t scene) noexcept
 {
     return gap + static_cast<int>(scene) * (slot_height + gap);
 }
 [[nodiscard]] constexpr int content_height(std::size_t scenes) noexcept
 {
-    return gap + static_cast<int>(scenes) * (slot_height + gap) + margin;
+    return gap + static_cast<int>(scenes) * (slot_height + gap);
 }
 
 // How far a view `size` wide can be scrolled over content `content` wide: not
@@ -69,20 +54,7 @@ inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
     return position;
 }
 
-// The column or row under `offset` (content pixels), if it is inside one and
-// not in a gap or margin.
-[[nodiscard]] constexpr std::optional<std::size_t> column_at(int offset, std::size_t count) noexcept
-{
-    const int from = offset - margin;
-    if (from < 0) {
-        return std::nullopt;
-    }
-    const auto index = static_cast<std::size_t>(from / (column_width + gap));
-    if (index >= count || from % (column_width + gap) >= column_width) {
-        return std::nullopt;
-    }
-    return index;
-}
+// The row under `offset` (content pixels), if it is inside one and not in a gap.
 [[nodiscard]] constexpr std::optional<std::size_t> row_at(int offset, std::size_t count) noexcept
 {
     const int from = offset - gap;
@@ -105,22 +77,6 @@ struct ColumnPoint {
 
     bool operator==(const ColumnPoint&) const = default;
 };
-// Nothing after the last column, or without any.
-[[nodiscard]] constexpr std::optional<ColumnPoint> column_point(int offset,
-                                                                std::size_t count) noexcept
-{
-    const int from = offset < margin ? 0 : offset - margin;
-    const auto column = static_cast<std::size_t>(from / (column_width + gap));
-    if (column >= count) {
-        return std::nullopt;
-    }
-    const int within = from % (column_width + gap);
-    constexpr int edge = column_width / 4;
-    return ColumnPoint{column, within < edge                   ? ColumnPart::left_edge
-                               : within >= column_width - edge ? ColumnPart::right_edge
-                                                               : ColumnPart::middle};
-}
-
 // Where a Scene dragged to `offset` goes: the position of the row nearest it,
 // at the ends for an offset outside them. Zero when there are none.
 [[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count) noexcept

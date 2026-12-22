@@ -85,7 +85,7 @@ TEST_CASE("Mute and Solo work from the strips", "[ui][MIX-3][MIX-4]")
 TEST_CASE("Solo makes a Return solo safe with Ctrl", "[ui][MIX-13]")
 {
     AppWindow app;
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     const Path track{"Mixer", "Audio 1 solo"};
     const Path solo{"Mixer", "Return 1 solo"};
@@ -159,7 +159,7 @@ TEST_CASE("The strips follow the tracks", "[ui][UI-3]")
 
     // The wheel moves the strips and the Grid together.
     for (int n = 2; n <= 9; ++n) {
-        app.click({"Grid", "Add..."});
+        app.click({"Grid", "+ Track"});
         app.pick({"Add Audio Track"});
         app.wait_for({"Grid", "track:Audio " + std::to_string(n)});
     }
@@ -175,7 +175,7 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
     heighten(app);
     const Path show{"Mixer", "button:Sends"};
     CHECK_FALSE(app.part(show).enabled);
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     const Path send{"Mixer", "slider:Audio 1 send to Return 1"};
     app.wait_value(send, "-inf dB");
@@ -209,7 +209,7 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
 
     // With more of them than there is room for, the strips scroll up and down.
     for (int n = 2; n <= 6; ++n) {
-        app.click({"Grid", "Add..."});
+        app.click({"Grid", "+ Track"});
         app.pick({"Add Return"});
         app.wait_for({"Grid", "track:Return " + std::to_string(n)});
     }
@@ -347,7 +347,7 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
 {
     AppWindow app;
     heighten(app);
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Audio Track"});
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.wait_value(output, "Main");

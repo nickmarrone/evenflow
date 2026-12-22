@@ -61,7 +61,7 @@ inline void show_scene(AppWindow& app)
 // Adds one, which is then selected.
 inline void add_midi_track(AppWindow& app, const std::string& name = "MIDI 1")
 {
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add MIDI Track"});
     app.wait_until({"Grid", "track:" + name}, "is selected",
                    [](const Part& part) { return part.selected; });

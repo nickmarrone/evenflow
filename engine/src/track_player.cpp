@@ -859,7 +859,8 @@ std::optional<Tick> TrackPlayer::pending_left() const noexcept EVENFLOW_REALTIME
 
 std::optional<Tick> TrackPlayer::stop_left() const noexcept EVENFLOW_REALTIME
 {
-    return waiting_.kind == Action::Kind::stop ? waits_left_ : std::nullopt;
+    // With nothing to stop, it makes no difference.
+    return waiting_.kind == Action::Kind::stop && playing() ? waits_left_ : std::nullopt;
 }
 
 double TrackPlayer::progress(std::span<const ClipNode> clips) const noexcept EVENFLOW_REALTIME

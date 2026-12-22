@@ -7,6 +7,7 @@
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -25,8 +26,8 @@
 
 namespace evenflow::app {
 
-// The mixer strips (UI-1): one under each Grid column, in the same column, and
-// one for Main in the pane at the right, under the Scene controls. A track's
+// The mixer strips (UI-50): one under each Grid column, in the same column, and
+// those of the Returns and Main at the right, under their names (UI-71). A track's
 // strip has its volume (MIX-1), pan (MIX-2), a Mute button (MIX-3) and a Solo
 // button (MIX-4); Main's has its volume, and its name is a button that selects
 // Main, so that the detail area shows the effects on it (MIX-7). Every strip,
@@ -34,7 +35,8 @@ namespace evenflow::app {
 // engine for the levels on its refresh timer.
 //
 // The strips scroll sideways with the Grid's columns (SharedScroll), so each
-// stays under its column; Main's does not scroll, so it is always reachable.
+// stays under its column; the Returns' scroll apart from them, and Main's does
+// not, so it is always reachable.
 // A strip belongs to its track by id: when tracks are added, removed or moved,
 // the strips are added, dropped or reordered with them, and what a strip's
 // controls do goes to its track whatever its position has become.
@@ -54,8 +56,8 @@ namespace evenflow::app {
 // that says its unit, ms or samples, and switches it. Then a Send to each Return, by the
 // Return's name: its level, and a button that makes it pre-fader and then is lit (SEND-4).
 // Last, the Macros of the first Stack in the track's chain that move something (MAC-6).
-// "Inputs", "Outputs", "Sends", "Delays" and "Macros" in Main's strip hide those rows on all
-// strips at once; the delays start hidden.
+// "Inputs", "Outputs", "Sends", "Delays" and "Macros" beside the strips hide those rows on all
+// of them at once; the delays start hidden.
 // They make the strips taller: the view wants that height, and scrolls the
 // strips up and down, all but Main's, where it gets less.
 //
@@ -123,6 +125,10 @@ private:
     };
     struct Strip {
         Strip();
+        juce::Component* home = nullptr; // its controls are in
+        juce::Rectangle<int> frame;      // there
+        bool is_return = false;
+        bool is_group = false;
         ValueSlider volume;
         ValueSlider pan;
         juce::TextButton mute{"Mute"};
@@ -164,13 +170,14 @@ private:
     // anything.
     bool sync_sends(Strip& strip, engine::TrackId track,
                     const std::vector<MixerModel::SendView>& sends);
-    void make_send(SendRow& row, engine::TrackId track);
+    void make_send(SendRow& row, engine::TrackId track, juce::Component& home);
     void show_send(SendRow& row, const MixerModel::SendView& view, const juce::String& track);
     // The same for the Macros that move something.
     bool sync_macros(Strip& strip, const std::vector<ModulationModel::MacroView>& macros);
     void show_macro(MacroRow& row, const ModulationModel::MacroView& view,
                     const juce::String& track);
-    void layout(Strip& strip, int column);
+    void layout(Strip& strip, int x, int width);
+    [[nodiscard]] juce::Rectangle<int> main_frame() const;
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);
     static void show_mute(Strip& strip, const MixerModel::StripView& view);
@@ -184,7 +191,7 @@ private:
     void make_routing(Strip& strip, engine::TrackId track);
     void make_delay(Strip& strip, engine::TrackId track);
     void show_delay(Strip& strip, const engine::TrackDelay& delay);
-    // A button in Main's strip that shows a row of all strips.
+    // A button beside the strips that shows a row of all strips.
     void make_row_button(juce::TextButton& button, const juce::String& tip);
     [[nodiscard]] std::array<std::pair<std::string, juce::TextButton*>, 5> row_buttons();
     void apply_scroll();
@@ -201,6 +208,11 @@ private:
     double last_poll_ms_ = 0.0;
     juce::Component clip_;
     std::unique_ptr<Frames> content_;
+    // The Returns' strips, which stand at the right beside Main's (UI-71).
+    juce::Component returns_clip_;
+    std::unique_ptr<Frames> returns_content_;
+    grid_layout::GridPlan plan_;
+    grid_layout::TrackColumns columns_;
     std::vector<engine::TrackId> ids_; // the tracks the strips are for
     std::vector<std::unique_ptr<Strip>> strips_; // the tracks', in order
     std::unique_ptr<Strip> main_;

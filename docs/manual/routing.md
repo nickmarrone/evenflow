@@ -17,7 +17,7 @@ A **Group** is a track that holds other tracks and mixes them. Its volume, its e
 | Take one out | Drag it to where it should stand |
 | Hide the tracks of a Group | Click the triangle at its name, or right-click and choose **Fold Group** |
 | Undo the Group and keep its tracks | Select it and press Ctrl+Shift+G |
-| Add an empty Group | **Add... > Add Group** |
+| Add an empty Group | **+ Track > Add Group** |
 
 A Group has no clips of its own. A filled Slot in its column launches that row of its tracks, and its **Stop** stops them all. Deleting a Group deletes what is in it. Groups can hold Groups.
 
@@ -25,7 +25,7 @@ A Group has no clips of its own. A filled Slot in its column launches that row o
 
 A **Return** is a track for an effect that several tracks share, such as one reverb for the whole song.
 
-1. Choose **Add... > Add Return**. It stands at the right of the tracks, and every strip gets a **Send** to it.
+1. Choose **+ Track > Add Return**. It stands at the right of the tracks, and every strip gets a **Send** to it.
 2. Click the Return's name, and add a reverb to its chain with **+ Effect...**.
 3. On the strip of each track that should have some of it, turn up the Send.
 

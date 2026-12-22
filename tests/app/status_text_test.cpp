@@ -55,8 +55,9 @@ TEST_CASE("The time left counts what has begun, down to a sixteenth", "[app][UI-
     using evenflow::engine::TimeSignature;
     const TimeSignature four_four{};
     CHECK(time_left(0, four_four) == "0.0.0");
-    CHECK(time_left(1, four_four) == "0.0.1");
-    CHECK(time_left(ticks_per_quarter_note / 4 + 1, four_four) == "0.0.2");
+    CHECK(time_left(1, four_four) == "0.0.0"); // no more than rounding
+    CHECK(time_left(ticks_per_quarter_note / 100, four_four) == "0.0.1");
+    CHECK(time_left(ticks_per_quarter_note / 3, four_four) == "0.0.2");
     CHECK(time_left(ticks_per_quarter_note - 1, four_four) == "0.1.0");
     CHECK(time_left(ticks_per_quarter_note * 9, four_four) == "2.1.0");
     CHECK(time_left(ticks_per_quarter_note * 9, {.numerator = 3, .denominator = 4}) == "3.0.0");

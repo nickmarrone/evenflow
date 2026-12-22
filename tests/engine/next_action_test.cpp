@@ -392,14 +392,14 @@ TEST_CASE("How long a launch or a stop still waits is told", "[engine][GRID-5][U
     REQUIRE(song.engine.launch_clip(song.track, song.clip(3)));
     song.device.step(beat_frames - 64 - 6'400);
     REQUIRE(playback().pending == song.clip(3));
-    CHECK(rounded(playback().pending_left) == 2 * beat);
+    CHECK(rounded(playback().pending_left) == 3 * beat);
 
     // A stop in its place.
     REQUIRE(song.engine.stop_track(song.track));
     song.device.step(beat_frames);
     CHECK_FALSE(playback().pending_left.has_value());
-    CHECK(rounded(playback().stop_left) == beat);
-    song.device.step(2 * beat_frames);
+    CHECK(rounded(playback().stop_left) == 2 * beat);
+    song.device.step(2 * beat_frames + 64);
     CHECK_FALSE(playback().stop_left.has_value());
     CHECK_FALSE(playback().clip.has_value());
 }

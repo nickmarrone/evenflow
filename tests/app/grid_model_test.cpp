@@ -796,7 +796,7 @@ TEST_CASE("Folding a Group changes nothing that is heard", "[app][GRP-5]")
 }
 
 TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops them",
-          "[app][GRP-6][UI-20]")
+          "[app][GRP-6][UI-20][UI-73]")
 {
     using Kind = GridModel::Selection::Kind;
     Grouped rig;
@@ -1435,6 +1435,6 @@ TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-7
 
     // One that is switched off says so.
     CHECK(grid.slot(bass, 0).active);
-    app.project.set_clip_active(second, 0, false);
+    app.project.set_midi_clip_active(second, 0, false);
     CHECK_FALSE(grid.slot(bass, 0).active);
 }

@@ -46,7 +46,7 @@ TEST_CASE("The columns of the tracks fill their room, a Group's wider than the o
     groups[0] = true;
     const TrackColumns ten(groups, plan);
     CHECK(ten.width(0) == ten.width(1) + group_extra_width);
-    CHECK(ten.content_width() <= plan.tracks_width);
+    CHECK(ten.content_width() <= plan.tracks_width + 2 * track_gap);
     CHECK(ten.content_width() > plan.tracks_width - 10);
 
     // Few are not made much wider than they need to be.
@@ -56,10 +56,10 @@ TEST_CASE("The columns of the tracks fill their room, a Group's wider than the o
 
     // Of many, as many as fit are whole.
     const TrackColumns forty(std::vector<bool>(40, false), plan);
-    const auto span = forty.in_sight(0, plan.tracks_width);
+    const auto span = forty.in_sight(0, plan.tracks_width + 2 * track_gap);
     REQUIRE(span.has_value());
     CHECK(span->first == 0);
-    CHECK(forty.x(span->last) + forty.width(span->last) <= plan.tracks_width);
+    CHECK(forty.x(span->last) + forty.width(span->last) <= plan.tracks_width + track_gap);
     CHECK(forty.x(span->last + 1) + forty.width(0) > plan.tracks_width);
     CHECK(TrackColumns({}, plan).content_width() == 0);
     CHECK_FALSE(TrackColumns({}, plan).in_sight(0, 500).has_value());
@@ -69,13 +69,14 @@ TEST_CASE("Columns of different widths are found by position", "[app][UI-50][GRP
 {
     const TrackColumns columns({false, true, false}, grid_plan(macbook, 0));
     const int second = columns.x(1);
-    CHECK(columns.at(0) == 0);
+    CHECK(columns.x(0) == track_gap); // room for the line around what is selected
+    CHECK(columns.at(track_gap) == 0);
     CHECK(columns.at(second) == 1);
     CHECK(columns.at(second + columns.width(1) - 1) == 1);
     CHECK_FALSE(columns.at(second + columns.width(1)).has_value()); // the gap
-    CHECK_FALSE(columns.at(-1).has_value());
+    CHECK_FALSE(columns.at(1).has_value());
     CHECK_FALSE(columns.at(columns.content_width()).has_value());
-    CHECK(columns.x(3) == columns.content_width() + track_gap);
+    CHECK(columns.x(3) == columns.content_width());
 
     using Point = std::optional<ColumnPoint>;
     CHECK(columns.point(-20) == Point({0, ColumnPart::left_edge}));

@@ -104,7 +104,7 @@ The Slot shows an arrow, and while the clip plays, the bars and beats until its 
 
 ## Tracks
 
-Click **Add...** at the top right for an **Audio Track**, which plays audio files, or a **MIDI Track**, which plays notes. Groups and Returns have [a chapter of their own](routing.md).
+Click **+ Track** at the top right for an **Audio Track**, which plays audio files, or a **MIDI Track**, which plays notes. Groups and Returns have [a chapter of their own](routing.md).
 
 | To | Do this |
 | --- | --- |
@@ -120,7 +120,7 @@ The menu of a right-click has all of these.
 
 ## Scenes
 
-A new Project has eight. **Add... > Add Scene** adds one at the end. Select, rename, move, copy and delete a Scene the way you do with a track; you drag it up and down. A Scene's number is its place, so it changes when the Scene moves. Its name stays.
+A new Project has eight. The **+** over the Scenes adds one at the end. Select, rename, move, copy and delete a Scene the way you do with a track; you drag it up and down. A Scene's number is its place, so it changes when the Scene moves. Its name stays.
 
 Right-click a Scene and choose **Capture playing clips** to add a Scene below it with a copy of every clip that plays now.
 

@@ -86,7 +86,7 @@ A short loop follows the tempo of the Project. To hear it, double-click the numb
 
 ## Add a second track
 
-1. Click **Add...** at the top right and choose **Add Audio Track**.
+1. Click **+ Track** at the top right and choose **Add Audio Track**.
 2. Put a file into the new track's first Slot.
 3. Click the triangle of Scene **1**, at the right edge of the Grid. Both clips of that row start together.
 

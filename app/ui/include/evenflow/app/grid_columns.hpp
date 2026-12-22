@@ -35,10 +35,16 @@ inline constexpr int track_gap = 2;
 inline constexpr int group_extra_width = 18; // for its triangle
 inline constexpr int next_change_width = 262; // the panel under the names of the Returns
 
-[[nodiscard]] GridPlan grid_plan(int width, std::size_t returns);
+inline constexpr int column_as_drawn = 86;
+// Until the strips are as narrow as that (#364).
+inline constexpr int column_for_now = 128;
+
+[[nodiscard]] GridPlan grid_plan(int width, std::size_t returns,
+                                 int least_column = column_as_drawn);
 
 // The columns of the tracks, a Group's wider than the others. As many as fit are widened a
-// little to fill the room, the same wherever the tracks are scrolled to.
+// little to fill the room, the same wherever the tracks are scrolled to. There is a gap
+// before the first and after the last, for the line around what is selected.
 class TrackColumns {
 public:
     TrackColumns() = default;

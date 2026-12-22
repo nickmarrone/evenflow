@@ -1319,6 +1319,67 @@ bool GridModel::scene_pending(std::size_t scene) const
     return false;
 }
 
+std::string GridModel::scene_pending_left(std::size_t scene) const
+{
+    std::optional<engine::Tick> soonest;
+    for (const engine::Track& track : project_.tracks()) {
+        if (scene >= track.slots.size()) {
+            continue; // a Group or a Return
+        }
+        const engine::Slot& slot = track.slots[scene];
+        const engine::TrackPlayback playback = engine_.playback(track.id);
+        const bool here = (slot.midi_clip && playback.pending == slot.midi_clip->id)
+                          || (slot.clip && playback.pending == slot.clip->id);
+        if (here && playback.pending_left) {
+            soonest = std::min(soonest.value_or(*playback.pending_left), *playback.pending_left);
+        }
+    }
+    return soonest ? time_left(*soonest, engine_.transport().state().meter.signature)
+                   : std::string();
+}
+
+bool GridModel::scene_plays(std::size_t scene) const
+{
+    bool any = false;
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (is_group(track) || is_return(track)) {
+            continue;
+        }
+        const SlotView one = slot(track, scene);
+        if (one.filled && !one.playing) {
+            return false;
+        }
+        any = any || one.playing;
+    }
+    return any;
+}
+
+bool GridModel::track_plays(std::size_t track) const
+{
+    for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
+        if (engine_.playback(track_id(inner)).clip) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GridModel::track_waits(std::size_t track) const
+{
+    for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
+        const engine::TrackPlayback playback = engine_.playback(track_id(inner));
+        if (playback.pending || playback.stop_left) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GridModel::is_muted(std::size_t track) const
+{
+    return project_.tracks().at(track).mixer.mute;
+}
+
 void GridModel::stop_all()
 {
     (void)engine_.stop_all();

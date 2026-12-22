@@ -169,7 +169,10 @@ if(EVENFLOW_WITH_JACK)
         src/general_settings_page.cpp
         src/settings_pages.cpp
         src/juce_audio_backend.cpp
+        src/grid_overview.cpp
         src/grid_view.cpp
+        src/next_panel.cpp
+        src/slot_painter.cpp
         src/history_window.cpp
         src/look_and_feel.cpp
         src/main.cpp

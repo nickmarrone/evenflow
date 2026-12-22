@@ -10,8 +10,7 @@ namespace {
 
 constexpr int edge = 6;
 constexpr int bar_room = 24;
-constexpr int least_column = 86;
-constexpr int wide_column = 100;
+constexpr int wide_extra = 14;
 constexpr int wide_from = 1956; // a window 2200 wide with the left panel open
 constexpr int widened_most = 22;
 constexpr int main_widened_most = 40;
@@ -26,13 +25,13 @@ int GridPlan::pinned_column_x(std::size_t place) const
            + static_cast<int>(place) * (pinned_column + track_gap);
 }
 
-GridPlan grid_plan(int width, std::size_t returns)
+GridPlan grid_plan(int width, std::size_t returns, int least_column)
 {
     GridPlan plan;
     plan.scenes_x = edge;
     plan.scenes_width = scenes_column_width;
     plan.tracks_x = plan.scenes_x + plan.scenes_width + 4;
-    plan.column = width >= wide_from ? wide_column : least_column;
+    plan.column = least_column + (width >= wide_from ? wide_extra : 0);
 
     // The Returns have at most a third, and the panel under their names its width.
     const int pitch = plan.column + track_gap;
@@ -69,7 +68,7 @@ TrackColumns::TrackColumns(const std::vector<bool>& groups, const GridPlan& plan
             width += wider;
         }
     }
-    int x = 0;
+    int x = track_gap;
     for (const int width : widths_) {
         starts_.push_back(x);
         x += width + track_gap;
@@ -81,12 +80,12 @@ int TrackColumns::x(std::size_t column) const
     if (column < starts_.size()) {
         return starts_[column];
     }
-    return starts_.empty() ? 0 : starts_.back() + widths_.back() + track_gap;
+    return starts_.empty() ? track_gap : starts_.back() + widths_.back() + track_gap;
 }
 
 int TrackColumns::content_width() const
 {
-    return starts_.empty() ? 0 : starts_.back() + widths_.back();
+    return starts_.empty() ? 0 : starts_.back() + widths_.back() + track_gap;
 }
 
 std::optional<std::size_t> TrackColumns::at(int offset) const
@@ -104,7 +103,7 @@ std::optional<ColumnPoint> TrackColumns::point(int offset) const
     if (offset >= x(count())) {
         return std::nullopt;
     }
-    const auto next = std::ranges::upper_bound(starts_, std::max(offset, 0));
+    const auto next = std::ranges::upper_bound(starts_, std::max(offset, track_gap));
     const auto column = static_cast<std::size_t>(next - starts_.begin() - 1);
     const int within = offset - starts_[column];
     const int quarter = widths_[column] / 4;
