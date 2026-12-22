@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -426,6 +427,17 @@ public:
     // The same for every track (GRID-42). The transport runs on.
     bool stop_all() noexcept;
 
+    // Silences everything at once (TR-14): the transport stops where it is, clips, notes and
+    // launches end, and once what sounds has faded out, in a few milliseconds, all effects
+    // and plugins are emptied. Gates and clocks go to 0 V and pitches stay. Every MIDI
+    // output is told to end its notes and sounds. Changes nothing in the Project.
+    void stop_all_sound() noexcept { silence_requested_.store(true, std::memory_order_release); }
+
+    // Empties the effects and plugins of one track, Group or Return, or of `main_track`
+    // (SIG-6): its sound fades out and in again, in a few milliseconds each, and its clip
+    // plays on. No other track changes. Returns false if too many commands are waiting.
+    bool clear_sound(TrackId track) noexcept { return clears_.try_push(track); }
+
     // Drops the launches and stops that have not happened yet (GRID-41): all of them,
     // those of a track or of a Group's tracks, or those that launching a Scene asked for.
     // What is playing plays on. Each returns false if too many commands are waiting.
@@ -592,6 +604,7 @@ private:
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
+    std::atomic<bool> silence_requested_{false};
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
@@ -647,6 +660,8 @@ private:
     DeviceId listened_{}; // what it was told to listen to
 
     // Audio thread only (and prepare(), while no block is processed).
+    // The tracks whose sound is to be cleared.
+    SpscQueue<TrackId, command_capacity> clears_;
     // Launches that arrived in a block where the transport was stopped, kept
     // for one block: the transport's play sent with them may come one block
     // later (see launch_clip()).
@@ -661,6 +676,15 @@ private:
     std::vector<MidiBuffer> rest_midi_out_;
     std::vector<MidiBuffer*> rest_midi_outputs_;
     std::size_t fade_frames_ = 1;
+    // Audio thread only: stopping all sound (TR-14). The outputs fade out; all is emptied;
+    // and after some blocks, in which plugins empty themselves, the outputs open again.
+    void begin_silence() noexcept EVENFLOW_REALTIME;
+    void end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    void silence_outputs(const AudioBlock& block, std::size_t first,
+                         std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void go_on_clearing() noexcept EVENFLOW_REALTIME;
+    Clearing silence_;
+    bool notes_end_ = false; // in the block to come
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;

@@ -13,6 +13,10 @@ ValueSlider::ValueSlider(ControlSpec spec) : model_(ControlSpec{})
     set_spec(std::move(spec));
     // The value and unit follow the pointer while dragging.
     setPopupDisplayEnabled(true, true, nullptr);
+    setSliderSnapsToMousePosition(false);
+    setMouseDragSensitivity(full_drag_pixels);
+    // No key makes a drag go by its speed.
+    setVelocityModeParameters(1.0, 1, 0.0, false);
 }
 
 void ValueSlider::set_spec(ControlSpec spec)
@@ -25,6 +29,30 @@ void ValueSlider::set_spec(ControlSpec spec)
     setDoubleClickReturnValue(true, s.default_value);
     setNumDecimalPlacesToDisplay(s.decimals);
     updateText(); // the same value may have another unit now
+}
+
+void ValueSlider::mouseDown(const juce::MouseEvent& event)
+{
+    drag_.start(event, event.position);
+    juce::Slider::mouseDown(event);
+}
+
+void ValueSlider::mouseDrag(const juce::MouseEvent& event)
+{
+    // The buttons only start to drag some way off, which Shift is not to lengthen.
+    const bool begins = getSliderStyle() == IncDecButtons && event.getDistanceFromDragStart() < 10;
+    juce::Slider::mouseDrag(event.withNewPosition(drag_.move(event, !begins)));
+}
+
+void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
+                                 const juce::MouseWheelDetails& wheel)
+{
+    juce::MouseWheelDetails turned = wheel;
+    if (event.mods.isShiftDown()) {
+        turned.deltaX *= FineDrag::fine;
+        turned.deltaY *= FineDrag::fine;
+    }
+    juce::Slider::mouseWheelMove(event, turned);
 }
 
 juce::String ValueSlider::getTextFromValue(double value)

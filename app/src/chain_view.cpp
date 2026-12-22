@@ -1431,7 +1431,11 @@ public:
         selected_ = *dragged_;
         gesture_ = Gesture::start();
         pressed_q_ = setting(*dragged_, engine::ParametricEqSetting::q);
-        pressed_y_ = event.position.y;
+        const juce::Point<float> place{
+            x_of(setting(*dragged_, engine::ParametricEqSetting::frequency)),
+            y_of(setting(*dragged_, engine::ParametricEqSetting::gain))};
+        drag_.start(event, place);
+        pressed_y_ = place.y;
         listen_.setButtonText("Listen " + juce::String(selected_ + 1));
         repaint();
     }
@@ -1443,14 +1447,15 @@ public:
         }
         using Setting = engine::ParametricEqSetting;
         const std::size_t band = *dragged_;
-        double frequency = hz_of(event.position.x);
-        double gain = db_of(event.position.y);
+        const juce::Point<float> place = drag_.move(event);
+        double frequency = hz_of(place.x);
+        double gain = db_of(place.y);
         double q = setting(band, Setting::q);
         if (event.mods.isCommandDown()) {
             // Ctrl held: up narrows the band, down widens it; where it is stays.
             frequency = setting(band, Setting::frequency);
             gain = setting(band, Setting::gain);
-            q = pressed_q_ * std::pow(2.0, static_cast<double>(pressed_y_ - event.position.y) / 24.0);
+            q = pressed_q_ * std::pow(2.0, static_cast<double>(pressed_y_ - place.y) / 24.0);
         }
         done(model().set_band(target_, device_, band, frequency, gain, q, gesture_));
     }
@@ -1662,6 +1667,7 @@ private:
     Gesture wheel_gesture_;
     double pressed_q_ = 0.71;
     float pressed_y_ = 0.0f;
+    FineDrag drag_;
     bool listening_ = false;
     std::size_t listened_ = 0;
 };

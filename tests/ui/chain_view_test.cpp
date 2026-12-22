@@ -35,6 +35,35 @@ void pick_for(AppWindow& app, const Path& button, const std::string& item,
 
 } // namespace
 
+TEST_CASE("Every slider is dragged alike, and finer with Shift", "[ui][UI-21]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    // A short one and a long one, both from 0 to 100 %.
+    const Path click{"Transport", "slider:Metronome volume"};
+    const Path mix{"Chain", "component:Effect 1 settings", "slider:Mix"};
+    app.wait_value(click, "50%");
+    app.wait_value(mix, "30%");
+    REQUIRE(app.part(click).width < app.part(mix).width);
+    // Pressing it beside its thumb moves nothing.
+    app.click_at(click, {4, 14});
+    app.click_at(mix, {4, 10});
+    CHECK(app.value(click) == "50%");
+    CHECK(app.value(mix) == "30%");
+    // 40 pixels of 200 are a fifth of the range.
+    app.drag_at(click, {8, 14}, {48, 14});
+    app.wait_value(click, "70%");
+    app.drag_at(mix, {8, 10}, {48, 10});
+    app.wait_value(mix, "50%");
+    app.drag_at(click, {8, 14}, {-52, 14}, "shift");
+    app.wait_value(click, "67%");
+    app.drag_at(mix, {8, 10}, {108, 10}, "shift");
+    app.wait_value(mix, "55%");
+}
+
 TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
           "[ui][TRK-1][PLG-4][serial]")
 {
@@ -711,6 +740,55 @@ TEST_CASE("Effects are put on Main from the mixer",
     app.wait_value({"Chain", "Track"}, "Audio 1");
     wait_off(app, main);
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1"}));
+}
+
+TEST_CASE("Clear sound ends what goes round in the effects of a track and of Main",
+          "[ui][SIG-6][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app); // after that: at the top of the screen the list is cut off
+    const Path clip{"Grid", "slot:Audio 1, 2"};
+    const Path track{"Grid", "track:Audio 1"};
+    const Path main{"Mixer", "button:Main"};
+    const Path track_level{"Mixer", "Audio 1 level", "meter:Peak"};
+    const Path main_level{"Mixer", "Main level", "meter:Peak"};
+    const auto sounds = [](const Part& part) { return part.value != "silent"; };
+    const auto is_silent = [](const Part& part) { return part.value == "silent"; };
+    const auto add_endless_delay = [&] {
+        app.click({"Chain", "+ Effect..."});
+        app.pick({"Delay"});
+        app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+        app.set({"Chain", "component:Effect 1 settings", "slider:Feedback"}, "100");
+    };
+    const auto play_and_stop = [&](const Path& level) {
+        launch(app, clip);
+        app.wait_until(level, "shows the tone", sounds);
+        app.click({"Grid", "Stop Audio 1"});
+        app.wait_until(clip, "has stopped", [](const Part& part) { return !part.on; });
+    };
+
+    app.click(track);
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    add_endless_delay();
+    play_and_stop(track_level);
+    app.wait_until(track_level, "still sounds", sounds);
+    app.right_click(track);
+    app.pick({"Clear sound"});
+    app.wait_until(track_level, "is silent", is_silent);
+    app.click({"Chain", "component:Effect 1", "Remove"});
+
+    app.click(main);
+    app.wait_value({"Chain", "Track"}, "Main");
+    add_endless_delay();
+    play_and_stop(main_level);
+    app.wait_until(track_level, "is silent", is_silent);
+    CHECK(sounds(app.part(main_level)));
+    app.right_click(main);
+    app.pick({"Clear sound"});
+    app.wait_until(main_level, "is silent", is_silent);
 }
 
 TEST_CASE("A device just added is in sight", "[ui][UI-4]")

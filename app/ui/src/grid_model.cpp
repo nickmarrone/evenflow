@@ -3,6 +3,7 @@
 #include <evenflow/app/grid_model.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/midi_file.hpp>
 #include <evenflow/engine/path_text.hpp>
 
@@ -1266,6 +1267,49 @@ bool GridModel::scene_pending(std::size_t scene) const
 void GridModel::stop_all()
 {
     (void)engine_.stop_all();
+}
+
+void GridModel::stop_all_sound()
+{
+    engine_.stop_all_sound();
+
+    struct Frozen {
+        engine::TrackId track;
+        engine::DeviceId device;
+        std::size_t setting;
+    };
+    std::vector<Frozen> frozen;
+    const auto look = [&frozen](const engine::Track& track) {
+        for (const engine::EffectDevice* const effect : track.devices_of<engine::EffectDevice>()) {
+            const auto note = [&](engine::EffectKind kind, std::size_t setting) {
+                if (effect->effect == kind && effect->values[setting] != 0.0) {
+                    frozen.push_back({track.id, effect->id, setting});
+                }
+            };
+            note(engine::EffectKind::delay, engine::DelaySetting::freeze);
+            note(engine::EffectKind::reverb, engine::ReverbSetting::freeze);
+        }
+    };
+    std::ranges::for_each(project_.tracks(), look);
+    look(project_.main());
+    if (!frozen.empty()) {
+        editor_.edit("Switch Freeze Off", [&] {
+            for (const Frozen& each : frozen) {
+                project_.set_effect_setting(each.track, each.device, each.setting, 0.0);
+            }
+        });
+    }
+}
+
+void GridModel::clear_sound_of_selection()
+{
+    if (selection().kind == Selection::Kind::main) {
+        (void)engine_.clear_sound(engine::main_track);
+        return;
+    }
+    for (const std::size_t track : selected_tracks()) {
+        (void)engine_.clear_sound(track_id(track));
+    }
 }
 
 void GridModel::cancel_launches()

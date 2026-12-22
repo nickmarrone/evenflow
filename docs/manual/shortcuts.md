@@ -10,6 +10,7 @@
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |
 | Ctrl+. | Stop all clips |
+| Ctrl+Shift+Space | [Stop all sound](grid.md#stop-all-sound) at once |
 | Ctrl+Shift+. | Cancel the launches and stops that wait |
 | Ctrl+C, Ctrl+V | Copy and paste tracks, devices, Layers or a Modulator |
 | Ctrl+D | Duplicate what is selected |
@@ -39,7 +40,8 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 
 | Gesture | |
 | --- | --- |
-| Drag | Change the value |
+| Drag | Change the value, from where it is. The distance counts, not the length of the slider |
+| Shift+drag, Shift+wheel | Ten times finer. Press or let go of Shift while you drag |
 | Double-click the slider | Back to the default |
 | Double-click the number, type, Return | Set it exactly |
 

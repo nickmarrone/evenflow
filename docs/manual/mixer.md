@@ -15,7 +15,7 @@ Each track has a strip under its column of the Grid, and **Main**, the sum of al
 | Sends, output, input, delay | See [Groups, Returns and routing](routing.md) |
 | Macros | The controls of the track's [Stack](stacks.md#macros) that move something |
 
-Double-click a slider to put it back to 0. To set it exactly, double-click the number beside it, type the value and press Return.
+Hold Shift while you drag a slider to move it ten times finer. Double-click it to put it back to 0. To set it exactly, double-click the number beside it, type the value and press Return.
 
 A track that goes over 0 dB does no harm, because Evenflow has room for it. When **Main** goes over, the sound card cuts off the peaks and you hear it: turn Main down, or the tracks.
 

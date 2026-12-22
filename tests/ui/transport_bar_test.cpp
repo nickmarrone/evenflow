@@ -45,6 +45,50 @@ TEST_CASE("Play and Stop move the position", "[ui][TR-1][TR-2][serial]")
     CHECK(app.value({"Transport", "CPU load"}).starts_with("CPU "));
 }
 
+TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14][serial]")
+{
+    AppWindow app{{.sound = true}};
+    const Path clip{"Grid", "slot:MIDI 1, 1"};
+    const Path freeze{"Chain", "component:Effect 1 settings", "toggle:Freeze"};
+    app.click({"Grid", "Add..."});
+    app.pick({"Add MIDI Track"});
+    app.choose(quantization, "None");
+    app.click(clip);
+    app.wait_value(clip, "MIDI clip");
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Delay"});
+    app.wait_for(freeze);
+    const auto start_all = [&] {
+        app.click(freeze);
+        wait_on(app, freeze);
+        app.click_at(clip, {10, 15});
+        app.wait_until(clip, "plays", [](const Part& part) { return part.on; });
+        wait_on(app, play);
+    };
+    const auto all_has_stopped = [&] {
+        wait_off(app, play);
+        app.wait_until(clip, "has stopped", [](const Part& part) { return !part.on; });
+        // Launching the clip selected it, too.
+        app.click({"Grid", "track:Audio 1"});
+        app.wait_for(freeze);
+        wait_off(app, freeze);
+    };
+    start_all();
+    app.click({"Transport", "button:Stop all sound"});
+    all_has_stopped();
+    // One undo brings Freeze back, and nothing else.
+    app.press("ctrl+z");
+    wait_on(app, freeze);
+    CHECK_FALSE(app.part(play).on);
+    app.press("ctrl+shift+z");
+    wait_off(app, freeze);
+
+    start_all();
+    app.press("ctrl+shift+space");
+    all_has_stopped();
+}
+
 TEST_CASE("The tempo is typed, stepped and dragged", "[ui][TR-4]")
 {
     AppWindow app;
@@ -107,7 +151,7 @@ TEST_CASE("The metronome has a switch and a volume", "[ui][TR-7]")
     app.set(volume, "25");
     app.wait_value(volume, "25%");
     app.drag_at(volume, {10, 18}, {60, 18});
-    app.wait_value(volume, "100%");
+    app.wait_value(volume, "50%");
 }
 
 TEST_CASE("The global launch quantization is chosen, and undone", "[ui][TR-10][PRJ-30]")

@@ -362,6 +362,11 @@ public:
 
     // Stops every track's clip (GRID-42).
     void stop_all();
+    // Silences everything at once (TR-14), and switches off each Freeze that is on, in one
+    // undo step.
+    void stop_all_sound();
+    // Empties the effects of what is selected: tracks, or Main (SIG-6).
+    void clear_sound_of_selection();
     // Drops what waits (GRID-41): everywhere, on a track or a Group's, or of a Scene.
     void cancel_launches();
     void cancel_launch(std::size_t track);

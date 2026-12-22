@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace evenflow::engine {
 
@@ -96,6 +97,10 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     }
     if (clock != nullptr) {
         obey(*clock);
+    }
+    if (std::exchange(stops_at_once_, false)) {
+        launch_waits_ = false;
+        halt();
     }
     if (playing_ || clock == nullptr) {
         launch_waits_ = false;

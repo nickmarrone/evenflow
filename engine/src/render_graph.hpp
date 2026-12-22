@@ -76,6 +76,7 @@
 // stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -287,6 +288,8 @@ struct TrackPlaying {
     // its clip, which is silent while the track only carries what is soloed (MIX-10).
     GainRamp input_share;
     GainRamp clip_share;
+    // Lets no more out of its chain while that is being emptied (SIG-6).
+    Clearing clearing;
     // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
@@ -593,6 +596,8 @@ struct MainNode {
     // How many frames late the sum is that goes into the chain (LAT-1).
     std::size_t input_latency = 0;
     Chain chain;
+    // As a track's (SIG-6).
+    Clearing clearing;
     // After the chain: makes up for what its plugins that are skipped report (TRK-3),
     // so switching one moves nothing.
     DelayLine<2> delay;
@@ -890,6 +895,13 @@ public:
         EVENFLOW_REALTIME;
     void follow_broken_loops() noexcept EVENFLOW_REALTIME;
     void forget_broken_loops() noexcept EVENFLOW_REALTIME;
+    // Audio thread, between two blocks: empties every chain, delay and loop, plugins
+    // included, so that nothing that sounded is heard again (TR-14).
+    void forget_all_sound() noexcept EVENFLOW_REALTIME;
+    // Audio thread, before a block: starts to clear the sound of a track, or of Main
+    // (SIG-6). Then after each block, for all that are being cleared.
+    void clear_sound(TrackId track, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
     // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their

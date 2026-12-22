@@ -33,10 +33,12 @@ says "None:" and why.
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
+| `Export Report...` | A report is exported without a crash |
 | `History...` | The history list jumps to any step |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
+| `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
@@ -44,11 +46,21 @@ says "None:" and why.
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
 
+## The report window (`report_window`)
+
+| Control | Test |
+| --- | --- |
+| `What were you doing?`, `What is broken?` | The report of a crash is offered at the next start and saved |
+| `Report`, `About the report`, `Save report...`, `Save the report`, `Close` | The report of a crash is offered at the next start and saved |
+| `Include the names of folders, files and tracks` | A report is exported without a crash |
+| `Note` | None: it shows only when the file cannot be written |
+
 ## The transport bar (`transport_bar`)
 
 | Control | Test |
 | --- | --- |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
+| `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` (`Next`) | A clip's Next Action is set and carried out |
@@ -63,6 +75,7 @@ says "None:" and why.
 | `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
+| `Clear sound` | Clear sound ends what goes round in the effects of a track and of Main |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
@@ -81,12 +94,14 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| Sliders dragged with Shift, and long and short ones | Every slider is dragged alike, and finer with Shift |
 | Volume and pan: typed, dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
 | `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
 | A Return's `Solo` with Ctrl | Solo makes a Return solo safe with Ctrl |
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
 | `Main` | Effects are put on Main from the mixer |
+| `Clear sound` in the menu of `Main` | Clear sound ends what goes round in the effects of a track and of Main |
 | A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
 | An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |

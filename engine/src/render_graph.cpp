@@ -858,12 +858,17 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     auto chain = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (!track.block.sounds) {
             track.chain.skip(destinations_, modulation_time_, frames, fade_frames);
-        } else if (track.chain.needs_rounds()) {
+            track.playing.clearing.advance(frames);
+            return;
+        }
+        if (track.chain.needs_rounds()) {
             track.chain.finish(); // begun by begin_chains()
         } else {
             track.chain.begin(chain_block(track, first, frames, fade_frames));
             track.chain.finish();
         }
+        track.playing.clearing.apply(track.block.out_left.data(), track.block.out_right.data(),
+                                     frames);
     };
     auto out = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
@@ -1046,6 +1051,48 @@ void RenderGraph::forget_broken_loops() noexcept EVENFLOW_REALTIME
         if (std::exchange(track.heard_broken, false)) {
             track.forget_sound();
         }
+    }
+}
+
+void RenderGraph::forget_all_sound() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.forget_sound();
+    }
+    main_.chain.reset();
+    main_.delay.clear();
+    click_delay_.clear();
+}
+
+void RenderGraph::clear_sound(TrackId track, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    if (track == main_track) {
+        main_.clearing.begin(fade_frames);
+    } else if (TrackNode* const node = find(track)) {
+        node->playing.clearing.begin(fade_frames);
+    }
+}
+
+void RenderGraph::go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        if (!track.playing.clearing.end_block(0, fade_frames)) {
+            continue;
+        }
+        // What its delays hold back has left the chain, faded out at its end, and is still
+        // to be heard; but not if it goes round to the chain again.
+        const bool loops = std::ranges::any_of(
+            track.sends, [](const SendNode& send) noexcept EVENFLOW_REALTIME {
+                return send.closes_loop;
+            });
+        if (loops) {
+            track.forget_sound();
+        } else {
+            track.chain.reset();
+        }
+    }
+    if (main_.clearing.end_block(0, fade_frames)) {
+        main_.chain.reset();
     }
 }
 
@@ -2611,6 +2658,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     (void)main_.chain.take_over_from(previous.main_.chain);
     main_.delay.take_over_from(previous.main_.delay);
     main_.ramp = previous.main_.ramp;
+    main_.clearing = previous.main_.clearing;
     click_delay_.take_over_from(previous.click_delay_);
     destinations_.take_over_from(previous.destinations_);
     follow_modulated_levels(); // what an edit took away fades out
