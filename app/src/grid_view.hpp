@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "painted_parts.hpp"
 #include "shared_scroll.hpp"
 
 #include <evenflow/app/grid_layout.hpp>
@@ -209,6 +210,22 @@ private:
     int scroll_y_ = 0;
     std::vector<engine::TrackId> tracks_; // those with a column
     std::vector<engine::SceneId> scenes_;
+
+    // What the timer saw last, to paint again only what has changed: a window at rest is
+    // to leave the computer alone.
+    void repaint_changed();
+    struct SeenSlot {
+        juce::Rectangle<int> bounds;
+        GridModel::SlotView slot;
+        bool selected = false;
+        friend bool operator==(const SeenSlot&, const SeenSlot&) = default;
+    };
+    [[nodiscard]] std::vector<SeenSlot> visible_slots() const;
+    std::vector<PaintedPart> seen_tracks_;
+    std::vector<PaintedPart> seen_scenes_;
+    std::vector<SeenSlot> seen_slots_;
+    juce::uint32 seen_blink_ = 0;
+    int ticks_ = 0;
 
     juce::Component header_clip_;
     juce::Component body_clip_;

@@ -75,6 +75,8 @@ public:
         std::string offline_reason{};
         // The file as the clip names it, to link or search for.
         std::filesystem::path offline_file{};
+
+        friend bool operator==(const SlotView&, const SlotView&) = default;
     };
 
     // What is selected, as positions at this moment (an edit can move it, see
