@@ -197,6 +197,12 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
         message = rig.clips.set_launch_quantization(target, LaunchQuantization::none());
         CHECK(clip.launch_quantization == LaunchQuantization::none());
     }
+    SECTION("Legato")
+    {
+        message = rig.clips.set_legato(target, true);
+        CHECK(clip.legato);
+        CHECK(rig.clips.view().legato);
+    }
     SECTION("launch mode")
     {
         message = rig.clips.set_launch_mode(target, evenflow::engine::LaunchMode::gate);

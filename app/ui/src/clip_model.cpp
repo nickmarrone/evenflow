@@ -323,6 +323,7 @@ ClipModel::View ClipModel::view() const
         view.colour = clip.colour;
         view.active = clip.active;
         view.launch_mode = clip.launch_mode;
+        view.legato = clip.legato;
         view.launch_quantization = clip.launch_quantization;
         view.time_signature = clip.time_signature;
         view.loop = clip.loop;
@@ -536,6 +537,18 @@ std::string ClipModel::set_active(const Target& target, bool active)
             session_.project().set_midi_clip_active(place.track, place.scene, active);
         } else {
             session_.project().set_clip_active(place.track, place.scene, active);
+        }
+        return {};
+    });
+}
+
+std::string ClipModel::set_legato(const Target& target, bool legato)
+{
+    return edit(target, "Change Legato", [&](const Place& place) -> std::string {
+        if (place.midi != nullptr) {
+            session_.project().set_midi_clip_legato(place.track, place.scene, legato);
+        } else {
+            session_.project().set_clip_legato(place.track, place.scene, legato);
         }
         return {};
     });

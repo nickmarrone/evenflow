@@ -86,6 +86,10 @@ TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD
     app.press("ctrl+z");
     app.wait_value(in_clip("button:Launch mode"), "Trigger");
     app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone");
+    app.click(in_clip("Legato"));
+    wait_on(app, in_clip("Legato"));
+    app.press("ctrl+z");
+    wait_off(app, in_clip("Legato"));
     pick_for(app, "Launch quantization", "1/4", "Launch: 1/4");
     pick_for(app, "Launch quantization", "Global", "Launch: Global");
     pick_for(app, "Time signature", "3/4", "3/4");

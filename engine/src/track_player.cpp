@@ -12,7 +12,7 @@ namespace {
 // How long before a launch its clip is got ready: half a second at 48 kHz, many
 // times what that takes, and short enough that the tempo it is got ready for is
 // most likely the one it starts at.
-constexpr double preparation_frames = 24'000.0;
+constexpr std::int64_t preparation_frames = 24'000;
 
 const ClipNode* find_clip(std::span<const ClipNode> clips, ClipId id) noexcept EVENFLOW_REALTIME
 {
@@ -62,6 +62,33 @@ void TrackPlayer::stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_R
 {
     held_ = {};
     ask({.kind = Action::Kind::stop}, asked, step);
+}
+
+void TrackPlayer::Since::advance(std::size_t by, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
+{
+    if (rate != ticks_per_frame) {
+        ticks += static_cast<double>(elapsed) * rate;
+        elapsed = 0;
+        rate = ticks_per_frame;
+    }
+    elapsed += by;
+    frames += by;
+}
+
+Into TrackPlayer::Since::in(std::size_t ahead, double ticks_per_frame) const noexcept
+    EVENFLOW_REALTIME
+{
+    Since then = *this;
+    then.advance(ahead, ticks_per_frame);
+    return {.ticks = then.ticks + static_cast<double>(then.elapsed) * then.rate,
+            .frames = then.frames};
+}
+
+bool TrackPlayer::takes_over(const ClipNode& clip) const noexcept EVENFLOW_REALTIME
+{
+    const std::optional<ClipId> now = playing();
+    return clip.legato && now && *now != clip.id;
 }
 
 bool TrackPlayer::waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME
@@ -146,6 +173,7 @@ void TrackPlayer::follow_transport(const TransportBlock& block) noexcept EVENFLO
     }
     if (block.moved() != 0) {
         midi_.move(block.moved());
+        since_.tick += block.moved();
         if (waiting_.kind != Action::Kind::none) {
             waiting_.tick = next_launch_boundary(block.first_tick(), waiting_.step);
         }
@@ -220,6 +248,7 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
     }
     due_in_ = not_due;
     lead_ = not_due;
+    block_left_ = block.frames();
     change_count_ = 0;
     if (now_.kind != Action::Kind::none) {
         changes_[change_count_++] = {.frame = 0, .starts = now_.kind == Action::Kind::launch};
@@ -248,23 +277,28 @@ void TrackPlayer::begin_block(const TransportBlock& block) noexcept EVENFLOW_REA
             }
         }
     } else if (waiting_.kind == Action::Kind::launch) {
-        const double lead = static_cast<double>(waiting_.tick - block.end_tick())
-                            / block.rate().ticks_per_sample();
+        // At this tempo.
+        const std::int64_t lead =
+            block.rate().samples_until(block.start(), waiting_.tick) - block.frames();
         if (lead < preparation_frames) {
-            lead_ = static_cast<std::size_t>(lead);
+            lead_ = static_cast<std::size_t>(std::max<std::int64_t>(lead, 0));
         }
     }
 }
 
 void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips,
-                            std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+                            std::size_t fade_frames, double ticks_per_frame) noexcept
+    EVENFLOW_REALTIME
 {
     const ClipNode* const clip = find_clip(clips, action.clip);
     if (action.kind == Action::Kind::stop) {
         audio_.stop(fade_frames);
     } else if (clip != nullptr) {
         if (const auto* const audio = std::get_if<AudioClipNode>(&clip->content)) {
-            audio_.start(clip->id, *audio, fade_frames);
+            if (!takes_over(*clip)) {
+                since_ = {};
+            }
+            audio_.start(clip->id, *audio, fade_frames, since_.in(0, ticks_per_frame));
         }
     }
     action = {};
@@ -278,7 +312,10 @@ void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips, Tic
         midi_.stop(frame, out);
     } else if (clip != nullptr) {
         if (const auto* const notes = std::get_if<MidiClipNode>(&clip->content)) {
-            midi_.start(clip->id, *notes, at, frame, out);
+            if (!takes_over(*clip)) {
+                since_ = {.tick = at};
+            }
+            midi_.start(clip->id, *notes, at, frame, out, at - since_.tick);
         }
     }
     action = {};
@@ -318,29 +355,34 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
     if (now_.kind != Action::Kind::none) {
-        carry_out(now_, clips, fade_frames);
+        carry_out(now_, clips, fade_frames, ticks_per_frame);
     }
     std::size_t before = 0;
     while (due_in_ < frames - before) { // not_due is more than any
         // Up to the boundary as before, then from its sample on as the action
         // leaves the track (GRID-2).
         audio_.render(left + before, right + before, due_in_, fade_frames, ticks_per_frame);
+        since_.advance(due_in_, ticks_per_frame);
         before += due_in_;
         const Action due = waiting_;
-        carry_out(waiting_, clips, fade_frames);
+        carry_out(waiting_, clips, fade_frames, ticks_per_frame);
         repeat(due);
     }
     if (due_in_ != not_due) {
         due_in_ -= frames - before;
     }
     audio_.render(left + before, right + before, frames - before, fade_frames, ticks_per_frame);
+    since_.advance(frames - before, ticks_per_frame);
+    block_left_ -= std::min(block_left_, frames);
     audio_.feed_ahead(frames, ticks_per_frame);
     if (lead_ != not_due) {
         const ClipNode* const clip = find_clip(clips, waiting_.clip);
         const auto* const audio =
             clip != nullptr ? std::get_if<AudioClipNode>(&clip->content) : nullptr;
         if (audio != nullptr) {
-            audio_.prepare(clip->id, *audio, frames, lead_, ticks_per_frame);
+            audio_.prepare(clip->id, *audio, frames, lead_, ticks_per_frame,
+                           takes_over(*clip) ? since_.in(block_left_ + lead_, ticks_per_frame)
+                                             : Into{});
         }
     }
 }

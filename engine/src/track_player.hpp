@@ -33,6 +33,8 @@ struct ClipNode {
     // quantization or else the Project's (TR-11); 0 for at once.
     Tick launch_step = 0;
     LaunchMode launch_mode = LaunchMode::trigger;
+    // Starts as far in as the clip it replaces is (GRID-36).
+    bool legato = false;
     std::variant<AudioClipNode, MidiClipNode> content;
 };
 
@@ -148,14 +150,33 @@ private:
         bool started = false;                  // the clip has, since it went down
     };
 
+    // How long ago the clip playing started, or with Legato the one that began the row of
+    // clips that took over from each other (GRID-36). Audio counts what it renders: `rate`
+    // ticks for each of `elapsed` frames after `ticks`, one product rather than a long
+    // sum, so that it stays exact. Notes go by the transport's tick.
+    struct Since {
+        double ticks = 0.0;
+        double rate = 0.0;
+        std::size_t elapsed = 0;
+        std::size_t frames = 0; // in all
+        Tick tick = 0;
+
+        void advance(std::size_t by, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+        // In `ahead` more frames.
+        [[nodiscard]] Into in(std::size_t ahead, double ticks_per_frame) const noexcept
+            EVENFLOW_REALTIME;
+    };
+    // Whether `clip`, started now, takes over the time of the one playing.
+    [[nodiscard]] bool takes_over(const ClipNode& clip) const noexcept EVENFLOW_REALTIME;
+
     [[nodiscard]] bool waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME;
     // After `done` took effect on its boundary: with Repeat held, the same waits for the
     // next, which may be in this block too.
     void repeat(const Action& done) noexcept EVENFLOW_REALTIME;
     void ask(Action action, std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
     // `action`, which this empties, on the frame about to be rendered.
-    void carry_out(Action& action, std::span<const ClipNode> clips,
-                   std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void carry_out(Action& action, std::span<const ClipNode> clips, std::size_t fade_frames,
+                   double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // `action`, which this empties, on `frame`, which plays tick `at`.
     void carry_out(Action& action, std::span<const ClipNode> clips, Tick at, std::uint32_t frame,
                    BlockNotes& out) noexcept EVENFLOW_REALTIME;
@@ -167,6 +188,8 @@ private:
     Action now_;
     Action waiting_;
     Held held_;
+    Since since_;
+    std::size_t block_left_ = 0; // frames of the block begun yet to render
     // Frames from here until waiting_ takes effect, or not_due if not in the
     // block begun.
     std::size_t due_in_ = not_due;

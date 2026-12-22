@@ -164,6 +164,9 @@ Value clip_value(const AudioClip& clip, SceneId scene)
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
     add_launch_mode(value, clip.launch_mode);
+    if (clip.legato) {
+        value.add("legato", Value::boolean(true));
+    }
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
                                                 ? "high_quality"
@@ -209,6 +212,9 @@ Value midi_clip_value(const MidiClip& clip, SceneId scene)
     value.add("launch_quantization",
               clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
     add_launch_mode(value, clip.launch_mode);
+    if (clip.legato) {
+        value.add("legato", Value::boolean(true));
+    }
     Value& notes = value.add("notes", Value::array());
     for (const MidiNote& note : clip.notes) {
         Value& item = notes.push(Value::object(true));
@@ -2249,6 +2255,7 @@ private:
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.launch_mode = launch_mode(value);
+        clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
         if (clip.length <= 0) {
             invalid(member(value, "length"), "a clip's \"length\" must be above 0");
         }
@@ -2303,6 +2310,7 @@ private:
         clip.time_signature = time_signature(value, "time_signature");
         clip.launch_quantization = quantization(value, "launch_quantization");
         clip.launch_mode = launch_mode(value);
+        clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
         clip.stretch = boolean(value, "stretch");
         if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
             clip.stretch_mode = StretchMode::repitch;
