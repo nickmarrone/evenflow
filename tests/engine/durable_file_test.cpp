@@ -11,11 +11,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -194,4 +197,28 @@ TEST_CASE("Flushing and replacing work on plain files and folders", "[engine][PR
     CHECK(read_file(one) == Bytes{2, 2});
     CHECK_FALSE(fs::exists(two));
     CHECK_THROWS_AS(replace_file(two, one), fs::filesystem_error);
+}
+
+TEST_CASE("A file that is being read is replaced once it has been", "[engine][PRJ-10]")
+{
+    // Windows lets nobody replace it until then.
+    TempFolder folder;
+    const fs::path file = folder.path() / "state.bin";
+    write_text(file, "old");
+    std::ifstream reader(file, std::ios::binary);
+    REQUIRE(reader.is_open());
+    std::thread reading([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        reader.close();
+    });
+    std::string failed;
+    try {
+        write_file_durably(file, "new");
+    } catch (const std::exception& error) {
+        failed = error.what();
+    }
+    reading.join();
+    CHECK(failed.empty());
+    CHECK(text_of(file) == "new");
+    CHECK(entries_in(folder.path()) == 1);
 }

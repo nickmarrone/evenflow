@@ -141,9 +141,23 @@ void flush_folder(const fs::path&)
 
 void replace_file(const fs::path& from, const fs::path& to)
 {
-    if (!::MoveFileExW(from.c_str(), to.c_str(),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        throw fs::filesystem_error("could not rename the file", from, to, last_error());
+    // Windows refuses while anything has the old file open: a plugin that loads in the
+    // background reading its state, a virus scanner. They are done in a moment.
+    constexpr int tries = 100;
+    constexpr DWORD pause_ms = 10;
+    for (int n = 1;; ++n) {
+        if (::MoveFileExW(from.c_str(), to.c_str(),
+                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return;
+        }
+        const DWORD error = ::GetLastError();
+        const bool in_use = error == ERROR_SHARING_VIOLATION || error == ERROR_ACCESS_DENIED;
+        if (!in_use || n == tries) {
+            throw fs::filesystem_error(
+                "could not rename the file", from, to,
+                std::error_code(static_cast<int>(error), std::system_category()));
+        }
+        ::Sleep(pause_ms);
     }
 }
 
