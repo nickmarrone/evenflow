@@ -524,6 +524,65 @@ TEST_CASE("A clip's launch mode decides what holding and pressing its launch con
     app.wait_value(slot, "MIDI clip");
 }
 
+TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
+          "[ui][GRID-40][GRID-41][GRID-42][UI-35][serial]")
+{
+    AppWindow app{{.sound = true}};
+    add_midi_track(app);
+    app.choose({"Transport", "Launch quantization"}, "None");
+    const Path first{"Grid", "slot:MIDI 1, 1"};
+    const Path second{"Grid", "slot:MIDI 1, 2"};
+    const Path mark{"Grid", "stop mark:MIDI 1, 3"};
+    const Point launch{10, 15};
+    app.click(first);
+    app.wait_value(first, "MIDI clip");
+    app.click(second);
+    app.wait_value(second, "MIDI clip");
+    app.wait_gone({"Grid", "stop mark:MIDI 1, 1"});
+
+    // The mark of an empty Slot stops the track, and without it a Scene does not.
+    app.click_at(first, launch);
+    app.wait_until(first, "plays", is_on);
+    app.click(mark);
+    app.wait_until(first, "has stopped", is_off);
+    app.right_click({"Grid", "slot:MIDI 1, 3"});
+    app.pick({"Stop mark"});
+    app.wait_gone(mark);
+    app.click_at(first, launch);
+    app.wait_until(first, "plays", is_on);
+    app.click_at({"Grid", "scene:3"}, launch);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(app.part(first).on);
+    app.right_click({"Grid", "slot:MIDI 1, 3"});
+    app.pick({"Stop mark"});
+    app.wait_for(mark);
+
+    // What waits is dropped from the Slot's menu, the Scene's, and for all.
+    const auto waits = [](const Part& part) { return part.pending; };
+    const auto waits_no_more = [](const Part& part) { return !part.pending; };
+    app.choose({"Transport", "Launch quantization"}, "8 bars");
+    app.click_at(second, launch);
+    app.wait_until(second, "waits", waits);
+    app.right_click(second);
+    app.pick({"Cancel launch"});
+    app.wait_until(second, "waits no more", waits_no_more);
+    app.click_at({"Grid", "scene:2"}, launch);
+    app.wait_until({"Grid", "scene:2"}, "waits", waits);
+    app.right_click({"Grid", "scene:2"});
+    app.pick({"Cancel launch"});
+    app.wait_until({"Grid", "scene:2"}, "waits no more", waits_no_more);
+    app.click_at(second, launch);
+    app.wait_until(second, "waits", waits);
+    app.pick_from_menu({"Edit", "Cancel Pending Launches"});
+    app.wait_until(second, "waits no more", waits_no_more);
+    CHECK(app.part(first).on);
+
+    app.choose({"Transport", "Launch quantization"}, "None");
+    app.press("ctrl+period");
+    app.wait_until(first, "has stopped", is_off);
+    CHECK(app.part({"Transport", "button:Play"}).on);
+}
+
 TEST_CASE("A Group is folded, and launches and stops the clips of its tracks",
           "[ui][GRP-5][GRP-6][serial]")
 {

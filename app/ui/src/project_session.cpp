@@ -241,6 +241,12 @@ void ProjectSession::set_reference_media_in_place(bool reference)
     grid_->set_reference_media_in_place(reference);
 }
 
+void ProjectSession::set_selects_next_scene(bool on)
+{
+    selects_next_scene_ = on;
+    grid_->set_selects_next_scene(on);
+}
+
 void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
     // The models and the history refer to the Project: gone before it is
@@ -261,6 +267,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
+    grid_->set_selects_next_scene(selects_next_scene_);
     mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
 }
 

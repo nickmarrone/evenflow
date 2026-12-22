@@ -354,6 +354,8 @@ enum CommandId : juce::CommandID {
     collect_command,
     play_stop_command,
     launch_command,
+    stop_all_command,
+    cancel_launches_command,
     duplicate_command,
     copy_command,
     paste_command,
@@ -394,6 +396,8 @@ public:
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
+            menu.addCommandItem(&commands_, stop_all_command);
+            menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
@@ -653,7 +657,7 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
-                           launch_command, copy_command, paste_command, duplicate_command, delete_command,
+                           launch_command, stop_all_command, cancel_launches_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command});
@@ -736,6 +740,19 @@ public:
             info.setActive(session_
                            && (session_->grid().can_launch_selection()
                                || session_->grid().launch_is_pressed()));
+            break;
+        case stop_all_command:
+            info.setInfo("Stop All Clips",
+                         "Stops every track's clip on the next boundary; the Transport runs on",
+                         "Edit", 0);
+            info.addDefaultKeypress('.', command);
+            info.setActive(session_ != nullptr);
+            break;
+        case cancel_launches_command:
+            info.setInfo("Cancel Pending Launches",
+                         "Drops every launch and stop that has not happened yet", "Edit", 0);
+            info.addDefaultKeypress('.', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(session_ != nullptr);
             break;
         case duplicate_command:
             info.setInfo("Duplicate",
@@ -833,6 +850,16 @@ public:
         case copy_command:
         case paste_command:
             return copy_or_paste(info.commandID == copy_command);
+        case stop_all_command:
+            if (session_ != nullptr) {
+                session_->grid().stop_all();
+            }
+            return true;
+        case cancel_launches_command:
+            if (session_ != nullptr) {
+                session_->grid().cancel_launches();
+            }
+            return true;
         case launch_command:
         case duplicate_command:
         case delete_command:
@@ -869,6 +896,7 @@ private:
     {
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
+        session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_autosave_interval(preferences_.autosave_interval);
     }
 

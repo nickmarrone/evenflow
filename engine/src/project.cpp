@@ -2661,6 +2661,11 @@ void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
     clip_in(track, scene).launch_quantization = quantization;
 }
 
+void Project::set_stop_mark(TrackId track, std::size_t scene, bool on)
+{
+    slot(track, scene).stop_mark = on;
+}
+
 void Project::set_clip_legato(TrackId track, std::size_t scene, bool legato)
 {
     clip_in(track, scene).legato = legato;
@@ -3231,12 +3236,14 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.amounts_ = amounts_;
     shot.next_id_ = next_id_;
 
-    // Every empty Slot is the same one, the previous snapshot's if it has one.
+    // Every empty Slot with its stop mark is the same one, the previous snapshot's if it has one.
     SharedSlot empty;
     if (previous != nullptr) {
         for (const auto& part : previous->tracks_) {
             const auto* found = find_from(part->slots, 0,
-                                          [](const SharedSlot& slot) { return slot->empty(); });
+                                          [](const SharedSlot& slot) {
+                                              return slot->empty() && slot->stop_mark;
+                                          });
             if (found != nullptr) {
                 empty = *found;
                 break;
@@ -3260,7 +3267,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
         for (std::size_t s = 0; s < track.slots.size(); ++s) {
             const Slot& slot = track.slots[s];
             SharedSlot kept;
-            if (slot.empty()) {
+            if (slot.empty() && slot.stop_mark) {
                 if (!empty) {
                     empty = std::make_shared<const Slot>();
                 }

@@ -39,6 +39,9 @@ struct AppPreferences {
     // The global launch quantization a new Project starts with (TR-10).
     engine::LaunchQuantization default_launch_quantization{};
 
+    // Whether launching the selected Scene selects the one below it (GRID-43).
+    bool select_next_scene = false;
+
     friend bool operator==(const AppPreferences&, const AppPreferences&) = default;
 };
 

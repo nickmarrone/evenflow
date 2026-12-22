@@ -321,8 +321,8 @@ public:
                 if (!slot.filled) {
                     g.setColour(juce::Colours::grey.withAlpha(0.5f));
                     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
-                    if (group) {
-                        // Its left edge stops the tracks (GRP-6).
+                    if (group || slot.stop_mark) {
+                        // Its left edge stops the track (GRID-40), or the tracks (GRP-6).
                         g.drawRect(bounds.withWidth(static_cast<float>(launch_zone))
                                        .withSizeKeepingCentre(9.0f, 9.0f),
                                    1.0f);
@@ -452,6 +452,13 @@ public:
                 part.selected =
                     slot_selected && selection.track == track && selection.scene == scene;
                 parts.push_back(part);
+                if (slot.stop_mark) {
+                    PaintedPart mark;
+                    mark.role = "stop mark";
+                    mark.name = part.name;
+                    mark.bounds = part.bounds.withWidth(launch_zone);
+                    parts.push_back(mark);
+                }
             }
         }
         return parts;
@@ -488,6 +495,9 @@ public:
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
             }
+        } else if (on_launch_zone(*cell, event.x)
+                   && model.slot(cell->track, cell->scene).stop_mark) {
+            model.stop(cell->track);
         } else if (model.is_midi_track(cell->track)) {
             // An empty Slot of a MIDI Track makes an empty clip; the menu imports a file.
             owner_.make_midi_clip(*cell);
@@ -564,6 +574,11 @@ public:
                 g.setColour(juce::Colours::white);
                 g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
             }
+            if (owner_.model_.scene_pending(scene)
+                && juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0) {
+                g.setColour(juce::Colours::darkorange);
+                g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
+            }
             g.setColour(juce::Colours::white);
             g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
                            + juce::String(owner_.model_.scene_label(scene)),
@@ -600,6 +615,7 @@ public:
             part.value = text_of(model.scene_name(scene));
             part.bounds = {0, layout::row_y(scene), layout::column_width, layout::slot_height};
             part.colour = colour_of_part(model.scene_colour(scene));
+            part.pending = model.scene_pending(scene);
             part.selected = selection.kind == GridModel::Selection::Kind::scene
                             && selection.scene == scene;
             parts.push_back(part);
@@ -624,6 +640,7 @@ public:
             owner_.show_selection_menu();
         } else if (event.x < launch_zone) {
             owner_.model_.launch_scene(*scene);
+            owner_.reveal_selected_scene();
         } else {
             owner_.drag_ = Drag::started(Drag::Kind::scene, {}, owner_.model_.scene_id(*scene));
         }
@@ -1299,7 +1316,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         const engine::SceneId id = model_.scene_id(selected.scene);
         menu.addItem("Launch Scene", with_scene(id, [](GridView& view, std::size_t scene) {
                          view.model_.launch_scene(scene);
+                         view.reveal_selected_scene();
                      }));
+        if (model_.scene_pending(selected.scene)) {
+            menu.addItem("Cancel launch", with_scene(id, [](GridView& view, std::size_t scene) {
+                             view.model_.cancel_scene_launch(scene);
+                         }));
+        }
         menu.addItem("Rename Scene...", [self, id] {
             if (self != nullptr) {
                 self->begin_rename({RenameTarget::Kind::scene, {}, id});
@@ -1342,6 +1365,11 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.model_.launch(cell.track, cell.scene);
                          }));
+            if (model_.slot(selected.track, selected.scene).pending) {
+                menu.addItem("Cancel launch", with_slot(track, scene, [](GridView& view, Cell cell) {
+                                 view.model_.cancel_launch(cell.track);
+                             }));
+            }
             menu.addItem("Rename clip...", [self, track, scene] {
                 if (self != nullptr) {
                     self->begin_rename({RenameTarget::Kind::clip, track, scene});
@@ -1405,7 +1433,19 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.model_.launch(cell.track, cell.scene);
                          }));
+            if (model_.slot(selected.track, selected.scene).pending) {
+                menu.addItem("Cancel launch", with_slot(track, scene, [](GridView& view, Cell cell) {
+                                 view.model_.cancel_launch(cell.track);
+                             }));
+            }
             break;
+        }
+        if (!filled) {
+            const bool marked = model_.slot(selected.track, selected.scene).stop_mark;
+            menu.addItem("Stop mark", true, marked,
+                         with_slot(track, scene, [marked](GridView& view, Cell cell) {
+                             view.model_.set_stop_mark(cell.track, cell.scene, !marked);
+                         }));
         }
         if (midi) {
             // Not on a filled Slot, where it would replace the clip.
@@ -1493,11 +1533,21 @@ void GridView::ungroup_selected()
 void GridView::launch_selected()
 {
     (void)model_.launch_selection();
+    reveal_selected_scene();
 }
 
 void GridView::press_launch_selected()
 {
     (void)model_.press_launch_selection();
+    reveal_selected_scene();
+}
+
+void GridView::reveal_selected_scene()
+{
+    if (const auto now = model_.selection(); now.kind == GridModel::Selection::Kind::scene) {
+        reveal_scene(now.scene);
+    }
+    repaint();
 }
 
 void GridView::release_launch()

@@ -269,6 +269,9 @@ media_mismatch(const AudioClip& clip, const std::shared_ptr<const AudioData>& au
 struct Slot {
     std::optional<AudioClip> clip;
     std::optional<MidiClip> midi_clip;
+    // Whether launching the Slot's Scene stops the track while the Slot is empty
+    // (GRID-40). It stays as it is while a clip is in the Slot.
+    bool stop_mark = true;
 
     [[nodiscard]] bool empty() const noexcept { return !clip && !midi_clip; }
 
@@ -661,6 +664,9 @@ public:
     // is empty.
     void set_clip_launch_quantization(TrackId track, std::size_t scene,
                                       std::optional<LaunchQuantization> quantization);
+    // The Slot's stop mark (GRID-40). Throws std::out_of_range if there is no such track
+    // or Scene.
+    void set_stop_mark(TrackId track, std::size_t scene, bool on);
     // The same for its launch mode (GRID-30).
     void set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
     // And for Legato (GRID-36).

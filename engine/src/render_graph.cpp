@@ -1928,7 +1928,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             if (scene < scenes_.size()) {
                 const bool filled = slot.midi_clip.has_value() || slot.clip.has_value();
                 scenes_[scene].entries.push_back(SceneEntry{
-                    .track = next - 1, .clip = filled ? node.clips.size() : SceneEntry::stop});
+                    .track = next - 1,
+                    .clip = filled           ? node.clips.size()
+                            : slot.stop_mark ? SceneEntry::stop
+                                             : SceneEntry::play_on});
             }
             if (slot.midi_clip) {
                 const MidiClip& clip = *slot.midi_clip;
@@ -2270,6 +2273,42 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> as
     }
 }
 
+void RenderGraph::cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& node : tracks_) {
+        if (!track || node.is_or_is_in(*track)) {
+            node.playing.player.cancel();
+        }
+    }
+}
+
+void RenderGraph::cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME
+{
+    for (const SceneNode& node : scenes_) {
+        if (node.id != scene) {
+            continue;
+        }
+        for (const SceneEntry& entry : node.entries) {
+            TrackNode& track = tracks_[entry.track];
+            TrackPlayer& player = track.playing.player;
+            if (entry.clip == SceneEntry::play_on) {
+                continue;
+            }
+            if (entry.clip == SceneEntry::stop ? player.stop_waits()
+                                               : player.pending() == track.clips[entry.clip].id) {
+                player.cancel();
+            }
+        }
+    }
+}
+
+void RenderGraph::stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& node : tracks_) {
+        node.playing.player.stop(asked, project_step_);
+    }
+}
+
 void RenderGraph::press_clip(TrackId track, ClipId clip, bool down,
                              std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
@@ -2323,7 +2362,7 @@ void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
             }
             if (entry.clip == SceneEntry::stop) {
                 track.playing.player.stop(asked, project_step_);
-            } else {
+            } else if (entry.clip != SceneEntry::play_on) {
                 track.playing.player.launch(track.clips[entry.clip], asked, project_step_);
             }
         }

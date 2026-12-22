@@ -221,6 +221,8 @@ struct FullProject {
         project.set_midi_clip_active(keys, 3, false);
         project.set_midi_clip_loop(keys, 3, false);
 
+        project.set_stop_mark(drums, 1, false);
+        project.set_stop_mark(keys, 0, false);
         (void)project.import_audio_clip(drums, 0, kick);
         (void)project.import_audio_clip(drums, 2, kick);
         project.set_clip_region(drums, 2, 1, 3);
@@ -357,6 +359,7 @@ void check_same(const Project& a, const Project& b)
         CHECK(x.midi_input == y.midi_input);
         REQUIRE(x.slots.size() == y.slots.size());
         for (std::size_t s = 0; s < x.slots.size(); ++s) {
+            CHECK(x.slots[s].stop_mark == y.slots[s].stop_mark);
             REQUIRE(x.slots[s].clip.has_value() == y.slots[s].clip.has_value());
             if (x.slots[s].clip) {
                 check_same_clip(*x.slots[s].clip, *y.slots[s].clip);
@@ -1195,7 +1198,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
         "reference_note", "fine_tune_cents", "bend_range", "gate_volts", "retrigger_ms",
         "velocity_max_volts", "allocation", "voices", "gate", "pulses_per_quarter", "width_mode",
         "width_percent", "width_ms", "reset_output", "reset_width_ms", "run_output",
-        "launch_mode", "legato"};
+        "launch_mode", "legato", "no_stop_marks"};
     const std::set<std::string> keys = keys_in(document);
     for (const auto& key : keys) {
         INFO("key " << key);

@@ -497,6 +497,8 @@ using PluginResolver = std::function<ResolvedPlugin(const PluginDevice&)>;
 // in the track's list, or stops the track.
 struct SceneEntry {
     static constexpr std::size_t stop = static_cast<std::size_t>(-1);
+    // Nothing: an empty Slot without its stop mark (GRID-40).
+    static constexpr std::size_t play_on = stop - 1;
     std::size_t track = 0; // index in the graph's tracks
     std::size_t clip = stop;
 };
@@ -692,6 +694,12 @@ public:
     // for an id the graph does not have.
     void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
+    // Drops the launch or stop that waits (GRID-41): on every track, on one or those in a
+    // Group, or where it is what launching the Scene asked for.
+    void cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME;
+    void cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME;
+    // Stops every track, with the Project's launch quantization (GRID-42).
+    void stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // The clip's own launch control goes down or up (GRID-30), as launch_clip().
     void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
