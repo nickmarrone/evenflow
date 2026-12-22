@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "clip_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 
@@ -26,7 +28,7 @@ constexpr int properties_width = 660;
 // How near a click must be to an Anchor line to take hold of it, in pixels.
 constexpr int anchor_grab = 5;
 
-const juce::Colour wave_colour = juce::Colours::lightsteelblue;
+const juce::Colour wave_colour = parts::to_juce(look::muted);
 
 juce::String mode_name(engine::StretchMode mode)
 {
@@ -73,11 +75,11 @@ int ClipView::Waveform::x_of(double position) const
 void ClipView::Waveform::paint(juce::Graphics& g)
 {
     const auto clip = g.getClipBounds();
-    g.fillAll(juce::Colours::black.withAlpha(0.35f));
+    g.fillAll(parts::to_juce(look::well));
     if (!offline_.empty()) {
         // Nothing of the file is known (AUD-50): say what is wrong, in the
         // place where the waveform would be.
-        g.setColour(juce::Colours::indianred);
+        g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(
                              offline_ + "\nThis clip plays silence until its file is linked."),
                          getLocalBounds().reduced(12, 4).withTrimmedBottom(row_height + 8),
@@ -100,22 +102,22 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     // What does not play is dimmed.
     const int start = x_of(markers_.start);
     const int end = x_of(markers_.end);
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.setColour(parts::dim());
     g.fillRect(0, 0, start, getHeight());
     g.fillRect(end, 0, getWidth() - end, getHeight());
-    g.setColour(juce::Colours::white);
+    g.setColour(parts::to_juce(look::ink));
     g.fillRect(std::min(start, getWidth() - 1), 0, 1, getHeight());
     g.fillRect(std::max(0, end - 1), 0, 1, getHeight());
     if (loop_) {
         const int from = x_of(markers_.loop_start);
         const int to = x_of(markers_.loop_end);
-        g.setColour(juce::Colours::gold);
+        g.setColour(parts::to_juce(look::live));
         g.fillRect(from, 0, std::max(1, to - from), 4);
     }
     // Where the audio is pinned to the music (AUD-22).
     for (const auto& anchor : anchors_) {
         const int x = x_of(anchor.position);
-        g.setColour(juce::Colours::orange);
+        g.setColour(parts::to_juce(look::warning));
         g.fillRect(std::min(x, getWidth() - 1), 0, 1, getHeight());
         juce::Path handle;
         handle.addTriangle(static_cast<float>(x) - 5.0f, 0.0f, static_cast<float>(x) + 5.0f, 0.0f,
@@ -443,7 +445,7 @@ void ClipView::add_field(
     // Click to type; Return or a click elsewhere keeps what was typed, Escape
     // does not.
     field.text.setEditable(true, true, false);
-    field.text.setColour(juce::Label::backgroundColourId, juce::Colours::black.withAlpha(0.25f));
+    field.text.setColour(juce::Label::backgroundColourId, parts::to_juce(look::well));
     field.text.onEditorShow = [this, &field] { field.target = view_.target; };
     field.text.onTextChange = [this, &field, set = std::move(set)] {
         done(set(field.target, field.text.getText().trim().toStdString()));
@@ -576,8 +578,8 @@ void ClipView::show_colour()
     if (view_.colour) {
         const auto named = std::ranges::find(colour_choices(), *view_.colour, &NamedColour::colour);
         name = named != colour_choices().end() ? juce::String(named->name) : name;
-        back = juce::Colour(view_.colour->red, view_.colour->green, view_.colour->blue);
-        text = back.contrasting();
+        back = parts::to_juce(*view_.colour);
+        text = parts::to_juce(look::text_on(*view_.colour));
     }
     colour_.setButtonText(name);
     colour_.setColour(juce::TextButton::buttonColourId, back);
@@ -673,16 +675,16 @@ void ClipView::resized()
 
 void ClipView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.1f));
-    g.setFont(juce::FontOptions(14.0f));
+    g.fillAll(parts::to_juce(look::bar));
+    g.setFont(parts::font(look::usual_text));
     if (!view_.shown) {
-        g.setColour(juce::Colours::grey);
+        g.setColour(parts::to_juce(look::muted));
         g.drawText("Select a clip to see its properties.", getLocalBounds().reduced(margin * 2, 0),
                    juce::Justification::centredLeft);
         return;
     }
     if (!message_.empty()) {
-        g.setColour(juce::Colours::orange);
+        g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(message_),
                          getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height),
                          juce::Justification::centredLeft, 1);

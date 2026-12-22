@@ -360,6 +360,9 @@ void AppWindow::start()
     environment.push_back("DISPLAY=" + desktop_->display());
     environment.push_back("ALSA_CONFIG_PATH=" + (folder_.path() / "alsa.conf").string());
     environment.push_back("EVENFLOW_WINDOW_PROBE=" + probe_.string());
+    if (options_.parts_sheet) {
+        environment.push_back("EVENFLOW_PARTS_SHEET=1");
+    }
     environment.push_back("EVENFLOW_TEST_PLUGIN_LOG=" + (folder_.path() / "plugins.log").string());
     if (!options_.plugin_editor.empty()) {
         environment.push_back("EVENFLOW_TEST_PLUGIN_EDITOR=" + options_.plugin_editor);

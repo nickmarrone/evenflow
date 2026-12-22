@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "next_action_editor.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 
@@ -69,7 +71,7 @@ NextActionEditor::NextActionEditor()
     };
     for (juce::Label* const label : {&times_, &length_}) {
         label->setEditable(true, true, false);
-        label->setColour(juce::Label::backgroundColourId, juce::Colours::black.withAlpha(0.25f));
+        label->setColour(juce::Label::backgroundColourId, parts::to_juce(look::well));
         label->onEditorShow = [this] { typed_apply_ = apply_; };
     }
     keep_focus_away(on_);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "transport_bar.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <evenflow/engine/musical_time.hpp>
 
@@ -56,17 +58,16 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
     stop_.onClick = [this] { (void)transport_.stop(); };
-    play_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkgreen);
     addAndMakeVisible(play_);
     addAndMakeVisible(stop_);
     // Red, so that nobody takes it for Stop.
-    stop_all_sound_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff8b1a1a));
+    stop_all_sound_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::stop_all));
     stop_all_sound_.setTooltip("Silences everything at once: clips, notes, effects and plugins");
     stop_all_sound_.onClick = [this] { grid_.stop_all_sound(); };
     addAndMakeVisible(stop_all_sound_);
 
-    position_.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 20.0f,
-                                        juce::Font::plain));
+    // The figures of the typeface all have one width.
+    position_.setFont(parts::font(18.0F, parts::Weight::semi_bold));
     position_.setJustificationType(juce::Justification::centred);
     position_.setTooltip("Position: bar.beat.tick");
     position_.setTitle("Position");
@@ -177,7 +178,7 @@ TransportBar::~TransportBar()
 
 void TransportBar::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.3f));
+    g.fillAll(parts::to_juce(look::bar));
 }
 
 void TransportBar::resized()
@@ -236,7 +237,7 @@ void TransportBar::show_state()
                                             : "Tempo",
                            juce::dontSendNotification);
     tempo_caption_.setColour(juce::Label::textColourId,
-                             lost ? juce::Colours::orange
+                             lost ? parts::to_juce(look::warning)
                                   : getLookAndFeel().findColour(juce::Label::textColourId));
     // The clock's tempo is not the Project's (SYNC-10).
     const double bpm = (follows_clock_ ? state.tempo : project_.tempo()).bpm();

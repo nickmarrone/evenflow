@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "modulated_control.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 
@@ -11,7 +13,7 @@ bool show_modulation(juce::Component& control, juce::Label& now,
     const bool was_visible = now.isVisible();
     const bool driven = modulation.driven;
     now.setVisible(modulation.any());
-    now.setColour(juce::Label::textColourId, driven ? juce::Colours::violet : juce::Colours::cyan);
+    now.setColour(juce::Label::textColourId, parts::to_juce(look::ink));
     now.setTooltip(driven ? "The value now, as a Range mapping sets it in place of the control"
                           : "The value now, as its modulation moves it");
     if (modulation.any()) {
@@ -19,7 +21,6 @@ bool show_modulation(juce::Component& control, juce::Label& now,
                     juce::dontSendNotification);
     }
     control.setEnabled(!driven);
-    control.setAlpha(driven ? 0.55f : 1.0f);
     return now.isVisible() != was_visible;
 }
 
@@ -28,18 +29,24 @@ bool show_modulation(ValueSlider& control, juce::Label& now, const ControlModula
 {
     const bool changed =
         show_modulation(static_cast<juce::Component&>(control), now, modulation, text);
-    control.setColour(juce::Slider::trackColourId,
-                      modulation.driven      ? juce::Colours::darkviolet
-                      : modulation.modulated ? juce::Colours::darkcyan
-                                             : control.getLookAndFeel().findColour(
-                                                   juce::Slider::trackColourId));
+    // Hatched from where the control is to where Offsets have moved it, or the hollow
+    // handle of a Range at what it sets.
+    ValueSlider::Shown mark;
+    if (modulation.any() && modulation.now) {
+        const double at = control.valueToProportionOfLength(*modulation.now);
+        mark = {.kind = modulation.driven ? look::Mark::range : look::Mark::offset,
+                .source = look::Source::note,
+                .from = modulation.driven ? at : control.valueToProportionOfLength(control.getValue()),
+                .to = at};
+    }
+    control.set_mark(mark);
     return changed;
 }
 
 ModulatedControl::ModulatedControl(const juce::String& map_text) : map(map_text)
 {
     now.setJustificationType(juce::Justification::centredRight);
-    map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
     keep_focus_away(map);
     map.setVisible(false);
 }

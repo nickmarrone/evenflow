@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "note_editor_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <evenflow/app/pitch_names.hpp>
 
@@ -13,19 +15,19 @@ namespace {
 
 constexpr double wheel_notches_per_delta = 6.0;
 
-const juce::Colour white_row{0xff2b2f36};
-const juce::Colour black_row{0xff22252b};
-const juce::Colour bar_line{0xff8a93a0};
-const juce::Colour beat_line{0xff4b525c};
-const juce::Colour step_line{0xff343a43};
-const juce::Colour selection_colour{0xfff2f4f8};
+const juce::Colour white_row = parts::to_juce(look::panel);
+const juce::Colour black_row = parts::to_juce(look::ground);
+const juce::Colour bar_line = parts::to_juce(look::edge);
+const juce::Colour beat_line = parts::to_juce(look::line);
+const juce::Colour step_line = parts::to_juce(look::field);
+const juce::Colour selection_colour = parts::to_juce(look::ink);
 
 // A note's colour shows its velocity: brighter the harder it is (MID-27).
 juce::Colour note_colour(int velocity, bool silent)
 {
-    const float level = static_cast<float>(velocity) / 127.0f;
-    const auto colour = juce::Colour::fromHSV(0.55f - 0.12f * level, 0.65f, 0.45f + 0.5f * level, 1.0f);
-    return silent ? colour.withMultipliedSaturation(0.2f).withAlpha(0.45f) : colour;
+    const double level = velocity / 127.0;
+    const auto colour = parts::to_juce(look::mix(look::edge, look::live, level));
+    return silent ? parts::to_juce(look::muted).withAlpha(0.45f) : colour;
 }
 
 juce::Rectangle<int> to_juce(const NoteEditorModel::Rect& rect)
@@ -68,7 +70,7 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
     velocity_field_.setInputRestrictions(3, "0123456789");
     velocity_field_.setSelectAllWhenFocused(true);
     velocity_field_.setJustification(juce::Justification::centred);
-    velocity_field_.setTextToShowWhenEmpty("vel", juce::Colours::grey);
+    velocity_field_.setTextToShowWhenEmpty("vel", parts::to_juce(look::muted));
     velocity_field_.onReturnKey = [this] { apply_velocity_text(); };
     velocity_field_.onEscapeKey = [this] {
         update_toolbar();
@@ -171,7 +173,7 @@ void NoteEditorView::refresh()
 void NoteEditorView::paint(juce::Graphics& g)
 {
     const auto clip = g.getClipBounds();
-    g.fillAll(juce::Colours::black.withAlpha(0.35f));
+    g.fillAll(parts::to_juce(look::well));
     if (!model_.view().shown) {
         return;
     }
@@ -207,11 +209,11 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
 
     // Past the clip's end nothing plays; the part that does not play is dimmed.
     const int end = std::clamp(model_.clip_end_x(), 0, area.getWidth());
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.setColour(parts::dim());
     g.fillRect(end, 0, area.getWidth() - end, area.getHeight());
     const int from = std::clamp(model_.region_start_x(), 0, end);
     const int to = std::clamp(model_.region_end_x(), from, end);
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.setColour(parts::dim());
     g.fillRect(0, 0, from, area.getHeight());
     g.fillRect(to, 0, end - to, area.getHeight());
 
@@ -239,7 +241,7 @@ void NoteEditorView::paint_notes(juce::Graphics& g, juce::Rectangle<int> clip)
         g.setColour(colour);
         g.fillRect(drawn);
         g.setColour(note.selected && !note.lifted ? selection_colour
-                                                  : juce::Colours::black.withAlpha(0.5f));
+                                                  : parts::to_juce(look::well));
         g.drawRect(drawn, 1);
     }
 
@@ -270,7 +272,7 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
     }
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(area);
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.setColour(parts::to_juce(look::well));
     g.fillRect(area);
     g.setColour(step_line);
     g.fillRect(area.withHeight(1));
@@ -289,8 +291,8 @@ void NoteEditorView::paint_lane(juce::Graphics& g, juce::Rectangle<int> clip)
         g.fillRect(x, area.getBottom() - height, width, height);
     }
     // The strip at the left says what the lane is.
-    g.setColour(juce::Colours::lightgrey);
-    g.setFont(juce::FontOptions(11.0f));
+    g.setColour(parts::to_juce(look::muted));
+    g.setFont(parts::font(look::smallest_text));
     g.drawText("Velocity", 0, area.getY() + 1, keyboard_width - 4, 16,
                juce::Justification::centredRight);
 }
@@ -305,13 +307,13 @@ void NoteEditorView::paint_keys(juce::Graphics& g, juce::Rectangle<int> clip)
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(strip);
     g.setOrigin(strip.getPosition());
-    g.setFont(juce::FontOptions(10.0f));
+    g.setFont(parts::font(look::smallest_text));
     for (const auto& row : model_.key_rows()) {
         const juce::Rectangle<int> key(0, row.y, keyboard_width, NoteEditorModel::row_height);
-        g.setColour(row.black ? juce::Colour(0xff15171b) : juce::Colour(0xffe4e6ea));
+        g.setColour(row.black ? parts::to_juce(look::well) : parts::to_juce(look::ink));
         g.fillRect(key.withTrimmedBottom(1));
         if (!row.label.empty()) {
-            g.setColour(juce::Colours::black);
+            g.setColour(parts::to_juce(look::ink_on_light));
             g.drawText(juce::String(row.label), key.withTrimmedRight(3),
                        juce::Justification::centredRight);
         }
@@ -328,7 +330,7 @@ void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(ruler);
     g.setOrigin(0, toolbar_height);
-    g.setFont(juce::FontOptions(11.0f));
+    g.setFont(parts::font(look::smallest_text));
     for (const auto& line : model_.grid_lines()) {
         if (line.kind == NoteEditorModel::GridLine::Kind::step) {
             continue;
@@ -338,7 +340,7 @@ void NoteEditorView::paint_ruler(juce::Graphics& g, juce::Rectangle<int> clip)
         g.setColour(bar ? bar_line : beat_line);
         g.fillRect(x, bar ? 0 : ruler_height / 2, 1, bar ? ruler_height : ruler_height / 2);
         if (!line.label.empty()) {
-            g.setColour(bar ? juce::Colours::white : juce::Colours::lightgrey);
+            g.setColour(bar ? parts::to_juce(look::ink) : parts::to_juce(look::muted));
             g.drawText(juce::String(line.label), x + 3, 0, 48, ruler_height,
                        juce::Justification::centredLeft);
         }

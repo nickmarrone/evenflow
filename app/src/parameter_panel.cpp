@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "parameter_panel.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 #include "modulated_control.hpp"
@@ -150,7 +152,7 @@ private:
 
 ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
 {
-    search_.setTextToShowWhenEmpty("Search parameters", juce::Colours::grey);
+    search_.setTextToShowWhenEmpty("Search parameters", parts::to_juce(look::muted));
     search_.setSelectAllWhenFocused(true);
     search_.onTextChange = [this] {
         model_.set_search(search_.getText().toStdString());
@@ -181,7 +183,7 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
         addAndMakeVisible(*button);
     }
 
-    said_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    said_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     said_.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(said_);
 

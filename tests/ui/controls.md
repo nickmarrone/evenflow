@@ -288,3 +288,26 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | Autosave interval, Stretch mode, launch quantization, imported files, launching the selected Scene | The general preferences are kept, and new Projects start with them |
+
+## A setting with its slider (`control_cell`)
+
+The Chain tab and the Source tab get these in #366 and #369; until then they are on the sheet of every state.
+
+| Control | Test |
+| --- | --- |
+| `Release`, `Release <setting>`, `Map to <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
+
+## The card of a Device (`device_card`)
+
+| Control | Test |
+| --- | --- |
+| `Fold`, `Open`, its round switch | Every part says its name, role, value and state |
+
+## The sheet of every state (`parts_sheet`)
+
+It is there for the tests only.
+
+| Control | Test |
+| --- | --- |
+| `Every state`, `Button, <state>`, `Switch, <state>`, `Tab, <state>`, `Field, <state>`, `Meter, <state>`, `Control, <state>`, `Device, <state>` | Every part says its name, role, value and state |
+| `Field, Typed in` | The control with the keyboard focus has a yellow line around it |

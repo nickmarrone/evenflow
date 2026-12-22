@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "plugin_settings_page.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 
@@ -44,7 +46,7 @@ public:
             auto& none = make<juce::Label>(y, row_height, juce::String(),
                                            "None. A plugin file that crashes or hangs the scan "
                                            "twice is listed here.");
-            none.setColour(juce::Label::textColourId, juce::Colours::grey);
+            none.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
             y += row_height + gap;
         }
         for (std::size_t row = 0; row < model.disabled().size(); ++row) {
@@ -72,7 +74,7 @@ private:
     void header(const juce::String& title, int& y)
     {
         auto& label = make<juce::Label>(y, row_height, juce::String(), title);
-        label.setFont(juce::FontOptions(16.0f, juce::Font::bold));
+        label.setFont(parts::font(15.0F, parts::Weight::semi_bold));
         y += row_height + gap;
     }
 
@@ -85,7 +87,7 @@ private:
         use.setTitle(text_of(folder.path));
         use.setToggleState(folder.enabled, juce::dontSendNotification);
         if (!folder.exists) {
-            use.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);
+            use.setColour(juce::ToggleButton::textColourId, parts::to_juce(look::muted));
         }
         use.onClick = [this, row, &use] {
             const bool on = use.getToggleState();
@@ -94,7 +96,7 @@ private:
         if (folder.standard) {
             auto& tag = make<juce::Label>(y, row_height, juce::String(), "standard folder");
             tag.setBounds(width_ - button_width, y, button_width, row_height);
-            tag.setColour(juce::Label::textColourId, juce::Colours::grey);
+            tag.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         } else {
             auto& remove = make<juce::TextButton>(y, row_height, "Remove");
             remove.setTitle("Remove " + text_of(folder.path));
@@ -114,8 +116,8 @@ private:
         header("Sandboxes", y);
         auto& help = make<juce::Label>(y, 3 * row_height, juce::String(),
                                        juce::String::fromUTF8(model.sandbox_help().c_str()));
-        help.setFont(juce::FontOptions(12.0f));
-        help.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        help.setFont(parts::font(look::smallest_text));
+        help.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         y += 3 * row_height + gap;
 
         auto& label = make<juce::Label>(y, row_height, juce::String(), "Run plugins in");
@@ -138,7 +140,7 @@ private:
         if (rows.empty()) {
             auto& none = make<juce::Label>(y, row_height, juce::String(),
                                            "No plugins found yet. Run a scan to list them.");
-            none.setColour(juce::Label::textColourId, juce::Colours::grey);
+            none.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
             y += row_height + gap;
         }
         for (std::size_t row = 0; row < rows.size(); ++row) {
@@ -157,7 +159,7 @@ private:
             alone.setTitle(name + " " + format + " alone");
             alone.setToggleState(plugin.alone, juce::dontSendNotification);
             if (!plugin.found) {
-                alone.setColour(juce::ToggleButton::textColourId, juce::Colours::grey);
+                alone.setColour(juce::ToggleButton::textColourId, parts::to_juce(look::muted));
             }
             alone.onClick = [this, row, &alone] {
                 const bool on = alone.getToggleState();
@@ -185,11 +187,11 @@ private:
         const int text_width = width_ - button_width - gap;
         auto& file = make<juce::Label>(y, row_height, juce::String(), text_of(plugin.file));
         file.setBounds(0, y, text_width, row_height);
-        file.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+        file.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
         auto& why = make<juce::Label>(y, row_height, juce::String(), juce::String(plugin.reason));
         why.setBounds(0, y + row_height - 6, text_width, row_height - 4);
-        why.setFont(juce::FontOptions(12.0f));
-        why.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+        why.setFont(parts::font(look::smallest_text));
+        why.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         auto& enable = make<juce::TextButton>(y, row_height, "Enable");
         enable.setBounds(width_ - button_width, y, button_width, row_height);
         enable.setTitle("Enable " + text_of(plugin.file));
@@ -217,10 +219,10 @@ PluginSettingsPage::PluginSettingsPage(PluginSettingsModel& model)
                   "forgets what earlier scans found and scans every file again, including the "
                   "ones disabled below.",
                   juce::dontSendNotification);
-    help_.setFont(juce::FontOptions(12.0f));
-    help_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    status_.setFont(juce::FontOptions(14.0f));
-    note_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    help_.setFont(parts::font(look::smallest_text));
+    help_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
+    status_.setFont(parts::font(look::usual_text));
+    note_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     for (auto* label : {&help_, &status_, &note_}) {
         addAndMakeVisible(*label);
     }

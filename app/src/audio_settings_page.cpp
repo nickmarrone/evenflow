@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "audio_settings_page.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <evenflow/app/cv_calibration_flow.hpp>
 #include <evenflow/engine/worker_pool.hpp>
@@ -93,7 +95,7 @@ private:
                 int min_count, int y)
     {
         auto& header = make<juce::Label>(0, y, 120, juce::String(), title);
-        header.setFont(juce::FontOptions(16.0f, juce::Font::bold));
+        header.setFont(parts::font(15.0F, parts::Weight::semi_bold));
         auto& count = make<juce::ComboBox>(130, y, 70);
         for (int n = min_count; n <= max_channel_count; ++n) {
             count.addItem(juce::String(n) + (n == 1 ? " channel" : " channels"), n + 1);
@@ -375,7 +377,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     jack_note_.setText("Under JACK the server sets the sample rate and buffer size; "
                        "they apply to the ALSA fallback.",
                        juce::dontSendNotification);
-    jack_note_.setFont(juce::FontOptions(13.0f));
+    jack_note_.setFont(parts::font(look::smallest_text));
     addAndMakeVisible(jack_note_);
     latency_.setTooltip("How long after its time a sound is heard: the device's latency, and that "
                         "of the plugins, which every track and output waits for");
@@ -419,7 +421,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     reset_.onClick = [this] { reset_to_defaults(); };
     addAndMakeVisible(apply_);
     addAndMakeVisible(reset_);
-    note_.setFont(juce::FontOptions(14.0f));
+    note_.setFont(parts::font(look::usual_text));
     note_.setTitle("Note");
     addAndMakeVisible(note_);
     device_.setTitle(device_caption_.getText());

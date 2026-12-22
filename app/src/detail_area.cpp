@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "detail_area.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 namespace evenflow::app {
 
@@ -15,7 +17,7 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
       selection_(grid.selection()), selections_(grid.selections())
 {
-    for (juce::TextButton* const button : {&chain_button_, &clip_button_, &scene_button_}) {
+    for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_}) {
         button->setClickingTogglesState(true);
         button->setRadioGroupId(1);
         addAndMakeVisible(*button);
@@ -77,7 +79,7 @@ void DetailArea::timerCallback()
 
 void DetailArea::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    g.fillAll(parts::to_juce(look::ground));
 }
 
 void DetailArea::resized()

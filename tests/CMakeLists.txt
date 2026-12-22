@@ -73,6 +73,7 @@ add_executable(evenflow_tests
     app/upkeep_test.cpp
     app/waveform_trace_test.cpp
     app/window_controls_test.cpp
+    app/window_look_test.cpp
     engine/audio_file_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
@@ -315,6 +316,7 @@ if(EVENFLOW_WITH_JACK)
         ui/mixer_view_test.cpp
         ui/modulation_view_test.cpp
         ui/note_editor_test.cpp
+        ui/parts_sheet_test.cpp
         ui/png_writer.cpp
         ui/project_files_test.cpp
         ui/report_window_test.cpp

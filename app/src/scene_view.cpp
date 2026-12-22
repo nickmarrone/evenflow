@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "scene_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include <exception>
 
@@ -57,7 +59,7 @@ SceneView::SceneView(GridModel& grid)
     addAndMakeVisible(tempo_);
     // GRID-47.
     ignored_.setText("Ignored while the MIDI clock sets the tempo", juce::dontSendNotification);
-    ignored_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    ignored_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     ignored_.setTitle("Scene tempo ignored");
     addChildComponent(ignored_);
 
@@ -159,7 +161,7 @@ void SceneView::show_state()
 
 void SceneView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    g.fillAll(parts::to_juce(look::ground));
 }
 
 void SceneView::resized()

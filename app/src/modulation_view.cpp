@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "modulation_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "preset_menu.hpp"
 
@@ -99,9 +101,9 @@ void ModulationView::OutputTrace::timerCallback()
 void ModulationView::OutputTrace::paint(juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.setColour(parts::to_juce(look::well));
     g.fillRoundedRectangle(area, 3.0f);
-    g.setColour(juce::Colours::grey.withAlpha(0.4f));
+    g.setColour(parts::to_juce(look::line));
     g.drawHorizontalLine(static_cast<int>(area.getCentreY()), area.getX(), area.getRight());
     if (outputs_.empty()) {
         return;
@@ -178,18 +180,18 @@ double ModulationView::StepDisplay::value_at(float y) const
 void ModulationView::StepDisplay::paint(juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
+    g.setColour(parts::to_juce(look::well));
     g.fillRoundedRectangle(area, 3.0f);
     const float centre = area.getCentreY();
     for (int step = 0; step < count_; ++step) {
         const auto cell = bounds_of(step).toFloat().reduced(count_ > 32 ? 0.5f : 1.0f, 2.0f);
         const auto value = static_cast<float>(steps_[static_cast<std::size_t>(step)]);
         const float top = centre - value * cell.getHeight() / 2.0f;
-        g.setColour(step == picked_ ? juce::Colours::orange : juce::Colours::darkcyan.brighter(0.4f));
+        g.setColour(step == picked_ ? parts::to_juce(look::warning) : parts::to_juce(look::meter));
         g.fillRect(juce::Rectangle<float>::leftTopRightBottom(
             cell.getX(), std::min(top, centre), cell.getRight(), std::max(top, centre) + 1.0f));
     }
-    g.setColour(juce::Colours::grey.withAlpha(0.6f));
+    g.setColour(parts::to_juce(look::line));
     g.drawHorizontalLine(static_cast<int>(centre), area.getX(), area.getRight());
 }
 
@@ -370,7 +372,7 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
                           "Strength: how far the Source moves it (double-click to reset)");
         map = std::make_unique<juce::TextButton>("Map");
         map->setTooltip("Modulates this strength with the Source picked");
-        map->setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        map->setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         keep_focus_away(*map);
         modulated.setJustificationType(juce::Justification::centredRight);
         mode.setButtonText("Offset");
@@ -391,8 +393,8 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
                      "(double-click to make it straight)");
     polarity.setTooltip("Bipolar moves it both ways from where the control is, unipolar one way");
     remove.setTooltip("Removes this mapping");
-    lateness.setColour(juce::Label::textColourId, juce::Colours::orange);
-    voices.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    lateness.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
+    voices.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     voices.setTooltip("Per voice: each note moves its own. Mono: what it moves has one value for "
                       "all, that of the most recent note, through its release");
     lateness.setTooltip("Its Source's sound comes later than what it moves, so it is this late");
@@ -525,7 +527,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
         model_.cancel_mapping();
         triggerAsyncUpdate();
     };
-    touched_.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+    touched_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
     touched_.onClick = [this] {
         if (view_.touched) {
             const auto [device, parameter] = view_.touched->destination;
@@ -602,7 +604,6 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
         });
     };
     hold_.setTooltip("Freezes the LFO where it is, until this is clicked again");
-    hold_.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
     keep_focus_away(hold_);
     hold_.onClick = [this] {
         edit_lfo([&](const auto& lfo) {
@@ -626,7 +627,6 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
         });
     };
     for (auto* button : {&retrigger_, &sync_, &times_ten_}) {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
         lfo_settings_.addAndMakeVisible(*button);
     }
@@ -650,7 +650,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
         control.modulated.now.setTitle(ModulationModel::lfo_setting_name(setting) + " now");
         control.modulated.now.setJustificationType(juce::Justification::centredRight);
         control.modulated.map.setTitle("Map " + ModulationModel::lfo_setting_name(setting));
-        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         control.modulated.map.setTooltip("Modulates this setting with the Source picked");
         keep_focus_away(control.modulated.map);
         control.modulated.map.onClick = [this, setting] {
@@ -692,7 +692,6 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
         }
     };
     for (auto* button : {&on_, &colour_, &duplicate_, &move_, &presets_button_}) {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
         modulator_header_.addAndMakeVisible(*button);
     }
@@ -797,7 +796,6 @@ void ModulationView::make_envelope_settings()
         });
     };
     for (auto* button : {&press_, &from_zero_, &legato_, &per_voice_}) {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
     }
     envelope_settings_.addAndMakeVisible(press_);
@@ -826,7 +824,7 @@ void ModulationView::make_envelope_settings()
         control.modulated.now.setTitle(name + " now");
         control.modulated.now.setJustificationType(juce::Justification::centredRight);
         control.modulated.map.setTitle("Map " + name);
-        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         control.modulated.map.setTooltip("Modulates this setting with the Source picked");
         keep_focus_away(control.modulated.map);
         control.modulated.map.onClick = [this, setting] {
@@ -973,7 +971,6 @@ void ModulationView::make_sequencer_settings()
     sequencer_press_.setTooltip("Starts it from its first step, when it is not synced");
     make_press_button(sequencer_press_);
     for (auto* button : {&shift_left_, &shift_right_, &sequencer_sync_, &sequencer_press_}) {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
         sequencer_settings_.addAndMakeVisible(*button);
     }
@@ -1003,7 +1000,7 @@ void ModulationView::make_sequencer_settings()
         control.modulated.now.setTitle(name + " now");
         control.modulated.now.setJustificationType(juce::Justification::centredRight);
         control.modulated.map.setTitle("Map " + name);
-        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         control.modulated.map.setTooltip("Modulates this setting with the Source picked");
         keep_focus_away(control.modulated.map);
         control.modulated.map.onClick = [this, setting] {
@@ -1074,7 +1071,6 @@ void ModulationView::make_random_settings()
         edit_random([&](const auto& random) { return model_.reseed(random.target, random.id); });
     };
     for (auto* button : {&random_sync_, &random_press_, &reseed_}) {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(*button);
         random_settings_.addAndMakeVisible(*button);
     }
@@ -1103,7 +1099,7 @@ void ModulationView::make_random_settings()
         control.modulated.now.setTitle(name + " now");
         control.modulated.now.setJustificationType(juce::Justification::centredRight);
         control.modulated.map.setTitle("Map " + name);
-        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         control.modulated.map.setTooltip("Modulates this setting with the Source picked");
         keep_focus_away(control.modulated.map);
         control.modulated.map.onClick = [this, setting] {
@@ -1171,7 +1167,6 @@ void ModulationView::make_follower_settings()
                                            button.getToggleState() ? 0.0 : 1.0);
             });
         };
-        button.setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
         keep_focus_away(button);
         follower_settings_.addAndMakeVisible(button);
     };
@@ -1209,7 +1204,7 @@ void ModulationView::make_follower_settings()
         control.modulated.now.setTitle(name + " now");
         control.modulated.now.setJustificationType(juce::Justification::centredRight);
         control.modulated.map.setTitle("Map " + name);
-        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         control.modulated.map.setTooltip("Modulates this setting with the Source picked");
         keep_focus_away(control.modulated.map);
         control.modulated.map.onClick = [this, setting] {
@@ -1604,7 +1599,7 @@ bool ModulationView::show_modulator()
     }
     on_.setToggleState(modulator.on, juce::dontSendNotification);
     const juce::Colour colour = modulator.colour ? juce_colour(*modulator.colour)
-                                                 : juce::Colours::darkcyan.brighter(0.4f);
+                                                 : parts::to_juce(look::meter);
     colour_.setColour(juce::TextButton::buttonColourId, colour.withAlpha(0.6f));
     trace_.follow(selected->id, modulator.on ? colour : colour.withSaturation(0.0f));
     per_voice_.setToggleState(view_.per_voice, juce::dontSendNotification);
@@ -1928,8 +1923,8 @@ void ModulationView::show_macro()
             juce::String::fromUTF8((macro->own_name.empty() ? macro->name : macro->own_name).c_str()),
             juce::dontSendNotification);
         macro_name_.setColour(juce::Label::textColourId, macro->own_name.empty()
-                                                             ? juce::Colours::grey
-                                                             : juce::Colours::white);
+                                                             ? parts::to_juce(look::muted)
+                                                             : parts::to_juce(look::ink));
     }
     macro_colour_.setColour(juce::TextButton::buttonColourId,
                             macro->colour ? juce_colour(*macro->colour).withAlpha(0.6f)
@@ -2236,11 +2231,11 @@ void ModulationView::show_values()
 
 void ModulationView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.1f));
-    g.setColour(juce::Colours::grey.withAlpha(0.4f));
+    g.fillAll(parts::to_juce(look::bar));
+    g.setColour(parts::to_juce(look::line));
     g.drawVerticalLine(sources_width + 4, 2.0f, static_cast<float>(getHeight() - 2));
     if (!message_.empty()) {
-        g.setColour(juce::Colours::orange);
+        g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(message_),
                          getLocalBounds().removeFromBottom(row_height).reduced(4, 0),
                          juce::Justification::centredLeft, 1, 1.0f);

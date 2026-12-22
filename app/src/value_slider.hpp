@@ -4,6 +4,7 @@
 #include "fine_drag.hpp"
 
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/look.hpp>
 #include <evenflow/app/undo_history.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -30,6 +31,24 @@ public:
 
     // The slider's value and text come from here.
     [[nodiscard]] const ControlModel& model() const noexcept { return model_; }
+
+    // What moves the control beside the hand, and where it moves it: a span of the
+    // slider's travel, from 0 to 1. Only shown (AppLookAndFeel).
+    struct Shown {
+        look::Mark kind = look::Mark::none;
+        look::Source source = look::Source::note;
+        double from = 0.0;
+        double to = 0.0;
+        friend bool operator==(const Shown&, const Shown&) = default;
+    };
+    void set_mark(const Shown& mark)
+    {
+        if (mark != mark_) {
+            mark_ = mark;
+            repaint();
+        }
+    }
+    [[nodiscard]] const Shown& mark() const noexcept { return mark_; }
 
     // The drag going on, made when it started; none when the value comes from
     // a typed value, a reset or the keyboard, each of which is a step of its own.
@@ -60,6 +79,7 @@ public:
 
 private:
     ControlModel model_;
+    Shown mark_;
     Gesture gesture_;
     FineDrag drag_;
 };
