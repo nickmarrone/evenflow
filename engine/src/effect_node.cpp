@@ -100,6 +100,7 @@ void EffectNode::read_settings(const DestinationValues& destinations) noexcept E
             values[n] = destinations.at(settings[n]);
         }
     }
+    playing.effect->switched(enabled);
 }
 
 void EffectNode::run(const ModulationTime& time, double* left, double* right,

@@ -25,6 +25,7 @@ public:
     void skip(Settings settings, const ModulationTime& time,
               std::size_t frames) noexcept EVENFLOW_REALTIME override;
     [[nodiscard]] bool rings() const noexcept EVENFLOW_REALTIME override;
+    void switched(bool on) noexcept EVENFLOW_REALTIME override { switched_on_ = on; }
     void reset() noexcept EVENFLOW_REALTIME override;
 
 private:
@@ -89,6 +90,9 @@ private:
     void advance_time(std::size_t side, double target, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
 
+    // The most feedback it may have while it is switched off (FX-6).
+    [[nodiscard]] double dying_feedback() const noexcept EVENFLOW_REALTIME;
+
     double sample_rate_ = 48000.0;
     double max_delay_samples_ = 0.0;
     double min_delay_samples_ = 1.0;
@@ -110,6 +114,7 @@ private:
     bool initialized_ = false;
     bool fade_mode_ = false;
     bool freeze_on_ = false;
+    bool switched_on_ = true;
     std::array<TimeState, 2> times_{};
     std::array<double, 2> frozen_time_{};
     std::array<double, 2> targets_{};
@@ -119,6 +124,7 @@ private:
     GainRamp high_cut_mix_{};
     GainRamp freeze_share_{};
     GainRamp input_open_{};
+    GainRamp dying_share_{}; // 1 while it is switched off
     std::array<Filter, 2> low_{};
     std::array<Filter, 2> high_{};
     std::array<bool, 2> low_running_{};
