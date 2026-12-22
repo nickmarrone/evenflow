@@ -1015,6 +1015,9 @@ public:
     void set_layer_colour(LayerId layer, std::optional<Colour> colour);
     // Its volume, pan, mute and solo, with a track's limits (STK-10).
     void set_layer_strip(LayerId layer, const MixerStrip& strip);
+    // The keys and velocities it plays, in an Instrument Stack (STK-20). A note that sounds
+    // plays on where it started (STK-23).
+    void set_layer_zones(LayerId layer, const NoteZones& zones);
 
     // Scene editing (GRID-6, GRID-12). Each throws std::out_of_range for a
     // Scene that does not exist.

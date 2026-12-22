@@ -105,6 +105,7 @@ add_executable(evenflow_tests
     engine/effect_playback_test.cpp
     engine/effect_stack_test.cpp
     engine/instrument_stack_test.cpp
+    engine/note_zones_test.cpp
     engine/durable_file_test.cpp
     engine/engine_test.cpp
     engine/graphs_in_play_test.cpp

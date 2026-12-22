@@ -322,6 +322,15 @@ void add_strip(Value& value, const MixerStrip& strip)
     }
 }
 
+void add_zone(Value& value, const char* name, const NoteZone& zone)
+{
+    Value& entry = value.add(name, Value::object(true));
+    entry.add("low", Value::number(zone.low));
+    entry.add("high", Value::number(zone.high));
+    entry.add("fade_low", Value::number(zone.fade_low));
+    entry.add("fade_high", Value::number(zone.fade_high));
+}
+
 void fill_device(Value& entry, const Device& device)
 {
     entry.add("id", id_value(id_of(device)));
@@ -347,6 +356,13 @@ void fill_device(Value& entry, const Device& device)
                 value.add("colour", colour_value(layer.colour));
             }
             add_strip(value, layer.strip);
+            // Only one that is not the whole range (STK-20).
+            if (layer.zones.keys != NoteZones{}.keys) {
+                add_zone(value, "keys", layer.zones.keys);
+            }
+            if (layer.zones.velocities != NoteZones{}.velocities) {
+                add_zone(value, "velocities", layer.zones.velocities);
+            }
             add_chain(value, layer.devices);
         }
     }
@@ -1644,6 +1660,33 @@ private:
         return strip;
     }
 
+    // A Layer's "keys" or "velocities"; `zone` as it is if there is none.
+    static void read_zone(const Value& value, const char* name, std::uint8_t lowest,
+                          const StackDevice& in, NoteZone& zone)
+    {
+        const Value* const entry = value.find(name);
+        if (entry == nullptr) {
+            return;
+        }
+        if (in.role == StackRole::effect) {
+            invalid(*entry, "a Layer of an Effect Stack takes no notes");
+        }
+        const auto read = [entry](const char* part) {
+            const std::uint64_t number = whole_number(*entry, part);
+            if (number > MidiNote::max_pitch) {
+                invalid(member(*entry, part), "a zone goes up to 127");
+            }
+            return static_cast<std::uint8_t>(number);
+        };
+        zone = {.low = read("low"),
+                .high = read("high"),
+                .fade_low = read("fade_low"),
+                .fade_high = read("fade_high")};
+        if (!zone.valid(lowest)) {
+            invalid(*entry, "a zone goes from a lowest to a highest, and its fades fit in it");
+        }
+    }
+
     // One Device of a track's chain, or of a Layer's of `in` unless that is null,
     // put at the end of `chain`.
     static void read_device(const Value& entry, Device device, const Track& track,
@@ -1676,6 +1719,9 @@ private:
                     layer.colour = colour(value, "colour");
                 }
                 layer.strip = read_strip(value, false, "a Layer is not solo safe");
+                read_zone(value, "keys", NoteZones::lowest_key, *stack, layer.zones.keys);
+                read_zone(value, "velocities", NoteZones::lowest_velocity, *stack,
+                          layer.zones.velocities);
                 if (value.find("chain") != nullptr) {
                     for (const Value& inner : array(value, "chain")) {
                         read_device(inner, blank_device(inner, text(inner, "kind")), track,

@@ -945,8 +945,8 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
         RenderGraph* const graph = graphs_.playing();
         TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
         if (track != nullptr) {
-            for (PitchGateVoices* const voices : track->pitch_gate_voices) {
-                voices->set_bend(command->bend);
+            for (const TrackVoices& each : track->pitch_gate_voices) {
+                each.voices->set_bend(command->bend);
             }
         }
     }

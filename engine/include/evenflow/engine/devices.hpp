@@ -9,6 +9,7 @@
 
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/settings.hpp>
@@ -387,6 +388,39 @@ struct StackDevice {
 using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
                             EffectDevice, StackDevice>;
 
+// The keys or the velocities a Layer plays (STK-20): from the lowest to the highest, both
+// included. Over a fade, inside it, the velocity passed on rises from 1, at the zone's
+// end, to the note's own (STK-21).
+struct NoteZone {
+    std::uint8_t low = 0;
+    std::uint8_t high = MidiNote::max_pitch;
+    std::uint8_t fade_low = 0;  // how far up from `low`
+    std::uint8_t fade_high = 0; // how far down from `high`
+
+    // `lowest` is that of the whole range: 0 for keys and 1 for velocities.
+    [[nodiscard]] constexpr bool valid(std::uint8_t lowest) const noexcept
+    {
+        return low >= lowest && low <= high && high <= MidiNote::max_pitch
+               && fade_low <= high - low && fade_high <= high - low;
+    }
+    friend bool operator==(const NoteZone&, const NoteZone&) = default;
+};
+
+// Which notes go to a Layer of an Instrument Stack: those in both. All, by default.
+struct NoteZones {
+    static constexpr std::uint8_t lowest_key = 0;
+    static constexpr std::uint8_t lowest_velocity = MidiNote::min_velocity;
+
+    NoteZone keys{};
+    NoteZone velocities{.low = lowest_velocity};
+
+    [[nodiscard]] constexpr bool valid() const noexcept
+    {
+        return keys.valid(lowest_key) && velocities.valid(lowest_velocity);
+    }
+    friend bool operator==(const NoteZones&, const NoteZones&) = default;
+};
+
 // One of the parallel chains of a Stack (STK-4), with a strip of its own (STK-10):
 // volume, pan, mute and solo with a track's ranges. Its solo silences the other Layers
 // of its own Stack only (STK-11); `solo_safe` is never set.
@@ -395,6 +429,8 @@ struct Layer {
     std::string name;
     std::optional<Colour> colour{};
     MixerStrip strip{};
+    // In an Effect Stack always all notes: it takes none.
+    NoteZones zones{};
     // Its chain, in order. Empty, it passes its input through (STK-5): in an Instrument
     // Stack that is silence.
     std::vector<Device> devices{};

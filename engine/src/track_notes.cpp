@@ -3,6 +3,7 @@
 #include "track_notes.hpp"
 
 #include "instrument_notes.hpp"
+#include "note_zones.hpp"
 #include "pitch_gate_voices.hpp"
 
 #include <algorithm>
@@ -94,21 +95,27 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
                          const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instruments) {
-        bool taken = !out.pitch_gates.empty();
+        bool taken = false;
         bool refused = false;
+        for (const TrackVoices& each : out.pitch_gates) {
+            if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
+                each.voices->note_on(pitch, passed, frame);
+                taken = true;
+            }
+        }
         for (const TrackInstrument& each : out.instruments) {
-            if (each.track == *sent_to_.instruments) {
+            if (each.track != *sent_to_.instruments) {
+                continue;
+            }
+            if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
                 const bool took = each.notes->note_on(sent_to_.source, sent_to_.channel, pitch,
-                                                      velocity, frame);
+                                                      passed, frame);
                 taken = taken || took;
                 refused = refused || !took;
             }
         }
         if (refused && !taken) {
             return false;
-        }
-        for (PitchGateVoices* const voices : out.pitch_gates) {
-            voices->note_on(pitch, velocity, frame);
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
@@ -125,13 +132,15 @@ void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOut
     noexcept EVENFLOW_REALTIME
 {
     if (sent_to_.instruments) {
+        // To all: the zones may have changed since it started, and one that did not get its
+        // start does nothing (STK-23).
         for (const TrackInstrument& each : out.instruments) {
             if (each.track == *sent_to_.instruments) {
                 each.notes->note_off(sent_to_.source, sent_to_.channel, pitch, frame);
             }
         }
-        for (PitchGateVoices* const voices : out.pitch_gates) {
-            voices->note_off(pitch, frame);
+        for (const TrackVoices& each : out.pitch_gates) {
+            each.voices->note_off(pitch, frame);
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
