@@ -1309,3 +1309,32 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     app.pick_from_menu({"Edit", "Paste Layer"});
     app.wait_for({"Chain", "component:Layer 2"});
 }
+
+TEST_CASE("A device is switched between its states A and B, which are made the same",
+          "[ui][DEV-1][UI-20]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"Utility"});
+    const Path state{"Chain", "component:Effect 1", "State A or B"};
+    const Path copy{"Chain", "component:Effect 1", "Copy to the other state"};
+    const Path gain{"Chain", "component:Effect 1 settings", "slider:Gain"};
+    app.wait_value(state, "A");
+    app.wait_value(copy, "> B");
+    app.click(state);
+    app.wait_value(state, "B");
+    app.wait_value(copy, "> A");
+    app.set(gain, "-12");
+    app.wait_value(gain, "-12.0 dB");
+    app.click(state);
+    app.wait_value(gain, "0.0 dB");
+    app.press("ctrl+z");
+    app.wait_value(state, "B");
+    app.wait_value(gain, "-12.0 dB");
+    app.click(copy);
+    app.click(state);
+    app.wait_value(state, "A");
+    app.wait_value(gain, "-12.0 dB");
+}

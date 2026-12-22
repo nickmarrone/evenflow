@@ -24,9 +24,7 @@ void Clipboard::hold(std::variant<Tracks, Devices, engine::LayerId, engine::Modu
     for (const std::vector<engine::Device>* const chain : chains) {
         engine::for_each_device(*chain, [&](const engine::Device& device) {
             if (const auto* const plugin = std::get_if<engine::PluginDevice>(&device)) {
-                if (auto state = engine_.plugins().state_to_copy(plugin->id)) {
-                    held->states.emplace(plugin->id, *std::move(state));
-                }
+                held->states.emplace(plugin->id, engine_.plugins().states_to_copy(plugin->id));
             }
         });
     }
@@ -108,9 +106,9 @@ std::string Clipboard::paste()
         return "Nothing has been copied yet.";
     }
     const PluginStateOf state_of =
-        [this](engine::DeviceId device) -> std::optional<std::string> {
+        [this](engine::DeviceId device) {
         const auto found = held_->states.find(device);
-        return found != held_->states.end() ? std::optional(found->second) : std::nullopt;
+        return found != held_->states.end() ? found->second : engine::PluginStates{};
     };
     if (const auto* const tracks = std::get_if<Tracks>(&held_->what)) {
         session_.grid().paste_tracks(held_->from, *tracks, state_of);

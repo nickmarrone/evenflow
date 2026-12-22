@@ -18,6 +18,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -183,6 +184,15 @@ struct PluginStateAnswer {
     bool unreadable = false;
 };
 
+// The two states of a plugin (DEV-1): the one it is in, and the other; each in the form
+// that PluginHost::state() gives, and none if there is none to give.
+struct PluginStates {
+    std::optional<std::string> present{};
+    std::optional<std::string> other{};
+
+    friend bool operator==(const PluginStates&, const PluginStates&) = default;
+};
+
 // The plugins of the Project its Engine plays (Engine::plugins()). UI thread only.
 //
 // The Engine asks it for the instances when it compiles the Project. A plugin is
@@ -212,11 +222,11 @@ public:
     // copy's state is read first from `autosave/state` (PRJ-22).
     void set_state_folders(std::vector<std::filesystem::path> folders);
 
-    // The state that the device's plugin loads with, in place of a file's: for a copy of
-    // another (PRJ-42), which has no file until the Project is saved. In the form state()
-    // gives. It holds for every load from now on, as after an undo and a redo, and state()
-    // brings it up to date.
-    void start_with(DeviceId device, std::string state);
+    // The states that the device's plugin has from the start, in place of a file's: for a
+    // copy of another (PRJ-42), which has no file until the Project is saved. `in_b` is
+    // PluginDevice::in_b of the copy. They hold for every load from now on, as after an
+    // undo and a redo, and state() brings the one it is in up to date.
+    void start_with(DeviceId device, PluginStates states, bool in_b = false);
 
     // The next Engine::update() is for a different Project: lets go of every
     // instance and load in progress, so each plugin of the new one loads afresh,
@@ -266,8 +276,21 @@ public:
     // the plugin has run the block it went with.
     [[nodiscard]] PluginStateAnswer state(DeviceId device);
     // What a copy of the device is to start_with(): its state(), or if it gives none, what
-    // its file holds; nothing if it has neither.
-    [[nodiscard]] std::optional<std::string> state_to_copy(DeviceId device);
+    // its file holds; and the other state from where that is.
+    [[nodiscard]] PluginStates states_to_copy(DeviceId device);
+    // The one of its two states that it is not in, for a Save: none if that is as its file
+    // has it, or was never different.
+    //
+    // It goes from one to the other by the next compile after PluginDevice::in_b changed.
+    // The other state then loads into another instance, and until that is ready the one
+    // there plays on, in the state it is in (DEV-1), but takes no parameters. Its editor closes:
+    // editors_to_reopen().
+    [[nodiscard]] std::optional<std::string> other_state(DeviceId device) const;
+    // Makes the other state the same as the one it is in. False if it has none to give.
+    bool copy_to_other_state(DeviceId device);
+    // Those whose editor was open when they went to their other state, and which are ready
+    // for it to open again. Each is told once.
+    [[nodiscard]] std::vector<DeviceId> editors_to_reopen();
 
     // The parameters it publishes, hidden and read-only ones included, with their
     // current values (PLG-20); empty if the device has no plugin loaded, or the
@@ -366,15 +389,29 @@ private:
         std::string key;
         std::shared_ptr<SandboxCell> cell;
     };
-    // What start_with() was given, for devices that need not be in the Project.
-    std::vector<std::pair<DeviceId, std::string>> start_states_;
+    // States A and B of a device, which need not be in the Project, where they are not as
+    // a file has them.
+    struct HeldStates {
+        DeviceId id{};
+        bool in_b = false;
+        std::array<std::optional<std::string>, 2> states{};
+    };
+    std::vector<HeldStates> held_states_;
 
     struct Entry {
         DeviceId id{};
         PluginFormat format = PluginFormat::clap;
         std::string plugin_id;
         std::shared_ptr<HostedPlugin> plugin; // null: it did not load, or is loading
-        std::shared_ptr<LoadJob> job;         // set while it loads
+        // Set while it loads: also beside a `plugin`, which plays on in its other state.
+        std::shared_ptr<LoadJob> job;
+        bool in_b = false;        // the state it is in, or is to be in once it has loaded
+        bool plugin_in_b = false; // the one `plugin` is in
+        bool reopen_editor = false;
+        [[nodiscard]] bool switching() const noexcept
+        {
+            return plugin != nullptr && in_b != plugin_in_b;
+        }
         std::shared_ptr<SandboxCell> cell;    // the Sandbox it loads into or is in
         bool state_refused = false;
         bool used = false;
@@ -387,7 +424,13 @@ private:
         std::vector<std::filesystem::path> reload_folders{};
     };
 
-    [[nodiscard]] const std::string* start_state(DeviceId device) const noexcept;
+    [[nodiscard]] const HeldStates* held_states(DeviceId device) const noexcept;
+    HeldStates& hold_states(DeviceId device, bool in_b);
+    // One of its states as it is held, or else as its file has it.
+    [[nodiscard]] std::optional<std::string> kept_state(DeviceId device, bool in_b) const;
+    [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;
+    // The device is to be in its other state: loads that, beside the instance there is.
+    void switch_state(Entry& entry, const PluginDevice& device);
     // Starts loading the plugin of `entry`, and in the `blocking` way waits for it.
     void load(Entry& entry, const PluginDevice& device);
     // Takes what the load that is done made.

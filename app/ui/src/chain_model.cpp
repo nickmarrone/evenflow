@@ -410,6 +410,7 @@ ChainModel::View ChainModel::view() const
     if (const auto* const instrument = std::get_if<engine::PluginDevice>(in_position)) {
         view.instrument = status_of(*instrument, missing, loading, crashed);
         view.instrument_enabled = instrument->enabled;
+        view.instrument_in_b = instrument->in_b;
         view.instrument_id = instrument->plugin_id;
         view.instrument_device = instrument->id;
         view.instrument_outputs = outputs_of(instrument->id);
@@ -471,6 +472,7 @@ ChainModel::View ChainModel::view() const
     for (const engine::Device& device : chain) {
         if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
             view.effects.push_back(view_of(*own));
+            view.effects.back().in_b = own->in_b;
         } else if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
             EffectView shown{.id = stack->id,
                              .status = {.state = InstrumentStatus::State::ready,
@@ -491,7 +493,8 @@ ChainModel::View ChainModel::view() const
                                     .status = status_of(plugin, missing, loading, crashed),
                                     .enabled = plugin.enabled,
                                     .outputs = outputs_of(plugin.id),
-                                    .sidechain = sidechain_of(plugin)});
+                                    .sidechain = sidechain_of(plugin),
+                                    .in_b = plugin.in_b});
         }
     }
 
@@ -1675,6 +1678,42 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
         return change_device<engine::StackDevice>(target, device, name, switch_it);
     }
     return change_device<engine::PluginDevice>(target, device, name, switch_it);
+}
+
+std::string ChainModel::switch_state(const Target& target, engine::DeviceId device)
+{
+    const engine::Track* const track = find(target);
+    if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
+        return change_device<engine::EffectDevice>(
+            target, device, "Switch A/B",
+            [](engine::EffectDevice& effect) -> std::string {
+                effect.switch_state();
+                return {};
+            },
+            effect_gone, {}, Delivery::mixer());
+    }
+    return change_device<engine::PluginDevice>(target, device, "Switch A/B",
+                                               [](engine::PluginDevice& plugin) -> std::string {
+                                                   plugin.in_b = !plugin.in_b;
+                                                   return {};
+                                               });
+}
+
+std::string ChainModel::copy_to_other_state(const Target& target, engine::DeviceId device)
+{
+    const engine::Track* const track = find(target);
+    if (track != nullptr && track->device<engine::PluginDevice>(device) != nullptr) {
+        return engine_.plugins().copy_to_other_state(device)
+                   ? std::string{}
+                   : "That plugin gives no state to copy.";
+    }
+    return change_device<engine::EffectDevice>(
+        target, device, "Copy to the Other State",
+        [](engine::EffectDevice& effect) -> std::string {
+            effect.copy_to_other();
+            return {};
+        },
+        effect_gone, {}, Delivery::mixer());
 }
 
 std::string ChainModel::add_output_tracks(const Target& target, engine::DeviceId device)

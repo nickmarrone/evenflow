@@ -208,6 +208,9 @@ void check_settings(const Device& device)
         device);
     // One that has no sidechain is never told to listen to anything.
     const auto* const effect = std::get_if<EffectDevice>(&device);
+    if (effect != nullptr && !effect->other.empty()) {
+        limits.effect("effect", effect->effect, effect->other);
+    }
     if (effect != nullptr && sidechain_of(device) == nullptr && effect->sidechain != Sidechain{}) {
         throw std::invalid_argument("Project: the " + std::string(effect_type(effect->effect).name)
                                     + " has no sidechain");
@@ -269,6 +272,9 @@ std::size_t extra_bytes_of(const Device& device) noexcept
     std::visit(
         [&held](const auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, held); },
         device);
+    if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
+        held.bytes += effect->other.capacity() * sizeof(double);
+    }
     if (const auto* const stack = std::get_if<StackDevice>(&device)) {
         held.bytes += stack->macros.capacity() * sizeof(Macro);
         for (const Macro& macro : stack->macros) {

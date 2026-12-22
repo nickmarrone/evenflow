@@ -163,6 +163,8 @@ engine::PluginStateSource ProjectSession::plugin_states()
 {
     return engine::PluginStateSource{
         .current = [this](engine::DeviceId device) { return plugin_state(device); },
+        .other =
+            [this](engine::DeviceId device) { return engine_.plugins().other_state(device); },
         .folders = state_folders()};
 }
 
@@ -182,7 +184,10 @@ engine::PluginStateSource ProjectSession::plugin_states_to_save()
         }
         autosaver_.wait_idle();
         std::ifstream copy(engine::autosave_state_folder(project_->folder())
-                               / (std::to_string(static_cast<std::uint64_t>(device)) + ".bin"),
+                               / engine::plugin_state_file_name(
+                                   device, project_->track_with(device)
+                                               ->device<engine::PluginDevice>(device)
+                                               ->in_b),
                            std::ios::binary);
         if (!copy) {
             return std::nullopt;

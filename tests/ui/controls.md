@@ -103,6 +103,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | An Instrument's `Choose...`, `On`, `Remove` | An Instrument is chosen, switched off, replaced and removed |
+| An Instrument's and an Effect's `A` or `B` (`State A or B`), and `> B` or `> A` (`Copy to the other state`) | A device is switched between its states A and B, which are made the same |
 | `+ Effect...`; an Effect's `On`, `<`, `>`, `Remove` | Effects are added, moved, switched off and removed |
 | An effect of Evenflow's own, such as the Utility: its settings (`Sides`, `Phase Left`, `Width`, `Gain`) | The utility is set from its card |
 | The EQ's settings (`Low`, `Mid`, `High`, `Kill Low`, `Kill Mid`, `Kill High`, `Low Split`, `High Split`, `Slope`) | The EQ is set from its card |

@@ -115,8 +115,21 @@ void skip_ids_with_state(Project& project, const std::filesystem::path& state_fo
 // then the effects, of each track.
 [[nodiscard]] std::vector<DeviceId> plugin_devices(const Project& project);
 
-// Where Save gets a plugin's state (PRJ-13): the plugin's own opaque bytes,
-// written to `state/<device id>.bin` in the Project folder.
+// The name of the file with a plugin's state A or B (DEV-1): `<device id>.bin`, and
+// `<device id>-b.bin`.
+[[nodiscard]] std::string plugin_state_file_name(DeviceId device, bool in_b);
+
+// The files of the plugins of `project`: for each, that of the state it is in, and that of
+// the other.
+struct PluginStateFile {
+    DeviceId device{};
+    bool present = true;
+    std::string name;
+};
+[[nodiscard]] std::vector<PluginStateFile> plugin_state_files(const Project& project);
+
+// Where Save gets a plugin's states (PRJ-13): the plugin's own opaque bytes,
+// written to files of plugin_state_file_name() in `state` in the Project folder.
 struct PluginStateSource {
     // The state of the plugin of a device as it is now: the engine's
     // plugin_state(). Empty for a device that has none to give (missing, still
@@ -124,6 +137,8 @@ struct PluginStateSource {
     // written or deleted by a save (PLG-50). Called on the thread that saves,
     // for each plugin of the Project; may wait on the Sandbox.
     std::function<std::optional<std::string>(DeviceId)> current;
+    // The one of its two states that it is not in, likewise.
+    std::function<std::optional<std::string>(DeviceId)> other{};
     // Where to find the file of a device that gave none, to carry it into the
     // folder saved to, in order: the first `<folder>/<device id>.bin` that
     // exists. Empty: the `state` folder of the Project's own folder. A Project

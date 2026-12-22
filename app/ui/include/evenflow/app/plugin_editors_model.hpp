@@ -39,7 +39,8 @@ public:
     // Returns a message for the user, or an empty string.
     std::string hide_or_show();
 
-    // Gives the windows of a renamed track their new titles. Call it now and then.
+    // Gives the windows of a renamed track their new titles, and opens those again whose
+    // plugin has gone to its other state (DEV-1). Call it now and then.
     void follow() noexcept;
 
 private:

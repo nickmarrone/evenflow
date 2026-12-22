@@ -665,3 +665,40 @@ TEST_CASE("Every setting of the filter is a Destination", "[engine][FX-2][FLT-1]
     CHECK(effect_type(EffectKind::filter).settings[FilterSetting::lfo_rate].range().curve
           == DestinationRange::Curve::logarithmic);
 }
+
+TEST_CASE("The document holds both states of an effect, once it has been in both",
+          "[engine][DEV-1][DEV-2][PRJ-2]")
+{
+    Project project = empty_project();
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId utility = project.add_device(track, EffectDevice::of(EffectKind::utility));
+    CHECK_THAT(project_document(project), !ContainsSubstring("\"in_b\""));
+    CHECK_THAT(project_document(project), !ContainsSubstring("\"other\""));
+    const auto change = [&](auto&& how) {
+        project.change_device<EffectDevice>(track, utility, how);
+    };
+    const auto device = [&](const Project& of) {
+        return *of.track(track).device<EffectDevice>(utility);
+    };
+
+    project.set_effect_setting(track, utility, UtilitySetting::gain, -6.0);
+    change([](EffectDevice& it) { it.switch_state(); });
+    project.set_effect_setting(track, utility, UtilitySetting::gain, 3.0);
+    CHECK(device(project).in_b);
+    const Project read = reopened(project);
+    CHECK(device(read) == device(project));
+    CHECK(device(read).values[UtilitySetting::gain] == 3.0);
+    CHECK(device(read).other[UtilitySetting::gain] == -6.0);
+
+    // Not one of another effect, nor a value that there is not.
+    const std::string document = project_document(project);
+    const std::size_t other = document.find("\"other\"");
+    REQUIRE(other != std::string::npos);
+    std::string wrong = document;
+    wrong.replace(wrong.find("\"utility\"", other), 9, "\"filter\"");
+    CHECK_THROWS(read_project_document(wrong, project.folder()));
+    CHECK_THROWS(change([](EffectDevice& it) { it.other[UtilitySetting::gain] = 1000.0; }));
+
+    change([](EffectDevice& it) { it.copy_to_other(); });
+    CHECK(device(project).other == device(project).values);
+}

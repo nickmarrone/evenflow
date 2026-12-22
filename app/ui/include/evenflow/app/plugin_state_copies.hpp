@@ -5,20 +5,15 @@
 // so it has to be carried to the copies beside the edit that makes them.
 
 #include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/plugin_host.hpp>
 
 #include <functional>
-#include <optional>
-#include <string>
 #include <vector>
-
-namespace evenflow::engine {
-class PluginHost;
-}
 
 namespace evenflow::app {
 
-// What a copy of the plugin is to start with; nothing for its defaults.
-using PluginStateOf = std::function<std::optional<std::string>(engine::DeviceId)>;
+// What a copy of the plugin is to start with: both its states (DEV-1).
+using PluginStateOf = std::function<engine::PluginStates(engine::DeviceId)>;
 
 // The states of the plugins as they are now.
 [[nodiscard]] PluginStateOf states_now(engine::PluginHost& plugins);
