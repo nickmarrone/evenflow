@@ -256,8 +256,9 @@ TEST_CASE("A crashed effect on Main is shown, listed by name and reloaded",
 
     using State = InstrumentStatus::State;
     CHECK(rig.chain.view().effects.at(0).status.state == State::crashed);
-    REQUIRE(status.entries().size() == 1);
-    CHECK(status.entries()[0].message.starts_with(found_plugin(Kind::recorder_effect).name
+    // The block that waited for it was late, so there may be a dropout too.
+    REQUIRE_FALSE(status.entries().empty());
+    CHECK(status.worst_first()[0].message.starts_with(found_plugin(Kind::recorder_effect).name
                                                   + " crashed"));
     CHECK(rig.chain.reload_plugin(rig.chain.view().target, effect).empty());
     upkeep.tick();

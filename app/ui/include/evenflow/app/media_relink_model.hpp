@@ -27,7 +27,7 @@ namespace evenflow::app {
 // search, or one choice, is one undo step (PRJ-30), which undo puts back
 // offline and redo links again.
 //
-// Nothing here opens a dialog; the messages are for the status area.
+// Nothing here opens a dialog; the messages are for the status bar.
 //
 // An outcome that arrives after another Project was opened is dropped, as the
 // models over the old one are; choices that name a file no longer offline

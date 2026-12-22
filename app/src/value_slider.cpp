@@ -47,6 +47,13 @@ void ValueSlider::mouseDrag(const juce::MouseEvent& event)
 void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
                                  const juce::MouseWheelDetails& wheel)
 {
+    if (wheel_step_ > 0.0) {
+        if (isEnabled() && !isMouseButtonDown() && wheel.deltaY != 0.0F) {
+            const double step = wheel_step_ * (event.mods.isShiftDown() ? static_cast<double>(FineDrag::fine) : 1.0);
+            setValue(getValue() + (wheel.deltaY > 0.0F ? step : -step), juce::sendNotificationSync);
+        }
+        return;
+    }
     juce::MouseWheelDetails turned = wheel;
     if (event.mods.isShiftDown()) {
         turned.deltaX *= FineDrag::fine;

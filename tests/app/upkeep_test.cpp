@@ -59,6 +59,11 @@ struct Rig {
         return std::ranges::count(status.entries(), kind,
                                   [](const StatusModel::Entry& e) { return e.problem.kind; });
     }
+    // All but the dropouts, of which a busy computer may have some.
+    [[nodiscard]] std::ptrdiff_t all_listed() const
+    {
+        return std::ssize(status.entries()) - listed(ProblemKind::dropouts);
+    }
 };
 
 } // namespace
@@ -98,7 +103,7 @@ TEST_CASE("The status names the Returns of a loop that grew without end",
     (void)renderer.render(std::size_t{20} * 64);
     rig.upkeep.tick();
     REQUIRE(rig.listed(ProblemKind::broken_loop) == 1);
-    CHECK(rig.status.entries().size() == 1);
+    CHECK(rig.all_listed() == 1);
     CHECK(rig.status.entries()[0].message
           == "The Send from Echo to itself grew without end: it was silenced and reset");
 }
@@ -123,7 +128,7 @@ TEST_CASE("Audio device trouble outlives the Project, whose own problems leave w
     rig.run_blocks();
     rig.upkeep.tick();
     CHECK(rig.listed(ProblemKind::missing_plugin) == 0);
-    REQUIRE(rig.status.entries().size() == 1);
+    REQUIRE(rig.all_listed() == 1);
     CHECK(rig.status.entries()[0].message == "No audio: device busy");
 }
 
@@ -166,7 +171,7 @@ TEST_CASE("The status lists a lost clock until it comes again", "[app][SYNC-13][
     clocks(48);
     rig.upkeep.tick();
     REQUIRE(rig.engine.transport().state().playing);
-    CHECK(rig.status.entries().empty());
+    CHECK(rig.all_listed() == 0);
 
     device.step(49'000);
     rig.upkeep.tick();
@@ -184,6 +189,6 @@ TEST_CASE("The status lists a lost clock until it comes again", "[app][SYNC-13][
         device.step(64);
     }
     rig.upkeep.tick();
-    CHECK(rig.status.entries().empty());
+    CHECK(rig.all_listed() == 0);
     device.stop();
 }

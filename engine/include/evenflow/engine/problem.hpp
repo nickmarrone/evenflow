@@ -7,7 +7,7 @@ namespace evenflow::engine {
 
 // What went wrong, as far as the user is concerned (UI-22).
 enum class ProblemKind : std::uint32_t {
-    test,           // posted on request, to check the path to the status area
+    test,           // posted on request, to check the path to the status bar
     missing_media,  // a clip's file cannot be found or used (AUD-50): subject is the id of a
                     // clip that names it, detail the MediaFault::Kind; the UI finds it
     missing_plugin, // a plugin is not installed
@@ -28,6 +28,7 @@ enum class ProblemKind : std::uint32_t {
     broken_loop,    // a loop of Sends grew past all bounds, and began anew from silence:
                     // subject is the Return whose Send closes it, detail the one that Send
                     // goes back to (SIG-5)
+    dropouts,       // blocks were late, so the sound was interrupted; the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

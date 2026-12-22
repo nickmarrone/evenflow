@@ -333,10 +333,10 @@ TEST_CASE("A clip's Next Action is set and carried out",
     app.wait_value(in_clip("Times played"), "1 time");
 
     // Turned off for the Project, and on again.
-    app.click({"Transport", "Next Actions"});
-    wait_off(app, {"Transport", "Next Actions"});
-    app.click({"Transport", "Next Actions"});
-    wait_on(app, {"Transport", "Next Actions"});
+    app.click({"Transport", "button:Next Actions"});
+    wait_off(app, {"Transport", "button:Next Actions"});
+    app.click({"Transport", "button:Next Actions"});
+    wait_on(app, {"Transport", "button:Next Actions"});
 
     // The clip is a bar long: the other is pending all along, and follows it.
     launch(app, {"Grid", "slot:MIDI 1, 1"});

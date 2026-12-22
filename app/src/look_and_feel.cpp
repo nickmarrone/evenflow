@@ -85,13 +85,35 @@ juce::Font readable(juce::Font font)
 
 // As JUCE's own: the wheel turns the slider below, and a screen reader hears
 // the slider and not its text box.
-class SliderTextBox final : public TypingLabel {
+class SliderTextBox : public TypingLabel {
 public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override {}
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
         return createIgnoredAccessibilityHandler(*this);
+    }
+};
+
+// A number shown large, with its unit small behind it.
+class LargeNumberBox final : public SliderTextBox {
+public:
+    void paint(juce::Graphics& g) override
+    {
+        if (isBeingEdited()) {
+            return;
+        }
+        const auto text = getText();
+        const auto number = text.upToFirstOccurrenceOf(" ", false, false);
+        auto area = getLocalBounds();
+        g.setColour(to_juce(isEnabled() ? look::ink : look::muted));
+        g.setFont(getFont());
+        g.drawText(number, area.removeFromLeft(juce::roundToInt(parts::width_of(number, getFont())) + 6),
+                   juce::Justification::centredLeft, false);
+        g.setColour(to_juce(look::muted));
+        g.setFont(parts::font());
+        g.drawText(text.fromFirstOccurrenceOf(" ", false, false), area.withTrimmedBottom(4),
+                   juce::Justification::bottomLeft, false);
     }
 };
 
@@ -161,6 +183,10 @@ void AppLookAndFeel::drawPopupMenuSectionHeader(juce::Graphics& g,
 juce::Font AppLookAndFeel::getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&)
 {
     return parts::font();
+}
+int AppLookAndFeel::getMenuBarItemWidth(juce::MenuBarComponent&, int, const juce::String& name)
+{
+    return static_cast<int>(parts::width_of(name, parts::font())) + 18;
 }
 juce::Font AppLookAndFeel::getSliderPopupFont(juce::Slider&)
 {
@@ -327,10 +353,17 @@ void AppLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& labe
 juce::Label* AppLookAndFeel::createSliderTextBox(juce::Slider& slider)
 {
     const std::unique_ptr<juce::Label> standard(LookAndFeel_V4::createSliderTextBox(slider));
-    auto box = std::make_unique<SliderTextBox>();
+    const auto* const own = dynamic_cast<const ValueSlider*>(&slider);
+    const float points = own != nullptr ? own->text_points() : look::usual_text;
+    std::unique_ptr<SliderTextBox> box;
+    if (points > look::usual_text) {
+        box = std::make_unique<LargeNumberBox>();
+    } else {
+        box = std::make_unique<SliderTextBox>();
+    }
     box->setJustificationType(standard->getJustificationType());
     box->setKeyboardType(juce::TextInputTarget::decimalKeyboard);
-    box->setFont(parts::font(look::usual_text, Weight::semi_bold));
+    box->setFont(parts::font(points, points > look::usual_text ? Weight::bold : Weight::semi_bold));
     box->setBorderSize({1, 3, 1, 3});
     standard->copyAllExplicitColoursTo(*box);
     return box.release(); // the slider owns it
@@ -345,8 +378,8 @@ void AppLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width
                                       float position, float low, float high,
                                       juce::Slider::SliderStyle kind, juce::Slider& slider)
 {
-    if (slider.isBar() && !slider.isEnabled()) {
-        return; // its value would not be read on a filled bar
+    if (slider.isBar() && (!slider.isEnabled() || kind == juce::Slider::LinearBarVertical)) {
+        return; // a value could not be read on a filled bar; upright, it is a number alone
     }
     if (slider.isBar() || slider.isTwoValue() || slider.isThreeValue()) {
         LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, position, low, high, kind, slider);

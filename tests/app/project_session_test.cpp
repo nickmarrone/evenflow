@@ -355,3 +355,32 @@ TEST_CASE("The default Stretch mode lasts across new and opened Projects", "[app
     app.session.open(app.elsewhere.path() / "Saved");
     CHECK(app.session.grid().default_stretch_mode() == StretchMode::repitch);
 }
+
+TEST_CASE("A session tells how long ago its Project was saved", "[app][UI-57]")
+{
+    using namespace std::chrono_literals;
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    const auto clock = [&now] { return now; };
+    ProjectSession session(engine, scratch.path() / "Untitled", {}, clock);
+    CHECK_FALSE(session.saved_ago());
+
+    const fs::path folder = elsewhere.path() / "Song";
+    session.save_as(folder);
+    now += 90s;
+    CHECK(session.saved_ago() == 90s);
+    session.save();
+    CHECK(session.saved_ago() == 0s);
+
+    // Opened, it goes by the age of the file.
+    fs::last_write_time(folder / "project.json", fs::file_time_type::clock::now() - 2h);
+    session.open(folder);
+    REQUIRE(session.saved_ago());
+    CHECK(*session.saved_ago() >= 2h);
+    CHECK(*session.saved_ago() < 2h + 1min);
+
+    session.start_new(scratch.path() / "Another", {});
+    CHECK_FALSE(session.saved_ago());
+}

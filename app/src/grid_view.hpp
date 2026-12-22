@@ -100,8 +100,9 @@ public:
     // Launching a Scene may have selected the next (GRID-43).
     void reveal_selected_scene();
     void focusLost(FocusChangeType cause) override;
-    // Says something under the Grid (empty clears it).
+    // Says something in the status bar (empty clears it).
     void show_message(const std::string& message);
+    std::function<void(const std::string&)> on_message;
 
     // The actions for media that is missing (AUD-50): more items for the Add
     // and right-click menus, and asking for the file for a clip's missing file.
@@ -236,7 +237,6 @@ private:
     juce::TextButton add_{"Add..."};
     juce::ScrollBar hbar_{false};
     juce::ScrollBar vbar_{true};
-    juce::Label message_;
     // One per column, and one per Group's column.
     std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> stop_buttons_;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> fold_buttons_;

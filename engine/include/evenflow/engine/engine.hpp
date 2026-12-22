@@ -306,6 +306,8 @@ public:
     // std::invalid_argument, changing nothing, for an empty name, a name used
     // twice or an offset beyond max_midi_offset_ms.
     void set_midi_outputs(std::vector<MidiOutputPort> ports);
+    // Whether any of them sends clock while the transport plays.
+    [[nodiscard]] bool sends_clock() const noexcept;
 
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
@@ -551,7 +553,7 @@ public:
     }
 
     // Asks the audio thread to post one ProblemKind::test problem, to check the
-    // path from the engine to the status area. Any thread, real-time safe.
+    // path from the engine to the status bar. Any thread, real-time safe.
     void request_test_problem() noexcept
     {
         test_problem_requested_.store(true, std::memory_order_release);

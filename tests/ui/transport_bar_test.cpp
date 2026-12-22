@@ -20,7 +20,7 @@ const Path beats{"Transport", "slider:Beats in a bar"};
 const Path beat_length{"Transport", "choice:Beat length"};
 const Path quantization{"Transport", "choice:Launch quantization"};
 
-const std::string start = "1.1.00000";
+const std::string start = "1.1.1";
 
 } // namespace
 
@@ -40,9 +40,6 @@ TEST_CASE("Play and Stop move the position", "[ui][TR-1][TR-2][serial]")
     // Stop again goes back to the start.
     app.click(stop);
     app.wait_value(position, start);
-
-    CHECK(app.value({"Transport", "Dropouts"}) == "Dropouts 0");
-    CHECK(app.value({"Transport", "CPU load"}).starts_with("CPU "));
 }
 
 TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14][serial]")
@@ -94,11 +91,12 @@ TEST_CASE("The tempo is typed, stepped and dragged", "[ui][TR-4]")
     AppWindow app;
     app.set(tempo, "133.33");
     app.wait_value(tempo, "133.33 BPM");
-    app.click({"Transport", "slider:Tempo", "component:+"});
-    app.wait_value(tempo, "133.34 BPM");
-    app.click({"Transport", "slider:Tempo", "component:-"});
-    app.click({"Transport", "slider:Tempo", "component:-"});
-    app.wait_value(tempo, "133.32 BPM");
+    app.scroll(tempo, 1);
+    app.wait_value(tempo, "134.33 BPM");
+    app.scroll(tempo, -2);
+    app.wait_value(tempo, "132.33 BPM");
+    app.scroll(tempo, 1, "shift");
+    app.wait_value(tempo, "132.43 BPM");
 
     // Held to its range; what is no number changes nothing.
     app.set(tempo, "5");
@@ -108,10 +106,10 @@ TEST_CASE("The tempo is typed, stepped and dragged", "[ui][TR-4]")
     app.set(tempo, "fast");
     app.wait_value(tempo, "999.00 BPM");
 
-    // A drag on the buttons is one step of the history.
+    // A drag is one step of the history.
     app.set(tempo, "100");
     app.wait_value(tempo, "100.00 BPM");
-    app.drag({"Transport", "slider:Tempo", "component:+"}, 0, -60);
+    app.drag(tempo, 0, -20);
     app.wait_until(tempo, "went up", [](const Part& part) { return part.value != "100.00 BPM"; });
     app.press("ctrl+z");
     app.wait_value(tempo, "100.00 BPM");
@@ -124,7 +122,7 @@ TEST_CASE("The time signature is chosen, and counts the bars", "[ui][TR-5]")
     app.wait_value(beats, "7");
     app.choose(beat_length, "8");
     app.wait_value(beat_length, "8");
-    app.click({"Transport", "slider:Beats in a bar", "component:-"});
+    app.scroll(beats, -1);
     app.wait_value(beats, "6");
     app.press("ctrl+z");
     app.wait_value(beats, "7");
@@ -141,16 +139,17 @@ TEST_CASE("The time signature is chosen, and counts the bars", "[ui][TR-5]")
 TEST_CASE("The metronome has a switch and a volume", "[ui][TR-7]")
 {
     AppWindow app;
-    const Path metronome{"Transport", "toggle:Metronome"};
+    const Path metronome{"Transport", "button:Metronome"};
     const Path volume{"Transport", "slider:Metronome volume"};
     CHECK_FALSE(app.part(metronome).on);
     app.click(metronome);
     wait_on(app, metronome);
+    CHECK(app.value(metronome) == "On"); // not by its colour alone
     app.click(metronome);
     wait_off(app, metronome);
     app.set(volume, "25");
     app.wait_value(volume, "25%");
-    app.drag_at(volume, {10, 18}, {60, 18});
+    app.drag_at(volume, {10, 12}, {60, 12});
     app.wait_value(volume, "50%");
 }
 

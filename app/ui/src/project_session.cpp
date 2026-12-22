@@ -47,6 +47,7 @@ void ProjectSession::start_new(std::filesystem::path scratch_folder,
     recovered_ = false;
     migrated_from_.reset();
     untitled_ = true;
+    saved_at_.reset();
     show_new(std::move(scratch_folder), launch_quantization);
 }
 
@@ -78,6 +79,7 @@ void ProjectSession::save()
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
     autosaver_.saved(saved_document_, clock_(), history().plugin_revision());
+    saved_at_ = clock_();
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
@@ -89,7 +91,30 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
     untitled_ = false;
+    saved_at_ = clock_();
     watch_for_autosave();
+}
+
+std::optional<std::chrono::seconds> ProjectSession::saved_ago() const
+{
+    if (!saved_at_) {
+        return std::nullopt;
+    }
+    return std::chrono::duration_cast<std::chrono::seconds>(clock_() - *saved_at_);
+}
+
+// The file has a clock of its own, so its age is taken with that.
+void ProjectSession::note_when_saved()
+{
+    saved_at_.reset();
+    std::error_code trouble;
+    const auto written =
+        std::filesystem::last_write_time(project_->folder() / engine::project_document_name, trouble);
+    if (!trouble) {
+        const auto age = std::filesystem::file_time_type::clock::now() - written;
+        saved_at_ = clock_()
+                    - std::chrono::duration_cast<engine::Autosaver::Time::duration>(age);
+    }
 }
 
 bool ProjectSession::has_recovery(const std::filesystem::path& folder)
@@ -133,6 +158,7 @@ void ProjectSession::install(std::unique_ptr<engine::Project> project, bool reco
     stop_and_rewind();
     show(std::move(project));
     untitled_ = false;
+    note_when_saved();
     watch_for_autosave();
 }
 

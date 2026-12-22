@@ -88,8 +88,10 @@ void AudioController::note(const SessionOutcome& outcome)
 {
     if (outcome.open) {
         status_line_ = juce::String("Playing through ") + outcome.description;
+        runs_on_ = juce::String(outcome.description);
     } else {
         status_line_ = juce::String(outcome.trouble.value_or("No audio"));
+        runs_on_ = "No audio";
     }
     if (outcome.trouble) {
         juce::Logger::writeToLog(juce::String(*outcome.trouble));
@@ -175,6 +177,11 @@ std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
 juce::String AudioController::status_line() const
 {
     return status_line_;
+}
+
+juce::String AudioController::runs_on() const
+{
+    return runs_on_;
 }
 
 } // namespace evenflow::app

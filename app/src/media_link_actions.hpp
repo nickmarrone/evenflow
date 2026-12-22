@@ -17,7 +17,7 @@ namespace evenflow::app {
 // all, pick among several matches. Every view that shows a missing file offers
 // the same actions through this one object, so they behave alike. Nothing here
 // is a dialog that waits: choosers are asynchronous, and what happened is told
-// through `say`, which the window shows under the Grid (never a modal dialog,
+// through `say`, which the window shows in the status bar (never a modal dialog,
 // UI-22).
 //
 // It polls the model on a timer, so the outcome of a search is taken as it
@@ -41,11 +41,18 @@ public:
     // Asks for the file to link for the missing file `missing`, as the clips
     // name it.
     void choose_file(const std::filesystem::path& missing);
+    // The same from a button, unless a search found several files that fit: then it offers
+    // those first.
+    void link(const std::filesystem::path& missing, juce::Component& from);
     // Asks for a folder to search for every missing file.
     void search_folder();
+    [[nodiscard]] bool searching() const;
+    void stop_searching();
 
 private:
     void timerCallback() override;
+    [[nodiscard]] std::function<void()> when_here(std::function<void()> action) const;
+    void add_candidates(juce::PopupMenu& menu, const MediaRelinkModel::Choice& choice);
 
     MediaRelinkModel& model_;
     std::function<void(const std::string&)> say_;

@@ -725,6 +725,11 @@ bool Engine::follows_clock() const noexcept
     return std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
 }
 
+bool Engine::sends_clock() const noexcept
+{
+    return std::ranges::any_of(midi_outputs_, &MidiOutputPort::sync);
+}
+
 void Engine::set_selected_track(std::optional<TrackId> track) noexcept
 {
     selected_track_.store(static_cast<std::uint64_t>(track.value_or(TrackId{})),

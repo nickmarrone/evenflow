@@ -60,6 +60,7 @@ public:
                                     const juce::String& name) override;
     juce::Font getMenuBarFont(juce::MenuBarComponent& bar, int item,
                               const juce::String& text) override;
+    int getMenuBarItemWidth(juce::MenuBarComponent& bar, int item, const juce::String& name) override;
     void drawMenuBarBackground(juce::Graphics& g, int width, int height, bool over,
                                juce::MenuBarComponent& bar) override;
     juce::Font getAlertWindowTitleFont() override;

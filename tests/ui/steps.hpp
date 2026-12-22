@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <chrono>
+#include <optional>
+#include <thread>
 #include <string>
 
 namespace evenflow::test::ui {
@@ -79,15 +82,62 @@ inline void launch(AppWindow& app, const Path& path)
     app.click_at(path, {10, 15});
 }
 
-// Waits for a line of the status area that holds the text.
-inline void wait_problem(const AppWindow& app, const std::string& text)
+inline const Path problem_list{"Problem list"};
+
+// Opens the list of problems, unless it is open or there are none.
+inline void open_problems(AppWindow& app)
 {
-    app.wait_until("the status area says " + text, [&] {
-        const Look look = app.look();
-        const auto lines = look.find({"Problems", "line:"});
-        return std::any_of(lines.begin(), lines.end(), [&text](const Part& line) {
-            return line.name.find(text) != std::string::npos;
-        });
+    const Path button{"Status bar", "button:Problems"};
+    if (app.shows(problem_list) || !app.part(button).enabled) {
+        return;
+    }
+    // The last problem may have gone just now, which the bar shows a moment later.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    if (!app.part(button).enabled) {
+        return;
+    }
+    app.click(button);
+    app.wait_until("the list of problems is open",
+                   [&] { return app.shows(problem_list) || !app.part(button).enabled; });
+}
+
+// The problem in the open list that says the text; none if there is none.
+inline std::optional<Path> find_problem(const AppWindow& app, const std::string& text)
+{
+    const Look look = app.look();
+    for (const Part& row : look.find({"Problem list", "component:"})) {
+        if (row.name.find(text) != std::string::npos) {
+            return Path{"Problem list", "component:" + row.name};
+        }
+    }
+    return std::nullopt;
+}
+
+// Waits for a problem that says the text, in the list, which is then open.
+inline Path problem(AppWindow& app, const std::string& text)
+{
+    std::optional<Path> found;
+    app.wait_until("the problems say " + text, [&] {
+        open_problems(app);
+        found = find_problem(app, text);
+        return found.has_value();
+    });
+    return *found;
+}
+
+// The same, and closes the list, which stands over other things.
+inline void wait_problem(AppWindow& app, const std::string& text)
+{
+    (void)problem(app, text);
+    app.click({"Problem list", "Close"});
+    app.wait_gone(problem_list);
+}
+
+inline void wait_no_problem(AppWindow& app, const std::string& text)
+{
+    app.wait_until("the problems no longer say " + text, [&] {
+        open_problems(app);
+        return !find_problem(app, text);
     });
 }
 

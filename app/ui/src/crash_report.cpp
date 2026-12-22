@@ -44,6 +44,7 @@ std::string_view name_of(engine::ProblemKind kind)
     case ProblemKind::preferences: return "preferences";
     case ProblemKind::broken_device: return "a device's signal was not finite";
     case ProblemKind::broken_loop: return "a loop of Sends grew past all bounds";
+    case ProblemKind::dropouts: return "dropouts";
     }
     return "unknown";
 }

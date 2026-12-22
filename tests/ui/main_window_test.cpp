@@ -34,7 +34,7 @@ std::vector<std::string> items_of_the_open_menu(const AppWindow& app)
 
 } // namespace
 
-TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50]")
+TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50][UI-56][UI-57]")
 {
     AppWindow app;
     const Part transport = app.part({"Transport"});
@@ -43,17 +43,15 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50]")
     const Part chain = app.part({"Chain"});
     const Part left = app.part({"Left panel"});
     const Part lower = app.part({"Lower area"});
-    const Part status = app.part({"Audio status"});
-    const Part problems = app.part({"Problems"});
+    const Part status = app.part({"Status bar"});
     CHECK(transport.y < grid.y);
     CHECK(grid.y < mixer.y);
     CHECK(mixer.y < chain.y);
     CHECK(lower.y < chain.y);
-    CHECK(lower.y + lower.height == problems.y);
-    CHECK(status.y == problems.y);
+    CHECK(lower.y + lower.height == status.y);
     CHECK(left.x + left.width == grid.x);
     CHECK(left.x + left.width == lower.x);
-    CHECK(left.y + left.height == problems.y);
+    CHECK(left.y + left.height == status.y);
     for (const char* tab : {"Show the chain", "Show the clip", "Show the Scene",
                             "Show the Source"}) {
         INFO(tab);
@@ -66,11 +64,17 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50]")
     CHECK(name.centre().x > column.x);
     CHECK(name.centre().x < column.x + column.width);
 
-    for (const char* control : {"Play", "Stop", "Position", "label:Tempo", "Beats in a bar",
-                                "Beat length", "Launch quantization", "Metronome", "Dropouts",
-                                "CPU load"}) {
+    for (const char* control : {"menu bar:", "Play", "Stop", "Stop all sound", "Position",
+                                "slider:Tempo", "Beats in a bar", "Beat length",
+                                "Launch quantization", "button:Metronome", "Metronome volume",
+                                "button:Next Actions"}) {
         INFO(control);
         CHECK(app.shows({"Transport", control}));
+    }
+    for (const char* figure : {"Problems", "Message", "Clock out", "Dropouts", "CPU load",
+                               "Saved", "Audio", "Settings..."}) {
+        INFO(figure);
+        CHECK(app.shows({"Status bar", figure}));
     }
     CHECK(app.shows({"window:Untitled - Evenflow"}));
 }
@@ -144,7 +148,7 @@ TEST_CASE("At every allowed size each area can be used", "[ui][UI-53]")
                        [width](const Part& part) { return part.width == width; });
         const Part transport = app.part({"Transport"});
         CHECK(app.part({"Left panel"}).width == left);
-        for (const char* control : {"Play", "Stop", "Stop all sound"}) {
+        for (const char* control : {"Play", "Stop", "Stop all sound", "button:Next Actions"}) {
             INFO(control);
             const Part button = app.part({"Transport", control});
             CHECK(button.x + button.width <= transport.x + transport.width);
@@ -152,7 +156,7 @@ TEST_CASE("At every allowed size each area can be used", "[ui][UI-53]")
         CHECK(app.part({"Grid"}).height >= 180);
         CHECK(app.part({"Mixer"}).height >= 142);
         CHECK(app.part({"Lower area"}).height >= 252);
-        const Part status = app.part({"Problems"});
+        const Part status = app.part({"Status bar"});
         const Part window = app.part({"window:" + title});
         CHECK(status.y + status.height == window.y + window.height);
     }
