@@ -16,6 +16,7 @@
 - **DEV-6** *Save as default* makes the present settings those a new device of this kind, or a new instance of this plugin, starts with. *Forget the default* goes back to Evenflow's or the plugin's own.
   - *Detail (proposed).* Defaults are in `Defaults`, beside `Presets`, one for each kind. One that cannot be read is passed over. What is pasted, duplicated or added from a preset does not take the default.
 - **DEV-7** Evenflow comes with a few presets of its own for each built-in effect, made for it *(proposed)*. They cannot be overwritten.
+  - *Detail (proposed).* They are part of the program and are listed apart from the user's, under *Evenflow*. One loaded or added leaves Mix as it is, or as it is in a new effect, since how much is wanted goes by whether the effect is on a Return ([FX-4](06-effects.md)).
 - **DEV-8** A preset made by a newer Evenflow is refused with a clear message; one made by an older version opens ([PRJ-2](../m1/08-project.md)).
 
 ## A plugin's panel

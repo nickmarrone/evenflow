@@ -1431,3 +1431,19 @@ TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another"
     app.wait_value(waveform, "Square");
     app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
 }
+
+TEST_CASE("The presets that come with an effect are in its menus", "[ui][DEV-7][UI-20]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Effect..."});
+    app.pick({"From Preset", "Utility", "Evenflow", "Mono"});
+    const Path sides{"Chain", "component:Effect 1 settings", "choice:Sides"};
+    app.wait_value(sides, "Mono");
+    app.click({"Chain", "component:Effect 1", "Presets"});
+    app.pick({"Evenflow", "Sides Swapped"});
+    app.wait_value(sides, "Swapped");
+    app.pick_from_menu({"Edit", "Undo Load Preset"});
+    app.wait_value(sides, "Mono");
+}

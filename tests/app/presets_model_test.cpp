@@ -15,10 +15,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <vector>
 
 using namespace evenflow::app;
@@ -122,7 +124,8 @@ TEST_CASE("A preset is saved from a plugin and loaded onto another, as one undo 
 
     // As a device of its own.
     REQUIRE(rig.presets.groups(true).empty());
-    const auto groups = rig.presets.groups(false);
+    auto groups = rig.presets.groups(false);
+    std::erase_if(groups, [](const PresetsModel::Group& group) { return group.presets.empty(); });
     REQUIRE(groups.size() == 1);
     CHECK_THAT(groups[0].name, ContainsSubstring("(CLAP)"));
     REQUIRE(rig.presets.add(rig.target(), groups[0].kind, groups[0].presets.at(0).name) == "");
@@ -262,4 +265,44 @@ TEST_CASE("New devices and Modulators start with the user's defaults", "[app][pl
     REQUIRE(rig.project().modulators().size() == 2);
     CHECK(rig.project().modulators()[1].level == 0.5);
     CHECK(rig.project().modulators()[1].name != rig.project().modulators()[0].name);
+}
+
+TEST_CASE("The presets that come with an effect are loaded and added, and stay as they are",
+          "[app][DEV-7]")
+{
+    Rig rig;
+    REQUIRE(rig.chain.add_effect(rig.target(), engine::EffectKind::delay) == "");
+    const engine::DeviceId delay = rig.chain.view().effects[0].id;
+    const auto subject = rig.presets.of(delay);
+    const auto effect = [&](engine::DeviceId id) -> const engine::EffectDevice& {
+        return *rig.project().track_with(id)->device<engine::EffectDevice>(id);
+    };
+    const std::vector<std::string> names = rig.presets.built_in_for(subject);
+    REQUIRE(std::ranges::find(names, "Slapback") != names.end());
+    REQUIRE(rig.chain.set_effect_setting(rig.target(), delay, engine::DelaySetting::freeze, 1.0)
+            == "");
+    REQUIRE(rig.presets.load_built_in(subject, "Slapback") == "");
+    CHECK(effect(delay).values[engine::DelaySetting::left_time] == 95.0);
+    CHECK(effect(delay).values[engine::DelaySetting::freeze] == 0.0);
+    CHECK(effect(delay).values[engine::DelaySetting::mix] == 30.0); // as it was
+    CHECK(effect(delay).other[engine::DelaySetting::freeze] == 1.0); // so is state B
+    REQUIRE(rig.session.undo());
+    CHECK(effect(delay).values[engine::DelaySetting::freeze] == 1.0);
+    CHECK_FALSE(rig.presets.load_built_in(subject, "Nothing").empty());
+
+    // One of the user's by the same name is another, beside it.
+    REQUIRE(rig.presets.save(subject, "Slapback") == "");
+    REQUIRE(rig.presets.load_built_in(subject, "Slapback") == "");
+    CHECK(effect(delay).values[engine::DelaySetting::freeze] == 0.0);
+
+    // Added, it is the preset and not the user's default.
+    REQUIRE(rig.presets.load(subject, "Slapback") == "");
+    REQUIRE(rig.presets.save_as_default(subject) == "");
+    const auto groups = rig.presets.groups(false);
+    CHECK(groups.size() == engine::effect_types().size());
+    REQUIRE(rig.presets.add_built_in(rig.target(), "delay", "Slapback") == "");
+    const engine::DeviceId added = rig.chain.view().effects.back().id;
+    CHECK(effect(added).values[engine::DelaySetting::left_time] == 95.0);
+    CHECK(effect(added).values[engine::DelaySetting::freeze] == 0.0);
+    CHECK(effect(added).values[engine::DelaySetting::mix] == 30.0);
 }

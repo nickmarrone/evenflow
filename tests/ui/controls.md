@@ -146,6 +146,7 @@ says "None:" and why.
 | The presets in the menu of `Presets`, `Save...`, `Save as Default`, `Forget the Default` | Presets are saved, loaded, added and made the default from a card |
 | `Save Preset`: `Preset name`, `Save`, `Cancel`; `Replace the preset?`: `Replace`, `Cancel` | Presets are saved, loaded, added and made the default from a card |
 | `From Preset` in the menus of `+ Effect...` and of the Instrument, with a menu for each kind | Presets are saved, loaded, added and made the default from a card |
+| `Evenflow`: the presets that come with an effect, in both menus | The presets that come with an effect are in its menus |
 | `No presets yet` | None: a line that does nothing, where there are no presets |
 
 ## The clip (`clip_view`)

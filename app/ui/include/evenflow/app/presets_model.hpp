@@ -48,6 +48,11 @@ public:
     // Gives it the settings of a preset, as one undo step.
     std::string load(const Subject& subject, const std::string& name);
 
+    // The presets that come with a built-in effect, by name (DEV-7), and giving it the
+    // settings of one, as one undo step. Its Mix stays, since that goes by where it is.
+    [[nodiscard]] std::vector<std::string> built_in_for(const Subject& subject) const;
+    std::string load_built_in(const Subject& subject, const std::string& name);
+
     // Makes its settings those that a new one of its kind starts with, or these Evenflow's or
     // the plugin's own again (DEV-6).
     std::string save_as_default(const Subject& subject);
@@ -60,8 +65,12 @@ public:
         std::string name; // such as "Utility"
         std::string kind;
         std::vector<engine::PresetEntry> presets; // those that can be read
+        std::vector<std::string> built_in; // those that come with the effect, by name
     };
     [[nodiscard]] std::vector<Group> groups(bool instruments) const;
+    // Adds an effect from one of the presets that come with it, as one undo step.
+    std::string add_built_in(const ChainModel::Target& target, const std::string& kind,
+                             const std::string& name);
     // Adds a device from a preset, as one undo step.
     std::string add(const ChainModel::Target& target, const std::string& kind,
                     const std::string& name);

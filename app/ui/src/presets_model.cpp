@@ -3,6 +3,7 @@
 #include <evenflow/app/presets_model.hpp>
 
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/engine/built_in_presets.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/path_text.hpp>
 
@@ -16,6 +17,23 @@ namespace evenflow::app {
 namespace {
 
 constexpr const char* gone = "That is no longer in the Project.";
+constexpr const char* no_such = "There is no such preset.";
+
+const engine::BuiltInPreset* built_in(engine::EffectKind effect, const std::string& name)
+{
+    const auto presets = engine::built_in_presets(effect);
+    const auto found = std::ranges::find(presets, name, &engine::BuiltInPreset::name);
+    return found != presets.end() ? &*found : nullptr;
+}
+
+std::vector<std::string> built_in_names(engine::EffectKind effect)
+{
+    std::vector<std::string> names;
+    for (const engine::BuiltInPreset& preset : engine::built_in_presets(effect)) {
+        names.emplace_back(preset.name);
+    }
+    return names;
+}
 
 } // namespace
 
@@ -170,6 +188,50 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
     }
 }
 
+std::vector<std::string> PresetsModel::built_in_for(const Subject& subject) const
+{
+    const engine::Device* const found = device(subject);
+    const auto* const effect =
+        found != nullptr ? std::get_if<engine::EffectDevice>(found) : nullptr;
+    return effect != nullptr ? built_in_names(effect->effect) : std::vector<std::string>{};
+}
+
+std::string PresetsModel::load_built_in(const Subject& subject, const std::string& name)
+{
+    const engine::Device* const found = device(subject);
+    const auto* const effect =
+        found != nullptr ? std::get_if<engine::EffectDevice>(found) : nullptr;
+    if (effect == nullptr) {
+        return gone;
+    }
+    const engine::BuiltInPreset* const preset = built_in(effect->effect, name);
+    if (preset == nullptr) {
+        return no_such;
+    }
+    engine::Project& project = session_.project();
+    const engine::DeviceId id = effect->id;
+    session_.editor().edit("Load Preset", [&] {
+        project.change_device<engine::EffectDevice>(
+            project.track_with(id)->id, id, [&](engine::EffectDevice& changed) {
+                if (changed.other.empty()) {
+                    changed.other = changed.values; // the other state stays as it is (DEV-1)
+                }
+                changed.values = engine::settings_of(changed.effect, *preset, changed.values);
+            });
+    });
+    return {};
+}
+
+std::string PresetsModel::add_built_in(const ChainModel::Target& target, const std::string& kind,
+                                       const std::string& name)
+{
+    const auto types = engine::effect_types();
+    const auto type = std::ranges::find(types, kind, &engine::EffectType::key);
+    const engine::BuiltInPreset* const preset =
+        type != types.end() ? built_in(type->kind, name) : nullptr;
+    return preset != nullptr ? chain_.add_built_in_preset(target, type->kind, *preset) : no_such;
+}
+
 std::string PresetsModel::save_as_default(const Subject& subject)
 {
     const std::string kind = kind_of(subject);
@@ -214,10 +276,19 @@ std::optional<engine::Preset> PresetsModel::default_for(const std::string& kind)
 std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
 {
     std::vector<Group> groups;
+    if (!instruments) {
+        for (const engine::EffectType& type : engine::effect_types()) {
+            groups.push_back({.name = std::string(type.name),
+                              .kind = std::string(type.key),
+                              .presets = {},
+                              .built_in = built_in_names(type.kind)});
+        }
+    }
     std::error_code ec;
     for (std::filesystem::directory_iterator each(presets_, ec), end; !ec && each != end;
          each.increment(ec)) {
-        Group group{.name = {}, .kind = engine::utf8(each->path().filename()), .presets = {}};
+        Group group{.name = {}, .kind = engine::utf8(each->path().filename()), .presets = {},
+                    .built_in = {}};
         if (group.kind.starts_with("modulator-")) {
             continue;
         }
@@ -234,9 +305,12 @@ std::vector<PresetsModel::Group> PresetsModel::groups(bool instruments) const
             if (engine::takes_instrument_position(device) != instruments) {
                 continue;
             }
-            if (const auto* const effect = std::get_if<engine::EffectDevice>(&device)) {
-                group.name = engine::effect_type(effect->effect).name;
-            } else if (const auto* const plugin = std::get_if<engine::PluginDevice>(&device)) {
+            if (const auto known = std::ranges::find(groups, group.kind, &Group::kind);
+                known != groups.end()) {
+                known->presets = std::move(group.presets);
+                continue;
+            }
+            if (const auto* const plugin = std::get_if<engine::PluginDevice>(&device)) {
                 group.name = plugin->name
                              + (plugin->format == engine::PluginFormat::clap ? " (CLAP)"
                                                                              : " (VST3)");
