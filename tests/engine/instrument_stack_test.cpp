@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Instrument Stacks (STK-1) and turning Devices into a Stack and back (STK-2), in the
+// Project and its document. How they play is in
+// tests/plugins/instrument_stack_playback_test.cpp.
+
+#include "wav_writer.hpp"
+
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
+#include <evenflow/engine/modulation.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+using namespace evenflow::engine;
+using evenflow::test::TempFolder;
+
+namespace {
+
+PluginDevice synth(std::string id = "a.synth")
+{
+    return {.role = PluginRole::instrument, .plugin_id = std::move(id), .name = "Synth"};
+}
+EffectDevice utility() { return EffectDevice::of(EffectKind::utility); }
+
+std::vector<DeviceId> ids_of(const std::vector<Device>& devices)
+{
+    std::vector<DeviceId> ids;
+    for (const Device& device : devices) {
+        ids.push_back(id_of(device));
+    }
+    return ids;
+}
+
+struct Song {
+    TempFolder folder;
+    Project project{folder.path()};
+    TrackId track = project.add_midi_track("Notes");
+
+    [[nodiscard]] const std::vector<Device>& chain() const { return project.track(track).devices; }
+    [[nodiscard]] const StackDevice& stack(DeviceId id) const
+    {
+        return *project.track(track).device<StackDevice>(id);
+    }
+    // Saved and opened, it is as it was.
+    void check_document() const
+    {
+        const std::string document = project_document(project);
+        const Project opened = read_project_document(document, project.folder());
+        CHECK(opened.track(track).devices == chain());
+        CHECK(opened.amounts() == project.amounts());
+        CHECK(project_document(opened) == document);
+    }
+};
+
+} // namespace
+
+TEST_CASE("An Instrument Stack stands in the Instrument position", "[engine][STK-1][PLG-4]")
+{
+    Song song;
+    Project& project = song.project;
+    const DeviceId effect = project.add_device(song.track, utility());
+    const DeviceId stack = project.add_device(song.track, StackDevice::of(StackRole::instrument));
+
+    CHECK(ids_of(song.chain()) == std::vector{stack, effect});
+    CHECK(song.stack(stack).name == "Instrument Stack");
+    CHECK(project.track(song.track).instrument() == nullptr);
+    CHECK(project.track(song.track).instrument_stack() == &song.stack(stack));
+    CHECK(project.track(song.track).has_sound());
+
+    SECTION("each Layer has an Instrument, first in its chain")
+    {
+        const LayerId first = project.add_layer(song.track, stack);
+        const LayerId second = project.add_layer(song.track, stack);
+        const DeviceId after = project.add_device_to_layer(first, utility());
+        const DeviceId replaced = project.add_device_to_layer(first, synth());
+        const DeviceId now = project.add_device_to_layer(first, synth("another.synth"));
+        CHECK(ids_of(project.layer(first)->devices) == std::vector{now, after});
+        CHECK(project.track(song.track).device(replaced) == nullptr);
+        const DeviceId voltages = project.add_device_to_layer(second, PitchGateDevice{});
+        CHECK(ids_of(project.layer(second)->devices) == std::vector{voltages});
+        // It does not move from there, and no other moves before it.
+        project.move_device(song.track, now, 1);
+        project.move_device(song.track, after, 0);
+        CHECK(ids_of(project.layer(first)->devices) == std::vector{now, after});
+        song.check_document();
+    }
+    SECTION("a Layer may hold a further one, but an Effect Stack in it no Instrument")
+    {
+        const LayerId outer = project.add_layer(song.track, stack);
+        const DeviceId inner =
+            project.add_device_to_layer(outer, StackDevice::of(StackRole::instrument));
+        (void)project.add_device_to_layer(project.add_layer(song.track, inner), synth());
+        const DeviceId effects = project.add_device_to_layer(outer, StackDevice{});
+        const LayerId layer = project.add_layer(song.track, effects);
+        CHECK_THROWS_AS(project.add_device_to_layer(layer, synth()), std::invalid_argument);
+        CHECK_THROWS_AS(
+            project.add_device_to_layer(layer, StackDevice::of(StackRole::instrument)),
+            std::invalid_argument);
+        song.check_document();
+    }
+    SECTION("it is only on a MIDI Track")
+    {
+        const TrackId audio = project.add_audio_track("Audio");
+        for (const TrackId track : {audio, main_track}) {
+            CHECK_THROWS_AS(project.add_device(track, StackDevice::of(StackRole::instrument)),
+                            std::invalid_argument);
+        }
+    }
+    SECTION("an Instrument takes its place, and what reached into it goes")
+    {
+        const LayerId layer = project.add_layer(song.track, stack);
+        const DeviceId held = project.add_device_to_layer(layer, synth());
+        (void)project.add_offset(project.add_lfo(), PluginParameterDestination{held, 1}, 0.25);
+        const DeviceId plain = project.add_device(song.track, synth());
+        CHECK(ids_of(song.chain()) == std::vector{plain, effect});
+        CHECK(project.amounts().empty());
+    }
+}
+
+TEST_CASE("Neighbouring Devices are turned into a Stack and back", "[engine][STK-2]")
+{
+    Song song;
+    Project& project = song.project;
+    const DeviceId instrument = project.add_device(song.track, synth());
+    const DeviceId first = project.add_device(song.track, utility());
+    const DeviceId second = project.add_device(song.track, utility());
+    const DeviceId third = project.add_device(song.track, utility());
+    const ModulatorId lfo = project.add_lfo();
+    (void)project.add_offset(lfo, PluginParameterDestination{instrument, 1}, 0.25);
+    (void)project.add_offset(lfo, EffectSettingDestination{second, 0}, 0.25);
+    // A track that takes a further output of the Instrument (PLG-60).
+    const TrackId taker = project.add_audio_track("Taker");
+    project.set_track_input(taker, song.track, PluginOutput{.device = instrument, .number = 1});
+    const std::vector<Device> before = song.chain();
+    const std::vector<ModulationAmount> amounts = project.amounts();
+
+    SECTION("with the Instrument, an Instrument Stack")
+    {
+        const DeviceId stack = project.stack_devices(song.track, instrument, first);
+        CHECK(ids_of(song.chain()) == std::vector{stack, second, third});
+        const StackDevice& made = song.stack(stack);
+        CHECK(made.role == StackRole::instrument);
+        REQUIRE(made.layers.size() == 1);
+        CHECK(made.layers[0].name == "Layer 1");
+        CHECK(made.layers[0].strip == MixerStrip{});
+        CHECK(ids_of(made.layers[0].devices) == std::vector{instrument, first});
+    }
+    SECTION("without it, an Effect Stack in the same place")
+    {
+        const DeviceId stack = project.stack_devices(song.track, first, second);
+        CHECK(ids_of(song.chain()) == std::vector{instrument, stack, third});
+        CHECK(song.stack(stack).role == StackRole::effect);
+        CHECK(ids_of(song.stack(stack).layers.at(0).devices) == std::vector{first, second});
+        // One of those in the Layer can be stacked again.
+        const DeviceId inner = project.stack_devices(song.track, second, second);
+        CHECK(ids_of(song.stack(stack).layers.at(0).devices) == std::vector{first, inner});
+        project.unstack(song.track, inner);
+    }
+    CHECK(project.amounts() == amounts);
+    CHECK(project.track(taker).audio_input.output == PluginOutput{instrument, 1});
+    song.check_document();
+
+    // Back, a mapping of the Layer's own strip goes.
+    const StackDevice& stack = std::get<StackDevice>(
+        *std::ranges::find_if(song.chain(), [](const Device& device) {
+            return std::holds_alternative<StackDevice>(device);
+        }));
+    const LayerId layer = stack.layers.at(0).id;
+    const DeviceId id = stack.id;
+    (void)project.add_offset(lfo, LayerSettingDestination{.layer = layer}, 0.25);
+    project.unstack(song.track, id);
+    CHECK(song.chain() == before);
+    CHECK(project.amounts() == amounts);
+    CHECK(project.track(taker).audio_input.output == PluginOutput{instrument, 1});
+}
+
+TEST_CASE("What cannot be stacked or unstacked is left as it is", "[engine][STK-2]")
+{
+    Song song;
+    Project& project = song.project;
+    const DeviceId instrument = project.add_device(song.track, synth());
+    const DeviceId first = project.add_device(song.track, utility());
+    const DeviceId stack = project.add_device(song.track, StackDevice{});
+    const DeviceId inner =
+        project.add_device_to_layer(project.add_layer(song.track, stack), utility());
+    (void)project.add_layer(song.track, stack);
+    const std::vector<Device> before = song.chain();
+
+    CHECK_THROWS_AS(project.stack_devices(song.track, first, instrument), std::invalid_argument);
+    CHECK_THROWS_AS(project.stack_devices(song.track, first, inner), std::out_of_range);
+    CHECK_THROWS_AS(project.stack_devices(song.track, DeviceId{999}, first), std::out_of_range);
+    CHECK_THROWS_AS(project.unstack(song.track, stack), std::invalid_argument); // two Layers
+    CHECK_THROWS_AS(project.unstack(song.track, first), std::invalid_argument);
+    CHECK(song.chain() == before);
+}
+
+TEST_CASE("A document from before there were Instrument Stacks opens", "[engine][STK-1][PRJ-2]")
+{
+    Song song;
+    (void)song.project.add_device(song.track, StackDevice{});
+    std::string document = project_document(song.project);
+    const std::string now = "\"kind\": \"stack\"";
+    const auto at = document.find(now);
+    REQUIRE(at != std::string::npos);
+    document.replace(at, now.size(), "\"kind\": \"effect_stack\"");
+    const auto role = document.find("\"role\": \"effect\"", at);
+    REQUIRE(role != std::string::npos);
+    document.erase(role, document.find('"', document.find(',', role)) - role);
+    const Project opened = read_project_document(document, song.project.folder());
+    CHECK(opened.track(song.track).devices == song.chain());
+}

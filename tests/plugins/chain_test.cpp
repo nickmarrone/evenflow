@@ -297,10 +297,12 @@ TEST_CASE("A chain that is silent drops the notes for its Instrument",
         return tp::events_of_kind(tp::read_recorder_log(rig.log.path()), "note_on").size();
     };
     const auto strike = [](Held& held) {
-        REQUIRE(held.chain.notes() != nullptr);
-        held.chain.notes()->begin_block();
-        REQUIRE(held.chain.notes()->note_on(0, 60, 100, 5));
-        held.chain.notes()->note_off(0, 60, 9);
+        REQUIRE(held.chain.plays_notes());
+        InstrumentNotes* notes = nullptr;
+        held.chain.for_each_notes([&notes](InstrumentNotes& each) { notes = &each; });
+        notes->begin_block();
+        REQUIRE(notes->note_on(TrackId{1}, 0, 60, 100, 5));
+        notes->note_off(TrackId{1}, 0, 60, 9);
     };
     Held playing;
     playing.plugin({.plugin = instrument}, true, PluginRole::instrument);
@@ -332,7 +334,7 @@ TEST_CASE("A chain that is silent drops the notes for its Instrument",
         (void)playing.finish();
         CHECK(note_ons() == 1);
         // What was dropped does not come later.
-        playing.chain.notes()->begin_block();
+        playing.chain.for_each_notes([](InstrumentNotes& notes) { notes.begin_block(); });
         (void)play(rig, playing, {});
         CHECK(note_ons() == 1);
     }

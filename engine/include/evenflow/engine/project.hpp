@@ -487,10 +487,14 @@ struct Track {
         });
         return found;
     }
-    // What is in the Instrument position: a plugin, or the pitch and gate
-    // device; null if it is the other or there is neither.
+    // What is in the Instrument position: a plugin, the pitch and gate device, or
+    // an Instrument Stack; null if it is another or there is none.
     [[nodiscard]] const PluginDevice* instrument() const noexcept;
     [[nodiscard]] const PitchGateDevice* pitch_gate() const noexcept;
+    [[nodiscard]] const StackDevice* instrument_stack() const noexcept;
+    // Whether sound goes through its chain: always, but on a MIDI Track, which has
+    // that of its Instrument or its Instrument Stack.
+    [[nodiscard]] bool has_sound() const noexcept;
     // The plugin effects, in chain order.
     [[nodiscard]] std::vector<const PluginDevice*> effects() const;
 
@@ -965,7 +969,7 @@ public:
 
     // ---- Stacks (STK-1, STK-3, STK-5, STK-10, STK-11) --------------------------
     //
-    // An Effect Stack is added, moved, switched off, changed and removed as any Device
+    // A Stack is added, moved, switched off, changed and removed as any Device
     // is, and so is a Device in one of its Layers: the Device functions above find a
     // Device wherever it is in the track's chain, and move it within the chain that
     // holds it. Adding a Stack gives it, its Layers and all they hold new ids.
@@ -978,12 +982,21 @@ public:
     // The Layer with this id, wherever it is; null if there is none.
     [[nodiscard]] const Layer* layer(LayerId layer) const noexcept;
     // The Stack that holds it, and the track with that, or Main; null if none.
-    [[nodiscard]] const EffectStackDevice* stack_of(LayerId layer) const noexcept;
+    [[nodiscard]] const StackDevice* stack_of(LayerId layer) const noexcept;
     [[nodiscard]] const Track* track_with(LayerId layer) const noexcept;
-    // Puts `device` at the end of the Layer's chain, with a new id. What goes there is
-    // what goes in an Effect Stack: no Instrument, and on Main, a Group or a Return
-    // audio effects only.
+    // Puts `device` at the end of the Layer's chain, with a new id, or one that takes the
+    // Instrument position there, as add_device() does: only in an Instrument Stack. On
+    // Main, a Group or a Return audio effects only.
     DeviceId add_device_to_layer(LayerId layer, Device device);
+    // Turns the Devices from `first` to `last`, which are in one chain in that order, into
+    // a Stack with one Layer that holds them (STK-2), and returns its id: an Instrument
+    // Stack if `first` is in the Instrument position. They keep their ids, and so all that
+    // reaches them.
+    DeviceId stack_devices(TrackId track, DeviceId first, DeviceId last);
+    // Puts what is in the only Layer of the Stack in its place (STK-2). Throws
+    // std::invalid_argument if it has none or several. The Amounts that reach the
+    // Layer's strip go.
+    void unstack(TrackId track, DeviceId stack);
     // Adds an empty Layer at the end of the Stack, which passes its input through
     // (STK-5), named "Layer n" by the lowest n that none of the Stack's has; returns
     // its id.
@@ -1250,7 +1263,10 @@ private:
     Track& track_holding(LayerId layer);
     Layer& layer_in(LayerId layer);
     // Checks that `device` may go in the track's chain, or in a Layer there.
-    void check_place(TrackId track, const Device& device, bool in_layer) const;
+    void check_place(TrackId track, const Device& device) const;
+    // Puts it at the end of the chain, or first in it if it takes the Instrument position,
+    // in place of what is there.
+    void put_in(std::vector<Device>& chain, Device device);
     // Gives the Device, its Layers and all they hold new ids, each with its original
     // added to `devices` and `layers`.
     void renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId>>& devices,

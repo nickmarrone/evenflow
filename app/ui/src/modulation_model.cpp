@@ -209,14 +209,27 @@ std::string voice_name(std::size_t voice, engine::VoiceOutput output)
     return "Voice " + std::to_string(voice + 1) + name;
 }
 
+// "Layer 2: " for a pitch and gate device in that Layer of an Instrument Stack, which can
+// have several (STK-1); empty for the track's own.
+std::string layer_of(const engine::Track& track, engine::DeviceId device)
+{
+    std::string name;
+    engine::for_each_layer(track.devices, [&](const engine::StackDevice&,
+                                              const engine::Layer& layer) {
+        if (!layer.devices.empty() && engine::id_of(layer.devices.front()) == device) {
+            name = layer.name + ": ";
+        }
+    });
+    return name;
+}
+
 // "Bass: Voice 1 pitch"; "?" if the device is gone.
 std::string voice_name(const engine::Project& project, engine::DeviceId device, std::size_t voice,
                        engine::VoiceOutput output)
 {
     for (const engine::Track& track : project.tracks()) {
-        const engine::PitchGateDevice* const pitch_gate = track.pitch_gate();
-        if (pitch_gate != nullptr && pitch_gate->id == device) {
-            return track.name + ": " + voice_name(voice, output);
+        if (track.device<engine::PitchGateDevice>(device) != nullptr) {
+            return track.name + ": " + layer_of(track, device) + voice_name(voice, output);
         }
     }
     return "?";
@@ -795,13 +808,14 @@ ModulationModel::View ModulationModel::view() const
         view.track = Target{session_.generation(), track.id};
         view.track_name = track.name;
         add(*view.track, track.modulators);
-        if (const engine::PitchGateDevice* const device = track.pitch_gate()) {
+        for (const engine::PitchGateDevice* const device :
+             track.devices_of<engine::PitchGateDevice>()) {
             using enum engine::VoiceOutput;
             for (std::size_t voice = 0; voice < device->voices.size(); ++voice) {
                 for (const engine::VoiceOutput output : {pitch, gate, velocity}) {
                     view.voices.push_back(
                         {.source = {.device = device->id, .voice = voice, .output = output},
-                         .name = voice_name(voice, output)});
+                         .name = layer_of(track, device->id) + voice_name(voice, output)});
                     list(view.voices.back().source, view.voices.back().name);
                 }
             }

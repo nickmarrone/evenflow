@@ -10,18 +10,6 @@
 namespace evenflow::engine {
 namespace {
 
-// The notes of `plugin` among those, if it is there.
-InstrumentNotes* find(std::span<InstrumentNotes* const> instruments,
-                      const HostedPlugin* plugin) noexcept EVENFLOW_REALTIME
-{
-    for (InstrumentNotes* const notes : instruments) {
-        if (notes->play(plugin)) {
-            return notes;
-        }
-    }
-    return nullptr;
-}
-
 constexpr std::uint8_t bit_of(NoteSource source) noexcept
 {
     return static_cast<std::uint8_t>(1U << static_cast<unsigned>(source));
@@ -105,18 +93,27 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                          const NoteOutputs& out) const noexcept EVENFLOW_REALTIME
 {
-    if (sent_to_.instrument != nullptr) {
-        InstrumentNotes* const notes = find(out.instruments, sent_to_.instrument);
-        if (notes != nullptr && !notes->note_on(sent_to_.channel, pitch, velocity, frame)) {
+    if (sent_to_.instruments) {
+        bool taken = !out.pitch_gates.empty();
+        bool refused = false;
+        for (const TrackInstrument& each : out.instruments) {
+            if (each.track == *sent_to_.instruments) {
+                const bool took = each.notes->note_on(sent_to_.source, sent_to_.channel, pitch,
+                                                      velocity, frame);
+                taken = taken || took;
+                refused = refused || !took;
+            }
+        }
+        if (refused && !taken) {
             return false;
         }
-    } else if (sent_to_.pitch_gate) {
-        if (out.pitch_gate != nullptr) {
-            out.pitch_gate->note_on(pitch, velocity, frame);
+        for (PitchGateVoices* const voices : out.pitch_gates) {
+            voices->note_on(pitch, velocity, frame);
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-            frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity), sent_to_.source);
+            frame, MidiMessage::note_on(sent_to_.channel, pitch, velocity),
+            static_cast<std::uint32_t>(sent_to_.source));
     }
     if (out.tape != nullptr) {
         out.tape->note_on(pitch, velocity, frame);
@@ -127,17 +124,19 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
 void TrackNotes::send_off(std::uint8_t pitch, std::uint32_t frame, const NoteOutputs& out) const
     noexcept EVENFLOW_REALTIME
 {
-    if (sent_to_.instrument != nullptr) {
-        if (InstrumentNotes* const notes = find(out.instruments, sent_to_.instrument)) {
-            notes->note_off(sent_to_.channel, pitch, frame);
+    if (sent_to_.instruments) {
+        for (const TrackInstrument& each : out.instruments) {
+            if (each.track == *sent_to_.instruments) {
+                each.notes->note_off(sent_to_.source, sent_to_.channel, pitch, frame);
+            }
         }
-    } else if (sent_to_.pitch_gate) {
-        if (out.pitch_gate != nullptr) {
-            out.pitch_gate->note_off(pitch, frame);
+        for (PitchGateVoices* const voices : out.pitch_gates) {
+            voices->note_off(pitch, frame);
         }
     } else if (sent_to_.port >= 0 && static_cast<std::size_t>(sent_to_.port) < out.ports.size()) {
         out.ports[static_cast<std::size_t>(sent_to_.port)]->push(
-            frame, MidiMessage::note_off(sent_to_.channel, pitch), sent_to_.source);
+            frame, MidiMessage::note_off(sent_to_.channel, pitch),
+            static_cast<std::uint32_t>(sent_to_.source));
     }
     if (out.tape != nullptr) {
         out.tape->note_off(pitch, frame);

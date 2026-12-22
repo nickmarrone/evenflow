@@ -73,21 +73,24 @@ TEST_CASE("A pool's workers take real-time priority when asked to", "[engine][RT
     WorkerPool pool(3);
     const auto caller = std::this_thread::get_id();
     // Each task waits for the others, so that each runs on a thread of its own; but not for
-    // ever, as a worker that is refused may take no more tasks.
+    // ever, as a worker that is refused may take no more tasks. Where this thread is kept
+    // waiting for longer, a worker takes two tasks, so what counts is the workers.
     const auto workers_ahead = [&] {
         std::atomic<int> met{0};
-        std::atomic<int> ahead{0};
-        auto task = [&](std::size_t) noexcept {
+        std::array<std::thread::id, 3> ahead_on{}; // by task; none for one not ahead
+        auto task = [&](std::size_t index) noexcept {
             ++met;
             const auto enough = std::chrono::steady_clock::now() + 100ms;
             while (met.load() < 3 && std::chrono::steady_clock::now() < enough) {
             }
             if (std::this_thread::get_id() != caller && runs_ahead()) {
-                ++ahead;
+                ahead_on[index] = std::this_thread::get_id();
             }
         };
-        pool.run(3, task);
-        return ahead.load();
+        pool.run(ahead_on.size(), task);
+        std::set<std::thread::id> workers(ahead_on.begin(), ahead_on.end());
+        workers.erase(std::thread::id{});
+        return workers.size();
     };
 #if defined(__linux__)
     CHECK(workers_ahead() == 0);
@@ -96,7 +99,7 @@ TEST_CASE("A pool's workers take real-time priority when asked to", "[engine][RT
     // They ask by themselves, each when it is next free, and runs go on.
     const bool granted = granted_to_a_thread();
     const auto end = std::chrono::steady_clock::now() + 5s;
-    int ahead = workers_ahead();
+    std::size_t ahead = workers_ahead();
     while (granted && ahead < 2 && std::chrono::steady_clock::now() < end) {
         std::this_thread::sleep_for(10ms);
         ahead = workers_ahead();

@@ -339,35 +339,53 @@ struct EffectDevice {
 
 struct Layer;
 
-// A Stack of audio effects (STK-1): Layers that each take the sound that reaches the
-// Stack, side by side, and whose outputs are summed (STK-4). It stands in a chain where
-// an audio effect does, on any track, Group, Return or Main, and holds audio effects,
-// further Stacks of them, and on a track that may have them CV devices (STK-3).
+// The two kinds of Stack (STK-1).
+enum class StackRole : std::uint8_t {
+    effect,     // it stands where an audio effect does
+    instrument, // it stands where an Instrument does
+};
+inline constexpr std::array<SettingWord<StackRole>, 2> stack_role_words{
+    {{StackRole::effect, "effect"}, {StackRole::instrument, "instrument"}}};
+
+// A Stack (STK-1): Layers side by side, whose outputs are summed (STK-4).
+//
+// An Effect Stack's Layers each take the sound that reaches it. It stands in a chain
+// where an audio effect does, on any track, Group, Return or Main, and holds audio
+// effects, further Stacks of them, and on a track that may have them CV devices (STK-3).
+//
+// An Instrument Stack's Layers each take the notes of the MIDI Track it is on, in whose
+// Instrument position it stands. A Layer of it holds what a MIDI Track's chain does, so
+// first an Instrument, if it has one, which may be a further Instrument Stack.
 //
 // Its name, colour and switch are written in the Project document with `describe`, its
 // Layers by the document itself, as they hold Devices.
-struct EffectStackDevice {
+struct StackDevice {
     DeviceId id{};
+    StackRole role = StackRole::effect;
     std::string name = "Effect Stack";
     std::optional<Colour> colour{};
     // Switched off, what reaches it goes on unchanged (TRK-3).
     bool enabled = true;
     std::vector<Layer> layers; // no initializer: Layer is complete only below
 
-    static constexpr std::string_view kind = "effect_stack";
+    // An empty one, named by what it is.
+    [[nodiscard]] static StackDevice of(StackRole role);
+
+    static constexpr std::string_view kind = "stack";
     template <typename Self, typename Settings>
     static void describe(Self& device, Settings& settings)
     {
+        settings.word("role", device.role, stack_role_words);
         settings.text("name", device.name);
         settings.flag("enabled", device.enabled, true);
     }
 
-    friend bool operator==(const EffectStackDevice&, const EffectStackDevice&) = default;
+    friend bool operator==(const StackDevice&, const StackDevice&) = default;
 };
 
 // A Device in a track's chain (TRK-1), of any kind.
 using Device = std::variant<PluginDevice, PitchGateDevice, CvLevelDevice, ClockDevice,
-                            EffectDevice, EffectStackDevice>;
+                            EffectDevice, StackDevice>;
 
 // One of the parallel chains of a Stack (STK-4), with a strip of its own (STK-10):
 // volume, pan, mute and solo with a track's ranges. Its solo silences the other Layers
@@ -377,7 +395,8 @@ struct Layer {
     std::string name;
     std::optional<Colour> colour{};
     MixerStrip strip{};
-    // Its chain, in order. Empty, it passes its input through (STK-5).
+    // Its chain, in order. Empty, it passes its input through (STK-5): in an Instrument
+    // Stack that is silence.
     std::vector<Device> devices{};
 
     friend bool operator==(const Layer&, const Layer&) = default;
@@ -390,7 +409,7 @@ void for_each_device(Devices& devices, Visit&& visit)
 {
     for (auto& device : devices) {
         visit(device);
-        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
             for (auto& layer : stack->layers) {
                 for_each_device(layer.devices, visit);
             }
@@ -403,7 +422,7 @@ template <typename Devices, typename Visit>
 void for_each_layer(Devices& devices, Visit&& visit)
 {
     for_each_device(devices, [&visit](auto& device) {
-        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
             for (auto& layer : stack->layers) {
                 visit(*stack, layer);
             }
@@ -423,7 +442,7 @@ void for_each_layer(Devices& devices, Visit&& visit)
 [[nodiscard]] const Layer* find_layer(const std::vector<Device>& devices,
                                       LayerId wanted) noexcept;
 [[nodiscard]] Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept;
-[[nodiscard]] EffectStackDevice* stack_holding(std::vector<Device>& devices,
+[[nodiscard]] StackDevice* stack_holding(std::vector<Device>& devices,
                                                LayerId wanted) noexcept;
 
 [[nodiscard]] DeviceId id_of(const Device& device) noexcept;
@@ -434,9 +453,11 @@ void for_each_layer(Devices& devices, Visit&& visit)
 void set_id(Device& device, DeviceId id) noexcept;
 
 // Whether the Device plays a MIDI Track's notes, and so goes in its Instrument
-// position (PLG-4, CV-10): first in the chain, one to a track, and never on an
-// Audio Track.
+// position (PLG-4, CV-10, STK-1): first in the chain, or in that of a Layer of an
+// Instrument Stack, one to each, and never on an Audio Track.
 [[nodiscard]] bool takes_instrument_position(const Device& device) noexcept;
+// Whether such a Device is in this chain. It is first.
+[[nodiscard]] bool instrument_position_taken(const std::vector<Device>& devices) noexcept;
 
 // Throws std::invalid_argument, naming the setting, if one of the Device's
 // settings is outside its limits.

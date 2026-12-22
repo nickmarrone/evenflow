@@ -125,7 +125,7 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             const std::size_t ports = std::min(midi_delays_.size(), block.midi_outputs.size());
             const RenderGraph* const newest = graphs_.playing();
             const auto instruments = newest != nullptr ? newest->instruments()
-                                                       : std::span<InstrumentNotes* const>{};
+                                                       : std::span<const TrackInstrument>{};
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
                 graph.silence_midi(block.midi_outputs, instruments);
             });
@@ -221,7 +221,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     // that came in, on the frames they are due (SYNC-6). A
     // graph being replaced ends the notes of tracks the edit removed.
     const auto instruments =
-        current != nullptr ? current->instruments() : std::span<InstrumentNotes* const>{};
+        current != nullptr ? current->instruments() : std::span<const TrackInstrument>{};
     graphs_.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.begin_midi(); });
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
@@ -944,8 +944,10 @@ void Engine::apply_bends() noexcept EVENFLOW_REALTIME
     while (const auto command = bends_.try_pop()) {
         RenderGraph* const graph = graphs_.playing();
         TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
-        if (track != nullptr && track->pitch_gate != nullptr) {
-            track->pitch_gate->voices.set_bend(command->bend);
+        if (track != nullptr) {
+            for (PitchGateVoices* const voices : track->pitch_gate_voices) {
+                voices->set_bend(command->bend);
+            }
         }
     }
 }

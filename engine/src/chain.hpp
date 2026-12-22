@@ -35,13 +35,16 @@
 // With an Instrument, the chain has the notes on their way to it (PLG-24), and gives
 // them to its Sandbox with the block or drops them.
 //
-// An Effect Stack (STK-1) is an item of the chain whose Layers are chains of their own
+// A Stack (STK-1) is an item of the chain whose Layers are chains of their own
 // (StackNode). When its turn comes, each Layer is begun on a copy of the sound, and
 // the chain's further calls of send_next() hand on to the Layers until none has more
 // to send; then each Layer finishes, is delayed to line up with the latest of them
 // (STK-4, LAT-4), goes through its strip (STK-10), and the sum is the sound the chain
 // goes on with. So the Layers' Sandboxes work in the same rounds as each other's, and
 // a Layer that cannot play is silent alone.
+//
+// The Layers of an Instrument Stack are begun on what reaches the Instrument position,
+// which is silence. The chain of each has the notes of its own Instrument.
 
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -95,12 +98,14 @@ struct ChainBlock {
 
 struct LayerNode;
 
-// An Effect Stack in a chain (STK-1, STK-3): its Layers, each with a chain of its own.
+// A Stack in a chain (STK-1, STK-3): its Layers, each with a chain of its own.
 struct StackNode {
     DeviceId id{};
     // Switched off (TRK-3), what reaches it goes on unchanged, as past a plugin that is
     // switched off: it counts as reporting its latency all the same.
     bool enabled = true;
+    // An Instrument Stack: what it puts out is the sound before the effects (TRK-24).
+    bool is_instrument = false;
     std::vector<std::unique_ptr<LayerNode>> layers;
     // How many frames make a slot of the Layers' meters (LevelMeter).
     std::size_t meter_slot_frames = 1;
@@ -125,16 +130,22 @@ public:
     // Its Layers' chains are complete: each is lined up here with the latest of them.
     void add(StackNode stack);
     // Has it keep what one of its plugins puts out on a further output (PLG-60), for
-    // further_output(), once the plugin is added. Nothing if it has no such plugin.
+    // further_output(), once the plugin is added, in a Layer or not. Nothing if it has no such plugin.
     void take(PluginOutput output);
+    // Whether something is in its Instrument position, playing or not.
     [[nodiscard]] bool has_instrument() const noexcept;
+    // Calls `visit` with the notes on their way to each plugin Instrument that is loaded:
+    // its own, or those in its Layers at any depth (STK-1). Those of one that is switched
+    // off are dropped, and the ends owed to it wait.
+    template <typename Visit>
+    void for_each_notes(const Visit& visit);
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
     // add themselves, in frames (LAT-1).
     [[nodiscard]] std::size_t reported_latency() const noexcept;
     [[nodiscard]] std::size_t running_latency() const noexcept;
-    // The same of its Instrument alone: how late the sound is before the effects.
+    // The same of its Instrument, or Instrument Stack, alone: how late the sound is before the effects.
     [[nodiscard]] std::size_t reported_dry_latency() const noexcept;
     [[nodiscard]] std::size_t running_dry_latency() const noexcept;
     // The same of all up to `device` and with it: how late what it puts out is.
@@ -154,7 +165,7 @@ public:
     // Sets its effects as the track's of the same ids are, and its Layers' strips.
     void set(const Track& track) noexcept;
     // The Layer with that id, in a Stack of it at any depth; null if it has none.
-    [[nodiscard]] LayerNode* layer(LayerId layer) noexcept;
+    [[nodiscard]] LayerNode* layer(LayerId layer) noexcept EVENFLOW_REALTIME;
     // The kind of one of its effects that come with Evenflow; null if it has none
     // with that id.
     [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
@@ -162,7 +173,7 @@ public:
     // call, if it has one with that id and it has a reading.
     [[nodiscard]] std::optional<EffectReading> take_reading(DeviceId device) noexcept;
     // Its effect of Evenflow's own with that id; null if it has none.
-    [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept;
+    [[nodiscard]] EffectNode* effect_node(DeviceId device) noexcept EVENFLOW_REALTIME;
 
     // ---- Audio thread ---------------------------------------------------------
 
@@ -171,13 +182,8 @@ public:
     void listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
         EVENFLOW_REALTIME;
 
-    // The notes on their way to its Instrument: null without one, or if that did
-    // not load. Those of one that is switched off are dropped, and the ends owed to
-    // it wait.
-    [[nodiscard]] InstrumentNotes* notes() const noexcept EVENFLOW_REALTIME
-    {
-        return notes_.get();
-    }
+    // Whether a plugin Instrument in it, or in a Layer of it, is loaded.
+    [[nodiscard]] bool plays_notes() const noexcept EVENFLOW_REALTIME;
     // The next of its plugins that cannot play (PLG-50) and was not told of yet, by
     // this or by the chain it took over from.
     [[nodiscard]] std::optional<DeviceId> take_missing() noexcept EVENFLOW_REALTIME;
@@ -228,8 +234,9 @@ public:
               std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Goes on from where the same chain is in the graph being replaced (RT-2), whose
-    // plugins then are this one's to run. False if that cannot be: it has an
-    // Instrument that may sound, and none of its plugins is in this one. Then
+    // plugins then are this one's to run. Each Device goes on from itself, also where the
+    // edit moved it into a Layer or out of one (STK-2). False if that cannot be: it has
+    // an Instrument that may sound, and none of its plugins is in this one. Then
     // `old` plays on, to be faded out, and this one's effects begin anew.
     [[nodiscard]] bool take_over_from(Chain& old) noexcept EVENFLOW_REALTIME;
 
@@ -293,6 +300,21 @@ private:
         silent,  // it cannot play
     };
 
+    // Its plugin with that id, or one in a Layer at any depth; null if it has none.
+    [[nodiscard]] Plugin* plugin(DeviceId device) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] const Plugin* plugin(DeviceId device) const noexcept EVENFLOW_REALTIME;
+    // Whether it has this plugin, in a Layer too.
+    [[nodiscard]] bool runs(const HostedPlugin& hosted) const noexcept EVENFLOW_REALTIME;
+    // The notes on their way to that instance, here or in a Layer; null if it plays none.
+    [[nodiscard]] InstrumentNotes* notes_of(const HostedPlugin& plugin) noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] std::size_t dry_latency(bool running) const noexcept;
+    // Its plugins, and those of its Layers, go on from the same ones anywhere in `old`, a
+    // whole chain, with their notes. Whether any plays the same instance.
+    [[nodiscard]] bool take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME;
+    // The same for its effects and its Layers' strips. An effect that is not in `old`
+    // comes in as a new one does.
+    void take_sound_from(Chain& old) noexcept EVENFLOW_REALTIME;
     // What it listens to, if it has a sidechain.
     [[nodiscard]] static SideInput* side_of(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static DeviceId id_of(const Entry& entry) noexcept EVENFLOW_REALTIME;
@@ -322,8 +344,6 @@ private:
     [[nodiscard]] bool holds(DeviceId device) const noexcept;
     // Its plugins, and those of its Layers, are no longer its to run.
     void retire() noexcept EVENFLOW_REALTIME;
-    // Its effects, and those of its Layers, come in as new ones do.
-    void come_in() noexcept EVENFLOW_REALTIME;
     // Puts the block's sound through our effects from place_ up to entry `end`, which
     // is the next place.
     void run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME;
@@ -340,6 +360,8 @@ private:
 
     // In order. What one is made of never moves once the graph is compiled.
     std::vector<Entry> entries_;
+    // The notes on their way to its own Instrument: null without one, or if that did not
+    // load.
     std::unique_ptr<InstrumentNotes> notes_;
     // Whether the plugins are this chain's to run: once a newer graph has taken it
     // over they are not, so no instance runs twice in a block.
@@ -382,5 +404,20 @@ struct LayerNode {
     LevelMeter meter;
     PublishedLevel level;
 };
+
+template <typename Visit>
+void Chain::for_each_notes(const Visit& visit)
+{
+    if (notes_ != nullptr) {
+        visit(*notes_);
+    }
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.for_each_notes(visit);
+            }
+        }
+    }
+}
 
 } // namespace evenflow::engine

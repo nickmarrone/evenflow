@@ -7,6 +7,11 @@
 // graph then sends them with each part of the block the Sandbox takes, on their frames,
 // each note's on and off under one id.
 //
+// With an Instrument Stack a track's notes go to the Instrument of each of its Layers
+// (STK-1), each of which has its own of these. A note ends only where it started: each
+// knows which track's notes it holds, so an end that comes to one that was not given the
+// start does nothing.
+//
 // What tracks share of a channel sounds once: a pitch that one of them starts while it
 // sounds is ended first, and it ends with the last that plays it.
 //
@@ -20,6 +25,7 @@
 //   notes that start in it, whole. The ends it would have carried of notes the
 //   plugin is playing are owed, and go first in the next part it takes.
 
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -44,13 +50,14 @@ public:
     // A device block begins. What was not sent of the last one counts as not
     // taken.
     void begin_block() noexcept EVENFLOW_REALTIME;
-    // A track's note starts or ends on `frame` of the device block, on a channel from 0.
-    // Each track's frames come in order, and its pitches end before they start again.
-    // False if there is no room for the note: it is left out, and its end must not come.
-    [[nodiscard]] bool note_on(std::uint8_t channel, std::uint8_t pitch, std::uint8_t velocity,
-                               std::uint32_t frame) noexcept EVENFLOW_REALTIME;
-    void note_off(std::uint8_t channel, std::uint8_t pitch, std::uint32_t frame) noexcept
-        EVENFLOW_REALTIME;
+    // A note of the track `from` starts or ends on `frame` of the device block, on a
+    // channel from 0. Each track's frames come in order, and its pitches end before they
+    // start again. False if there is no room for the note: it is left out. The end of one
+    // that was left out, or never came, does nothing.
+    [[nodiscard]] bool note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                               std::uint8_t velocity, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
+                  std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     // Sends the notes of the `frames` frames of the device block from `first`
     // on to the plugin in `slot`, which add_to_block() has put in the Sandbox's
@@ -72,6 +79,13 @@ private:
     // A pitch on a channel.
     using Key = std::uint16_t;
     static constexpr std::size_t keys = channels * pitches;
+
+    // A note that a track has queued to start, and not yet to end.
+    struct Held {
+        TrackId from{};
+        Key key = 0;
+        friend bool operator==(const Held&, const Held&) noexcept = default;
+    };
 
     struct Event {
         std::uint32_t frame = 0;
@@ -104,7 +118,7 @@ private:
     std::size_t size_ = 0;
     std::size_t next_ = 0;
     bool in_order_ = true; // of their frames
-    // The notes queued to start and not yet to end.
+    std::array<Held, max_held> held_notes_{}; // the first held_ of them
     std::size_t held_ = 0;
     // As far as the events were taken: how many tracks play each key.
     std::array<std::uint16_t, keys> players_{};

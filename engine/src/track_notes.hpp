@@ -2,7 +2,8 @@
 #pragma once
 
 // The notes of a MIDI Track on their way to the one place the track sends them
-// (TRK-12): a MIDI output port, its Instrument, or its pitch and gate device.
+// (TRK-12): a MIDI output port, or what plays notes in a track's chain: its Instrument, or
+// all there are in its Instrument Stack (STK-1), pitch and gate devices among them.
 //
 // More than one source plays them at once: the track's clips, the notes the user
 // plays from the note editor, and those that come in on the track's MIDI input.
@@ -12,6 +13,7 @@
 
 #include "live_midi.hpp"
 
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -19,30 +21,29 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace evenflow::engine {
 
-class HostedPlugin;
 class InstrumentNotes;
 class PitchGateVoices;
 
 // Where a MIDI Track sends its notes: an index into the device's MIDI output
-// ports (Engine::set_midi_outputs()) and a channel from 0, as on the wire; or,
-// with an Instrument, the plugin instance that plays them. With neither (no
-// output, a port the device does not have, or an Instrument that did not load),
-// the notes go nowhere.
+// ports (Engine::set_midi_outputs()) and a channel from 0, as on the wire; or the
+// Instruments of a track. With neither (no output, or a port the device does not
+// have), or Instruments that did not load, the notes go nowhere.
 struct MidiDestination {
     std::int32_t port = -1;
     std::uint8_t channel = 0;
-    // Which instance, only ever compared: the track's own Instrument, or another track's
-    // (TRK-26).
-    const HostedPlugin* instrument = nullptr;
-    // The notes are for the track's pitch and gate device (CV-10).
-    bool pitch_gate = false;
-    // What a port's events carry to name the track (MidiEvent::source).
-    std::uint32_t source = 0;
+    // The track whose Instruments play them: the track itself, with its pitch and gate
+    // devices (CV-10), or another (TRK-26). An edit of what is in that chain leaves the
+    // notes that sound where they are.
+    std::optional<TrackId> instruments{};
+    // The track whose notes these are: what a port's events carry (MidiEvent::source), and
+    // what an Instrument tells the notes of several tracks apart by.
+    TrackId source{};
     friend bool operator==(const MidiDestination&, const MidiDestination&) noexcept = default;
 };
 
@@ -72,14 +73,20 @@ private:
     std::size_t size_ = 0;
 };
 
+// The notes of a plugin Instrument, and the track whose chain it is in.
+struct TrackInstrument {
+    TrackId track{};
+    InstrumentNotes* notes = nullptr;
+};
+
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
 // MIDI output ports, the notes of every plugin Instrument there is, the voices of the
-// track's own pitch and gate device, if it has one, and the tape of those that take its
-// notes, if any do.
+// track's own pitch and gate devices, and the tape of those that take its notes, if any
+// do.
 struct NoteOutputs {
     std::span<MidiBuffer* const> ports;
-    std::span<InstrumentNotes* const> instruments;
-    PitchGateVoices* pitch_gate = nullptr;
+    std::span<const TrackInstrument> instruments;
+    std::span<PitchGateVoices* const> pitch_gates;
     NoteTape* tape = nullptr;
 };
 

@@ -26,10 +26,10 @@ const char* const could_not = "That could not be done to this track.";
 
 const char* const effect_gone = "That effect is no longer in the chain.";
 const char* const layer_gone = "That Layer is no longer in the chain.";
-const char* const stack_gone = "That Effect Stack is no longer in the chain.";
+const char* const stack_gone = "That Stack is no longer in the chain.";
 
 // A Stack and the Layer of it on the way to a chain.
-using PathPart = std::pair<const engine::EffectStackDevice*, const engine::Layer*>;
+using PathPart = std::pair<const engine::StackDevice*, const engine::Layer*>;
 
 // The Stacks and Layers from `devices` down to the Layer `wanted`, outermost
 // first; false if it is not there.
@@ -37,7 +37,7 @@ bool path_to(const std::vector<engine::Device>& devices, engine::LayerId wanted,
              std::vector<PathPart>& path)
 {
     for (const engine::Device& device : devices) {
-        const auto* const stack = std::get_if<engine::EffectStackDevice>(&device);
+        const auto* const stack = std::get_if<engine::StackDevice>(&device);
         if (stack == nullptr) {
             continue;
         }
@@ -63,7 +63,7 @@ std::vector<PathPart> path_in(const engine::Track& track, engine::LayerId wanted
 // Why a track takes no audio effect; empty if it does.
 std::string effects_refused(const engine::Track& track)
 {
-    if (track.kind != engine::TrackKind::midi || track.instrument() != nullptr) {
+    if (track.has_sound()) {
         return {};
     }
     return track.pitch_gate() != nullptr
@@ -369,7 +369,7 @@ ChainModel::View ChainModel::view() const
         for (const auto& [stack, step] : path) {
             view.path.push_back({.name = stack->name + ": " + step->name, .layer = step->id});
         }
-        const engine::EffectStackDevice& stack = *path.back().first;
+        const engine::StackDevice& stack = *path.back().first;
         StackView shown{.id = stack.id, .name = stack.name, .layers = {}};
         for (const engine::Layer& each : stack.layers) {
             const auto modulation = [&](engine::LayerSetting setting) {
@@ -393,9 +393,10 @@ ChainModel::View ChainModel::view() const
     view.track_name = track.name;
     view.is_group = track.kind == engine::TrackKind::group;
     view.is_return = track.kind == engine::TrackKind::return_track;
-    view.takes_instrument = midi && layer == nullptr;
-    if (const engine::PluginDevice* const instrument = track.instrument();
-        instrument != nullptr && layer == nullptr) {
+    view.is_midi = midi;
+    view.takes_instrument = instrument_refused(track, view.target.layer).empty();
+    const engine::Device* const in_position = instrument_of(track, view.target.layer);
+    if (const auto* const instrument = std::get_if<engine::PluginDevice>(in_position)) {
         view.instrument = status_of(*instrument, missing, loading, crashed);
         view.instrument_enabled = instrument->enabled;
         view.instrument_id = instrument->plugin_id;
@@ -408,8 +409,7 @@ ChainModel::View ChainModel::view() const
     const auto output_of = [&available](const std::optional<std::string>& name) {
         return output_among(available, name);
     };
-    if (const engine::PitchGateDevice* const pitch_gate = track.pitch_gate();
-        pitch_gate != nullptr && layer == nullptr) {
+    if (const auto* const pitch_gate = std::get_if<engine::PitchGateDevice>(in_position)) {
         const engine::PitchGateDevice& device = *pitch_gate;
         PitchGateView shown;
         shown.id = device.id;
@@ -445,8 +445,7 @@ ChainModel::View ChainModel::view() const
     }
 
     view.midi_output.shown = midi && layer == nullptr;
-    view.midi_output.in_use = midi && track.instrument() == nullptr
-                              && track.pitch_gate() == nullptr;
+    view.midi_output.in_use = midi && !engine::instrument_position_taken(track.devices);
     view.midi_output.target = track.midi_output;
     view.midi_output.port_found =
         !track.midi_output || track.midi_output->track
@@ -457,11 +456,11 @@ ChainModel::View ChainModel::view() const
         view.midi_output.track = session_.project().track(*track.midi_output->track).name;
     }
 
-    view.takes_effects = !midi || track.instrument() != nullptr || layer != nullptr;
+    view.takes_effects = track.has_sound() || layer != nullptr;
     for (const engine::Device& device : chain) {
         if (const auto* const own = std::get_if<engine::EffectDevice>(&device)) {
             view.effects.push_back(view_of(*own));
-        } else if (const auto* const stack = std::get_if<engine::EffectStackDevice>(&device)) {
+        } else if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
             EffectView shown{.id = stack->id,
                              .status = {.state = InstrumentStatus::State::ready,
                                         .text = stack->name},
@@ -470,7 +469,11 @@ ChainModel::View ChainModel::view() const
             for (const engine::Layer& each : stack->layers) {
                 shown.layers.push_back(each.id);
             }
-            view.effects.push_back(std::move(shown));
+            if (&device == in_position) {
+                view.instrument_stack = std::move(shown);
+            } else {
+                view.effects.push_back(std::move(shown));
+            }
         } else if (engine::is_audio_effect(device)) {
             const auto& plugin = std::get<engine::PluginDevice>(device);
             view.effects.push_back({.id = plugin.id,
@@ -481,6 +484,7 @@ ChainModel::View ChainModel::view() const
         }
     }
 
+    view.selected = selected_in(chain);
     view.takes_cv_devices = !main;
     for (const engine::Device& each : chain) {
         const auto* const level = std::get_if<engine::CvLevelDevice>(&each);
@@ -525,6 +529,31 @@ ChainModel::View ChainModel::view() const
         view.clock_devices.push_back(std::move(shown));
     }
     return view;
+}
+
+const std::vector<engine::Device>& ChainModel::chain_of(const engine::Track& track,
+                                                        engine::LayerId layer)
+{
+    const engine::Layer* const shown =
+        layer != engine::LayerId{} ? engine::find_layer(track.devices, layer) : nullptr;
+    return shown != nullptr ? shown->devices : track.devices;
+}
+
+const engine::Device* ChainModel::instrument_of(const engine::Track& track, engine::LayerId layer)
+{
+    const std::vector<engine::Device>& chain = chain_of(track, layer);
+    return engine::instrument_position_taken(chain) ? &chain.front() : nullptr;
+}
+
+std::string ChainModel::instrument_refused(const engine::Track& track, engine::LayerId layer)
+{
+    if (track.kind != engine::TrackKind::midi) {
+        return "Only a MIDI Track has an Instrument.";
+    }
+    const std::vector<PathPart> path = path_in(track, layer);
+    return path.empty() || path.back().first->role == engine::StackRole::instrument
+               ? std::string{}
+               : "An Effect Stack holds no Instrument.";
 }
 
 template <class Make>
@@ -615,17 +644,21 @@ std::string ChainModel::choose_instrument(const Target& target, const Instrument
         if (plugin == nullptr) {
             return quoted(choice.name) + " is no longer installed.";
         }
-        const engine::PluginDevice* const now = track.instrument();
+        const auto* const now =
+            std::get_if<engine::PluginDevice>(instrument_of(track, target.layer));
         if (now != nullptr && now->format == choice.format && now->plugin_id == choice.id) {
             return {}; // already there: nothing to load again
         }
-        if (track.kind != engine::TrackKind::midi) {
-            return "Only a MIDI Track has an Instrument.";
+        if (std::string refused = instrument_refused(track, target.layer); !refused.empty()) {
+            return refused;
         }
         if (!engine::is_instrument(*plugin)) {
             return quoted(choice.name) + " is not an instrument.";
         }
-        (void)session_.project().set_instrument(target.track, *plugin);
+        (void)add_to_chain(target, engine::PluginDevice{.role = engine::PluginRole::instrument,
+                                                        .format = plugin->format,
+                                                        .plugin_id = plugin->id,
+                                                        .name = plugin->name});
         return {};
     });
 }
@@ -633,10 +666,10 @@ std::string ChainModel::choose_instrument(const Target& target, const Instrument
 std::string ChainModel::remove_instrument(const Target& target)
 {
     return edit(target, "Remove Instrument", [&](const engine::Track& track) -> std::string {
-        if (track.instrument() == nullptr) {
-            return {};
+        const engine::Device* const now = instrument_of(track, target.layer);
+        if (std::get_if<engine::PluginDevice>(now) != nullptr) {
+            session_.project().remove_device(target.track, engine::id_of(*now));
         }
-        session_.project().remove_instrument(target.track);
         return {};
     });
 }
@@ -698,10 +731,10 @@ std::string ChainModel::choose_pitch_gate_device(const Target& target)
 {
     return edit(target, "Choose Pitch and Gate Device",
                 [&](const engine::Track& track) -> std::string {
-        if (track.kind != engine::TrackKind::midi) {
-            return "Only a MIDI Track has an Instrument.";
+        if (std::string refused = instrument_refused(track, target.layer); !refused.empty()) {
+            return refused;
         }
-        if (track.pitch_gate() != nullptr) {
+        if (std::get_if<engine::PitchGateDevice>(instrument_of(track, target.layer)) != nullptr) {
             return {}; // already there
         }
         // A first device is worth hearing at once: pitch and gate on the first
@@ -709,7 +742,7 @@ std::string ChainModel::choose_pitch_gate_device(const Target& target)
         engine::PitchGateDevice device;
         device.voices.front().pitch = cv_output(0);
         device.voices.front().gate = cv_output(1);
-        (void)session_.project().add_device(target.track, std::move(device));
+        (void)add_to_chain(target, std::move(device));
         return {};
     });
 }
@@ -718,10 +751,10 @@ std::string ChainModel::remove_pitch_gate_device(const Target& target)
 {
     return edit(target, "Remove Pitch and Gate Device",
                 [&](const engine::Track& track) -> std::string {
-        if (track.pitch_gate() == nullptr) {
-            return {};
+        const engine::Device* const now = instrument_of(track, target.layer);
+        if (std::get_if<engine::PitchGateDevice>(now) != nullptr) {
+            session_.project().remove_device(target.track, engine::id_of(*now));
         }
-        session_.project().remove_instrument(target.track);
         return {};
     });
 }
@@ -752,7 +785,10 @@ const char* name_of(PitchGateSetting setting)
 engine::DeviceId ChainModel::pitch_gate_of(const Target& target) const
 {
     const engine::Track* const track = find(target);
-    const engine::PitchGateDevice* const device = track != nullptr ? track->pitch_gate() : nullptr;
+    const auto* const device =
+        track != nullptr
+            ? std::get_if<engine::PitchGateDevice>(instrument_of(*track, target.layer))
+            : nullptr;
     return device != nullptr ? device->id : engine::DeviceId{};
 }
 
@@ -1077,7 +1113,7 @@ std::string ChainModel::move_effect(const Target& target, engine::DeviceId devic
     });
 }
 
-// ---- Effect Stacks -------------------------------------------------------------
+// ---- Stacks --------------------------------------------------------------------
 
 engine::DeviceId ChainModel::add_to_chain(const Target& target, engine::Device device)
 {
@@ -1093,8 +1129,87 @@ std::string ChainModel::add_effect_stack(const Target& target)
         if (std::string refused = effects_refused(track); !refused.empty()) {
             return refused;
         }
-        const engine::DeviceId stack = add_to_chain(target, engine::EffectStackDevice{});
+        const engine::DeviceId stack = add_to_chain(target, engine::StackDevice{});
         shown_layer_ = session_.project().add_layer(target.track, stack);
+        return {};
+    });
+}
+
+std::string ChainModel::add_instrument_stack(const Target& target)
+{
+    return edit(target, "Add Instrument Stack", [&](const engine::Track& track) -> std::string {
+        if (std::string refused = instrument_refused(track, target.layer); !refused.empty()) {
+            return refused;
+        }
+        const engine::DeviceId stack =
+            add_to_chain(target, engine::StackDevice::of(engine::StackRole::instrument));
+        shown_layer_ = session_.project().add_layer(target.track, stack);
+        return {};
+    });
+}
+
+std::string ChainModel::remove_instrument_stack(const Target& target)
+{
+    return edit(target, "Remove Instrument Stack", [&](const engine::Track& track) -> std::string {
+        const engine::Device* const now = instrument_of(track, target.layer);
+        if (std::get_if<engine::StackDevice>(now) != nullptr) {
+            session_.project().remove_device(target.track, engine::id_of(*now));
+        }
+        return {};
+    });
+}
+
+void ChainModel::select_device(engine::DeviceId device, bool extend)
+{
+    if (extend && selected_from_ != engine::DeviceId{}) {
+        selected_to_ = device;
+        return;
+    }
+    const bool only_one = selected_from_ == device && selected_to_ == device;
+    selected_from_ = selected_to_ = only_one ? engine::DeviceId{} : device;
+}
+
+std::vector<engine::DeviceId>
+ChainModel::selected_in(const std::vector<engine::Device>& chain) const
+{
+    const auto place = [&chain](engine::DeviceId device) {
+        return std::ranges::find(chain, device, engine::id_of) - chain.begin();
+    };
+    const auto [first, last] = std::minmax({place(selected_from_), place(selected_to_)});
+    std::vector<engine::DeviceId> devices;
+    if (static_cast<std::size_t>(last) < chain.size()) {
+        for (auto at = first; at <= last; ++at) {
+            devices.push_back(engine::id_of(chain[static_cast<std::size_t>(at)]));
+        }
+    }
+    return devices;
+}
+
+std::string ChainModel::stack_selected(const Target& target)
+{
+    return edit(target, "Stack Devices", [&](const engine::Track& track) -> std::string {
+        const std::vector<engine::DeviceId> devices = selected_in(chain_of(track, target.layer));
+        if (devices.empty()) {
+            return "Select the devices to stack first: click one, then Shift-click another.";
+        }
+        const engine::DeviceId stack =
+            session_.project().stack_devices(target.track, devices.front(), devices.back());
+        selected_from_ = selected_to_ = stack;
+        return {};
+    });
+}
+
+std::string ChainModel::unstack(const Target& target, engine::DeviceId stack)
+{
+    return edit(target, "Unstack", [&](const engine::Track& track) -> std::string {
+        const auto* const found = track.device<engine::StackDevice>(stack);
+        if (found == nullptr) {
+            return stack_gone;
+        }
+        if (found->layers.size() != 1) {
+            return "Only a Stack with one Layer can be unstacked.";
+        }
+        session_.project().unstack(target.track, stack);
         return {};
     });
 }
@@ -1102,7 +1217,7 @@ std::string ChainModel::add_effect_stack(const Target& target)
 std::string ChainModel::add_layer(const Target& target, engine::DeviceId stack)
 {
     return edit(target, "Add Layer", [&](const engine::Track& track) -> std::string {
-        if (track.device<engine::EffectStackDevice>(stack) == nullptr) {
+        if (track.device<engine::StackDevice>(stack) == nullptr) {
             return stack_gone;
         }
         shown_layer_ = session_.project().add_layer(target.track, stack);
@@ -1275,8 +1390,8 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
     if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
         return change_device<engine::EffectDevice>(target, device, name, switch_it);
     }
-    if (track != nullptr && track->device<engine::EffectStackDevice>(device) != nullptr) {
-        return change_device<engine::EffectStackDevice>(target, device, name, switch_it);
+    if (track != nullptr && track->device<engine::StackDevice>(device) != nullptr) {
+        return change_device<engine::StackDevice>(target, device, name, switch_it);
     }
     return change_device<engine::PluginDevice>(target, device, name, switch_it);
 }
@@ -1760,7 +1875,7 @@ std::vector<TrackChoice> ChainModel::midi_output_tracks(const Target& target) co
     }
     for (const engine::Track& to : session_.project().tracks()) {
         const bool now = from->midi_output && from->midi_output->track == to.id;
-        if (to.id != from->id && (to.instrument() != nullptr || now)) {
+        if (to.id != from->id && ((to.kind == engine::TrackKind::midi && to.has_sound()) || now)) {
             choices.push_back({.id = to.id, .name = to.name, .loop = {}});
         }
     }

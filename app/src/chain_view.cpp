@@ -60,7 +60,7 @@ constexpr int pitch_gate_outputs_width = 420;
 constexpr int pitch_gate_voices_width = 220;
 constexpr int setting_label_width = 62;
 constexpr int setting_width = 214;
-constexpr int stack_width = 330;
+constexpr int stack_width = 420;
 constexpr int path_width = 330;
 constexpr int layer_width = 420;
 
@@ -103,6 +103,9 @@ juce::String added_card(const ChainModel::View& before, const ChainModel::View& 
     if (after.pitch_gate && !before.pitch_gate) {
         return "Pitch and gate";
     }
+    if (after.instrument_stack && !before.instrument_stack) {
+        return "Instrument";
+    }
     if (after.effects.size() > before.effects.size()) {
         return numbered("Effect", after.effects.size() - 1);
     }
@@ -127,6 +130,9 @@ std::string structure_of(const ChainModel::View& view)
     if (view.pitch_gate) {
         key += " p" + std::to_string(static_cast<std::uint64_t>(view.pitch_gate->id)) + "x"
                + std::to_string(view.pitch_gate->voices.size());
+    }
+    if (view.instrument_stack) {
+        key += " t" + std::to_string(static_cast<std::uint64_t>(view.instrument_stack->id));
     }
     if (view.instrument_sidechain.shown) {
         key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device)) + "s";
@@ -195,14 +201,35 @@ class ChainView::Card : public juce::Component, public PaintsParts {
 public:
     Card(ChainView& owner, const ChainModel::Target& target) : owner_(owner), target_(target) {}
 
+    // The Device it is the card of, which a click on the card selects; none for others.
+    [[nodiscard]] virtual engine::DeviceId device() const { return {}; }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isLeftButtonDown() && device() != engine::DeviceId{}) {
+            model().select_device(device(), event.mods.isShiftDown());
+            done({});
+        }
+    }
+    void show_selected(const std::vector<engine::DeviceId>& devices)
+    {
+        const bool selected = device() != engine::DeviceId{}
+                              && std::ranges::find(devices, device()) != devices.end();
+        if (selected != selected_) {
+            selected_ = selected;
+            repaint();
+        }
+    }
+
     void paint(juce::Graphics& g) override
     {
         const auto background =
             getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId);
         g.setColour(background.brighter(0.12f));
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-        g.setColour(background.brighter(0.3f));
-        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 4.0f, 1.0f);
+        g.setColour(selected_ ? juce::Colours::skyblue : background.brighter(0.3f));
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(selected_ ? 1.0f : 0.5f), 4.0f,
+                               selected_ ? 2.0f : 1.0f);
         g.setFont(juce::FontOptions(13.0f));
         g.setColour(warning_ ? juce::Colours::orange : juce::Colours::lightgrey);
         g.drawText(caption_, caption_area(), juce::Justification::centredLeft, true);
@@ -210,14 +237,22 @@ public:
 
     std::vector<PaintedPart> painted_parts() const override
     {
-        if (caption_.isEmpty()) {
-            return {};
+        std::vector<PaintedPart> parts;
+        if (caption_.isNotEmpty()) {
+            parts.push_back({.role = "text",
+                             .name = "Caption",
+                             .value = caption_,
+                             .bounds = caption_area(),
+                             .colour = warning_ ? juce::Colours::orange : juce::Colours::lightgrey});
         }
-        return {{.role = "text",
-                 .name = "Caption",
-                 .value = caption_,
-                 .bounds = caption_area(),
-                 .colour = warning_ ? juce::Colours::orange : juce::Colours::lightgrey}};
+        if (selected_) {
+            parts.push_back({.role = "marker",
+                             .name = "Selected",
+                             .value = {},
+                             .bounds = getLocalBounds(),
+                             .colour = juce::Colours::skyblue});
+        }
+        return parts;
     }
 
     [[nodiscard]] virtual int width() const = 0;
@@ -321,6 +356,7 @@ protected:
 private:
     juce::String caption_;
     bool warning_ = false;
+    bool selected_ = false;
 };
 
 namespace {
@@ -367,6 +403,7 @@ public:
     }
 
     int width() const override { return instrument_width; }
+    engine::DeviceId device() const override { return device_; }
 
     void update(const ChainModel::View& view) override
     {
@@ -922,6 +959,7 @@ public:
         editor_.setVisible(!built_in_);
     }
 
+    engine::DeviceId device() const override { return device_; }
     int width() const override { return built_in_ ? built_in_effect_width : effect_width; }
 
     void update(const ChainModel::View& view) override
@@ -1829,6 +1867,7 @@ public:
         modulated_.map.setVisible(false);
     }
 
+    engine::DeviceId device() const override { return device_; }
     int width() const override { return cv_width; }
 
     void update(const ChainModel::View& view) override
@@ -2033,6 +2072,7 @@ public:
         addAndMakeVisible(width_);
     }
 
+    engine::DeviceId device() const override { return device_; }
     int width() const override { return clock_width; }
 
     void update(const ChainModel::View& view) override
@@ -2168,15 +2208,19 @@ private:
 
 } // namespace
 
-// An Effect Stack in the chain shown (STK-1, UI-32): switched, moved and removed as
-// an effect is, and opened to show its Layers.
+// A Stack in the chain shown (STK-1, UI-32): switched, moved and removed as an effect
+// is, opened to show its Layers, and unstacked (STK-2). An Instrument Stack is replaced
+// where an Effect Stack is moved.
 class StackCard final : public Card {
 public:
     StackCard(ChainView& owner, const ChainModel::Target& target,
-              const ChainModel::EffectView& stack)
-        : Card(owner, target), device_(stack.id), layers_(stack.layers)
+              const ChainModel::EffectView& stack, bool instrument)
+        : Card(owner, target), device_(stack.id), layers_(stack.layers), instrument_(instrument)
     {
-        add_button(power_, "Switches the Stack off: it then passes the audio through", "Power");
+        add_button(power_,
+                   instrument ? "Switches the Stack off: it then plays nothing"
+                              : "Switches the Stack off: it then passes the audio through",
+                   "Power");
         power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
         add_button(earlier_, "Moves the Stack earlier in the chain", "Move earlier");
         earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
@@ -2190,20 +2234,35 @@ public:
             }
         };
         add_button(remove_, "Takes the Stack, with its Layers, out of the chain");
-        remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
+        remove_.onClick = [this] {
+            done(instrument_ ? model().remove_instrument_stack(target_)
+                             : model().remove_effect(target_, device_));
+        };
+        add_button(unstack_, "Puts what a Stack with one Layer holds back into the chain");
+        unstack_.onClick = [this] { done(model().unstack(target_, device_)); };
+        add_button(pick_, "Picks another Instrument in place of this Stack", "Choose");
+        pick_.onClick = [this] { show_instruments(pick_); };
+        pick_.setVisible(instrument);
+        earlier_.setVisible(!instrument);
+        later_.setVisible(!instrument);
     }
 
     int width() const override { return stack_width; }
+    engine::DeviceId device() const override { return device_; }
 
     void update(const ChainModel::View& view) override
     {
-        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
-        if (found == view.effects.end()) {
+        const auto among = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const ChainModel::EffectView* const found =
+            among != view.effects.end() ? &*among
+            : view.instrument_stack     ? &*view.instrument_stack
+                                        : nullptr;
+        if (found == nullptr || found->id != device_) {
             return;
         }
         enabled_ = found->enabled;
         layers_ = found->layers;
-        position_ = static_cast<std::size_t>(found - view.effects.begin());
+        position_ = static_cast<std::size_t>(among - view.effects.begin());
         power_.setButtonText(enabled_ ? "On" : "Off");
         const std::size_t count = layers_.size();
         set_caption("Stack: " + juce::String(found->status.text) + " ("
@@ -2211,6 +2270,7 @@ public:
                         + (count == 1 ? " Layer)" : " Layers)") + (enabled_ ? "" : " (off)"),
                     false);
         open_.setEnabled(count > 0);
+        unstack_.setEnabled(count == 1);
         earlier_.setEnabled(position_ > 0);
         later_.setEnabled(position_ + 1 < view.effects.size());
     }
@@ -2220,16 +2280,22 @@ public:
         auto row = second_row();
         power_.setBounds(row.removeFromLeft(power_width));
         row.removeFromLeft(gap);
+        pick_.setBounds(row.withWidth(100));
         earlier_.setBounds(row.removeFromLeft(move_width));
         later_.setBounds(row.removeFromLeft(move_width));
         remove_.setBounds(row.removeFromRight(80));
         row.removeFromRight(gap);
-        open_.setBounds(row.removeFromRight(80));
+        unstack_.setBounds(row.removeFromRight(80));
+        row.removeFromRight(gap);
+        open_.setBounds(row.removeFromRight(70));
     }
 
 private:
     engine::DeviceId device_;
     std::vector<engine::LayerId> layers_;
+    bool instrument_;
+    juce::TextButton pick_{"Replace..."};
+    juce::TextButton unstack_{"Unstack"};
     juce::TextButton power_{"On"};
     juce::TextButton earlier_{"<"};
     juce::TextButton later_{">"};
@@ -2581,13 +2647,26 @@ public:
         cards_.clear();
         removeAllChildren();
         if (view.shown) {
-            if (view.takes_instrument) {
+            if (!view.path.empty() && view.stack) {
+                add<PathCard>("Path", owner, view.target);
+                for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
+                    add<LayerCard>(numbered("Layer", n), owner, view.target,
+                                   view.stack->layers[n].id);
+                }
+            }
+            if (view.midi_input.shown) {
                 add<MidiInCard>("MIDI in", owner, view.target);
+            }
+            if (view.instrument_stack) {
+                add<StackCard>("Instrument", owner, view.target, *view.instrument_stack, true);
+            } else if (view.takes_instrument) {
                 add<InstrumentCard>("Instrument", owner, view.target);
                 if (view.instrument_sidechain.shown) {
                     add<SidechainCard>("Instrument sidechain", owner, view.target,
                                        view.instrument_device);
                 }
+            }
+            if (view.midi_output.shown) {
                 add<MidiOutCard>("MIDI out", owner, view.target);
             }
             if (view.pitch_gate) {
@@ -2617,17 +2696,10 @@ public:
                         {PitchGateSetting::retrigger_ms, "Retrigger",
                          "How long the gate drops when a note follows another; 0 turns it off"}});
             }
-            if (!view.path.empty() && view.stack) {
-                add<PathCard>("Path", owner, view.target);
-                for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
-                    add<LayerCard>(numbered("Layer", n), owner, view.target,
-                                   view.stack->layers[n].id);
-                }
-            }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
                 if (view.effects[n].stack) {
-                    add<StackCard>(title, owner, view.target, view.effects[n]);
+                    add<StackCard>(title, owner, view.target, view.effects[n], false);
                     continue;
                 }
                 add<EffectCard>(title, owner, view.target, view.effects[n]);
@@ -2666,6 +2738,7 @@ public:
     {
         for (auto& card : cards_) {
             card->update(view);
+            card->show_selected(view.selected);
         }
     }
 
@@ -2781,7 +2854,15 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
             done(model_.add_clock_device(view_.target));
         }
     };
-    for (auto* button : {&add_effect_, &add_cv_, &add_clock_}) {
+    stack_these_.setTooltip("Turns the devices selected into a Stack with one Layer: click a "
+                            "device, then Shift-click another, to select them");
+    stack_these_.onClick = [this] {
+        refresh();
+        if (view_.shown) {
+            done(model_.stack_selected(view_.target));
+        }
+    };
+    for (auto* button : {&add_effect_, &stack_these_, &add_cv_, &add_clock_}) {
         keep_focus_away(*button);
         addAndMakeVisible(*button);
     }
@@ -2831,6 +2912,7 @@ void ChainView::refresh()
     add_effect_.setTooltip(view_.shown && !view_.takes_effects
                                ? "Audio effects follow the Instrument: choose one first"
                                : "Adds an audio effect at the end of this chain");
+    stack_these_.setEnabled(!view_.selected.empty());
     add_cv_.setEnabled(view_.takes_cv_devices);
     add_clock_.setEnabled(view_.takes_cv_devices);
     strip_->set_hint(!view_.shown            ? ""
@@ -2866,7 +2948,10 @@ void ChainView::resized()
     auto area = getLocalBounds();
     area.removeFromLeft(left_width);
     auto add = area.removeFromRight(add_width);
-    add_effect_.setBounds(add.getX() + gap, 4, add_width - 2 * gap, row_height);
+    auto first = juce::Rectangle<int>(add.getX() + gap, 4, add_width - 2 * gap, row_height);
+    add_effect_.setBounds(first.removeFromLeft((first.getWidth() - gap) / 2));
+    first.removeFromLeft(gap);
+    stack_these_.setBounds(first);
     // The two CV devices share the second row.
     auto second = juce::Rectangle<int>(add.getX() + gap, 4 + row_height + gap + 1,
                                        add_width - 2 * gap, row_height);
@@ -2897,7 +2982,7 @@ void ChainView::paint(juce::Graphics& g)
         g.drawFittedText(juce::String(message_), area, juce::Justification::topLeft, 3, 1.0f);
     } else {
         g.setColour(juce::Colours::grey);
-        g.drawText(view_.takes_instrument   ? "MIDI Track"
+        g.drawText(view_.is_midi            ? "MIDI Track"
                    : view_.is_group         ? "Group"
                    : view_.is_return        ? "Return"
                    : view_.takes_cv_devices ? "Audio Track"
@@ -2979,11 +3064,17 @@ void ChainView::show_instruments(juce::Component& under)
     if (!view_.shown || !view_.takes_instrument) {
         return;
     }
-    // The pitch and gate device (CV-10) is an Instrument too, so it is offered
-    // first, ahead of the plugins.
+    // An Instrument Stack (STK-1) and the pitch and gate device (CV-10) are Instruments
+    // too, so they are offered first, ahead of the plugins.
     juce::Component::SafePointer<ChainView> self(this);
     const auto device = [self, target = view_.target,
-                         chosen = view_.pitch_gate.has_value()](juce::PopupMenu& menu) {
+                         chosen = view_.pitch_gate.has_value(),
+                         stacked = view_.instrument_stack.has_value()](juce::PopupMenu& menu) {
+        menu.addItem("Instrument Stack", true, stacked, [self, target] {
+            if (self != nullptr) {
+                self->done(self->model_.add_instrument_stack(target));
+            }
+        });
         menu.addItem("Pitch and gate device (CV)", true, chosen, [self, target] {
             if (self != nullptr) {
                 self->done(self->model_.choose_pitch_gate_device(target));

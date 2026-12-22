@@ -333,8 +333,8 @@ void fill_device(Value& entry, const Device& device)
             Kind::describe(kind, writer);
         },
         device);
-    // An Effect Stack's colour, only when it has one, and its Layers (STK-1, STK-3).
-    if (const auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+    // A Stack's colour, only when it has one, and its Layers (STK-1, STK-3).
+    if (const auto* const stack = std::get_if<StackDevice>(&device)) {
         if (stack->colour) {
             entry.add("colour", colour_value(stack->colour));
         }
@@ -1040,6 +1040,9 @@ Device blank_device(const Value& value, const std::string& kind)
         invalid(member(value, "kind"), "there is no kind of device \"" + kind + "\"");
     } else {
         using Kind = std::variant_alternative_t<Index, Device>;
+        if (kind == "effect_stack") { // from before there were Instrument Stacks
+            return StackDevice{};
+        }
         return kind == Kind::kind ? Device{Kind{}} : blank_device<Index + 1>(value, kind);
     }
 }
@@ -1406,7 +1409,7 @@ private:
                     (void)known(member(member(entry(n), "sidechain"), "source"),
                                 *sidechain->source);
                 }
-                if (const auto* const stack = std::get_if<EffectStackDevice>(&devices[n])) {
+                if (const auto* const stack = std::get_if<StackDevice>(&devices[n])) {
                     for (std::size_t l = 0; l < stack->layers.size(); ++l) {
                         self(self, array(entry(n), "layers")[l], stack->layers[l].devices);
                     }
@@ -1641,10 +1644,10 @@ private:
         return strip;
     }
 
-    // One Device of a track's chain, or of a Layer's when `in_layer`, put at the end
-    // of `chain`.
+    // One Device of a track's chain, or of a Layer's of `in` unless that is null,
+    // put at the end of `chain`.
     static void read_device(const Value& entry, Device device, const Track& track,
-                            std::vector<Device>& chain, bool in_layer, Ids& ids)
+                            std::vector<Device>& chain, const StackDevice* in, Ids& ids)
     {
         set_id(device, DeviceId{ids.take(entry)});
         const SettingReader reader(entry);
@@ -1652,17 +1655,18 @@ private:
             [&reader](auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, reader); },
             device);
         if (takes_instrument_position(device)) {
-            if (in_layer) {
+            if (in != nullptr && in->role == StackRole::effect) {
                 invalid(entry, "an Effect Stack holds no Instrument");
             }
             if (track.kind != TrackKind::midi || track.id == main_track) {
                 invalid(entry, "only a MIDI Track has an Instrument");
             }
             if (!chain.empty()) {
-                invalid(entry, "a track has one Instrument, first in its chain");
+                invalid(entry, in != nullptr ? "a Layer has one Instrument, first in its chain"
+                                             : "a track has one Instrument, first in its chain");
             }
         }
-        if (auto* const stack = std::get_if<EffectStackDevice>(&device)) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
             if (entry.find("colour") != nullptr) {
                 stack->colour = colour(entry, "colour");
             }
@@ -1675,7 +1679,7 @@ private:
                 if (value.find("chain") != nullptr) {
                     for (const Value& inner : array(value, "chain")) {
                         read_device(inner, blank_device(inner, text(inner, "kind")), track,
-                                    layer.devices, true, ids);
+                                    layer.devices, stack, ids);
                     }
                 }
                 stack->layers.push_back(std::move(layer));
@@ -1697,7 +1701,7 @@ private:
     static void read_devices(const Value& value, Track& track, Ids& ids)
     {
         const auto add = [&track, &ids](const Value& entry, Device device) {
-            read_device(entry, std::move(device), track, track.devices, false, ids);
+            read_device(entry, std::move(device), track, track.devices, nullptr, ids);
         };
         const auto add_list = [&value, &add](std::string_view key, const Device& blank) {
             if (value.find(key) != nullptr) {
