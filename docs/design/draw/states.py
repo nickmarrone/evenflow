@@ -167,8 +167,8 @@ def sheet():
                 c.path(x + 5, top + 23, 'M0 0L24 -18', stroke='source LFO', sw=1.5, name='Struck out')
                 c.text(x + 150, top + 14, 'Off', 13, 600, 'muted')
             if waits:
-                c.box(x + 136, top + 2, 82, 24, 'source LFO', r=3, name='Waits', edge=True)
-                c.text(x + 177, top + 14, 'Pick a target', 12, 600, 'ink on light', 'centre')
+                c.box(x + 102, top + 2, 116, 24, 'source LFO', r=3, name='Waits', edge=True)
+                c.text(x + 160, top + 14, 'Pick a Destination', 12, 600, 'ink on light', 'centre')
             if foc:
                 focus(c, x, top, 220, 28)
         return f

@@ -1,6 +1,6 @@
 # Design of the main window
 
-**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The drawings are being made again ([#355](https://github.com/nickmarrone/evenflow/issues/355) to [#357](https://github.com/nickmarrone/evenflow/issues/357)) and wait for approval in [#358](https://github.com/nickmarrone/evenflow/issues/358). Nothing of the new look is built before that; until then the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which changes first ([#359](https://github.com/nickmarrone/evenflow/issues/359)). [PRODUCT.md](../../PRODUCT.md) says who it is for.
+**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The user approved the drawings on 2026-12-22 ([#358](https://github.com/nickmarrone/evenflow/issues/358)). Until the new look is built the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which changes first ([#359](https://github.com/nickmarrone/evenflow/issues/359)). [PRODUCT.md](../../PRODUCT.md) says who it is for.
 
 `main-window.figcraft` holds all the drawings and opens in FigCraft. The pictures are exported from it.
 
@@ -97,9 +97,9 @@ It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px
 
 **Marks.** Each Modulator has a colour and a tag. An Offset is hatched around the value; a Range is a band with a hollow handle. Hatching means an Offset and nothing else. Only playing clips are filled solid; a waiting one is dashed, with its time left. No state is told by colour alone.
 
-## Proposed in the drawings
+## Agreed with the drawings
 
-The user saw the pictures of the frame on 2026-12-22 and agreed to go on with them. These points were not asked about one by one, and are for #358.
+The user approved all the drawings on 2026-12-22 (#358), after the patch cables were made to hang. With them they agreed to these points, which are what the new look is built to.
 
 - Sizes: the left panel folds by itself below 1600 px of width, and the user can open or fold it at any size. The smallest window is 1280 × 720.
 - While there is height, the strips keep their rows and scroll; when fewer than four of the rows find room they shrink to level, Mute and Solo.
@@ -126,7 +126,8 @@ The user saw the pictures of the frame on 2026-12-22 and agreed to go on with th
 - Patch view: a jack is beside its control and takes the place of the tag there. The folded left panel is wider while Patch view is on in Build. The switch for all cables is two buttons, the selected Source's tag and *All*. In *All* the selected Source's cables are stronger.
 - A cable to something out of sight ends in a label beside the tabs of the lower area; a click goes there.
 - While a cable is dragged, every jack it may go to has a ring in the Source's colour.
-- The list of problems stands on the status bar's button, over the lower area, and has an action for each problem.
+- The list of problems stands on the status bar's button, over the lower area, and has an action for each problem. The worst is first: a crash, CV clipping, a lost clock, a missing file, dropouts.
+- With two rows of controls open, Perform shows 7 Scenes on the laptop in place of 8.
 - Keyboard focus is a yellow line outside the control with a dark gap; selection is a white line on it. F6 goes from area to area, the arrows move inside one, Tab goes from control to control.
 - Slots have small marks for a Next Action and for the launch modes other than *Trigger*. The Next Action's mark gives way to a long name. Perform leaves them out: there the row *Next Actions* says more.
 - What waits to stop keeps its fill, with a square and the time left.
@@ -154,6 +155,5 @@ The check fails when a text has a contrast under 4.5:1, an outline or sign that 
 
 ## Before it is built
 
-1. The user approves the drawings (#358).
-2. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
-3. Build first, then Perform from the same parts.
+1. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
+2. Build first, then Perform from the same parts.

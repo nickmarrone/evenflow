@@ -52,8 +52,8 @@ def still_sounding(c, x0, top, W, H, pr, rows):
         button(c, x0 + W - 70, y + 4, 58, 27, 'Clear', size=15, name='Clear sound of ' + t)
 
 
-PROBLEMS = [('CV 4 is clipping', 'Acid asks for 5.4 V, the output reaches 5.0 V', ('Go to Acid',)), ('Tape echo crashed', 'Track Pad plays on without it', ('Reload',)),
-            ('Rain 02.wav is missing', '2 clips on Field are silent', ('Search a folder...', 'Link file...')), ('MIDI clock lost', 'The tempo stays at 124.00 until it comes back', ('Settings...',)),
+PROBLEMS = [('Tape echo crashed', 'Track Pad plays on without it', ('Reload',)), ('CV 4 is clipping', 'Acid asks for 5.4 V, the output reaches 5.0 V', ('Go to Acid',)),
+            ('MIDI clock lost', 'The tempo stays at 124.00 until it comes back', ('Settings...',)), ('Rain 02.wav is missing', '2 clips on Field are silent', ('Search a folder...', 'Link file...')),
             ('3 dropouts', 'The last one at bar 21', ('Reset',))]
 
 
