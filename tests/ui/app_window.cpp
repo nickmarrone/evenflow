@@ -785,27 +785,28 @@ void AppWindow::pick(const std::vector<std::string>& items)
         // arrive: in a busy app a click straight away can come first, and do nothing. So
         // point at the item and wait for it to light, moving the pointer again now and then.
         // A submenu can close as the pointer crosses its menu: then open it all again.
-        Point at{};
+        std::optional<Point> at; // none once it is gone
         int nudge = 0;
         const bool lit = support::wait_until(
             [&] {
                 const auto found = offered(n);
                 if (found.size() != 1) {
+                    at.reset();
                     return true;
                 }
                 at = found.front().centre();
-                desktop_->move_to({at.x + (nudge++ % 2), at.y});
+                desktop_->move_to({at->x + (nudge++ % 2), at->y});
                 std::this_thread::sleep_for(100ms);
                 const auto now = offered(n);
                 return now.size() == 1 && now.front().selected;
             },
             patience);
-        if (!lit || offered(n).empty()) {
+        if (!lit || !at || offered(n).empty()) {
             open_again(path);
             n = 0;
             continue;
         }
-        click_point(at, Button::left, 1, {});
+        click_point(*at, Button::left, 1, {});
         ++n;
     }
 }
