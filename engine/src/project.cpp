@@ -470,6 +470,13 @@ void Project::take_mixer_from(const Project& other) noexcept
             }
         });
         for_each_device(devices, [&others](Device& device) noexcept {
+            if (auto* const stack = std::get_if<StackDevice>(&device)) {
+                for (Macro& macro : stack->macros) {
+                    if (const Macro* const its = find_macro(others, macro.id)) {
+                        macro.value = its->value;
+                    }
+                }
+            }
             const Device* const found = find_device(others, id_of(device));
             if (found == nullptr) {
                 return;
@@ -803,8 +810,7 @@ TrackId Project::duplicate_track(TrackId track)
     std::vector<Track> copies(tracks_.begin() + static_cast<std::ptrdiff_t>(from),
                               tracks_.begin() + static_cast<std::ptrdiff_t>(end));
     std::vector<std::pair<TrackId, TrackId>> tracks;    // each original, and its copy
-    std::vector<std::pair<DeviceId, DeviceId>> devices; // likewise
-    std::vector<std::pair<LayerId, LayerId>> layers;
+    RenewedIds renewed; // likewise
     std::vector<std::pair<ModulatorId, ModulatorId>> lfos;
     std::vector<Sidechain*> listeners;
     std::vector<std::optional<TrackId>*> followers; // their sources, likewise (FOL-1)
@@ -831,7 +837,7 @@ TrackId Project::duplicate_track(TrackId track)
             }
         }
         for (Device& device : copy.devices) {
-            renew_ids(device, devices, layers);
+            renew_ids(device, renewed);
         }
         // Its own track's sound, or that of one copied with it *(proposed)*.
         for_each_device(copy.devices, [&listeners](Device& device) {
@@ -863,8 +869,11 @@ TrackId Project::duplicate_track(TrackId track)
     // are (MOD-11).
     std::vector<std::pair<AmountId, AmountId>> copied; // likewise
     const auto redirected = [&](const ModulationDestination& destination) {
-        return copied_destination(destination, {.tracks = tracks, .devices = devices,
-                                                .layers = layers, .amounts = copied,
+        return copied_destination(destination, {.tracks = tracks,
+                                                .devices = renewed.devices,
+                                                .layers = renewed.layers,
+                                                .macros = renewed.macros,
+                                                .amounts = copied,
                                                 .modulators = lfos});
     };
     // An Amount is copied with the one whose strength it moves, which may come
@@ -888,7 +897,9 @@ TrackId Project::duplicate_track(TrackId track)
             if (auto* const lfo = std::get_if<ModulatorId>(&amount.source)) {
                 *lfo = copy_among(lfos, *lfo).value_or(*lfo);
             } else if (auto* const voice = std::get_if<VoiceSource>(&amount.source)) {
-                voice->device = copy_among(devices, voice->device).value_or(voice->device);
+                voice->device = copy_among(renewed.devices, voice->device).value_or(voice->device);
+            } else if (auto* const macro = std::get_if<MacroId>(&amount.source)) {
+                *macro = copy_among(renewed.macros, *macro).value_or(*macro);
             }
             amount.destination = *redirected(original.destination);
             amounts.push_back(amount);
@@ -1227,6 +1238,9 @@ bool Project::has(const ModulationSource& source) const noexcept
     if (const auto* const voice = std::get_if<VoiceSource>(&source)) {
         return has_voice(tracks_, voice->device, voice->voice);
     }
+    if (const auto* const own = std::get_if<MacroId>(&source)) {
+        return macro(*own) != nullptr;
+    }
     const auto* const modulator = std::get_if<ModulatorId>(&source);
     return modulator != nullptr && find_modulator(*modulator) != nullptr;
 }
@@ -1289,9 +1303,8 @@ DeviceId Project::add_device_to_layer(LayerId layer, Device device)
     if (takes_instrument_position(device) && stack_of(layer)->role == StackRole::effect) {
         throw std::invalid_argument("Project: an Effect Stack holds no Instrument");
     }
-    std::vector<std::pair<DeviceId, DeviceId>> renewed;
-    std::vector<std::pair<LayerId, LayerId>> layers;
-    renew_ids(device, renewed, layers);
+    RenewedIds renewed;
+    renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(layer_in(layer).devices, std::move(device));
     return id;
@@ -1310,6 +1323,9 @@ DeviceId Project::stack_devices(TrackId track, DeviceId first, DeviceId last)
     StackDevice stack = StackDevice::of(takes_instrument_position(*begin) ? StackRole::instrument
                                                                           : StackRole::effect);
     stack.id = DeviceId{new_id()};
+    for (Macro& macro : stack.macros) {
+        macro.id = MacroId{new_id()};
+    }
     Layer layer{.id = LayerId{new_id()}, .name = new_layer_name(stack)};
     layer.devices.assign(std::make_move_iterator(begin), std::make_move_iterator(end));
     stack.layers.push_back(std::move(layer));
@@ -1364,19 +1380,22 @@ LayerId Project::duplicate_layer(LayerId layer)
     Layer copy = stack.layers[place];
     copy.name = new_layer_name(stack);
     copy.strip.solo = false; // as a copied track's (MIX-4)
-    std::vector<std::pair<DeviceId, DeviceId>> devices;
-    std::vector<std::pair<LayerId, LayerId>> layers;
+    RenewedIds renewed;
     copy.id = LayerId{new_id()};
-    layers.emplace_back(layer, copy.id);
+    renewed.layers.emplace_back(layer, copy.id);
     for (Device& device : copy.devices) {
-        renew_ids(device, devices, layers);
+        renew_ids(device, renewed);
     }
-    // The copy is modulated as its original is, by the same Sources; an Amount is
+    // The copy is modulated as its original is, by the same Sources, or by its own Macros
+    // where those of a Stack in the original are the Source; an Amount is
     // copied with the one whose strength it moves, which may come after it.
     std::vector<std::pair<AmountId, AmountId>> copied;
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination,
-                                  {.devices = devices, .layers = layers, .amounts = copied});
+                                  {.devices = renewed.devices,
+                                   .layers = renewed.layers,
+                                   .macros = renewed.macros,
+                                   .amounts = copied});
     };
     for (std::size_t before = 0;;) {
         for (const ModulationAmount& amount : amounts_) {
@@ -1394,6 +1413,9 @@ LayerId Project::duplicate_layer(LayerId layer)
         if (const std::optional<AmountId> own = copy_among(copied, original.id)) {
             ModulationAmount amount = original;
             amount.id = *own;
+            if (auto* const macro = std::get_if<MacroId>(&amount.source)) {
+                *macro = copy_among(renewed.macros, *macro).value_or(*macro);
+            }
             amount.destination = *redirected(original.destination);
             amounts.push_back(amount);
         }
@@ -1472,6 +1494,64 @@ void Project::spread_selector_zones(TrackId track, DeviceId stack)
             .low = static_cast<std::uint8_t>(low),
             .high = static_cast<std::uint8_t>(std::max(end, low + 1) - 1)};
     }
+}
+
+const Macro* Project::macro(MacroId macro) const noexcept
+{
+    const Track* const track = track_with(macro);
+    return track != nullptr ? find_macro(track->devices, macro) : nullptr;
+}
+
+const Track* Project::track_with(MacroId macro) const noexcept
+{
+    if (find_macro(main_.devices, macro) != nullptr) {
+        return &main_;
+    }
+    const auto found = std::ranges::find_if(tracks_, [macro](const Track& track) {
+        return find_macro(track.devices, macro) != nullptr;
+    });
+    return found == tracks_.end() ? nullptr : &*found;
+}
+
+MacroId Project::add_macro(TrackId track, DeviceId stack)
+{
+    Device* const device = find_device(devices_on(track), stack);
+    auto* const holder = device != nullptr ? std::get_if<StackDevice>(device) : nullptr;
+    if (holder == nullptr) {
+        throw std::out_of_range("Project: no such Stack");
+    }
+    if (holder->macros.size() >= Macro::max_count) {
+        throw std::invalid_argument("Project: a Stack has at most 16 Macros");
+    }
+    const MacroId id{new_id()};
+    holder->macros.push_back({.id = id});
+    return id;
+}
+
+void Project::remove_macro(MacroId macro)
+{
+    const Track* const track = track_with(macro);
+    if (track == nullptr) {
+        throw std::out_of_range("Project: no such Macro");
+    }
+    for_each_device(devices_on(track->id), [macro](Device& device) {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
+            std::erase_if(stack->macros, [macro](const Macro& each) { return each.id == macro; });
+        }
+    });
+    drop_loose_amounts();
+}
+
+void Project::set_macro(const Macro& macro)
+{
+    const Track* const track = track_with(macro.id);
+    if (track == nullptr) {
+        throw std::out_of_range("Project: no such Macro");
+    }
+    StackDevice check;
+    check.macros.push_back(macro);
+    check_settings(check);
+    *find_macro(devices_on(track->id), macro.id) = macro;
 }
 
 void Project::drop_loose_amounts()
@@ -1718,19 +1798,23 @@ void Project::check_place(TrackId track, const Device& device) const
     }
 }
 
-void Project::renew_ids(Device& device, std::vector<std::pair<DeviceId, DeviceId>>& devices,
-                        std::vector<std::pair<LayerId, LayerId>>& layers)
+void Project::renew_ids(Device& device, RenewedIds& renewed)
 {
     const DeviceId original = id_of(device);
     set_id(device, DeviceId{new_id()});
-    devices.emplace_back(original, id_of(device));
+    renewed.devices.emplace_back(original, id_of(device));
     if (auto* const stack = std::get_if<StackDevice>(&device)) {
+        for (Macro& macro : stack->macros) {
+            const MacroId was = macro.id;
+            macro.id = MacroId{new_id()};
+            renewed.macros.emplace_back(was, macro.id);
+        }
         for (Layer& layer : stack->layers) {
             const LayerId was = layer.id;
             layer.id = LayerId{new_id()};
-            layers.emplace_back(was, layer.id);
+            renewed.layers.emplace_back(was, layer.id);
             for (Device& inner : layer.devices) {
-                renew_ids(inner, devices, layers);
+                renew_ids(inner, renewed);
             }
         }
     }
@@ -1749,9 +1833,8 @@ DeviceId Project::add_device(TrackId track, Device device)
         }
     }
     check_place(track, device);
-    std::vector<std::pair<DeviceId, DeviceId>> renewed;
-    std::vector<std::pair<LayerId, LayerId>> layers;
-    renew_ids(device, renewed, layers);
+    RenewedIds renewed;
+    renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(devices, std::move(device));
     return id;
@@ -1832,8 +1915,10 @@ void Project::replace_device(TrackId track, DeviceId device, Device changed)
     check_place(track, changed);
     // A Stack keeps what it holds: that changes through the functions for it.
     const auto* const stack = std::get_if<StackDevice>(&now);
-    if (stack != nullptr && std::get<StackDevice>(changed).layers != stack->layers) {
-        throw std::invalid_argument("Project: a Stack's Layers change one at a time");
+    if (stack != nullptr
+        && (std::get<StackDevice>(changed).layers != stack->layers
+            || std::get<StackDevice>(changed).macros != stack->macros)) {
+        throw std::invalid_argument("Project: a Stack's Layers and Macros change one at a time");
     }
     if (const Sidechain* const sidechain = sidechain_of(changed);
         sidechain != nullptr && sidechain->source) {

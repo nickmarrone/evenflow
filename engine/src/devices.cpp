@@ -106,6 +106,25 @@ Layer* find_layer(std::vector<Device>& devices, LayerId wanted) noexcept
     return &*std::ranges::find(stack->layers, wanted, &Layer::id);
 }
 
+const Macro* find_macro(const std::vector<Device>& devices, MacroId wanted) noexcept
+{
+    return find_macro(const_cast<std::vector<Device>&>(devices), wanted);
+}
+
+Macro* find_macro(std::vector<Device>& devices, MacroId wanted) noexcept
+{
+    Macro* found = nullptr;
+    for_each_device(devices, [&found, wanted](Device& device) noexcept {
+        if (auto* const stack = std::get_if<StackDevice>(&device)) {
+            const auto place = std::ranges::find(stack->macros, wanted, &Macro::id);
+            if (place != stack->macros.end()) {
+                found = &*place;
+            }
+        }
+    });
+    return found;
+}
+
 StackDevice* stack_holding(std::vector<Device>& devices, LayerId wanted) noexcept
 {
     for (Device& device : devices) {
@@ -132,6 +151,7 @@ StackDevice StackDevice::of(StackRole role)
             .name = role == StackRole::instrument ? "Instrument Stack" : "Effect Stack",
             .colour = {},
             .enabled = true,
+            .macros = std::vector<Macro>(Macro::new_count),
             .layers = {}};
 }
 
@@ -196,6 +216,16 @@ void check_settings(const Device& device)
     if (stack == nullptr) {
         return;
     }
+    if (stack->macros.size() > Macro::max_count) {
+        throw std::invalid_argument("Project: a Stack has at most 16 Macros");
+    }
+    for (const Macro& macro : stack->macros) {
+        for (const double value : {macro.value, macro.default_value}) {
+            if (!(value >= 0.0 && value <= 1.0)) {
+                throw std::invalid_argument("Project: a Macro's value is from 0 to 1");
+            }
+        }
+    }
     for (const Layer& layer : stack->layers) {
         const MixerStrip& strip = layer.strip;
         if (std::isnan(strip.volume_db) || strip.volume_db > MixerStrip::max_volume_db) {
@@ -240,6 +270,10 @@ std::size_t extra_bytes_of(const Device& device) noexcept
         [&held](const auto& kind) { std::remove_cvref_t<decltype(kind)>::describe(kind, held); },
         device);
     if (const auto* const stack = std::get_if<StackDevice>(&device)) {
+        held.bytes += stack->macros.capacity() * sizeof(Macro);
+        for (const Macro& macro : stack->macros) {
+            held.bytes += macro.name.capacity() + 1;
+        }
         held.bytes += stack->layers.capacity() * sizeof(Layer);
         for (const Layer& layer : stack->layers) {
             held.bytes += layer.name.capacity() + 1 + layer.devices.capacity() * sizeof(Device);

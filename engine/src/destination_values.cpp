@@ -205,6 +205,16 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
     return added;
 }
 
+DestinationValues::Index DestinationValues::add_macro(MacroId macro, double value)
+{
+    const Index own = add(MacroDestination{macro}, DestinationRange::macro());
+    destinations_[own].base = destinations_[own].last = value;
+    const SourceIndex added = add_source(macro);
+    sources_[added].macro = true;
+    sources_[added].links.push_back({.destination = own});
+    return own;
+}
+
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
                                                 const DestinationRange& range)
 {
@@ -270,7 +280,8 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
 bool DestinationValues::inner(const Destination& destination) const noexcept
 {
     return std::holds_alternative<AmountDestination>(destination.id)
-           || std::holds_alternative<ModulatorSettingDestination>(destination.id);
+           || std::holds_alternative<ModulatorSettingDestination>(destination.id)
+           || std::holds_alternative<MacroDestination>(destination.id);
 }
 
 void DestinationValues::set_use(Index destination, DestinationUse use)
@@ -292,7 +303,8 @@ void DestinationValues::set_tap(SourceIndex source, DestinationUse where, std::s
 std::vector<std::size_t> DestinationValues::users_reached(SourceIndex source) const
 {
     // Through the Amounts: from a Source to what they move; from a strength to what its
-    // Amount moves; from a Modulator's setting to that Modulator.
+    // Amount moves; from a Modulator's setting to that Modulator, and from a Macro's value
+    // to the Macro.
     std::vector<bool> seen_sources(sources_.size(), false);
     std::vector<bool> seen(destinations_.size(), false);
     std::vector<SourceIndex> sources{source};
@@ -331,7 +343,7 @@ std::vector<std::size_t> DestinationValues::users_reached(SourceIndex source) co
                     reach_destination(n);
                 }
             }
-        } else if (std::holds_alternative<ModulatorSettingDestination>(destination.id)) {
+        } else if (inner(destination)) { // a Modulator's setting, or a Macro
             for (SourceIndex n = 0; n < sources_.size(); ++n) {
                 const Source& owner = sources_[n];
                 const bool owns =
@@ -719,6 +731,19 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
         for (std::size_t n = 0; n < frames; ++n) {
             source.put(std::clamp(raw_[n] * level_at(n) + bias_at(n), low, 1.0));
         }
+    } else if (source.macro) {
+        const SettingLink& link = source.links.front();
+        const Destination& own = destinations_[link.destination];
+        if (link.late()) {
+            source.follow.set_target(own.last, frames);
+            for (std::size_t n = 0; n < frames; ++n) {
+                source.put(source.follow.next());
+            }
+        } else {
+            for (std::size_t n = 0; n < frames; ++n) {
+                source.put(own.block.at(n));
+            }
+        }
     } else if (source.given != nullptr) {
         for (std::size_t n = 0; n < frames; ++n) {
             source.put(source.given[n]);
@@ -1029,6 +1054,7 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
         envelope->let_go();
     }
     presence = previous.presence;
+    follow = previous.follow;
     // What its Destinations will ask for, and where it is now, for if it stays
     // there: no more than its room.
     known = std::min({previous.known, std::max<std::size_t>(lateness, 1), output.size()});

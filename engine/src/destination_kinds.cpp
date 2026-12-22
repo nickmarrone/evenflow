@@ -580,6 +580,38 @@ struct Entry<LayerSelectorDestination> {
     }
 };
 
+template <>
+struct Entry<MacroDestination> {
+    static constexpr std::string_view key = "macro";
+
+    static bool exists(const Project& project, const MacroDestination& set) noexcept
+    {
+        return project.macro(set.macro) != nullptr;
+    }
+
+    static std::optional<MacroDestination> copied(const MacroDestination& set,
+                                                  const DestinationCopies& copies)
+    {
+        const auto macro = copy_of(copies.macros, set.macro);
+        return macro ? std::optional<MacroDestination>(MacroDestination{*macro}) : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const MacroDestination&) noexcept { return false; }
+
+    static std::optional<std::string> refusal(const Project&, const MacroDestination&, double end)
+    {
+        return unless(end >= 0.0 && end <= 1.0, "a Macro is from 0 to 1");
+    }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const MacroDestination& set)
+    {
+        const Macro* const macro = project.macro(set.macro);
+        return DestinationReach{DestinationRange::macro(), macro != nullptr ? macro->value : 0.0};
+    }
+};
+
 template <typename Kind>
 using EntryOf = Entry<std::remove_cvref_t<Kind>>;
 

@@ -88,6 +88,7 @@ says "None:" and why.
 | A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Delays` | A strip's delay is set in ms or samples, and hidden |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
+| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)
@@ -129,6 +130,7 @@ says "None:" and why.
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
 | A Layer's strip: `Layer volume`, `Layer pan`, `M`, `S`, and its meter `Layer level` | A Layer's strip is set, and its meter shows what it plays |
 | A Layer's zones: `Zone` (`Keys`, `Velocity`, `Selector`), `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
+| The path's `+ Macro` | Macros are mapped, set, named and removed, and shown on the strip |
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
 
@@ -161,6 +163,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| A Macro's `<name> value`, `Map <name> value`, `<name> value now` and `Remove <name>`; `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
 | `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | LFOs are added to a track and to the Project, and removed |
 | `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | An LFO's settings are set from its row and its panel |
 | `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |

@@ -153,6 +153,7 @@ public:
         mixer_.setTitle("Mixer");
         chain_.setTitle("Chain");
         modulation_.setTitle("Modulation");
+        modulation_model_.set_open_stacks([&chain] { return chain.open_stacks(); });
         clip_.setTitle("Clip");
         status_.setTitle("Audio status");
         problems_.setTitle("Problems");

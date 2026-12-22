@@ -50,8 +50,9 @@ namespace evenflow::app {
 // cannot be chosen (TRK-27). Under its output, the track's delay (TRK-30), with a button
 // that says its unit, ms or samples, and switches it. Then a Send to each Return, by the
 // Return's name: its level, and a button that makes it pre-fader and then is lit (SEND-4).
-// "Inputs", "Outputs", "Sends" and "Delays" in Main's strip hide those rows on all strips at
-// once; the delays start hidden.
+// Last, the Macros of the first Stack in the track's chain that move something (MAC-6).
+// "Inputs", "Outputs", "Sends", "Delays" and "Macros" in Main's strip hide those rows on all
+// strips at once; the delays start hidden.
 // They make the strips taller: the view wants that height, and scrolls the
 // strips up and down, all but Main's, where it gets less.
 //
@@ -104,6 +105,15 @@ private:
         ValueSlider level;
         ModulatedControl modulated{"Map Send"};
     };
+    // A Macro of the first Stack in the track's chain (MAC-6).
+    struct MacroRow {
+        explicit MacroRow(engine::MacroId of);
+        engine::MacroId macro;
+        juce::Label name;
+        ValueSlider value;
+        double default_value = 0.0;
+        ModulatedControl modulated{"Map Macro"};
+    };
     struct Strip {
         Strip();
         ValueSlider volume;
@@ -118,6 +128,7 @@ private:
         ModulatedControl pan_modulation{"Map pan"};
         juce::TextButton map_mute{"Map mute"};
         std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
+        std::vector<std::unique_ptr<MacroRow>> macros;
         // Where the track's audio goes, and what each of its items stands for.
         ChoiceBox output;
         std::vector<engine::AudioOutput> outputs;
@@ -148,6 +159,10 @@ private:
                     const std::vector<MixerModel::SendView>& sends);
     void make_send(SendRow& row, engine::TrackId track);
     void show_send(SendRow& row, const MixerModel::SendView& view, const juce::String& track);
+    // The same for the Macros that move something.
+    bool sync_macros(Strip& strip, const std::vector<ModulationModel::MacroView>& macros);
+    void show_macro(MacroRow& row, const ModulationModel::MacroView& view,
+                    const juce::String& track);
     void layout(Strip& strip, int column);
     // The pan's slider makes room for its value while that moves.
     static void layout_pan(Strip& strip);
@@ -186,6 +201,9 @@ private:
     juce::TextButton show_outputs_{"Outputs"};
     juce::TextButton show_inputs_{"Inputs"};
     juce::TextButton show_delays_{"Delays"};
+    juce::TextButton show_macros_{"Macros"};
+    // The most Macros on a strip.
+    std::size_t macros_ = 0;
     juce::ScrollBar vbar_{true};
     int scroll_y_ = 0;
     std::size_t returns_ = 0; // how many Sends each strip has

@@ -514,6 +514,9 @@ public:
     std::string set_layer_selector(const Target& target, engine::DeviceId stack, double value,
                                    Gesture gesture = {});
     std::string spread_selector_zones(const Target& target, engine::DeviceId stack);
+    // The Stacks on the way to the Layer whose chain is shown, the outermost first; none
+    // where a track's own chain is.
+    [[nodiscard]] std::vector<engine::DeviceId> open_stacks() const;
     // A zone that a Layer plays (STK-20 to STK-22, UI-33).
     [[nodiscard]] static ControlSpec zone_control(ZoneKind kind, ZonePart part);
     [[nodiscard]] static const engine::NoteZone& zone_of(const LayerView& layer,

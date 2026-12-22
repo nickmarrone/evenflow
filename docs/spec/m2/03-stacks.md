@@ -32,10 +32,13 @@ A Stack holds parallel chains, its Layers, and is used in a chain as one item.
 
 - **MAC-1** A Stack has Macros: controls that are unipolar Modulation Sources, from 0 to 100 %. A new Stack has 8, and can have 0 to 16 *(proposed)*.
 - **MAC-2** A Macro has a name, a colour, a value and a default value. Its name is by default that of the first Destination mapped to it.
+  - *Detail (proposed).* Until then it is called by its place, such as *Macro 1*. A name taken away again gives way to that of the first mapping. *Set default* makes the value it has now the default.
 - **MAC-3** Mapping a Macro works as mapping any Source does ([MOD-10](../m1/09-modulation.md)), and makes a Range mapping over the Destination's whole range. If the Macro had no mappings yet, it moves to where the Destination's value stays as it is *(proposed)*.
+  - *Detail (proposed).* A Macro that a Range mapping drives stays where that puts it. A Macro cannot be mapped to itself.
 - **MAC-4** A Macro's value is itself a Destination: a Modulator can move it, and a Macro of an outer Stack can drive one of an inner Stack.
 - **MAC-5** Moving a Macro moves what it drives within the same block, sample by sample and without steps, as a control does.
 - **MAC-6** Macros are shown with their Stack, and on the track's strip area when the Stack is the first one of its track's chain *(proposed)*.
+  - *Detail (proposed).* With their Stack they are listed among the Sources of the detail area, while a Layer of the Stack is shown together with those of the Stacks around it, or else while the track's own chain is shown. A track's strip has only the Macros that move something, and like its other rows these can be hidden for all strips at once ([UI-31](07-project-ui-and-performance.md)).
 
 ## Modulators in Stacks
 

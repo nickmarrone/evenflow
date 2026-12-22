@@ -264,6 +264,21 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
         }
         return;
     }
+    if (std::holds_alternative<engine::MacroId>(source)) {
+        name.setTooltip("Shows what this Macro moves");
+        value = std::make_unique<ValueSlider>(ModulationModel::macro_control());
+        value->setSliderStyle(juce::Slider::LinearHorizontal);
+        value->setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        value->setTooltip("The Macro: moves all that is mapped to it (double-click to reset)");
+        value->setScrollWheelEnabled(false); // it scrolls the list
+        modulated = std::make_unique<ModulatedControl>();
+        modulated->map.setTooltip("Modulates this Macro with the Source picked");
+        keep_focus_away(modulated->map);
+        remove = std::make_unique<juce::TextButton>("x");
+        remove->setTooltip("Removes this Macro and its mappings");
+        keep_focus_away(*remove);
+        return;
+    }
     if (modulator != nullptr && modulator->follower() != nullptr) {
         name.setTooltip("Shows this follower's mappings");
         trigger = std::make_unique<juce::Label>();
@@ -614,6 +629,29 @@ ModulationView::ModulationView(ModulationModel& model)
     modulator_header_.addAndMakeVisible(lfo_name_);
     modulator_header_.addAndMakeVisible(trace_);
     addChildComponent(modulator_header_);
+    macro_name_.setTitle("Macro name");
+    macro_name_.setTooltip("Its name: click to change it. Empty, it is that of its first mapping");
+    macro_name_.setEditable(true, false, false);
+    macro_name_.onTextChange = [this] {
+        if (const ModulationModel::MacroView* const macro = selected_macro()) {
+            done(model_.rename_macro(macro->id, macro_name_.getText().toStdString()));
+        }
+    };
+    macro_colour_.setTitle("Macro colour");
+    macro_colour_.setTooltip("Its colour");
+    macro_colour_.onClick = [this] { show_macro_colour_menu(); };
+    macro_default_.setTooltip("Makes the value it has now the one a double-click resets it to");
+    macro_default_.onClick = [this] {
+        if (const ModulationModel::MacroView* const macro = selected_macro()) {
+            done(model_.set_macro_default(macro->id));
+        }
+    };
+    macro_header_.addAndMakeVisible(macro_name_);
+    for (auto* button : {&macro_colour_, &macro_default_}) {
+        keep_focus_away(*button);
+        macro_header_.addAndMakeVisible(*button);
+    }
+    addChildComponent(macro_header_);
     addChildComponent(lfo_settings_);
     make_envelope_settings();
     addChildComponent(envelope_settings_);
@@ -1065,7 +1103,14 @@ void ModulationView::refresh()
                      + std::to_string(static_cast<std::uint64_t>(view_.voices[0].source.device))
                      + "x" + std::to_string(view_.voices.size());
     }
-    structure += ",s" + view_.selected_name;
+    for (const auto& macro : view_.macros) {
+        structure += ",m" + std::to_string(static_cast<std::uint64_t>(macro.id));
+    }
+    // By its id where it has one: a Macro's name can change with each mapping.
+    structure += ",s"
+                 + (selected_macro() != nullptr
+                        ? "m" + std::to_string(static_cast<std::uint64_t>(selected_macro()->id))
+                        : view_.selected_name);
     for (const auto& amount : view_.amounts) {
         structure += ",a" + std::to_string(static_cast<std::uint64_t>(amount.id));
         if (amount.mode == engine::ModulationMode::range) {
@@ -1152,6 +1197,18 @@ void ModulationView::rebuild()
     for (const auto& voice : view_.voices) {
         add_source(voice.source);
     }
+    for (const auto& macro : view_.macros) {
+        SourceRow& row = add_source(macro.id);
+        row.value->onValueChange = [this, id = macro.id, &slider = *row.value] {
+            done(model_.set_macro_value(id, slider.getValue(), slider.gesture()));
+        };
+        row.modulated->map.onClick = [this, id = macro.id] { done(model_.click_macro(id)); };
+        row.remove->onClick = [this, id = macro.id] { done(model_.remove_macro(id)); };
+        source_list_.addAndMakeVisible(*row.value);
+        source_list_.addChildComponent(row.modulated->now);
+        source_list_.addChildComponent(row.modulated->map); // over the slider
+        source_list_.addAndMakeVisible(*row.remove);
+    }
     for (const auto& amount : view_.amounts) {
         auto row = std::make_unique<AmountRow>(amount);
         const engine::AmountId id = amount.id;
@@ -1220,6 +1277,14 @@ const ModulationModel::LfoView* ModulationView::selected_lfo() const
         return view_.selected == engine::ModulationSource{lfo.id};
     });
     return found == view_.lfos.end() ? nullptr : &*found;
+}
+
+const ModulationModel::MacroView* ModulationView::selected_macro() const
+{
+    const auto found = std::ranges::find_if(view_.macros, [this](const auto& macro) {
+        return view_.selected == engine::ModulationSource{macro.id};
+    });
+    return found == view_.macros.end() ? nullptr : &*found;
 }
 
 const ModulationModel::EnvelopeView* ModulationView::selected_envelope() const
@@ -1545,6 +1610,51 @@ void ModulationView::show_colour_menu()
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&colour_));
 }
 
+void ModulationView::show_macro_colour_menu()
+{
+    const ModulationModel::MacroView* const macro = selected_macro();
+    if (macro == nullptr) {
+        return;
+    }
+    juce::Component::SafePointer<ModulationView> self(this);
+    const auto choose = [self, id = macro->id](std::optional<engine::Colour> colour) {
+        if (self != nullptr) {
+            self->done(self->model_.set_macro_colour(id, colour));
+        }
+    };
+    juce::PopupMenu menu;
+    menu.addItem("Default", true, !macro->colour.has_value(), [choose] { choose(std::nullopt); });
+    for (const NamedColour& named : colour_choices()) {
+        juce::PopupMenu::Item item(juce::String(named.name));
+        item.setColour(juce_colour(named.colour))
+            .setTicked(macro->colour == named.colour)
+            .setAction([choose, colour = named.colour] { choose(colour); });
+        menu.addItem(item);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&macro_colour_));
+}
+
+void ModulationView::show_macro()
+{
+    const ModulationModel::MacroView* const macro = selected_macro();
+    if (macro == nullptr) {
+        return;
+    }
+    if (!macro_name_.isBeingEdited()) {
+        // Its own name, or in grey the one it goes by.
+        macro_name_.setText(
+            juce::String::fromUTF8((macro->own_name.empty() ? macro->name : macro->own_name).c_str()),
+            juce::dontSendNotification);
+        macro_name_.setColour(juce::Label::textColourId, macro->own_name.empty()
+                                                             ? juce::Colours::grey
+                                                             : juce::Colours::white);
+    }
+    macro_colour_.setColour(juce::TextButton::buttonColourId,
+                            macro->colour ? juce_colour(*macro->colour).withAlpha(0.6f)
+                                          : getLookAndFeel().findColour(
+                                                juce::TextButton::buttonColourId));
+}
+
 void ModulationView::show_duplicate_menu()
 {
     const auto lfo = selected_modulator();
@@ -1595,7 +1705,7 @@ bool ModulationView::maps_from_elsewhere() const
 
 void ModulationView::show_source(SourceRow& row, const std::string& name)
 {
-    const juce::String title(name);
+    const auto title = juce::String::fromUTF8(name.c_str());
     row.name.setButtonText(title);
     row.name.setTitle(title);
     row.map.setTitle("Map " + title);
@@ -1603,6 +1713,10 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
         row.remove->setTitle("Remove " + title);
         if (row.trigger) {
             row.trigger->setTitle(title + " trigger");
+        } else if (row.value) {
+            row.value->setTitle(title + " value");
+            row.modulated->now.setTitle(title + " value now");
+            row.modulated->map.setTitle("Map " + title + " value");
         } else {
             (row.rate ? static_cast<juce::Component&>(*row.rate) : *row.cycle)
                 .setTitle(title + " rate");
@@ -1710,6 +1824,27 @@ void ModulationView::show_values()
     }
     // A row or a setting has made or lost room for a value moving.
     bool relaid = show_modulator();
+    show_macro();
+    const std::size_t voices = modulators + view_.voices.size();
+    for (std::size_t n = 0; n < view_.macros.size(); ++n) {
+        const auto& macro = view_.macros[n];
+        SourceRow& row = *sources_[voices + n];
+        show_source(row, macro.name);
+        row.name.setColour(juce::TextButton::buttonColourId,
+                           macro.colour ? juce_colour(*macro.colour).withAlpha(0.5f)
+                                        : getLookAndFeel().findColour(
+                                              juce::TextButton::buttonColourId));
+        if (row.default_value != macro.default_value) {
+            row.default_value = macro.default_value;
+            row.value->set_spec(ModulationModel::macro_control(macro.default_value));
+        }
+        row.value->follow(macro.value);
+        const bool moved = row.modulated->show(
+            *row.value, macro.modulation,
+            [&row](double value) { return row.value->getTextFromValue(100.0 * value); },
+            view_.mapping.has_value() && view_.mapping != row.source);
+        relaid = relaid || moved;
+    }
     for (std::size_t n = 0; n < amounts_.size() && n < view_.amounts.size(); ++n) {
         const auto& amount = view_.amounts[n];
         AmountRow& row = *amounts_[n];
@@ -1763,7 +1898,7 @@ void ModulationView::show_values()
                 "parameter or a strength to map "
                 + juce::String::fromUTF8(view_.mapping_source.c_str());
     } else if (view_.selected) {
-        panel = juce::String(view_.selected_name) + " mappings";
+        panel = juce::String::fromUTF8(view_.selected_name.c_str()) + " mappings";
         if (view_.mapping) {
             panel += ": click a volume, a pan, a mute, a CV level, a voice's pitch, a plugin's "
                      "parameter or a strength";
@@ -1863,6 +1998,17 @@ void ModulationView::resized()
         }
         top.removeFromLeft(row_gap);
         trace_.setBounds(top);
+    }
+    macro_header_.setVisible(selected_macro() != nullptr);
+    if (macro_header_.isVisible()) {
+        area.removeFromTop(row_gap);
+        macro_header_.setBounds(area.removeFromTop(row_height));
+        auto top = macro_header_.getLocalBounds();
+        macro_name_.setBounds(top.removeFromLeft(200));
+        top.removeFromLeft(row_gap);
+        macro_colour_.setBounds(top.removeFromLeft(60));
+        top.removeFromLeft(row_gap);
+        macro_default_.setBounds(top.removeFromLeft(90));
     }
     // Lines of sliders, with a button or a list before those of each.
     constexpr std::size_t columns = 4;
@@ -2029,6 +2175,13 @@ void ModulationView::resized()
         if (row->trigger) {
             row->trigger->setBounds(line);
             row->remove->setBounds(end);
+        } else if (row->value) {
+            row->remove->setBounds(end);
+            if (row->modulated->now.isVisible()) {
+                row->modulated->now.setBounds(line.removeFromRight(curve_box_width));
+            }
+            row->value->setBounds(line);
+            row->modulated->map.setBounds(line);
         } else if (row->remove) {
             (row->rate ? static_cast<juce::Component&>(*row->rate) : *row->cycle).setBounds(line);
             row->remove->setBounds(end);

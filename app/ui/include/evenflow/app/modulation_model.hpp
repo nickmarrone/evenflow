@@ -190,6 +190,23 @@ public:
         std::string name; // "Voice 1 pitch"
     };
 
+    // A Macro of a Stack (MAC-1).
+    struct MacroView {
+        engine::MacroId id{};
+        // Its own name, or that of the first Destination mapped to it (MAC-2), or else
+        // "Macro 1" by its place. With its Stack's before it where several Stacks' are
+        // listed.
+        std::string name;
+        // Its own name; empty if it goes by its mapping.
+        std::string own_name;
+        std::optional<engine::Colour> colour;
+        // As its control shows it, in percent.
+        double value = 0.0;
+        double default_value = 0.0;
+        // What moves it (MAC-4); its now is from 0 to 1.
+        ControlModulation modulation = {};
+    };
+
     // A row of the modulation panel (UI-5).
     struct AmountView {
         engine::AmountId id{};
@@ -241,6 +258,9 @@ public:
         // The pitch, gate and velocity of each voice of the track's pitch and
         // gate device.
         std::vector<VoiceView> voices;
+        // The Macros of the Stacks that lead to the chain shown, or else of those in the
+        // track's own chain.
+        std::vector<MacroView> macros;
         // The Source the panel is for, if one of these is selected.
         std::optional<engine::ModulationSource> selected;
         // Its name in these lists; empty without one.
@@ -408,6 +428,32 @@ public:
         selected_ = Picked{session_.generation(), source};
     }
 
+    // ---- Macros (MAC-1 to MAC-6) ----------------------------------------------
+
+    // Says which Stacks are open, for the Macros in the view.
+    void set_open_stacks(std::function<std::vector<engine::DeviceId>()> open)
+    {
+        open_stacks_ = std::move(open);
+    }
+    // Those that a track's strip shows: of the first Stack in its chain, the ones that
+    // move something.
+    [[nodiscard]] std::vector<MacroView> strip_macros(engine::TrackId track) const;
+    // In percent, reset to `default_value`.
+    [[nodiscard]] static ControlSpec macro_control(double default_value = 0.0);
+    // Refused while a Range mapping drives it (MOD-5).
+    std::string set_macro_value(engine::MacroId macro, double value, Gesture gesture = {});
+    // An empty name is that of its first mapping again.
+    std::string rename_macro(engine::MacroId macro, const std::string& name);
+    std::string set_macro_colour(engine::MacroId macro, std::optional<engine::Colour> colour);
+    // Makes the value it has the one it is reset to.
+    std::string set_macro_default(engine::MacroId macro);
+    // Adds one after the Stack's others, and selects it.
+    std::string add_macro(engine::DeviceId stack);
+    // With its mappings.
+    std::string remove_macro(engine::MacroId macro);
+    // The click on it while mapping (MAC-4).
+    std::string click_macro(engine::MacroId macro);
+
     // ---- Mapping (MOD-10) ---------------------------------------------------
 
     // Picks the Source of the next mapping, and selects it.
@@ -521,6 +567,13 @@ public:
     [[nodiscard]] static std::vector<std::string> follower_choices(std::size_t setting);
 
 private:
+    [[nodiscard]] MacroView macro_view(const engine::Track& track,
+                                       const engine::StackDevice& stack, std::size_t place) const;
+    template <class Change>
+    std::string change_macro(engine::MacroId macro, std::string name, Gesture gesture,
+                             Delivery delivery, Change&& change);
+    std::function<std::vector<engine::DeviceId>()> open_stacks_;
+
     struct Picked {
         std::uint64_t project = 0;
         engine::ModulationSource source;

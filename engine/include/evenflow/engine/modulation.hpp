@@ -14,7 +14,8 @@ namespace evenflow::engine {
 
 enum class TrackId : std::uint64_t;
 enum class DeviceId : std::uint64_t;
-enum class LayerId : std::uint64_t; // devices.hpp
+enum class LayerId : std::uint64_t;
+enum class MacroId : std::uint64_t; // devices.hpp
 
 // An Amount's stable identity, unique across the Project like every other id.
 enum class AmountId : std::uint64_t {};
@@ -37,14 +38,16 @@ struct VoiceSource {
     friend bool operator==(const VoiceSource&, const VoiceSource&) = default;
 };
 
-// A Modulation Source: a Modulator, by its id, or what a voice puts out.
-using ModulationSource = std::variant<ModulatorId, VoiceSource>;
+// A Modulation Source: a Modulator, by its id, what a voice puts out, or a Macro of a
+// Stack (MAC-1), whose output is its value.
+using ModulationSource = std::variant<ModulatorId, VoiceSource, MacroId>;
 
 // Whether the Source puts out 0 to 1, rather than -1 to +1 as every Modulator does.
 [[nodiscard]] constexpr bool is_unipolar(const ModulationSource& source) noexcept
 {
     const auto* const voice = std::get_if<VoiceSource>(&source);
-    return voice != nullptr && voice->output != VoiceOutput::pitch;
+    return std::holds_alternative<MacroId>(source)
+           || (voice != nullptr && voice->output != VoiceOutput::pitch);
 }
 
 // A Destination: what Modulation Amounts move. Main's volume joins these later.
@@ -142,12 +145,18 @@ struct LayerSelectorDestination {
     friend bool operator==(const LayerSelectorDestination&,
                            const LayerSelectorDestination&) = default;
 };
+// The value of a Macro (MAC-4), from 0 to 1.
+struct MacroDestination {
+    MacroId macro{};
+
+    friend bool operator==(const MacroDestination&, const MacroDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
                  ModulatorSettingDestination, LayerSettingDestination,
-                 LayerSelectorDestination>;
+                 LayerSelectorDestination, MacroDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.
