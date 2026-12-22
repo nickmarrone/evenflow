@@ -38,7 +38,11 @@ if(EVENFLOW_SANITIZER)
     # uninstrumented code never mix. Without optimisation the tests take
     # several times as long, and the signal processing is templates that only
     # -O2 inlines.
-    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer -O2)
+    #
+    # A report needs functions and lines only (-g1, after the build type's -g): full
+    # debug information makes compiling a third slower and the objects three times
+    # as large.
+    add_compile_options(-fsanitize=${EVENFLOW_SANITIZER} -fno-omit-frame-pointer -O2 -g1)
     add_link_options(-fsanitize=${EVENFLOW_SANITIZER})
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         # With the sanitizers' checks in the code, GCC no longer sees that a
