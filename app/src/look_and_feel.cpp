@@ -352,8 +352,9 @@ void AppLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width
     const bool up = slider.isVertical();
     // JUCE leaves out half a handle at both ends, and gives where its middle is.
     const auto travel = juce::Rectangle<int>(x, y, width, height).toFloat();
-    const double value = up ? (travel.getBottom() - position) / std::max(1.0F, travel.getHeight())
-                            : (position - travel.getX()) / std::max(1.0F, travel.getWidth());
+    const auto value = static_cast<double>(
+        up ? (travel.getBottom() - position) / std::max(1.0F, travel.getHeight())
+           : (position - travel.getX()) / std::max(1.0F, travel.getWidth()));
     const float half = parts::handle_width / 2.0F;
     parts::SliderPicture picture{.value = value, .vertical = up};
     auto style = look::slider(look::Mark::none, look::Source::note, slider.isEnabled());
