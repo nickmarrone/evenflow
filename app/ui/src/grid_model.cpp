@@ -1083,6 +1083,35 @@ bool GridModel::press_launch_selection()
     return true;
 }
 
+bool GridModel::can_nudge() const
+{
+    const Selection selected = selection();
+    if (selected.kind != Selection::Kind::track && selected.kind != Selection::Kind::clip
+        && selected.kind != Selection::Kind::empty_slot) {
+        return false;
+    }
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        const auto around = groups_over(track);
+        if ((track == selected.track || std::ranges::find(around, selected.track) != around.end())
+            && engine_.playback(track_id(track)).clip) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GridModel::nudge_playing(int steps)
+{
+    if (can_nudge()) {
+        (void)engine_.nudge(track_id(selection().track), steps);
+    }
+}
+
+void GridModel::play_clip_from(engine::TrackId track, engine::ClipId clip, double place)
+{
+    (void)engine_.launch_clip_from(track, clip, place);
+}
+
 bool GridModel::can_launch_selection() const
 {
     const Selection selected = selection();

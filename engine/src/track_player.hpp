@@ -61,6 +61,14 @@ public:
     void launch(const ClipNode& clip, std::optional<Tick> asked,
                 const LaunchQuantization& quantization,
                 std::optional<Tempo> tempo = std::nullopt) noexcept EVENFLOW_REALTIME;
+    // The same, but from `place` in it rather than from its start marker (GRID-51): in ticks,
+    // or for an audio clip that is not stretched in seconds of its file.
+    void launch_from(const ClipNode& clip, std::optional<Tick> asked,
+                     const LaunchQuantization& quantization, double place) noexcept
+        EVENFLOW_REALTIME;
+    // Moves the clip playing `steps` steps of `quantization` on, or back with a minus, or as
+    // many 1/16 notes without any, at the start of the next block (GRID-50).
+    void nudge(int steps, const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME;
     // The same for stopping the clip playing.
     void stop(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
         EVENFLOW_REALTIME;
@@ -148,6 +156,7 @@ private:
         LaunchQuantization quantization = LaunchQuantization::none();
         Tick tick = 0; // the one it does,
         std::optional<Tempo> tempo{}; // for a launch: see launch()
+        std::optional<double> place{}; // and launch_from()
         bool held = false; // which is not known until the transport plays
     };
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
@@ -181,6 +190,13 @@ private:
     // Whether `clip`, started now, takes over the time of the one playing.
     [[nodiscard]] bool takes_over(const ClipNode& clip) const noexcept EVENFLOW_REALTIME;
 
+    // How far in `place` of the clip is, as launch_from() has it.
+    [[nodiscard]] Into into_place(const ClipNode& clip, double place) const noexcept
+        EVENFLOW_REALTIME;
+    void nudge_audio(std::span<const ClipNode> clips, std::size_t fade_frames,
+                     double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    void nudge_midi(std::span<const ClipNode> clips, Tick at, BlockNotes& out) noexcept
+        EVENFLOW_REALTIME;
     [[nodiscard]] bool waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME;
     // After `done` took effect on its boundary: with Repeat held, the same waits for the
     // next, which may be in this block too.
@@ -208,6 +224,8 @@ private:
     Held held_;
     Since since_;
     Meter meter_; // of the last block
+    double sample_rate_ = 0.0;
+    Tick nudge_ = 0; // yet to be made
     std::size_t block_left_ = 0; // frames of the block begun yet to render
     // Frames from here until waiting_ takes effect, or not_due if not in the
     // block begun.

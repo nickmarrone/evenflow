@@ -193,6 +193,9 @@ public:
     // Adds an Anchor at `tick` that pins the audio playing there, so nothing
     // is heard to change.
     std::string add_anchor(const Target& target, engine::Tick tick);
+    // Plays an audio clip from this place in its waveform (0 to 1), on the next boundary of the
+    // global launch quantization (GRID-51).
+    std::string play_from(const Target& target, double position);
     // Moves an Anchor to another musical position, keeping its audio. It
     // stops short of its neighbours. Moving the last Anchor re-times the clip.
     std::string move_anchor(const Target& target, std::size_t index, engine::Tick tick,

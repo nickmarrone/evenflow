@@ -921,6 +921,23 @@ bool Engine::release_clip(TrackId track, ClipId clip) noexcept
         ClipCommand{.kind = ClipCommand::Kind::release, .track = track, .clip = clip});
 }
 
+bool Engine::launch_clip_from(TrackId track, ClipId clip, double place) noexcept
+{
+    if (!transport_.play_for_launch()) {
+        return false;
+    }
+    return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::launch_from,
+                                          .track = track,
+                                          .clip = clip,
+                                          .place = place});
+}
+
+bool Engine::nudge(TrackId track, int steps) noexcept
+{
+    return commands_.try_push(
+        ClipCommand{.kind = ClipCommand::Kind::nudge, .track = track, .steps = steps});
+}
+
 bool Engine::cancel_launches() noexcept
 {
     return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::cancel_all});
@@ -1087,6 +1104,10 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
         transport.playing() ? std::optional(transport.first_tick()) : std::nullopt;
     switch (command.kind) {
     case ClipCommand::Kind::launch: graph->launch_clip(command.track, command.clip, asked); break;
+    case ClipCommand::Kind::launch_from:
+        graph->launch_clip_from(command.track, command.clip, command.place, asked);
+        break;
+    case ClipCommand::Kind::nudge: graph->nudge(command.track, command.steps); break;
     case ClipCommand::Kind::cancel_all:
         scene_start_.reset();
         graph->cancel(std::nullopt);

@@ -5,6 +5,8 @@
 #include <evenflow/engine/launch_quantization.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace evenflow::engine {
 namespace {
@@ -29,6 +31,31 @@ const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept
 {
     const ClipNode* const clip = find_clip(clips, id);
     return clip != nullptr && clip->active ? clip : nullptr;
+}
+
+// `into` after the start marker, where the clip can be: before it a loop is as if it had come
+// round, and a clip without one is at its start.
+double inside(double into, bool loop, double loop_length) noexcept EVENFLOW_REALTIME
+{
+    if (into >= 0.0) {
+        return into;
+    }
+    return loop && loop_length > 0.0 ? into + std::ceil(-into / loop_length) * loop_length : 0.0;
+}
+
+double inside(double into, const MidiClipNode& clip) noexcept EVENFLOW_REALTIME
+{
+    return inside(into, clip.loop, static_cast<double>(clip.loop_end - clip.loop_begin));
+}
+
+double inside(double into, const StretchPlan& plan) noexcept EVENFLOW_REALTIME
+{
+    return inside(into, plan.loop, plan.loop_end_tick - plan.loop_start_tick);
+}
+
+std::size_t whole_frames(double frames) noexcept EVENFLOW_REALTIME
+{
+    return static_cast<std::size_t>(std::llround(std::max(frames, 0.0)));
 }
 
 } // namespace
@@ -58,6 +85,86 @@ void TrackPlayer::launch(const ClipNode& clip, std::optional<Tick> asked,
         ask({.kind = Action::Kind::launch, .clip = clip.id, .tempo = tempo}, asked,
             quantization);
     }
+}
+
+void TrackPlayer::launch_from(const ClipNode& clip, std::optional<Tick> asked,
+                              const LaunchQuantization& quantization, double place) noexcept
+    EVENFLOW_REALTIME
+{
+    if (clip.active) {
+        held_ = {};
+        ask({.kind = Action::Kind::launch, .clip = clip.id, .place = place}, asked, quantization);
+    }
+}
+
+void TrackPlayer::nudge(int steps, const LaunchQuantization& quantization) noexcept
+    EVENFLOW_REALTIME
+{
+    // One that is replaced or stops now is not nudged.
+    if (playing() && now_.kind == Action::Kind::none) {
+        const Tick between = step(quantization);
+        nudge_ += steps * (between > 0 ? between : ticks_per_quarter_note / 4);
+    }
+}
+
+Into TrackPlayer::into_place(const ClipNode& clip, double place) const noexcept EVENFLOW_REALTIME
+{
+    if (const auto* const notes = std::get_if<MidiClipNode>(&clip.content)) {
+        return {.ticks = inside(place - static_cast<double>(notes->start), *notes)};
+    }
+    const ClipSettings& settings = std::get<AudioClipNode>(clip.content).settings;
+    if (settings.stretch != nullptr) {
+        return {.ticks = inside(place - settings.stretch->start_tick, *settings.stretch)};
+    }
+    return {.frames = whole_frames(place * sample_rate_ - static_cast<double>(settings.start))};
+}
+
+void TrackPlayer::nudge_audio(std::span<const ClipNode> clips, std::size_t fade_frames,
+                              double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    const auto by = static_cast<double>(std::exchange(nudge_, 0));
+    const ClipNode* const clip = find_clip(clips, audio_.playing().clip);
+    const auto* const audio =
+        clip != nullptr ? std::get_if<AudioClipNode>(&clip->content) : nullptr;
+    if (audio_.playing().audio == nullptr || audio == nullptr) {
+        return;
+    }
+    // The next with Legato takes over from there (GRID-36).
+    Into since = since_.in(0, ticks_per_frame);
+    since.ticks += by;
+    Into into;
+    if (const StretchPlan* const plan = audio->settings.stretch) {
+        into.ticks = inside(audio_.place() + by - plan->start_tick, *plan);
+        if (since.ticks < 0.0) {
+            since.ticks = into.ticks;
+        }
+    } else {
+        into.frames = whole_frames(audio_.place() + by / ticks_per_frame
+                                   - static_cast<double>(audio->settings.start));
+        since = {.ticks = static_cast<double>(into.frames) * ticks_per_frame,
+                 .frames = into.frames};
+    }
+    since_ = {.ticks = since.ticks, .frames = since.frames};
+    audio_.start(clip->id, *audio, fade_frames, into);
+}
+
+void TrackPlayer::nudge_midi(std::span<const ClipNode> clips, Tick at, BlockNotes& out) noexcept
+    EVENFLOW_REALTIME
+{
+    const Tick by = std::exchange(nudge_, 0);
+    const ClipNode* const clip =
+        midi_.is_playing() ? find_clip(clips, midi_.playing_clip()) : nullptr;
+    const auto* const notes = clip != nullptr ? std::get_if<MidiClipNode>(&clip->content) : nullptr;
+    if (notes == nullptr) {
+        return;
+    }
+    const auto into = static_cast<Tick>(
+        std::llround(inside(static_cast<double>(midi_.place() + by - notes->start), *notes)));
+    since_.tick = std::min(since_.tick, at) - by;
+    if (since_.tick > at) {
+        since_.tick = at - into;
+    }
+    midi_.start(clip->id, *notes, at, 0, out, into);
 }
 
 void TrackPlayer::stop(std::optional<Tick> asked,
@@ -189,6 +296,7 @@ void TrackPlayer::follow_transport(const TransportBlock& block) noexcept EVENFLO
         }
     }
     follow_meter(block);
+    sample_rate_ = block.rate().sample_rate();
 }
 
 void TrackPlayer::follow_meter(const TransportBlock& block) noexcept EVENFLOW_REALTIME
@@ -321,7 +429,10 @@ void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips,
         audio_.stop(fade_frames);
     } else if (clip != nullptr) {
         if (const auto* const audio = std::get_if<AudioClipNode>(&clip->content)) {
-            if (!takes_over(*clip)) {
+            if (action.place) {
+                const Into into = into_place(*clip, *action.place);
+                since_ = {.ticks = into.ticks, .frames = into.frames};
+            } else if (!takes_over(*clip)) {
                 since_ = {};
             }
             audio_.start(clip->id, *audio, fade_frames, since_.in(0, ticks_per_frame));
@@ -338,7 +449,10 @@ void TrackPlayer::carry_out(Action& action, std::span<const ClipNode> clips, Tic
         midi_.stop(frame, out);
     } else if (clip != nullptr) {
         if (const auto* const notes = std::get_if<MidiClipNode>(&clip->content)) {
-            if (!takes_over(*clip)) {
+            if (action.place) {
+                const double into = into_place(*clip, *action.place).ticks;
+                since_ = {.tick = at - static_cast<Tick>(std::llround(into))};
+            } else if (!takes_over(*clip)) {
                 since_ = {.tick = at};
             }
             midi_.start(clip->id, *notes, at, frame, out, at - since_.tick);
@@ -362,6 +476,9 @@ void TrackPlayer::render_midi(const TransportBlock& block, std::span<const ClipN
     Tick from = block.first_tick();
     if (now_.kind != Action::Kind::none) {
         carry_out(now_, clips, from, 0, out);
+        nudge_ = 0; // a launch undoes it (GRID-52)
+    } else if (nudge_ != 0) {
+        nudge_midi(clips, from, out);
     }
     while (due_in_ != not_due) {
         // Up to the boundary as before, then from its tick on as the action
@@ -382,6 +499,9 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
 {
     if (now_.kind != Action::Kind::none) {
         carry_out(now_, clips, fade_frames, ticks_per_frame);
+        nudge_ = 0; // a launch undoes it (GRID-52)
+    } else if (nudge_ != 0) {
+        nudge_audio(clips, fade_frames, ticks_per_frame);
     }
     std::size_t before = 0;
     while (due_in_ < frames - before) { // not_due is more than any
@@ -408,8 +528,9 @@ void TrackPlayer::render_audio(std::span<const ClipNode> clips, double* left, do
         if (audio != nullptr) {
             audio_.prepare(clip->id, *audio, frames, lead_,
                            lead_rate_ > 0.0 ? lead_rate_ : ticks_per_frame,
-                           takes_over(*clip) ? since_.in(block_left_ + lead_, ticks_per_frame)
-                                             : Into{});
+                           waiting_.place      ? into_place(*clip, *waiting_.place)
+                           : takes_over(*clip) ? since_.in(block_left_ + lead_, ticks_per_frame)
+                                               : Into{});
         }
     }
 }

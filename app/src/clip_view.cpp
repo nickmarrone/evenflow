@@ -194,6 +194,10 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
         return;
     }
     const ClipModel::Target target = owner_.view_.target;
+    if (event.mods.isCommandDown() && !event.mods.isShiftDown()) {
+        owner_.done(owner_.model_.play_from(target, position_of(event.x)));
+        return;
+    }
     if (!at || !event.mods.isLeftButtonDown()) {
         return;
     }
@@ -307,6 +311,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     transpose_.setTitle("Transpose");
     detune_.setTitle("Detune");
     waveform_.setTitle("Waveform");
+    waveform_.setTooltip("Ctrl-click to play from there");
     editor_.setTitle("Notes");
     add_button(colour_, "The clip's colour");
     colour_.setTitle("Colour");

@@ -71,6 +71,8 @@ public:
 
     // The clip playing, if any.
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
+    // Where in the clip it is.
+    [[nodiscard]] Tick place() const noexcept { return position_; }
     [[nodiscard]] ClipId playing_clip() const noexcept { return clip_; }
     // How far through the part that plays the clip playing, `clip`, is after the
     // ticks rendered last, 0 to 1.

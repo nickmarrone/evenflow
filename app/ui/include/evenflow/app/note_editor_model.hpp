@@ -151,6 +151,9 @@ public:
 
     [[nodiscard]] int x_of(Tick tick) const;
     [[nodiscard]] Tick tick_at(int x) const;
+    // Plays the clip from the place at x (GRID-51), on the nearest step of the grid while
+    // snapping is on, at the next boundary of the global launch quantization.
+    Result play_from(const Target& target, int x, bool free);
     // The top of a pitch's row.
     [[nodiscard]] int y_of(int pitch) const;
     // The pitch whose row holds y, if there is one.

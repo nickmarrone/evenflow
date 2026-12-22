@@ -258,7 +258,7 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
 {
     // Far less than a frame, and far more than the rounding in the two.
     constexpr double same_place = 1.0e-3;
-    const bool part_way = into.frames != 0;
+    const bool part_way = into.part_way();
     // Part way in it is in the middle of its sound, which must not step.
     const auto fade_in = [&]() noexcept EVENFLOW_REALTIME {
         if (part_way) {
@@ -349,7 +349,7 @@ void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t fram
         }
         prepared_ = Voice{.audio = audio, .clip = id, .plan = plan};
         start_high_quality(prepared_, *stretcher, plan->start_tick + into.ticks,
-                           into.frames != 0);
+                           into.part_way());
         prepared_into_ = into.ticks;
         prepare_steps_ = expected_steps;
         // A Scene's clips are all asked for at once: each starts at a moment of its
@@ -536,6 +536,12 @@ std::size_t AudioPlayer::steps_left(std::span<Stretcher*> into) const noexcept E
     }
     add(prepared_);
     return count;
+}
+
+double AudioPlayer::place() const noexcept EVENFLOW_REALTIME
+{
+    return playing_.plan != nullptr ? stretched_tick(playing_)
+                                    : static_cast<double>(playing_.position);
 }
 
 double AudioPlayer::progress(const AudioClipNode& clip) const noexcept EVENFLOW_REALTIME

@@ -33,8 +33,8 @@ This adds to [Transport and the Grid](../m1/02-transport-and-grid.md), whose rul
 
 ## Moving inside a playing clip
 
-- **GRID-50** *Nudge back* and *Nudge forward* move the playing clip of the selected track against the transport by one step of the global quantization, or by 1/16 note where that is None *(proposed)*. The move happens at once and is declicked ([AUD-44](../m1/03-audio-clips.md)); notes cut off by it get their note-off ([MID-11](../m1/04-midi-clips.md)).
-- **GRID-51** *Play from here*: in the clip's own view, a modified click on the time ruler makes the playing clip jump to that point on the next boundary of the global quantization. If the clip is not playing, it is launched from there.
+- **GRID-50** *Nudge back* and *Nudge forward* move the playing clip of the selected track against the transport by one step of the global quantization, or by 1/16 note where that is None *(proposed)*. The move happens at once and is declicked ([AUD-44](../m1/03-audio-clips.md)); notes cut off by it get their note-off ([MID-11](../m1/04-midi-clips.md)). Moved back past its beginning, a clip with a loop is where the loop would have been, and one without starts again. A nudge of a Group moves the clips of its tracks *(proposed)*.
+- **GRID-51** *Play from here*: in the clip's own view, a modified click on the time ruler makes the playing clip jump to that point on the next boundary of the global quantization. If the clip is not playing, it is launched from there. An audio clip's waveform is its ruler. A place before what plays counts as the start marker, or with a loop as in GRID-50 *(proposed)*.
 - **GRID-52** Launching the clip again, or its Scene, undoes any nudge. Nudges are not edits and not saved *(proposed)*.
 
 ## Next Actions

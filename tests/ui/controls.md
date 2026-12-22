@@ -36,6 +36,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
+| `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
@@ -168,6 +169,7 @@ says "None:" and why.
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
+| `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
@@ -176,6 +178,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| The ruler, Ctrl-clicked | A clip is played from a place in it, and nudged |
 | A double-click adds a note or deletes it; Delete and Backspace | Notes are added and deleted in the note editor |
 | A click, a rectangle, Shift, Ctrl+A, Escape | Notes are selected by clicks, a rectangle and the keys |
 | Notes dragged, copied by a drag with Ctrl, and moved by the arrow keys | Notes are moved and copied |

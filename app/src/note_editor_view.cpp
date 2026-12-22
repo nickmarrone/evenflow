@@ -40,7 +40,8 @@ NoteEditorView::NoteEditorView(NoteEditorModel& model) : model_(model)
     // Takes the focus on a click (see the class comment), but not by Tab.
     setWantsKeyboardFocus(true);
     setMouseClickGrabsKeyboardFocus(true);
-    setTooltip("Double-click empty space to add a note, a note to delete it. Drag to select, "
+    setTooltip("Double-click empty space to add a note, a note to delete it. Ctrl-click the "
+               "ruler to play from there. Drag to select, "
                "move (hold Ctrl to copy) or, at a note's edge, resize. Shift-click adds to the "
                "selection. Hold Alt to ignore the grid. Drag a handle in the velocity lane, or "
                "Shift+Alt-drag a note, to change velocity. The wheel scrolls pitch, Shift and "
@@ -369,6 +370,10 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
                              .bounds = {notes.getX() + line.x, toolbar_height, 1, ruler_height}});
         }
     }
+    parts.push_back({.role = "time",
+                     .name = "Ruler",
+                     .value = {},
+                     .bounds = {notes.getX(), toolbar_height, notes.getWidth(), ruler_height}});
     parts.push_back({.role = "notes", .name = "Notes", .value = {}, .bounds = notes});
     parts.push_back({.role = "lane", .name = "Velocities", .value = {}, .bounds = lane});
     const auto beats = [](engine::Tick ticks) {
@@ -438,6 +443,11 @@ void NoteEditorView::mouseDown(const juce::MouseEvent& event)
         return;
     }
     if (!notes_area().contains(event.getPosition())) {
+        const juce::Rectangle<int> ruler(keyboard_width, toolbar_height, notes_area().getWidth(),
+                                         ruler_height);
+        if (ruler.contains(event.getPosition()) && event.mods.isCommandDown()) {
+            apply(model_.play_from(target, at.x, event.mods.isAltDown()));
+        }
         return;
     }
     if (event.mods.isAltDown() && event.mods.isShiftDown()) {

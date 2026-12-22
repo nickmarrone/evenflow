@@ -2282,6 +2282,29 @@ void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> as
     }
 }
 
+void RenderGraph::launch_clip_from(TrackId track, ClipId clip, double place,
+                                   std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
+{
+    TrackNode* const node = find(track);
+    if (node == nullptr) {
+        return;
+    }
+    for (const ClipNode& launched : node->clips) {
+        if (launched.id == clip) {
+            node->playing.player.launch_from(launched, asked, project_quantization_, place);
+        }
+    }
+}
+
+void RenderGraph::nudge(TrackId track, int steps) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& node : tracks_) {
+        if (node.is_or_is_in(track)) {
+            node.playing.player.nudge(steps, project_quantization_);
+        }
+    }
+}
+
 void RenderGraph::cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& node : tracks_) {
