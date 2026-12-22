@@ -436,7 +436,8 @@ constexpr std::array<EffectSetting, FilterSetting::count> filter_settings{{
      .min = -8.0,
      .max = 8.0,
      .unit = "oct",
-     .decimals = 2},
+     .decimals = 2,
+     .curve = EffectSetting::Curve::centred_cubic},
     {.key = "attack",
      .name = "Attack",
      .max = 5000.0,
@@ -453,7 +454,8 @@ constexpr std::array<EffectSetting, FilterSetting::count> filter_settings{{
      .name = "LFO",
      .max = 8.0,
      .unit = "oct",
-     .decimals = 2},
+     .decimals = 2,
+     .curve = EffectSetting::Curve::cubic},
     {.key = "lfo_waveform",
      .name = "LFO Wave",
      .type = EffectSetting::Type::list,
@@ -645,6 +647,8 @@ DestinationRange EffectSetting::range() const noexcept
             return {.min = min, .max = max, .curve = DestinationRange::Curve::logarithmic};
         case Curve::cubic:
             return {.min = min, .max = max, .curve = DestinationRange::Curve::cubic};
+        case Curve::centred_cubic:
+            return {.min = min, .max = max, .curve = DestinationRange::Curve::centred_cubic};
         }
         break;
     }

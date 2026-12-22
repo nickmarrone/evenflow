@@ -13,6 +13,7 @@ struct ControlSpec {
         linear,
         logarithmic, // min > 0, even in ratio
         cubic,       // min + (max - min) * travel^3
+        centred_cubic, // the same both ways from the middle
     };
 
     double min = 0.0;

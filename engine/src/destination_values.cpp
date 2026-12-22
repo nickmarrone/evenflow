@@ -10,6 +10,22 @@
 
 namespace evenflow::engine {
 
+namespace {
+
+// Between the travel from 0 to 1 and the part of the range from 0 to 1, for
+// Curve::centred_cubic.
+[[nodiscard]] double centred_part_at(double travel) noexcept EVENFLOW_REALTIME
+{
+    const double out = 2.0 * travel - 1.0;
+    return 0.5 + 0.5 * out * out * out;
+}
+[[nodiscard]] double centred_travel_of(double part) noexcept EVENFLOW_REALTIME
+{
+    return 0.5 + 0.5 * std::cbrt(2.0 * part - 1.0);
+}
+
+} // namespace
+
 double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIME
 {
     const double part = (value - min) / (max - min);
@@ -25,6 +41,8 @@ double DestinationRange::travel_of(double value) const noexcept EVENFLOW_REALTIM
     case Curve::volume:
     case Curve::cubic:
         return std::cbrt(part);
+    case Curve::centred_cubic:
+        return centred_travel_of(part);
     case Curve::logarithmic:
         if (!(min > 0.0) || !(max > min)) {
             return part;
@@ -47,6 +65,8 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         return volume_gain_at(travel, max);
     case Curve::cubic:
         return min + (max - min) * travel * travel * travel;
+    case Curve::centred_cubic:
+        return min + (max - min) * centred_part_at(travel);
     case Curve::logarithmic:
         if (!(travel > 0.0)) {
             return min; // NaN too
@@ -71,6 +91,8 @@ double DestinationRange::travel_of_setting(double setting) const noexcept
         return volume_travel(setting, max);
     case Curve::cubic:
         return std::cbrt((setting - min) / (max - min));
+    case Curve::centred_cubic:
+        return centred_travel_of((setting - min) / (max - min));
     case Curve::logarithmic:
         if (!(min > 0.0) || !(max > min)) {
             return (setting - min) / (max - min);

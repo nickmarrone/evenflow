@@ -48,6 +48,7 @@ struct EffectSetting {
         linear,
         logarithmic, // frequencies, times, ratios and Qs, even in ratio
         cubic,       // from 0 to max, the travel cubed
+        centred_cubic, // the same both ways from 0 in the middle, to min and max
     };
 
     std::string_view key; // in the document

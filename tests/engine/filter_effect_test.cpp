@@ -134,6 +134,16 @@ double gain_of(const Setup& setup, double hz, double settle = 0.5, double window
     return measured_gain(filter, setup.rate, hz, settle, window);
 }
 
+// The largest sample of `signal` from `begin` to before `end`.
+double largest(const std::vector<double>& signal, std::ptrdiff_t begin, std::ptrdiff_t end)
+{
+    double found = 0.0;
+    for (auto at = signal.begin() + begin; at != signal.begin() + end; ++at) {
+        found = std::max(found, std::abs(*at));
+    }
+    return found;
+}
+
 double lfo_cycle_index(std::string_view word)
 {
     for (std::size_t n = 0; n < lfo_cycle_words.size(); ++n) {
@@ -253,10 +263,17 @@ TEST_CASE("The filter's resonance peaks and rings away", "[engine][FLT-2][TEST-6
     const double rate = GENERATE(from_range(measured_rates));
     INFO("rate " << rate);
     for (const std::size_t slope : {FilterSlope::twelve, FilterSlope::twenty_four}) {
-        const Setup resonant{rate, FilterType::low_pass, slope, 1000.0, 100.0};
-        const double peak = gain_of(resonant, 1000.0, 0.4, 0.5);
+        // Below where it sounds by itself.
+        const Setup resonant{rate, FilterType::low_pass, slope, 1000.0, 90.0};
+        MeasuredEffect quiet = make_filter(resonant);
+        const auto window = static_cast<std::size_t>(std::llround(rate * 0.5));
+        const StereoSignal rung = quiet.run({.left = sine(1000.0, rate, 2 * window, 0.001),
+                                             .right = sine(1000.0, rate, 2 * window, 0.001)});
+        const std::vector<double> settled(
+            rung.left.begin() + static_cast<std::ptrdiff_t>(window), rung.left.end());
+        const double peak = decibels(tone(settled, 1000.0, rate).amplitude / 0.001);
         INFO("slope " << slope << " peak " << peak);
-        CHECK(peak > 20.0);
+        CHECK(peak > 25.0);
 
         // An impulse's ring-down dies away: below -120 dB within 5 s.
         MeasuredEffect filter = make_filter(resonant);
@@ -266,17 +283,59 @@ TEST_CASE("The filter's resonance peaks and rings away", "[engine][FLT-2][TEST-6
         impulse.left[0] = 1.0;
         impulse.right[0] = 1.0;
         const StereoSignal out = filter.run(std::move(impulse));
-        double early = 0.0;
-        for (std::size_t n = 0; n < static_cast<std::size_t>(rate * 0.05); ++n) {
-            early = std::max(early, std::abs(out.left[n]));
-        }
-        double late = 0.0;
-        for (std::size_t n = frames - static_cast<std::size_t>(rate); n < frames; ++n) {
-            late = std::max(late, std::abs(out.left[n]));
-        }
-        CHECK(early > 0.01);
-        CHECK(late < 1.0e-6);
+        const auto last_second = static_cast<std::ptrdiff_t>(frames)
+                                 - static_cast<std::ptrdiff_t>(rate);
+        CHECK(largest(out.left, 0, static_cast<std::ptrdiff_t>(rate * 0.05)) > 0.01);
+        CHECK(largest(out.left, last_second, static_cast<std::ptrdiff_t>(frames)) < 1.0e-6);
     }
+}
+
+TEST_CASE("At full resonance a low or high pass sounds by itself while something plays",
+          "[engine][FLT-2][FX-5][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    const std::size_t type = GENERATE(FilterType::low_pass, FilterType::high_pass);
+    const std::size_t slope = GENERATE(FilterSlope::twelve, FilterSlope::twenty_four);
+    using Case = std::pair<double, double>;
+    const auto [drive, hz] = GENERATE(Case{0.0, 100.0}, Case{0.0, 5000.0}, Case{24.0, 1000.0});
+    CAPTURE(rate, type, slope, drive, hz);
+    MeasuredEffect filter = make_filter({rate, type, slope, hz, 100.0, drive});
+    // Three seconds of noise far quieter than what it brings out, then silence.
+    const auto second = static_cast<std::size_t>(std::llround(rate));
+    std::vector<double> in = noise(21, 3 * second, 0.003);
+    in.resize(7 * second, 0.0);
+    const StereoSignal out = filter.run({.left = in, .right = in});
+    const auto at = [second](double seconds) {
+        return static_cast<std::ptrdiff_t>(seconds * static_cast<double>(second));
+    };
+    const double loudest = largest(out.left, at(2.0), at(3.0));
+    INFO("loudest " << loudest);
+    CHECK(loudest > 0.4);
+    CHECK(loudest < 1.0);
+    // It is a tone at the cutoff: over twenty of its periods, what is there is there.
+    const std::vector<double> steady(out.left.begin() + at(2.0),
+                                     out.left.begin() + at(2.0 + 20.0 / hz));
+    CHECK(tone(steady, hz, rate).amplitude > 0.4);
+    // Without anything playing it dies away, and does not go on for ever.
+    CHECK(largest(out.left, at(6.0), at(7.0)) < 1.0e-6);
+}
+
+TEST_CASE("The filter's resonance holds a loud sound to about full scale",
+          "[engine][FLT-2][TEST-6]")
+{
+    const double rate = GENERATE(from_range(measured_rates));
+    const std::size_t slope = GENERATE(FilterSlope::twelve, FilterSlope::twenty_four);
+    const double resonance = GENERATE(75.0, 90.0, 100.0);
+    CAPTURE(rate, slope, resonance);
+    MeasuredEffect filter =
+        make_filter({rate, FilterType::low_pass, slope, 1000.0, resonance});
+    const auto frames = static_cast<std::size_t>(std::llround(rate));
+    const StereoSignal out = filter.run(
+        {.left = sine(1000.0, rate, frames), .right = sine(1000.0, rate, frames)});
+    const double loudest = largest(out.left, 0, static_cast<std::ptrdiff_t>(frames));
+    INFO("loudest " << loudest);
+    CHECK(loudest > 1.0);
+    CHECK(loudest < 4.0);
 }
 
 TEST_CASE("The filter stays stable with its frequency and resonance at audio rate",
@@ -730,5 +789,29 @@ TEST_CASE("Changes of list and switch settings, and drive crossing 0, make no cl
         const StereoSignal out = filter.run(initial);
         CHECK(largest_step(out.left) < 0.05);
         CHECK(largest_step(out.right) < 0.05);
+    }
+}
+
+TEST_CASE("The filter's LFO and envelope depths are fine near nothing",
+          "[engine][FLT-4][FLT-5][FX-2]")
+{
+    const EffectType& type = effect_type(EffectKind::filter);
+    // An octave is half way from nothing to the most, 8 octaves.
+    const DestinationRange lfo = type.settings[Setting::lfo].range();
+    CHECK(lfo.value_at(0.0) == 0.0);
+    CHECK(lfo.value_at(0.5) == Approx(1.0));
+    CHECK(lfo.value_at(1.0) == Approx(8.0));
+    const DestinationRange envelope = type.settings[Setting::envelope].range();
+    CHECK(envelope.value_at(0.0) == Approx(-8.0));
+    CHECK(envelope.value_at(0.25) == Approx(-1.0));
+    CHECK(envelope.value_at(0.5) == 0.0);
+    CHECK(envelope.value_at(0.75) == Approx(1.0));
+    CHECK(envelope.value_at(1.0) == Approx(8.0));
+    for (const double octaves : {-8.0, -2.5, -0.1, 0.0, 0.1, 1.0, 8.0}) {
+        CAPTURE(octaves);
+        CHECK(envelope.value_at(envelope.travel_of(octaves))
+              == Approx(octaves).margin(1e-12));
+        CHECK(envelope.setting_at(envelope.travel_of_setting(octaves))
+              == Approx(octaves).margin(1e-12));
     }
 }

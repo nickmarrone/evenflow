@@ -78,6 +78,8 @@ private:
         double g = 0.0;
         double k1 = 1.0;
         double k2 = 1.0;
+        // How firmly the section that resonates is held (FLT-2); 0 for none.
+        double hold = 0.0;
     };
 
     struct HalfbandState {
@@ -156,8 +158,9 @@ private:
     void reset_cores() noexcept EVENFLOW_REALTIME;
     void reset_halfbands() noexcept EVENFLOW_REALTIME;
 
+    // `alive`, from 0 to 1, is how far it may sound by itself.
     [[nodiscard]] static CoreCoeffs coefficients(const Config& config, double resonance,
-                                                 double g) noexcept EVENFLOW_REALTIME;
+                                                 double alive) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static double process_core(double x, const CoreCoeffs& coeffs,
                                              CoreState& state) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static double allpass_chain(double x, double* states,
@@ -179,6 +182,8 @@ private:
     GainRamp drive_ramp_{};
 
     double envelope_ = 0.0;
+    // The peak of its input, falling slowly: without any it does not go on sounding.
+    double heard_ = 0.0;
 
     Lfo lfo_template_{};
     LfoVoice lfo_current_{};
