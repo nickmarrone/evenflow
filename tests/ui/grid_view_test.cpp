@@ -525,7 +525,7 @@ TEST_CASE("A clip's launch mode decides what holding and pressing its launch con
 }
 
 TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
-          "[ui][GRID-40][GRID-41][GRID-42][UI-35][serial]")
+          "[ui][GRID-40][GRID-41][GRID-42][GRID-44][UI-35][serial]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -556,6 +556,14 @@ TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
     app.right_click({"Grid", "slot:MIDI 1, 3"});
     app.pick({"Stop mark"});
     app.wait_for(mark);
+
+    // What plays is captured below the selected Scene, and one undo takes that away.
+    app.right_click({"Grid", "scene:3"});
+    app.pick({"Capture playing clips"});
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "MIDI clip");
+    CHECK(app.part(first).on);
+    app.press("ctrl+z");
+    app.wait_value({"Grid", "slot:MIDI 1, 4"}, "");
 
     // What waits is dropped from the Slot's menu, the Scene's, and for all.
     const auto waits = [](const Part& part) { return part.pending; };
