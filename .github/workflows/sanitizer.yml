@@ -1,0 +1,123 @@
+name: One sanitizer
+
+# Builds everything once with a GCC sanitizer, then runs the tests on several
+# runners at once, each its share of them. Called by sanitizers.yml, once for each
+# sanitizer, so that the tests of one do not wait for the build of another.
+
+on:
+  workflow_call:
+    inputs:
+      preset:
+        description: The CMake preset
+        required: true
+        type: string
+      parts:
+        description: A JSON list that counts from 1 to how many runners share the tests
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# CMake runs the compiler through ccache. The compiler counts by its contents,
+# since a runner may install it anew.
+env:
+  CC: gcc-14
+  CXX: g++-14
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_COMPILERCHECK: content
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
+
+      - name: Packages
+        uses: ./.github/actions/linux-packages
+
+      # Keeps what was compiled, for the next run.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: linux-${{ inputs.preset }}
+          # A sanitizer's objects are large: at 500 MB, ThreadSanitizer's filled
+          # its cache and lost entries.
+          max-size: 1G
+          evict-old-files: job
+          # Only main's is kept: pull requests start from it, and one of their
+          # own would push it out.
+          save: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Tool versions
+        run: |
+          cmake --version
+          ninja --version
+          "$CXX" --version
+
+      - name: Configure
+        run: cmake --preset ${{ inputs.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ inputs.preset }}
+
+      # Without the objects, which no test reads. An archive, since an artifact does
+      # not keep which files can be run.
+      - name: Pack the build
+        run: >
+          tar --exclude='*.o' --exclude='*.a' --use-compress-program='zstd -T0 -3'
+          -cf build.tar.zst build/${{ inputs.preset }}
+
+      - name: Hand the build to the tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ inputs.preset }}
+          path: build.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    name: Test ${{ matrix.part }}/${{ strategy.job-total }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    steps:
+      # The tests read some of the sources, at the path they were built in.
+      - uses: actions/checkout@v7
+
+      - name: Submodules
+        uses: ./.github/actions/submodules
+
+      - name: Packages
+        uses: ./.github/actions/linux-packages
+
+      - name: Fetch the build
+        uses: actions/download-artifact@v8
+        with:
+          name: build-${{ inputs.preset }}
+
+      - name: Unpack the build
+        run: tar --use-compress-program=zstd -xf build.tar.zst && rm build.tar.zst
+
+      # This part's share: every second, third and so on test.
+      - name: Test
+        run: ctest --preset ${{ inputs.preset }} -I ${{ matrix.part }},,${{ strategy.job-total }}
+
+      # What the window showed and the app's log, for each test of the window that
+      # failed (docs/testing-the-window.md).
+      - name: Keep what the failed tests of the window saw
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-failures-${{ inputs.preset }}${{ matrix.part }}
+          path: build/${{ inputs.preset }}/ui-failures
+          if-no-files-found: ignore

@@ -10,7 +10,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # main's runs finish: one that is cut short keeps a compiler cache without what it
+  # had not come to, for every pull request to start from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # CMake runs the compiler through ccache. The compiler counts by its contents,
 # since a runner may install it anew.
