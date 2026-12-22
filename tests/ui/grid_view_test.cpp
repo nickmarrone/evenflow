@@ -326,7 +326,9 @@ TEST_CASE("Scenes are added, renamed, coloured, moved, copied and deleted", "[ui
     // A new one comes last and is scrolled to, where there is no room for all.
     app.resize_window("Untitled - Evenflow", {1280, 720});
     app.wait_until({"Grid"}, "is low", [](const Part& part) { return part.height < 300; });
-    app.click({"Grid", "Add Scene"});
+    for (int n = 0; n < 4; ++n) {
+        app.click({"Grid", "Add Scene"});
+    }
     app.wait_gone({"Grid", "scene:1  Verse"});
 }
 

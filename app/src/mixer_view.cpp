@@ -193,8 +193,8 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
         button.setTitle("Hide " + juce::String(kind));
         button.setTooltip("Hides this on all strips. \"Hidden rows\" shows it again");
         button.setMouseClickGrabsKeyboardFocus(false);
-        button.onClick = [this, kind = kind] {
-            hidden_.insert(kind);
+        button.onClick = [this, which = kind] {
+            hidden_.insert(which);
             rows_changed();
         };
         names_->addChildComponent(button);
@@ -250,9 +250,9 @@ void MixerView::offer_hidden()
                                      {"outputs", "Outputs"}, {"delays", "Delays"},
                                      {"macros", "Macros"}}) {
         if (hidden_.contains(kind)) {
-            menu.addItem(name, [self, kind = std::string(kind)] {
+            menu.addItem(name, [self, which = std::string(kind)] {
                 if (self != nullptr) {
-                    self->hidden_.erase(kind);
+                    self->hidden_.erase(which);
                     self->rows_changed();
                 }
             });
