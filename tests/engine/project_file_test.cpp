@@ -39,6 +39,7 @@ using evenflow::engine::CvLevelDevice;
 using evenflow::engine::DecodeCache;
 using evenflow::engine::DeviceId;
 using evenflow::engine::DurableStep;
+using evenflow::engine::LaunchMode;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::MediaServices;
 using evenflow::engine::MidiClip;
@@ -214,6 +215,7 @@ struct FullProject {
         project.set_midi_clip_time_signature(keys, 1, TimeSignature{.numerator = 5, .denominator = 4});
         project.set_midi_clip_launch_quantization(
             keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
+        project.set_midi_clip_launch_mode(keys, 1, LaunchMode::toggle);
         (void)project.create_midi_clip(keys, 3);
         project.set_midi_clip_active(keys, 3, false);
         project.set_midi_clip_loop(keys, 3, false);
@@ -228,6 +230,8 @@ struct FullProject {
         project.set_clip_colour(drums, 2, Colour{.red = 0, .green = 255, .blue = 16});
         project.set_clip_time_signature(drums, 2, TimeSignature{.numerator = 3, .denominator = 4});
         project.set_clip_launch_quantization(drums, 2, LaunchQuantization::none());
+        project.set_clip_launch_mode(drums, 2, LaunchMode::gate);
+        project.set_clip_launch_mode(drums, 0, LaunchMode::repeat);
         (void)project.import_audio_clip(pads, 3, pad);
         project.set_clip_gain_db(pads, 3, 1.5);
         project.set_clip_region(pads, 3, 0, std::nullopt);
@@ -262,6 +266,7 @@ void check_same_midi_clip(const MidiClip& a, const MidiClip& b)
     CHECK(a.loop == b.loop);
     CHECK(a.loop_start == b.loop_start);
     CHECK(a.loop_length == b.loop_length);
+    CHECK(a.launch_mode == b.launch_mode);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);
@@ -276,6 +281,7 @@ void check_same_clip(const AudioClip& a, const AudioClip& b)
     CHECK(a.id == b.id);
     CHECK(a.name == b.name);
     CHECK(a.file == b.file);
+    CHECK(a.launch_mode == b.launch_mode);
     CHECK(a.launch_quantization == b.launch_quantization);
     if (a.launch_quantization && b.launch_quantization) {
         CHECK(a.launch_quantization->triplet == b.launch_quantization->triplet);

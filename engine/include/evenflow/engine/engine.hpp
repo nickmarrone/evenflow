@@ -46,7 +46,7 @@ struct TrackNode;
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
 struct ClipCommand {
-    enum class Kind : std::uint8_t { launch, stop, launch_scene, launch_group };
+    enum class Kind : std::uint8_t { launch, press, release, stop, launch_scene, launch_group };
     Kind kind = Kind::launch;
     TrackId track{};
     ClipId clip{};
@@ -365,6 +365,13 @@ public:
     // not hold the clip. Returns false if too many commands are already
     // waiting (nothing is sent).
     bool launch_clip(TrackId track, ClipId clip) noexcept;
+
+    // The launch control of the clip's own Slot goes down, and up again: what they do
+    // is up to the clip's launch mode (GRID-30 to 34), on the boundaries that
+    // launch_clip() would wait for. Pressing starts a stopped transport. Both return
+    // false as launch_clip() does.
+    bool press_clip(TrackId track, ClipId clip) noexcept;
+    bool release_clip(TrackId track, ClipId clip) noexcept;
 
     // Launches Scene `scene` (GRID-10): every clip in its row, and a stop for
     // every track whose Slot in it is empty. The

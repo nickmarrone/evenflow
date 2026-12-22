@@ -9,6 +9,7 @@
 #include "midi_player.hpp"
 #include "track_notes.hpp"
 
+#include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -31,6 +32,7 @@ struct ClipNode {
     // Ticks between the boundaries a launch waits for: the clip's own launch
     // quantization or else the Project's (TR-11); 0 for at once.
     Tick launch_step = 0;
+    LaunchMode launch_mode = LaunchMode::trigger;
     std::variant<AudioClipNode, MidiClipNode> content;
 };
 
@@ -57,6 +59,13 @@ public:
         EVENFLOW_REALTIME;
     // The same for stopping the clip playing.
     void stop(std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
+
+    // The clip's own launch control goes down or up, at tick `asked` (GRID-30 to 34):
+    // what that does is up to the clip's launch mode, on the boundaries of its own
+    // launch quantization. A launch or stop from elsewhere takes over from a control
+    // that is held, which then does nothing when it goes up.
+    void press(const ClipNode& clip, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
+    void release(const ClipNode& clip, std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
 
     // First in each block: a clip that played stops if the transport did, and goes
     // on if the song position moved under it, when what waits does so for a
@@ -111,8 +120,8 @@ public:
         std::uint32_t frame = 0;
         bool starts = false; // else it stops
     };
-    // Those of the block begun, in their order: at most two, at its first frame
-    // and at the boundary waited for.
+    // Those of the block begun, in their order: at its first frame, and at the
+    // boundary waited for, or all of them for a clip that repeats (GRID-34).
     [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
     {
         return {changes_.data(), change_count_};
@@ -128,7 +137,21 @@ private:
         bool held = false; // which is not known until the transport plays
     };
     static constexpr std::size_t not_due = static_cast<std::size_t>(-1);
+    // The shortest step there is, a 1/32 triplet at 999 BPM, is 5 ms: more than a
+    // block of 8192 frames at 48 kHz holds. What a longer one has beyond them is late.
+    static constexpr std::size_t max_changes = 48;
 
+    // A launch control that is down, for a mode that asks what happens when it goes up.
+    struct Held {
+        ClipId clip{};
+        LaunchMode mode = LaunchMode::trigger; // no control is held
+        bool started = false;                  // the clip has, since it went down
+    };
+
+    [[nodiscard]] bool waits_to_launch(ClipId clip) const noexcept EVENFLOW_REALTIME;
+    // After `done` took effect on its boundary: with Repeat held, the same waits for the
+    // next, which may be in this block too.
+    void repeat(const Action& done) noexcept EVENFLOW_REALTIME;
     void ask(Action action, std::optional<Tick> asked, Tick step) noexcept EVENFLOW_REALTIME;
     // `action`, which this empties, on the frame about to be rendered.
     void carry_out(Action& action, std::span<const ClipNode> clips,
@@ -143,14 +166,16 @@ private:
     // waits may be asked for after it, so it is apart from that.
     Action now_;
     Action waiting_;
+    Held held_;
     // Frames from here until waiting_ takes effect, or not_due if not in the
     // block begun.
     std::size_t due_in_ = not_due;
     // Frames from the end of the block begun until waiting_ launches its clip, or
     // not_due if that is further off than it takes to get ready.
     std::size_t lead_ = not_due;
-    std::array<Change, 2> changes_{};
+    std::array<Change, max_changes> changes_{};
     std::size_t change_count_ = 0;
+    std::size_t due_change_ = 0; // which of them is waiting_'s
 };
 
 } // namespace evenflow::engine
