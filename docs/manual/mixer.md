@@ -23,4 +23,4 @@ Click **Main** to see its chain in the detail area. Effects there work on the wh
 
 What the rows are is said once, at the left of the strips. **Hide** beside a name hides that kind of row in every strip, and **Hidden rows** shows it again. In a low window the strips show only the level, Mute and Solo: click **Show all rows** to give the rows room, and again to take it back. If they still do not all fit, they scroll with the wheel. To type a pan or a Send, right-click it and choose **Type a value...**.
 
-A coloured number above a slider is the value that a Modulator gives it at the moment. See [Modulation](modulation.md).
+Hatching beside the handle of a slider shows how far a Modulator moves it at the moment, and a hollow handle is one that a Range sets. See [Modulation](modulation.md).
