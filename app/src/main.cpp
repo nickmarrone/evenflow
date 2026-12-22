@@ -206,7 +206,7 @@ public:
     // was copied.
     [[nodiscard]] bool can_copy() const
     {
-        switch (part_) {
+        switch (part()) {
         case Part::grid:
             return session_.grid().selection().kind == GridModel::Selection::Kind::track;
         case Part::chain:
@@ -220,12 +220,12 @@ public:
     }
     void copy()
     {
-        if (part_ == Part::chain) {
+        if (part() == Part::chain) {
             chain_.say(clipboard_.copy_devices());
         } else if (const auto modulator = modulation_.modulator_shown();
-                   part_ == Part::modulation && modulator) {
+                   part() == Part::modulation && modulator) {
             modulation_.say(clipboard_.copy_modulator(*modulator));
-        } else if (part_ == Part::grid) {
+        } else if (part() == Part::grid) {
             grid_.show_message(clipboard_.copy_tracks());
         }
     }
@@ -248,11 +248,11 @@ public:
     // Whether Duplicate is for something other than the Grid's selection.
     [[nodiscard]] bool duplicates_in_detail() const
     {
-        return part_ == Part::chain || part_ == Part::modulation;
+        return part() == Part::chain || part() == Part::modulation;
     }
     void duplicate_in_detail()
     {
-        if (part_ == Part::chain) {
+        if (part() == Part::chain) {
             chain_.duplicate_selected();
         } else {
             modulation_.duplicate_shown();
@@ -296,17 +296,30 @@ private:
 
     void globalFocusChanged(juce::Component* focused) override
     {
-        const auto within = [focused](const juce::Component& part) {
-            return focused == &part || part.isParentOf(focused);
+        part_ = part_with(focused).value_or(part_);
+    }
+
+    // The part clicked last. The call above comes some time after the focus moved, and a key
+    // may come before it: so what has the focus now is looked at first.
+    [[nodiscard]] Part part() const
+    {
+        return part_with(juce::Component::getCurrentlyFocusedComponent()).value_or(part_);
+    }
+
+    // The part that `focused` is in; none for a menu or another window, which takes the
+    // focus for a while.
+    [[nodiscard]] std::optional<Part> part_with(const juce::Component* focused) const
+    {
+        const auto within = [focused](const juce::Component& of) {
+            return focused == &of || of.isParentOf(focused);
         };
-        // A menu or another window takes the focus for a while.
         if (focused == nullptr || !isParentOf(focused)) {
-            return;
+            return std::nullopt;
         }
-        part_ = within(grid_)         ? Part::grid
-                : within(chain_)      ? Part::chain
-                : within(modulation_) ? Part::modulation
-                                      : Part::other;
+        return within(grid_)         ? Part::grid
+               : within(chain_)      ? Part::chain
+               : within(modulation_) ? Part::modulation
+                                     : Part::other;
     }
 
     Part part_ = Part::grid;
