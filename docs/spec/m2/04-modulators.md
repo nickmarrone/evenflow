@@ -50,8 +50,6 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): four more Modulat
 
 ## Random
 
-All of this section is *(proposed)*.
-
 - **RND-1** The random Modulator puts out motion that never repeats. It is bipolar, and its *Character* says how it moves:
   - *Drift* (default): slow and smooth. It goes on a curve, without a corner, from one random value to the next, one for each step of its Rate.
   - *Wander*: smooth, but each value lies near the one before, so it stays in one region for a while and then moves on.
@@ -60,9 +58,10 @@ All of this section is *(proposed)*.
 - **RND-2** *Rate*: the length of a step, synced from 1/64 note to 8 bars, dotted and triplet values included, default 1/2 note; or free from 0.01 to 20 steps a second.
 - **RND-3** *Glide*: 0–100 %, default 0, with Hold: the part of each step spent moving in a straight line from the value before, as in the step sequencer (SEQ-5). The other Characters are smooth already and don't use it.
 - **RND-4** *Step Size*: 1–100 %, default 25 %, with Wander: the furthest a value may be from the one before, as a part of the whole range. A value that would pass an end is turned back from it, so that Wander does not stick there.
-- **RND-5** Every random Modulator has a sequence of its own, and a copy has another than its original. The sequence belongs to the Project: it is the same each time the Project is played from the start, rendered or opened again.
+- **RND-5** Every random Modulator has a sequence of its own, and a copy has another than its original. The sequence belongs to the Project: it is the same each time the Project is played from the start, rendered or opened again, until it is reseeded (RND-8).
 - **RND-6** Synced, Drift, Turbulence and Hold take their position from the transport, as an LFO does ([LFO-7](../m1/09-modulation.md)), so a place in the song always has the same value. Wander depends on what came before, so after a jump it goes on from the value it had. Free, it starts with its trigger (MOD-21).
 - **RND-7** A change of Character, Glide or Step Size, or from a synced Rate to a free one, is heard without a click.
+- **RND-8** *Reseed*: a button that gives the Modulator a new sequence, with its settings as they were. It is an edit: it is saved with the Project, and undo brings the old sequence back. It is heard without a click *(proposed)*.
 
 ## Per-voice modulation
 
@@ -88,9 +87,7 @@ One *voice* is one note played by an Instrument, from its start until its sound 
 2. **Per-note modulation in VST3.** The format has a few per-note controls (such as volume, pan and tuning), which plugins may or may not offer, and no per-note form of ordinary parameters. *Decided:* leave them for milestone 5, with MPE, which needs the same work; until then VST3 parameters are mono.
 3. **Synced envelope times.** *Decided:* not now; a synced step sequencer with glide, or an LFO, does that job.
 4. **One more Modulator the user draws freely.** Not in the outline. *Decided:* wait for Clip Modulation in milestone 3, whose curve editor it would share.
-
-## To decide
-
-5. **A random Modulator** (RND). It overlaps with two things that are there: the LFO's *random* waveform, which is Hold without Glide, and the sequencer's *Randomness*. *Proposal:* keep both, since Projects use them, and add this one for the smooth motion that neither has.
-6. **Wander after a jump** (RND-6). *Proposal:* as written. The other way, a value fixed to each place in the song, would need the whole walk from the start to be worked out at every jump, or a walk that breaks at fixed places.
-7. **A copy in each voice** (VOX-1). *Proposal:* yes, each note with a sequence of its own.
+5. **A random Modulator** (RND) beside the LFO's *random* waveform and the sequencer's *Randomness*. *Decided:* keep both, since Projects use them, and add this one for the smooth motion that neither has.
+6. **Wander after a jump** (RND-6). *Decided:* it goes on from the value it had. A value fixed to each place in the song would need the whole walk from the start to be worked out at every jump, or a walk that breaks at fixed places.
+7. **A random Modulator in each voice** (VOX-1). *Decided:* yes, each note with a sequence of its own.
+8. **Another sequence** (RND-8). *Decided:* there is a way to reseed.
