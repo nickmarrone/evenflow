@@ -5,7 +5,7 @@
 - **DEV-1** Every built-in device and every plugin has two *states*, A and B. Both start out the same. A switch goes from one to the other, and *Copy to the other* makes them equal. Both are saved with the Project. Going from one to the other is an undo step, and for a built-in device is heard without a click *(proposed)*.
   - *Detail (proposed).* A plugin plays on in the state it is in until the other has loaded. Meanwhile its parameters cannot be changed, and its window, if open, closes and opens again with the other.
   - *Detail (proposed).* The states hold a device's settings or a plugin's own state. Whether the device is switched on, and what its sidechain listens to, are the same in both. Stacks and the devices for CV have no states.
-  - *Detail (proposed).* *Copy to the other* is an undo step for a built-in device. For a plugin it is not, as its settings are not in the document ([PRJ-13](../m1/08-project.md)): its state B is in `state/<id>-b.bin`.
+  - *Detail (proposed).* *Copy to the other* is an undo step. A plugin's state B is in `state/<id>-b.bin` ([PRJ-13](../m1/08-project.md)).
 - **DEV-2** Mappings belong to the device, not to a state, so they are the same in A and B *(proposed)*.
 - **DEV-3** A *preset* is a file that holds the settings of one device, plugin, Stack or Modulator. The user saves one under a name, loads one onto a device of the same kind, or adds a device from it. Loading one is one undo step.
 - **DEV-4** A plugin's preset holds its whole state and its panel (PLG-70). A Stack's holds its Layers with everything in them, its Macros, its Modulators, and the mappings that stay inside it. Mappings from or to anything outside are left out of a preset, and so are media files.

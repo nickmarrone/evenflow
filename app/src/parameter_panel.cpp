@@ -50,7 +50,7 @@ public:
         keep_focus_away(slider_);
         slider_.setTooltip("Double-click for the default");
         slider_.setValue(row.value, juce::dontSendNotification);
-        slider_.onValueChange = [this, &panel] { panel.edited(id_, slider_.getValue()); };
+        slider_.onValueChange = [this, &panel] { panel.edited(id_, slider_.getValue(), slider_.gesture()); };
         addAndMakeVisible(slider_);
 
         addChildComponent(modulated_.now);
@@ -192,10 +192,10 @@ juce::Component* ParameterPanel::refreshComponentForRow(int row, bool, juce::Com
     return current;
 }
 
-void ParameterPanel::edited(std::uint32_t id, double value)
+void ParameterPanel::edited(std::uint32_t id, double value, Gesture gesture)
 {
     // A slider callback: nothing may escape into JUCE (the model does not throw).
-    const std::string message = model_.set_value(id, value);
+    const std::string message = model_.set_value(id, value, gesture);
     said_.setText(juce::String(message), juce::dontSendNotification);
     // The model's own view of the value, kept for the search to come back to;
     // the rows are not rebuilt while the slider is held.

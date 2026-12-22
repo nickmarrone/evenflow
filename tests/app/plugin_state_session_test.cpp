@@ -15,10 +15,12 @@
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace evenflow::app;
@@ -305,5 +307,133 @@ TEST_CASE("A recovery copy keeps its plugins' state apart from the saved one, an
         SessionRig later(true);
         later.session.open(song);
         CHECK(gain_of(later.engine, device) == 4.0);
+    }
+}
+
+TEST_CASE("A change of a plugin's settings is undone, and is an unsaved change",
+          "[app][plugins][PRJ-30][PRJ-20]")
+{
+    SessionRig rig(true);
+    const DeviceId device = rig.add_effect();
+    rig.session.save_as(rig.files.path() / "Song");
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    const auto set = [&](double value, Gesture gesture = {}) {
+        REQUIRE(rig.session.editor().set_plugin_parameter(device, tp::param_gain, value, gesture));
+        rig.run_block();
+    };
+    // The plugin takes what it is sent with the next block.
+    const auto gain = [&] {
+        rig.run_block();
+        return gain_of(rig.engine, device);
+    };
+
+    const Gesture drag = Gesture::start();
+    set(-3.0, drag);
+    set(-9.0, drag);
+    CHECK(rig.session.has_unsaved_changes());
+    CHECK(rig.session.history().undo_name() == "Change Gain");
+
+    // Autosave writes it, once.
+    const fs::path copy =
+        autosave_state_folder(rig.session.project().folder()) / plugin_state_file_name(device, false);
+    rig.now += 61s;
+    rig.session.poll_autosave();
+    const fs::path document = autosave_document_path(rig.session.project().folder());
+    // The document is written last.
+    for (int n = 0; n < 1000 && !fs::exists(document); ++n) {
+        std::this_thread::sleep_for(10ms);
+    }
+    REQUIRE(fs::exists(document));
+    REQUIRE(fs::exists(copy));
+    fs::remove(copy);
+    rig.now += 61s;
+    rig.session.poll_autosave();
+    std::this_thread::sleep_for(200ms);
+    CHECK_FALSE(fs::exists(copy));
+
+    REQUIRE(rig.session.undo());
+    CHECK(gain() == 0.0);
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+    REQUIRE(rig.session.redo());
+    CHECK(gain() == -9.0);
+    rig.run_block();
+    rig.session.save();
+    CHECK_FALSE(rig.session.has_unsaved_changes());
+
+    // It is undone in the state in which it was made, whichever that is by then.
+    const TrackId track = rig.session.project().tracks().at(0).id;
+    const auto go_to = [&](bool b) {
+        rig.session.editor().edit("Switch A/B", [&] {
+            rig.session.project().change_device<PluginDevice>(
+                track, device, [b](PluginDevice& it) { it.in_b = b; });
+        });
+        rig.engine.update(rig.session.project());
+    };
+    go_to(true);
+    set(3.0);
+    go_to(false);
+    CHECK(gain() == -9.0);
+    REQUIRE(rig.session.editor().copy_plugin_state(device));
+    CHECK(rig.session.history().undo_name() == "Copy to the Other State");
+    REQUIRE(rig.session.undo()); // the copy
+    REQUIRE(rig.session.undo()); // back in B
+    CHECK(gain() == 3.0);
+    REQUIRE(rig.session.undo());
+    CHECK(gain() == -9.0);
+    const std::size_t all = rig.session.history().size();
+    REQUIRE(rig.session.editor().go_to(all));
+    CHECK(gain() == -9.0);
+    go_to(true);
+    CHECK(gain() == -9.0); // copied
+    REQUIRE(rig.session.editor().go_to(all - 2)); // in B, before the copy
+    CHECK(gain() == 3.0);
+}
+
+TEST_CASE("A plugin that was removed comes back with the settings it had",
+          "[app][plugins][PRJ-30][PRJ-13]")
+{
+    const PluginLoading loading = GENERATE(PluginLoading::blocking, PluginLoading::background);
+    SessionRig rig(true, loading);
+    const auto wait = [&] { REQUIRE(rig.engine.wait_for_plugin_loads(10s)); };
+    const DeviceId device = rig.add_effect();
+    // The plugin takes what it is sent with the next block.
+    const auto gain = [&] {
+        for (int n = 0; n < 4; ++n) {
+            rig.run_block();
+        }
+        return gain_of(rig.engine, device);
+    };
+    wait();
+    rig.session.save_as(rig.files.path() / "Song");
+    REQUIRE(rig.session.editor().set_plugin_parameter(device, tp::param_gain, -9.0));
+    rig.run_block();
+    const TrackId track = rig.session.project().tracks().at(0).id;
+    rig.session.editor().edit("Remove Device",
+                              [&] { rig.session.project().remove_device(track, device); });
+    rig.engine.update(rig.session.project());
+    REQUIRE(rig.session.undo());
+
+    SECTION("as it was removed")
+    {
+        wait();
+        CHECK(gain() == -9.0);
+    }
+    SECTION("and before that was changed, though it still loads")
+    {
+        REQUIRE(rig.session.undo());
+        // Saved now, it has the value already.
+        rig.session.save();
+        wait();
+        CHECK(gain() == 0.0);
+        rig.session.open(rig.files.path() / "Song");
+        wait();
+        CHECK(gain() == 0.0);
+    }
+    SECTION("or when both are undone at once")
+    {
+        REQUIRE(rig.session.redo());
+        REQUIRE(rig.session.editor().go_to(1));
+        wait();
+        CHECK(gain() == 0.0);
     }
 }

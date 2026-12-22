@@ -85,7 +85,8 @@ public:
     [[nodiscard]] std::vector<Modulated> add_destinations(
         DeviceId device, const std::vector<ModulationAmount>& amounts, DestinationValues& values);
     // The values the user set of the parameters that have been modulated by
-    // their value: what the plugin has may be wherever that moved them.
+    // their value: what the plugin has may be wherever that moved them. Also those on their
+    // way to the plugin, which gets them only when it plays.
     [[nodiscard]] std::vector<ParameterValue> held_values() const;
     // Before the instance plays: the values held when its state was saved.
     void hold(const std::vector<ParameterValue>& values) noexcept;

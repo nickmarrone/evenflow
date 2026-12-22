@@ -164,6 +164,8 @@ struct ResolvedPlugin {
 struct DevicePluginEdit {
     DeviceId device{};
     PluginEdit edit{};
+    // The parameter's value before a value came.
+    double before = 0.0;
 
     friend bool operator==(const DevicePluginEdit&, const DevicePluginEdit&) = default;
 };
@@ -288,6 +290,14 @@ public:
     [[nodiscard]] std::optional<std::string> other_state(DeviceId device) const;
     // Makes the other state the same as the one it is in. False if it has none to give.
     bool copy_to_other_state(DeviceId device);
+    // For undo and redo (PRJ-30). Sets a parameter in the state A or B in which it was
+    // changed: at once if the plugin is in that, otherwise as soon as it has loaded it. A
+    // Save before that has the value too.
+    void restore_parameter(DeviceId device, bool in_b, std::uint32_t parameter, double value);
+    // Makes the state A or B what `state` is. If the plugin is in that one, it is only done
+    // with `reload`: the next compile then loads it, as when it goes to its other state.
+    // Returns whether it was done.
+    bool restore_state(DeviceId device, bool in_b, std::optional<std::string> state, bool reload);
     // Those whose editor was open when they went to their other state, and which are ready
     // for it to open again. Each is told once.
     [[nodiscard]] std::vector<DeviceId> editors_to_reopen();
@@ -407,10 +417,11 @@ private:
         std::shared_ptr<LoadJob> job;
         bool in_b = false;        // the state it is in, or is to be in once it has loaded
         bool plugin_in_b = false; // the one `plugin` is in
+        bool restate = false; // its state is to be loaded again: restore_state()
         bool reopen_editor = false;
         [[nodiscard]] bool switching() const noexcept
         {
-            return plugin != nullptr && in_b != plugin_in_b;
+            return plugin != nullptr && (in_b != plugin_in_b || restate);
         }
         std::shared_ptr<SandboxCell> cell;    // the Sandbox it loads into or is in
         bool state_refused = false;
@@ -426,6 +437,19 @@ private:
 
     [[nodiscard]] const HeldStates* held_states(DeviceId device) const noexcept;
     HeldStates& hold_states(DeviceId device, bool in_b);
+    // Values that a state is to have once it has loaded: restore_parameter().
+    struct WaitingValue {
+        DeviceId id{};
+        bool in_b = false;
+        ParameterValue value{};
+    };
+    std::vector<WaitingValue> waiting_;
+    // `state`, A or B of the device, with those.
+    [[nodiscard]] std::optional<std::string> with_waiting(std::optional<std::string> state,
+                                                          DeviceId device, bool in_b) const;
+    // Its editor closes, to open again with the instance that is to come.
+    void close_for_reload(Entry& entry);
+    [[nodiscard]] bool is_in(DeviceId device, bool in_b) const noexcept;
     // One of its states as it is held, or else as its file has it.
     [[nodiscard]] std::optional<std::string> kept_state(DeviceId device, bool in_b) const;
     [[nodiscard]] std::vector<std::filesystem::path> state_folders() const;

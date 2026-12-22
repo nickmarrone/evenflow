@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace evenflow::app;
@@ -277,4 +278,45 @@ TEST_CASE("Of several parameters touched, the last one counts, until another Pro
     CHECK(session.touched()); // the same Project
     session.open(files.path() / "Song");
     CHECK_FALSE(session.touched());
+}
+
+TEST_CASE("A drag in the plugin's editor is one undo step, which goes back in the plugin",
+          "[app][PRJ-30][PLG-22][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
+    Rig rig(format, "edits");
+    const auto gain = [&] {
+        return rig.engine.plugins().parameter(rig.first, tp::param_gain)->value;
+    };
+    const double before = gain();
+    // The devices were added behind the history's back.
+    rig.session.history().record("Add");
+    const std::size_t steps = rig.session.history().size();
+    REQUIRE(rig.editors.open(rig.first) == "");
+    REQUIRE(wait_until([&] {
+        rig.tick();
+        return rig.session.history().size() > steps;
+    }, std::chrono::seconds(10)));
+    for (int n = 0; n < 40; ++n) {
+        rig.tick();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const double after = gain();
+    CHECK(after != Approx(before));
+    CHECK(rig.session.history().size() == steps + 1);
+    CHECK(rig.session.history().undo_name() == "Change Gain");
+    CHECK(rig.session.has_unsaved_changes());
+
+    // Whatever the plugin says to being sent the old value, there is still a redo.
+    REQUIRE(rig.session.undo());
+    for (int n = 0; n < 40; ++n) {
+        rig.tick();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(gain() == Approx(before));
+    REQUIRE(rig.session.history().can_redo());
+    REQUIRE(rig.session.redo());
+    rig.tick();
+    CHECK(gain() == Approx(after));
 }

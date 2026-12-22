@@ -38,6 +38,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <optional>
@@ -97,21 +98,25 @@ public:
     // Starts watching the Project kept in `folder`, whose document is
     // currently `saved_document` (as just opened or saved); the next
     // autosave is one interval after `now`.
-    void watch(std::filesystem::path folder, std::string saved_document, Time now);
+    // `revision` says how the plugins' settings are, which the document does not:
+    // another number after each change of them.
+    void watch(std::filesystem::path folder, std::string saved_document, Time now,
+               std::uint64_t revision = 0);
 
     // Stops writing recovery copies (the Project has no folder yet).
     void unwatch();
 
     // The Project was just saved: its document is `saved_document`, so the
     // recovery copy is stale and is removed (after any write still pending).
-    void saved(std::string saved_document, Time now);
+    void saved(std::string saved_document, Time now, std::uint64_t revision = 0);
 
     // Call regularly from the UI thread. If an interval has passed since the
-    // last autosave and the Project's document differs from the last saved or
-    // autosaved one, snapshots it and queues the write; returns true then.
+    // last autosave and the Project's document or `revision` differs from the last
+    // saved or autosaved one, snapshots it and queues the write; returns true then.
     // `states` gives the plugins' state for the copy (see above): asked here,
     // on the calling thread, only when a copy is written.
-    bool poll(const Project& project, Time now, const PluginStateSource& states = {});
+    bool poll(const Project& project, Time now, const PluginStateSource& states = {},
+              std::uint64_t revision = 0);
 
     // Whether a recovery copy made since the Project was opened or last saved
     // holds the state of the plugin of `device`: the latest there is, if the
@@ -134,6 +139,7 @@ private:
     std::chrono::seconds interval_;
     std::optional<std::filesystem::path> folder_;
     std::string last_document_;
+    std::uint64_t last_revision_ = 0;
     std::set<DeviceId> states_held_;
     Time next_;
     std::atomic<bool> failed_{false};

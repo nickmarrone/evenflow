@@ -105,7 +105,8 @@ std::vector<ParameterValue> PluginParameters::held_values() const
 {
     std::vector<ParameterValue> values;
     for (const Parameter& each : parameters_) {
-        if (each.held) {
+        if (each.held
+            || each.change.load(std::memory_order_acquire) == Parameter::Change::set) {
             values.push_back({.parameter = each.info.id, .value = each.info.value});
         }
     }

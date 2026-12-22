@@ -27,6 +27,7 @@ void Upkeep::tick() noexcept
             if (made.edit.kind == engine::PluginEdit::Kind::begin) {
                 session_.touch({made.device, made.edit.parameter});
             }
+            session_.editor().follow_plugin_edit(made);
         }
     } catch (...) {
         // Listing them allocates; those that follow still come.

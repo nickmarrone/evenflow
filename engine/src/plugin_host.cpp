@@ -176,6 +176,7 @@ void PluginHost::forget() noexcept
 {
     entries_.clear();
     held_states_.clear();
+    waiting_.clear();
     prune_cells();
 }
 
@@ -239,6 +240,8 @@ ResolvedPlugin PluginHost::resolve(const PluginDevice& device)
         entry.used = true;
         if (entry.in_b != device.in_b) {
             switch_state(entry, device);
+        } else if (entry.restate && entry.job == nullptr && !entry.crashed) {
+            load(entry, device);
         }
         if (entry.job != nullptr && entry.plugin == nullptr) {
             return {.plugin = nullptr, .loading = true, .latency = entry.latency};
@@ -319,11 +322,21 @@ void PluginHost::finish_load(Entry& entry)
     entry.job = nullptr;
     entry.plugin = std::move(job->result);
     entry.plugin_in_b = entry.in_b;
+    entry.restate = false;
     entry.state_refused = job->state_refused;
     entry.reload_folders.clear();
     if (job->crashed) {
         mark_crashed(entry);
         return;
+    }
+    if (entry.plugin != nullptr) {
+        std::erase_if(waiting_, [&](const WaitingValue& each) {
+            if (each.id != entry.id || each.in_b != entry.in_b) {
+                return false;
+            }
+            (void)entry.plugin->parameters().set(each.value.parameter, each.value.value);
+            return true;
+        });
     }
     if (entry.plugin == nullptr) {
         entry.cell = nullptr; // it did not load: nothing of it is in the Sandbox
@@ -425,8 +438,11 @@ std::vector<DevicePluginEdit> PluginHost::take_edits()
             if (of == entries_.end()) {
                 continue;
             }
+            const PluginParameter* const known =
+                of->plugin->parameters().find(made.edit.parameter);
+            const double before = known != nullptr ? known->value : 0.0;
             if (of->plugin->parameters().follow(made.edit)) {
-                edits.push_back({.device = of->id, .edit = made.edit});
+                edits.push_back({.device = of->id, .edit = made.edit, .before = before});
             }
         }
     }
@@ -440,7 +456,8 @@ PluginStateAnswer PluginHost::state(DeviceId device)
     if (entry == entries_.end() || entry->plugin == nullptr || entry->switching()) {
         // One that crashed may have moved on from there.
         return held != nullptr && (entry == entries_.end() || !entry->crashed)
-                   ? PluginStateAnswer{.state = held->states[held->in_b ? 1 : 0]}
+                   ? PluginStateAnswer{.state = with_waiting(held->states[held->in_b ? 1 : 0],
+                                                             device, held->in_b)}
                    : PluginStateAnswer{};
     }
     if (entry->state_refused) {
@@ -468,9 +485,10 @@ PluginStates PluginHost::states_to_copy(DeviceId device)
     const auto entry = std::ranges::find(entries_, device, &Entry::id);
     const HeldStates* const held = held_states(device);
     const bool in_b = entry != entries_.end() ? entry->in_b : held != nullptr && held->in_b;
-    PluginStates states{.present = state(device).state, .other = kept_state(device, !in_b)};
+    PluginStates states{.present = state(device).state,
+                        .other = with_waiting(kept_state(device, !in_b), device, !in_b)};
     if (!states.present) {
-        states.present = kept_state(device, in_b);
+        states.present = with_waiting(kept_state(device, in_b), device, in_b);
     }
     return states;
 }
@@ -478,7 +496,78 @@ PluginStates PluginHost::states_to_copy(DeviceId device)
 std::optional<std::string> PluginHost::other_state(DeviceId device) const
 {
     const HeldStates* const held = held_states(device);
-    return held != nullptr ? held->states[held->in_b ? 0 : 1] : std::nullopt;
+    return held != nullptr
+               ? with_waiting(held->states[held->in_b ? 0 : 1], device, !held->in_b)
+               : std::nullopt;
+}
+
+bool PluginHost::is_in(DeviceId device, bool in_b) const noexcept
+{
+    return std::ranges::any_of(entries_, [&](const Entry& entry) {
+        return entry.id == device && entry.plugin != nullptr && !entry.switching()
+               && entry.in_b == in_b;
+    });
+}
+
+void PluginHost::restore_parameter(DeviceId device, bool in_b, std::uint32_t parameter,
+                                   double value)
+{
+    if (is_in(device, in_b)) {
+        (void)set_parameter(device, parameter, value);
+        return;
+    }
+    const auto found = std::ranges::find_if(waiting_, [&](const WaitingValue& each) {
+        return each.id == device && each.in_b == in_b && each.value.parameter == parameter;
+    });
+    if (found != waiting_.end()) {
+        found->value.value = value;
+    } else {
+        waiting_.push_back({device, in_b, {.parameter = parameter, .value = value}});
+    }
+}
+
+bool PluginHost::restore_state(DeviceId device, bool in_b, std::optional<std::string> state,
+                               bool reload)
+{
+    if (is_in(device, in_b) && !reload) {
+        return false;
+    }
+    const auto entry = std::ranges::find(entries_, device, &Entry::id);
+    if (entry != entries_.end() && entry->in_b == in_b) {
+        // One on its way has the state from before.
+        close_for_reload(*entry);
+        entry->job = nullptr;
+        entry->restate = true;
+        changed_ = true;
+    }
+    std::erase_if(waiting_, [&](const WaitingValue& each) {
+        return each.id == device && each.in_b == in_b;
+    });
+    const bool is_in_b = entry != entries_.end() ? entry->in_b : !in_b;
+    hold_states(device, is_in_b).states[in_b ? 1 : 0] = std::move(state);
+    return true;
+}
+
+std::optional<std::string> PluginHost::with_waiting(std::optional<std::string> state,
+                                                    DeviceId device, bool in_b) const
+{
+    std::optional<PluginState> read;
+    for (const WaitingValue& each : waiting_) {
+        if (each.id != device || each.in_b != in_b || !state) {
+            continue;
+        }
+        if (!read && !(read = read_plugin_state(*state))) {
+            return state;
+        }
+        const auto found =
+            std::ranges::find(read->values, each.value.parameter, &ParameterValue::parameter);
+        if (found != read->values.end()) {
+            found->value = each.value.value;
+        } else {
+            read->values.push_back(each.value);
+        }
+    }
+    return read ? write_plugin_state(*read) : state;
 }
 
 bool PluginHost::copy_to_other_state(DeviceId device)
@@ -492,6 +581,19 @@ bool PluginHost::copy_to_other_state(DeviceId device)
     held.states[entry->in_b ? 1 : 0] = present;
     held.states[entry->in_b ? 0 : 1] = std::move(present);
     return true;
+}
+
+void PluginHost::close_for_reload(Entry& entry)
+{
+    if (editor_state(entry.id) != PluginEditorState::closed) {
+        // What is set in it from here on would go with the instance.
+        entry.reopen_editor = true;
+        try {
+            close_editor(entry.id);
+        } catch (const SandboxError&) {
+            // It goes with the instance in any case.
+        }
+    }
 }
 
 void PluginHost::switch_state(Entry& entry, const PluginDevice& device)
@@ -511,18 +613,10 @@ void PluginHost::switch_state(Entry& entry, const PluginDevice& device)
     if (!held.states[to]) {
         held.states[to] = other ? other : left;
     }
-    if (editor_state(entry.id) != PluginEditorState::closed) {
-        // What is set in it from here on would go with the instance.
-        entry.reopen_editor = true;
-        try {
-            close_editor(entry.id);
-        } catch (const SandboxError&) {
-            // It goes with the instance in any case.
-        }
-    }
+    close_for_reload(entry);
     held.in_b = device.in_b;
     entry.in_b = device.in_b;
-    if (entry.plugin != nullptr && entry.plugin_in_b == entry.in_b) {
+    if (entry.plugin != nullptr && entry.plugin_in_b == entry.in_b && !entry.restate) {
         entry.job = nullptr; // back before the other was ready
     } else if (entry.plugin != nullptr || entry.job != nullptr) {
         load(entry, device);
@@ -672,6 +766,17 @@ std::vector<DeviceId> PluginHost::loading_devices() const
 
 void PluginHost::end_compile() noexcept
 {
+    try {
+        for (const Entry& entry : entries_) {
+            if (!entry.used && entry.plugin != nullptr) {
+                // Undo may bring the device back, as the user left it.
+                (void)hold_states(entry.id, entry.in_b);
+                (void)state(entry.id);
+            }
+        }
+    } catch (...) {
+        // Out of memory: it would come back as its file has it.
+    }
     std::erase_if(entries_, [](const Entry& entry) { return !entry.used; });
     prune_cells();
     changed_ = false;

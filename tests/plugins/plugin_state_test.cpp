@@ -414,3 +414,26 @@ TEST_CASE("A plugin plays its old state until the other has loaded",
     CHECK(gain_of(rig.engine, device) == -9.0);
     CHECK(plugins.set_parameter(device, tp::param_gain, -8.0));
 }
+
+TEST_CASE("A parameter that was set is in the plugin's state before the plugin plays",
+          "[engine][PRJ-13][PLG-23][test_plugins][TEST-5]")
+{
+    tp::ScopedLog log;
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const DeviceId device = project.add_plugin_effect(track, recorder_effect());
+    {
+        Rig rig(project);
+        rig.engine.update(project);
+        REQUIRE(rig.engine.plugins().set_parameter(device, tp::param_gain, -9.0));
+        // No audio runs.
+        const auto state = rig.engine.plugins().state(device).state;
+        REQUIRE(state);
+        write_state_file(folder.path(), device, *state);
+    }
+    Rig rig(project);
+    rig.engine.update(project);
+    rig.run_block();
+    CHECK(gain_of(rig.engine, device) == -9.0);
+}

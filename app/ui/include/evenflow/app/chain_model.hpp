@@ -561,8 +561,7 @@ public:
     // Takes a built-in effect or a plugin from the one of its two states that it is in to
     // the other. A plugin plays on in the one until the other has loaded.
     std::string switch_state(const Target& target, engine::DeviceId device);
-    // Makes the other state the same as this one. For a plugin that is no undo step, as its
-    // settings are not in the document.
+    // Makes the other state the same as this one.
     std::string copy_to_other_state(const Target& target, engine::DeviceId device);
 
     // ---- A plugin's further outputs (PLG-61) --------------------------------

@@ -3,6 +3,7 @@
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/control_modulation.hpp>
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -24,6 +25,8 @@ struct ParameterSource {
     std::function<std::vector<engine::PluginParameter>(engine::DeviceId)> list;
     // Sends a value to the plugin; false if it could not be sent.
     std::function<bool(engine::DeviceId, std::uint32_t, double)> set;
+    // The same as an undo step (PRJ-30), if there is a history; then in place of `set`.
+    std::function<bool(engine::DeviceId, std::uint32_t, double, Gesture)> edit = {};
     // The value of one now, however it came to it, such as in the plugin's own
     // editor (PLG-22); nullopt if there is no such parameter. Without this, the
     // panel has the values it read or sent itself.
@@ -49,8 +52,8 @@ struct ParameterSource {
 //
 // A change is sent to the plugin at once, as the value moves, and reaches it as
 // a parameter event (PLG-23); the engine hands it to the audio thread without
-// blocking (RT-1). The values are not part of the Project, so no change is an
-// undo step or an unsaved change (the plugin's state is #49). view() has the
+// blocking (RT-1). The values are not in the document, but each change is an undo step
+// and an unsaved change (ParameterSource::edit). view() has the
 // parameters where the user or the plugin has put them by now, in the plugin's own
 // editor too (PLG-22), and where modulation has them; which parameters there are is
 // read when the panel is opened and on refresh(). A parameter can be mapped if
@@ -111,7 +114,8 @@ public:
     // user, or an empty string: it says why nothing was sent for a parameter
     // that is not listed, one that a Range mapping sets (MOD-5), a value that is
     // not a number, or a plugin that cannot take it.
-    std::string set_value(std::uint32_t id, double value);
+    // The values of one drag, passed with its Gesture, are one undo step.
+    std::string set_value(std::uint32_t id, double value, Gesture gesture = {});
     // Sets a parameter to the plugin's default for it.
     std::string reset(std::uint32_t id);
     // The click on a parameter while mapping: an Offset to it from the Source
