@@ -37,7 +37,7 @@ TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][
         app.wait_value(volume, "-6.0 dB");
         app.set(volume, "40");
         app.wait_value(volume, "6.0 dB");
-        app.drag_at(volume, {60, 13}, {2, 13});
+        app.drag_at(volume, {60, 13}, {-150, 13}); // 200 pixels are all of it
         app.wait_value(volume, "-inf dB");
         // The whole drag is one step.
         app.press("ctrl+z");
@@ -50,7 +50,7 @@ TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][
     app.set(pan, "-30");
     app.wait_value(pan, "-30%");
     app.drag_at(pan, {35, 13}, {95, 13});
-    app.wait_value(pan, "100%");
+    app.wait_value(pan, "30%");
     app.double_click_at(pan, {30, 13});
     app.wait_value(pan, "0%");
 }

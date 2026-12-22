@@ -40,7 +40,8 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 
 | Gesture | |
 | --- | --- |
-| Drag | Change the value |
+| Drag | Change the value, from where it is. The distance counts, not the length of the slider |
+| Shift+drag, Shift+wheel | Ten times finer. Press or let go of Shift while you drag |
 | Double-click the slider | Back to the default |
 | Double-click the number, type, Return | Set it exactly |
 

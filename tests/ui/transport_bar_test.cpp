@@ -151,7 +151,7 @@ TEST_CASE("The metronome has a switch and a volume", "[ui][TR-7]")
     app.set(volume, "25");
     app.wait_value(volume, "25%");
     app.drag_at(volume, {10, 18}, {60, 18});
-    app.wait_value(volume, "100%");
+    app.wait_value(volume, "50%");
 }
 
 TEST_CASE("The global launch quantization is chosen, and undone", "[ui][TR-10][PRJ-30]")
