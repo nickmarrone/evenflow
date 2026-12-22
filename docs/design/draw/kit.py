@@ -86,6 +86,9 @@ class Canvas:
         self.flat = [dict(kind='box', box=(0, 0, w, h), fill=fill, clip=(0, 0, w, h))]
         self.targets, self.cut = [], []
         self.map = None  # (tag, kind) of the Source that waits for a Destination
+        self.patch = None  # Patch view: a patch.Patch while it is on
+        self.held = ()  # the controls taken over by hand
+        self.cells = {}  # on the sheet of states: group -> [(state, box)]
 
     def _c(self, name):
         return {'$var': name} if name else 'none'
@@ -118,14 +121,19 @@ class Canvas:
         self._add(dict(type='ellipse', width=d, height=d, name=name, props=p), x, y)
         self.flat.append(dict(kind='box', box=(x, y, x + d, y + d), fill=fill, stroke=stroke, edge=edge, clip=self.stack[-1][3], name=name))
 
-    def path(self, x, y, d, fill=None, stroke=None, sw=2, name='Shape', box=None):
+    def path(self, x, y, d, fill=None, stroke=None, sw=2, name='Shape', box=None, opacity=None, dash=None):
         """box: the size of the drawn sign, given where its contrast has to be measured."""
         p = dict(fill=self._c(fill), strokeCap='round', strokeJoin='round')
         if stroke:
             p.update(stroke=self._c(stroke), strokeWeight=sw, strokeAlign='center')
         else:
             p['stroke'] = 'none'
-        self._add(dict(type='vector', path=d, name=name, props=p), x, y)
+        if dash:
+            p['dashes'] = dash
+        node = dict(type='vector', path=d, name=name, props=p)
+        if opacity is not None:
+            node['props']['opacity'] = opacity
+        self._add(node, x, y)
         if box:
             self.flat.append(dict(kind='sign', box=(x, y, x + box[0], y + box[1]), colour=fill or stroke, clip=self.stack[-1][3], name=name))
 

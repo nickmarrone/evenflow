@@ -16,9 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clips  # noqa: E402
 import devices  # noqa: E402
 import kit  # noqa: E402
+import patch  # noqa: E402
+import perform  # noqa: E402
 import projects  # noqa: E402
 import sheets  # noqa: E402
 import sources  # noqa: E402
+import states  # noqa: E402
 from frame import draw  # noqa: E402
 
 
@@ -52,6 +55,17 @@ def pictures():
     add('lower-9-source-1440x800', 1440, 800, small, tab='Source', content=sources.lfo, title=('LFO 1', 'Pad', 'source LFO'), add='+ Source')
     out.append(sources.others())
     add('lower-11-while-mapping-1440x800', 1440, 800, small, content=devices.eight, mapping=('L1', 'LFO'), more=(('Cancel mapping L1', 126),))
+    to = {'Pad volume': 'L1', 'Keys volume': 'F1', 'Frequency': 'L1', 'Cutoff': 'L1', 'Feedback': 'F1', 'Spread': 'E1'}
+    away = (('L1', 'Bass: CV level'), ('Q1', 'Pad: Layer Selector'), ('Q1', 'Acid: pitch'))
+    add('perform-1-controls-1440x800', 1440, 800, small, perform=True, lower_h=134, held=('Feedback',), more=(('Release all', 92),))
+    add('perform-2-devices-1440x800', 1440, 800, small, perform=True, lower_h=134, tab='Devices', content=perform.device_tiles, more=(('Clear sound of Pad', 134),))
+    add('perform-3-still-sounding-1440x800', 1440, 800, small, perform=True, still=perform.STILL)
+    add('perform-4-patch-view-1440x800', 1440, 800, small, perform=True, lower_h=134, view=lambda c: patch.Patch(c, 'L1', to, away, stub_at=(520, 641)))
+    add('states-1-patch-view-1440x800', 1440, 800, small, left=True, view=lambda c: patch.Patch(c, 'L1', to, away, all=True, opacity=.45, stub_at=(780, 524)))
+    add('states-2-dragging-a-cable-1440x800', 1440, 800, small, view=lambda c: patch.Patch(c, 'L1', to, away, opacity=.3, drag='Resonance', stub_at=(560, 524)))
+    add('states-3-problems-1440x800', 1440, 800, small, problems=[q[:2] for q in perform.PROBLEMS], after=perform.problem_list)
+    add('states-4-keyboard-focus-1440x800', 1440, 800, small, after=perform.focus_on('Resonance'))
+    out.append(states.sheet())
     return out
 
 
@@ -105,7 +119,7 @@ def main():
         f.command('variable.create', collection='Colours', name=n, type='color', value=v)
     page = f.command('page.list')
     page = (page.get('pages') if isinstance(page, dict) else page)[0]['id']
-    f.command('page.rename', id=page, name='The frame')
+    f.command('page.rename', id=page, name='Main window')
     f.command('page.setBackground', color='#0b1f1a')
     x = y = row = 0
     for c in cs:
@@ -116,6 +130,10 @@ def main():
         f.picture(i, os.path.join(folder, c.name + '.png'))
         x, row = x + c.w + 120, max(row, c.h)
         print('drawn', c.name)
+        if c.cells:
+            shade = os.path.join(folder, 'states-6-every-state-in-grey.png')
+            states.grey(os.path.join(folder, c.name + '.png'), shade)
+            bad += states.told_apart(c, shade)
     path = os.path.join(folder, 'main-window.figcraft')
     if os.path.exists(path):
         os.remove(path)

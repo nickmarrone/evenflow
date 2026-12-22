@@ -97,12 +97,18 @@ def card_width(ps, H, picture=None, least=0):
     return width_for(ps, max(1, int((H - top - 1) // 34)), least)
 
 
-def folded(c, x, y, H, name, on=True, selected=False, w=40, level=.6):
+def folded(c, x, y, H, name, on=True, selected=False, w=40, level=.6, state=None):
     with c.area(name + ', folded', x, y, w, H, 'panel', r=4):
         fold_button(c, x + 6, y + 3, False)
         power(c, x + 7, y + 32, on, name)
-        c.text(x + 13, y + H - 10, name, 14, 600, 'ink' if on else 'muted', up=True)
-        if not on:
+        c.text(x + 11, y + H - 10, name, 14, 600, 'ink' if on else 'muted', up=True)
+        if state:  # in place of the level: Frozen, Loading, Crashed or Missing
+            bad = state in ('Crashed', 'Missing')
+            c.box(x + 21, y + 62, 16, H - 72, 'ink' if state == 'Frozen' else 'warning' if bad else None, r=2, stroke=None if state == 'Frozen' or bad else 'edge', dash=None if state == 'Frozen' or bad else [3, 3], name=state, edge=True)
+            c.text(x + 27, y + H - 16 + (0 if bad else 2), state, 12, 600, 'ink' if state == 'Loading' else 'ink on light', up=True)
+            if bad:
+                warn_sign(c, x + 25, y + 70, 8, 'ink on light')
+        elif not on:
             c.text(x + w / 2, y + 66, 'Off', 13, 600, 'muted', 'centre')
         else:
             meter_pair(c, x + 23, y + 64, H - 74, level, 5)

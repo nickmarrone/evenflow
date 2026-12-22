@@ -22,7 +22,7 @@ MACRO = [('Value', '62 %', .62), ('Set default', '', 'button')]
 # name, Offset or Range, strength or (least, most), curve, both ways, voices, note
 OF_LFO = [('Pad: volume', 'Offset', .3, .5, True, 'Mono', ''), ('Pad, Filter: Frequency', 'Offset', .24, .8, True, 'Mono', ''), ('Bass: CV level', 'Offset', .15, .5, False, 'Mono', '')]
 OF_ENVELOPE = [('Pad, Synth: Spread', 'Offset', .26, .5, False, 'Per voice', '')]
-OF_FOLLOWER = [('Pad, Delay: Feedback', 'Range', ('20 %', '70 %'), .5, False, 'Mono', ''), ('Keys: volume', 'Range', ('-24 dB', '-6 dB'), .2, False, 'Mono', '5 ms late')]
+OF_FOLLOWER = [('Pad, Delay: Feedback', 'Range', ('20 %', '70 %'), .5, False, 'Mono', ''), ('Keys: volume', 'Offset', .28, .2, False, 'Mono', '5 ms late')]
 OF_SEQUENCER = [('Pad: Layer Selector', 'Offset', .3, .5, False, 'Mono', ''), ('Acid: pitch of voice 1', 'Offset', .5, .5, True, 'Mono', '')]
 OF_MACRO = [('Pad, Filter: Frequency', 'Range', ('200 Hz', '8 kHz'), .5, False, 'Mono', ''), ('Pad, Filter: Drive', 'Range', ('0 dB', '12 dB'), .8, False, 'Mono', '')]
 OF_NOTE = [('Pad, Synth: Level', 'Offset', .4, .5, False, 'Per voice', '')]

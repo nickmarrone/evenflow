@@ -6,6 +6,7 @@ from kit import Canvas, text_width
 from parts import button, chip, cv_large, cv_row, field, fold_button, num, overview, play_sign, scene, segments, slider, slot, source_row, strip, tabs, track_head, volt_bar, warn_sign
 from projects import Track
 import devices
+import perform
 
 TOP, STATUS, GAP = 52, 30, 6
 
@@ -15,10 +16,10 @@ class Plan:
     strips keep only level, Mute and Solo, then the lower area gets shorter, and
     the Grid shrinks last."""
 
-    def __init__(self, w, h, perform, project, left=None, lower=None):
+    def __init__(self, w, h, perform, project, left=None, lower=None, patch=False):
         self.w, self.h, self.perform = w, h, perform
         self.left_open = left if left is not None else w >= 1600
-        self.left = 244 if self.left_open else 76 if perform else 40
+        self.left = 244 if self.left_open else 76 if perform else 64 if patch else 40
         self.scene_w = 146 if perform else 124
         self.col = (116 if w < 2200 else 128) if perform else (86 if w < 2200 else 100)
         self.rcol = 94 if perform else self.col
@@ -78,7 +79,7 @@ def widths(p, tracks, first=0):
     return [w + wider for w in ws], n
 
 
-def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device'):
+def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device', view=None, held=(), still=(), after=None, problems=None):
     if title and title[1].startswith('Scene'):
         project = copy.copy(project)
         project.selected_slot = None
@@ -88,16 +89,23 @@ def draw(name, w, h, project, perform=False, left=None, first=0, later=False, ta
         s = next(t for t in project.tracks if t.name == select)
         project.selected_slot = (select, 3)
         project.launch = (s.clips[3], s.colour, project.launch[2])
-    p = Plan(w, h, perform, project, left, lower_h)
+    p = Plan(w, h, perform, project, left, lower_h, bool(view))
     p.content, p.more, p.title, p.add = content, more, title, add
     c = Canvas(name, w, h)
-    c.map = mapping
+    c.map, c.patch, c.held, p.still = mapping, view and view(c), held, still
+    if problems:
+        project = copy.copy(project)
+        project.problems = problems
     transport(c, p, project, later)
     left_panel(c, p, project, later)
     if not p.filled:
         grid(c, p, project, first, later)
     lower(c, p, project, tab)
     status(c, p, project)
+    if c.patch:
+        c.patch.finish()
+    if after:
+        after(c, p, project)
     return c, p
 
 
@@ -149,11 +157,18 @@ def transport(c, p, pr, later):
         c.text(r + 29, 26, 'Lock', 14)
         c.target(r, 10, 62, 32, 'Lock')
         r -= 6 + 96
-        c.box(r, 10, 96, 32, 'field', r=3, stroke='edge', name='Patch view', edge=True)
-        c.dot(r + 8, 18, 16, 'nickel', name='Jack')
+        on = bool(c.patch)
+        c.box(r, 10, 96, 32, 'ink' if on else 'field', r=3, stroke=None if on else 'edge', name='Patch view', edge=True)
+        c.dot(r + 8, 18, 16, 'nickel dark' if on else 'nickel', name='Jack')
         c.dot(r + 12, 22, 8, 'well', name='Hole')
-        c.text(r + 30, 26, 'Patch view', 14)
+        c.text(r + 30, 26, 'Patch view', 14, 400, 'ink on light' if on else 'ink')
         c.target(r, 10, 96, 32, 'Patch view')
+        if on:
+            r -= 8 + 122
+            c.text(r, 12, 'Cables', 12, fill='muted')
+            segments(c, r, 21, [c.patch.tag, 'All'], 'All' if c.patch.all else c.patch.tag, 24, 13, [28, 30], 'Cables of')
+            slider(c, r + 66, 33, 52, c.patch.opacity, handle=(6, 13))
+            c.target(r + 64, 21, 56, 24, "The cables' opacity")
         r -= 6 + 138
         segments(c, r, 10, ['Perform', 'Build'], 'Perform' if p.perform else 'Build', 32, 15, [74, 64])
         end = r
@@ -236,6 +251,12 @@ def rail(c, p, pr, top, H):
         for s in rows:
             if y + 24 > end:
                 break
+            if c.patch:
+                chip(c, 6, y, 28, 24, s[0], s[1])
+                c.target(6, y, 28, 24, s[2])
+                c.patch.source(50 if big else 48, y + 12, s[0], s[1], bool(s[3]))
+                y += 28
+                continue
             chip(c, x, y, 28, 24, s[0], s[1])
             c.target(x, y, 28, 24, s[2])
             if big and x == 6:
@@ -441,6 +462,10 @@ def right(c, p, pr, timeline=False):
         x = x0 + 12
         if big:
             c.text(x, top + 16, 'Next', 16, fill='muted')
+            if p.still:
+                perform.still_sounding(c, x0, top, W, H, pr, p.still)
+                pr = copy.copy(pr)
+                pr.next = None
             if pr.next:
                 left, tr, now, then, bar = pr.next
                 c.text(x, top + 60, left, 76, 700, name='Countdown')
@@ -567,8 +592,8 @@ def lower(c, p, pr, tab):
         for k in range(3):
             c.box(r + 4, y + 15 + k * 4, 20, 2, 'edge', name='Grip', edge=k == 1)
         c.target(r, y + 7, 28, 26, 'Drag taller')
-        if not p.perform:
-            for label, wd in ((p.add, 82),) * bool(p.add) + tuple(p.more):
+        if p.more or not p.perform:
+            for label, wd in ((p.add, 82),) * bool(p.add and not p.perform) + tuple(p.more):
                 r -= wd + 8
                 button(c, r, y + 7, wd, 26, label)
         c.box(x0, y + 34, W, 1, 'line', name='Line')
@@ -596,21 +621,31 @@ def controls(c, x0, y, W, H):
     for i, (l, v, q, m) in enumerate(TILES[:n * rows]):
         x, yy = x0 + 8 + (i % n) * (w + 6), y + (i // n) * (h + 4)
         c.box(x, yy, w, h, 'panel', r=2, stroke='edge', name=l, edge=True)
-        vw = c.text(x + w - 9, yy + 15, v, 18, 700, align='right')
-        t = c.text(x + 9, yy + 15, l, 16, width=w - vw - 24 - (20 if m else 0))
-        if m:
+        jw = 24 if c.patch else 0
+        held = l in c.held
+        if jw:
+            c.patch.jack(x + w - 16, yy + 15, l)
+        vw = jw + c.text(x + w - 9 - jw, yy + (11 if held else 15), v, 18, 700, align='right')
+        t = c.text(x + 9, yy + (11 if held else 15), l, 16, width=w - vw - 24 - (20 if m and not jw else 0))
+        if held:
+            button(c, x + w - 78, yy + h - 25, 72, 22, 'Release ' + m[0], on=True, name=l + ' Release')
+            c.targets[-1] = (x + w - 78, yy + h - 26, x + w - 6, yy + h - 2, l + ' Release')
+        if m and not held and not jw:
             c.text(x + 9 + t + 6, yy + 15, m[0], 14, 700, 'source ' + m[1])
-        gy, gh, gw = yy + h - 13, 8, w - 18
+        gy, gh, gw = yy + h - 13, 8, w - 18 - (76 if held else 0)
         c.box(x + 9, gy, gw, gh, 'well', stroke='edge', name='Groove', edge=True)
         if not m:
             c.box(x + 9, gy, gw * q, gh, 'ink', name='Value')
+        elif held:
+            c.box(x + 9 + gw * m[3], gy - 2, gw * (m[4] - m[3]), gh + 4, None, stroke='source ' + m[1], sw=1.5, dash=[3, 3], name='Range, paused')
+            c.box(x + 6 + gw * q, gy - 3, 8, gh + 6, 'ink', r=1, name='Handle')
         elif m[2] == 'Offset':
             hatch(c, x + 9 + gw * m[3], gy, gw * (m[4] - m[3]), gh, 'source ' + m[1])
             c.box(x + 6 + gw * q, gy - 3, 7, gh + 6, 'ink', r=1, name='Handle')
         else:
             c.box(x + 9 + gw * m[3], gy, gw * (m[4] - m[3]), gh, 'source ' + m[1], name='Range')
             c.box(x + 6 + gw * q, gy - 3, 8, gh + 6, 'ground', r=1, stroke='ink', sw=2, name='Handle')
-        c.target(x, yy, w, h, l)
+        c.target(x, yy, w - (30 if jw else 0), h, l)
 
 
 # ---------------------------------------------------------------- the status bar

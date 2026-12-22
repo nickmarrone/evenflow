@@ -4,7 +4,7 @@
 
 class Track:
     def __init__(self, name, colour, gain=0., out='Main', kind='Audio', clips=(), playing=None, waiting=None, inactive=(), mark=None,
-                 group=None, depth=0, mute=False, solo=False, clips_over=False, volts=None, inp=None, pan=.5, sends=(), pre=(), tap='Post fx', delay='0', macros=()):
+                 group=None, depth=0, mute=False, solo=False, clips_over=False, volts=None, inp=None, pan=.5, sends=(), pre=(), tap='Post fx', delay='0', macros=(), nexts=(), modes=None, missing=(), hushed=False, safe=False, stops=None):
         self.__dict__.update(locals())
         del self.__dict__['self']
         self.members = []
@@ -45,10 +45,10 @@ def small():
         Track('Drums', A, -2, kind='Group', sends=(.2, 0)),
         Track('Kick', A, -3, 'Drums', clips=S('|Kick 4|Kick 4|Kick hard|Kick hard||Kick roll|Kick hard'), playing=(3, .55), group='Drums', depth=1, sends=(0, 0)),
         Track('Hats', A, -9.5, 'Drums', clips=S('||Hats 16|Hats open|Hats open||Hats 16|Hats open'), playing=(3, .55), group='Drums', depth=1, pan=.6, sends=(.3, .1)),
-        Track('Breaks', A, -7, 'Drums', clips=S('|||Amen cut|Amen full|||Amen full'), playing=(3, .27), inactive=(7,), group='Drums', depth=1, sends=(.1, .2)),
+        Track('Breaks', A, -7, 'Drums', clips=S('|||Amen cut|Amen full|||Amen full'), playing=(3, .27), nexts=(3,), inactive=(7,), group='Drums', depth=1, sends=(.1, .2)),
         Track('Bass', C, 0, 'CV 1 2', kind='CV', clips=S('|Root|Root|Walk|Walk|Root||Walk'), playing=(3, .55), volts=(1.25, 5.0)),
         Track('Acid', C, 0, 'CV 3 4', kind='CV', clips=S('||Line A|Line B|Line B||Line A|Line C'), playing=(3, .27), volts=(.58, 5.0), clips_over=True),
-        Track('Pad', B, -6.5, kind='MIDI', clips=S('Wash|Wash|Rise|Wide|Wide|Wash|Rise|Wide|Wash'), playing=(3, .82), mark=('L1', 'LFO', .55, .85), sends=(.6, .3), pre=(1,), macros=(('M1', .62, None), ('M2', .35, None))),
+        Track('Pad', B, -6.5, kind='MIDI', clips=S('Wash|Wash|Rise|Wide|Wide|Wash|Rise|Wide|Wash'), playing=(3, .82), nexts=(3,), mark=('L1', 'LFO', .55, .85), sends=(.6, .3), pre=(1,), macros=(('M1', .62, None), ('M2', .35, None))),
         Track('Keys', B, -10, kind='MIDI', clips=S('|Stabs||Stabs|Chords|Chords||Chords'), playing=(3, .55), mark=('F1', 'Follower', .4, .68), sends=(.4, .2)),
         Track('Vox', V, -4, clips=S('|Verse 1||Hook|Hook|Verse 2||Hook'), playing=(1, .27), waiting=(3, '0.2.2'), inp='In 1', sends=(.35, .5), delay='-12'),
         Track('Field', G, -14, clips=S('Rain|Rain||||Rain|Rain||Rain'), inp='In 3 4', sends=(.5, .1), mute=True),

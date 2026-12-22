@@ -1,6 +1,6 @@
 # Design of the main window
 
-**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The drawings are being made again ([#355](https://github.com/nickmarrone/evenflow/issues/355) to [#357](https://github.com/nickmarrone/evenflow/issues/357)) and wait for approval in [#358](https://github.com/nickmarrone/evenflow/issues/358). Nothing of the new look is built before that; until then the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which changes first ([#359](https://github.com/nickmarrone/evenflow/issues/359)). [PRODUCT.md](../../PRODUCT.md) says who it is for.
+**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The user approved the drawings on 2026-12-22 ([#358](https://github.com/nickmarrone/evenflow/issues/358)). Until the new look is built the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which changes first ([#359](https://github.com/nickmarrone/evenflow/issues/359)). [PRODUCT.md](../../PRODUCT.md) says who it is for.
 
 `main-window.figcraft` holds all the drawings and opens in FigCraft. The pictures are exported from it.
 
@@ -37,7 +37,23 @@
 
 [places-of-the-controls.md](places-of-the-controls.md) names the place of every control the app has.
 
-Patch view is still the drawing of 2026-12-15, until #357: [Patch view on](main-window-4-build-patch-view.png) and [a cable being dragged](main-window-5-build-connecting.png).
+## Perform, Patch view and every state (#357)
+
+| Picture | Shows |
+| --- | --- |
+| [1](perform-1-controls-1440x800.png) | Perform with *Controls*, two rows of them, and one taken over by hand |
+| [2](perform-2-devices-1440x800.png) | Perform with *Devices* |
+| [3](perform-3-still-sounding-1440x800.png) | Perform with *Still sounding* under the countdown |
+| [4](perform-4-patch-view-1440x800.png) | Perform with Patch view on |
+
+| Picture | Shows |
+| --- | --- |
+| [1](states-1-patch-view-1440x800.png) | Patch view in Build, with the cables of all Sources |
+| [2](states-2-dragging-a-cable-1440x800.png) | A cable being dragged from L1 to *Resonance* |
+| [3](states-3-problems-1440x800.png) | The list of problems, opened |
+| [4](states-4-keyboard-focus-1440x800.png) | Keyboard focus on *Resonance*, while the clip *Wide* is selected |
+| [5](states-5-every-state.png) | Every state of a Slot, Scene, track name, strip, Device, control, Source and the transport |
+| [6](states-6-every-state-in-grey.png) | The same in grey |
 
 ## What was agreed
 
@@ -67,7 +83,7 @@ It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px
 
 **Sources.** Three groups that fold: *This track*, *Notes and voices*, *Project*. A tag is a letter and a number, such as L1 or E2, and is shown wherever the Source is mapped. Tags are unique in the Project, but for the Sources of notes, which are N1 to N3 (velocity, pitch, random) on every track.
 
-**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
+**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. A cable hangs from its two plugs under its own weight, as in a rack: the further apart they are, the lower it sags. While it is dragged, it hangs from the pointer. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
 
 **Taking over.** Taking hold of a control that a Range drives pauses that mapping until *Release*, and the control shows clearly that it is held. The same rule is meant for automation.
 
@@ -81,9 +97,9 @@ It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px
 
 **Marks.** Each Modulator has a colour and a tag. An Offset is hatched around the value; a Range is a band with a hollow handle. Hatching means an Offset and nothing else. Only playing clips are filled solid; a waiting one is dashed, with its time left. No state is told by colour alone.
 
-## Proposed in the drawings
+## Agreed with the drawings
 
-The user saw the pictures of the frame on 2026-12-22 and agreed to go on with them. These points were not asked about one by one, and are for #358.
+The user approved all the drawings on 2026-12-22 (#358), after the patch cables were made to hang. With them they agreed to these points, which are what the new look is built to.
 
 - Sizes: the left panel folds by itself below 1600 px of width, and the user can open or fold it at any size. The smallest window is 1280 × 720.
 - While there is height, the strips keep their rows and scroll; when fewer than four of the rows find room they shrink to level, Mute and Solo.
@@ -91,7 +107,7 @@ The user saw the pictures of the frame on 2026-12-22 and agreed to go on with th
 - With more Returns than find room, the Returns scroll and Main stays.
 - The strip of all tracks also shows what plays (solid), waits (dashed), is muted (M) or clips (triangle), and has *+ Track* at its end.
 - *Stop all sound* has round ends, a crossed-out loudspeaker and its name in words. Record will stand left of Play, away from it.
-- A clip that is switched off has a struck-out play sign, in place of the hatching it had.
+- A clip that is switched off has a crossed circle in place of the play sign, and no hatching any more. A missing file has a warning sign there.
 - A Send before the fader has a hollow handle.
 - *Settings...* moves to the status bar, beside the audio status.
 - The rows of the strips that the frame's first pictures lacked: *Pre* or *Post* beside each Send, *Taken at* (Pre fx, Post fx or Post, in place of *Before effects*, *After effects* and *After the strip*) with *Mon*, *Delay* and the Macros. *Taken at* is there only when the input is another track. *Show all rows* brings them back where the strips have shrunk.
@@ -104,6 +120,20 @@ The user saw the pictures of the frame on 2026-12-22 and agreed to go on with th
 - The Scene tab also lists what launching the Scene does to each track.
 - The Source tab has the settings at the left and every mapping at the right.
 - While a Source waits for what it is to move, every setting it can move has a frame in the Source's colour and a plus; *Cancel mapping* or Esc ends it.
+- Taking over by hand: *Release* stands on the control, its Range is a dashed outline until then, and *Release all* is at the right of the tabs while anything is held.
+- *Devices* in Perform has *Clear sound of* the whole track at the right of the tabs. Beside *Freeze* the button is only called *Clear*.
+- With *Still sounding* the countdown gets smaller to make room. Feedback of 100 % or more is listed even while a clip plays.
+- Patch view: a jack is beside its control and takes the place of the tag there. The folded left panel is wider while Patch view is on in Build. The switch for all cables is two buttons, the selected Source's tag and *All*. In *All* the selected Source's cables are stronger.
+- A cable to something out of sight ends in a label beside the tabs of the lower area; a click goes there.
+- While a cable is dragged, every jack it may go to has a ring in the Source's colour.
+- The list of problems stands on the status bar's button, over the lower area, and has an action for each problem. The worst is first: a crash, CV clipping, a lost clock, a missing file, dropouts.
+- With two rows of controls open, Perform shows 7 Scenes on the laptop in place of 8.
+- Keyboard focus is a yellow line outside the control with a dark gap; selection is a white line on it. F6 goes from area to area, the arrows move inside one, Tab goes from control to control.
+- Slots have small marks for a Next Action and for the launch modes other than *Trigger*. The Next Action's mark gives way to a long name. Perform leaves them out: there the row *Next Actions* says more.
+- What waits to stop keeps its fill, with a square and the time left.
+- A control that does nothing at present, such as *Rate* while *Sync* is on, is dashed.
+- A muted track's **M** is filled; the **M** of a track that is silent because another is soloed is dashed. A Return that is solo safe has a line under its **S**.
+- *Tempo* says so when it follows a MIDI clock, and when that clock is lost.
 
 ## Typeface
 
@@ -113,7 +143,7 @@ IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [S
 
 ## Drawing and measuring
 
-The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/projects.py` has the invented Projects.
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/projects.py` has the invented Projects.
 
 ```sh
 python3 docs/design/draw/build.py --check   # only measures
@@ -121,11 +151,9 @@ python3 docs/design/draw/build.py ~/evenflow-drawings   # draws there, through F
 python3 docs/design/draw/places.py          # every control of tests/ui/controls.md has a place
 ```
 
-The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures.
+The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures. Cables are not measured: they lie over the names, which is what their opacity is for. When the pictures are drawn, it also compares every two states of a kind on the grey sheet, point by point, and fails when they hardly differ.
 
 ## Before it is built
 
-1. Perform, Patch view and every state (#357).
-2. The user approves the drawings (#358).
-3. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
-4. Build first, then Perform from the same parts.
+1. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
+2. Build first, then Perform from the same parts.
