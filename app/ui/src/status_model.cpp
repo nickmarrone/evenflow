@@ -227,7 +227,7 @@ void StatusModel::sync_crashed_plugins(const engine::PluginHost& host, const eng
     }
     const std::string why = "crashed or stopped answering";
     std::string message = std::to_string(crashed.size()) + " plugins " + why
-                          + ": they are silent until they are reloaded. Click to reload them";
+                          + ": they are silent until they are reloaded";
     if (crashed.size() == 1) {
         std::string name = "A plugin";
         const engine::Track* const track = project.track_with(crashed.front());
@@ -235,7 +235,7 @@ void StatusModel::sync_crashed_plugins(const engine::PluginHost& host, const eng
                 track != nullptr ? track->device<engine::PluginDevice>(crashed.front()) : nullptr) {
             name = plugin->name;
         }
-        message = name + " " + why + ": it is silent until it is reloaded. Click to reload it";
+        message = name + " " + why + ": it is silent until it is reloaded";
     }
     const std::uint64_t before = revision_;
     follow(engine::ProblemKind::sandbox_crash, message);
@@ -352,12 +352,70 @@ void StatusModel::follow_dropouts(std::uint64_t total)
     }
     const std::uint64_t more = total - dropouts_seen_;
     dropouts_seen_ = total;
+    dropouts_ += more;
     report({engine::ProblemKind::dropouts, 0, 0});
     // One was counted by the report.
     const auto entry = std::ranges::find_if(entries_, [](const Entry& one) {
         return one.problem.kind == engine::ProblemKind::dropouts;
     });
     entry->count += static_cast<int>(more - 1);
+}
+
+void StatusModel::reset_dropouts()
+{
+    dropouts_ = 0;
+    resolve(engine::ProblemKind::dropouts);
+}
+
+std::vector<StatusModel::Action> StatusModel::actions_for(const Entry& entry)
+{
+    switch (entry.problem.kind) {
+    case engine::ProblemKind::sandbox_crash: return {Action::reload};
+    case engine::ProblemKind::missing_media: return {Action::search_folder, Action::link_file};
+    case engine::ProblemKind::lost_sync:
+    case engine::ProblemKind::audio_device:
+    case engine::ProblemKind::plugin_scan: return {Action::settings};
+    case engine::ProblemKind::dropouts: return {Action::reset};
+    default: return {};
+    }
+}
+
+StatusModel::Wording StatusModel::worded(const Entry& entry)
+{
+    if (entry.problem.kind == engine::ProblemKind::dropouts) {
+        return {std::to_string(entry.count) + (entry.count == 1 ? " dropout" : " dropouts"),
+                "The sound was interrupted"};
+    }
+    Wording words{entry.message, {}};
+    // Most messages say what that means after a colon or a semicolon.
+    if (const auto at = entry.message.find_first_of(":;");
+        at != std::string::npos && at + 2 < entry.message.size() && entry.message[at + 1] == ' ') {
+        words.title = entry.message.substr(0, at);
+        words.detail = entry.message.substr(at + 2);
+        // Bytes of a UTF-8 letter are no lower-case letters here.
+        if (words.detail[0] >= 'a' && words.detail[0] <= 'z') {
+            words.detail[0] = static_cast<char>(words.detail[0] - 'a' + 'A');
+        }
+    }
+    if (entry.count > 1) {
+        words.title += " (x" + std::to_string(entry.count) + ")";
+    }
+    return words;
+}
+
+std::optional<std::filesystem::path> StatusModel::missing_file(const Entry& entry,
+                                                               const engine::Project& project)
+{
+    if (entry.problem.kind != engine::ProblemKind::missing_media) {
+        return std::nullopt;
+    }
+    for (const engine::OfflineMedia& media : project.offline_media()) {
+        if (!media.clips.empty()
+            && static_cast<std::uint32_t>(media.clips.front()) == entry.problem.subject) {
+            return media.file;
+        }
+    }
+    return std::nullopt;
 }
 
 std::vector<StatusModel::Entry> StatusModel::worst_first() const

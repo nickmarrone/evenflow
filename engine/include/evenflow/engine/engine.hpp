@@ -306,6 +306,8 @@ public:
     // std::invalid_argument, changing nothing, for an empty name, a name used
     // twice or an offset beyond max_midi_offset_ms.
     void set_midi_outputs(std::vector<MidiOutputPort> ports);
+    // Whether any of them sends clock while the transport plays.
+    [[nodiscard]] bool sends_clock() const noexcept;
 
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may

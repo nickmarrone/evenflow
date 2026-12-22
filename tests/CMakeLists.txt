@@ -68,6 +68,7 @@ add_executable(evenflow_tests
     app/sidechain_model_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
+    app/status_text_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp
     app/unsaved_changes_guard_test.cpp

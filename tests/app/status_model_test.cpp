@@ -293,3 +293,62 @@ TEST_CASE("Dropouts are one problem with their count", "[app][UI-58]")
     REQUIRE(status.entries().size() == 1);
     CHECK(status.entries().front().count == 1);
 }
+
+TEST_CASE("Resetting the dropouts counts them from none again", "[app][UI-57][UI-58]")
+{
+    StatusModel status;
+    status.follow_dropouts(3);
+    status.dismiss(status.entries().front().id);
+    CHECK(status.dropouts() == 3); // the bar still counts them
+    status.follow_dropouts(4);
+    status.reset_dropouts();
+    CHECK(status.entries().empty());
+    CHECK(status.dropouts() == 0);
+    status.follow_dropouts(4);
+    CHECK(status.dropouts() == 0);
+
+    // The audio was started again, and counts from none itself.
+    status.follow_dropouts(0);
+    status.follow_dropouts(2);
+    CHECK(status.dropouts() == 2);
+}
+
+TEST_CASE("Each problem offers what can be done about it", "[app][UI-58]")
+{
+    using Action = StatusModel::Action;
+    StatusModel status;
+    const auto actions = [&](ProblemKind kind) {
+        status.report({kind, 1, 0});
+        return StatusModel::actions_for(status.entries().back());
+    };
+    CHECK(actions(ProblemKind::sandbox_crash) == std::vector{Action::reload});
+    CHECK(actions(ProblemKind::missing_media)
+          == std::vector{Action::search_folder, Action::link_file});
+    CHECK(actions(ProblemKind::lost_sync) == std::vector{Action::settings});
+    CHECK(actions(ProblemKind::audio_device) == std::vector{Action::settings});
+    CHECK(actions(ProblemKind::dropouts) == std::vector{Action::reset});
+    CHECK(actions(ProblemKind::autosave).empty());
+}
+
+TEST_CASE("A problem says what happened, then what that means", "[app][UI-58]")
+{
+    StatusModel status;
+    const auto words = [&](const std::string& message) {
+        status.report({ProblemKind::project_file, static_cast<std::uint32_t>(message.size()), 0},
+                      message);
+        const auto said = StatusModel::worded(status.worst_first().front());
+        return std::pair{said.title, said.detail};
+    };
+    using Said = std::pair<std::string, std::string>;
+    CHECK(words("No audio: JACK: no server") == Said{"No audio", "JACK: no server"});
+    CHECK(words("Echo crashed: it is silent") == Said{"Echo crashed", "It is silent"});
+    CHECK(words("It is gone; 2 clips play silence") == Said{"It is gone", "2 clips play silence"});
+    CHECK(words("Could not open C:/Song") == Said{"Could not open C:/Song", ""});
+    CHECK(words("Ends with:") == Said{"Ends with:", ""});
+    CHECK(words("Echo crashed: it is silent") == Said{"Echo crashed (x2)", "It is silent"});
+
+    status.follow_dropouts(1);
+    CHECK(StatusModel::worded(status.worst_first().front()).title == "1 dropout");
+    status.follow_dropouts(3);
+    CHECK(StatusModel::worded(status.worst_first().front()).title == "3 dropouts");
+}

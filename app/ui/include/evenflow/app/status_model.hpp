@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -83,6 +84,11 @@ public:
     // the ones listed before (what the scan for plugins found).
     void replace(engine::ProblemKind kind, const std::vector<std::string>& messages);
 
+    // The file that a problem of missing media is about, as the clips of `project` name
+    // it; none for any other problem, or once no clip names it.
+    [[nodiscard]] static std::optional<std::filesystem::path>
+    missing_file(const Entry& entry, const engine::Project& project);
+
     // Another Project was opened: drops the problems that were about the one
     // before, and keeps the app's own (the audio device, the preferences).
     void project_replaced();
@@ -90,6 +96,11 @@ public:
     // Lists the dropouts there were since the last call, `total` being all there were
     // since the audio started, as one entry with their count.
     void follow_dropouts(std::uint64_t total);
+    // How many there were since they were last reset, also after the entry was
+    // dismissed.
+    [[nodiscard]] std::uint64_t dropouts() const noexcept { return dropouts_; }
+    // Counts them from none again, and drops their entry.
+    void reset_dropouts();
 
     void dismiss(int id);
     // Removes the entry for a problem that has been dealt with (the audio device
@@ -102,6 +113,17 @@ public:
     // missing file, dropouts, then all others; of two of a kind the one that happened
     // last.
     [[nodiscard]] std::vector<Entry> worst_first() const;
+
+    // What the user can do about a problem from the list (UI-58), beside dismissing it.
+    enum class Action : std::uint8_t { reload, search_folder, link_file, settings, reset };
+    [[nodiscard]] static std::vector<Action> actions_for(const Entry& entry);
+
+    // A problem's message in two parts: what happened, and what that means.
+    struct Wording {
+        std::string title;
+        std::string detail; // may be empty
+    };
+    [[nodiscard]] static Wording worded(const Entry& entry);
 
     // Changes whenever entries() does, so a view knows when to draw it again.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
@@ -130,7 +152,8 @@ private:
     std::vector<Entry> entries_;
     int next_id_ = 1;
     std::uint64_t reports_ = 0;
-    std::uint64_t dropouts_seen_ = 0;
+    std::uint64_t dropouts_seen_ = 0; // of the audio that runs
+    std::uint64_t dropouts_ = 0;
     std::uint64_t revision_ = 0;
     // The problems follow() was told hold, with their messages.
     std::map<engine::ProblemKind, std::string> followed_;
