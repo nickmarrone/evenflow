@@ -162,6 +162,30 @@ public:
         }
     };
 
+    // What of a random Modulator can be mapped, as its controls are laid out (RND-2 to
+    // RND-4).
+    enum class RandomSetting : std::uint8_t { rate, glide, step_size, level, bias };
+    static constexpr std::array random_settings{RandomSetting::rate, RandomSetting::glide,
+                                                RandomSetting::step_size, RandomSetting::level,
+                                                RandomSetting::bias};
+
+    struct RandomView {
+        engine::ModulatorId id{};
+        Target target;
+        // "Random 1", "Project Random 1", ... unless renamed.
+        std::string name;
+        engine::Modulator modulator;
+        // Its output now, -1 to +1, after Level and Bias; none until it is heard.
+        std::optional<double> output;
+        std::array<ControlModulation, random_settings.size()> modulation{};
+        std::vector<TriggerView> triggers{};
+        std::string trigger_name{};
+        [[nodiscard]] const engine::RandomModulator& settings() const
+        {
+            return *modulator.random();
+        }
+    };
+
     // What of a follower its controls show, as its panel lays them out: its
     // settings by engine::FollowerSetting, and Level and Bias (FOL-2 to FOL-6).
     static constexpr std::array follower_controls{
@@ -272,6 +296,7 @@ public:
         std::vector<EnvelopeView> envelopes;
         std::vector<SequencerView> sequencers;
         std::vector<FollowerView> followers;
+        std::vector<RandomView> randoms;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -405,6 +430,36 @@ public:
     // The click on one of its settings while mapping (MOD-19).
     std::string click_follower_setting(engine::ModulatorId follower, std::size_t setting);
 
+    // ---- Random Modulators (RND-1 to RND-8) -----------------------------------
+
+    // Adds a random Modulator after the target's others, and selects it.
+    std::string add_random(const Target& target);
+    // `value` is as its control shows it, and clamped to that. A rate makes it run
+    // freely (RND-2).
+    std::string set_random(const Target& target, engine::ModulatorId random,
+                           RandomSetting setting, double value, Gesture gesture = {});
+    std::string set_random_synced(const Target& target, engine::ModulatorId random, bool synced);
+    // Syncs it, a step this long.
+    std::string set_random_length(const Target& target, engine::ModulatorId random,
+                                  engine::LfoCycle length);
+    std::string set_random_character(const Target& target, engine::ModulatorId random,
+                                     engine::RandomCharacter character);
+    // Gives it a new sequence, its settings as they were (RND-8).
+    std::string reseed(const Target& target, engine::ModulatorId random);
+    // The click on one of its settings while mapping (MOD-19).
+    std::string click_random_setting(engine::ModulatorId random, RandomSetting setting);
+    // Whether the Character goes by it: Glide is Hold's, and Step Size Wander's.
+    [[nodiscard]] static bool uses(engine::RandomCharacter character,
+                                   RandomSetting setting) noexcept;
+    [[nodiscard]] static std::string character_name(engine::RandomCharacter character);
+    [[nodiscard]] static std::string random_setting_name(RandomSetting setting);
+    [[nodiscard]] static ControlSpec random_control(RandomSetting setting);
+    [[nodiscard]] static double random_control_value(const engine::Modulator& random,
+                                                     RandomSetting setting);
+    // What its control shows for the engine's value of it.
+    [[nodiscard]] static double random_control_from_setting(RandomSetting setting,
+                                                            double value) noexcept;
+
     // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
 
     // Removes the Modulator and its Amounts, as one step.
@@ -444,6 +499,7 @@ public:
     [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(EnvelopeSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(SequencerSetting setting) noexcept;
+    [[nodiscard]] static std::size_t setting_index(RandomSetting setting) noexcept;
     // What its control shows for the value its Destination has (MOD-6).
     [[nodiscard]] static double lfo_control_from_setting(LfoSetting setting,
                                                          double value) noexcept;
@@ -640,6 +696,9 @@ private:
     template <class Change>
     std::string change_sequencer(const Target& target, engine::ModulatorId sequencer,
                                  std::string name, Gesture gesture, Change&& change);
+    template <class Change>
+    std::string change_random(const Target& target, engine::ModulatorId random,
+                              std::string name, Gesture gesture, Change&& change);
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.

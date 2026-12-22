@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <exception>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -28,6 +29,7 @@ const char* const lfo_gone = "That Modulator is no longer in the Project.";
 const char* const not_lfo = "That Modulator is not an LFO.";
 const char* const not_envelope = "That Modulator is not an envelope.";
 const char* const not_sequencer = "That Modulator is not a step sequencer.";
+const char* const not_random = "That Modulator is not a random one.";
 const char* const not_follower = "That Modulator is not a follower.";
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const macro_gone = "That Macro is no longer in the Project.";
@@ -142,6 +144,27 @@ auto& sequencer_field_of(Modulator& modulator, ModulationModel::SequencerSetting
     case rate: return sequencer.rate_hz;
     case glide: return sequencer.glide;
     case randomness: return sequencer.randomness;
+    case level: return modulator.level;
+    case bias: break;
+    }
+    return modulator.bias;
+}
+
+// The same for a random Modulator's.
+double random_units_of(ModulationModel::RandomSetting setting) noexcept
+{
+    return setting == ModulationModel::RandomSetting::rate ? 1.0 : 100.0;
+}
+
+template <class Modulator>
+auto& random_field_of(Modulator& modulator, ModulationModel::RandomSetting setting) noexcept
+{
+    using enum ModulationModel::RandomSetting;
+    auto& random = *modulator.random();
+    switch (setting) {
+    case rate: return random.rate_hz;
+    case glide: return random.glide;
+    case step_size: return random.step_size;
     case level: return modulator.level;
     case bias: break;
     }
@@ -915,6 +938,26 @@ ModulationModel::View ModulationModel::view() const
                 list(modulator.id, view.sequencers.back().name);
                 continue;
             }
+            if (modulator.random() != nullptr) {
+                RandomView shown{.id = modulator.id,
+                                 .target = target,
+                                 .name = prefix + modulator.name,
+                                 .modulator = modulator,
+                                 .output = engine_.modulator_output(modulator.id),
+                                 .triggers = triggers_of(target)};
+                for (std::size_t n = 0; n < random_settings.size(); ++n) {
+                    shown.modulation[n] = control_modulation(
+                        project, engine_,
+                        engine::ModulatorSettingDestination{modulator.id,
+                                                            setting_index(random_settings[n])});
+                }
+                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
+                                                     &TriggerView::trigger);
+                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
+                view.randoms.push_back(std::move(shown));
+                list(modulator.id, view.randoms.back().name);
+                continue;
+            }
             if (modulator.envelope() != nullptr) {
                 EnvelopeView shown{.id = modulator.id,
                                    .target = target,
@@ -1568,6 +1611,191 @@ std::string ModulationModel::direction_name(engine::StepDirection direction)
     case engine::StepDirection::random_order: break;
     }
     return "Random";
+}
+
+// ---- Random Modulators -----------------------------------------------------------
+
+template <class Change>
+std::string ModulationModel::change_random(const Target& target, engine::ModulatorId id,
+                                           std::string name, Gesture gesture, Change&& change)
+{
+    return change_modulator(target, id, std::move(name), gesture,
+                            [&](engine::Modulator& modulator) -> std::string {
+                                engine::RandomModulator* const random = modulator.random();
+                                return random != nullptr ? std::forward<Change>(change)(*random)
+                                                         : std::string(not_random);
+                            });
+}
+
+std::string ModulationModel::add_random(const Target& target)
+{
+    if (find(target) == nullptr) {
+        return track_gone;
+    }
+    return edit("Add Random", [&]() -> std::string {
+        engine::Project& project = session_.project();
+        select(with_default(project.add_random(target.owner())));
+        return {};
+    });
+}
+
+std::string ModulationModel::set_random(const Target& target, engine::ModulatorId id,
+                                        RandomSetting setting, double value, Gesture gesture)
+{
+    if (std::string reason = refusal_while_driven(
+            session_.project(), engine::ModulatorSettingDestination{id, setting_index(setting)});
+        !reason.empty() && missing(target, id).empty()) {
+        return reason;
+    }
+    return change_modulator(target, id, "Change Random " + random_setting_name(setting), gesture,
+                            [&](engine::Modulator& modulator) -> std::string {
+                                if (modulator.random() == nullptr) {
+                                    return not_random;
+                                }
+                                if (std::isnan(value)) {
+                                    return could_not;
+                                }
+                                const ControlSpec control = random_control(setting);
+                                random_field_of(modulator, setting) =
+                                    std::clamp(value, control.min, control.max)
+                                    / random_units_of(setting);
+                                if (setting == RandomSetting::rate) {
+                                    modulator.random()->synced = false;
+                                }
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_random_synced(const Target& target, engine::ModulatorId id,
+                                               bool synced)
+{
+    return change_random(target, id, synced ? "Sync Random" : "Unsync Random", {},
+                         [&](engine::RandomModulator& random) -> std::string {
+                             random.synced = synced;
+                             return {};
+                         });
+}
+
+std::string ModulationModel::set_random_length(const Target& target, engine::ModulatorId id,
+                                               engine::LfoCycle length)
+{
+    return change_random(target, id, "Change Random Rate", {},
+                         [&](engine::RandomModulator& random) -> std::string {
+                             random.synced = true;
+                             random.length = length;
+                             return {};
+                         });
+}
+
+std::string ModulationModel::set_random_character(const Target& target, engine::ModulatorId id,
+                                                  engine::RandomCharacter character)
+{
+    return change_random(target, id, "Change Random Character", {},
+                         [&](engine::RandomModulator& random) -> std::string {
+                             random.character = character;
+                             return {};
+                         });
+}
+
+std::string ModulationModel::reseed(const Target& target, engine::ModulatorId id)
+{
+    return change_random(target, id, "Reseed Random", {},
+                         [&](engine::RandomModulator& random) -> std::string {
+                             // Drawn, not counted, so that reseeding after an undo
+                             // does not bring back the one just undone.
+                             std::random_device device;
+                             std::uniform_int_distribution<int> any(
+                                 0, engine::RandomModulator::max_sequence);
+                             const int before = random.sequence;
+                             while (random.sequence == before) {
+                                 random.sequence = any(device);
+                             }
+                             return {};
+                         });
+}
+
+std::string ModulationModel::click_random_setting(engine::ModulatorId random,
+                                                  RandomSetting setting)
+{
+    if (mapping() && mapping_->source == engine::ModulationSource{random}) {
+        mapping_.reset();
+        return "A random Modulator cannot modulate its own settings.";
+    }
+    return map_to(engine::ModulatorSettingDestination{random, setting_index(setting)}, lfo_gone);
+}
+
+std::size_t ModulationModel::setting_index(RandomSetting setting) noexcept
+{
+    using enum RandomSetting;
+    switch (setting) {
+    case rate: return engine::RandomSetting::rate;
+    case glide: return engine::RandomSetting::glide;
+    case step_size: return engine::RandomSetting::step_size;
+    case level: return engine::ModulatorSetting::level;
+    case bias: break;
+    }
+    return engine::ModulatorSetting::bias;
+}
+
+bool ModulationModel::uses(engine::RandomCharacter character, RandomSetting setting) noexcept
+{
+    return (setting != RandomSetting::glide || character == engine::RandomCharacter::hold)
+           && (setting != RandomSetting::step_size
+               || character == engine::RandomCharacter::wander);
+}
+
+std::string ModulationModel::character_name(engine::RandomCharacter character)
+{
+    switch (character) {
+    case engine::RandomCharacter::drift: return "Drift";
+    case engine::RandomCharacter::wander: return "Wander";
+    case engine::RandomCharacter::turbulence: return "Turbulence";
+    case engine::RandomCharacter::hold: break;
+    }
+    return "Hold";
+}
+
+std::string ModulationModel::random_setting_name(RandomSetting setting)
+{
+    using enum RandomSetting;
+    switch (setting) {
+    case rate: return "Rate";
+    case glide: return "Glide";
+    case step_size: return "Step Size";
+    case level: return "Level";
+    case bias: break;
+    }
+    return "Bias";
+}
+
+ControlSpec ModulationModel::random_control(RandomSetting setting)
+{
+    const double first =
+        random_control_value(engine::Modulator{.kind = engine::RandomModulator{}}, setting);
+    if (setting == RandomSetting::rate) {
+        return {.min = engine::RandomModulator::min_rate_hz,
+                .max = engine::RandomModulator::max_rate_hz,
+                .default_value = first,
+                .unit = "Hz",
+                .decimals = 2,
+                .curve = ControlSpec::Curve::logarithmic};
+    }
+    const double least = setting == RandomSetting::bias ? -100.0
+                         : setting == RandomSetting::step_size
+                             ? 100.0 * engine::RandomModulator::min_step_size
+                             : 0.0;
+    return {.min = least, .max = 100.0, .default_value = first, .unit = "%", .decimals = 0};
+}
+
+double ModulationModel::random_control_value(const engine::Modulator& random,
+                                             RandomSetting setting)
+{
+    return random_field_of(random, setting) * random_units_of(setting);
+}
+
+double ModulationModel::random_control_from_setting(RandomSetting setting, double value) noexcept
+{
+    return value * random_units_of(setting);
 }
 
 // ---- Followers -------------------------------------------------------------------

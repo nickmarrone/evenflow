@@ -18,7 +18,7 @@ Evenflow is a digital audio workstation for Linux. You put audio and MIDI clips 
 8. [Plugins and presets](plugins.md): Instruments, plugin effects, presets, and what happens when a plugin crashes
 9. [Effects](effects.md): the seven that come with Evenflow
 10. [Stacks](stacks.md): Layers side by side, split keyboards and Macros
-11. [Modulation](modulation.md): LFOs, envelopes, followers and step sequencers, and what they can move
+11. [Modulation](modulation.md): LFOs, envelopes, followers, step sequencers and random Modulators, and what they can move
 12. [CV and clock](cv-and-sync.md): eurorack, VCV Rack and MIDI clock
 13. [Settings](settings.md): every page of the settings window
 14. [Shortcuts and gestures](shortcuts.md): every key, and what the mouse does where

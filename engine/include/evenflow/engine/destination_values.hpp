@@ -71,6 +71,7 @@
 #include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/published.hpp>
+#include <evenflow/engine/random_player.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
@@ -305,6 +306,7 @@ private:
         std::optional<LfoPlayer> lfo{};
         std::optional<EnvelopePlayer> envelope{};
         std::optional<StepSequencerPlayer> sequencer{};
+        std::optional<RandomPlayer> random{};
         double value = 0.0;
         // Its output at the last frame it ran.
         double last = 0.0;
@@ -333,12 +335,14 @@ private:
         std::optional<LfoPlayer> lfo{};
         std::optional<EnvelopePlayer> envelope{};
         std::optional<StepSequencerPlayer> sequencer{};
+        std::optional<RandomPlayer> random{};
         std::optional<FollowerPlayer> follower{};
         // A Modulator's settings, as compiled, and its own Destinations: its Level,
         // its Bias, and its kind's settings.
         std::optional<Lfo> settings{};
         std::optional<Envelope> envelope_settings{};
         std::optional<StepSequencer> sequencer_settings{};
+        std::optional<RandomModulator> random_settings{};
         std::optional<Follower> follower_settings{};
         // A follower's: where it hears, from which point, and how late its sound is;
         // the sound of the run, and its delay line with where the next value goes.
@@ -532,12 +536,14 @@ private:
         EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
-    // Runs the LFO's waveform, the envelope or the step sequencer over the block,
-    // into `values`.
+    // Runs the LFO's waveform, the envelope, the step sequencer or the random
+    // Modulator over the block, into `values`.
     void run_lfo(Source& source, double* values, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void run_envelope(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     void run_sequencer(Source& source, double* values, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
+    void run_random(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
     // One that is per voice: its copies, then what is heard of them (VOX-4).
     void run_voices(Source& source, std::size_t frames, const ModulationTime& time,

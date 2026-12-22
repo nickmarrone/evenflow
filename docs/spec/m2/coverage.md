@@ -166,6 +166,14 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | SEQ-5 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-6 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-7 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-1 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-2 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-3 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-4 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-5 | `engine/random_modulator_test.cpp`, `engine/modulation_playback_test.cpp`, `engine/per_voice_modulation_test.cpp` |
+| RND-6 | `engine/random_modulator_test.cpp` |
+| RND-7 | `engine/random_modulator_test.cpp` |
+| RND-8 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `engine/modulation_playback_test.cpp`, `ui/modulation_view_test.cpp` |
 | VOX-1 | `engine/per_voice_modulation_test.cpp`, `engine/voice_modulation_test.cpp`, `ui/modulation_view_test.cpp` |
 | VOX-2 | `engine/per_voice_modulation_test.cpp`, `engine/note_voices_test.cpp`, `ui/modulation_view_test.cpp` |
 | VOX-3 | `plugins/per_note_modulation_test.cpp`, `engine/voice_modulation_test.cpp`, `ui/modulation_view_test.cpp` |

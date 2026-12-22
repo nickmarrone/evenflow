@@ -1026,6 +1026,11 @@ ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
     return add_modulator(owner, {.kind = StepSequencer{}});
 }
 
+ModulatorId Project::add_random(ModulatorOwner owner)
+{
+    return add_modulator(owner, {.kind = RandomModulator{}});
+}
+
 namespace {
 
 // The Modulator with this id among the Project's own, on Main or on one of `tracks`, or

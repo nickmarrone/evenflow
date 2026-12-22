@@ -9,7 +9,7 @@ Groups, Returns, Sends, sidechains and free routing to hardware outputs; Stacks 
 | [Launching and Next Actions](01-launching.md) | GRID-30 on, TR-13, NEXT |
 | [Groups, Returns, Sends and routing](02-routing.md) | GRP, SEND, SIDE, MIX-10 on, TRK-20 on, PLG-60 on, SIG-5, LAT-4 on |
 | [Stacks, Layers and Macros](03-stacks.md) | STK, MAC |
-| [Modulators and per-voice modulation](04-modulators.md) | MOD-17 on, ENV, FOL, SEQ, VOX |
+| [Modulators and per-voice modulation](04-modulators.md) | MOD-17 on, ENV, FOL, SEQ, RND, VOX |
 | [Devices, presets and plugin panels](05-devices-and-presets.md) | DEV, PLG-70 on |
 | [Built-in effects](06-effects.md) | FX, UTL, EQ, PEQ, CMP, FLT, DLY, RVB |
 | [Project, window and performance](07-project-ui-and-performance.md) | PRJ-40 on, UI-30 on, PERF-4 on |

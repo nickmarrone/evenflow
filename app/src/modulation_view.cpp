@@ -318,15 +318,16 @@ ModulationView::SourceRow::SourceRow(const engine::ModulationSource& shown,
         return;
     }
     if (modulator != nullptr
-        && (modulator->envelope() != nullptr || modulator->step_sequencer() != nullptr)) {
-        const bool envelope = modulator->envelope() != nullptr;
-        name.setTooltip(envelope ? "Shows this envelope's mappings"
-                                 : "Shows this step sequencer's mappings");
+        && (modulator->envelope() != nullptr || modulator->step_sequencer() != nullptr
+            || modulator->random() != nullptr)) {
+        const juce::String kind = modulator->envelope() != nullptr ? "envelope"
+                                  : modulator->random() != nullptr ? "random Modulator"
+                                                                   : "step sequencer";
+        name.setTooltip("Shows this " + kind + "'s mappings");
         trigger = std::make_unique<juce::Label>();
         trigger->setTooltip("What starts it; pick another in its panel");
         remove = std::make_unique<juce::TextButton>("x");
-        remove->setTooltip(envelope ? "Removes this envelope and its mappings"
-                                    : "Removes this step sequencer and its mappings");
+        remove->setTooltip("Removes this " + kind + " and its mappings");
         keep_focus_away(*remove);
         return;
     }
@@ -463,6 +464,24 @@ static const char* tooltip(ModulationModel::SequencerSetting setting)
     return "Bias: moves the sequencer up or down (double-click to reset)";
 }
 
+static const char* tooltip(ModulationModel::RandomSetting setting)
+{
+    using enum ModulationModel::RandomSetting;
+    switch (setting) {
+    case rate: return "Rate: new values a second, when it is not synced (double-click to reset)";
+    case glide:
+        return "Glide: with Hold, the part of each step spent sliding from the value before "
+               "(double-click to turn off)";
+    case step_size:
+        return "Step Size: with Wander, the furthest it goes from one value to the next "
+               "(double-click to reset)";
+    case level:
+        return "Level: how far it goes, for all its mappings (double-click to reset)";
+    case bias: break;
+    }
+    return "Bias: moves it up or down (double-click to reset)";
+}
+
 static const char* follower_tooltip(std::size_t setting)
 {
     using engine::FollowerSetting;
@@ -541,9 +560,19 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
             done(model_.add_follower(*view_.track));
         }
     };
+    add_project_random_.setTooltip(
+        "Adds a random Modulator to the Project, whichever track is selected");
+    add_project_random_.onClick = [this] { done(model_.add_random(view_.project)); };
+    add_track_random_.setTooltip("Adds a random Modulator to the selected track");
+    add_track_random_.onClick = [this] {
+        if (view_.track) {
+            done(model_.add_random(*view_.track));
+        }
+    };
     for (auto* button : {&add_project_lfo_, &add_track_lfo_, &add_project_envelope_,
                          &add_track_envelope_, &add_project_sequencer_, &add_track_sequencer_,
-                         &add_project_follower_, &add_track_follower_, &cancel_, &touched_}) {
+                         &add_project_follower_, &add_track_follower_, &add_project_random_,
+                         &add_track_random_, &cancel_, &touched_}) {
         keep_focus_away(*button);
     }
     addAndMakeVisible(title_);
@@ -555,6 +584,8 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
     addAndMakeVisible(add_track_sequencer_);
     addAndMakeVisible(add_project_follower_);
     addAndMakeVisible(add_track_follower_);
+    addAndMakeVisible(add_project_random_);
+    addAndMakeVisible(add_track_random_);
     addAndMakeVisible(panel_title_);
     addChildComponent(cancel_);
     addChildComponent(touched_);
@@ -697,6 +728,8 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
     addChildComponent(envelope_settings_);
     make_sequencer_settings();
     addChildComponent(sequencer_settings_);
+    make_random_settings();
+    addChildComponent(random_settings_);
     make_follower_settings();
     addChildComponent(follower_settings_);
     for (auto [view, list] : {std::pair{&source_view_, &source_list_},
@@ -985,6 +1018,106 @@ void ModulationView::make_sequencer_settings()
     }
 }
 
+void ModulationView::make_random_settings()
+{
+    character_.setTitle("Character");
+    for (const auto& word : engine::random_character_words) {
+        character_.addItem(ModulationModel::character_name(word.value),
+                           character_.getNumItems() + 1);
+    }
+    character_.setTooltip("Character: how it moves. Drift is slow and smooth, Wander stays near "
+                          "where it was, Turbulence has fast motion on top, and Hold jumps");
+    character_.on_choice = [this] {
+        const auto index = static_cast<std::size_t>(character_.getSelectedItemIndex());
+        edit_random([&](const auto& random) {
+            return model_.set_random_character(random.target, random.id,
+                                               engine::random_character_words.at(index).value);
+        });
+    };
+    random_length_.setTitle("Length");
+    for (const auto& word : engine::lfo_cycle_words) {
+        random_length_.addItem(juce::String(word.word.data(), word.word.size()),
+                               random_length_.getNumItems() + 1);
+    }
+    random_length_.setTooltip("Rate: how long it takes to a new value, in step with the transport");
+    random_length_.on_choice = [this] {
+        const auto index = static_cast<std::size_t>(random_length_.getSelectedItemIndex());
+        edit_random([&](const auto& random) {
+            return model_.set_random_length(random.target, random.id,
+                                            engine::lfo_cycle_words.at(index).value);
+        });
+    };
+    random_sync_.setTooltip("Keeps it in step with the transport, a new value each note value or "
+                            "some bars");
+    random_sync_.onClick = [this] {
+        edit_random([&](const auto& random) {
+            return model_.set_random_synced(random.target, random.id, !random.settings().synced);
+        });
+    };
+    random_trigger_.setTitle("Trigger");
+    random_trigger_.setTooltip("Trigger: what starts its sequence again, when it is not synced");
+    random_trigger_.on_choice = [this] {
+        const int index = random_trigger_.getSelectedItemIndex();
+        edit_random([&](const auto& random) {
+            if (index < 0 || static_cast<std::size_t>(index) >= random.triggers.size()) {
+                return std::string{};
+            }
+            return model_.set_trigger(random.target, random.id,
+                                      random.triggers[static_cast<std::size_t>(index)].trigger);
+        });
+    };
+    random_press_.setTooltip("Starts its sequence again, when it is not synced");
+    make_press_button(random_press_);
+    reseed_.setTooltip("Gives it a new random sequence, with the settings as they are; undo "
+                       "brings the old one back");
+    reseed_.onClick = [this] {
+        edit_random([&](const auto& random) { return model_.reseed(random.target, random.id); });
+    };
+    for (auto* button : {&random_sync_, &random_press_, &reseed_}) {
+        button->setColour(juce::TextButton::buttonOnColourId, juce::Colours::darkcyan);
+        keep_focus_away(*button);
+        random_settings_.addAndMakeVisible(*button);
+    }
+    for (ChoiceBox* const box : {&character_, &random_trigger_}) {
+        box->setMouseClickGrabsKeyboardFocus(false);
+        random_settings_.addAndMakeVisible(*box);
+    }
+    random_length_.setMouseClickGrabsKeyboardFocus(false);
+    random_settings_.addChildComponent(random_length_);
+    for (const auto setting : ModulationModel::random_settings) {
+        RandomControl& control =
+            *random_controls_.emplace_back(std::make_unique<RandomControl>(setting));
+        const juce::String name = ModulationModel::random_setting_name(setting);
+        control.label.setText(name, juce::dontSendNotification);
+        ValueSlider& slider = control.slider;
+        slider.setTitle(name);
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, text_box_width, row_height);
+        slider.setTooltip(tooltip(setting));
+        slider.onValueChange = [this, setting, &slider] {
+            edit_random([&](const auto& random) {
+                return model_.set_random(random.target, random.id, setting,
+                                            slider.getValue(), slider.gesture());
+            });
+        };
+        control.modulated.now.setTitle(name + " now");
+        control.modulated.now.setJustificationType(juce::Justification::centredRight);
+        control.modulated.map.setTitle("Map " + name);
+        control.modulated.map.setColour(juce::TextButton::buttonColourId, juce::Colours::darkcyan);
+        control.modulated.map.setTooltip("Modulates this setting with the Source picked");
+        keep_focus_away(control.modulated.map);
+        control.modulated.map.onClick = [this, setting] {
+            if (const ModulationModel::RandomView* const random = selected_random()) {
+                done(model_.click_random_setting(random->id, setting));
+            }
+        };
+        random_settings_.addAndMakeVisible(control.label);
+        random_settings_.addAndMakeVisible(slider);
+        random_settings_.addChildComponent(control.modulated.now);
+        random_settings_.addChildComponent(control.modulated.map); // over the slider
+    }
+}
+
 void ModulationView::make_follower_settings()
 {
     follower_source_.setTitle("Follows");
@@ -1145,6 +1278,11 @@ void ModulationView::refresh()
         // A delay, or its note value in its place.
         structure += follower.settings().delay_synced ? "s" : "";
     }
+    for (const auto& random : view_.randoms) {
+        structure += ",r" + std::to_string(static_cast<std::uint64_t>(random.id));
+        // A rate, or the length of a step in its place.
+        structure += random.settings().synced ? "s" : "";
+    }
     if (!view_.voices.empty()) {
         structure += ",v"
                      + std::to_string(static_cast<std::uint64_t>(view_.voices[0].source.device))
@@ -1240,6 +1378,14 @@ void ModulationView::rebuild()
     for (const auto& follower : view_.followers) {
         SourceRow& row = add_source(follower.id, &follower.modulator);
         row.remove->onClick = [this, target = follower.target, id = follower.id] {
+            done(model_.remove_modulator(target, id));
+        };
+        source_list_.addAndMakeVisible(*row.trigger);
+        source_list_.addAndMakeVisible(*row.remove);
+    }
+    for (const auto& random : view_.randoms) {
+        SourceRow& row = add_source(random.id, &random.modulator);
+        row.remove->onClick = [this, target = random.target, id = random.id] {
             done(model_.remove_modulator(target, id));
         };
         source_list_.addAndMakeVisible(*row.trigger);
@@ -1358,6 +1504,14 @@ const ModulationModel::SequencerView* ModulationView::selected_sequencer() const
     return found == view_.sequencers.end() ? nullptr : &*found;
 }
 
+const ModulationModel::RandomView* ModulationView::selected_random() const
+{
+    const auto found = std::ranges::find_if(view_.randoms, [this](const auto& random) {
+        return view_.selected == engine::ModulationSource{random.id};
+    });
+    return found == view_.randoms.end() ? nullptr : &*found;
+}
+
 const ModulationModel::FollowerView* ModulationView::selected_follower() const
 {
     const auto found = std::ranges::find_if(view_.followers, [this](const auto& follower) {
@@ -1379,6 +1533,9 @@ std::optional<ModulationView::SelectedModulator> ModulationView::selected_modula
     }
     if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
         return SelectedModulator{sequencer->target, sequencer->id, &sequencer->modulator};
+    }
+    if (const ModulationModel::RandomView* const random = selected_random()) {
+        return SelectedModulator{random->target, random->id, &random->modulator};
     }
     return std::nullopt;
 }
@@ -1404,6 +1561,14 @@ void ModulationView::edit_sequencer(Edit&& edit)
 {
     if (const ModulationModel::SequencerView* const sequencer = selected_sequencer()) {
         done(std::forward<Edit>(edit)(*sequencer));
+    }
+}
+
+template <class Edit>
+void ModulationView::edit_random(Edit&& edit)
+{
+    if (const ModulationModel::RandomView* const random = selected_random()) {
+        done(std::forward<Edit>(edit)(*random));
     }
 }
 
@@ -1445,18 +1610,20 @@ bool ModulationView::show_modulator()
     per_voice_.setToggleState(view_.per_voice, juce::dontSendNotification);
     bool relaid = per_voice_.isVisible() != view_.can_be_per_voice;
     per_voice_.setVisible(view_.can_be_per_voice);
-    relaid = show_lfo() || show_envelope() || show_sequencer() || show_follower() || relaid;
+    relaid = show_lfo() || show_envelope() || show_sequencer() || show_random() || show_follower()
+             || relaid;
     if (view_.per_voice) {
         // Its notes start it, and each has its own.
         for (juce::Component* const control :
              std::initializer_list<juce::Component*>{&retrigger_, &trigger_, &press_, &legato_,
-                                                     &sequencer_trigger_, &sequencer_press_}) {
+                                                     &sequencer_trigger_, &sequencer_press_,
+                                                     &random_trigger_, &random_press_}) {
             control->setEnabled(false);
         }
     } else {
         for (juce::Component* const control :
              std::initializer_list<juce::Component*>{&trigger_, &press_, &legato_,
-                                                     &sequencer_trigger_}) {
+                                                     &sequencer_trigger_, &random_trigger_}) {
             control->setEnabled(true);
         }
     }
@@ -1574,6 +1741,48 @@ bool ModulationView::show_sequencer()
             mappable && !(rate && settings.synced));
         if (!sequencer->modulation[n].driven) {
             control.slider.setEnabled(true);
+        }
+        relaid = relaid || moved;
+    }
+    return relaid;
+}
+
+bool ModulationView::show_random()
+{
+    const ModulationModel::RandomView* const random = selected_random();
+    if (random == nullptr) {
+        return false;
+    }
+    const engine::RandomModulator& settings = random->settings();
+    const auto character =
+        std::ranges::find(engine::random_character_words, settings.character,
+                          &engine::SettingWord<engine::RandomCharacter>::value);
+    character_.follow(static_cast<int>(character - engine::random_character_words.begin()) + 1);
+    const auto length = std::ranges::find(engine::lfo_cycle_words, settings.length,
+                                          &engine::SettingWord<engine::LfoCycle>::value);
+    random_length_.follow(static_cast<int>(length - engine::lfo_cycle_words.begin()) + 1);
+    random_sync_.setToggleState(settings.synced, juce::dontSendNotification);
+    random_press_.setEnabled(!settings.synced);
+    show_triggers(random_trigger_, random->triggers, random->modulator.trigger);
+    // Its own settings are no Destination for it; nor is a rate it does not use.
+    const bool mappable = view_.mapping.has_value()
+                          && *view_.mapping != engine::ModulationSource{random->id};
+    bool relaid = false;
+    for (std::size_t n = 0; n < random_controls_.size(); ++n) {
+        RandomControl& control = *random_controls_[n];
+        const bool rate = control.setting == ModulationModel::RandomSetting::rate;
+        control.slider.follow(
+            ModulationModel::random_control_value(random->modulator, control.setting));
+        const bool moved = control.modulated.show(
+            control.slider, random->modulation[n],
+            [&control](double value) {
+                return control.slider.getTextFromValue(
+                    ModulationModel::random_control_from_setting(control.setting, value));
+            },
+            mappable && !(rate && settings.synced));
+        if (!random->modulation[n].driven) {
+            // Glide and Step Size do nothing for some Characters, and say so.
+            control.slider.setEnabled(ModulationModel::uses(settings.character, control.setting));
         }
         relaid = relaid || moved;
     }
@@ -1826,6 +2035,10 @@ void ModulationView::show_source(SourceRow& row, const std::string& name)
                                                            &ModulationModel::FollowerView::id);
                    follower != view_.followers.end()) {
             modulator = &follower->modulator;
+        } else if (const auto random =
+                       std::ranges::find(view_.randoms, *id, &ModulationModel::RandomView::id);
+                   random != view_.randoms.end()) {
+            modulator = &random->modulator;
         }
         if (modulator != nullptr) {
             // Its colour, and dimmed while it is off.
@@ -1863,6 +2076,7 @@ void ModulationView::show_values()
     add_track_envelope_.setEnabled(view_.track.has_value());
     add_track_sequencer_.setEnabled(view_.track.has_value());
     add_track_follower_.setEnabled(view_.track.has_value());
+    add_track_random_.setEnabled(view_.track.has_value());
     cancel_.setVisible(maps_from_elsewhere());
     show_touched();
     // The rows were built for these lists (refresh()).
@@ -1904,7 +2118,17 @@ void ModulationView::show_values()
         row.trigger->setText(juce::String::fromUTF8(follower.source_name.c_str()),
                              juce::dontSendNotification);
     }
-    const std::size_t modulators = sequencers + view_.followers.size();
+    const std::size_t followers = sequencers + view_.followers.size();
+    for (std::size_t n = 0; n < view_.randoms.size(); ++n) {
+        const auto& random = view_.randoms[n];
+        SourceRow& row = *sources_[followers + n];
+        show_source(row, random.name);
+        row.trigger->setText(random.settings().synced
+                                 ? juce::String("Synced")
+                                 : juce::String::fromUTF8(random.trigger_name.c_str()),
+                             juce::dontSendNotification);
+    }
+    const std::size_t modulators = followers + view_.randoms.size();
     for (std::size_t n = 0; n < view_.voices.size(); ++n) {
         show_source(*sources_[modulators + n], view_.voices[n].name);
     }
@@ -2062,6 +2286,11 @@ void ModulationView::resized()
     add_track_follower_.setBounds(header.removeFromRight(120));
     header.removeFromRight(4);
     add_project_follower_.setBounds(header.removeFromRight(130));
+    left.removeFromTop(row_gap);
+    header = left.removeFromTop(title_height);
+    add_track_random_.setBounds(header.removeFromRight(120));
+    header.removeFromRight(4);
+    add_project_random_.setBounds(header.removeFromRight(130));
     auto panel_header = area.removeFromTop(title_height);
     cancel_.setBounds(panel_header.removeFromRight(64));
     if (touched_.isVisible()) {
@@ -2074,7 +2303,10 @@ void ModulationView::resized()
     const bool envelope = selected_envelope() != nullptr;
     const ModulationModel::SequencerView* const sequencer = selected_sequencer();
     const ModulationModel::FollowerView* const follower = selected_follower();
-    modulator_header_.setVisible(lfo || envelope || sequencer != nullptr || follower != nullptr);
+    const ModulationModel::RandomView* const random = selected_random();
+    modulator_header_.setVisible(lfo || envelope || sequencer != nullptr || follower != nullptr
+                                 || random != nullptr);
+    random_settings_.setVisible(random != nullptr);
     follower_settings_.setVisible(follower != nullptr);
     lfo_settings_.setVisible(lfo);
     envelope_settings_.setVisible(envelope);
@@ -2217,6 +2449,38 @@ void ModulationView::resized()
         const int width = line.getWidth();
         sequencer_sync_.setBounds(line.removeFromLeft(width * 3 / 10).withTrimmedRight(row_gap));
         sequencer_press_.setBounds(line.removeFromLeft(width * 2 / 5));
+    }
+    if (random != nullptr) {
+        // How it moves and what starts it, each before a line of its settings.
+        area.removeFromTop(row_gap);
+        random_settings_.setBounds(area.removeFromTop(2 * row_height + row_gap));
+        auto lines = random_settings_.getLocalBounds();
+        const bool synced = random->settings().synced;
+        juce::Rectangle<int> line;
+        int column_width = 0;
+        for (std::size_t n = 0; n < random_controls_.size(); ++n) {
+            if (n % columns == 0) {
+                line = lay_out_line(lines,
+                                    n == 0 ? static_cast<juce::Component&>(character_)
+                                           : random_trigger_,
+                                    140);
+                column_width = line.getWidth() / static_cast<int>(columns);
+            }
+            RandomControl& control = *random_controls_[n];
+            const auto cell = line.removeFromLeft(column_width);
+            lay_out_control(cell, control.label, control.slider, control.modulated);
+            if (control.setting == ModulationModel::RandomSetting::rate) {
+                // Synced, the length of a step in place of the rate.
+                control.slider.setVisible(!synced);
+                random_length_.setVisible(synced);
+                random_length_.setBounds(cell.withTrimmedLeft(label_width));
+            }
+        }
+        line.removeFromLeft(row_gap);
+        const int width = line.getWidth();
+        random_sync_.setBounds(line.removeFromLeft(width * 1 / 4).withTrimmedRight(row_gap));
+        random_press_.setBounds(line.removeFromLeft(width * 2 / 5).withTrimmedRight(row_gap));
+        reseed_.setBounds(line);
     }
     if (follower != nullptr) {
         // What it follows, where, and how it measures, each before a line of its

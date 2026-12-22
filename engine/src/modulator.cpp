@@ -259,6 +259,45 @@ constexpr std::array<EffectSetting, FollowerSetting::count> follower_settings{{
      .choices = delay_choices},
 }};
 
+constexpr std::array<EffectSettingChoice, random_character_words.size()> character_choices{{
+    {.word = "drift", .name = "Drift"},
+    {.word = "wander", .name = "Wander"},
+    {.word = "turbulence", .name = "Turbulence"},
+    {.word = "hold", .name = "Hold"},
+}};
+
+constexpr std::array<EffectSetting, RandomSetting::count> random_settings{{
+    lfo_settings[ModulatorSetting::level],
+    lfo_settings[ModulatorSetting::bias],
+    {.key = "character",
+     .name = "Character",
+     .type = EffectSetting::Type::list,
+     .max = last_of(character_choices.size()),
+     .choices = character_choices},
+    {.key = "rate_hz",
+     .name = "Rate",
+     .min = RandomModulator::min_rate_hz,
+     .max = RandomModulator::max_rate_hz,
+     .initial = RandomModulator::default_rate_hz,
+     .unit = "Hz",
+     .decimals = 2,
+     .curve = EffectSetting::Curve::logarithmic},
+    {.key = "synced", .name = "Sync", .type = EffectSetting::Type::flag, .initial = 1.0},
+    {.key = "length",
+     .name = "Length",
+     .type = EffectSetting::Type::list,
+     .max = last_of(cycle_choices.size()),
+     .initial = 16.0, // 1/2
+     .choices = cycle_choices},
+    {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2},
+    {.key = "step_size",
+     .name = "Step Size",
+     .min = RandomModulator::min_step_size,
+     .max = 1.0,
+     .initial = RandomModulator::default_step_size,
+     .decimals = 2},
+}};
+
 std::size_t nearest(double value, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     // A NaN is the first.
@@ -278,7 +317,8 @@ const char* modulator_kind_word(const ModulatorKind& kind) noexcept
     return std::holds_alternative<Envelope>(kind)        ? "envelope"
            : std::holds_alternative<StepSequencer>(kind) ? "step_sequencer"
            : std::holds_alternative<Follower>(kind)      ? "follower"
-                                                         : "lfo";
+           : std::holds_alternative<RandomModulator>(kind) ? "random"
+                                                           : "lfo";
 }
 
 const char* modulator_kind_name(const ModulatorKind& kind) noexcept
@@ -286,7 +326,8 @@ const char* modulator_kind_name(const ModulatorKind& kind) noexcept
     return std::holds_alternative<Envelope>(kind)        ? "Envelope"
            : std::holds_alternative<StepSequencer>(kind) ? "Sequencer"
            : std::holds_alternative<Follower>(kind)      ? "Follower"
-                                                         : "LFO";
+           : std::holds_alternative<RandomModulator>(kind) ? "Random"
+                                                           : "LFO";
 }
 
 std::string modulator_stem(const ModulatorKind& kind, bool projects)
@@ -316,6 +357,9 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
     }
     if (std::holds_alternative<Follower>(kind)) {
         return follower_settings;
+    }
+    if (std::holds_alternative<RandomModulator>(kind)) {
+        return random_settings;
     }
     return lfo_settings;
 }
@@ -383,6 +427,17 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
             return place_of(step_direction_words, sequencer->direction);
         case StepSequencerSetting::glide: return sequencer->glide;
         case StepSequencerSetting::randomness: return sequencer->randomness;
+        default: return 0.0;
+        }
+    }
+    if (const RandomModulator* const random = modulator.random()) {
+        switch (setting) {
+        case RandomSetting::character: return place_of(random_character_words, random->character);
+        case RandomSetting::rate: return random->rate_hz;
+        case RandomSetting::synced: return random->synced ? 1.0 : 0.0;
+        case RandomSetting::length: return place_of(lfo_cycle_words, random->length);
+        case RandomSetting::glide: return random->glide;
+        case RandomSetting::step_size: return random->step_size;
         default: return 0.0;
         }
     }
@@ -474,6 +529,30 @@ void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
         break;
     case StepSequencerSetting::glide: sequencer.glide = within(value, 0.0, 1.0); break;
     case StepSequencerSetting::randomness: sequencer.randomness = within(value, 0.0, 1.0); break;
+    default: break;
+    }
+}
+
+void set_random_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME
+{
+    switch (setting) {
+    case RandomSetting::character:
+        random.character =
+            random_character_words[nearest(value, random_character_words.size())].value;
+        break;
+    case RandomSetting::rate:
+        random.rate_hz =
+            within(value, RandomModulator::min_rate_hz, RandomModulator::max_rate_hz);
+        break;
+    case RandomSetting::synced: random.synced = nearest(value, 2) == 1; break;
+    case RandomSetting::length:
+        random.length = lfo_cycle_words[nearest(value, lfo_cycle_words.size())].value;
+        break;
+    case RandomSetting::glide: random.glide = within(value, 0.0, 1.0); break;
+    case RandomSetting::step_size:
+        random.step_size = within(value, RandomModulator::min_step_size, 1.0);
+        break;
     default: break;
     }
 }

@@ -729,3 +729,42 @@ TEST_CASE("A step sequencer moves a track's volume step by step, locked to the s
     (void)renderer.render(6400);
     check(0.0);
 }
+
+TEST_CASE("A random Modulator moves a track's volume, and reseeding it does not click",
+          "[engine][RND-5][RND-8][MOD-13]")
+{
+    const auto played = [](bool reseeded) {
+        Modulated mix;
+        const TrackId track = mix.add(-6.0);
+        const ModulatorId random = mix.project.add_random(track);
+        Modulator settings = mix.project.modulator(random);
+        settings.kind = RandomModulator{.length = {.bars = 0, .note = 16}};
+        mix.project.set_modulator(settings);
+        (void)mix.project.add_offset(random, TrackVolumeDestination{track}, 0.3);
+        mix.engine.update(mix.project);
+        OfflineRenderer renderer(mix.engine, stereo);
+        std::vector<double> volumes;
+        const auto render = [&] {
+            for (int n = 0; n < 100; ++n) {
+                (void)renderer.render(64);
+                volumes.push_back(mix.engine.modulated(TrackVolumeDestination{track}).value());
+            }
+        };
+        REQUIRE(mix.engine.transport().play());
+        render();
+        if (reseeded) {
+            settings.random()->sequence = 5;
+            mix.project.set_modulator(settings);
+            mix.engine.update(mix.project);
+        }
+        render();
+        return volumes;
+    };
+    const auto kept = played(false);
+    CHECK(played(false) == kept); // the same each time
+    const auto reseeded = played(true);
+    CHECK(std::vector(reseeded.begin(), reseeded.begin() + 100)
+          == std::vector(kept.begin(), kept.begin() + 100));
+    CHECK(reseeded.back() != kept.back());
+    CHECK(kept.front() != kept.back());
+}

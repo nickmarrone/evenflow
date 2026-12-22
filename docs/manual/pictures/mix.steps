@@ -100,6 +100,10 @@ click Modulation > + Track Sequencer
 wait Modulation > Steps
 move Modulation > Steps by 300,-40
 picture modulation-sequencer.png of Modulation
+click Modulation > + Track Random
+wait Modulation > Character
+choose Modulation > Character = Wander
+picture modulation-random.png of Modulation
 
 # An Instrument Stack with a split keyboard
 resize Untitled - Evenflow to 4880,1900

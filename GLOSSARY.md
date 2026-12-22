@@ -118,7 +118,7 @@ A separate process that runs plugins, so a crashing plugin cannot take the app d
 Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV.
 
 **Modulator**:
-A Modulation Source that generates its own signal: LFO, envelope, follower or step sequencer. It belongs to a Track, a Stack or the Project.
+A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random. It belongs to a Track, a Stack or the Project.
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.

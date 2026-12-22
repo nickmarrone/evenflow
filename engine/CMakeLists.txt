@@ -52,6 +52,8 @@ add_library(evenflow_engine
     src/lfo_player.cpp
     src/follower.cpp
     src/follower_player.cpp
+    src/random_modulator.cpp
+    src/random_player.cpp
     src/step_sequencer.cpp
     src/step_sequencer_player.cpp
     src/modulator.cpp

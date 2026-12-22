@@ -42,6 +42,7 @@ add_executable(evenflow_tests
     app/control_modulation_test.cpp
     app/mixer_model_test.cpp
     app/envelope_model_test.cpp
+    app/random_model_test.cpp
     app/sequencer_model_test.cpp
     app/follower_model_test.cpp
     app/milestone_2_project_test.cpp
@@ -159,6 +160,7 @@ add_executable(evenflow_tests
     engine/envelope_document_test.cpp
     engine/follower_test.cpp
     engine/follower_playback_test.cpp
+    engine/random_modulator_test.cpp
     engine/step_sequencer_test.cpp
     engine/envelope_player_test.cpp
     engine/envelope_playback_test.cpp

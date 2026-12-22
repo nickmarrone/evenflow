@@ -1,6 +1,6 @@
 # Modulation
 
-A **Modulator** moves a control by itself. There are four:
+A **Modulator** moves a control by itself. There are five:
 
 | | |
 | --- | --- |
@@ -8,6 +8,7 @@ A **Modulator** moves a control by itself. There are four:
 | [**Envelope**](#envelope) | Rises and falls once for each note or launch |
 | [**Follower**](#follower) | Goes by how loud a track is |
 | [**Step sequencer**](#step-sequencer) | Plays a row of values, one after another |
+| [**Random**](#random) | Moves by chance and never repeats, but plays the same each time |
 
 In Evenflow they can move nearly everything. This chapter shows it with an LFO; the others are mapped in the same way.
 
@@ -113,9 +114,24 @@ Click **+ Track Sequencer**, and draw across the steps. For one step, click it a
 - **Direction**: forward, backward, there and back, or in random order.
 - **Glide** slides from step to step, and **Randomness** mixes in chance.
 
+## Random
+
+![A random Modulator](pictures/modulation-random.png)
+
+Click **+ Track Random**, and choose under **Character** how it moves:
+
+- **Drift** goes slowly and smoothly to one random value after another.
+- **Wander** is smooth too, but stays near where it was for a while. **Step Size** is how far it may go at a time.
+- **Turbulence** is Drift with small, fast motion on top.
+- **Hold** jumps to a new value and stays there. **Glide** makes it slide.
+
+**Length** is the time to each new value. Without **Sync** it is a rate.
+
+A song sounds the same each time you play it from the start. If you don't like what chance has given you, click **Reseed** until you do; undo brings the one before back.
+
 ## One for each note
 
-On a MIDI Track, an envelope, an LFO or a step sequencer can have a copy for each note: tick **Per voice**. In a chord, each note then has its own movement from its own start. A new envelope on a MIDI Track is per voice from the beginning.
+On a MIDI Track, an envelope, an LFO, a step sequencer or a random Modulator can have a copy for each note: tick **Per voice**. In a chord, each note then has its own movement from its own start. A new envelope on a MIDI Track is per voice from the beginning.
 
 This needs a control that can differ from note to note:
 
