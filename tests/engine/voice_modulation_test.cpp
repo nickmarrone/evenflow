@@ -398,7 +398,8 @@ struct FourVoices {
 
 } // namespace
 
-TEST_CASE("Four voices each follow their own LFO", "[engine][VOX-1][VOX-3][CV-17]")
+TEST_CASE("Four voices each follow their own LFO",
+          "[engine][VOX-1][VOX-3][CV-17][acceptance][scenario-17]")
 {
     FourVoices rig;
     rig.map(rig.lfo, 12.0);
