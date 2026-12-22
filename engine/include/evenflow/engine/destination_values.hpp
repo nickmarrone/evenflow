@@ -244,6 +244,17 @@ public:
     // track counts as it does in the one value for all.
     [[nodiscard]] double voice_at(Index destination, std::uint64_t track, std::size_t voice,
                                   std::size_t frame) const noexcept EVENFLOW_REALTIME;
+    // The same without what the track's voices have of their own.
+    [[nodiscard]] double without_voices(Index destination, std::uint64_t track,
+                                        std::size_t frame) const noexcept EVENFLOW_REALTIME
+    {
+        return voice_at(destination, track, NoteVoices::count, frame);
+    }
+    // For modulated(): the value that a voice has there, in place of the one for all.
+    void show(Index destination, double value) noexcept EVENFLOW_REALTIME
+    {
+        destinations_[destination].shown.publish(value);
+    }
     // Goes on from where `previous`, which an edit replaces, is: the Sources
     // from their place in their cycles, and each Destination that was there
     // from its value.

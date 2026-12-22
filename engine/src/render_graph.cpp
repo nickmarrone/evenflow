@@ -598,6 +598,7 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
                      {&voice.pitch_volts, &voice.pitch, &voice.gate, &voice.velocity}) {
                     buffer->resize(std::max(frames, buffer->size()));
                 }
+                voice.played.resize(std::max(frames, voice.played.size()));
             }
         }
     }
@@ -664,7 +665,8 @@ void PitchGateNode::render(const Part& part) noexcept EVENFLOW_REALTIME
     for (std::size_t v = 0; v < all.size(); ++v) {
         Rendered& out = rendered[v];
         all[v].render(static_cast<std::uint32_t>(part.first), part.frames, settings, retrigger,
-                      out.pitch_volts.data(), out.gate.data(), out.velocity.data());
+                      out.pitch_volts.data(), out.gate.data(), out.velocity.data(),
+                      out.played.data());
         for (std::size_t n = 0; n < part.frames; ++n) {
             out.pitch[n] = std::clamp(out.pitch_volts[n] / VoiceSource::pitch_octaves, -1.0, 1.0);
         }
@@ -681,7 +683,8 @@ void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
     if (!part) {
         return;
     }
-    for (const LiveMidiEvent& event : waiting.events()) {
+    for (std::size_t n = 0; n < waiting.events().size(); ++n) {
+        const LiveMidiEvent& event = waiting.events()[n];
         if (event.frame < part->first || event.frame >= part->first + part->frames) {
             continue;
         }
@@ -691,7 +694,7 @@ void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
         } else if (const std::uint8_t velocity =
                        velocity_chosen(choices, *part->values, event.frame - part->first,
                                        event.message.data2)) {
-            voices.note_on(pitch, velocity, event.frame);
+            voices.note_on(pitch, velocity, event.frame, waiting.voice(n));
         }
     }
     render(*part);
@@ -1343,6 +1346,31 @@ void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first
     run_to(end, next == static_cast<std::int64_t>(end));
 }
 
+void RenderGraph::add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice,
+                                  double* volts, std::size_t count) noexcept EVENFLOW_REALTIME
+{
+    const std::uint64_t track = voices.track();
+    double added = 0.0;
+    for (std::size_t n = 0; n < count; ++n) {
+        const NoteVoices::Place& played = voice.played[n];
+        if (played.began == 0) {
+            // No note yet, or one without a voice: what all have.
+            added = destinations_.at(voice.added_pitch).at(n);
+        } else {
+            const double shared = destinations_.without_voices(voice.added_pitch, track, n);
+            if (voices.voice(played.voice).began == played.began) {
+                added = destinations_.voice_at(voice.added_pitch, track, played.voice, n);
+                voice.kept = added - shared;
+            } else {
+                added = std::clamp(shared + voice.kept, -VoicePitchDestination::max_semitones,
+                                   VoicePitchDestination::max_semitones);
+            }
+        }
+        volts[n] += voice.pitch_volts[n] + added / 12.0;
+    }
+    destinations_.show(voice.added_pitch, added);
+}
+
 void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* const> outputs,
                             std::size_t first, std::size_t count,
                             double seconds_per_frame) noexcept EVENFLOW_REALTIME
@@ -1378,14 +1406,18 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                          scratch(clock.reset_line), scratch(clock.run_line));
         }
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
-            const PitchGateNode& node = *device;
+            PitchGateNode& node = *device;
             for (std::size_t v = 0; v < node.rendered.size(); ++v) {
                 const PitchGateNode::VoiceLines& lines = node.lines[v];
-                const PitchGateNode::Rendered& voice = node.rendered[v];
+                PitchGateNode::Rendered& voice = node.rendered[v];
                 if (double* const volts = scratch(lines.pitch)) {
-                    const DestinationBlock added = destinations_.at(voice.added_pitch);
-                    for (std::size_t n = 0; n < count; ++n) {
-                        volts[n] += voice.pitch_volts[n] + added.at(n) / 12.0;
+                    if (destinations_.hears_voices(voice.added_pitch)) {
+                        add_voice_pitch(track.playing.voices, voice, volts, count);
+                    } else {
+                        const DestinationBlock added = destinations_.at(voice.added_pitch);
+                        for (std::size_t n = 0; n < count; ++n) {
+                            volts[n] += voice.pitch_volts[n] + added.at(n) / 12.0;
+                        }
                     }
                 }
                 if (double* const volts = scratch(lines.gate)) {
@@ -2392,6 +2424,10 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
         for (const std::unique_ptr<PitchGateNode>& before : old.pitch_gates) {
             if (before->settings.id == device->settings.id) {
                 device->voices.take_over_from(before->voices);
+                const std::size_t both = std::min(device->rendered.size(), before->rendered.size());
+                for (std::size_t v = 0; v < both; ++v) {
+                    device->rendered[v].kept = before->rendered[v].kept;
+                }
             }
         }
     }

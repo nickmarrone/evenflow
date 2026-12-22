@@ -241,7 +241,7 @@ TEST_CASE("A mapping's strength is mapped to another LFO", "[ui][MOD-7]")
 }
 
 TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
-          "[ui][MOD-1][MOD-8][CV-14][CV-20]")
+          "[ui][MOD-1][MOD-8][CV-14][CV-20][VOX-3][VOX-5]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};
     add_midi_track(app);
@@ -264,6 +264,9 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     add_track_lfo(app);
     map(app, "LFO 1", {"Chain", "component:Voice 1", "Map pitch"}, "MIDI 1: Voice 1 pitch");
     app.wait_for({"Chain", "component:Voice 1", "Added to the pitch"});
+    // Each note its own, once the LFO has one for each.
+    app.click(in_view("Per voice"));
+    app.wait_value(in_view("MIDI 1: Voice 1 pitch voices"), "Per voice");
 }
 
 TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD-1][FX-2][FX-8]")

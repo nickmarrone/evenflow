@@ -56,7 +56,7 @@ One *voice* is one note played by an Instrument, from its start until its sound 
 - **VOX-2** Each note's own *velocity* (unipolar), *pitch* (bipolar: 0 at note 60, ±1 five octaves away) and a *random value* drawn when it starts (bipolar) are per-voice Sources of every MIDI Track *(proposed)*. A copy of what they move hears the notes of the MIDI Track it is on *(proposed)*.
 - **VOX-3** Per-voice modulation reaches, voice by voice:
   - parameters that a CLAP plugin marks as able to be modulated per note, where the plugin is the Instrument that the track plays;
-  - the pitch of a voice of the pitch and gate device ([CV-17](../m1/07-cv-and-sync.md));
+  - the pitch of a voice of the pitch and gate device ([CV-17](../m1/07-cv-and-sync.md)), by the note that voice plays; after the note has ended the pitch stays, and with it what the note's modulation last added *(proposed)*;
   - settings of another per-voice Modulator on the same track, and the strength of an Amount from one.
 - **VOX-4** Every other Destination has one value for all notes. A per-voice Source that drives one is heard there through the most recent note, and the mapping is marked *mono* ([ADR 0010](../../adr/0010-modulation-offset-and-range.md)). When that note ends, the modulation follows it to the end of its release and then goes back to the most recent note still held, moving over in a few milliseconds. With no note it stays at its last value *(proposed)*. A new note is moved over to in the same few milliseconds where another is heard, and at once where none is *(proposed)*.
 - **VOX-5** A mapping says before and after it is made whether it works per voice or mono.
