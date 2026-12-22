@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Patch view: jacks at Sources and Destinations, and the mappings as cables."""
+from math import hypot
+
 from kit import text_width
 
 KINDS = {'L': 'LFO', 'E': 'Envelope', 'Q': 'Sequencer', 'F': 'Follower', 'R': 'Random', 'M': 'Macro', 'N': 'Note'}
@@ -23,11 +25,14 @@ class Patch:
         self.jacks[name] = (x, cy)
         self.c.target(x - 12, cy - 12, 24, 24, name + ' jack')
 
-    def cable(self, a, b, kind, sag, strong=False):
+    def cable(self, a, b, kind, n=0, strong=False):
+        """Hangs from both its plugs, as a cable on a rack does: the further apart they are, the lower."""
         c, o = self.c, min(1, self.opacity + (.3 if strong else 0))
         dx, dy = b[0] - a[0], b[1] - a[1]
-        # it hangs from the Source and comes down on the plug, so that it leaves the value beside it free
-        d = f'M0 0C{dx * .25:.1f} {dy * .3 + sag:.1f} {dx:.1f} {dy - 70 - sag:.1f} {dx:.1f} {dy:.1f}'
+        sag = (20 + .2 * hypot(dx, dy)) * (1 + .05 * (n % 4))  # how far its middle is under the straight line
+        # A parabola, which a hanging cable is close to, as a cubic curve.
+        x, y = dx / 2, dy / 2 + 2 * sag
+        d = f'M0 0C{x * 2 / 3:.1f} {y * 2 / 3:.1f} {dx + (x - dx) * 2 / 3:.1f} {dy + (y - dy) * 2 / 3:.1f} {dx:.1f} {dy:.1f}'
         for col, sw in (('well', 7), ('source ' + kind, 4)):
             c.path(a[0], a[1], d, stroke=col, sw=sw, name='Cable' if sw == 4 else "Cable's edge", opacity=o)
 
@@ -67,11 +72,11 @@ class Patch:
             c.target(x, cy - 13, w, 26, 'Go to ' + name)
         for b, t in ends:
             a = self.sources[t]
-            self.cable(a, b, a[2], 40 + n * 14, t == self.tag and self.all)
+            self.cable(a, b, a[2], n, t == self.tag and self.all)
             n += 1
         if self.drag:
             a = self.sources[self.tag]
-            self.cable(a, self.drag, a[2], 110, True)
+            self.cable(a, self.drag, a[2], strong=True)
         for k, (x, cy) in self.jacks.items():
             if k in self.to:
                 self.plug(x, cy, self.to[k])

@@ -83,7 +83,7 @@ It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px
 
 **Sources.** Three groups that fold: *This track*, *Notes and voices*, *Project*. A tag is a letter and a number, such as L1 or E2, and is shown wherever the Source is mapped. Tags are unique in the Project, but for the Sources of notes, which are N1 to N3 (velocity, pitch, random) on every track.
 
-**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
+**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. A cable hangs from its two plugs under its own weight, as in a rack: the further apart they are, the lower it sags. While it is dragged, it hangs from the pointer. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
 
 **Taking over.** Taking hold of a control that a Range drives pauses that mapping until *Release*, and the control shows clearly that it is held. The same rule is meant for automation.
 
