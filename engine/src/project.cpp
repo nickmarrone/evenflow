@@ -933,7 +933,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
     for (std::optional<TrackId>* const source : followers) {
         *source = copy_among(tracks, **source).value_or(**source);
     }
-    copy_amounts(renewed, from.amounts_, copies);
+    copy_amounts(renewed, from, copies);
     std::vector<TrackId> ids;
     for (const TrackId track : outermost) {
         ids.push_back(*copy_among(tracks, track));
@@ -1295,14 +1295,15 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     const ModulatorId id = copy.id;
     modulators.insert(original + 1, std::move(copy));
     give_tags();
-    if (!with_amounts) {
-        return id;
-    }
     const std::array<std::pair<ModulatorId, ModulatorId>, 1> copies{{{modulator, id}}};
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination, {.amounts = copied, .modulators = copies});
     };
+    if (!with_amounts) {
+        copy_lanes(lanes_, redirected);
+        return id;
+    }
     const auto from_it = [modulator](const ModulationAmount& amount) {
         const auto* const source = std::get_if<ModulatorId>(&amount.source);
         return source != nullptr && *source == modulator;
@@ -1336,6 +1337,7 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    copy_lanes(lanes_, redirected);
     return id;
 }
 
@@ -1354,7 +1356,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     if (const std::optional<TrackId> off = from.modulator_owner(modulator).track; onto && off) {
         hear_notes_of(*onto, *off, renewed);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from);
     const ModulatorId id = copy.front().id;
     modulators.push_back(std::move(copy.front()));
     give_tags();
@@ -1593,7 +1595,7 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     for (const DeviceId original : originals) {
         hear_notes_of(track, from.track_with(original)->id, renewed);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from);
     auto first = copies.begin();
     if (first != copies.end() && takes_instrument_position(*first)) {
         if (instrument_position_taken(chain)) {
@@ -1661,7 +1663,7 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
     std::vector<Device>& chain = chain_of(track, device);
     chain[place_of(chain, device)] = std::move(copy);
     give_tags();
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from);
     drop_loose_routes();
     drop_loose_amounts();
 }
@@ -1697,7 +1699,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     if (const std::optional<TrackId> off = from.modulator_owner(source).track; onto && off) {
         hear_notes_of(*onto, *off, renewed);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from);
     drop_loose_amounts();
 }
 
@@ -1775,7 +1777,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     if (const Track* const off = from.track_with(layer)) {
         hear_notes_of(track->id, off->id, renewed);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from);
     const LayerId id = copy.id;
     into->layers.insert(into->layers.begin() + static_cast<std::ptrdiff_t>(place),
                         std::move(copy));
@@ -1923,7 +1925,56 @@ void Project::drop_loose_amounts()
          found = std::ranges::find_if(amounts_, loose)) {
         amounts_.erase(found);
     }
+    std::erase_if(lanes_, [this](const AutomationLane& lane) { return !has(lane.destination); });
     settle_perform_controls();
+}
+
+void Project::copy_lanes(
+    const std::vector<AutomationLane>& originals,
+    const std::function<std::optional<ModulationDestination>(const ModulationDestination&)>&
+        copy_of)
+{
+    std::vector<AutomationLane> copies;
+    for (const AutomationLane& original : originals) {
+        if (const auto on_copy = copy_of(original.destination);
+            on_copy && lane(*on_copy) == nullptr) {
+            copies.push_back(original); // sharing its points
+            copies.back().destination = *on_copy;
+        }
+    }
+    std::ranges::move(copies, std::back_inserter(lanes_));
+}
+
+const AutomationLane* Project::lane(const ModulationDestination& destination) const noexcept
+{
+    const auto found = std::ranges::find(lanes_, destination, &AutomationLane::destination);
+    return found == lanes_.end() ? nullptr : &*found;
+}
+
+void Project::set_automation(const ModulationDestination& destination, AutomationPoints points)
+{
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    for (AutomationPoint& point : points) {
+        point.value = kept_range_end(destination, point.value);
+    }
+    if (const auto refused = points_refusal(*this, destination, points)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    const auto found = std::ranges::find(lanes_, destination, &AutomationLane::destination);
+    if (points.empty()) {
+        if (found != lanes_.end()) {
+            lanes_.erase(found);
+        }
+        return;
+    }
+    AutomationLane lane(destination, std::move(points));
+    if (found != lanes_.end()) {
+        *found = std::move(lane);
+    } else {
+        lanes_.push_back(std::move(lane));
+    }
 }
 
 std::optional<TrackId>
@@ -1950,7 +2001,9 @@ Project::track_of(const ModulationDestination& destination) const noexcept
     }
     return std::visit(
         [&]<class To>(const To& to) -> std::optional<TrackId> {
-            if constexpr (requires { to.track; }) {
+            if constexpr (std::is_same_v<To, MainVolumeDestination>) {
+                return main_track;
+            } else if constexpr (requires { to.track; }) {
                 return to.track;
             } else if constexpr (requires { to.device; }) {
                 return id_of_track(track_with(to.device));
@@ -2316,9 +2369,9 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
 }
 
 void Project::copy_amounts(const RenewedIds& renewed,
-                           const std::vector<ModulationAmount>& originals,
-                           std::span<Track> copies)
+                           const Project& from, std::span<Track> copies)
 {
+    const std::vector<ModulationAmount>& originals = from.amounts_;
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination, {.tracks = renewed.tracks,
@@ -2362,6 +2415,7 @@ void Project::copy_amounts(const RenewedIds& renewed,
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    copy_lanes(from.lanes_, redirected);
     for (Track& copy : copies) {
         std::vector<ModulationDestination> own;
         for (const ModulationDestination& shown : copy.perform_controls) {
@@ -4118,6 +4172,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.main_ = main_;
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
+    shot.lanes_ = lanes_;
     shot.next_id_ = next_id_;
 
     // Every empty Slot with its stop mark is the same one, the previous snapshot's if it has one.
@@ -4222,6 +4277,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
+    lanes_ = snapshot.lanes_;
     unmade_id_ = std::max(unmade_id_, next_id_);
     next_id_ = snapshot.next_id_;
 }
@@ -4233,7 +4289,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
         || a.launch_quantization_ != b.launch_quantization_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
-        || a.amounts_ != b.amounts_
+        || a.amounts_ != b.amounts_ || a.lanes_ != b.lanes_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
     }
@@ -4315,10 +4371,17 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
     std::size_t bytes = sizeof(ProjectSnapshot) + scenes_.capacity() * sizeof(Scene)
                         + tracks_.capacity() * sizeof(tracks_.front())
                         + modulators_.capacity() * sizeof(Modulator)
-                        + amounts_.capacity() * sizeof(ModulationAmount) + bytes_of(main_)
+                        + amounts_.capacity() * sizeof(ModulationAmount)
+                        + lanes_.capacity() * sizeof(AutomationLane) + bytes_of(main_)
                         - sizeof(Track); // in the snapshot itself
     for (const Scene& scene : scenes_) {
         bytes += bytes_of(scene.name);
+    }
+    for (const AutomationLane& lane : lanes_) {
+        if (std::ranges::find(other.lanes_, lane.shared_points(), &AutomationLane::shared_points)
+            == other.lanes_.end()) {
+            bytes += sizeof(AutomationPoints) + lane.points().capacity() * sizeof(AutomationPoint);
+        }
     }
     const auto shares_part = [&other](const std::shared_ptr<const TrackPart>& part) {
         return std::ranges::find(other.tracks_, part) != other.tracks_.end();

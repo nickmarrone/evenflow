@@ -85,11 +85,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| AUT-1 | Not built yet: #421 |
-| AUT-2 | Not built yet: #421 |
-| MIX-14 | Not built yet: #421 |
+| AUT-1 | `engine/destination_kinds_test.cpp` |
+| AUT-2 | `engine/destination_kinds_test.cpp`, a Lane for every kind. Not built yet: #422 |
+| MIX-14 | `engine/modulation_playback_test.cpp`, `engine/destination_kinds_test.cpp`; in the window `app/mixer_model_test.cpp`, `ui/left_panel_test.cpp` |
 | AUT-3 | Not built yet: #422 |
-| AUT-4 | Not built yet: #421 |
+| AUT-4 | `engine/destination_kinds_test.cpp`, two points at a tick. Not built yet: #422 |
 | AUT-5 | Not built yet: #422 |
 | AUT-6 | Not built yet: #422 |
 | AUT-7 | Not built yet: #422 |
@@ -107,7 +107,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | AUT-17 | Not built yet: #425 |
 | AUT-18 | Not built yet: #425 |
 | AUT-19 | Not built yet: #424 |
-| AUT-20 | Not built yet: #421 |
+| AUT-20 | `engine/destination_kinds_test.cpp` |
 
 ## Clip Automation and Clip Modulation
 
@@ -169,9 +169,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`. Not built yet: #442 |
-| PRJ-45 | `engine/timeline_project_test.cpp`. Not built yet: #421 |
+| PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
-| PRJ-47 | `engine/timeline_project_test.cpp` |
+| PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PERF-8 | Not built yet: #441 |
 | PERF-9 | Not built yet: #441 |
 | PERF-10 | Not built yet: #441 |

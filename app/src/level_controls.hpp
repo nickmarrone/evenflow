@@ -57,6 +57,8 @@ struct LevelControls {
     // Shows the track's state. True when a tag came, went or has another width, so that
     // these have to be laid out again.
     bool show(const MixerModel::StripView& view, const MeterModel::View& level, bool mapping);
+    // The same of its volume alone, as Main's.
+    bool show_volume(double volume_db, const ControlModulation& modulation, bool mapping);
     // The number over the fader and the meter that `area` has room for beside them.
     void place_level(juce::Rectangle<int> area);
     void place_buttons(juce::Rectangle<int> mute_area, juce::Rectangle<int> solo_area);

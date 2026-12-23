@@ -624,9 +624,9 @@ struct MainNode {
     // so switching one moves nothing.
     DelayLine<2> delay;
     // Its volume as a linear gain, which the UI thread sets at any time
-    // (RenderGraph::set_mixer()), and where that is on its way there.
+    // (RenderGraph::set_mixer()); it is the Base Value of the Destination.
     std::atomic<double> gain{1.0};
-    GainRamp ramp;
+    DestinationValues::Index volume = 0; // MIX-14
 };
 
 // A hardware output of the device that tracks go to (TRK-20), and the sum of what
@@ -1052,10 +1052,10 @@ public:
                    std::size_t first, std::size_t count, double seconds_per_frame) noexcept
         EVENFLOW_REALTIME;
 
-    // Audio thread: scales the first `frames` frames of Main's sum by Main's
-    // volume (MIX-7).
-    void apply_main_volume(double* left, double* right, std::size_t frames,
-                           std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // Audio thread: scales the `frames` frames that run_modulation() was last called for, of
+    // Main's sum, by Main's volume (MIX-7, MIX-14).
+    void apply_main_volume(double* left, double* right, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
 
     // Launches the Scene's row, or with `group` what it has of that Group's tracks.
     void launch_row(SceneId scene, std::optional<TrackId> group,

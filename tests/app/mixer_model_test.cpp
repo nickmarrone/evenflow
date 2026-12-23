@@ -436,3 +436,22 @@ TEST_CASE("A strip sets its track's delay, in ms or in samples", "[app][TRK-30]"
     REQUIRE(editor.undo());
     CHECK(mixer.strip(0).delay.unit == TrackDelay::Unit::samples);
 }
+
+TEST_CASE("Main's volume shows what modulates it, and is taken over from a Range",
+          "[app][MIX-14][MOD-24]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    MixerModel mixer(editor, app.engine);
+    CHECK_FALSE(mixer.main_volume_modulation().any());
+    const auto lfo = app.project.add_lfo(app.project.tracks()[0].id);
+    const auto amount =
+        app.project.add_offset(lfo, evenflow::engine::MainVolumeDestination{}, 0.25);
+    CHECK(mixer.main_volume_modulation().modulated);
+    mixer.set_main_volume_db(-3.0);
+    CHECK(app.project.main_volume_db() == -3.0);
+    app.project.set_amount_range(amount, -20.0, 0.0);
+    CHECK(mixer.main_volume_modulation().driven);
+    mixer.set_main_volume_db(-9.0); // by hand, which is no edit
+    CHECK(app.project.main_volume_db() == -3.0);
+}

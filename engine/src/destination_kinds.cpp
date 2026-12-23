@@ -68,6 +68,37 @@ std::optional<std::string> finite(double end)
     return unless(std::isfinite(end), "a Range mapping's ends are numbers");
 }
 
+template <>
+struct Entry<MainVolumeDestination> {
+    static constexpr std::string_view key = "main_volume";
+
+    static bool exists(const Project&, const MainVolumeDestination&) noexcept { return true; }
+
+    // Nothing copies Main.
+    static std::optional<MainVolumeDestination> copied(const MainVolumeDestination&,
+                                                       const DestinationCopies&)
+    {
+        return std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const MainVolumeDestination&) noexcept { return true; }
+
+    static std::optional<std::string> refusal(const Project&, const MainVolumeDestination&,
+                                              double end)
+    {
+        return unless(end <= MixerStrip::max_volume_db, "a volume is at most +6 dB");
+    }
+
+    static double kept(double end) noexcept { return std::min(end, MixerStrip::max_volume_db); }
+
+    static std::optional<DestinationReach> reach(const Project& project,
+                                                 const DestinationSurroundings&,
+                                                 const MainVolumeDestination&)
+    {
+        return DestinationReach{DestinationRange::volume(), project.main_volume_db()};
+    }
+};
+
 // The kinds that are a value of a track: its volume, pan and mute.
 template <typename Kind>
 struct OfTrack {

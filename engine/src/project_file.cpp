@@ -583,6 +583,7 @@ void add_voice(Value& value, DeviceId device, std::size_t voice)
 
 // What says which one of its kind a Destination is, beside its kind: one of
 // these for each kind.
+void add_fields(Value&, const Project&, const MainVolumeDestination&) {} // there is one
 void add_fields(Value& value, const Project&, const TrackVolumeDestination& volume)
 {
     value.add("track", id_value(volume.track));
@@ -1592,6 +1593,11 @@ struct ProjectFileAccess {
                 }
             }
         }
+        if (root.find("automation") != nullptr) {
+            for (const Value& lane : array(root, "automation")) {
+                read_lane(lane, project);
+            }
+        }
         if (root.find("perform_controls") != nullptr) {
             for (const Value& entry : array(root, "perform_controls")) {
                 read_shown(entry, project);
@@ -2310,6 +2316,11 @@ private:
 
     // What says which one of its kind a Destination is, read from beside its
     // kind: one of these for each kind.
+    static MainVolumeDestination read_fields(const Value&, const Project&,
+                                             std::type_identity<MainVolumeDestination>)
+    {
+        return {};
+    }
     static TrackVolumeDestination read_fields(const Value& value, const Project&,
                                               std::type_identity<TrackVolumeDestination>)
     {
@@ -2471,6 +2482,41 @@ private:
             invalid(member(value, "destination"),
                     "a track shows at most 16 controls in Perform, which are there");
         }
+    }
+
+    static void read_lane(const Value& value, Project& project)
+    {
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        if (!project.has(destination)) {
+            invalid(member(value, "destination"), "there is no such Destination");
+        }
+        if (project.lane(destination) != nullptr) {
+            invalid(member(value, "destination"), "a Destination has at most one Lane");
+        }
+        const bool level = in_decibels(project, destination);
+        AutomationPoints points;
+        for (const Value& entry : array(value, "points")) {
+            AutomationPoint point{.tick = tick(entry, "tick"),
+                                  .value = level ? decibels(entry, "value",
+                                                            std::numeric_limits<double>::infinity())
+                                                 : number(entry, "value")};
+            if (entry.find("curve") != nullptr) {
+                point.curve = number(entry, "curve");
+            }
+            if (entry.find("hold") != nullptr) {
+                point.hold = boolean(entry, "hold");
+            }
+            points.push_back(point);
+        }
+        if (points.empty()) {
+            invalid(member(value, "points"), "a Lane has at least one point");
+        }
+        if (const auto refused = points_refusal(project, destination, points)) {
+            invalid(member(value, "points"), *refused);
+        }
+        project.set_automation(destination, std::move(points));
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
@@ -2797,6 +2843,28 @@ std::string project_document(const Project& project)
             entry.add("mode", Value::string("range"));
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
+        }
+    }
+    // The Lanes (AUT-1), each point on a line of its own (PRJ-45), only when there are some.
+    if (!project.lanes().empty()) {
+        Value& automation = root.add("automation", Value::array());
+        for (const AutomationLane& lane : project.lanes()) {
+            Value& entry = automation.push(Value::object());
+            add_destination(entry, project, lane.destination);
+            const bool level = in_decibels(project, lane.destination);
+            Value& points = entry.add("points", Value::array());
+            for (const AutomationPoint& point : lane.points()) {
+                Value& line = points.push(Value::object(true));
+                line.add("tick", Value::integer(static_cast<std::uint64_t>(point.tick)));
+                line.add("value", level ? decibels_value(point.value) : Value::number(point.value));
+                // Only where they are not as a point starts.
+                if (point.curve != 0.0) {
+                    line.add("curve", Value::number(point.curve));
+                }
+                if (point.hold) {
+                    line.add("hold", Value::boolean(true));
+                }
+            }
         }
     }
     // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's

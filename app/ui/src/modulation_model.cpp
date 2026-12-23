@@ -43,6 +43,7 @@ const char* const could_not = "That could not be done.";
 const char* gone_text(const engine::ModulationDestination& destination)
 {
     struct Text {
+        const char* operator()(const engine::MainVolumeDestination&) const { return could_not; }
         const char* operator()(const engine::TrackVolumeDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackPanDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackMuteDestination&) const { return track_gone; }
@@ -453,6 +454,19 @@ struct AsVolume {
     static double from_control(const engine::Project&, const auto&, double value)
     {
         return MixerModel::volume_from_control(value);
+    }
+};
+
+template <>
+struct Shown<engine::MainVolumeDestination> : AsVolume {
+    static std::string name(const Seen&, const engine::MainVolumeDestination&)
+    {
+        return "Main: Volume";
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach&,
+                               const engine::MainVolumeDestination&)
+    {
+        return MixerModel::volume_control();
     }
 };
 
@@ -2539,6 +2553,11 @@ bool ModulationModel::mapping() const
 std::string ModulationModel::click_track_volume(engine::TrackId track)
 {
     return map_to(engine::TrackVolumeDestination{track}, track_gone);
+}
+
+std::string ModulationModel::click_main_volume()
+{
+    return map_to(engine::MainVolumeDestination{}, could_not);
 }
 
 std::string ModulationModel::click_track_pan(engine::TrackId track)

@@ -132,16 +132,22 @@ bool LevelControls::show(const MixerModel::StripView& view, const MeterModel::Vi
                          bool mapping)
 {
     meter.show(level);
-    const ControlModulation moved = view.volume_modulation.in_units(
-        [](double db) { return MixerModel::control_from_volume(db); });
-    volume.follow(moved.shown(MixerModel::control_from_volume(view.volume_db)));
+    const bool moved = show_volume(view.volume_db, view.volume_modulation, mapping);
     show_solo(view);
     map_mute.offer(mapping);
     const ControlModulation& muting = view.mute_modulation;
     const bool tagged = show_mute(muting, muting.now ? *muting.now >= 0.5 : view.mute);
+    return moved || tagged;
+}
+
+bool LevelControls::show_volume(double volume_db, const ControlModulation& modulation,
+                                bool mapping)
+{
+    const ControlModulation moved =
+        modulation.in_units([](double db) { return MixerModel::control_from_volume(db); });
+    volume.follow(moved.shown(MixerModel::control_from_volume(volume_db)));
     return volume_modulation.show(
-               volume, moved, [this](double db) { return volume.getTextFromValue(db); }, mapping)
-           || tagged;
+        volume, moved, [this](double db) { return volume.getTextFromValue(db); }, mapping);
 }
 
 bool LevelControls::show_mute(const ControlModulation& modulation, bool muted)

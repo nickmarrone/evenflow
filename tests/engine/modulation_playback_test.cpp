@@ -123,6 +123,26 @@ TEST_CASE("The rendered volume follows the LFO sample by sample",
     CHECK(static_cast<double>(*high) > played_at(base) * 2.0);
 }
 
+TEST_CASE("Main's volume follows an LFO sample by sample, and through an edit",
+          "[engine][MIX-14][MOD-13]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(0.0);
+    mix.project.set_main_volume(-6.0);
+    const ModulatorId lfo = mix.lfo(track, 5.0);
+    (void)mix.project.add_offset(lfo, MainVolumeDestination{}, 0.3);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    const double base = volume_travel(-6.0);
+    const auto expected = [&](std::size_t n) { return played_at(base + 0.3 * sine(5.0, n)); };
+    check_frames(renderer.render(4800), 0, expected);
+    REQUIRE(mix.engine.modulated(MainVolumeDestination{}));
+    mix.project.set_track_pan(mix.add(-6.0), 0.5);
+    mix.engine.update(mix.project);
+    check_frames(renderer.render(4800), 4800, expected);
+}
+
 TEST_CASE("An LFO that modulates another's Amount is heard, sample by sample",
           "[engine][MOD-7][MOD-13][MOD-11]")
 {

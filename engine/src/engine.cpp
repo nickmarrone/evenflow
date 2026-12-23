@@ -578,7 +578,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             // Main's volume (MIX-7) scales what Main carries, the metronome
             // included when it goes there.
             if (current != nullptr) {
-                current->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
+                current->apply_main_volume(left_.data(), right_.data(), count);
             }
             // What modulation waited for Main's sound, and the CV levels, below.
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {

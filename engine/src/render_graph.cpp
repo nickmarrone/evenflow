@@ -497,6 +497,7 @@ void RenderGraph::compensate_latency()
     }
     main_.delay.prepare(on_main - main_.chain.running_latency());
     main_.chain.set_lateness(destinations_, main_.input_latency);
+    destinations_.set_lateness(main_.volume, latency_);
     click_delay_.prepare(latency_);
     const auto with_delay = [this](std::int64_t delay) {
         return static_cast<std::size_t>(
@@ -739,6 +740,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         }
         track.chain.set_bases(destinations_);
     }
+    destinations_.set_base(main_.volume, main_.gain.load(std::memory_order_relaxed));
     main_.chain.set_bases(destinations_);
     for (const MacroNode& macro : macros_) {
         destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
@@ -1567,12 +1569,12 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
 }
 
-void RenderGraph::apply_main_volume(double* left, double* right, std::size_t frames,
-                                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+void RenderGraph::apply_main_volume(double* left, double* right, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
 {
-    main_.ramp.set_target(main_.gain.load(std::memory_order_relaxed), ramp_frames);
+    const DestinationBlock volume = destinations_.at(main_.volume);
     for (std::size_t n = 0; n < frames; ++n) {
-        const double gain = main_.ramp.next();
+        const double gain = volume.at(n);
         left[n] *= gain;
         right[n] *= gain;
     }
@@ -2202,6 +2204,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
     };
     add_main(add_main, project.main().devices, main_.chain);
+    main_.volume = destinations_.add(MainVolumeDestination{}, DestinationRange::volume());
     // An Audio Track can come after what goes into it, so once all are compiled.
     for (TrackNode& node : tracks_) {
         node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;
@@ -2326,6 +2329,7 @@ void RenderGraph::set_uses()
         }
     }
     main_.chain.set_use(destinations_, {.user = main_user, .pass = 1});
+    destinations_.set_use(main_.volume, {.user = main_user, .pass = 2});
     for (const CvLevelNode& node : cv_levels_) {
         destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
     }
@@ -2773,7 +2777,6 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     // Without an Instrument, it always can.
     (void)main_.chain.take_over_from(previous.main_.chain);
     main_.delay.take_over_from(previous.main_.delay);
-    main_.ramp = previous.main_.ramp;
     main_.clearing = previous.main_.clearing;
     click_delay_.take_over_from(previous.click_delay_);
     destinations_.take_over_from(previous.destinations_);

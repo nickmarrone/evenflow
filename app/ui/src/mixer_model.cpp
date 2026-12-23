@@ -332,8 +332,16 @@ void MixerModel::toggle_solo_safe(std::size_t track)
         [&] { project_.set_solo_safe(target, safe); }, {}, Delivery::mixer());
 }
 
+ControlModulation MixerModel::main_volume_modulation() const
+{
+    return control_modulation(project_, engine_, engine::MainVolumeDestination{});
+}
+
 void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)
 {
+    if (take_over(project_, engine_, engine::MainVolumeDestination{}, volume_db)) {
+        return;
+    }
     editor_.edit(
         played("Change Main Volume"), [&] { project_.set_main_volume(volume_db); }, gesture,
         Delivery::mixer());

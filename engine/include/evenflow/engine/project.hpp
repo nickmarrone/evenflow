@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/colour.hpp>
@@ -23,6 +24,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -716,6 +718,7 @@ private:
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
+    std::vector<AutomationLane> lanes_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LoopRange loop_range_;
@@ -1552,6 +1555,22 @@ public:
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
 
+    // ---- Automation (AUT-1) -------------------------------------------------
+
+    // Every Lane, in the order they were made. A Lane goes with its Destination: it is copied
+    // with it, and removed with it (AUT-20).
+    [[nodiscard]] const std::vector<AutomationLane>& lanes() const noexcept { return lanes_; }
+    // The Destination's; null if it has none.
+    [[nodiscard]] const AutomationLane*
+    lane(const ModulationDestination& destination) const noexcept;
+    // Gives the Destination these points in place of what it had; none takes its Lane away. A
+    // volume above +6 dB is taken as +6 dB, and a Send's level above 0 dB as 0 dB. Throws
+    // std::out_of_range if the Destination is not there, and std::invalid_argument if
+    // points_refusal() has something to say.
+    void set_automation(const ModulationDestination& destination, AutomationPoints points);
+    // Takes away every Lane.
+    void clear_automation() noexcept { lanes_.clear(); }
+
     // ---- Controls in Perform (PRJ-43) ---------------------------------------
 
     static constexpr std::size_t max_perform_controls = 16;
@@ -1646,10 +1665,14 @@ private:
     // Source where that was copied too, and otherwise from the same Source. What the
     // originals' Sources do to anything else is not copied, so that a copy never moves
     // something else's controls (STK-31, MOD-11).
-    // `amounts` are those of the Project that the originals are in.
+    // `from` is the Project that the originals are in. Their Lanes are copied too (AUT-20).
     // What the `copies` show in Perform goes to their own controls.
-    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts,
+    void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
+    // Copies the Lanes that `copy_of` gives another Destination, which has none yet.
+    void copy_lanes(const std::vector<AutomationLane>& originals,
+                    const std::function<std::optional<ModulationDestination>(
+                        const ModulationDestination&)>& copy_of);
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
@@ -1659,7 +1682,7 @@ private:
     // the lowest number that its kind has free (MOD-23).
     void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
-    // then those that moved these.
+    // then those that moved these; and the Lanes whose Destination has gone.
     void drop_loose_amounts();
     // The same for what is shown in Perform; what has moved to another track goes there.
     void settle_perform_controls();
@@ -1718,6 +1741,7 @@ private:
     std::vector<Track> tracks_;
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
+    std::vector<AutomationLane> lanes_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LoopRange loop_range_;

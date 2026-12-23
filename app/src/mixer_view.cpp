@@ -149,6 +149,9 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     main_->meter.on_clear_clip = [this] { model_.reset_main_clip(); };
     addAndMakeVisible(main_->volume);
     addAndMakeVisible(main_->meter); // over the fader's empty side
+    main_->volume_modulation.map.onClick = [this] { say(modulation_.click_main_volume()); };
+    addChildComponent(main_->volume_modulation.tag);
+    addChildComponent(main_->volume_modulation.map);
     for (const char* const kind : {"sends", "inputs", "outputs", "delays", "macros"}) {
         hide_.try_emplace(kind);
     }
@@ -604,6 +607,11 @@ juce::Rectangle<int> MixerView::main_frame() const
     return {plan_.pinned_column_x(plan_.returns_seen), 2, plan_.pinned_column, getHeight() - 4};
 }
 
+void MixerView::layout_main()
+{
+    layout_level(*main_, main_frame().withY(0).withHeight(strip_plan_.level_height).reduced(6, 0));
+}
+
 void MixerView::layout_level(Strip& strip, juce::Rectangle<int> area)
 {
     area.removeFromTop(2);
@@ -826,7 +834,7 @@ void MixerView::resized()
         }
     }
     // Main's has a level and nothing else.
-    layout_level(*main_, main_frame().withY(0).withHeight(strip_plan_.level_height).reduced(6, 0));
+    layout_main();
 
     names_clip_.setBounds(plan_.scenes_x, rows_y, plan_.scenes_width, strip_plan_.rows_height);
     names_->setSize(plan_.scenes_width, all_rows);
@@ -981,7 +989,10 @@ void MixerView::show_state()
     } else if (tagged) {
         resized();
     }
-    main_->volume.follow(MixerModel::control_from_volume(model_.main_volume_db()));
+    if (main_->show_volume(model_.main_volume_db(), model_.main_volume_modulation(),
+                           modulation_.mapping())) {
+        layout_main();
+    }
     main_->meter.show(model_.main_meter());
 }
 
