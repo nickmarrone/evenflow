@@ -422,7 +422,7 @@ TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline bri
     app.click({"Timeline", "button:Back to Timeline: Bass"});
     app.wait_until(clip("Root"), "plays", [](const Part& part) { return part.on; });
     app.wait_gone(all_back);
-    CHECK_FALSE(app.shows({"Timeline", "button:Back to Timeline: Bass"}));
+    app.wait_gone({"Timeline", "button:Back to Timeline: Bass"});
     CHECK(app.value(head).empty());
 }
 
