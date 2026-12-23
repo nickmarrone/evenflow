@@ -784,19 +784,19 @@ TEST_CASE("The Layer Selector is moved, mapped and spread over the Layers",
     app.pick({"Effect Stack"});
     const std::string path = "component:Path";
     app.click({"Chain", path, "+ Layer"});
-    const auto highest = [](int layer) {
-        return Path{"Chain", "component:Layer " + std::to_string(layer) + " zones",
-                    "slider:Highest"};
-    };
-    // The Layer shown has its zones beside it.
-    app.wait_value(highest(2), "127");
-    app.click({"Chain", "component:Layer 1", "Show"});
-    app.wait_value(highest(1), "127");
-    app.wait_gone(highest(2));
+    // The zones of all of them are there; the fields are those of the Layer shown.
+    const Path first{"Chain", "component:Zones", "block:Layer 1"};
+    const Path second{"Chain", "component:Zones", "block:Layer 2"};
+    const Path highest{"Chain", "component:Zones", "slider:Highest"};
+    app.wait_value(second, "0 to 127");
     app.click({"Chain", path, "Spread zones"});
-    app.wait_value(highest(1), "63");
+    app.wait_value(first, "0 to 63");
+    app.wait_value(second, "64 to 127");
+    app.wait_value(highest, "127");
+    app.click({"Chain", "component:Layer 1", "Layer name"});
+    app.wait_value(highest, "63");
     app.press("ctrl+z");
-    app.wait_value(highest(1), "127");
+    app.wait_value(highest, "127");
 
     const Path selector{"Chain", path, "slider:Layer Selector"};
     app.wait_value(selector, "0");
@@ -858,6 +858,15 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     app.click(in_view("Macro colour"));
     app.pick({"Red"});
 
+    // In the open Stack its value is beside its tag, which leads back to the Source tab.
+    show_chain(app);
+    const Path in_stack{"Chain", "component:Macros", "slider:Air value"};
+    app.wait_value(in_stack, "50.0%");
+    app.set(in_stack, "30");
+    app.wait_value(in_stack, "30.0%");
+    app.click({"Chain", "component:Macros", "Go to Air"});
+    app.wait_value(value, "30.0%");
+
     // An LFO moves it, and it shows that.
     add_track_lfo(app);
     pick_source(app, "LFO 1");
@@ -898,7 +907,8 @@ TEST_CASE("An LFO is moved to a Stack, which is copied with it", "[ui][STK-30][S
     // The copy has an LFO of its own, mapped to its own Layer.
     show_chain(app);
     app.click({"Chain", "component:Path", "Out"});
-    app.click({"Chain", "button:Duplicate"});
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Duplicate"});
     show_source(app);
     app.wait_for(listed("Effect Stack copy: LFO 1"));
     app.click(listed("Effect Stack copy: LFO 1"));

@@ -85,7 +85,7 @@ TEST_CASE("A click goes to what was found, a device in a Stack too", "[ui][UI-77
     app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const Path path{"Chain", "component:Path", "Caption"};
-    app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
     app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");

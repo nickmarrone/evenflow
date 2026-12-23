@@ -1204,7 +1204,7 @@ TEST_CASE("A card is dragged by its head, and copied from its menu", "[ui][UI-82
 }
 
 TEST_CASE("Effect Stacks are added, opened, layered and left",
-          "[ui][STK-1][STK-5][UI-32][serial]")
+          "[ui][STK-1][STK-5][UI-32][UI-84][serial]")
 {
     AppWindow app;
     widen(app);
@@ -1215,9 +1215,10 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     const auto in_layer = [](int n, const std::string& part) {
         return Path{"Chain", "component:Layer " + std::to_string(n), part};
     };
-    app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
-    app.wait_value(in_layer(1, "editor:Layer name"), "Layer 1");
-    app.wait_value(in_layer(1, "Show"), "Shown");
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
+    app.wait_value(in_layer(1, "Layer name"), "Layer 1");
+    app.wait_for(in_layer(1, "marker:Selected"));
+    app.wait_value({"Chain", "Chain title"}, "Chain of Layer 1");
 
     // What is added now goes in the Layer.
     app.click({"Chain", "+ Device"});
@@ -1225,26 +1226,29 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     app.wait_for({"Chain", "component:Effect 1 settings"});
 
     app.click({"Chain", "component:Path", "+ Layer"});
-    app.wait_value(in_layer(2, "Show"), "Shown");
+    app.wait_for(in_layer(2, "marker:Selected"));
     app.wait_gone({"Chain", "component:Effect 1"});
-    app.enter(in_layer(2, "editor:Layer name"), "Wet");
-    app.wait_value(path, "In: Audio 1 > Effect Stack: Wet");
-    app.click(in_layer(1, "Show"));
+    app.double_click(in_layer(2, "Layer name"));
+    app.press("ctrl+a");
+    app.type("Wet");
+    app.press("return");
+    app.wait_value(path, "Audio 1 > Effect Stack > Wet");
+    app.click(in_layer(1, "Layer name"));
     app.wait_for({"Chain", "component:Effect 1 settings"});
 
     // The menu of a Layer: the copy comes after it, and is shown.
     app.click(in_layer(1, "Layer menu"));
     app.pick({"Duplicate"});
-    app.wait_value(in_layer(2, "editor:Layer name"), "Layer 2");
-    app.wait_value(in_layer(2, "Show"), "Shown");
-    app.wait_value(in_layer(3, "editor:Layer name"), "Wet");
+    app.wait_value(in_layer(2, "Layer name"), "Layer 2");
+    app.wait_for(in_layer(2, "marker:Selected"));
+    app.wait_value(in_layer(3, "Layer name"), "Wet");
     CHECK(app.shows({"Chain", "component:Effect 1"}));
     app.click(in_layer(2, "Layer menu"));
     app.pick({"Move later"});
-    app.wait_value(in_layer(3, "editor:Layer name"), "Layer 2");
+    app.wait_value(in_layer(3, "Layer name"), "Layer 2");
     app.click(in_layer(3, "Layer menu"));
     app.pick({"Move earlier"});
-    app.wait_value(in_layer(2, "editor:Layer name"), "Layer 2");
+    app.wait_value(in_layer(2, "Layer name"), "Layer 2");
     app.click(in_layer(1, "Layer menu"));
     app.pick({"Colour", "Red"});
     app.wait_until(in_layer(1, "marker:Colour"), "red",
@@ -1255,27 +1259,29 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     app.click(in_layer(2, "Layer menu"));
     app.pick({"Remove"});
     app.wait_gone({"Chain", "component:Layer 3"});
-    app.wait_value(in_layer(2, "editor:Layer name"), "Wet");
+    app.wait_value(in_layer(2, "Layer name"), "Wet");
 
     // Out to the track's chain, where the Stack is a card of its own, and in again.
     app.click({"Chain", "component:Path", "Out"});
     const Path stack{"Chain", "component:Effect 1", "Caption"};
-    app.wait_value(stack, "Stack: Effect Stack (2 Layers)");
+    app.wait_value(stack, "Effect Stack");
+    app.wait_value({"Chain", "component:Effect 1", "text:Layers"}, "2 Layers");
     app.wait_gone({"Chain", "component:Path"});
     app.click({"Chain", "component:Effect 1", "Open"});
-    app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
     app.click({"Chain", "component:Path", "Out"});
-    app.wait_value(stack, "Stack: Effect Stack (2 Layers)");
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value(stack, "Stack: Effect Stack (2 Layers) (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_value(stack, "Effect Stack");
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "text:State"}, "Off");
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.pick({"Remove"});
     app.wait_gone({"Chain", "component:Effect 1"});
     app.press("ctrl+z");
-    app.wait_value(stack, "Stack: Effect Stack (2 Layers) (off)");
+    app.wait_value({"Chain", "component:Effect 1", "text:State"}, "Off");
 }
 
 TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
-          "[ui][STK-10][STK-11][UI-32][serial]")
+          "[ui][STK-10][STK-11][UI-32][UI-84][serial]")
 {
     AppWindow app{{.sound = true}};
     app.choose({"Transport", "choice:Launch quantization"}, "None");
@@ -1338,17 +1344,19 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
     app.click({"Chain", "component:Effect 1", "Caption"}, "shift");
     app.wait_for({"Chain", "component:Effect 1", "marker:Selected"});
     app.click({"Chain", "Stack these"});
-    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer)");
+    app.wait_value(in(instrument, "Caption"), "Instrument Stack");
+    app.wait_value(in(instrument, "text:Layers"), "1 Layer");
     app.wait_gone({"Chain", "component:Effect 1"});
 
     app.click(in(instrument, "Open"));
     app.wait_value({"Chain", "component:Path", "Caption"},
-                   "In: MIDI 1 > Instrument Stack: Layer 1");
+                   "MIDI 1 > Instrument Stack > Layer 1");
     app.wait_value(in(instrument, "Caption"), test_instrument);
     app.wait_for({"Chain", "component:Effect 1"});
     CHECK_FALSE(app.shows({"Chain", "component:MIDI in"}));
     app.click({"Chain", "component:Path", "Out"});
-    app.click(in(instrument, "Unstack"));
+    app.click(in(instrument, "Device menu"));
+    app.pick({"Unstack"});
     app.wait_for({"Chain", "component:Effect 1"});
     app.wait_value(in(instrument, "Caption"), test_instrument);
 
@@ -1356,18 +1364,20 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
     app.click(in(instrument, "Choose"));
     app.pick({"Instrument Stack"});
     app.wait_value({"Chain", "component:Path", "Caption"},
-                   "In: MIDI 1 > Instrument Stack: Layer 1");
+                   "MIDI 1 > Instrument Stack > Layer 1");
     app.wait_gone(instrument);
     app.click({"Chain", "component:Path", "Out"});
-    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer)");
-    app.click(in(instrument, "Power"));
-    app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer) (off)");
-    app.click(in(instrument, "Remove"));
+    app.wait_value(in(instrument, "Caption"), "Instrument Stack");
+    app.wait_value(in(instrument, "text:Layers"), "1 Layer");
+    app.click(power_of("Instrument"));
+    app.wait_value(in(instrument, "text:State"), "Off");
+    app.click(in(instrument, "Device menu"));
+    app.pick({"Remove"});
     app.wait_gone(instrument);
 }
 
 TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
-          "[ui][STK-20][STK-21][UI-33][UI-21][serial]")
+          "[ui][STK-20][STK-21][UI-33][UI-84][UI-21][serial]")
 {
     AppWindow app;
     add_midi_track(app);
@@ -1375,7 +1385,7 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.click({"Chain", "+ Device"});
     app.pick({"Instrument Stack"});
     const auto in_zones = [](const std::string& part) {
-        return Path{"Chain", "component:Layer 1 zones", part};
+        return Path{"Chain", "component:Zones", part};
     };
     app.wait_value(in_zones("slider:Lowest"), "C-1");
     app.wait_value(in_zones("slider:Highest"), "G9");
@@ -1395,7 +1405,7 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
         app.wait_until(in_zones("slider:" + part), "is dragged",
                        [&](const Part& shown) { return shown.value != before; });
         app.wait_until(handle, "is under the mouse", [&](const Part& shown) {
-            return std::abs(shown.x - from - dx) <= 4; // a key is 3 to 4 wide
+            return std::abs(shown.x - from - dx) <= 4; // a key is 4 to 5 wide
         });
         app.press("ctrl+z");
         app.wait_value(in_zones("slider:" + part), before);
@@ -1407,24 +1417,73 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.wait_value(in_zones("slider:Fade in"), "12");
 
     // The velocities have a zone of their own.
-    app.click(in_zones("Zone"));
+    app.click(in_zones("Velocity"));
     app.wait_value(in_zones("slider:Lowest"), "1");
     app.wait_value(in_zones("slider:Fade in"), "0");
     app.set(in_zones("slider:Highest"), "64");
     app.wait_value(in_zones("marker:Highest handle"), "64");
-    app.click(in_zones("Zone")); // the selector's
+    app.click(in_zones("Selector"));
     app.wait_value(in_zones("slider:Highest"), "127");
-    app.click(in_zones("Zone"));
+    app.click(in_zones("Keys"));
     app.wait_value(in_zones("slider:Highest"), "C6");
 
     // The Layers of an Effect Stack have the selector's zone only.
     app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     app.wait_value({"Chain", "component:Path", "Caption"},
-                   "In: MIDI 1 > Instrument Stack: Layer 1 > Effect Stack: Layer 1");
+                   "MIDI 1 > Instrument Stack > Layer 1 > Effect Stack > Layer 1");
     app.wait_value(in_zones("slider:Highest"), "127");
     app.set(in_zones("slider:Highest"), "20");
     app.wait_value(in_zones("marker:Highest handle"), "20");
+    // Back in the Instrument Stack, its keys are shown again.
+    app.click({"Chain", "component:Path", "Out"});
+    app.wait_value(in_zones("slider:Highest"), "C6");
+}
+
+TEST_CASE("A Stack in a Stack is opened, and left by the path", "[ui][STK-3][UI-32][UI-84][serial]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Effect Stack"});
+    const Path path{"Chain", "component:Path", "Caption"};
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Effect Stack"});
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1 > Effect Stack > Layer 1");
+
+    // What is the whole Stack's is on the path too.
+    app.click({"Chain", "component:Path", "Presets"});
+    app.pick({"Save as Default"});
+    app.wait_until("the inner Stack is the default", [&] {
+        return std::filesystem::exists(app.settings() / "Defaults")
+               && !std::filesystem::is_empty(app.settings() / "Defaults");
+    });
+
+    // To the outer Stack's Layer, whose chain has the inner Stack's card.
+    app.click({"Chain", "component:Path", "Out"});
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1");
+    app.click({"Chain", "component:Effect 1", "Open"});
+    app.wait_value(path, "Audio 1 > Effect Stack > Layer 1 > Effect Stack > Layer 1");
+    // And all the way, by the step of the track.
+    app.click({"Chain", "component:Path", "button:Audio 1"});
+    app.wait_gone({"Chain", "component:Path"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect Stack");
+}
+
+TEST_CASE("A click on another Layer's zone shows that Layer", "[ui][UI-33][UI-84][serial]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Effect Stack"});
+    app.click({"Chain", "component:Path", "+ Layer"});
+    app.wait_for({"Chain", "component:Layer 2", "marker:Selected"});
+    app.wait_value({"Chain", "component:Zones", "block:Layer 1"}, "0 to 127");
+    app.click({"Chain", "component:Zones", "block:Layer 1"});
+    app.wait_for({"Chain", "component:Layer 1", "marker:Selected"});
 }
 
 TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][PRJ-42][UI-20]")

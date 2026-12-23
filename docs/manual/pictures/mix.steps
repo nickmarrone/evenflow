@@ -117,7 +117,7 @@ pick Evenflow Test Recorder Instrument (CLAP)
 wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Recorder Instrument
 click Chain > component:Instrument > Caption
 click Chain > Stack these
-wait Chain > component:Instrument > Caption = Stack: Instrument Stack (1 Layer)
+wait Chain > component:Instrument > Caption = Instrument Stack
 click Chain > component:Instrument > Open
 click Chain > component:Path > + Layer
 picture stack.png of Chain
