@@ -50,6 +50,10 @@ struct Mark {
 // Minutes and seconds at `tempo`.
 [[nodiscard]] std::vector<Mark> time_marks(const Sight& sight, double width, engine::Tempo tempo);
 
+// `tick` moved to the nearest of the finest lines that bar_marks() gives (TED-2).
+[[nodiscard]] engine::Tick snapped(engine::Tick tick, const Sight& sight,
+                                   const engine::TimeSignature& signature) noexcept;
+
 // "1:02.500": the time of a tick at `tempo`.
 [[nodiscard]] std::string time_text(engine::Tick tick, engine::Tempo tempo);
 

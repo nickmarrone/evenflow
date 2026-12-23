@@ -41,6 +41,7 @@ struct FrameArea {
 // What the user chose, remembered on the computer (UI-55).
 struct FrameChoices {
     WindowLayout layout = WindowLayout::build;
+    bool timeline = false; // shown in place of the Grid (UI-120)
     std::optional<bool> left_open = std::nullopt;   // none: by the window's width
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
     std::optional<int> lower_height_in_perform = std::nullopt; // which has its own

@@ -191,3 +191,23 @@ TEST_CASE("Under Lock the loop range stays, and its switch and locating work",
     rig.run(480);
     CHECK(timeline.now().position == 7 * bar);
 }
+
+TEST_CASE("A track that plays CV shows its voltages", "[app][UI-121]")
+{
+    Rig rig;
+    const std::vector<CvOutput> outputs{{"Pitch out", 2, 5.0}, {"Gate out", 3, 10.0}};
+    rig.engine.set_cv_outputs(outputs);
+    const std::size_t row = *rig.grid.track_position(rig.notes);
+    CHECK(rig.timeline.voltages(row, outputs).empty());
+    PitchGateDevice device;
+    device.voices.front().pitch = "Pitch out";
+    device.voices.front().gate = "Gone";
+    (void)rig.project.add_device(rig.notes, device);
+    rig.hand_over();
+    rig.run(480);
+    const auto shown = rig.timeline.voltages(row, outputs);
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[0].name == "pitch");
+    CHECK(shown[1] == TimelineModel::Voltage{"gate", std::nullopt});
+    CHECK(rig.timeline.voltages(*rig.grid.track_position(rig.audio), outputs).empty());
+}

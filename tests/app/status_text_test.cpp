@@ -63,3 +63,21 @@ TEST_CASE("The time left counts what has begun, down to a sixteenth", "[app][UI-
     CHECK(time_left(ticks_per_quarter_note * 9, {.numerator = 3, .denominator = 4}) == "3.0.0");
     CHECK(time_left(ticks_per_quarter_note / 2, {.numerator = 7, .denominator = 8}) == "0.1.0");
 }
+
+TEST_CASE("A position can be typed as bars, beats and sixteenths", "[app][UI-124]")
+{
+    using evenflow::engine::Meter;
+    using evenflow::engine::Tick;
+    constexpr Tick quarter = evenflow::engine::ticks_per_quarter_note;
+    const Meter four_four{};
+    CHECK(position_from_text("33", four_four) == 32 * 4 * quarter);
+    CHECK(position_from_text(" 2 . 3.4 ", four_four) == 6 * quarter + 3 * quarter / 4);
+    // From where the time signature changed on, as position_text() counts.
+    const Meter meter = four_four.changed({3, 4}, 8 * quarter);
+    CHECK(position_from_text("3.2", meter) == 9 * quarter);
+    CHECK(position_from_text("1", meter) == 2 * quarter);
+    for (const char* const wrong : {"", " ", "0", "-3", "1.", "1.0", "1.2.3.4", "2a", "a", "1,5"}) {
+        CAPTURE(wrong);
+        CHECK_FALSE(position_from_text(wrong, four_four));
+    }
+}

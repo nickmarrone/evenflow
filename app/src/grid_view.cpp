@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace evenflow::app {
@@ -799,6 +800,22 @@ GridView::GridView(GridModel& model, ClipModel& clips, SharedScroll& scroll)
     next_.setTitle("Next");
     next_.on_message = [this](const std::string& message) { show_message(message); };
 
+    for (const auto& [button, tip, timeline] :
+         {std::tuple{&grid_shown_, "Shows the Grid: the clips to launch (Ctrl+T)", false},
+          {&timeline_shown_, "Shows the Timeline: the clips along the time (Ctrl+T)", true}}) {
+        button->setTooltip(tip);
+        button->setMouseClickGrabsKeyboardFocus(false);
+        button->setConnectedEdges(timeline ? juce::Button::ConnectedOnLeft
+                                           : juce::Button::ConnectedOnRight);
+        button->onClick = [this, timeline] {
+            if (on_timeline) {
+                on_timeline(timeline);
+            }
+        };
+        addAndMakeVisible(button);
+    }
+    grid_shown_.setToggleState(true, juce::dontSendNotification);
+
     add_.setTooltip("Adds an Audio or MIDI Track, a Group or a Return");
     add_.setMouseClickGrabsKeyboardFocus(false);
     add_.onClick = [this] {
@@ -1004,6 +1021,10 @@ void GridView::update_layout()
     }
     columns_ = layout::TrackColumns(groups, plan_);
 
+    const int half = (plan_.scenes_width - 2) / 2;
+    grid_shown_.setBounds(plan_.scenes_x, layout::overview_y, half - 8, layout::overview_height);
+    timeline_shown_.setBounds(grid_shown_.getRight(), layout::overview_y, half + 8,
+                              layout::overview_height);
     overview_.setBounds(plan_.tracks_x, layout::overview_y,
                         std::max(0, getWidth() - plan_.tracks_x - button_width - 12),
                         layout::overview_height);
@@ -1053,7 +1074,7 @@ void GridView::update_layout()
     shared_.set_first_return(std::min(shared_.first_return(), returns_ - plan_.returns_seen));
     returns_bar_.setRangeLimits(0.0, static_cast<double>(returns_));
     vbar_.setRangeLimits(0.0, static_cast<double>(std::max(content_h, body_h)));
-    vbar_.setVisible(content_h > body_h);
+    vbar_.setVisible(content_h > body_h && !timeline_);
     apply_scroll();
 }
 
@@ -1083,6 +1104,38 @@ void GridView::apply_scroll()
     repaint();
 }
 
+void GridView::show_timeline(bool shown)
+{
+    grid_shown_.setToggleState(!shown, juce::dontSendNotification);
+    timeline_shown_.setToggleState(shown, juce::dontSendNotification);
+    if (shown == timeline_) {
+        return;
+    }
+    finish_rename(false);
+    end_drag();
+    timeline_ = shown;
+    // The keys go to the rows instead.
+    setWantsKeyboardFocus(!shown);
+    for (juce::Component* const part : std::initializer_list<juce::Component*>{
+             &header_clip_, &body_clip_, &scene_clip_, &add_scene_}) {
+        part->setVisible(!shown);
+    }
+    update_layout();
+    repaint();
+}
+
+void GridView::leave_timeline()
+{
+    if (timeline_ && on_timeline) {
+        on_timeline(false);
+    }
+}
+
+juce::Rectangle<int> GridView::timeline_area() const
+{
+    return {0, layout::head_y, plan_.pinned_x - 7, std::max(0, getHeight() - layout::head_y)};
+}
+
 void GridView::show_overview()
 {
     std::vector<GridOverview::Track> tracks;
@@ -1105,6 +1158,9 @@ void GridView::show_overview()
             span->last + 1 < shown.size() ? shown[span->last + 1] : tracks.size();
         in_sight.emplace(shown[span->first], end - 1);
     }
+    if (timeline_ && rows_in_sight) {
+        in_sight = rows_in_sight();
+    }
     overview_.show(std::move(tracks), in_sight);
 }
 
@@ -1123,6 +1179,7 @@ void GridView::go_to(engine::TrackId track)
 void GridView::go_to(engine::SceneId scene)
 {
     if (const auto position = model_.scene_position(scene)) {
+        leave_timeline();
         finish_rename(false);
         end_drag();
         model_.select_scene(*position);
@@ -1136,6 +1193,7 @@ void GridView::go_to(engine::TrackId track, engine::ClipId clip)
     const auto position = model_.track_position(track);
     const auto scene = position ? model_.scene_of(*position, clip) : std::nullopt;
     if (scene) {
+        leave_timeline();
         go_to(*position); // which unfolds the Groups
         model_.select_slot(*position, *scene);
         edited();
@@ -1164,6 +1222,10 @@ void GridView::go_to(std::size_t track)
 
 void GridView::centre(std::size_t track)
 {
+    if (timeline_ && show_row) {
+        show_row(track);
+        return;
+    }
     // A track that is folded away is where its Group is.
     std::optional<std::size_t> column;
     const auto shown = columns();
@@ -2218,6 +2280,18 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
 void GridView::begin_rename(RenameTarget target)
 {
     finish_rename(false);
+    if (timeline_) {
+        const auto track = model_.track_position(target.track);
+        if (target.kind == RenameTarget::Kind::track && track && !model_.is_return(*track)) {
+            if (rename_row) {
+                rename_row(target.track);
+            }
+            return;
+        }
+        if (target.kind != RenameTarget::Kind::track) {
+            leave_timeline();
+        }
+    }
     if (target.kind != RenameTarget::Kind::none && model_.held_back()) {
         return;
     }

@@ -34,7 +34,7 @@ std::vector<std::string> labels(const std::vector<Mark>& marks)
 
 TEST_CASE("Zooming keeps what is under the pointer there", "[app][UI-125]")
 {
-    const Sight before{.first = static_cast<double>(8 * bar), .zoom = 6.0};
+    const Sight before{.first = static_cast<double>(100 * bar), .zoom = 6.0};
     const double factor = GENERATE(0.5, 1.25, 4.0);
     const Sight after = zoomed(before, factor, 300.0);
     CHECK(after.zoom == Approx(6.0 * factor));
@@ -74,6 +74,16 @@ TEST_CASE("The ruler numbers bars and beats as there is room", "[app][UI-124]")
           == std::vector<std::string>{"2", "2.2", "2.3", "2.4", "3"});
     CHECK(labels(bar_marks({.first = 0.0, .zoom = 80.0}, 250.0, TimeSignature{3, 4}))
           == std::vector<std::string>{"1", "1.2", "1.3", "2"});
+}
+
+TEST_CASE("What is dragged snaps to the finest line of the ruler", "[app][UI-124]")
+{
+    const Sight far{.first = 0.0, .zoom = 6.0}; // a line every four bars
+    CHECK(snapped(bar, far, {}) == 0);
+    CHECK(snapped(3 * bar, far, {}) == 4 * bar);
+    CHECK(snapped(-9 * bar, far, {}) == 0);
+    const Sight near{.first = 0.0, .zoom = 20.0}; // on each beat
+    CHECK(snapped(bar + bar / 3, near, {}) == bar + bar / 4);
 }
 
 TEST_CASE("The ruler can count minutes and seconds", "[app][UI-124]")

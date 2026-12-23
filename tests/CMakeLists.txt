@@ -79,6 +79,7 @@ add_executable(evenflow_tests
     app/strip_layout_test.cpp
     app/timeline_layout_test.cpp
     app/timeline_model_test.cpp
+    app/timeline_views_test.cpp
     app/chain_layout_test.cpp
     app/effect_picture_test.cpp
     app/undo_history_test.cpp

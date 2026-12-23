@@ -78,7 +78,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
     if (row.timeline.empty()) {
         return views;
     }
-    const engine::Tempo tempo = engine_.transport().state().tempo;
+    const engine::Tempo tempo = this->tempo();
     const engine::TrackPlayback playback = engine_.playback(row.id);
     // The one before may reach into it.
     auto placed = std::ranges::upper_bound(row.timeline, from, {}, &engine::TimelineClip::position);
@@ -193,7 +193,7 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
     const engine::WaveformOverview& overview = *audio.overview;
     std::vector<engine::Peak> peaks(columns);
     const Loop loop = loop_of(*placed);
-    const engine::Tempo tempo = engine_.transport().state().tempo;
+    const engine::Tempo tempo = this->tempo();
     const std::uint32_t rate = audio.audio->sample_rate();
     std::optional<engine::AnchorMap> map;
     if (audio.stretch && !audio.anchors.empty()) {
@@ -245,9 +245,43 @@ bool TimelineModel::sound_complete(engine::ClipId clip) const
            || placed->clip->overview->complete();
 }
 
+engine::Tempo TimelineModel::tempo() const
+{
+    const engine::TransportState state = engine_.transport().state();
+    return state.playing ? state.tempo : project_.tempo();
+}
+
+std::vector<TimelineModel::Voltage>
+TimelineModel::voltages(std::size_t track, const std::vector<engine::CvOutput>& outputs) const
+{
+    std::vector<Voltage> voltages;
+    if (track >= project_.tracks().size()
+        || project_.tracks()[track].kind != engine::TrackKind::midi) {
+        return voltages;
+    }
+    const engine::Track& row = project_.tracks()[track];
+    const auto add = [&](const char* name, const std::optional<std::string>& to) {
+        if (!to) {
+            return;
+        }
+        const auto output = std::ranges::find(outputs, *to, &engine::CvOutput::name);
+        voltages.push_back({name, output != outputs.end() ? engine_.cv_volts(output->channel)
+                                                          : std::nullopt});
+    };
+    if (row.devices.empty()) {
+        return voltages;
+    }
+    // One that makes notes into CV stands first, and leaves the track silent.
+    if (const auto* const gate = std::get_if<engine::PitchGateDevice>(&row.devices.front())) {
+        add("pitch", gate->voices.front().pitch);
+        add("gate", gate->voices.front().gate);
+    }
+    return voltages;
+}
+
 Tick TimelineModel::end() const
 {
-    const engine::Tempo tempo = engine_.transport().state().tempo;
+    const engine::Tempo tempo = this->tempo();
     Tick end = 0;
     for (const engine::Track& track : project_.tracks()) {
         if (!track.timeline.empty()) {
@@ -262,8 +296,8 @@ TimelineModel::Now TimelineModel::now() const
     const engine::TransportState state = engine_.transport().state();
     return {.playing = state.playing,
             .position = state.tick,
-            .tempo = state.tempo,
-            .signature = state.meter.signature};
+            .tempo = tempo(),
+            .signature = project_.time_signature()};
 }
 
 void TimelineModel::locate(Tick tick)

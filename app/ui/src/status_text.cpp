@@ -2,6 +2,11 @@
 
 #include <evenflow/app/status_text.hpp>
 
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdint>
+
 namespace evenflow::app {
 
 std::string saved_text(std::optional<std::chrono::seconds> ago)
@@ -36,6 +41,39 @@ std::string position_text(engine::Tick tick, const engine::Meter& meter)
     const auto position = engine::bar_beat_tick(tick, meter);
     return std::to_string(position.bar) + "." + std::to_string(position.beat) + "."
            + std::to_string(position.tick / (engine::ticks_per_quarter_note / 4) + 1);
+}
+
+std::optional<engine::Tick> position_from_text(std::string_view text, const engine::Meter& meter)
+{
+    std::array<std::int64_t, 3> parts{1, 1, 1}; // bar, beat and sixteenth, each from 1 on
+    std::size_t count = 0;
+    while (true) {
+        while (!text.empty() && text.front() == ' ') {
+            text.remove_prefix(1);
+        }
+        int value = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (error != std::errc() || value < 1 || count == parts.size()) {
+            return std::nullopt;
+        }
+        parts[count++] = value;
+        text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+        while (!text.empty() && text.front() == ' ') {
+            text.remove_prefix(1);
+        }
+        if (text.empty()) {
+            break;
+        }
+        if (text.front() != '.') {
+            return std::nullopt;
+        }
+        text.remove_prefix(1);
+    }
+    const engine::Tick tick = meter.origin
+                              + (parts[0] - 1 - meter.bars_before) * meter.signature.ticks_per_bar()
+                              + (parts[1] - 1) * meter.signature.ticks_per_beat()
+                              + (parts[2] - 1) * (engine::ticks_per_quarter_note / 4);
+    return std::max<engine::Tick>(tick, 0);
 }
 
 std::string time_left(engine::Tick ticks, const engine::TimeSignature& signature)

@@ -69,6 +69,20 @@ public:
     // again.
     [[nodiscard]] bool sound_complete(engine::ClipId clip) const;
 
+    // What a track that plays only CV sends out now (UI-121): "pitch" and "gate" of its first
+    // voice, or its level. Empty for one that is heard. An output that the device lacks has
+    // no volts.
+    struct Voltage {
+        std::string name;
+        std::optional<double> volts;
+        friend bool operator==(const Voltage&, const Voltage&) = default;
+    };
+    [[nodiscard]] std::vector<Voltage> voltages(std::size_t track,
+                                                const std::vector<engine::CvOutput>& outputs) const;
+
+    // Goes up with what is edited, so that a view can tell that it has to paint again.
+    [[nodiscard]] std::size_t edits() const { return editor_.history().position(); }
+
     // The end of the last clip (TLN-12), 0 without one.
     [[nodiscard]] engine::Tick end() const;
 
@@ -93,6 +107,8 @@ public:
 
 private:
     [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
+    // That which plays, or until then the Project's.
+    [[nodiscard]] engine::Tempo tempo() const;
 
     ProjectEditor& editor_;
     engine::Project& project_;

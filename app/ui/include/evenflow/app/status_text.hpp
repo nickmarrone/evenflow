@@ -6,6 +6,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace evenflow::app {
 
@@ -22,6 +23,11 @@ namespace evenflow::app {
 [[nodiscard]] std::string position_text(engine::Tick tick, const engine::Meter& meter);
 
 // How long until something happens, as whole bars, beats and sixteenths: "0.2.2".
+// The tick of a position typed as "33", "33.2" or "33.2.3"; none if it is no such text, and
+// tick 0 for one before the start.
+[[nodiscard]] std::optional<engine::Tick> position_from_text(std::string_view text,
+                                                             const engine::Meter& meter);
+
 [[nodiscard]] std::string time_left(engine::Tick ticks, const engine::TimeSignature& signature);
 
 } // namespace evenflow::app
