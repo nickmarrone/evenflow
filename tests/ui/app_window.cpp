@@ -729,6 +729,26 @@ void AppWindow::drag_to(const Path& from, const Path& to, const std::string& hel
     drag_points(ready(from).centre(), end, held, meanwhile);
 }
 
+void AppWindow::drag_through(const Path& from, const Path& over, const Path& to, Point offset,
+                             const std::function<void()>& meanwhile)
+{
+    drag_to(from, over, {}, [&] {
+        const Point start = part(over).centre();
+        const Part there = part(to);
+        const Point end{there.x + offset.x, there.y + offset.y};
+        constexpr int steps = 12;
+        for (int n = 1; n <= steps; ++n) {
+            desktop_->move_to({start.x + (end.x - start.x) * n / steps,
+                               start.y + (end.y - start.y) * n / steps});
+            std::this_thread::sleep_for(12ms);
+        }
+        std::this_thread::sleep_for(60ms);
+        if (meanwhile) {
+            meanwhile();
+        }
+    });
+}
+
 void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)
 {
     const Part target = ready(path);

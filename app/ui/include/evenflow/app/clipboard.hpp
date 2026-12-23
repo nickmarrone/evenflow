@@ -3,7 +3,7 @@
 
 // Copy and Paste (PRJ-42): what was last copied, and where it goes.
 
-#include <evenflow/app/timeline_editor.hpp>
+#include <evenflow/app/copied_clips.hpp>
 
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/modulator.hpp>
@@ -41,8 +41,8 @@ public:
     std::string copy_devices();                     // those selected in the chain shown
     std::string copy_layer(engine::LayerId layer);
     std::string copy_modulator(engine::ModulatorId modulator);
-    void copy_clips(CopiedClips clips); // of the Timeline
-    // Those, if they were copied last: the Timeline pastes them, not paste().
+    void copy_clips(CopiedClips clips); // from Slots or the Timeline
+    // Those, if they were copied last, for the Timeline to paste; paste() puts them into Slots.
     [[nodiscard]] const CopiedClips* clips() const noexcept;
 
     // What Paste would paste, such as "Tracks" or "LFO"; empty if there is nothing.

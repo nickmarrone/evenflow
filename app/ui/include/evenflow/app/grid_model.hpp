@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/copied_clips.hpp>
 #include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -206,6 +207,22 @@ public:
     // string, or a message for the user saying why the file was not imported.
     std::string import_file(std::size_t track, std::size_t scene,
                             const std::filesystem::path& file);
+    // Reads such a file into clips for the Timeline (TED-18), which kind by its name's ending:
+    // a clip for each track of a MIDI file that has notes. Call it inside of an edit, for
+    // audio is copied into the Project. Else it says why not.
+    struct ReadFile {
+        std::vector<engine::TimelineClip> clips{};
+        std::string message;
+    };
+    [[nodiscard]] ReadFile read_file(const std::filesystem::path& file);
+    // The clip of a Slot, to paste elsewhere (TED-19): none for an empty Slot, or for a clip
+    // whose length is not known, as its file is missing.
+    [[nodiscard]] CopiedClips copied(std::size_t track, std::size_t scene) const;
+    // Puts clips into the Slots from that one on: those of one track below each other, and
+    // the next track's on the next track of their kind. Selects the first. Returns why not.
+    std::string put_clips(const CopiedClips& clips, std::size_t track, std::size_t scene);
+    // The same from the Slot that is selected.
+    std::string paste_clips(const CopiedClips& clips);
     // The Stretch mode an imported audio clip starts in (AUD-31): High quality
     // until the app says otherwise (its setting). Clips already there keep
     // theirs.

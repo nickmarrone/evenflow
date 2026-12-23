@@ -3,6 +3,7 @@
 #include "timeline_view.hpp"
 
 #include "back_button.hpp"
+#include "juce_text.hpp"
 #include "parts.hpp"
 #include "timeline_painter.hpp"
 #include "track_text.hpp"
@@ -692,6 +693,18 @@ public:
         for (const TimelineEditor::Ghost& ghost : ghosts) {
             paint_ghost(g, ghost);
         }
+        for (const TimelineEditor::Landing& landing : landings_) {
+            if (const auto row = row_of(landing.track)) {
+                const auto area = span_of(landing.start, landing.end,
+                                          bounds_of_row(*row).reduced(0, 2));
+                g.setColour(parts::to_juce(owner_.rows_[*row].colour).withAlpha(0.5F));
+                g.fillRect(area);
+                paint_selected(g, area);
+                g.setFont(parts::font());
+                g.drawText(utf8(landing.name), area.reduced(6.0F, 2.0F),
+                           juce::Justification::topLeft, true);
+            }
+        }
         if (const auto time = time_bounds()) {
             g.setColour(parts::to_juce(look::ink).withAlpha(0.2F));
             g.fillRect(*time);
@@ -741,6 +754,15 @@ public:
                                       + text_of(span.to, signature),
                              .bounds = *time});
         }
+        for (const TimelineEditor::Landing& landing : landings_) {
+            if (const auto row = row_of(landing.track)) {
+                parts.push_back({.role = "landing", .name = owner_.rows_[*row].name,
+                                 .value = text_of(landing.start, owner_.now_.signature) + " to "
+                                          + text_of(landing.end, owner_.now_.signature),
+                                 .bounds = span_of(landing.start, landing.end, bounds_of_row(*row))
+                                               .getSmallestIntegerContainer()});
+            }
+        }
         for (const TimelineEditor::Ghost& ghost : owner_.edits_.ghosts()) {
             if (const auto row = row_of(ghost.track)) {
                 parts.push_back({.role = "landing", .name = owner_.rows_[*row].name,
@@ -757,6 +779,10 @@ public:
     {
         grabKeyboardFocus();
         const auto place = place_at(event.getPosition());
+        if (event.getNumberOfClicks() == 1) {
+            // The first click of two lets go of it.
+            time_before_ = owner_.edits_.time();
+        }
         pressed_ = place;
         hold_ = Hold::none;
         if (!place.row) {
@@ -812,6 +838,10 @@ public:
                 return;
             }
         }
+        if (hold_ == Hold::clips && !carried_.rows.empty() && owner_.on_carry
+            && owner_.on_carry(Carry::over, event.getScreenPosition(), carried_, false)) {
+            return; // over the Grid
+        }
         scroll_with(event.getPosition());
         const Tick to = owner_.tick_at_x(event.x);
         const std::size_t row = row_near(event.y);
@@ -847,7 +877,12 @@ public:
         if (held == Hold::pressed) {
             clicked(event.mods);
         } else if (held == Hold::clips) {
-            owner_.say(owner_.edits_.finish_drag());
+            if (!carried_.rows.empty() && owner_.on_carry
+                && owner_.on_carry(Carry::drop, event.getScreenPosition(), carried_, false)) {
+                owner_.edits_.cancel_drag();
+            } else {
+                owner_.say(owner_.edits_.finish_drag());
+            }
         } else if (held == Hold::rectangle) {
             owner_.edits_.select_within(std::min(pressed_.tick, to_.x), std::max(pressed_.tick, to_.x),
                                         row_near(pressed_.y - owner_.scroll_y_),
@@ -856,6 +891,47 @@ public:
         }
         keys_.to_selected();
         repaint();
+    }
+
+    void mouseDoubleClick(const juce::MouseEvent& event) override
+    {
+        const Place place = place_at(event.getPosition());
+        if (!place.row || place.clip || event.mods.isPopupMenu()) {
+            return;
+        }
+        const engine::TrackId track = owner_.rows_[*place.row].track;
+        const bool in_time = time_before_ && place.tick >= time_before_->from
+                             && place.tick < time_before_->to
+                             && std::ranges::find(time_before_->tracks, track)
+                                    != time_before_->tracks.end();
+        owner_.say(owner_.edits_.add_clip(track, place.tick,
+                                          in_time ? time_before_ : std::nullopt,
+                                          owner_.look_.sight));
+        hold_ = Hold::none; // the button is still down
+        repaint();
+    }
+
+    // Where things from elsewhere would land, at a place of this view.
+    void show_landings(std::vector<TimelineEditor::Landing> landings)
+    {
+        if (landings != landings_) {
+            landings_ = std::move(landings);
+            repaint();
+        }
+    }
+    struct Drop {
+        engine::TrackId track{};
+        Tick at = 0;
+    };
+    // Under the last row it is still that.
+    [[nodiscard]] std::optional<Drop> drop_at(juce::Point<int> at, bool free) const
+    {
+        if (!getLocalBounds().contains(at) || owner_.rows_.empty()) {
+            return std::nullopt;
+        }
+        const Tick tick = std::max<Tick>(owner_.tick_at_x(at.x), 0);
+        return Drop{owner_.rows_[row_near(at.y)].track,
+                    free ? tick : owner_.edits_.snapped(tick, owner_.look_.sight)};
     }
 
     // Whether the mouse holds something, which the view is not to move under.
@@ -868,6 +944,9 @@ public:
             if (hold_ != Hold::none) {
                 hold_ = Hold::none;
                 edits.cancel_drag();
+                if (owner_.on_carry) {
+                    (void)owner_.on_carry(Carry::leave, {}, carried_, false);
+                }
             } else if (edits.anything_selected()) {
                 edits.clear_selection();
             } else {
@@ -990,6 +1069,9 @@ private:
                                  slides ? TimelineEditor::Grip::slip : pressed_.grip,
                                  pressed_.tick);
         hold_ = owner_.edits_.dragging() ? Hold::clips : Hold::none;
+        carried_ = pressed_.grip == TimelineEditor::Grip::move && !slides
+                       ? owner_.edits_.copied()
+                       : CopiedClips{};
     }
     // It was not.
     void clicked(juce::ModifierKeys with)
@@ -1234,6 +1316,9 @@ private:
     std::pair<std::vector<engine::ClipId>, std::optional<TimelineEditor::TimeSelection>> selected_;
     Hold hold_ = Hold::none;
     Place pressed_;
+    CopiedClips carried_; // what is dragged, for the Grid
+    std::optional<TimelineEditor::TimeSelection> time_before_; // a double-click
+    std::vector<TimelineEditor::Landing> landings_; // of what comes from elsewhere
     juce::Point<Tick> to_; // of the rectangle: a tick, and down from the top of all rows
     PartKeys keys_{*this, *this, {"clip"}};
 };
@@ -1660,6 +1745,57 @@ void TimelineView::scrollBarMoved(juce::ScrollBar* bar, double new_start)
     } else {
         set_sight({.first = new_start, .zoom = look_.sight.zoom}, true);
     }
+}
+
+// ---- From elsewhere -----------------------------------------------------------------------
+
+void TimelineView::carry(Carry what, juce::Point<int> screen, const CopiedClips& clips, bool free)
+{
+    const auto drop = what == Carry::leave
+                          ? std::nullopt
+                          : clips_->drop_at(clips_->getLocalPoint(nullptr, screen), free);
+    clips_->show_landings(what == Carry::over && drop
+                              ? edits_.landings(clips, drop->track, drop->at)
+                              : std::vector<TimelineEditor::Landing>{});
+    if (what == Carry::drop && drop) {
+        say(edits_.put(clips, drop->track, drop->at));
+    }
+}
+
+bool TimelineView::isInterestedInFileDrag(const juce::StringArray&)
+{
+    return true;
+}
+
+void TimelineView::fileDragMove(const juce::StringArray&, int x, int y)
+{
+    const auto drop = clips_->drop_at(clips_->getLocalPoint(this, juce::Point<int>(x, y)), false);
+    // How long it will be is not known yet: a bar.
+    clips_->show_landings(
+        drop ? std::vector{TimelineEditor::Landing{drop->track, drop->at,
+                                                   drop->at + now_.signature.ticks_per_bar(), {}}}
+             : std::vector<TimelineEditor::Landing>{});
+}
+
+void TimelineView::fileDragExit(const juce::StringArray&)
+{
+    clips_->show_landings({});
+}
+
+void TimelineView::filesDropped(const juce::StringArray& files, int x, int y)
+{
+    clips_->show_landings({});
+    const auto drop = clips_->drop_at(clips_->getLocalPoint(this, juce::Point<int>(x, y)), false);
+    if (!drop) {
+        say(rows_.empty() ? "Add a track first." : "Drop files on a row.");
+        return;
+    }
+    std::vector<std::filesystem::path> paths;
+    for (const juce::String& file : files) {
+        paths.push_back(path_of(juce::File(file)));
+    }
+    say(edits_.import(paths, drop->track, drop->at));
+    clips_->repaint();
 }
 
 // ---- What is selected, and names ---------------------------------------------------------

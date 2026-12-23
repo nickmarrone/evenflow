@@ -178,8 +178,8 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
     app.press("ctrl+t");
     app.wait_for({"Grid", "slot:Keys, 1"});
     app.pick_from_menu({"Edit", "Paste Clip"});
-    app.wait_until("it says where they can be pasted", [&] {
-        return app.look().text().find("Show the Timeline to paste its clips.") != std::string::npos;
+    app.wait_until("it says where it can be pasted", [&] {
+        return app.look().text().find("Select the Slot to paste into first.") != std::string::npos;
     });
     app.press("ctrl+t");
     app.wait_for(clip("Stabs"));
@@ -231,4 +231,81 @@ TEST_CASE("Clips are cropped, and time inserted and removed, from the Edit menu"
     app.pick_from_menu({"Edit", "Remove Time"});
     app.wait_value(clip("Wash"), "notes, at 9.1.1");
     app.wait_value(clip("Chords"), "notes, off, at 9.1.1");
+}
+
+TEST_CASE("Clips go from the Grid to the Timeline and back, over the switch or by the clipboard",
+          "[ui][TED-19][UI-120]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    const Path to_grid{"Grid", "button:Show Grid"};
+    const Path to_timeline{"Grid", "button:Show Timeline"};
+    const Path pad{"Timeline", "component:Clips"};
+    app.click(to_grid);
+    const Path stabs{"Grid", "slot:Keys, 1"};
+    app.wait_value(stabs, "Stabs");
+
+    const auto to_pad = [&](int bar) -> Point {
+        const Part all = app.part(pad);
+        const Part wash = app.part(clip("Wash"));
+        return {wash.x - all.x + (bar - 9) * a_bar + 2, wash.y - all.y + 10};
+    };
+    // Where it will be is known only once the Timeline shows: as it showed before.
+    app.click(to_timeline);
+    const Point there = to_pad(3);
+    app.click(to_grid);
+    app.drag_through(stabs, to_timeline, pad, there, [&] {
+        app.wait_value({"Timeline", "landing:Pad"}, "3.1.1 to 4.1.1");
+    });
+    app.wait_until("Stabs is at bar 3 too", [&] {
+        const auto all = app.look().find(clip("Stabs"));
+        return all.size() == 2;
+    });
+    app.pick_from_menu({"Edit", "Undo Paste Clip"});
+    app.wait_value(clip("Stabs"), "notes, at 5.1.1");
+    // The Slot keeps its clip. And back, into an empty one.
+    const Path slot{"Grid", "slot:Pad, 3"};
+    app.drag_through(clip("Wash"), to_grid, slot, {40, 10});
+    app.wait_value(slot, "Wash");
+    app.click(to_timeline);
+    app.wait_value(clip("Wash"), "notes, at 9.1.1");
+
+    // Copied and pasted, both ways.
+    app.click(clip("Stabs"));
+    app.press("ctrl+c");
+    app.press("ctrl+t");
+    app.click_at(slot, {60, 10});
+    app.press("ctrl+v");
+    app.wait_value(slot, "Stabs");
+    app.press("ctrl+x");
+    app.wait_value(slot, "");
+    app.press("ctrl+t");
+    app.pick_from_menu({"Edit", "Paste Clip"}); // at the position, on the track of the Slot
+    app.wait_until("Stabs is at the start of Pad", [&] {
+        const auto all = app.look().find(clip("Stabs"));
+        return all.size() == 2;
+    });
+}
+
+TEST_CASE("Files are dropped on the Timeline, and a double-click makes a clip",
+          "[ui][TED-18]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    write_tone(app.home() / "Tone.wav", 4.0);
+    write_midi(app.home() / "Tune.mid");
+    app.drop_file(app.home() / "Tone.wav", clip("Stabs")); // a MIDI Track, and none for audio below
+    app.wait_for({"Timeline", "track:Tone"});
+    app.wait_for(clip("Tone"));
+    app.pick_from_menu({"Edit", "Undo Import File"});
+    app.wait_gone({"Timeline", "track:Tone"});
+    app.drop_file(app.home() / "Tune.mid", clip("Stabs"));
+    app.wait_gone(clip("Stabs"));
+
+    const Path clips{"Timeline", "component:Clips"};
+    const Part all = app.part(clips);
+    const Part wash = app.part(clip("Wash"));
+    app.double_click_at(clips, {wash.x - all.x - 5 * a_bar + 4, wash.y - all.y + 10});
+    app.wait_value(clip("MIDI clip"), "notes, at 4.1.1");
+    app.wait_until(clip("MIDI clip"), "is selected", is_selected);
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/midi_bytes.hpp"
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/timeline_editor.hpp>
@@ -11,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <random>
 #include <string>
 #include <utility>
@@ -408,4 +410,91 @@ TEST_CASE("Clips are cropped to a time selection, and time is inserted and remov
     CHECK_FALSE(edits.time().has_value());
     CHECK(rig.on(rig.keys) == Spans{{0, bar}, {bar, 2 * bar}, {3 * bar, 5 * bar}});
     CHECK(rig.on(rig.bass) == Spans{{bar, 3 * bar}});
+}
+
+TEST_CASE("Files go onto tracks of their kind, and on new ones where there are none",
+          "[app][TED-18]")
+{
+    Rig rig;
+    rig.ready();
+    TempFolder sources;
+    const auto tone = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+    const auto hum = sources.write(
+        "Hum.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(48'000, 0.25F)}));
+    evenflow::test::MidiTrackBytes notes;
+    notes.note_on(0, 0, 60, 100).note_off(480, 0, 60).end();
+    const auto tune =
+        sources.write("Tune.mid", evenflow::test::midi_file_bytes(1, 480, {notes, notes}));
+    const auto broken = sources.write("Broken.wav", std::vector<std::uint8_t>{1, 2, 3});
+    TimelineEditor& edits = rig.edits;
+
+    const std::vector<std::filesystem::path> files{tone, broken, tune, hum};
+    const std::string said = edits.import(files, rig.keys, 2 * bar);
+    CHECK(said.find("Broken") != std::string::npos);
+    // Tone on Sound, the first of the tune on Bass, and new tracks for the others.
+    CHECK(rig.on(rig.keys).empty());
+    CHECK(rig.on(rig.sound) == Spans{{2 * bar, 3 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 3 * bar}});
+    REQUIRE(rig.project.tracks().size() == 5);
+    CHECK(rig.project.tracks()[3].name == "Tune 2");
+    CHECK(rig.project.tracks()[4].name == "Hum");
+    CHECK(edits.clips().size() == 4);
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.project.tracks().size() == 3);
+    CHECK(rig.on(rig.bass).empty());
+}
+
+TEST_CASE("A new clip is a bar long, fills a gap, or is as long as the time selected",
+          "[app][TED-18]")
+{
+    Rig rig;
+    (void)rig.put(rig.keys, 0);
+    (void)rig.put(rig.keys, 2 * bar + 3 * quarter);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.add_clip(rig.keys, 2 * bar + quarter + 5, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.keys)[1] == std::pair(2 * bar + quarter, 2 * bar + 3 * quarter));
+    CHECK(edits.clips().size() == 1);
+    CHECK(edits.add_clip(rig.bass, bar + 7, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.bass) == Spans{{bar, 2 * bar}});
+    edits.select_time(4 * bar, 7 * bar, 2, 2);
+    const auto span = edits.time();
+    CHECK(edits.add_clip(rig.bass, 5 * bar, span, sight).empty());
+    CHECK(rig.on(rig.bass)[1] == std::pair(4 * bar, 7 * bar));
+    CHECK(edits.add_clip(rig.sound, 0, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.sound).empty());
+}
+
+TEST_CASE("Clips are pasted from Slots to the Timeline and back", "[app][TED-19]")
+{
+    Rig rig;
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    const CopiedClips phrase = rig.grid.copied(*rig.grid.track_position(rig.keys), 0);
+    REQUIRE(phrase.count() == 1);
+    CHECK(rig.grid.copied(*rig.grid.track_position(rig.keys), 1).count() == 0);
+    const auto landings = edits.landings(phrase, rig.sound, 4 * bar);
+    REQUIRE(landings.size() == 1);
+    CHECK(landings[0].track == rig.bass);
+    CHECK(landings[0].start == 4 * bar);
+    CHECK(landings[0].end == 6 * bar);
+    CHECK(edits.put(phrase, rig.sound, 4 * bar).empty());
+    CHECK(rig.on(rig.bass) == Spans{{4 * bar, 6 * bar}});
+
+    // Two of one track go into Slots one below the other, past the last Scene.
+    (void)rig.put(rig.bass, 8 * bar);
+    edits.select_within(0, 20 * bar, 2, 2, false);
+    const CopiedClips both = edits.copied();
+    CHECK(rig.grid.paste_clips(both) == "Select the Slot to paste into first.");
+    rig.grid.select_slot(*rig.grid.track_position(rig.bass), 3);
+    CHECK(rig.grid.paste_clips(both).empty());
+    CHECK(rig.project.scene_count() == 5);
+    CHECK(rig.grid.slot(*rig.grid.track_position(rig.bass), 3).filled);
+    CHECK(rig.grid.slot(*rig.grid.track_position(rig.bass), 4).filled);
+
+    const CopiedClips audio{.rows = {{.midi = false, .clips = {TimelineClip{}}}}};
+    rig.grid.select_slot(*rig.grid.track_position(rig.bass), 0);
+    CHECK(rig.grid.paste_clips(audio)
+          == "1 clip was left out: there is no track of the kind below.");
 }

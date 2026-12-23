@@ -769,6 +769,22 @@ public:
     // below 0 or where another clip is, or for a clip whose length is not known because its
     // file is missing.
     ClipId copy_to_timeline(ClipId clip, TrackId track, Tick position);
+    // A clip from a Slot or the Timeline as it would be on the Timeline, at position 0, to be
+    // kept for place_clip() or put_in_slot(). Throws as copy_to_timeline() does.
+    [[nodiscard]] TimelineClip as_on_timeline(ClipId clip) const;
+    // Puts such a clip into a Slot, with an id of its own, in place of any clip there (TED-19).
+    // It plays the same part, round its loop if it has one, and has the launch settings it had
+    // in a Slot before (TLN-2). Throws std::out_of_range and IncompatibleSlot.
+    ClipId put_in_slot(TrackId track, std::size_t scene, const TimelineClip& clip);
+    // Makes an empty MIDI clip on the Timeline of a MIDI Track, which makes room for itself
+    // (TED-18). Throws std::invalid_argument for a position below 0 or no length.
+    ClipId create_midi_clip_at(TrackId track, Tick position, Tick length);
+    // Read a file as import_audio_clip() and import_midi_file() do, into clips for
+    // place_clip() that are nowhere yet. They throw what those throw for the file.
+    [[nodiscard]] TimelineClip read_audio_clip(const std::filesystem::path& file,
+                                               bool fit_to_tempo, MediaStorage storage);
+    [[nodiscard]] std::vector<TimelineClip>
+    read_midi_clips(const std::filesystem::path& file);
     // How long a clip that loops plays on the Timeline, in ticks above 0. Throws
     // std::out_of_range if there is no such clip there, and std::invalid_argument for one
     // that does not loop or would run into the next.
@@ -1606,6 +1622,9 @@ private:
     MidiClip copy_of(const MidiClip& clip);
     TimelineClip copy_of(const TimelineClip& placed);
     void put_on_timeline(Track& track, TimelineClip clip);
+    AudioClip read_audio(const std::filesystem::path& file, bool fit_to_tempo,
+                         MediaStorage storage);
+    std::vector<MidiClip> read_notes(const std::filesystem::path& file);
     MidiClip& midi_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.

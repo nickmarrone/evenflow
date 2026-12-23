@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/copied_clips.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
@@ -10,24 +11,13 @@
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace evenflow::app {
-
-// Clips of the Timeline as they were when they were copied (TED-15): by the tracks they were
-// on, from the top, each with its position counted from the start of what was copied. Their
-// ids are good for nothing: each paste gives new ones.
-struct CopiedClips {
-    struct Row {
-        bool midi = false;
-        std::vector<engine::TimelineClip> clips{};
-    };
-    std::vector<Row> rows{};
-    [[nodiscard]] std::size_t count() const noexcept;
-};
 
 // What is selected on the Timeline and how it is edited (TED-1 to TED-7, TED-15), without
 // widgets. The Project has the edits, and the rule of what gives way (TED-4); this says which
@@ -128,6 +118,28 @@ public:
     // At the position, from the selected track on down (TED-15). What was pasted is selected.
     std::string paste(const CopiedClips& clips);
 
+    // ---- From elsewhere (TED-18, TED-19) -------------------------------------------------
+    // As paste(), at a place: from this track on down.
+    std::string put(const CopiedClips& clips, engine::TrackId from, Tick at);
+    // Where put() would put them.
+    struct Landing {
+        engine::TrackId track{};
+        Tick start = 0;
+        Tick end = 0;
+        std::string name;
+        friend bool operator==(const Landing&, const Landing&) = default;
+    };
+    [[nodiscard]] std::vector<Landing> landings(const CopiedClips& clips, engine::TrackId from,
+                                                Tick at) const;
+    // Files of audio or notes, one below the other from this track on, and on new tracks where
+    // there are none of the kind. What cannot be read is left out, and said.
+    std::string import(const std::vector<std::filesystem::path>& files, engine::TrackId from,
+                       Tick at);
+    // An empty clip on a MIDI Track where there is none: as long as `span`, or else a bar from
+    // the line before `at`, up to the next clip. Selects it.
+    std::string add_clip(engine::TrackId track, Tick at, const std::optional<TimeSelection>& span,
+                         const timeline_layout::Sight& sight);
+
 private:
     struct Drag {
         Grip grip = Grip::move;
@@ -159,8 +171,13 @@ private:
     // The nearest edge of a clip, the position or end of the loop range, if one is near.
     [[nodiscard]] std::optional<Tick> near(Tick tick, const std::vector<engine::ClipId>& but,
                                            const timeline_layout::Sight& sight) const;
-    std::vector<engine::ClipId> put(const CopiedClips& clips, Tick at,
-                                    std::vector<engine::TrackId> onto);
+    // Those from this one on, from the top.
+    [[nodiscard]] std::vector<engine::TrackId> tracks_from(engine::TrackId from) const;
+    // Which of `onto` each row goes to, from the top; there can be fewer than rows.
+    [[nodiscard]] std::vector<engine::TrackId>
+    tracks_for(const CopiedClips& clips, const std::vector<engine::TrackId>& onto) const;
+    std::vector<engine::ClipId> place(const CopiedClips& clips, Tick at,
+                                      const std::vector<engine::TrackId>& onto);
 
     ProjectEditor& editor_;
     engine::Project& project_;

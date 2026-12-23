@@ -11,6 +11,7 @@
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <exception>
 #include <filesystem>
 #include <iterator>
@@ -516,6 +517,96 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
         return error.what();
     }
     return refused;
+}
+
+GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
+{
+    std::string ending = engine::utf8(file.extension());
+    std::ranges::transform(ending, ending.begin(), [](unsigned char letter) {
+        return static_cast<char>(std::tolower(letter));
+    });
+    ReadFile read;
+    try {
+        if (ending == ".mid" || ending == ".midi") {
+            read.clips = project_.read_midi_clips(file);
+        } else {
+            read.clips.push_back(project_.read_audio_clip(
+                file, true,
+                reference_media_in_place_ ? engine::MediaStorage::reference
+                                          : engine::MediaStorage::copy));
+            read.clips.back().clip->stretch_mode = default_stretch_mode_;
+        }
+    } catch (const std::filesystem::filesystem_error& error) {
+        read.message = "\"" + engine::utf8(file.filename())
+                       + "\" could not be copied into the Project: " + error.code().message();
+    } catch (const std::exception& error) {
+        read.message = error.what();
+    }
+    return read;
+}
+
+CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
+{
+    CopiedClips copied;
+    if (is_group(track) || !slot(track, scene).filled) {
+        return copied;
+    }
+    try {
+        engine::TimelineClip clip = project_.as_on_timeline(project_.clip_at(track_id(track), scene));
+        const bool midi = clip.midi_clip.has_value();
+        copied.rows.push_back({.midi = midi, .clips = {std::move(clip)}});
+    } catch (const std::invalid_argument&) {
+        // Its file is missing, and with it how long it is.
+    }
+    return copied;
+}
+
+std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, std::size_t scene)
+{
+    // Which track each row goes to; those left over have none.
+    std::vector<engine::TrackId> onto;
+    std::size_t next = track;
+    for (const CopiedClips::Row& row : clips.rows) {
+        const auto kind = row.midi ? engine::TrackKind::midi : engine::TrackKind::audio;
+        while (next < track_count() && project_.tracks()[next].kind != kind) {
+            ++next;
+        }
+        if (next >= track_count()) {
+            break;
+        }
+        onto.push_back(track_id(next++));
+    }
+    std::size_t placed = 0;
+    if (!onto.empty()) {
+        std::string refused = editor_.edit("Paste Clip", [&] {
+            for (std::size_t n = 0; n < onto.size(); ++n) {
+                std::size_t at = scene;
+                for (const engine::TimelineClip& clip : clips.rows[n].clips) {
+                    while (project_.scene_count() <= at) {
+                        (void)project_.add_scene();
+                    }
+                    (void)project_.put_in_slot(onto[n], at++, clip);
+                    ++placed;
+                }
+            }
+        });
+        if (!refused.empty()) {
+            return refused;
+        }
+        if (placed > 0) {
+            select_slot(*track_position(onto.front()), scene);
+        }
+    }
+    return editor_.holds_back() ? std::string() : left_out(clips.count() - placed);
+}
+
+std::string GridModel::paste_clips(const CopiedClips& clips)
+{
+    const Selection at = selection();
+    if (at.kind != Selection::Kind::clip && at.kind != Selection::Kind::empty_slot) {
+        return "Select the Slot to paste into first.";
+    }
+    return put_clips(clips, at.track, at.scene);
 }
 
 std::string GridModel::collect_media(std::size_t* collected)

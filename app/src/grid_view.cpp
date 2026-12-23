@@ -480,6 +480,9 @@ public:
     void paintOverChildren(juce::Graphics& g) override
     {
         const Drag& drag = owner_.drag_;
+        if (drag.kind == Drag::Kind::from_timeline) {
+            paint_carried(g, drag);
+        }
         if (drag.kind != Drag::Kind::clip || !drag.active) {
             return;
         }
@@ -499,13 +502,39 @@ public:
         }
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
+        paint_ghost(g, point, colour_or(slot.colour, parts::to_juce(look::muted)),
+                    (drag.copy ? "+ " : "") + juce::String(slot.name));
+    }
+
+    void paint_ghost(juce::Graphics& g, juce::Point<int> at, juce::Colour colour,
+                     const juce::String& says) const
+    {
         const auto ghost = juce::Rectangle<int>(owner_.plan_.column, owner_.sizes_.slot_height)
-                               .withCentre(point);
-        g.setColour(colour_or(slot.colour, parts::to_juce(look::muted)).withAlpha(0.7f));
+                               .withCentre(at);
+        g.setColour(colour.withAlpha(0.7f));
         g.fillRoundedRectangle(ghost.toFloat(), 3.0f);
-        g.setColour(text_on(colour_or(slot.colour, parts::to_juce(look::muted))));
-        g.drawText((drag.copy ? "+ " : "") + juce::String(slot.name), ghost.reduced(8, 0).toFloat(),
-                   juce::Justification::centredLeft, true);
+        g.setColour(text_on(colour));
+        g.drawText(says, ghost.reduced(8, 0).toFloat(), juce::Justification::centredLeft, true);
+    }
+
+    // Clips from the Timeline, over the Slot that the first would go into.
+    void paint_carried(juce::Graphics& g, const Drag& drag) const
+    {
+        const auto point = owner_.body_point(drag.pointer);
+        const auto target = owner_.cell_at(point);
+        if (const auto bounds = target ? owner_.bounds_of(*target) : std::nullopt) {
+            const bool fits = !owner_.model_.is_group(target->track)
+                              && owner_.model_.is_midi_track(target->track)
+                                     == drag.clips.rows.front().midi;
+            g.setColour(parts::to_juce(fits ? look::live : look::warning));
+            g.drawRoundedRectangle(bounds->toFloat(), 3.0f, 2.0f);
+        }
+        const auto& first = drag.clips.rows.front().clips.front();
+        const std::size_t count = drag.clips.count();
+        paint_ghost(g, point, parts::to_juce(look::muted),
+                    "+ " + (count > 1 ? juce::String(count) + " clips"
+                                      : text_of(first.midi_clip ? first.midi_clip->name
+                                                             : first.clip->name)));
     }
 
     // Each is named by its track and Scene, and shows its clip.
@@ -628,9 +657,17 @@ public:
         if (!owner_.drag_.active && event.getDistanceFromDragStart() < drag_threshold) {
             return;
         }
+        if (!owner_.drag_.active) {
+            const auto track = owner_.model_.track_position(owner_.drag_.track);
+            const auto scene = owner_.model_.scene_position(owner_.drag_.scene);
+            if (track && scene) {
+                owner_.drag_.clips = owner_.model_.copied(*track, *scene);
+            }
+        }
         owner_.drag_.active = true;
         owner_.drag_.copy = event.mods.isAltDown() || event.mods.isCtrlDown();
         owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
+        owner_.drag_.away = carries(Carry::over, event);
         repaint();
     }
 
@@ -639,7 +676,9 @@ public:
         owner_.model_.release_launch();
         if (owner_.drag_.kind == Drag::Kind::clip && owner_.drag_.active) {
             owner_.drag_.copy = event.mods.isAltDown() || event.mods.isCtrlDown();
-            owner_.finish_drag(event.getPosition());
+            if (!carries(Carry::drop, event)) {
+                owner_.finish_drag(event.getPosition());
+            }
         }
         owner_.end_drag();
         repaint();
@@ -657,6 +696,14 @@ public:
     }
 
 private:
+    // Whether the clip is over the Timeline, or was dropped there.
+    [[nodiscard]] bool carries(Carry what, const juce::MouseEvent& event) const
+    {
+        return owner_.on_carry && !owner_.drag_.clips.rows.empty()
+               && owner_.on_carry(what, event.getScreenPosition(), owner_.drag_.clips,
+                                  event.mods.isAltDown());
+    }
+
     [[nodiscard]] bool on_launch_zone(Cell cell, int x) const
     {
         const auto bounds = owner_.bounds_of(cell);
@@ -1182,7 +1229,9 @@ void GridView::show_timeline(bool shown)
         return;
     }
     finish_rename(false);
-    end_drag();
+    if (drag_.kind != Drag::Kind::clip) { // a clip can be taken along (TED-19)
+        end_drag();
+    }
     timeline_ = shown;
     // The keys go to the rows instead.
     setWantsKeyboardFocus(!shown);
@@ -1591,18 +1640,19 @@ void GridView::repaint_changed()
 
 void GridView::drag_scroll()
 {
-    if (!drag_.active) {
+    if (!drag_.active || drag_.away || timeline_) {
         return;
     }
     const auto local = drag_.pointer - body_clip_.getPosition();
-    if (drag_.kind == Drag::Kind::track || drag_.kind == Drag::Kind::clip) {
+    const bool clips = drag_.kind == Drag::Kind::clip || drag_.kind == Drag::Kind::from_timeline;
+    if (drag_.kind == Drag::Kind::track || clips) {
         const int step = layout::edge_scroll_step(local.x, body_clip_.getWidth());
         if (step != 0) {
             shared_.set_x(layout::clamp_scroll(scroll_x() + step, columns_.content_width(),
                                                 view_width()));
         }
     }
-    if (drag_.kind == Drag::Kind::scene || drag_.kind == Drag::Kind::clip) {
+    if (drag_.kind == Drag::Kind::scene || clips) {
         const int step = layout::edge_scroll_step(local.y, body_clip_.getHeight());
         if (step != 0) {
             scroll_y_ = layout::clamp_scroll(scroll_y_ + step,
@@ -1662,8 +1712,43 @@ void GridView::finish_drag(juce::Point<int> point)
         }
         break;
     }
+    case Drag::Kind::from_timeline: // carry() does it
     case Drag::Kind::none:
         break;
+    }
+    edited();
+}
+
+std::optional<bool> GridView::switch_at(juce::Point<int> screen) const
+{
+    const auto at = getLocalPoint(nullptr, screen);
+    if (grid_shown_.getBounds().contains(at)) {
+        return false;
+    }
+    return timeline_shown_.getBounds().contains(at) ? std::optional(true) : std::nullopt;
+}
+
+void GridView::carry(Carry what, juce::Point<int> screen, const CopiedClips& clips)
+{
+    const auto at = getLocalPoint(nullptr, screen);
+    if (what == Carry::over && !clips.rows.empty()) {
+        if (drag_.kind != Drag::Kind::from_timeline) {
+            drag_ = Drag::started(Drag::Kind::from_timeline, {}, {});
+            drag_.clips = clips;
+            drag_.active = true;
+        }
+        drag_.pointer = at;
+        repaint();
+        return;
+    }
+    if (drag_.kind != Drag::Kind::from_timeline) {
+        return;
+    }
+    end_drag();
+    if (what == Carry::drop && body_clip_.getBounds().contains(at)) {
+        if (const auto cell = cell_at(body_point(at)); cell && !model_.is_group(cell->track)) {
+            show_message(model_.put_clips(clips, cell->track, cell->scene));
+        }
     }
     edited();
 }
@@ -2545,14 +2630,26 @@ void GridView::import(Cell cell, const juce::File& file)
     edited();
 }
 
-bool GridView::isInterestedInFileDrag(const juce::StringArray& files)
+bool GridView::isInterestedInFileDrag(const juce::StringArray&)
 {
-    return files.size() == 1;
+    return true; // several can go on to the Timeline
+}
+
+void GridView::fileDragMove(const juce::StringArray&, int x, int y)
+{
+    if (const auto shown = switch_at(localPointToGlobal(juce::Point<int>(x, y)));
+        shown && *shown != timeline_ && on_timeline) {
+        on_timeline(*shown);
+    }
 }
 
 void GridView::filesDropped(const juce::StringArray& files, int x, int y)
 {
-    if (files.size() != 1 || !body_clip_.getBounds().contains(x, y)) {
+    if (timeline_ || !body_clip_.getBounds().contains(x, y)) {
+        return;
+    }
+    if (files.size() != 1) {
+        show_message("One file at a time goes into a Slot.");
         return;
     }
     if (const auto cell = cell_at(body_point({x, y}))) {

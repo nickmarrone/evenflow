@@ -173,6 +173,8 @@ says "None:" and why.
 | `Tracks`, the heads of the rows: a click, a double-click for the `Name`, a right-click, the triangle of a Group, the lower edge | Rows select, rename, fold and mix, and are made higher |
 | `Row height` | Rows select, rename, fold and mix, and are made higher |
 | A clip of the Timeline: dragged, by its middle or an edge, with Ctrl, Shift or Alt; Esc | Clips are dragged, copied, trimmed and slid, and Esc leaves all as it was |
+| A clip dragged over `Show Grid` or `Show Timeline`, from the Grid or the Timeline; `Cut`, `Copy` and `Paste` between them | Clips go from the Grid to the Timeline and back, over the switch or by the clipboard |
+| Files dropped on a row; a double-click on an empty place | Files are dropped on the Timeline, and a double-click makes a clip |
 | Clips and time selected with the mouse; the arrows on what is selected; `Snap` | Clips and time are selected with the mouse, and clips moved with the keys |
 | `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher |
 | `Ruler`: a click, and the arrows | A click on the ruler and a typed position go there |

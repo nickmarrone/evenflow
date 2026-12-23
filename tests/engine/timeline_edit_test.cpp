@@ -537,3 +537,65 @@ TEST_CASE("Time that is removed takes what is in it along", "[engine][TED-16]")
     CHECK(book.project.loop_range() == LoopRange{bar, bar + LoopRange::least});
     CHECK_THROWS_AS(book.project.insert_time(-1, bar), std::invalid_argument);
 }
+
+TEST_CASE("A clip taken to the Timeline and back has its launch settings, and plays the same",
+          "[engine][TED-19][TLN-2]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    const TrackId keys = project.add_midi_track("Keys");
+    const ClipId phrase = project.create_midi_clip(keys, 0).id;
+    project.set_midi_clip_length(phrase, 4 * bar);
+    project.set_midi_clip_region(phrase, bar, 3 * bar);
+    project.set_midi_clip_loop(phrase, true, 2 * bar, bar);
+    for (const ClipId clip : {phrase, sound.source}) {
+        const TrackId track = project.find_clip(clip)->track;
+        project.set_clip_launch_mode(clip, LaunchMode::gate);
+        project.set_clip_legato(clip, true);
+        project.set_clip_launch_quantization(clip, LaunchQuantization::none());
+        const ClipId placed = project.copy_to_timeline(clip, track, 5 * bar);
+        const ClipId back =
+            project.put_in_slot(track, 2, project.as_on_timeline(placed));
+        CHECK(back != placed);
+        CHECK(back != clip);
+        const auto was = project.find_clip(clip);
+        const auto now = project.find_clip(back);
+        if (was->midi != nullptr) {
+            MidiClip same = *now->midi;
+            same.id = clip;
+            CHECK(same == *was->midi);
+        } else {
+            CHECK(now->audio->launch_mode == LaunchMode::gate);
+            CHECK(now->audio->legato);
+            CHECK(now->audio->launch_quantization == was->audio->launch_quantization);
+            CHECK(now->audio->loop == was->audio->loop);
+            CHECK(now->audio->start_tick == was->audio->start_tick);
+            CHECK(now->audio->region_end_tick() == was->audio->region_end_tick());
+        }
+    }
+    CHECK_THROWS_AS(project.put_in_slot(sound.track, 0, project.as_on_timeline(phrase)),
+                    IncompatibleSlot);
+
+    // Cut on the Timeline, its loop goes on in the Slot.
+    const ClipId placed = project.copy_to_timeline(phrase, keys, 20 * bar);
+    project.set_timeline_length(placed, 5 * bar);
+    project.trim_clip(placed, 21 * bar + quarter, 22 * bar);
+    const ClipId cut = project.put_in_slot(keys, 1, project.as_on_timeline(placed));
+    const MidiClip& in_slot = *project.find_clip(cut)->midi;
+    CHECK(in_slot.loop);
+    CHECK(in_slot.start == 2 * bar + quarter);
+    CHECK(in_slot.loop_begin() == 2 * bar);
+    CHECK(in_slot.loop_end() == 3 * bar);
+}
+
+TEST_CASE("An empty clip is made on the Timeline of a MIDI Track", "[engine][TED-18]")
+{
+    Notebook book;
+    const ClipId made = book.project.create_midi_clip_at(book.track, bar, 2 * bar);
+    REQUIRE(book.clips().size() == 1);
+    CHECK(book.clips()[0].id() == made);
+    CHECK(book.clips()[0].end(book.project.tempo()) == 3 * bar);
+    CHECK(book.clips()[0].midi_clip->notes.empty());
+    CHECK_THROWS_AS(book.project.create_midi_clip_at(book.track, bar, 0), std::invalid_argument);
+    CHECK_THROWS_AS(book.project.create_midi_clip_at(book.audio, bar, bar), IncompatibleSlot);
+}

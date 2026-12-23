@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "carrying.hpp"
 #include "choice_box.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
@@ -41,6 +42,8 @@ namespace evenflow::app {
 //   - A clip is taken by its upper part: dragged it moves, by an edge it is trimmed, and with
 //     Shift held what it plays slides under its edges. Ctrl moves a copy, Alt does not snap,
 //     and Esc leaves all as it was. A click selects it, with Ctrl or Shift more of them.
+//   - A double-click on an empty place of a MIDI Track makes a clip there. Files are dropped
+//     onto a row, and clips dragged over the switch above go to the Grid.
 //   - From an empty place in the upper part of a row a rectangle selects clips; the lower part
 //     of a row selects time, on clips too.
 //   - The lower edge of a head is dragged to make the row higher or lower.
@@ -56,6 +59,7 @@ namespace evenflow::app {
 //
 // The models must outlive the view.
 class TimelineView final : public juce::Component,
+                           public juce::FileDragAndDropTarget,
                            private juce::Timer,
                            private juce::ScrollBar::Listener {
 public:
@@ -84,6 +88,16 @@ public:
     // The positions of the tracks whose rows are in sight, the first and the last.
     [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> in_sight() const;
     void rename(engine::TrackId track);
+    // Clips dragged from here to the Grid (TED-19), and those from there. The window brings
+    // the two together.
+    CarryClips on_carry;
+    void carry(Carry what, juce::Point<int> screen, const CopiedClips& clips, bool free);
+
+    // Files make clips where they are dropped (TED-18).
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
     // Whether the keys are on the clips, rather than on the heads or anything else.
     [[nodiscard]] bool on_clips() const;
 

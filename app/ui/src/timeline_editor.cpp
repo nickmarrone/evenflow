@@ -23,15 +23,6 @@ constexpr double pull = 6.0;
 
 } // namespace
 
-std::size_t CopiedClips::count() const noexcept
-{
-    std::size_t all = 0;
-    for (const Row& row : rows) {
-        all += row.clips.size();
-    }
-    return all;
-}
-
 TimelineEditor::TimelineEditor(ProjectEditor& editor, GridModel& grid, TimelineModel& timeline)
     : editor_(editor), project_(editor.project()), grid_(grid), timeline_(timeline)
 {
@@ -522,10 +513,18 @@ std::string TimelineEditor::remove(const char* name)
     });
 }
 
-std::vector<ClipId> TimelineEditor::put(const CopiedClips& clips, Tick at,
-                                        std::vector<TrackId> onto)
+std::vector<TrackId> TimelineEditor::tracks_from(TrackId from) const
 {
-    std::vector<ClipId> put;
+    std::vector<TrackId> all = tracks();
+    const auto top = grid_.track_position(from).value_or(0);
+    std::erase_if(all, [&](TrackId track) { return grid_.track_position(track) < top; });
+    return all;
+}
+
+std::vector<TrackId> TimelineEditor::tracks_for(const CopiedClips& clips,
+                                                const std::vector<TrackId>& onto) const
+{
+    std::vector<TrackId> tracks;
     auto next = onto.begin();
     for (const CopiedClips::Row& row : clips.rows) {
         next = std::find_if(next, onto.end(), [&](TrackId track) {
@@ -534,12 +533,22 @@ std::vector<ClipId> TimelineEditor::put(const CopiedClips& clips, Tick at,
         if (next == onto.end()) {
             break; // and those of another kind go no further up
         }
-        for (const TimelineClip& clip : row.clips) {
-            put.push_back(project_.place_clip(*next, clip, at + clip.position));
-        }
-        ++next;
+        tracks.push_back(*next++);
     }
-    return put;
+    return tracks;
+}
+
+std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
+                                          const std::vector<TrackId>& onto)
+{
+    std::vector<ClipId> placed;
+    const auto tracks = tracks_for(clips, onto);
+    for (std::size_t n = 0; n < tracks.size(); ++n) {
+        for (const TimelineClip& clip : clips.rows[n].clips) {
+            placed.push_back(project_.place_clip(tracks[n], clip, at + clip.position));
+        }
+    }
+    return placed;
 }
 
 std::string TimelineEditor::duplicate()
@@ -570,7 +579,7 @@ std::string TimelineEditor::duplicate()
         }
     }
     std::vector<ClipId> made;
-    std::string refused = editor_.edit("Duplicate Clip", [&] { made = put(clips, at, onto); });
+    std::string refused = editor_.edit("Duplicate Clip", [&] { made = place(clips, at, onto); });
     if (!made.empty()) {
         if (time_) {
             // The copy, so that doing it again goes on.
@@ -637,22 +646,27 @@ std::string TimelineEditor::paste(const CopiedClips& clips)
     if (clips.rows.empty()) {
         return "Nothing has been copied yet.";
     }
+    using Kind = GridModel::Selection::Kind;
     const auto selected = grid_.selected_tracks();
-    if (selected.empty()) {
+    const GridModel::Selection slot = grid_.selection();
+    std::optional<std::size_t> top;
+    if (!selected.empty()) {
+        top = *std::ranges::min_element(selected);
+    } else if (slot.kind == Kind::clip || slot.kind == Kind::empty_slot) {
+        top = slot.track;
+    }
+    if (!top) {
         return "Select the track to paste onto first.";
     }
-    const auto top = *std::ranges::min_element(selected);
-    std::vector<TrackId> onto;
-    for (const TrackId track : tracks()) {
-        if (grid_.track_position(track).value_or(0) >= top) {
-            onto.push_back(track);
-        }
-    }
-    const Tick at = timeline_.now().position;
+    return put(clips, grid_.track_id(*top), timeline_.now().position);
+}
+
+std::string TimelineEditor::put(const CopiedClips& clips, TrackId from, Tick at)
+{
     std::vector<ClipId> made;
     std::string refused =
-        editor_.edit("Paste Clip", [&] { made = put(clips, at, std::move(onto)); });
-    if (!refused.empty()) {
+        editor_.edit("Paste Clip", [&] { made = place(clips, at, tracks_from(from)); });
+    if (!refused.empty() || editor_.holds_back()) {
         return refused;
     }
     const std::size_t left = clips.count() - made.size();
@@ -660,11 +674,91 @@ std::string TimelineEditor::paste(const CopiedClips& clips)
         time_.reset();
         clips_ = std::move(made);
     }
-    if (left == 0) {
+    return left_out(left);
+}
+
+std::vector<TimelineEditor::Landing>
+TimelineEditor::landings(const CopiedClips& clips, TrackId from, Tick at) const
+{
+    std::vector<Landing> landings;
+    const auto tracks = tracks_for(clips, tracks_from(from));
+    for (std::size_t n = 0; n < tracks.size(); ++n) {
+        for (TimelineClip clip : clips.rows[n].clips) {
+            clip.position += at;
+            landings.push_back({tracks[n], clip.position, end_of(clip),
+                                clip.midi_clip ? clip.midi_clip->name : clip.clip->name});
+        }
+    }
+    return landings;
+}
+
+std::string TimelineEditor::import(const std::vector<std::filesystem::path>& files, TrackId from,
+                                   Tick at)
+{
+    std::vector<ClipId> made;
+    std::string messages;
+    std::string refused = editor_.edit(files.size() > 1 ? "Import Files" : "Import File", [&] {
+        std::vector<TrackId> onto = tracks_from(from);
+        std::size_t next = 0;
+        for (const std::filesystem::path& file : files) {
+            GridModel::ReadFile read = grid_.read_file(file);
+            if (!read.message.empty()) {
+                messages += (messages.empty() ? "" : "\n") + read.message;
+            }
+            for (const TimelineClip& clip : read.clips) {
+                const bool midi = clip.midi_clip.has_value();
+                while (next < onto.size()
+                       && (project_.track(onto[next]).kind == engine::TrackKind::midi) != midi) {
+                    ++next;
+                }
+                if (next == onto.size()) {
+                    const std::string& name = midi ? clip.midi_clip->name : clip.clip->name;
+                    onto.push_back(midi ? project_.add_midi_track(name)
+                                        : project_.add_audio_track(name));
+                }
+                made.push_back(project_.place_clip(onto[next++], clip, at));
+            }
+        }
+    });
+    if (!refused.empty()) {
+        return refused;
+    }
+    if (!made.empty()) {
+        time_.reset();
+        clips_ = std::move(made);
+    }
+    return messages;
+}
+
+std::string TimelineEditor::add_clip(TrackId id, Tick at, const std::optional<TimeSelection>& span,
+                                     const timeline_layout::Sight& sight)
+{
+    const engine::Track& track = project_.track(id);
+    if (track.kind != engine::TrackKind::midi) {
         return {};
     }
-    return (left == 1 ? std::string("1 clip was") : std::to_string(left) + " clips were")
-           + " left out: there is no track of the kind below.";
+    const Tick grid = step(sight);
+    Tick from = span ? span->from : std::max<Tick>(at, 0) / grid * grid;
+    Tick to = span ? span->to : from + project_.time_signature().ticks_per_bar();
+    if (!span) {
+        for (const TimelineClip& clip : track.timeline) {
+            if (clip.position > at) {
+                to = std::min(to, clip.position);
+                break;
+            }
+            from = std::max(from, end_of(clip));
+        }
+    }
+    if (from >= to) {
+        return {};
+    }
+    std::optional<ClipId> made;
+    std::string refused = editor_.edit(
+        "Add Clip", [&] { made = project_.create_midi_clip_at(id, from, to - from); });
+    if (made) {
+        select(*made);
+    }
+    return refused;
 }
 
 // ---- Where things are --------------------------------------------------------------------

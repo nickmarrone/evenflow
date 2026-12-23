@@ -117,8 +117,8 @@ std::string Clipboard::paste()
     if (held_ == nullptr) {
         return "Nothing has been copied yet.";
     }
-    if (clips() != nullptr) {
-        return "Show the Timeline to paste its clips.";
+    if (const CopiedClips* const copied = clips()) {
+        return session_.grid().paste_clips(*copied);
     }
     const PluginStateOf state_of =
         [this](engine::DeviceId device) {

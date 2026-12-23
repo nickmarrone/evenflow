@@ -206,6 +206,14 @@ public:
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
+        grid_.on_carry = [this](Carry what, juce::Point<int> screen,
+                                const CopiedClips& carried, bool free) {
+            return carry(false, what, screen, carried, free);
+        };
+        timeline_.on_carry = [this](Carry what, juce::Point<int> screen,
+                                    const CopiedClips& carried, bool free) {
+            return carry(true, what, screen, carried, free);
+        };
         grid_.show_row = [this](std::size_t track) { timeline_.reveal(track); };
         grid_.rows_in_sight = [this] { return timeline_.in_sight(); };
         grid_.rename_row = [this](engine::TrackId track) { timeline_.rename(track); };
@@ -341,6 +349,22 @@ public:
         if (had_keys) {
             focus_on(shown ? static_cast<juce::Component&>(timeline_) : grid_);
         }
+    }
+    // Clips dragged over the switch go to the other view (TED-19). True while they are there.
+    bool carry(bool from_timeline, Carry what, juce::Point<int> screen, const CopiedClips& clips,
+               bool free)
+    {
+        if (const auto over = grid_.switch_at(screen);
+            over && what == Carry::over && *over != choices_.timeline) {
+            show_timeline(*over);
+        }
+        const bool away = choices_.timeline != from_timeline;
+        if (from_timeline) {
+            grid_.carry(away ? what : Carry::leave, screen, clips);
+        } else {
+            timeline_.carry(away ? what : Carry::leave, screen, clips, free);
+        }
+        return away;
     }
     [[nodiscard]] TimelineView& timeline() { return timeline_; }
     // Patch view on or off (UI-94), as its button does.
@@ -560,10 +584,26 @@ public:
     {
         return on_clips() && timeline_editor_.anything_selected();
     }
+    // A clip of the Grid is.
+    [[nodiscard]] bool slot_selected() const
+    {
+        return part() == Part::grid && !timeline_.isVisible()
+               && session_.grid().selection().kind == GridModel::Selection::Kind::clip;
+    }
     void delete_clips() { grid_.show_message(timeline_editor_.remove()); }
     void cut_clips()
     {
         if (session_.edit_lock().holds_back()) {
+            return;
+        }
+        if (slot_selected()) {
+            const auto slot = session_.grid().selection();
+            if (session_.grid().copied(slot.track, slot.scene).rows.empty()) {
+                copy(); // says why, and it stays
+                return;
+            }
+            copy();
+            grid_.delete_selected();
             return;
         }
         copy();
@@ -592,12 +632,14 @@ public:
 
     [[nodiscard]] bool can_copy()
     {
-        if (on_clips()) {
-            return clips_selected();
+        if (clips_selected()) {
+            return true;
         }
         switch (part()) {
         case Part::grid:
-            return session_.grid().selection().kind == GridModel::Selection::Kind::track;
+            return !on_clips()
+                   && (session_.grid().selection().kind == GridModel::Selection::Kind::track
+                       || slot_selected());
         case Part::chain:
             return true; // it says what to select first
         case Part::modulation:
@@ -623,6 +665,15 @@ public:
         } else if (const auto modulator = modulation_.modulator_shown();
                    part() == Part::modulation && modulator) {
             modulation_.say(clipboard_.copy_modulator(*modulator));
+        } else if (slot_selected()) {
+            const auto slot = session_.grid().selection();
+            CopiedClips clips = session_.grid().copied(slot.track, slot.scene);
+            if (clips.rows.empty()) {
+                grid_.show_message("A clip whose file is missing cannot be copied.");
+                return;
+            }
+            clipboard_.copy_clips(std::move(clips));
+            grid_.show_message({});
         } else if (part() == Part::grid) {
             grid_.show_message(clipboard_.copy_tracks());
         }
@@ -1489,10 +1540,11 @@ public:
                            || (main_view() != nullptr && main_view()->duplicates_in_detail()));
             break;
         case cut_command:
-            info.setInfo("Cut", "Takes the selected clips off the Timeline, for Paste", "Edit", 0);
+            info.setInfo("Cut", "Takes the selected clips away, for Paste", "Edit", 0);
             info.addDefaultKeypress('x', command);
             info.setActive(typing_in() != nullptr
-                           || (main_view() != nullptr && main_view()->clips_selected()));
+                           || (main_view() != nullptr
+                               && (main_view()->clips_selected() || main_view()->slot_selected())));
             break;
         case split_command:
             info.setInfo("Split",

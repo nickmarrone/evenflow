@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "carrying.hpp"
 #include "back_button.hpp"
 #include "grid_overview.hpp"
 #include "next_panel.hpp"
@@ -101,7 +102,16 @@ public:
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
 
+    // Which view the switch between Grid and Timeline shows at a place of the screen: true for
+    // the Timeline, and none away from it.
+    [[nodiscard]] std::optional<bool> switch_at(juce::Point<int> screen) const;
+    // Clips dragged from here to the Timeline (TED-19), and those from there. The window
+    // brings the two together.
+    CarryClips on_carry;
+    void carry(Carry what, juce::Point<int> screen, const CopiedClips& clips);
+
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
     // The actions for what is selected, for the Edit menu and the right-click
@@ -167,13 +177,21 @@ private:
 
     // What is being dragged, by id.
     struct Drag {
-        enum class Kind { none, clip, track, scene };
+        enum class Kind {
+            none,
+            clip,
+            track,
+            scene,
+            from_timeline, // clips from there
+        };
         Kind kind = Kind::none;
         bool active = false; // moved far enough to be a drag
         engine::TrackId track{};
         engine::SceneId scene{};
         juce::Point<int> pointer; // in this view's coordinates
         bool copy = false;
+        CopiedClips clips{}; // for the Timeline, or from it
+        bool away = false;   // over the Timeline
 
         [[nodiscard]] static Drag started(Kind kind, engine::TrackId track, engine::SceneId scene)
         {

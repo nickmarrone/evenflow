@@ -2827,6 +2827,13 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
 {
     Slot& target = slot(track, scene);
     require_audio_track(find_track(tracks_, track));
+    target.clip = read_audio(file, fit_to_tempo, storage);
+    return *target.clip;
+}
+
+AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tempo,
+                              MediaStorage storage)
+{
     // The tempo the file states, if it is to be fitted (AUD-20).
     const FileTempo tempo_metadata = fit_to_tempo ? read_file_tempo(file) : FileTempo{};
     // Read first, so a file that is not audio is never copied in.
@@ -2850,13 +2857,12 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     clip.file = std::move(stored);
     clip.audio = std::move(audio);
     clip.overview = std::move(overview);
-    target.clip = std::move(clip);
     if (fit_to_tempo) {
-        target.clip->stretch = true;
-        target.clip->loop = true;
-        fit(*target.clip, tempo_metadata);
+        clip.stretch = true;
+        clip.loop = true;
+        fit(clip, tempo_metadata);
     }
-    return *target.clip;
+    return clip;
 }
 
 std::size_t Project::collect_media()
@@ -3083,19 +3089,8 @@ ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
     if (position < 0) {
         throw std::invalid_argument("Project: the Timeline begins at tick 0");
     }
-    TimelineClip copy;
-    if (from.timeline != nullptr) {
-        copy = *from.timeline;
-    } else {
-        copy.clip = from.audio != nullptr ? std::optional(*from.audio) : std::nullopt;
-        copy.midi_clip = from.midi != nullptr ? std::optional(*from.midi) : std::nullopt;
-        write_end(copy);
-        copy.length = one_pass(copy);
-    }
+    TimelineClip copy = as_on_timeline(clip);
     copy.position = position;
-    if (copy.plays_for() <= 0) {
-        throw std::invalid_argument("Project: how long the clip is is not known without its file");
-    }
     const auto next = std::ranges::upper_bound(on.timeline, position, {}, &TimelineClip::position);
     if ((next != on.timeline.begin() && sounds_at(*std::prev(next), position, tempo_))
         || (next != on.timeline.end() && sounds_at(copy, next->position, tempo_))) {
@@ -3105,6 +3100,76 @@ ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
     const ClipId id = copy.id();
     on.timeline.insert(next, std::move(copy));
     return id;
+}
+
+TimelineClip Project::as_on_timeline(ClipId clip) const
+{
+    const ClipPlace from = where_is(clip);
+    TimelineClip copy;
+    if (from.timeline != nullptr) {
+        copy = *from.timeline;
+    } else {
+        copy.clip = from.audio != nullptr ? std::optional(*from.audio) : std::nullopt;
+        copy.midi_clip = from.midi != nullptr ? std::optional(*from.midi) : std::nullopt;
+        write_end(copy);
+        copy.length = one_pass(copy);
+    }
+    copy.position = 0;
+    if (copy.plays_for() <= 0) {
+        throw std::invalid_argument("Project: how long the clip is is not known without its file");
+    }
+    return copy;
+}
+
+ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip& clip)
+{
+    Slot& target = slot(track, scene);
+    const Track& on = find_track(tracks_, track);
+    if (clip.midi_clip) {
+        require_midi_track(on);
+    } else {
+        require_audio_track(on);
+    }
+    TimelineClip copy = copy_of(clip);
+    const ClipId id = copy.id();
+    target.clip = std::move(copy.clip);
+    target.midi_clip = std::move(copy.midi_clip);
+    return id;
+}
+
+ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
+{
+    if (length <= 0) {
+        throw std::invalid_argument("Project: a clip is longer than nothing");
+    }
+    MidiClip clip;
+    clip.name = "MIDI clip";
+    clip.length = length;
+    TimelineClip placed;
+    placed.midi_clip = std::move(clip);
+    placed.length = length;
+    return place_clip(track, std::move(placed), position);
+}
+
+TimelineClip Project::read_audio_clip(const std::filesystem::path& file, bool fit_to_tempo,
+                                      MediaStorage storage)
+{
+    TimelineClip placed;
+    placed.clip = read_audio(file, fit_to_tempo, storage);
+    write_end(placed);
+    placed.length = one_pass(placed);
+    return placed;
+}
+
+std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& file)
+{
+    std::vector<TimelineClip> clips;
+    for (MidiClip& clip : read_notes(file)) {
+        TimelineClip& placed = clips.emplace_back();
+        placed.midi_clip = std::move(clip);
+        placed.length = one_pass(placed);
+    }
+    return clips;
 }
 
 void Project::set_timeline_length(ClipId clip, Tick length)
@@ -3626,20 +3691,33 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
 {
     (void)slot(track, scene);
     require_midi_track(find_track(tracks_, track));
-    // Read first, so a file that is not a MIDI file changes nothing. The
-    // notes are copied out of it; nothing of the file is kept (MID-2).
+    // Read first, so a file that is not a MIDI file changes nothing.
+    std::vector<MidiClip> clips = read_notes(file);
+    // A track of the file for each Slot, so Scenes are added to fit them.
+    while (find_track(tracks_, track).slots.size() < scene + clips.size()) {
+        (void)add_scene();
+    }
+    std::vector<ClipId> ids;
+    for (std::size_t n = 0; n < clips.size(); ++n) {
+        ids.push_back(clips[n].id);
+        Slot& target = slot(track, scene + n);
+        target.clip.reset();
+        target.midi_clip = std::move(clips[n]);
+    }
+    return ids;
+}
+
+std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file)
+{
+    // The notes are copied out of it; nothing of the file is kept (MID-2).
     std::vector<MidiFileTrack> parts = read_midi_file(file);
     if (parts.empty()) {
         throw MidiFileError("the file \"" + utf8(file) + "\" holds no notes");
     }
-    // A track of the file for each Slot, so Scenes are added to fit them.
-    while (find_track(tracks_, track).slots.size() < scene + parts.size()) {
-        (void)add_scene();
-    }
     const Tick bar = time_signature_.ticks_per_bar();
-    std::vector<ClipId> ids;
+    std::vector<MidiClip> clips;
     for (std::size_t n = 0; n < parts.size(); ++n) {
-        MidiClip clip;
+        MidiClip& clip = clips.emplace_back();
         clip.id = ClipId{new_id()};
         clip.name = !parts[n].name.empty() ? std::move(parts[n].name)
                     : parts.size() > 1     ? utf8(file.stem()) + " " + std::to_string(n + 1)
@@ -3650,12 +3728,8 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
         }
         clip.length = std::max<Tick>(1, (last + bar - 1) / bar) * bar;
         clip.notes = std::move(parts[n].notes);
-        ids.push_back(clip.id);
-        Slot& target = slot(track, scene + n);
-        target.clip.reset();
-        target.midi_clip = std::move(clip);
     }
-    return ids;
+    return clips;
 }
 
 void Project::add_midi_note(ClipId id, const MidiNote& note)

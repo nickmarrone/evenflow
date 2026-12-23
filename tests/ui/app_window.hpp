@@ -141,6 +141,10 @@ public:
     // `meanwhile` looks at the window before the button goes up.
     void drag_to(const Path& from, const Path& to, const std::string& held = {},
                  const std::function<void()>& meanwhile = {});
+    // Drags the first over the second and on to a place in the third, which can be there only
+    // once the mouse has been over the second.
+    void drag_through(const Path& from, const Path& over, const Path& to, Point offset,
+                      const std::function<void()>& meanwhile = {});
     // Turns the wheel over the part; up is away from the user.
     void scroll(const Path& path, int notches_up, const std::string& held = {});
     void scroll_at(const Path& path, Point offset, int notches_up,
