@@ -1334,7 +1334,11 @@ public:
             info.setInfo(in ? "Zoom In" : "Zoom Out",
                          in ? "Shows less of the Timeline, larger" : "Shows more of the Timeline",
                          "View", 0);
-            info.addDefaultKeypress(in ? '=' : '-', command);
+            if (in) {
+                info.addDefaultKeypress('=', command);
+            } else {
+                info.addDefaultKeypress('-', command);
+            }
             info.setActive(choices_.timeline && !choices_.lower_fills);
             break;
         }

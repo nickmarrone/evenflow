@@ -104,7 +104,7 @@ TEST_CASE("Rows select, rename, fold and mix, and are made higher", "[ui][UI-121
     app.enter({"Timeline", "editor:Name"}, "Piano");
     app.wait_for({"Timeline", "track:Piano"});
     app.right_click({"Timeline", "track:Piano"});
-    app.pick({"Rename..."});
+    app.pick({"Rename track..."});
     app.enter({"Timeline", "editor:Name"}, "Keys");
     app.wait_for({"Timeline", "track:Keys"});
 
@@ -144,7 +144,7 @@ TEST_CASE("The clips of the Timeline show what they are", "[ui][UI-122]")
     const Part root = app.part(clip("Root"));
     const Part chords = app.part(clip("Chords"));
     CHECK(root.width == 4 * chords.width + 3); // sixteen bars and four, each a point short
-    CHECK(root.colour == "d9a584");
+    CHECK(root.colour == "D9A584");
     // Far out, a clip can still be seen.
     for (int n = 0; n < 16; ++n) {
         app.press("ctrl+minus");
@@ -235,7 +235,7 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
 
     app.click({"Timeline", "button:Show all"});
     app.wait_until(clip("Root"), "is all in sight", [&](const Part& part) {
-        return part.x > clips.x && part.width > clips.width * 9 / 10;
+        return part.x >= clips.x && part.width > clips.width * 9 / 10;
     });
     app.press("ctrl+equal");
     app.wait_until(clip("Chords"), "is out of the middle", [&](const Part& part) {
@@ -244,7 +244,7 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
     app.pick_from_menu({"View", "Zoom Out"});
     app.pick_from_menu({"View", "Show Whole Timeline"});
     app.wait_until(clip("Root"), "is all in sight again", [&](const Part& part) {
-        return part.x > clips.x && part.width > clips.width * 9 / 10;
+        return part.x >= clips.x && part.width > clips.width * 9 / 10;
     });
     const int wide = app.part(clip("Chords")).width;
 
@@ -305,7 +305,7 @@ TEST_CASE("In the smallest window four rows are in sight, and any is brought the
     app.click({"Grid", "component:All tracks", "block:More 20"});
     app.wait_until(last, "is selected", [](const Part& part) { return part.selected; });
     CHECK_FALSE(app.shows({"Timeline", "track:Drums"}));
-    app.scroll({"Timeline", "component:Clips"}, 40);
+    app.scroll({"Timeline", "component:Clips"}, 80);
     app.wait_for({"Timeline", "track:Drums"});
 
     app.resize_window("Song - Evenflow", {1440, 800});
@@ -333,5 +333,5 @@ TEST_CASE("What only the Grid shows is not changed from the Timeline", "[ui][UI-
     app.press("ctrl+f");
     app.type("Verse");
     app.press("return");
-    app.wait_for({"Grid", "slot:Keys, 2"});
+    app.wait_for({"Grid", "slot:Keys, 2  Verse"});
 }

@@ -136,7 +136,7 @@ std::string key_name(const std::string& key)
         {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
         {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
         {"home", "Home"}, {"end", "End"}, {"comma", "comma"}, {"period", "period"}, {"plus", "plus"},
-        {"minus", "minus"}, {"f6", "F6"}, {"f10", "F10"}};
+        {"minus", "minus"}, {"equal", "equal"}, {"f6", "F6"}, {"f10", "F10"}};
     const auto found = names.find(key);
     if (found != names.end()) {
         return found->second;
