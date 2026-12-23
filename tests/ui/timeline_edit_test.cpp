@@ -76,7 +76,6 @@ TEST_CASE("Clips are dragged, copied, trimmed and slid, and Esc leaves all as it
 
     // With Shift the clip stays where it is.
     app.drag_at(wash, {60, 10}, {60 + a_bar, 10}, "shift");
-    app.wait_for({"Transport", "button:Undo"});
     CHECK(app.value(wash) == "notes, at 10.1.1");
     app.pick_from_menu({"Edit", "Undo Slide Clip"});
 
