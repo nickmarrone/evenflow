@@ -80,7 +80,7 @@ Everything use_everything(Project& project, const std::filesystem::path& file)
                             {.tick = 2 * bar, .value = -6.0, .hold = true}});
     project.set_automation(MainVolumeDestination{}, {{.tick = 0, .value = -3.0}});
     project.set_automation(SendLevelDestination{audio, hall}, {{.tick = bar, .value = -12.0}});
-    project.set_clip_automation(second, TrackPanDestination{audio},
+    project.set_clip_automation(sound, TrackPanDestination{audio},
                                 {{.tick = 0, .value = -0.5}, {.tick = bar, .value = 0.5}});
     const ModulatorId curves = project.add_clip_modulation(audio);
     (void)project.add_offset(curves, TrackPanDestination{audio}, 0.3);

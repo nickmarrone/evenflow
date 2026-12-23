@@ -300,7 +300,7 @@ TEST_CASE("Files are dropped on the Timeline, and a double-click makes a clip",
     app.press("delete"); // which is for it at once, and not for its track
     app.wait_gone(clip("Tone"));
     CHECK(app.shows({"Timeline", "track:Tone"}));
-    app.pick_from_menu({"Edit", "Undo Delete Clip"});
+    app.pick_from_menu({"Edit", "Undo Delete"});
     app.pick_from_menu({"Edit", "Undo Import File"});
     app.wait_gone({"Timeline", "track:Tone"});
     app.drop_file(app.home() / "Tune.mid", clip("Stabs"));
@@ -389,6 +389,7 @@ TEST_CASE("Pieces of a clip become one with Ctrl+M, and are there again after Un
     app.wait_for(clip("Tone consolidated"));
     app.pick_from_menu({"Edit", "Undo Consolidate"});
     app.wait_gone(clip("Tone consolidated"));
+    app.click_at(clip("Tone"), {4, 4});
     app.pick_from_menu({"Edit", "Clips and Time", "Consolidate"});
     app.wait_for(clip("Tone consolidated"));
 }
