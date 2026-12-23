@@ -273,7 +273,8 @@ public:
 
     // Compiles `project` into a new render graph and hands it to the audio
     // thread, which plays it from the start of its next block (RT-2). A graph
-    // handed over earlier and not yet taken is dropped. Allocates.
+    // handed over earlier and not yet taken is dropped. The Transport takes the first tempo and
+    // the time signature, where they have changed. Allocates.
     void update(const Project& project);
 
     // The CV outputs: the output channels the user marked as CV, each with its
@@ -407,6 +408,10 @@ public:
     // Only changes to tracks the engine already has take effect; a track added
     // since needs update(), which carries the mixer settings too.
     void update_mixer(const Project& project);
+    // Gives the Transport the tempo the Project has at first, and compiles nothing: for when
+    // only that has changed, or what was heard is to go back to it. update() does the same
+    // when it has changed since the engine was last given one.
+    void update_tempo(const Project& project) noexcept;
 
     // Launches `clip` on `track`, replacing the clip the track was playing
     // (GRID-2, GRID-3). Counted from the start of the next block, it takes
@@ -705,7 +710,8 @@ private:
     SpscQueue<ClipCommand, command_capacity> commands_;
     // And back.
     SpscQueue<SceneChange, 16> scene_changes_;
-    // UI thread: the last time signature the Transport was given, or gave.
+    // UI thread: the last tempo and time signature the Transport was given, or gave.
+    Tempo known_tempo_;
     TimeSignature known_signature_;
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;

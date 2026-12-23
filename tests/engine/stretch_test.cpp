@@ -158,7 +158,7 @@ struct OneClip {
     }
     [[nodiscard]] const evenflow::engine::AudioClip& clip() const
     {
-        return *project.track(track).slots[0].clip;
+        return *project.track(track).slots[0].clip.audio();
     }
 };
 

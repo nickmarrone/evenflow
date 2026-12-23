@@ -345,7 +345,7 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
                                                 .start = 0,
                                                 .length = 64 * ticks_per_quarter_note,
                                                 .velocity = 100});
-    const ClipId clip = rig.project.track(midi).slots.at(0).midi_clip->id;
+    const ClipId clip = rig.project.track(midi).slots.at(0).clip.midi()->id;
     rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                    .plugins = {recorder_instrument()},
                                                    .wait = 10s,
@@ -387,7 +387,7 @@ TEST_CASE("Notes for a switched-off Instrument go to no other device",
                                                 .start = 0,
                                                 .length = ticks_per_quarter_note / 16,
                                                 .velocity = 100});
-    const ClipId clip = rig.project.track(midi).slots.at(0).midi_clip->id;
+    const ClipId clip = rig.project.track(midi).slots.at(0).clip.midi()->id;
     rig.engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                    .plugins = {recorder_instrument(), recorder_effect()},
                                                    .wait = 10s,

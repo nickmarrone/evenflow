@@ -812,9 +812,9 @@ void RenderGraph::link_clips(const Project& project)
             if (slot.empty()) {
                 continue;
             }
-            const ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+            const ClipId clip = slot.clip->id;
             for (const ClipAutomation& automation :
-                 slot.clip ? slot.clip->automation : slot.midi_clip->automation) {
+                 slot.clip->automation) {
                 auto of_it = std::ranges::find_if(all, [&automation](const auto& each) {
                     return each.first == automation.curve.destination;
                 });
@@ -835,16 +835,16 @@ void RenderGraph::link_clips(const Project& project)
         for (const ModulatorId id : sources) {
             std::vector<AutomationPlayer::OfClip> curves;
             const auto add = [&curves, id](const auto& holder) {
-                if (!holder.clip && !holder.midi_clip) {
+                if (holder.clip.empty()) {
                     return;
                 }
                 const std::vector<ClipCurve>& own =
-                    holder.clip ? holder.clip->curves : holder.midi_clip->curves;
+                    holder.clip->curves;
                 const auto curve = std::ranges::find(own, id, &ClipCurve::source);
                 if (curve != own.end()) {
                     curves.push_back(
                         {.points = curve->points,
-                         .clip = holder.clip ? holder.clip->id : holder.midi_clip->id,
+                         .clip = holder.clip->id,
                          .length = curve->length});
                 }
             };
@@ -1863,7 +1863,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 continue;
             }
             for (const ClipAutomation& automation :
-                 slot.clip ? slot.clip->automation : slot.midi_clip->automation) {
+                 slot.clip->automation) {
                 curves.push_back(automation.curve);
             }
         }
@@ -2205,23 +2205,23 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
             const Slot& slot = track.slots[scene];
             if (scene < scenes_.size()) {
-                const bool filled = slot.midi_clip.has_value() || slot.clip.has_value();
+                const bool filled = !slot.empty();
                 scenes_[scene].entries.push_back(SceneEntry{
                     .track = next - 1,
                     .clip = filled           ? node.clips.size()
                             : slot.stop_mark ? SceneEntry::stop
                                              : SceneEntry::play_on});
             }
-            if (slot.midi_clip) {
-                add_clip(*slot.midi_clip, notes_of(*slot.midi_clip));
+            if (slot.clip.midi()) {
+                add_clip(*slot.clip.midi(), notes_of(*slot.clip.midi()));
             }
-            if (slot.clip && slot.clip->offline()) {
+            if (slot.clip.audio() && slot.clip.audio()->offline()) {
                 // A clip whose media is away plays silence (AUD-50): a
                 // clip like any other, so it launches, stops and is
                 // replaced as one, over a shared buffer of silence made
                 // here, not on the audio thread (RT-1).
                 const std::shared_ptr<const AudioData>& silence = offline_silence();
-                add_clip(*slot.clip, AudioClipNode{.audio = silence,
+                add_clip(*slot.clip.audio(), AudioClipNode{.audio = silence,
                                                    .settings = {.start = 0,
                                                                 .end = silence->frames(),
                                                                 .gain = 1.0,
@@ -2229,8 +2229,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                                                 .declick_out = false,
                                                                 .stretch = nullptr},
                                                    .plan = nullptr});
-            } else if (slot.clip) {
-                add_clip(*slot.clip, audio_of(*slot.clip));
+            } else if (slot.clip.audio()) {
+                add_clip(*slot.clip.audio(), audio_of(*slot.clip.audio()));
             }
         }
         const std::vector<TimelineClip> joined = joined_clips(track.timeline, project.tempo_map());
@@ -2243,10 +2243,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             run.shape = crossfaded.shape;
             run.clip.id = placed.id();
             run.start = placed.position;
-            if (placed.midi_clip) {
-                run.clip.content = notes_of(*placed.midi_clip);
+            if (placed.clip.midi()) {
+                run.clip.content = notes_of(*placed.clip.midi());
             } else {
-                AudioClipNode audio = audio_of(*placed.clip);
+                AudioClipNode audio = audio_of(*placed.clip.audio());
                 if (audio.plan != nullptr && !audio.plan->loop) {
                     // It ends on the sample that is decided on, fading out from there
                     // (TLN-7).
@@ -2255,15 +2255,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     audio.plan = std::make_shared<const StretchPlan>(std::move(endless));
                     audio.settings.stretch = audio.plan.get();
                 }
-                audio.settings.declick_in = placed.clip->declick && placed.fade_in.length == 0
+                audio.settings.declick_in = placed.clip.audio()->declick && placed.fade_in.length == 0
                                             && crossfaded.over == 0;
-                audio.settings.declick_out = placed.clip->declick && placed.fade_out.length == 0
+                audio.settings.declick_out = placed.clip.audio()->declick && placed.fade_out.length == 0
                                              && !crossfaded.gives_way;
                 // In frames of the audio that is played, as the region is.
                 const double scale =
                     placed.by_ticks() ? 1.0
                                       : static_cast<double>(audio.audio->sample_rate())
-                                            / static_cast<double>(placed.clip->audio->sample_rate());
+                                            / static_cast<double>(placed.clip.audio()->audio->sample_rate());
                 audio.settings.fades = {
                     .in = static_cast<double>(placed.fade_in.length) * scale,
                     .out = static_cast<double>(placed.fade_out.length) * scale,

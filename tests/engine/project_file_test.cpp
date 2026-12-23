@@ -386,13 +386,13 @@ void check_same(const Project& a, const Project& b)
         REQUIRE(x.slots.size() == y.slots.size());
         for (std::size_t s = 0; s < x.slots.size(); ++s) {
             CHECK(x.slots[s].stop_mark == y.slots[s].stop_mark);
-            REQUIRE(x.slots[s].clip.has_value() == y.slots[s].clip.has_value());
-            if (x.slots[s].clip) {
-                check_same_clip(*x.slots[s].clip, *y.slots[s].clip);
+            REQUIRE(x.slots[s].clip.is_audio() == y.slots[s].clip.is_audio());
+            if (x.slots[s].clip.audio()) {
+                check_same_clip(*x.slots[s].clip.audio(), *y.slots[s].clip.audio());
             }
-            REQUIRE(x.slots[s].midi_clip.has_value() == y.slots[s].midi_clip.has_value());
-            if (x.slots[s].midi_clip) {
-                check_same_midi_clip(*x.slots[s].midi_clip, *y.slots[s].midi_clip);
+            REQUIRE(x.slots[s].clip.is_midi() == y.slots[s].clip.is_midi());
+            if (x.slots[s].clip.midi()) {
+                check_same_midi_clip(*x.slots[s].clip.midi(), *y.slots[s].clip.midi());
             }
         }
     }
@@ -532,7 +532,7 @@ TEST_CASE("Anchors and a clip's loop are saved, one Anchor to a line", "[engine]
     save_project(full.project);
     TempFolder cache;
     const Project opened = open_project(full.folder.path(), services_in(cache));
-    const AudioClip& pad = *opened.tracks()[0].slots[3].clip;
+    const AudioClip& pad = *opened.tracks()[0].slots[3].clip.audio();
     CHECK(pad.anchors.size() == 3);
     CHECK(pad.loop);
     CHECK(pad.loop_start == 20);
@@ -548,8 +548,8 @@ TEST_CASE("A clip's Stretch mode is saved and opened", "[engine][PRJ-3][AUD-30]"
     save_project(full.project);
     TempFolder cache;
     const Project opened = open_project(full.folder.path(), services_in(cache));
-    CHECK(opened.tracks()[0].slots[3].clip->stretch_mode == StretchMode::high_quality);
-    CHECK(opened.tracks()[1].slots[0].clip->stretch_mode == StretchMode::repitch);
+    CHECK(opened.tracks()[0].slots[3].clip.audio()->stretch_mode == StretchMode::high_quality);
+    CHECK(opened.tracks()[1].slots[0].clip.audio()->stretch_mode == StretchMode::repitch);
 
     // Any other mode is refused, saying where.
     std::string unknown = document;
@@ -575,11 +575,11 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
     save_project(full.project);
     TempFolder cache;
     const Project opened = open_project(full.folder.path(), services_in(cache));
-    const AudioClip& pad = *opened.tracks()[0].slots[3].clip;
+    const AudioClip& pad = *opened.tracks()[0].slots[3].clip.audio();
     CHECK(pad.transpose == -19);
     CHECK(pad.detune_cents == 12.5);
     CHECK(pad.preserve_formants);
-    const AudioClip& untouched = *opened.tracks()[1].slots[0].clip;
+    const AudioClip& untouched = *opened.tracks()[1].slots[0].clip.audio();
     CHECK(untouched.transpose == 0);
     CHECK(untouched.detune_cents == 0.0);
     CHECK_FALSE(untouched.preserve_formants);
@@ -594,8 +594,8 @@ TEST_CASE("A clip's transpose, detune and formant setting are saved, and an olde
     }
     REQUIRE_THAT(older, !ContainsSubstring("detune_cents"));
     const Project from_older = read_project_document(older, full.folder.path(), services_in(cache));
-    CHECK(from_older.tracks()[0].slots[3].clip->transpose == 0);
-    CHECK(from_older.tracks()[0].slots[3].clip->detune_cents == 0.0);
+    CHECK(from_older.tracks()[0].slots[3].clip.audio()->transpose == 0);
+    CHECK(from_older.tracks()[0].slots[3].clip.audio()->detune_cents == 0.0);
 
     // Out of range or fractional values are refused, saying which.
     for (const auto& [from, to] : {std::pair<std::string, std::string>{"\"transpose\": -19", "\"transpose\": 49"},
@@ -635,8 +635,8 @@ TEST_CASE("A document with Anchors outside the file opens offline, and one with 
         std::size_t mismatched = 0;
         for (const auto& track : opened.tracks()) {
             for (const auto& slot : track.slots) {
-                mismatched += slot.clip && slot.clip->fault
-                              && slot.clip->fault->kind == evenflow::engine::MediaFault::Kind::mismatched;
+                mismatched += slot.clip.audio() && slot.clip.audio()->fault
+                              && slot.clip.audio()->fault->kind == evenflow::engine::MediaFault::Kind::mismatched;
             }
         }
         CHECK(mismatched > 0);
@@ -1123,10 +1123,10 @@ TEST_CASE("Open then save round-trips every field", "[engine][PRJ-3][PRJ-2][GRID
     {
         const auto& drums = opened.tracks()[1];
         REQUIRE(drums.name == "Drums");
-        REQUIRE(drums.slots[0].clip.has_value());
-        REQUIRE(drums.slots[2].clip.has_value());
-        CHECK(drums.slots[0].clip->audio == drums.slots[2].clip->audio);
-        CHECK(drums.slots[0].clip->overview == drums.slots[2].clip->overview);
+        REQUIRE(drums.slots[0].clip.is_audio());
+        REQUIRE(drums.slots[2].clip.is_audio());
+        CHECK(drums.slots[0].clip.audio()->audio == drums.slots[2].clip.audio()->audio);
+        CHECK(drums.slots[0].clip.audio()->overview == drums.slots[2].clip.audio()->overview);
     }
 
     SECTION("ids carry on from where they were: new ones never collide")
@@ -1200,9 +1200,9 @@ TEST_CASE("Names keep quotes, control characters and any Unicode", "[engine][PRJ
     const Project opened = open_project(folder.path(), services_in(cache));
     CHECK(opened.tracks()[0].name == name);
     CHECK(opened.scenes()[0].name == name);
-    REQUIRE(opened.tracks()[0].slots[1].clip.has_value());
+    REQUIRE(opened.tracks()[0].slots[1].clip.is_audio());
     CHECK(opened.tracks()[0].slots[1].clip->name == name);
-    CHECK(opened.tracks()[0].slots[1].clip->file == project.tracks()[0].slots[1].clip->file);
+    CHECK(opened.tracks()[0].slots[1].clip.audio()->file == project.tracks()[0].slots[1].clip.audio()->file);
 }
 
 TEST_CASE("Device settings and calibration are never written into the Project",
@@ -1264,10 +1264,10 @@ TEST_CASE("Media references are relative to the Project folder, or absolute for 
                      absolute);
     const Project opened = read_project_document(document, folder.path(), services_in(cache));
     const auto& clip = opened.tracks()[0].slots[0].clip;
-    REQUIRE(clip.has_value());
-    CHECK(clip->file == kick);
-    REQUIRE(clip->audio != nullptr);
-    CHECK(clip->audio->frames() == 2);
+    REQUIRE(clip.is_audio());
+    CHECK(clip.audio()->file == kick);
+    REQUIRE(clip.audio()->audio != nullptr);
+    CHECK(clip.audio()->audio->frames() == 2);
     CHECK(project_document(opened) == document);
 }
 
@@ -1433,10 +1433,10 @@ TEST_CASE("A document that is not a valid Project is refused, saying where",
         fs::remove(folder.path() / "media" / "gone.wav");
         const Project opened = read_project_document(project_document(with_audio), folder.path());
         const auto& clip = opened.tracks()[0].slots[0].clip;
-        REQUIRE(clip.has_value());
-        CHECK(clip->offline());
-        REQUIRE(clip->fault.has_value());
-        CHECK_THAT(clip->fault->message, ContainsSubstring("gone.wav"));
+        REQUIRE(clip.is_audio());
+        CHECK(clip.audio()->offline());
+        REQUIRE(clip.audio()->fault.has_value());
+        CHECK_THAT(clip.audio()->fault->message, ContainsSubstring("gone.wav"));
     }
 }
 
@@ -1505,8 +1505,8 @@ TEST_CASE("MIDI clips are saved with their track, one note to a line (MID-3, PRJ
     const Project opened = read_project_document(document, folder.path());
     check_same(project, opened);
     CHECK(project_document(opened) == document);
-    REQUIRE(opened.track(keys).slots[0].midi_clip.has_value());
-    CHECK(opened.track(keys).slots[0].midi_clip->notes.size() == 2);
+    REQUIRE(opened.track(keys).slots[0].clip.is_midi());
+    CHECK(opened.track(keys).slots[0].clip.midi()->notes.size() == 2);
 
     // A clip with no notes has an empty list, and a track with no output has no key.
     Project bare(folder.path(), 1);
@@ -1566,8 +1566,8 @@ TEST_CASE("A MIDI clip is saved and reopened without any .mid file in the Projec
 
     const Project opened = open_project(folder.path());
     check_same(project, opened);
-    REQUIRE(opened.track(keys).slots[0].midi_clip.has_value());
-    CHECK(opened.track(keys).slots[0].midi_clip->notes.size() == 2);
+    REQUIRE(opened.track(keys).slots[0].clip.is_midi());
+    CHECK(opened.track(keys).slots[0].clip.midi()->notes.size() == 2);
     for (const auto& entry : fs::recursive_directory_iterator(folder.path())) {
         CHECK(entry.path().extension() != ".mid");
         CHECK(entry.path().extension() != ".midi");

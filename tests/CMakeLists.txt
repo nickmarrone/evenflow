@@ -68,6 +68,7 @@ add_executable(evenflow_tests
     app/plugin_settings_model_test.cpp
     app/plugin_settings_test.cpp
     app/project_editor_test.cpp
+    app/project_models_test.cpp
     app/project_session_test.cpp
     app/plugin_crash_test.cpp
     app/plugin_outputs_model_test.cpp

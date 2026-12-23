@@ -103,19 +103,15 @@ public:
         }
         for (const engine::Track& track : project_.tracks()) {
             for (std::size_t n = 0; n < track.slots.size(); ++n) {
-                const auto clip = [&](const auto& held) {
-                    if (held) {
-                        add({.kind = Found::Kind::clip, .name = held->name, .what = "Clip",
-                             .where = track.name + ", Scene " + std::to_string(n + 1),
-                             .track = track.id, .clip = held->id});
-                    }
-                };
-                clip(track.slots[n].clip);
-                clip(track.slots[n].midi_clip);
+                if (const engine::AnyClip& clip = track.slots[n].clip; !clip.empty()) {
+                    add({.kind = Found::Kind::clip, .name = clip->name, .what = "Clip",
+                         .where = track.name + ", Scene " + std::to_string(n + 1),
+                         .track = track.id, .clip = clip->id});
+                }
             }
             for (const engine::TimelineClip& placed : track.timeline) {
                 add({.kind = Found::Kind::clip,
-                     .name = placed.clip ? placed.clip->name : placed.midi_clip->name,
+                     .name = placed.clip->name,
                      .what = "Clip",
                      .where = track.name + ", Timeline",
                      .track = track.id, .clip = placed.id()});

@@ -74,10 +74,10 @@ struct Session {
                 continue;
             }
             const Slot& slot = track.slots.front();
-            if (slot.clip) {
+            if (slot.clip.audio()) {
                 REQUIRE(engine.launch_clip(track.id, slot.clip->id));
-            } else if (slot.midi_clip) {
-                REQUIRE(engine.launch_clip(track.id, slot.midi_clip->id));
+            } else if (slot.clip.midi()) {
+                REQUIRE(engine.launch_clip(track.id, slot.clip.midi()->id));
             }
         }
         return renderer.render(frames);

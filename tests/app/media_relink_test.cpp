@@ -213,7 +213,7 @@ TEST_CASE("Choosing a file relinks every clip that names it, as one undo step",
     CHECK(rig.session.history().size() == steps + 1);
     CHECK(rig.session.history().undo_name() == "Relink Media");
     // Copied into the Project, as an import is (AUD-2), under the file's name.
-    CHECK(rig.session.project().tracks()[0].slots[0].clip->file == fs::path("media") / "elsewhere.wav");
+    CHECK(rig.session.project().tracks()[0].slots[0].clip.audio()->file == fs::path("media") / "elsewhere.wav");
     CHECK(rig.heard(0));
     CHECK(rig.heard(1));
 
@@ -500,7 +500,7 @@ TEST_CASE("Save As and Collect with a file missing do not fail and keep the refe
     const fs::path target = rig.where.path() / "Copy";
     REQUIRE_NOTHROW(rig.session.save_as(target));
     CHECK(rig.grid().slot(0, 0).offline);
-    CHECK(rig.session.project().tracks()[0].slots[0].clip->file == fs::path("media") / "loop.wav");
+    CHECK(rig.session.project().tracks()[0].slots[0].clip.audio()->file == fs::path("media") / "loop.wav");
     // A file put where the reference says is found on the next open.
     fs::copy_file(rig.found_copy("loop.wav"), target / "media" / "loop.wav");
     rig.session.open(target);
@@ -557,7 +557,7 @@ TEST_CASE("A match already inside the Project folder is referenced where it is, 
     CHECK(rig.settle());
 
     CHECK_FALSE(rig.grid().slot(0, 0).offline);
-    CHECK(rig.session.project().tracks()[0].slots[0].clip->file == fs::path("samples") / "loop.wav");
+    CHECK(rig.session.project().tracks()[0].slots[0].clip.audio()->file == fs::path("samples") / "loop.wav");
     CHECK_FALSE(fs::exists(rig.folder / "media" / "loop.wav"));
 }
 

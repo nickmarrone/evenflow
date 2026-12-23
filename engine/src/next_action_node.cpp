@@ -65,11 +65,11 @@ Choice jump(const Project& project, const Track& track, SceneId scene)
     if (slot.empty()) {
         return {.kind = slot.stop_mark ? Choice::Kind::stop : Choice::Kind::play_on};
     }
-    if (!(slot.clip ? slot.clip->active : slot.midi_clip->active)) {
+    if (!slot.clip->active) {
         return {}; // which launching does nothing with
     }
     return {.kind = Choice::Kind::launch,
-            .target = static_cast<std::uint64_t>(slot.clip ? slot.clip->id : slot.midi_clip->id)};
+            .target = static_cast<std::uint64_t>(slot.clip->id)};
 }
 
 // What `choice` does for the one of `run` at `at`; `jump(scene)` says what a jump does.
@@ -132,10 +132,10 @@ void compile_next_actions(const Project& project, const Track& track, std::span<
         for (std::size_t at = 0; at < count; ++at) {
             const Slot& slot = track.slots[scene + at];
             const TimeSignature signature =
-                (slot.clip ? slot.clip->time_signature : slot.midi_clip->time_signature)
+                slot.clip->time_signature
                     .value_or(project.time_signature());
             clips[first + at].next = compile(
-                run, first, at, slot.clip ? slot.clip->next_action : slot.midi_clip->next_action,
+                run, first, at, slot.clip->next_action,
                 signature.ticks_per_bar(),
                 [&](SceneId to) { return jump(project, track, to); });
         }
@@ -152,7 +152,7 @@ std::optional<NextOutcome> next_outcome(const Project& project, const Track& tra
         return std::nullopt;
     }
     const Slot& slot = slots[scene];
-    const NextAction& action = slot.clip ? slot.clip->next_action : slot.midi_clip->next_action;
+    const NextAction& action = slot.clip->next_action;
     if (!action.on) {
         return std::nullopt;
     }
@@ -163,8 +163,7 @@ std::optional<NextOutcome> next_outcome(const Project& project, const Track& tra
     }
     Run run;
     for (std::size_t at = first; at < slots.size() && !slots[at].empty(); ++at) {
-        run.push_back({.id = at, .active = slots[at].clip ? slots[at].clip->active
-                                                          : slots[at].midi_clip->active});
+        run.push_back({.id = at, .active = slots[at].clip->active});
     }
     const auto jump_to = [&](SceneId to) {
         Choice choice = jump(project, track, to);

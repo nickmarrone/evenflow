@@ -61,7 +61,7 @@ inline std::vector<Event> notes_by_hand(const Track& track, Tick from, Tick to, 
 {
     std::vector<Event> events;
     for (const TimelineClip& placed : track.timeline) {
-        const MidiClip& clip = *placed.midi_clip;
+        const MidiClip& clip = *placed.clip.midi();
         if (!clip.active) {
             continue;
         }

@@ -440,8 +440,8 @@ TEST_CASE("Importing fits from the file's tempo even when the bar guess would di
 
     (void)project.import_audio_clip(track, 0, sources.write("tempo.wav", with_tempo), true);
     (void)project.import_audio_clip(track, 1, sources.write("plain.wav", without), true);
-    const auto& tagged = *project.track(track).slots[0].clip;
-    const auto& guessed = *project.track(track).slots[1].clip;
+    const auto& tagged = *project.track(track).slots[0].clip.audio();
+    const auto& guessed = *project.track(track).slots[1].clip.audio();
 
     CHECK(tagged.stretch);
     CHECK(tagged.loop);
@@ -455,7 +455,7 @@ TEST_CASE("Importing fits from the file's tempo even when the bar guess would di
 
     // Without a fit, the file's tempo is not used.
     (void)project.import_audio_clip(track, 2, sources.write("tempo2.wav", with_tempo), false);
-    CHECK(project.track(track).slots[2].clip->anchors.empty());
+    CHECK(project.track(track).slots[2].clip.audio()->anchors.empty());
 }
 
 TEST_CASE("A file with metadata too odd to use falls back to the bar guess", "[engine][AUD-20]")
@@ -468,7 +468,7 @@ TEST_CASE("A file with metadata too odd to use falls back to the bar guess", "[e
     const auto wav = evenflow::test::riff_wave(
         {{"fmt ", mono_format()}, {"acid", acid_body(0x04, 0, 5000.0f)}, {"data", data}});
     (void)project.import_audio_clip(track, 0, sources.write("odd.wav", wav), true);
-    const auto& clip = *project.track(track).slots[0].clip;
+    const auto& clip = *project.track(track).slots[0].clip.audio();
     REQUIRE(clip.anchors.size() == 2);
     CHECK(clip.anchors[1].tick == 4 * 4 * quarter);
     CHECK(clip.source_tempo.bpm() == Catch::Approx(120.0));

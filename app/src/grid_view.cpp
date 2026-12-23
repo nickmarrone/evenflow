@@ -525,8 +525,7 @@ public:
         const std::size_t count = drag.clips.count();
         paint_ghost(g, point, parts::to_juce(look::muted),
                     "+ " + (count > 1 ? juce::String(count) + " clips"
-                                      : utf8(first.midi_clip ? first.midi_clip->name
-                                                             : first.clip->name)));
+                                      : utf8(first.clip->name)));
     }
 
     // Each is named by its track and Scene, and shows its clip.

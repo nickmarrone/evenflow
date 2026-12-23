@@ -91,7 +91,7 @@ struct Session {
     {
         engine.update(project);
         const Slot& slot = project.track(notes).slots.front();
-        REQUIRE(engine.launch_clip(notes, slot.midi_clip->id));
+        REQUIRE(engine.launch_clip(notes, slot.clip.midi()->id));
     }
 };
 

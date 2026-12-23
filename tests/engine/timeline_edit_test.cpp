@@ -51,12 +51,12 @@ Heard heard_at(const Track& track, Tick tick, Tempo tempo)
             }
             return at + left;
         };
-        if (placed.midi_clip) {
-            const MidiClip& clip = *placed.midi_clip;
+        if (placed.clip.midi()) {
+            const MidiClip& clip = *placed.clip.midi();
             return std::pair(clip.name, walk(clip.start, clip.loop_begin(), clip.loop_end(),
                                              clip.loop, true));
         }
-        const AudioClip& clip = *placed.clip;
+        const AudioClip& clip = *placed.clip.audio();
         if (!clip.stretch) {
             const auto frames = TickRate(clip.audio->sample_rate(), tempo)
                                     .samples_until({.tick = placed.position}, tick);
@@ -94,7 +94,7 @@ void check_order(const Project& project)
                     REQUIRE(clip.end(project.tempo()) <= next);
                 } else {
                     // Its end is a sample, which can be a little after the tick it stands for.
-                    REQUIRE(TickRate(clip.clip->audio->sample_rate(), project.tempo())
+                    REQUIRE(TickRate(clip.clip.audio()->audio->sample_rate(), project.tempo())
                                 .samples_until({.tick = clip.position}, next)
                             >= clip.plays_for() - 1);
                 }
@@ -164,7 +164,7 @@ TEST_CASE("What a clip is moved onto gives way to it", "[engine][TED-3][TED-4]")
         (void)book.project.move_clips({{moved, book.track, 3 * bar + quarter}});
         REQUIRE(book.clips().size() == 2);
         CHECK(ends(1) == std::pair(4 * bar + quarter, 6 * bar));
-        CHECK(book.clips()[1].midi_clip->start == bar + quarter);
+        CHECK(book.clips()[1].clip.midi()->start == bar + quarter);
     }
     SECTION("in its middle: it becomes two")
     {
@@ -175,7 +175,7 @@ TEST_CASE("What a clip is moved onto gives way to it", "[engine][TED-3][TED-4]")
         CHECK(book.clips()[2].id() != under);
         CHECK(ends(0) == std::pair(4 * bar, 4 * bar + 2 * quarter));
         CHECK(ends(2) == std::pair(5 * bar + 2 * quarter, 6 * bar));
-        CHECK(book.clips()[2].midi_clip->start == 2 * bar + 2 * quarter);
+        CHECK(book.clips()[2].clip.midi()->start == 2 * bar + 2 * quarter);
     }
     SECTION("whole: it goes")
     {
@@ -216,13 +216,13 @@ TEST_CASE("A trimmed clip plays what it played, up to where that ends", "[engine
     const auto placed = [&]() -> const TimelineClip& { return book.clips().front(); };
     book.project.trim_clip(clip, 4 * bar + quarter, 5 * bar);
     CHECK(placed().position == 4 * bar + quarter);
-    CHECK(placed().midi_clip->start == bar + quarter);
-    CHECK(placed().midi_clip->end == 2 * bar);
+    CHECK(placed().clip.midi()->start == bar + quarter);
+    CHECK(placed().clip.midi()->end == 2 * bar);
 
     // Four bars of notes there are, and no more.
     book.project.trim_clip(clip, 0, 40 * bar);
     CHECK(placed().position == 3 * bar);
-    CHECK(placed().midi_clip->start == 0);
+    CHECK(placed().clip.midi()->start == 0);
     CHECK(placed().end(book.project.tempo()) == 7 * bar);
     // To nothing it does not go.
     book.project.trim_clip(clip, 5 * bar, 5 * bar);
@@ -260,12 +260,12 @@ TEST_CASE("What a clip plays slides under its edges", "[engine][TED-6]")
     book.project.slip_clip(clip, quarter);
     const auto& placed = book.clips().front();
     CHECK(placed.position == 4 * bar);
-    CHECK(placed.midi_clip->start == 3 * quarter);
-    CHECK(placed.midi_clip->end == 2 * bar + 3 * quarter);
+    CHECK(placed.clip.midi()->start == 3 * quarter);
+    CHECK(placed.clip.midi()->end == 2 * bar + 3 * quarter);
     book.project.slip_clip(clip, 20 * bar);
-    CHECK(book.clips().front().midi_clip->start == 0);
+    CHECK(book.clips().front().clip.midi()->start == 0);
     book.project.slip_clip(clip, -20 * bar);
-    CHECK(book.clips().front().midi_clip->end == 4 * bar);
+    CHECK(book.clips().front().clip.midi()->end == 4 * bar);
     CHECK(book.clips().front().plays_for() == 2 * bar);
 
     const ClipId round = book.put("Round", 10 * bar, 4 * bar, true);
@@ -540,7 +540,7 @@ TEST_CASE("Time that is removed takes what is in it along", "[engine][TED-16]")
     REQUIRE(book.clips().size() == 2);
     CHECK(book.clips()[0].end(book.project.tempo()) == bar);
     CHECK(book.clips()[1].position == bar);
-    CHECK(book.clips()[1].midi_clip->start == 2 * bar);
+    CHECK(book.clips()[1].clip.midi()->start == 2 * bar);
     CHECK(book.project.loop_range() == LoopRange{bar, bar + LoopRange::least});
     CHECK_THROWS_AS(book.project.insert_time(-1, bar), std::invalid_argument);
 }
@@ -602,7 +602,7 @@ TEST_CASE("An empty clip is made on the Timeline of a MIDI Track", "[engine][TED
     REQUIRE(book.clips().size() == 1);
     CHECK(book.clips()[0].id() == made);
     CHECK(book.clips()[0].end(book.project.tempo()) == 3 * bar);
-    CHECK(book.clips()[0].midi_clip->notes.empty());
+    CHECK(book.clips()[0].clip.midi()->notes.empty());
     CHECK_THROWS_AS(book.project.create_midi_clip_at(book.track, bar, 0), std::invalid_argument);
     CHECK_THROWS_AS(book.project.create_midi_clip_at(book.audio, bar, bar), IncompatibleSlot);
 }

@@ -853,19 +853,19 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
     // clips and those of a MIDI Track MIDI clips.
     Value& clips = value.add("clips", Value::array());
     for (std::size_t n = 0; n < track.slots.size() && n < scenes.size(); ++n) {
-        if (track.slots[n].clip) {
-            clips.push(clip_value(*track.slots[n].clip, scenes[n].id));
+        if (track.slots[n].clip.audio()) {
+            clips.push(clip_value(*track.slots[n].clip.audio(), scenes[n].id));
         }
-        if (track.slots[n].midi_clip) {
-            clips.push(midi_clip_value(*track.slots[n].midi_clip, scenes[n].id));
+        if (track.slots[n].clip.midi()) {
+            clips.push(midi_clip_value(*track.slots[n].clip.midi(), scenes[n].id));
         }
     }
     // Those on the Timeline (PRJ-45), only when there are some.
     if (!track.timeline.empty()) {
         Value& timeline = value.add("timeline", Value::array());
         for (const TimelineClip& placed : track.timeline) {
-            timeline.push(placed.clip ? clip_value(*placed.clip, &placed)
-                                      : midi_clip_value(*placed.midi_clip, &placed));
+            timeline.push(placed.clip.audio() ? clip_value(*placed.clip.audio(), &placed)
+                                      : midi_clip_value(*placed.clip.midi(), &placed));
         }
     }
     // Those without their stop mark (GRID-40), by Scene.
@@ -2013,7 +2013,7 @@ private:
                 invalid(clip, "two clips in one Slot");
             }
             if (accepts_midi_clips(track.kind)) {
-                track.slots[row].midi_clip = read_midi_clip(clip, ids);
+                track.slots[row].clip = read_midi_clip(clip, ids);
             } else {
                 track.slots[row].clip = read_clip(clip, ids);
             }
@@ -2070,7 +2070,7 @@ private:
         TimelineClip placed;
         placed.position = tick(entry, "position");
         if (accepts_midi_clips(track.kind)) {
-            placed.midi_clip = read_midi_clip(entry, ids);
+            placed.clip = read_midi_clip(entry, ids);
         } else {
             placed.clip = read_clip(entry, ids);
         }
@@ -2083,7 +2083,7 @@ private:
         if (placed.plays_for() <= 0) {
             invalid(entry, "a clip on the Timeline lasts longer than nothing");
         }
-        if (placed.clip) {
+        if (placed.clip.audio()) {
             read_fades(entry, placed);
         }
         track.timeline.push_back(std::move(placed));
@@ -3032,7 +3032,7 @@ std::string project_document(const Project& project)
             if (slot.empty()) {
                 continue;
             }
-            const ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+            const ClipId clip = slot.clip->id;
             for (const ClipAutomation& automation : project.clip_automation(clip)) {
                 Value& entry = of_clips.push(Value::object());
                 entry.add("clip", id_value(clip));
@@ -3049,12 +3049,12 @@ std::string project_document(const Project& project)
     // And the curves for Clip Modulation (CLM-1), of the clips on the Timeline too.
     Value curves = Value::array();
     const auto add_curves = [&](const auto& holder) {
-        if (!holder.clip && !holder.midi_clip) {
+        if (holder.clip.empty()) {
             return;
         }
-        for (const ClipCurve& curve : holder.clip ? holder.clip->curves : holder.midi_clip->curves) {
+        for (const ClipCurve& curve : holder.clip->curves) {
             Value& entry = curves.push(Value::object());
-            entry.add("clip", id_value(holder.clip ? holder.clip->id : holder.midi_clip->id));
+            entry.add("clip", id_value(holder.clip->id));
             entry.add("source", id_value(curve.source));
             if (curve.length) {
                 entry.add("length", tick_value(curve.length));

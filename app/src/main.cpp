@@ -54,6 +54,7 @@
 #include <evenflow/app/plugin_manager.hpp>
 #include <evenflow/app/midi_port_settings_model.hpp>
 #include <evenflow/app/plugin_settings_model.hpp>
+#include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
@@ -116,43 +117,31 @@ class MainView final : public juce::Component,
                        private juce::KeyListener,
                        private juce::FocusChangeListener {
 public:
-    MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
-             MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
-             NoteEditorModel& notes, PluginEditorsModel& editors, PresetsModel& presets,
-             const PluginCatalog& plugins, AudioController& audio,
+    // `open` is of `models`, and must outlive it.
+    MainView(ProjectModels& models, OpenProjectModels& open, StatusModel& status,
+             AudioController& audio,
              juce::KeyListener& keys, juce::MenuBarModel& menus,
              std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices, const TimelineLooks& looks)
         : choices_(choices), keep_choices_(std::move(keep_choices)),
-          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, clips, scroll_),
-          modulation_model_(session, engine,
-                            [&chain](const std::optional<std::string>& output) {
-                                return chain.cv_span_volts(output);
-                            }),
-          lanes_model_(session, engine, modulation_model_), curves_model_(session, lanes_model_),
-          chain_(chain, modulation_model_, editors, presets, plugins, keys),
-          modulation_(modulation_model_, presets, curves_model_),
-          clip_(clips, notes, curves_model_), scene_(session.grid()),
-          perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
-          detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
-          left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
-          mixer_(mixer, grid, modulation_model_, scroll_),
-          timeline_model_(session.editor(), engine, grid),
-          timeline_editor_(session.editor(), grid, timeline_model_),
-          tempo_model_(session.editor(), engine),
-          timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_, lanes_model_,
-                    tempo_model_,
-                    [&audio] { return audio.settings().cv_outputs(); }),
-          status_(engine, session, status),
+          session_(models.session), clipboard_(open.clipboard), audio_(audio),
+          modulation_model_(open.modulation), lanes_model_(open.lanes),
+          perform_model_(open.perform), timeline_editor_(open.timeline_editor),
+          transport_bar_(models.engine, session_, open.grid, menus),
+          grid_(open.grid, models.clips, scroll_),
+          chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
+          modulation_(open.modulation, models.presets, open.curves),
+          clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
+          detail_(open.grid, chain_, modulation_, clip_, scene_, perform_, open.modulation),
+          left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
+          mixer_(open.mixer, open.grid, open.modulation, scroll_),
+          timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.modulation,
+                    open.lanes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
+          status_(models.engine, session_, status),
           problems_(status),
-          media_(relink, [this](const std::string& message) { grid_.show_message(message); },
+          media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
-        timeline_editor_.set_surroundings([this] { return modulation_model_.surroundings(); });
-        session_.grid().set_surroundings([this] { return modulation_model_.surroundings(); });
-        timeline_editor_.set_open_lanes([this](const engine::ModulationDestination& lane) {
-            return lanes_model_.is_open(lane);
-        });
         follow_choices();
         // What a screen reader calls the parts of the window.
         transport_bar_.setTitle("Transport");
@@ -161,8 +150,6 @@ public:
         timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
         modulation_.setTitle("Source");
-        modulation_model_.set_default_presets(
-            [&presets](const std::string& kind) { return presets.default_for(kind); });
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
@@ -252,9 +239,11 @@ public:
         };
         detail_.on_fill = [this] { fill_or_restore(); };
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
-        grid_.is_over = [&mixer](std::size_t track) { return mixer.track_meter(track).clipped; };
+        grid_.is_over = [&mixer = open.mixer](std::size_t track) {
+            return mixer.track_meter(track).clipped;
+        };
         grid_.on_message = [this](const std::string& message) { status_.show_message(message); };
-        session.edit_lock().on_held_back = [this] {
+        session_.edit_lock().on_held_back = [this] {
             status_.show_message(EditLock::message);
         };
         status_.on_problems = [this] {
@@ -264,20 +253,20 @@ public:
                 problems_.open();
             }
         };
-        find_.on_search = [&session](const std::string& text) {
-            return find_in(session.project(), text);
+        find_.on_search = [this](const std::string& text) {
+            return find_in(session_.project(), text);
         };
         find_.on_go = [this](const Found& to) { go_to(to); };
         find_.on_resize = [this] { place_find(); };
         problems_.on_resize = [this] { place_problems(); };
         problems_.is_searching = [this] { return media_.searching(); };
-        problems_.on_act = [this, &session, show_settings](StatusModel::Action action,
-                                                           const StatusModel::Entry& entry,
-                                                           juce::Component& from) {
+        problems_.on_act = [this, show_settings](StatusModel::Action action,
+                                                 const StatusModel::Entry& entry,
+                                                 juce::Component& from) {
             switch (action) {
             case StatusModel::Action::reload:
                 // All that crashed (PLG-12); one by one on their track's chain.
-                (void)session.reload_crashed_plugins();
+                (void)session_.reload_crashed_plugins();
                 break;
             case StatusModel::Action::search_folder:
                 if (media_.searching()) {
@@ -287,7 +276,7 @@ public:
                 }
                 break;
             case StatusModel::Action::link_file:
-                if (const auto file = StatusModel::missing_file(entry, session.project())) {
+                if (const auto file = StatusModel::missing_file(entry, session_.project())) {
                     media_.link(*file, from);
                 }
                 break;
@@ -962,30 +951,25 @@ private:
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
     ProjectSession& session_;
-    Clipboard clipboard_;
+    Clipboard& clipboard_;
     AudioController& audio_;
+    ModulationModel& modulation_model_;
+    LanesModel& lanes_model_;
+    PerformModel& perform_model_;
+    TimelineEditor& timeline_editor_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
     TransportBar transport_bar_;
     GridView grid_;
-    // The track's LFOs and their mappings (UI-5); the mixer maps to
-    // volumes, the chain to CV levels.
-    ModulationModel modulation_model_;
-    LanesModel lanes_model_;
-    ClipCurvesModel curves_model_;
     ChainView chain_;
     ModulationView modulation_;
     ClipView clip_;
     SceneView scene_;
-    PerformModel perform_model_;
     PerformView perform_;
     DetailArea detail_; // shows the four above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
-    TimelineModel timeline_model_;
-    TimelineEditor timeline_editor_;
-    TempoModel tempo_model_;
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;
@@ -1134,17 +1118,15 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow(engine::Engine& engine, StatusModel& status, ProjectSession& session, ChainModel& chain,
-               ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
-               PluginEditorsModel& editors, PresetsModel& presets, const PluginCatalog& plugins,
-               AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
+    MainWindow(ProjectModels& models, StatusModel& status, AudioController& audio,
+               juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_settings, FrameChoices& choices,
                std::function<void()> keep_choices, TimelineLooks looks)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
-          engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
+          models_(models), status_(status), session_(models.session), audio_(audio),
           keys_(*commands.getKeyMappings()), menu_(menu),
           show_settings_(std::move(show_settings)), choices_(choices),
           keep_choices_(std::move(keep_choices)), looks_(std::move(looks))
@@ -1173,18 +1155,19 @@ public:
 
     // Drops the view, which refers to the session's Project and models, before
     // they are replaced.
-    void hide_project() { clearContentComponent(); }
+    void hide_project()
+    {
+        clearContentComponent();
+        models_.close();
+    }
 
     // Builds the view over the session's Project.
     void show_project()
     {
         // The old view goes first: it unhooks itself from the audio status.
         clearContentComponent();
-        setContentOwned(new MainView(engine_, status_, session_, session_.grid(),
-                                     session_.mixer(), chain_, clips_, relink_, notes_, editors_,
-                                     presets_,
-                                     plugins_, audio_,
-                                     keys_, menu_, show_settings_, choices_, keep_choices_,
+        setContentOwned(new MainView(models_, models_.open(), status_, audio_, keys_, menu_,
+                                     show_settings_, choices_, keep_choices_,
                                      looks_),
                         false);
         show_title();
@@ -1219,16 +1202,9 @@ public:
     }
 
 private:
-    engine::Engine& engine_;
+    ProjectModels& models_;
     StatusModel& status_;
     ProjectSession& session_;
-    ChainModel& chain_;
-    ClipModel& clips_;
-    MediaRelinkModel& relink_;
-    NoteEditorModel& notes_;
-    PluginEditorsModel& editors_;
-    PresetsModel& presets_;
-    const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
     juce::MenuBarModel& menu_;
@@ -1304,9 +1280,7 @@ public:
             }
         });
         start_plugin_scan();
-        window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
-                                               *editors_, *presets_, plugins_->catalog(),
-                                               audio_, commands_, *menu_,
+        window_ = std::make_unique<MainWindow>(*models_, status_, audio_, commands_, *menu_,
                                                [this] { show_settings(); }, choices_,
                                                [this] { keep_choices(); },
                                                TimelineLooks{
@@ -1324,13 +1298,13 @@ public:
             status_.report(preferences_problem, "Using the default preferences: "
                                                     + preferences_trouble);
         }
-        editors_->owner = [this] { return window_ != nullptr ? window_->desktop_id() : 0; };
+        models_->editors.owner = [this] { return window_ != nullptr ? window_->desktop_id() : 0; };
         startTimer(1000); // autosave checks its interval (PRJ-20)
         upkeep_ = std::make_unique<Upkeep>(engine_, *session_, status_);
         upkeep_timer_.start(upkeep_milliseconds, [this] {
             poll_plugin_scan();
             upkeep_->tick();
-            editors_->follow();
+            models_->editors.follow();
         });
         edits_timer_.start(edits_milliseconds, [this] {
             session_->editor().poll();
@@ -1374,12 +1348,7 @@ public:
         midi_ports_.reset();
         window_.reset();
         menu_.reset();
-        presets_.reset();
-        editors_.reset();
-        chain_.reset();
-        notes_.reset();
-        relink_.reset();
-        clips_.reset();
+        models_.reset();
         plugins_.reset();
         audio_.stop();
         guard_.reset();
@@ -1499,11 +1468,11 @@ public:
             info.setActive(session_ != nullptr);
             break;
         case plugin_windows_command: {
-            const bool hides = editors_ != nullptr && editors_->any_shown();
+            const bool hides = models_ != nullptr && models_->editors.any_shown();
             info.setInfo(hides ? "Hide Plugin Windows" : "Show Plugin Windows",
                          "Hides all the plugins' own windows, or shows them again", "View", 0);
             info.addDefaultKeypress('e', command | juce::ModifierKeys::shiftModifier);
-            info.setActive(editors_ != nullptr && editors_->any_open());
+            info.setActive(models_ != nullptr && models_->editors.any_open());
             break;
         }
         case find_command:
@@ -1896,7 +1865,7 @@ private:
     // PLG-30. The Grid says if a plugin does not answer.
     void hide_or_show_plugin_windows()
     {
-        const std::string message = editors_->hide_or_show();
+        const std::string message = models_->editors.hide_or_show();
         if (!message.empty() && window_->grid() != nullptr) {
             window_->grid()->show_message(message);
         }
@@ -1990,17 +1959,9 @@ private:
                                                   .cache_file = cache_file,
                                                   .load_trouble = std::move(trouble)});
         // The chain offers the CV outputs and MIDI ports the audio runs on now.
-        chain_ = std::make_unique<ChainModel>(
-            *session_, engine_, plugins_->catalog(),
+        models_ = std::make_unique<ProjectModels>(
+            *session_, engine_, plugins_->catalog(), path_of(settings_folder()),
             [this] { return device_ports_of(audio_.settings()); });
-        editors_ = std::make_unique<PluginEditorsModel>(*session_, engine_.plugins());
-        presets_ = std::make_unique<PresetsModel>(*session_, engine_, *chain_,
-                                                  path_of(settings_folder()));
-        chain_->set_default_presets(
-            [this](const std::string& kind) { return presets_->default_for(kind); });
-        clips_ = std::make_unique<ClipModel>(*session_);
-        relink_ = std::make_unique<MediaRelinkModel>(*session_);
-        notes_ = std::make_unique<NoteEditorModel>(*session_, engine_);
         plugins_->start();
     }
 
@@ -2538,12 +2499,7 @@ private:
     std::unique_ptr<PluginManager> plugins_;
     std::unique_ptr<PluginSettingsModel> plugin_settings_;
     std::unique_ptr<MidiPortSettingsModel> midi_ports_;
-    std::unique_ptr<ChainModel> chain_;
-    std::unique_ptr<PluginEditorsModel> editors_;
-    std::unique_ptr<PresetsModel> presets_;
-    std::unique_ptr<ClipModel> clips_;
-    std::unique_ptr<MediaRelinkModel> relink_;
-    std::unique_ptr<NoteEditorModel> notes_;
+    std::unique_ptr<ProjectModels> models_;
     // Polls the plugin scan and does the engine's and the status's upkeep.
     PollTimer upkeep_timer_;
     // Hands the engine the last of a drag (ProjectEditor::poll()).

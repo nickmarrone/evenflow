@@ -96,7 +96,7 @@ struct Rig {
     }
     const MidiClip& midi_clip(TrackId track)
     {
-        return session.project().tracks().at(at(track)).slots.at(0).midi_clip.value();
+        return *session.project().tracks().at(at(track)).slots.at(0).clip.midi();
     }
     AmountId amount() { return modulation.view().amounts.at(0).id; }
     NoteEditorModel::Target show_notes(TrackId track, std::size_t scene)

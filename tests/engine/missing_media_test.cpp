@@ -118,7 +118,7 @@ struct Saved {
 
 const AudioClip& clip_at(const Project& project, std::size_t track, std::size_t scene)
 {
-    return *project.tracks().at(track).slots.at(scene).clip;
+    return *project.tracks().at(track).slots.at(scene).clip.audio();
 }
 
 } // namespace

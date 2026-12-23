@@ -171,8 +171,8 @@ TEST_CASE("A Project with clips on the Timeline is saved, opened, undone and red
     CHECK(opened.track(song.audio).timeline.size() == 2);
     CHECK(opened.track(song.audio).timeline[0].length == 3 * bar + 7);
     // One copy of the file in memory, for the Slot and the Timeline (TLN-11).
-    CHECK(opened.track(song.audio).timeline[1].clip->audio
-          == opened.track(song.audio).slots[0].clip->audio);
+    CHECK(opened.track(song.audio).timeline[1].clip.audio()->audio
+          == opened.track(song.audio).slots[0].clip.audio()->audio);
 
     project.restore(before);
     CHECK(song.on(song.audio).empty());

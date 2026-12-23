@@ -35,13 +35,7 @@ namespace {
 // The id of the clip in the Slot, if it holds one.
 std::optional<ClipId> clip_in_slot(const Slot& slot) noexcept
 {
-    if (slot.clip) {
-        return slot.clip->id;
-    }
-    if (slot.midi_clip) {
-        return slot.midi_clip->id;
-    }
-    return std::nullopt;
+    return slot.empty() ? std::nullopt : std::optional(slot.clip->id);
 }
 
 void check_next_action(const NextAction& action)
@@ -82,10 +76,10 @@ void move_within(Items& items, std::size_t from, std::size_t to)
 // The slot's clip; throws if it is empty.
 AudioClip& filled(Slot& slot)
 {
-    if (!slot.clip) {
+    if (!slot.clip.audio()) {
         throw std::invalid_argument("Project: the Slot holds no clip");
     }
-    return *slot.clip;
+    return *slot.clip.audio();
 }
 
 void require_audio_track(const Track& track)
@@ -828,11 +822,7 @@ AudioClip Project::copy_of(const AudioClip& clip)
 TimelineClip Project::copy_of(const TimelineClip& placed)
 {
     TimelineClip copy = placed;
-    if (copy.clip) {
-        copy.clip = copy_of(*copy.clip);
-    } else {
-        copy.midi_clip = copy_of(*copy.midi_clip);
-    }
+    copy.clip->id = ClipId{new_id()};
     return copy;
 }
 
@@ -911,11 +901,8 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
         // Solo is exclusive (MIX-4): the copy is not soloed alongside the original.
         copy.mixer.solo = false;
         for (Slot& slot : copy.slots) {
-            if (slot.clip) {
-                slot.clip = copy_of(*slot.clip);
-            }
-            if (slot.midi_clip) {
-                slot.midi_clip = copy_of(*slot.midi_clip);
+            if (!slot.empty()) {
+                slot.clip->id = ClipId{new_id()};
             }
         }
         for (TimelineClip& placed : copy.timeline) {
@@ -1007,11 +994,8 @@ template <typename Body>
 void for_each_clip(Track& track, const Body& body)
 {
     const auto of = [&body](auto& holder) {
-        if (holder.clip) {
-            body(*holder.clip);
-        }
-        if (holder.midi_clip) {
-            body(*holder.midi_clip);
+        if (!holder.clip.empty()) {
+            body(*holder.clip.operator->());
         }
     };
     std::ranges::for_each(track.slots, of);
@@ -2063,14 +2047,14 @@ namespace {
 
 std::vector<ClipAutomation>& automation_in(Slot& slot)
 {
-    return slot.clip ? slot.clip->automation : slot.midi_clip->automation;
+    return slot.clip->automation;
 }
 
 // Of a Slot that is not empty, or of a clip on the Timeline.
 template <typename Holder>
 std::vector<ClipCurve>& curves_in(Holder& holder)
 {
-    return holder.clip ? holder.clip->curves : holder.midi_clip->curves;
+    return holder.clip->curves;
 }
 
 // How many of the clip's places a file's frame lasts, in a clip that is not stretched.
@@ -2181,13 +2165,13 @@ void Project::drop_loose_clip_automation()
 const std::vector<ClipAutomation>& Project::clip_automation(ClipId clip) const
 {
     const ClipPlace place = where_is(clip);
-    return place.audio != nullptr ? place.audio->automation : place.midi->automation;
+    return place.basics().automation;
 }
 
 const std::vector<ClipCurve>& Project::clip_curves(ClipId clip) const
 {
     const ClipPlace place = where_is(clip);
-    return place.audio != nullptr ? place.audio->curves : place.midi->curves;
+    return place.basics().curves;
 }
 
 void Project::set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints points,
@@ -2237,7 +2221,7 @@ bool Project::has_clip_automation(const ModulationDestination& destination) cons
            && std::ranges::any_of(track->slots, [&destination](const Slot& slot) {
                   return !slot.empty()
                          && std::ranges::any_of(
-                             slot.clip ? slot.clip->automation : slot.midi_clip->automation,
+                             slot.clip->automation,
                              [&destination](const ClipAutomation& automation) {
                                  return automation.curve.destination == destination;
                              });
@@ -2932,11 +2916,8 @@ SceneId Project::duplicate_scene(std::size_t scene)
     scenes_.insert(scenes_.begin() + static_cast<std::ptrdiff_t>(scene) + 1, std::move(copy));
     for (Track& track : tracks_) {
         Slot slot = track.slots[scene];
-        if (slot.clip) {
-            slot.clip = copy_of(*slot.clip);
-        }
-        if (slot.midi_clip) {
-            slot.midi_clip = copy_of(*slot.midi_clip);
+        if (!slot.empty()) {
+            slot.clip->id = ClipId{new_id()};
         }
         track.slots.insert(track.slots.begin() + static_cast<std::ptrdiff_t>(scene) + 1,
                            std::move(slot));
@@ -2992,16 +2973,14 @@ void Project::move_clip(TrackId from_track, std::size_t from_scene, TrackId to_t
     if (from.empty()) {
         throw std::invalid_argument("Project: the Slot holds no clip");
     }
-    if (from.clip) {
+    if (from.clip.is_audio()) {
         require_audio_track(find_track(tracks_, to_track));
     } else {
         require_midi_track(find_track(tracks_, to_track));
     }
     if (&from != &to) {
         to.clip = std::move(from.clip);
-        to.midi_clip = std::move(from.midi_clip);
         from.clip.reset();
-        from.midi_clip.reset();
         settle_clip_automation(to, to_track);
     }
 }
@@ -3015,7 +2994,7 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
     AudioClip copy = copy_of(source);
     to.clip = std::move(copy);
     settle_clip_automation(to, to_track);
-    return *to.clip;
+    return *to.clip.audio();
 }
 
 const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_scene,
@@ -3025,9 +3004,9 @@ const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_sce
     Slot& to = slot(to_track, to_scene);
     require_midi_track(find_track(tracks_, to_track));
     MidiClip copy = copy_of(source);
-    to.midi_clip = std::move(copy);
+    to.clip = std::move(copy);
     settle_clip_automation(to, to_track);
-    return *to.midi_clip;
+    return *to.clip.midi();
 }
 
 std::optional<std::size_t> Project::duplicate_clip(TrackId track, std::size_t scene)
@@ -3040,11 +3019,8 @@ std::optional<std::size_t> Project::duplicate_clip(TrackId track, std::size_t sc
     for (std::size_t below = scene + 1; below < slots.size(); ++below) {
         if (slots[below].empty()) {
             // `slots` does not move, so `source` is still good.
-            if (source.clip) {
-                slots[below].clip = copy_of(*source.clip);
-            } else {
-                slots[below].midi_clip = copy_of(*source.midi_clip);
-            }
+            slots[below].clip = source.clip;
+            slots[below].clip->id = ClipId{new_id()};
             return below;
         }
     }
@@ -3056,13 +3032,14 @@ std::int64_t TimelineClip::plays_for() const noexcept
     if (loops()) {
         return length;
     }
-    if (midi_clip) {
-        return midi_clip->region_end() - midi_clip->start;
+    if (const MidiClip* const midi = clip.midi()) {
+        return midi->region_end() - midi->start;
     }
-    if (clip->stretch) {
-        return clip->end_tick.value_or(clip->start_tick) - clip->start_tick;
+    const AudioClip& audio = *clip.audio();
+    if (audio.stretch) {
+        return audio.end_tick.value_or(audio.start_tick) - audio.start_tick;
     }
-    return static_cast<std::int64_t>(clip->region_end()) - static_cast<std::int64_t>(clip->start);
+    return static_cast<std::int64_t>(audio.region_end()) - static_cast<std::int64_t>(audio.start);
 }
 
 Tick TimelineClip::end(const TempoMap& song) const noexcept
@@ -3070,14 +3047,15 @@ Tick TimelineClip::end(const TempoMap& song) const noexcept
     if (by_ticks()) {
         return position + plays_for();
     }
-    const std::uint32_t rate = clip->audio ? clip->audio->sample_rate() : 48000;
+    const auto& audio = clip.audio()->audio;
+    const std::uint32_t rate = audio ? audio->sample_rate() : 48000;
     const TickPosition end = SongRate(rate, song).advance({.tick = position}, plays_for());
     return end.tick + (end.fraction > 0 ? 1 : 0);
 }
 
 void TimelineClip::limit_fades() noexcept
 {
-    const std::int64_t whole = midi_clip ? 0 : std::max<std::int64_t>(plays_for(), 0);
+    const std::int64_t whole = clip.is_midi() ? 0 : std::max<std::int64_t>(plays_for(), 0);
     fade_in.length = std::clamp<std::int64_t>(fade_in.length, 0, whole);
     fade_out.length = std::clamp<std::int64_t>(fade_out.length, 0, whole - fade_in.length);
 }
@@ -3087,10 +3065,10 @@ namespace {
 // Writes down where what an audio clip plays ends, if its file is there to tell.
 void write_end(TimelineClip& placed)
 {
-    if (!placed.clip || placed.clip->offline()) {
+    if (!placed.clip.audio() || placed.clip.audio()->offline()) {
         return;
     }
-    AudioClip& clip = *placed.clip;
+    AudioClip& clip = *placed.clip.audio();
     clip.end = clip.region_end();
     if (!clip.anchors.empty()) {
         clip.end_tick = clip.region_end_tick();
@@ -3100,10 +3078,10 @@ void write_end(TimelineClip& placed)
 // How long one pass of a clip that loops is, from its start marker; 0 for another.
 Tick one_pass(const TimelineClip& placed)
 {
-    if (placed.midi_clip) {
-        return placed.midi_clip->loop_end() - placed.midi_clip->start;
+    if (placed.clip.midi()) {
+        return placed.clip.midi()->loop_end() - placed.clip.midi()->start;
     }
-    const AudioClip& clip = *placed.clip;
+    const AudioClip& clip = *placed.clip.audio();
     const Tick begin = clip.loop_start.value_or(clip.start_tick);
     const Tick end = begin + clip.loop_length.value_or(clip.region_end_tick() - begin);
     return clip.stretch ? end - clip.start_tick : 0;
@@ -3201,7 +3179,7 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     Slot& target = slot(track, scene);
     require_audio_track(find_track(tracks_, track));
     target.clip = read_audio(file, fit_to_tempo, storage);
-    return *target.clip;
+    return *target.clip.audio();
 }
 
 AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tempo,
@@ -3364,19 +3342,19 @@ std::optional<ClipPlace> Project::find_clip(ClipId id) const
     for (const Track& track : tracks_) {
         for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
             const Slot& slot = track.slots[scene];
-            if (slot.clip && slot.clip->id == id) {
-                return ClipPlace{.track = track.id, .scene = scene, .audio = &*slot.clip};
+            if (slot.clip.audio() && slot.clip->id == id) {
+                return ClipPlace{.track = track.id, .scene = scene, .audio = slot.clip.audio()};
             }
-            if (slot.midi_clip && slot.midi_clip->id == id) {
-                return ClipPlace{.track = track.id, .scene = scene, .midi = &*slot.midi_clip};
+            if (slot.clip.midi() && slot.clip.midi()->id == id) {
+                return ClipPlace{.track = track.id, .scene = scene, .midi = slot.clip.midi()};
             }
         }
         for (const TimelineClip& placed : track.timeline) {
             if (placed.id() == id) {
                 return ClipPlace{.track = track.id,
                                  .timeline = &placed,
-                                 .audio = placed.clip ? &*placed.clip : nullptr,
-                                 .midi = placed.midi_clip ? &*placed.midi_clip : nullptr};
+                                 .audio = placed.clip.audio(),
+                                 .midi = placed.clip.midi()};
             }
         }
     }
@@ -3412,7 +3390,7 @@ AudioClip& Project::clip_in(ClipId id)
         throw std::invalid_argument("Project: this is no audio clip");
     }
     TimelineClip* const there = placed(id);
-    return there != nullptr ? *there->clip : *slot(place.track, place.scene).clip;
+    return there != nullptr ? *there->clip.audio() : *slot(place.track, place.scene).clip.audio();
 }
 
 TimelineClip* Project::placed(ClipId id)
@@ -3443,11 +3421,12 @@ void Project::keep_length(ClipId id, bool loop)
         return;
     }
     // What is left is a part of the first pass, at most.
-    const Tick from = there->midi_clip ? there->midi_clip->start : there->clip->start_tick;
-    auto& end = there->midi_clip ? there->midi_clip->end : there->clip->end_tick;
-    const Tick pass = there->midi_clip ? there->midi_clip->region_end()
-                                       : there->clip->region_end_tick();
-    end = std::min(pass, from + there->length);
+    if (MidiClip* const midi = there->clip.midi()) {
+        midi->end = std::min(midi->region_end(), midi->start + there->length);
+    } else {
+        AudioClip& audio = *there->clip.audio();
+        audio.end_tick = std::min(audio.region_end_tick(), audio.start_tick + there->length);
+    }
 }
 
 Tick Project::placed_end(ClipId id)
@@ -3481,7 +3460,7 @@ namespace {
 // The Lanes do its work on the Timeline (CLA-5).
 void drop_clip_automation(TimelineClip& placed)
 {
-    (placed.clip ? placed.clip->automation : placed.midi_clip->automation).clear();
+    placed.clip->automation.clear();
 }
 
 } // namespace
@@ -3494,8 +3473,7 @@ TimelineClip Project::as_on_timeline(ClipId clip) const
         copy = *from.timeline;
         copy.crossfade.reset(); // which is with the next one, that stays
     } else {
-        copy.clip = from.audio != nullptr ? std::optional(*from.audio) : std::nullopt;
-        copy.midi_clip = from.midi != nullptr ? std::optional(*from.midi) : std::nullopt;
+        copy.clip = from.audio != nullptr ? AnyClip(*from.audio) : AnyClip(*from.midi);
         write_end(copy);
         copy.length = one_pass(copy);
     }
@@ -3510,7 +3488,7 @@ ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip
 {
     Slot& target = slot(track, scene);
     const Track& on = find_track(tracks_, track);
-    if (clip.midi_clip) {
+    if (clip.clip.is_midi()) {
         require_midi_track(on);
     } else {
         require_audio_track(on);
@@ -3518,7 +3496,6 @@ ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip
     TimelineClip copy = copy_of(clip);
     const ClipId id = copy.id();
     target.clip = std::move(copy.clip);
-    target.midi_clip = std::move(copy.midi_clip);
     settle_clip_automation(target, track);
     return id;
 }
@@ -3532,7 +3509,7 @@ ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
     clip.name = "MIDI clip";
     clip.length = length;
     TimelineClip placed;
-    placed.midi_clip = std::move(clip);
+    placed.clip = std::move(clip);
     placed.length = length;
     return place_clip(track, std::move(placed), position);
 }
@@ -3552,7 +3529,7 @@ std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& 
     std::vector<TimelineClip> clips;
     for (MidiClip& clip : read_notes(file)) {
         TimelineClip& placed = clips.emplace_back();
-        placed.midi_clip = std::move(clip);
+        placed.clip = std::move(clip);
         placed.length = one_pass(placed);
     }
     return clips;
@@ -3562,7 +3539,7 @@ namespace {
 
 void require_kind(const Track& track, const TimelineClip& clip)
 {
-    if (clip.midi_clip) {
+    if (clip.clip.is_midi()) {
         require_midi_track(track);
     } else {
         require_audio_track(track);
@@ -3597,7 +3574,7 @@ void Project::drop_loose_crossfades(Track& track)
 std::pair<std::vector<TimelineClip>*, std::size_t> Project::audio_on_timeline(ClipId clip)
 {
     const ClipPlace place = where_is(clip);
-    if (place.timeline == nullptr || !place.timeline->clip) {
+    if (place.timeline == nullptr || !place.timeline->clip.audio()) {
         throw std::out_of_range("Project: no such audio clip on the Timeline");
     }
     auto& timeline = find_track(tracks_, place.track).timeline;
@@ -4129,7 +4106,6 @@ void Project::remove_clip(TrackId track, std::size_t scene)
 {
     Slot& target = slot(track, scene);
     target.clip.reset();
-    target.midi_clip.reset();
 }
 
 // ---- MIDI output and MIDI clips ---------------------------------------------
@@ -4201,7 +4177,7 @@ MidiClip& Project::midi_clip_in(ClipId id)
         throw IncompatibleSlot("Project: this is no MIDI clip");
     }
     TimelineClip* const there = placed(id);
-    return there != nullptr ? *there->midi_clip : *slot(place.track, place.scene).midi_clip;
+    return there != nullptr ? *there->clip.midi() : *slot(place.track, place.scene).clip.midi();
 }
 
 const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
@@ -4212,9 +4188,8 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
     clip.id = ClipId{new_id()};
     clip.name = "MIDI clip";
     clip.length = time_signature().ticks_per_bar();
-    target.clip.reset();
-    target.midi_clip = std::move(clip);
-    return *target.midi_clip;
+    target.clip = std::move(clip);
+    return *target.clip.midi();
 }
 
 std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
@@ -4232,8 +4207,7 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
     for (std::size_t n = 0; n < clips.size(); ++n) {
         ids.push_back(clips[n].id);
         Slot& target = slot(track, scene + n);
-        target.clip.reset();
-        target.midi_clip = std::move(clips[n]);
+        target.clip = std::move(clips[n]);
     }
     return ids;
 }
@@ -4668,16 +4642,16 @@ template <typename Holder>
 std::size_t bytes_of_clip(const Holder& slot) noexcept
 {
     std::size_t bytes = sizeof(Holder);
-    if (slot.clip) {
-        bytes += bytes_of(slot.clip->name) + slot.clip->file.native().capacity()
-                 + slot.clip->anchors.capacity() * sizeof(Anchor)
+    if (slot.clip.audio()) {
+        bytes += bytes_of(slot.clip->name) + slot.clip.audio()->file.native().capacity()
+                 + slot.clip.audio()->anchors.capacity() * sizeof(Anchor)
                  + bytes_of(slot.clip->automation) + bytes_of(slot.clip->curves);
     }
-    if (slot.midi_clip) {
-        bytes += bytes_of(slot.midi_clip->name)
-                 + slot.midi_clip->notes.capacity() * sizeof(MidiNote)
-                 + bytes_of(slot.midi_clip->automation)
-                 + bytes_of(slot.midi_clip->curves);
+    if (slot.clip.midi()) {
+        bytes += bytes_of(slot.clip.midi()->name)
+                 + slot.clip.midi()->notes.capacity() * sizeof(MidiNote)
+                 + bytes_of(slot.clip.midi()->automation)
+                 + bytes_of(slot.clip.midi()->curves);
     }
     return bytes;
 }

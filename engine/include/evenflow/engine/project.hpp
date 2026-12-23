@@ -84,8 +84,43 @@ struct ClipPositions {
     friend bool operator==(const ClipPositions&, const ClipPositions&) = default;
 };
 
+// What a clip has, whichever kind it is.
+struct ClipBasics {
+    ClipId id{};
+    // An audio clip's is at first its file's, without the extension (AUD-45).
+    std::string name;
+    // The clip's own launch quantization (TR-11); empty for Global, the
+    // default, which follows the Project's.
+    std::optional<LaunchQuantization> launch_quantization{};
+    // What its Slot's launch control does (GRID-30).
+    LaunchMode launch_mode = LaunchMode::trigger;
+    // Takes over the time of the clip it replaces (Legato, GRID-36).
+    bool legato = false;
+    // What plays after it (NEXT-1).
+    NextAction next_action{};
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
+    // Empty: the track's colour (AUD-45).
+    std::optional<Colour> colour{};
+    // For display only (AUD-47); empty: the Project's.
+    std::optional<TimeSignature> time_signature{};
+    // Loop (AUD-41, MID-10): a looping clip plays from its region's start to the end of the
+    // loop, then loops for as long as it plays, so a start before `loop_start` is a lead-in.
+    // Without `loop_start` the loop starts where the region does; without `loop_length` it
+    // runs to the end of the region. Of audio, only a stretched clip can loop (AUD-12).
+    bool loop = false;
+    std::optional<Tick> loop_start{};
+    std::optional<Tick> loop_length{};
+    // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
+    std::vector<ClipAutomation> automation{};
+    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
+    std::vector<ClipCurve> curves{};
+
+    friend bool operator==(const ClipBasics&, const ClipBasics&) = default;
+};
+
 // A clip of audio in a Slot.
-struct AudioClip {
+struct AudioClip : ClipBasics {
     // The loudest gain a clip can have, in decibels (AUD-42).
     static constexpr double max_gain_db = 24.0;
     // The most a clip is transposed, in semitones either way, and detuned, in
@@ -93,9 +128,6 @@ struct AudioClip {
     static constexpr int max_transpose = 48;
     static constexpr double max_detune_cents = 50.0;
 
-    ClipId id{};
-    // The file's name without its extension (AUD-45).
-    std::string name;
     // The media file, relative to the Project folder (PRJ-4).
     std::filesystem::path file;
     // The file's audio, held in memory so a launch never waits for the disk
@@ -112,15 +144,6 @@ struct AudioClip {
     // after the import (AUD-4): the clip plays before it is complete. Shared
     // with the clips that share the audio.
     std::shared_ptr<const WaveformOverview> overview;
-    // The clip's own launch quantization (TR-11); empty for Global, the
-    // default, which follows the Project's.
-    std::optional<LaunchQuantization> launch_quantization{};
-    // What its Slot's launch control does (GRID-30).
-    LaunchMode launch_mode = LaunchMode::trigger;
-    // Takes over the time of the clip it replaces (Legato, GRID-36).
-    bool legato = false;
-    // What plays after it (NEXT-1).
-    NextAction next_action{};
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -131,12 +154,6 @@ struct AudioClip {
     double gain_db = 0.0;
     // Short fades where playback starts and ends inside the file (AUD-44).
     bool declick = true;
-    // An inactive clip does not play when launched (AUD-46).
-    bool active = true;
-    // Empty: the track's colour (AUD-45).
-    std::optional<Colour> colour{};
-    // For display only (AUD-47); empty: the Project's.
-    std::optional<TimeSignature> time_signature{};
 
     // Stretch (AUD-10): on, the clip follows the Project tempo and its
     // positions below are musical, in ticks (AUD-11); off, it plays at its
@@ -156,14 +173,6 @@ struct AudioClip {
     // where the file's audio ends.
     Tick start_tick = 0;
     std::optional<Tick> end_tick{};
-    // Loop (AUD-41): only a stretched clip can loop (AUD-12). A looping clip
-    // plays from `start_tick` to the end of the loop, then loops for as long
-    // as it plays, so `start_tick` before `loop_start` is a lead-in. Without
-    // `loop_start` the loop starts at `start_tick`; without `loop_length`
-    // it runs to the end of the clip's region.
-    bool loop = false;
-    std::optional<Tick> loop_start{};
-    std::optional<Tick> loop_length{};
 
     // Pitch (AUD-43): the clip's pitch is moved by `transpose` semitones and
     // `detune_cents` cents without changing its timing. It needs Stretch on
@@ -177,11 +186,6 @@ struct AudioClip {
     // It plays backwards (TED-10, reverse.hpp): every frame above counts from the end of the
     // file. This is where all was before, for when it is turned round again.
     std::optional<ClipPositions> reversed{};
-
-    // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
-    std::vector<ClipAutomation> automation{};
-    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
-    std::vector<ClipCurve> curves{};
 
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
@@ -214,9 +218,9 @@ struct AudioClip {
 // A clip of notes in a Slot of a MIDI Track (MID-1..3, MID-10). It keeps no
 // link to the `.mid` file it may have been imported from, and holds its notes
 // itself: they are Project data, saved in the document (MID-2).
-struct MidiClip {
-    ClipId id{};
-    std::string name;
+struct MidiClip : ClipBasics {
+    MidiClip() { loop = true; } // unlike audio (MID-10)
+
     // How long the clip is, in ticks: one bar of the Project's time signature
     // when created empty (MID-1).
     Tick length = 0;
@@ -230,31 +234,6 @@ struct MidiClip {
     // from start to end and stops.
     Tick start = 0;
     std::optional<Tick> end{};
-    // Loop (MID-10, AUD-41), on by default: a looping clip plays from `start`
-    // to the end of the loop, then loops for as long as it plays. Without
-    // `loop_start` the loop starts at `start`; without `loop_length` it runs
-    // to the end of the clip's region.
-    bool loop = true;
-    std::optional<Tick> loop_start{};
-    std::optional<Tick> loop_length{};
-    // The clip's own launch quantization (TR-11); empty for Global.
-    std::optional<LaunchQuantization> launch_quantization{};
-    // What its Slot's launch control does (GRID-30).
-    LaunchMode launch_mode = LaunchMode::trigger;
-    // Takes over the time of the clip it replaces (Legato, GRID-36).
-    bool legato = false;
-    // What plays after it (NEXT-1).
-    NextAction next_action{};
-    // An inactive clip does not play when launched (AUD-46).
-    bool active = true;
-    // Empty: the track's colour (AUD-45).
-    std::optional<Colour> colour{};
-    // For display only (AUD-47); empty: the Project's.
-    std::optional<TimeSignature> time_signature{};
-    // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
-    std::vector<ClipAutomation> automation{};
-    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
-    std::vector<ClipCurve> curves{};
 
     // Where the region ends: `end`, or the clip's length.
     [[nodiscard]] Tick region_end() const noexcept { return end.value_or(length); }
@@ -267,6 +246,40 @@ struct MidiClip {
     }
 
     friend bool operator==(const MidiClip&, const MidiClip&) = default;
+};
+
+// A place for a clip of either kind, or for none: `->` reaches what all clips have, and must
+// not be used while it is empty; audio() and midi() are null for the other kind.
+class AnyClip {
+public:
+    AnyClip() = default;
+    AnyClip(AudioClip clip) : held_(std::move(clip)) {} // NOLINT: a clip is one
+    AnyClip(MidiClip clip) : held_(std::move(clip)) {}  // NOLINT
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return std::holds_alternative<std::monostate>(held_);
+    }
+    void reset() noexcept { held_ = std::monostate{}; }
+
+    [[nodiscard]] AudioClip* audio() noexcept { return std::get_if<AudioClip>(&held_); }
+    [[nodiscard]] const AudioClip* audio() const noexcept { return std::get_if<AudioClip>(&held_); }
+    [[nodiscard]] MidiClip* midi() noexcept { return std::get_if<MidiClip>(&held_); }
+    [[nodiscard]] const MidiClip* midi() const noexcept { return std::get_if<MidiClip>(&held_); }
+
+    [[nodiscard]] bool is_audio() const noexcept { return audio() != nullptr; }
+    [[nodiscard]] bool is_midi() const noexcept { return midi() != nullptr; }
+
+    ClipBasics* operator->() noexcept { return audio() != nullptr ? static_cast<ClipBasics*>(audio()) : midi(); }
+    const ClipBasics* operator->() const noexcept
+    {
+        return audio() != nullptr ? static_cast<const ClipBasics*>(audio()) : midi();
+    }
+
+    friend bool operator==(const AnyClip&, const AnyClip&) = default;
+
+private:
+    std::variant<std::monostate, AudioClip, MidiClip> held_;
 };
 
 // What the Project uses to read and analyse media. Both are optional; tests
@@ -298,16 +311,14 @@ media_mismatch(const AudioClip& clip, const std::shared_ptr<const AudioData>& au
 
 // One cell of the Grid, holding at most one clip (GRID-1).
 //
-// An Audio Track's Slots hold audio clips (`clip`) and a MIDI Track's hold MIDI
-// clips (`midi_clip`); never both at once.
+// An Audio Track's Slots hold audio clips and a MIDI Track's hold MIDI clips.
 struct Slot {
-    std::optional<AudioClip> clip;
-    std::optional<MidiClip> midi_clip;
+    AnyClip clip;
     // Whether launching the Slot's Scene stops the track while the Slot is empty
     // (GRID-40). It stays as it is while a clip is in the Slot.
     bool stop_mark = true;
 
-    [[nodiscard]] bool empty() const noexcept { return !clip && !midi_clip; }
+    [[nodiscard]] bool empty() const noexcept { return clip.empty(); }
 
     friend bool operator==(const Slot&, const Slot&) = default;
 };
@@ -345,13 +356,16 @@ struct TimelineClip {
     Fade fade_out{};
     // Into the clip after it, while the two touch; in place of the fades there.
     std::optional<Crossfade> crossfade{};
-    std::optional<AudioClip> clip{};
-    std::optional<MidiClip> midi_clip{};
+    AnyClip clip{}; // never empty
 
-    [[nodiscard]] ClipId id() const noexcept { return midi_clip ? midi_clip->id : clip->id; }
+    [[nodiscard]] ClipId id() const noexcept { return clip->id; }
     // Whether its length is in ticks: a MIDI clip's and a stretched one's (TLN-3).
-    [[nodiscard]] bool by_ticks() const noexcept { return midi_clip || clip->stretch; }
-    [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
+    [[nodiscard]] bool by_ticks() const noexcept 
+    {
+        const AudioClip* const audio = clip.audio();
+        return audio == nullptr || audio->stretch;
+    }
+    [[nodiscard]] bool loops() const noexcept { return clip->loop; }
     // How long it plays: in ticks if by_ticks(), else in frames of its file.
     [[nodiscard]] std::int64_t plays_for() const noexcept;
     // The first tick after it in `song`, without regard to what comes next (TLN-5). A file
@@ -610,13 +624,13 @@ void for_each_audio_clip(Tracks& tracks, Visit&& visit)
 {
     for (auto& track : tracks) {
         for (auto& slot : track.slots) {
-            if (slot.clip) {
-                visit(*slot.clip);
+            if (slot.clip.audio()) {
+                visit(*slot.clip.audio());
             }
         }
         for (auto& placed : track.timeline) {
-            if (placed.clip) {
-                visit(*placed.clip);
+            if (placed.clip.audio()) {
+                visit(*placed.clip.audio());
             }
         }
     }
@@ -682,7 +696,12 @@ struct ClipPlace {
     const AudioClip* audio = nullptr; // or:
     const MidiClip* midi = nullptr;
 
-    [[nodiscard]] ClipId id() const noexcept { return midi != nullptr ? midi->id : audio->id; }
+    // What it has, whichever kind it is.
+    [[nodiscard]] const ClipBasics& basics() const noexcept
+    {
+        return midi != nullptr ? static_cast<const ClipBasics&>(*midi) : *audio;
+    }
+    [[nodiscard]] ClipId id() const noexcept { return basics().id; }
 };
 
 class Project;

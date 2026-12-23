@@ -872,7 +872,7 @@ TEST_CASE("The notes of a MIDI Track reach the MIDI port and channel chosen for 
     rig.engine.update(rig.session.project());
 
     LoopbackDevice device(rig.engine, format);
-    const ClipId clip = rig.midi_track().slots.at(0).midi_clip->id;
+    const ClipId clip = rig.midi_track().slots.at(0).clip.midi()->id;
     REQUIRE(rig.engine.launch_clip(track, clip));
     device.step(48000 / 2); // a quarter note is half a second at 120 BPM
     // Another port and channel, between runs.

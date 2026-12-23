@@ -57,7 +57,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
         view.id = placed->id();
         view.start = placed->position;
         view.end = placed->end(song);
-        view.midi = placed->midi_clip.has_value();
+        view.midi = placed->clip.is_midi();
         view.with_grid = playback.with_grid;
         if (next != row.timeline.end()) {
             view.end = std::min(view.end, next->position);
@@ -65,24 +65,16 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
         if (view.end <= from) {
             continue;
         }
-        const auto common = [&](const auto& clip) {
-            view.name = clip.name;
-            view.active = clip.active;
-            view.colour = clip.colour;
-        };
-        if (placed->midi_clip) {
-            common(*placed->midi_clip);
-        } else {
-            common(*placed->clip);
-            view.offline = placed->clip->offline();
-            view.reversed = placed->clip->reversed.has_value();
-        }
-        if (placed->clip) {
+        view.name = placed->clip->name;
+        view.active = placed->clip->active;
+        view.colour = placed->clip->colour;
+        if (const engine::AudioClip* const audio = placed->clip.audio()) {
+            view.offline = audio->offline();
+            view.reversed = audio->reversed.has_value();
             const double per_tick =
-                placed->clip->stretch
+                audio->stretch
                     ? 1.0
-                    : engine::frames_per_tick(view.offline ? 48'000
-                                                           : placed->clip->audio->sample_rate(),
+                    : engine::frames_per_tick(view.offline ? 48'000 : audio->audio->sample_rate(),
                                               song.tempo_at(placed->position));
             const auto shown = [per_tick](const engine::Fade& fade) {
                 return ClipView::Fade{.ticks = static_cast<double>(fade.length) / per_tick,
@@ -133,10 +125,10 @@ std::vector<TimelineModel::NoteMark> TimelineModel::notes(engine::ClipId clip, T
 {
     std::vector<NoteMark> marks;
     const engine::TimelineClip* const placed = find(clip);
-    if (placed == nullptr || !placed->midi_clip || placed->midi_clip->notes.empty()) {
+    if (placed == nullptr || !placed->clip.midi() || placed->clip.midi()->notes.empty()) {
         return marks;
     }
-    const engine::MidiClip& notes = *placed->midi_clip;
+    const engine::MidiClip& notes = *placed->clip.midi();
     const auto [lowest, highest] =
         std::ranges::minmax(notes.notes, {}, &engine::MidiNote::pitch);
     const int range = highest.pitch - lowest.pitch;
@@ -182,10 +174,11 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
                                                std::size_t columns) const
 {
     const engine::TimelineClip* const placed = find(clip);
-    if (placed == nullptr || !placed->clip || placed->clip->offline() || !placed->clip->overview) {
+    if (placed == nullptr || !placed->clip.audio() || placed->clip.audio()->offline()
+        || !placed->clip.audio()->overview) {
         return {};
     }
-    const engine::AudioClip& audio = *placed->clip;
+    const engine::AudioClip& audio = *placed->clip.audio();
     const engine::WaveformOverview& overview = *audio.overview;
     std::vector<engine::Peak> peaks(columns);
     const TimelineLoop loop = TimelineLoop::of(*placed);
@@ -249,8 +242,8 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
 bool TimelineModel::sound_complete(engine::ClipId clip) const
 {
     const engine::TimelineClip* const placed = find(clip);
-    return placed == nullptr || !placed->clip || !placed->clip->overview
-           || placed->clip->overview->complete();
+    return placed == nullptr || !placed->clip.audio() || !placed->clip.audio()->overview
+           || placed->clip.audio()->overview->complete();
 }
 
 const engine::TempoMap& TimelineModel::song() const

@@ -216,8 +216,8 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
             const auto in = static_cast<std::size_t>(
                 TickRate(static_cast<std::uint32_t>(rate), project.tempo())
                     .samples_until({.tick = placed.position}, placed.position + after));
-            const std::size_t start = placed.clip->start;
-            const std::size_t end = *placed.clip->end;
+            const std::size_t start = placed.clip.audio()->start;
+            const std::size_t end = *placed.clip.audio()->end;
             project.set_clip_region(clip, start, start + in);
             const ClipId rest =
                 copy_to_timeline(project, clip, sound.track, placed.position + after);
@@ -228,7 +228,7 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
             set_timeline_length(project, clip, after);
             const ClipId rest =
                 copy_to_timeline(project, clip, sound.track, placed.position + after);
-            Tick start = placed.clip->start_tick + after;
+            Tick start = placed.clip.audio()->start_tick + after;
             const Tick begin = *placed.clip->loop_start;
             const Tick length = *placed.clip->loop_length;
             if (start >= begin + length) {
@@ -238,7 +238,7 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
             set_timeline_length(project, rest, all - after);
             return rest;
         }
-        const Tick start = placed.clip->start_tick;
+        const Tick start = placed.clip.audio()->start_tick;
         project.set_clip_tick_region(clip, start, start + after);
         const ClipId rest = copy_to_timeline(project, clip, sound.track, placed.position + after);
         project.set_clip_tick_region(rest, start + after, start + all);

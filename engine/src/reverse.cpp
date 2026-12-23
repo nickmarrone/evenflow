@@ -99,10 +99,10 @@ void reverse(AudioClip& clip, std::optional<Tick> plays_for)
 
 void reverse(TimelineClip& clip)
 {
-    if (!clip.clip) {
+    if (!clip.clip.audio()) {
         throw std::invalid_argument("Reverse: this is for audio clips");
     }
-    reverse(*clip.clip, clip.clip->loop ? std::optional(clip.length) : std::nullopt);
+    reverse(*clip.clip.audio(), clip.clip->loop ? std::optional(clip.length) : std::nullopt);
     std::swap(clip.fade_in, clip.fade_out);
 }
 

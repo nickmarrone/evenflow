@@ -68,7 +68,7 @@ TEST_CASE("Importing the same file twice stores it once", "[engine][AUD-2]")
     (void)project.import_audio_clip(track, 2, same);
 
     CHECK(media_count(folder) == 1);
-    CHECK(project.tracks()[0].slots[2].clip->file == fs::path("media") / "kick.wav");
+    CHECK(project.tracks()[0].slots[2].clip.audio()->file == fs::path("media") / "kick.wav");
 }
 
 TEST_CASE("A file referenced in place is not copied", "[engine][AUD-2][PRJ-4]")
@@ -106,10 +106,10 @@ TEST_CASE("Collect copies referenced files in, and the Project opens without the
     CHECK(project.collect_media() == 3);
 
     for (std::size_t scene = 0; scene < 3; ++scene) {
-        CHECK(project.tracks()[0].slots[scene].clip->file.is_relative());
+        CHECK(project.tracks()[0].slots[scene].clip.audio()->file.is_relative());
     }
     CHECK(media_count(folder) == 2);
-    CHECK(project.tracks()[0].slots[0].clip->audio == project.tracks()[0].slots[1].clip->audio);
+    CHECK(project.tracks()[0].slots[0].clip.audio()->audio == project.tracks()[0].slots[1].clip.audio()->audio);
     // Nothing is left to collect.
     CHECK(project.collect_media() == 0);
 
@@ -119,7 +119,7 @@ TEST_CASE("Collect copies referenced files in, and the Project opens without the
     fs::remove(pad);
     const Project opened = open_project(folder.path(), services_in(cache));
     CHECK(project_document(opened) == project_document(project));
-    CHECK(opened.tracks()[0].slots[2].clip->audio->frames() == 3);
+    CHECK(opened.tracks()[0].slots[2].clip.audio()->audio->frames() == 3);
 }
 
 TEST_CASE("Collect that cannot copy a file leaves the Project unchanged", "[engine][PRJ-12]")

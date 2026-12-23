@@ -107,7 +107,7 @@ struct Song {
     void launch()
     {
         engine.update(project);
-        REQUIRE(engine.launch_clip(track, project.track(track).slots.front().midi_clip->id));
+        REQUIRE(engine.launch_clip(track, project.track(track).slots.front().clip.midi()->id));
     }
     void run(std::size_t frames)
     {

@@ -1202,17 +1202,17 @@ TEST_CASE("A clip imported into the Grid starts in the default Stretch mode",
     // High quality unless the setting says otherwise.
     CHECK(grid.default_stretch_mode() == StretchMode::high_quality);
     REQUIRE(grid.import_file(0, 0, file).empty());
-    CHECK(app.project.tracks()[0].slots[0].clip->stretch_mode == StretchMode::high_quality);
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->stretch_mode == StretchMode::high_quality);
 
     grid.set_default_stretch_mode(StretchMode::repitch);
     REQUIRE(grid.import_file(0, 1, file).empty());
-    CHECK(app.project.tracks()[0].slots[1].clip->stretch_mode == StretchMode::repitch);
+    CHECK(app.project.tracks()[0].slots[1].clip.audio()->stretch_mode == StretchMode::repitch);
     // Clips already there keep theirs.
-    CHECK(app.project.tracks()[0].slots[0].clip->stretch_mode == StretchMode::high_quality);
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->stretch_mode == StretchMode::high_quality);
 
     grid.set_default_stretch_mode(StretchMode::high_quality);
     REQUIRE(grid.import_file(0, 2, file).empty());
-    CHECK(app.project.tracks()[0].slots[2].clip->stretch_mode == StretchMode::high_quality);
+    CHECK(app.project.tracks()[0].slots[2].clip.audio()->stretch_mode == StretchMode::high_quality);
 }
 
 TEST_CASE("Files are copied into the Project, or referenced in place when chosen",
@@ -1226,11 +1226,11 @@ TEST_CASE("Files are copied into the Project, or referenced in place when chosen
 
     CHECK_FALSE(grid.reference_media_in_place());
     REQUIRE(grid.import_file(0, 0, file).empty());
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_relative());
 
     grid.set_reference_media_in_place(true);
     REQUIRE(grid.import_file(0, 1, file).empty());
-    CHECK(app.project.tracks()[0].slots[1].clip->file.is_absolute());
+    CHECK(app.project.tracks()[0].slots[1].clip.audio()->file.is_absolute());
 }
 
 TEST_CASE("Collect copies referenced files in as one undoable step, and says so when there is "
@@ -1249,20 +1249,20 @@ TEST_CASE("Collect copies referenced files in as one undoable step, and says so 
     std::size_t collected = 0;
     CHECK(grid.collect_media(&collected).empty());
     CHECK(collected == 1);
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_relative());
     CHECK(history.undo_name() == "Collect Media");
 
     REQUIRE(history.undo());
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_absolute());
     REQUIRE(history.redo());
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_relative());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_relative());
 
     // Nothing left to collect: no step.
     CHECK(grid.collect_media(&collected).empty());
     CHECK(collected == 0);
     CHECK(history.undo_name() == "Collect Media");
     CHECK(history.undo());
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_absolute());
 }
 
 TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-12]")
@@ -1278,7 +1278,7 @@ TEST_CASE("Collect that fails gives a message and changes nothing", "[app][PRJ-1
     std::filesystem::remove(file);
 
     CHECK_FALSE(grid.collect_media().empty());
-    CHECK(app.project.tracks()[0].slots[0].clip->file.is_absolute());
+    CHECK(app.project.tracks()[0].slots[0].clip.audio()->file.is_absolute());
 }
 
 TEST_CASE("Launching the selected Scene selects the next, if the user wants that",
@@ -1389,7 +1389,7 @@ TEST_CASE("Capture takes the clips of the Grid, and leaves tracks with the Timel
     REQUIRE(grid.create_midi_clip(hat, 0).empty());
     REQUIRE(grid.create_midi_clip(bass, 0).empty());
     evenflow::engine::Project& project = rig.app.project;
-    (void)copy_to_timeline(project, project.tracks()[bass].slots[0].midi_clip->id, rig.bass, 0);
+    (void)copy_to_timeline(project, project.tracks()[bass].slots[0].clip.midi()->id, rig.bass, 0);
     rig.app.engine.update(project);
     OfflineRenderer renderer(rig.app.engine, stereo);
     REQUIRE(rig.app.engine.transport().play());

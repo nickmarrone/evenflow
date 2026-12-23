@@ -156,7 +156,7 @@ TEST_CASE("Clip Automation goes along to another track as far as that has it", "
     {
         const TrackId copy = project.duplicate_track(song.notes);
         const std::vector<ModulationDestination> found =
-            of(project.track(copy).slots.front().midi_clip->id);
+            of(project.track(copy).slots.front().clip.midi()->id);
         REQUIRE(found.size() == all.size());
         for (const ModulationDestination& destination : found) {
             CHECK(project.track_of(destination) == copy);

@@ -370,7 +370,7 @@ TEST_CASE("The audio of removed clips is freed on the UI thread once played out"
 {
     Grid grid;
     const ClipId clip = grid.import(0, "level", {constant(48000, 0.5f)});
-    const std::weak_ptr<const AudioData> audio = grid.project.track(grid.track).slots[0].clip->audio;
+    const std::weak_ptr<const AudioData> audio = grid.project.track(grid.track).slots[0].clip.audio()->audio;
     grid.engine.update(grid.project);
 
     SECTION("after it fades out")

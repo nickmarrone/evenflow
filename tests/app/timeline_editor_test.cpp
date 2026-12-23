@@ -809,3 +809,24 @@ TEST_CASE("Inserted and removed time moves the automation of all tracks and of M
     CHECK(near(rig.at(MainVolumeDestination{}, 2 * bar), -6.0));
     CHECK(near(rig.at(MainVolumeDestination{}, 2 * bar - 1), 0.0));
 }
+
+TEST_CASE("The Transport goes at the tempo that is first once the time before it is removed",
+          "[app][TED-16][TMP-1]")
+{
+    Rig rig;
+    rig.project.set_tempo_changes({{.tick = 0, .tempo = Tempo::from_bpm(120.0)},
+                                   {.tick = bar, .tempo = Tempo::from_bpm(90.0)}});
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    const auto plays_at = [&rig] {
+        (void)rig.renderer.render(480);
+        return rig.engine.transport().state().tempo;
+    };
+    REQUIRE(plays_at() == Tempo::from_bpm(120.0));
+    edits.select_time(0, 2 * bar, 0, 0);
+    REQUIRE(edits.remove_time().empty());
+    REQUIRE(rig.project.tempo() == Tempo::from_bpm(90.0));
+    CHECK(plays_at() == Tempo::from_bpm(90.0));
+    REQUIRE(rig.editor.undo());
+    CHECK(plays_at() == Tempo::from_bpm(120.0));
+}

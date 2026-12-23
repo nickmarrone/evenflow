@@ -468,7 +468,7 @@ bool TimelineEditor::takes(const engine::ModulationDestination& lane) const
 void TimelineEditor::begin_fade(ClipId clip, bool at_end)
 {
     const TimelineClip* const there = find(clip);
-    if (there != nullptr && there->clip && !grid_.held_back()) {
+    if (there != nullptr && there->clip.audio() && !grid_.held_back()) {
         const engine::Fade& fade = at_end ? there->fade_out : there->fade_in;
         fade_ = HeldFade{.clip = clip,
                          .at_end = at_end,
@@ -481,14 +481,15 @@ double TimelineEditor::fade_units_per_tick(const TimelineClip& clip) const
     if (clip.by_ticks()) {
         return 1.0;
     }
-    return engine::frames_per_tick(clip.clip->offline() ? 48'000 : clip.clip->audio->sample_rate(),
+    const engine::AudioClip& audio = *clip.clip.audio();
+    return engine::frames_per_tick(audio.offline() ? 48'000 : audio.audio->sample_rate(),
                                    project_.tempo_map().tempo_at(clip.position));
 }
 
 void TimelineEditor::drag_fade(Tick to, bool free, const timeline_layout::Sight& sight)
 {
     const TimelineClip* const clip = fade_ ? find(fade_->clip) : nullptr;
-    if (clip == nullptr || !clip->clip) {
+    if (clip == nullptr || !clip->clip.audio()) {
         fade_.reset(); // an edit elsewhere took it
         return;
     }
@@ -506,7 +507,7 @@ std::string TimelineEditor::finish_fade()
 {
     const auto held = std::exchange(fade_, std::nullopt);
     const TimelineClip* const clip = held ? find(held->clip) : nullptr;
-    if (clip == nullptr || !clip->clip) {
+    if (clip == nullptr || !clip->clip.audio()) {
         return {};
     }
     engine::Fade fade = held->at_end ? clip->fade_out : clip->fade_in;
@@ -531,7 +532,7 @@ std::string TimelineEditor::crossfade()
         for (std::size_t n = 0; n + 1 < timeline.size(); ++n) {
             const TimelineClip& clip = timeline[n];
             const TimelineClip& next = timeline[n + 1];
-            if (clip.clip && is_selected(clip.id()) && (one || is_selected(next.id()))
+            if (clip.clip.audio() && is_selected(clip.id()) && (one || is_selected(next.id()))
                 && engine::clips_touch(clip, next, project_.tempo_map())) {
                 cuts.push_back(clip.id());
                 all = all && clip.crossfade.has_value();
@@ -558,7 +559,7 @@ std::string TimelineEditor::reverse()
     std::vector<ClipId> turned;
     for (const ClipId id : clips()) {
         if (const TimelineClip* const clip = find(id);
-            clip != nullptr && clip->clip && !clip->clip->offline()) {
+            clip != nullptr && clip->clip.audio() && !clip->clip.audio()->offline()) {
             turned.push_back(id);
         }
     }
@@ -943,7 +944,7 @@ TimelineEditor::landings(const CopiedClips& clips, TrackId from, Tick at) const
         for (TimelineClip clip : clips.rows[n].clips) {
             clip.position += at;
             landings.push_back({tracks[n], clip.position, end_of(clip),
-                                clip.midi_clip ? clip.midi_clip->name : clip.clip->name});
+                                clip.clip->name});
         }
     }
     return landings;
@@ -963,13 +964,13 @@ std::string TimelineEditor::import(const std::vector<std::filesystem::path>& fil
                 messages += (messages.empty() ? "" : "\n") + read.message;
             }
             for (const TimelineClip& clip : read.clips) {
-                const bool midi = clip.midi_clip.has_value();
+                const bool midi = clip.clip.is_midi();
                 while (next < onto.size()
                        && (project_.track(onto[next]).kind == engine::TrackKind::midi) != midi) {
                     ++next;
                 }
                 if (next == onto.size()) {
-                    const std::string& name = midi ? clip.midi_clip->name : clip.clip->name;
+                    const std::string& name = clip.clip->name;
                     onto.push_back(midi ? project_.add_midi_track(name)
                                         : project_.add_audio_track(name));
                 }
@@ -1023,18 +1024,18 @@ std::string TimelineEditor::add_clip(TrackId id, Tick at, const std::optional<Ti
 Tick TimelineEditor::slides(const TimelineClip& clip, Tick by) const
 {
     const TimelineClip there = engine::slipped(clip, by, project_.tempo_map());
-    if (clip.midi_clip) {
-        return clip.midi_clip->loop ? by : clip.midi_clip->start - there.midi_clip->start;
+    if (clip.clip.midi()) {
+        return clip.clip.midi()->loop ? by : clip.clip.midi()->start - there.clip.midi()->start;
     }
-    const engine::AudioClip& audio = *clip.clip;
+    const engine::AudioClip& audio = *clip.clip.audio();
     if (audio.stretch) {
-        return audio.loop ? by : audio.start_tick - there.clip->start_tick;
+        return audio.loop ? by : audio.start_tick - there.clip.audio()->start_tick;
     }
     if (audio.offline()) {
         return 0;
     }
     const auto frames =
-        static_cast<double>(audio.start) - static_cast<double>(there.clip->start);
+        static_cast<double>(audio.start) - static_cast<double>(there.clip.audio()->start);
     return static_cast<Tick>(
         frames / engine::frames_per_tick(audio.audio->sample_rate(),
                                            project_.tempo_map().tempo_at(there.position)));

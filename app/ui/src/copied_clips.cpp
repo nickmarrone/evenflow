@@ -15,7 +15,7 @@ std::size_t CopiedClips::count() const noexcept
 
 std::size_t automation_in(const engine::TimelineClip& clip) noexcept
 {
-    return (clip.clip ? clip.clip->automation : clip.midi_clip->automation).size();
+    return clip.clip->automation.size();
 }
 
 std::string left_behind(std::size_t parameters)
