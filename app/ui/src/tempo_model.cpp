@@ -194,8 +194,7 @@ std::string TempoModel::add(Row row, Tick tick)
             .ramps = next != changes.end() && std::prev(next)->ramps};
         changes.insert(next, change);
         return editor_.edit("Add Tempo Change",
-                            [&] { project_.set_tempo_changes(std::move(changes)); }, {},
-                            Delivery::tempo_changes());
+                            [&] { project_.set_tempo_changes(std::move(changes)); });
     }
     auto changes = song().signatures();
     if (at_tick(changes, tick) != changes.end()) {
@@ -228,7 +227,7 @@ Tick TempoModel::move(Row row, Tick from, Tick to, Gesture gesture)
         if (auto changes = moved(song().tempos())) {
             refused = editor_.edit("Move Tempo Change",
                                    [&] { project_.set_tempo_changes(std::move(*changes)); },
-                                   gesture, Delivery::tempo_changes());
+                                   gesture);
             went = true;
         }
     } else if (auto changes = moved(song().signatures())) {
@@ -254,8 +253,7 @@ std::string TempoModel::set_text(Row row, Tick tick, const std::string& text)
         }
         change->tempo = *tempo;
         return editor_.edit("Change Tempo",
-                            [&] { project_.set_tempo_changes(std::move(changes)); }, {},
-                            Delivery::tempo_changes());
+                            [&] { project_.set_tempo_changes(std::move(changes)); });
     }
     const auto signature = read_signature(text);
     if (!signature) {
@@ -282,8 +280,7 @@ std::string TempoModel::set_ramps(Tick tick, bool ramps)
         return {};
     }
     change->ramps = ramps;
-    return editor_.edit("Ramp Tempo", [&] { project_.set_tempo_changes(std::move(changes)); }, {},
-                            Delivery::tempo_changes());
+    return editor_.edit("Ramp Tempo", [&] { project_.set_tempo_changes(std::move(changes)); });
 }
 
 std::string TempoModel::remove(Row row, Tick tick)
@@ -301,8 +298,7 @@ std::string TempoModel::remove(Row row, Tick tick)
         changes.erase(change);
         changes.back().ramps = false; // there is nothing left to go to
         return editor_.edit("Delete Tempo Change",
-                            [&] { project_.set_tempo_changes(std::move(changes)); }, {},
-                            Delivery::tempo_changes());
+                            [&] { project_.set_tempo_changes(std::move(changes)); });
     }
     auto changes = song().signatures();
     const auto change = at_tick(changes, tick);

@@ -295,7 +295,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);
     (void)engine_.back_to_timeline(); // its tracks may have the ids of others (GRID-60)
-    engine_.transport().set_tempo(project_->tempo());
+    engine_.update_tempo(*project_); // also where a Scene of the other one set another
     while (engine_.take_scene_change()) {
         // Of the Project before.
     }

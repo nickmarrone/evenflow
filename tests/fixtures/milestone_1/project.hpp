@@ -45,6 +45,9 @@ inline std::vector<double> play(const engine::Project& project)
     engine::Engine engine;
     engine.set_cv_outputs({{"Pitch", 2, 10.0}, {"Gate", 3, 10.0}, {"Clock", 4, 10.0}});
     engine.update(project);
+    // The engine of milestone 1 left the tempo to its callers, and this one gave none: what it
+    // played is at the Transport's own, not at the Project's.
+    engine.transport().set_tempo(engine::Tempo::from_bpm(120.0));
     engine::OfflineRenderer renderer(engine, {.sample_rate = 48000.0,
                                               .max_block_frames = 256,
                                               .output_channels = channels});

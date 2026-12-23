@@ -473,6 +473,9 @@ void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
 std::optional<SceneChange> Engine::take_scene_change() noexcept
 {
     const std::optional<SceneChange> change = scene_changes_.try_pop();
+    if (change && change->tempo) {
+        known_tempo_ = *change->tempo;
+    }
     if (change && change->time_signature) {
         known_signature_ = *change->time_signature;
     }
@@ -910,8 +913,11 @@ void Engine::update(const Project& project)
     compiled_project_ = project;
     let_go_of_gone(project);
     compile(project);
-    // Only when it has changed: until the Project has the one a Scene has just set, its old one
-    // is not to come back (GRID-46).
+    // Only what has changed: until the Project has what a Scene has just set, its old tempo and
+    // time signature are not to come back (GRID-46).
+    if (project.tempo() != known_tempo_) {
+        update_tempo(project);
+    }
     if (project.time_signature() != known_signature_) {
         known_signature_ = project.time_signature();
         transport_.set_time_signature(known_signature_);
@@ -923,6 +929,12 @@ void Engine::update(const Project& project)
     if (!project.tempo_map().changes_signature()) {
         transport_.release_time_signature();
     }
+}
+
+void Engine::update_tempo(const Project& project) noexcept
+{
+    known_tempo_ = project.tempo();
+    transport_.set_tempo(known_tempo_);
 }
 
 std::shared_ptr<const AudioData>

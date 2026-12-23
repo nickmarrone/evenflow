@@ -43,7 +43,7 @@ std::string ProjectEditor::commit(EditName name, const std::function<std::string
         if (history_.revert()) {
             // The engine may have been given the edit, or part of it.
             hand_over_.later();
-            engine_.transport().set_tempo(project_.tempo());
+            engine_.update_tempo(project_);
         }
         throw;
     }
@@ -66,11 +66,7 @@ void ProjectEditor::deliver(Delivery delivery)
         engine_.update_mixer(project_);
         break;
     case Delivery::Reach::tempo:
-        engine_.transport().set_tempo(project_.tempo());
-        break;
-    case Delivery::Reach::tempo_changes:
-        engine_.transport().set_tempo(project_.tempo());
-        hand_over_.soon({});
+        engine_.update_tempo(project_);
         break;
     }
 }
@@ -118,7 +114,7 @@ void ProjectEditor::restored()
 {
     // One new render graph, as for any edit: what both documents hold keeps
     // its ids, so it plays on; plugins load and unload as the graph says.
-    engine_.transport().set_tempo(project_.tempo());
+    engine_.update_tempo(project_);
     engine::PluginHost& plugins = engine_.plugins();
     // A state is best put back while the plugin is in the other one, which may be before
     // the document is back, or after. Otherwise the plugin loads it once more.

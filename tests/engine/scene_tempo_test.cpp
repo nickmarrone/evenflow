@@ -205,6 +205,7 @@ TEST_CASE("An edit before the Project has a Scene's time signature does not brin
     song.engine.update(song.project);
     song.device.step(64);
     CHECK(song.state().meter.signature == TimeSignature{});
+    CHECK(song.state().tempo == song.project.tempo());
 }
 
 TEST_CASE("A Scene launched without quantization, or while stopped, changes the tempo at once",
