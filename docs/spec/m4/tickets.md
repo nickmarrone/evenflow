@@ -423,9 +423,9 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 ### T36
 
-**Mixer, Rectifier, Logic and Compare**
+**VCA, Mixer, Rectifier, Logic and Compare**
 
-- *Requirements:* TOOL-10, TOOL-13, TOOL-14, TOOL-15, TOOL-36
+- *Requirements:* TOOL-10, TOOL-13, TOOL-14, TOOL-15, TOOL-36, TOOL-37
 - *Blocked by:* T35
 
 - [ ] Every output of each is tested against a table of inputs

@@ -18,7 +18,13 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
 
 - **TOOL-8** *Attenuverter*: 1 to 8 channels, each with an input, a *level* from −100 to +100 % and an *offset* from −100 to +100 %. Each channel has an output, and *Mix* is the sum of all channels. All outputs stop at −1 and +1.
 - **TOOL-9** An *Invert* button on a channel turns its level over. A new Attenuverter has one channel, at 100 %; the list of tools also offers an *Inverter*, which is one at −100 %.
-- **TOOL-36** *Mixer*: 1 to 8 channels, 4 to begin with, each a VCA: an input, a *level* from 0 to 100 % with an input of its own that opens and closes it, and an output. *Response*, from 0 to 100 %, goes from straight to exponential, so that an envelope can close it as a fader does or as a voltage does. With *Add to next* on, a channel goes into the channel after it instead of standing alone, so four channels are four VCAs, a mixer of four, or two of two. *Add to next* is on in a new Mixer, whose last output is then the mix of all.
+- **TOOL-37** *VCA*: one input, one output and a *level* that says how much gets through, from 0 to 100 %. The level has an input of its own, and *Amount*, from −100 to +100 %, says how far that opens the VCA, or closes it. *Response* is one of:
+  - *Linear* (default): at half the level, half gets through;
+  - *Exponential*: the level goes evenly in decibels over 60 dB, and to nothing at 0, so that it opens late and closes fast;
+  - *Logarithmic*: Exponential the other way round, so that it opens fast and closes late.
+
+  The level stops at 0 and 100 %, so it never turns the input over.
+- **TOOL-36** *Mixer*: 1 to 8 channels, 4 to begin with. Each is a VCA (TOOL-37) with a level, an Amount, a Response and an output of its own. With *Add to next* on, a channel goes into the channel after it instead of standing alone, so four channels are four VCAs, a mixer of four, or two of two. *Add to next* is on in a new Mixer, whose last output is then the mix of all.
 - **TOOL-10** *Rectifier*: one input and three outputs at once: *Positive* (what is below 0 becomes 0), *Negative* (what is above 0 becomes 0, and the rest is turned over) and *Full* (what is below 0 is turned over). The zero line can be moved, from −100 to +100 %.
 - **TOOL-11** *Slew*: the output follows the input no faster than *rise* and *fall* allow, each 0 to 60 s for the whole way, or synced, with one curve for each as in the envelope ([ENV-3](../m2/04-modulators.md)).
 - **TOOL-12** *Quantizer*: the output is the nearest step of a scale. The scale is a choice of the 12 semitones, or 2 to 64 equal steps. With a gate input in use it changes only when the gate goes on. A second output sends a short gate at each new step. Its semitones count ±1 as five octaves up and down, as the pitch of a note does ([VOX-2](../m2/04-modulators.md)), so a CV input at 1 V per octave is in tune with it.

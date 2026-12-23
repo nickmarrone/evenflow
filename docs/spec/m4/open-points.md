@@ -122,7 +122,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 
 ### Q13
 
-**What shall the CV tools get, and when?** On 2026-12-23 the user asked for many of the typical tools of a eurorack: attenuverter, inverter, logic, half- and full-wave rectifier, sample and hold, track and hold, a random selector of gates, a mixer that moves between keyframes, a generator of segments that can be any number wide, and a mixer made of VCAs. They are written in [CV tools](11-cv-tools.md), in this milestone, after recording. Still open, each "yes" as the files have it:
+**What shall the CV tools get, and when?** On 2026-12-23 the user asked for many of the typical tools of a eurorack: attenuverter, inverter, logic, half- and full-wave rectifier, sample and hold, track and hold, a random selector of gates, a mixer that moves between keyframes, a generator of segments that can be any number wide, a VCA with a linear, exponential or logarithmic response, and a mixer made of several. They are written in [CV tools](11-cv-tools.md), in this milestone, after recording. Still open, each "yes" as the files have it:
 
 - **a. Shall they be Modulators with inputs, rather than Devices in a chain that work on voltages only?** Then they drive a plugin or a fader as well as the modular, are patched with cables in Patch view, and work with nothing plugged in. As Devices they would stand in the chain beside the CV levels, but reach nothing else.
 - **b. Shall *Slew*, *Quantizer*, *Compare* and *Divider* come too?** The user did not name them; they are as typical, and about one ticket together.
