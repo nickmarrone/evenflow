@@ -113,12 +113,12 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| CLA-1 | Not built yet: #426 |
-| CLA-2 | Not built yet: #426, #427 |
+| CLA-1 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp`, `app/control_modulation_test.cpp` |
+| CLA-2 | `engine/clip_automation_test.cpp`; Clip Modulation not built yet: #427 |
 | CLA-3 | Not built yet: #428 |
-| CLA-4 | Not built yet: #426 |
+| CLA-4 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp` |
 | CLA-5 | Not built yet: #428 |
-| CLA-6 | Not built yet: #426 |
+| CLA-6 | `engine/clip_automation_test.cpp`, `app/grid_model_test.cpp` |
 | CLM-1 | Not built yet: #427 |
 | CLM-2 | Not built yet: #427 |
 | CLM-3 | Not built yet: #427 |

@@ -165,6 +165,10 @@ public:
     // (AUT-7). Each of the places that it is at, for set_lane_counts(): the Destination's and
     // those of its further readings; none if it is not here.
     std::vector<Index> add_lane(const AutomationLane& lane);
+    // The same for the Clip Automation that the clips of a Track have for the Destination,
+    // which goes before the Lane.
+    std::vector<Index> add_clip_automation(const ModulationDestination& destination,
+                                           const std::vector<AutomationPlayer::OfClip>& clips);
 
     // After connect(), for Sources made from audio (FOL-7). Where the Destination's
     // value is first needed; until set, at the block's start.
@@ -205,6 +209,10 @@ public:
     // from that frame of the run. It does until this says otherwise.
     void set_lane_counts(Index destination, bool counts,
                          std::optional<std::size_t> from = std::nullopt) noexcept
+        EVENFLOW_REALTIME;
+    // For the next run(): what the Track plays in it. Read by then. Without it, that stays where
+    // it was.
+    void set_clip_parts(Index destination, std::span<const ClipPart> parts) noexcept
         EVENFLOW_REALTIME;
     // Starts the next `frames` frames, and works out every value that is at point 0.
     // What moves gets to where it is going in `ramp_frames` frames. The events of the
@@ -546,14 +554,16 @@ private:
         double added = 0.0;
     };
 
-    // A Lane that sets the Base Value (AUT-5).
+    // A Lane that sets the Base Value (AUT-5), or Clip Automation (CLA-1).
     struct LanePlace {
         static constexpr std::size_t max_jumps = 8;
 
         AutomationPlayer player;
+        std::span<const ClipPart> parts{}; // for the next run
         // How much of the Base Value it sets, the rest being the control's: 1 while it counts.
         GainRamp share{};
-        // How far from the control's value it put the value at the last frame run.
+        // How far from the value before it, the control's or the Lane's, it put the value at the
+        // last frame run.
         double added = 0.0;
         // Where the value jumps in the block, of a Destination that is not smoothed.
         std::array<std::size_t, max_jumps> jumps{};
@@ -574,12 +584,13 @@ private:
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         std::optional<LanePlace> lane{};
+        std::optional<LanePlace> clips{};
         Hand hand{};
         // For base_setting(): NaN while the control sets the Base Value.
         Published<double> base_shown{std::numeric_limits<double>::quiet_NaN()};
         [[nodiscard]] bool driven() const noexcept EVENFLOW_REALTIME
         {
-            return mapping.has_value() || lane.has_value();
+            return mapping.has_value() || lane.has_value() || clips.has_value();
         }
         double base = 0.0;
         // The Base Value as it is now, in the Destination's units.
@@ -613,9 +624,21 @@ private:
     void spread_lateness();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
-    // Puts what the Lane makes of the control's value, on the travel, in its place.
-    static void run_lane(Destination& destination, std::size_t frames,
-                         std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
+    // Puts what the Lane, or the clips, make of the value before it, on the travel, in its
+    // place. How much of that is left of it at the last frame.
+    static double run_lane(Destination& destination, LanePlace& lane, std::size_t frames,
+                           std::size_t change_frames) noexcept EVENFLOW_REALTIME;
+    // Of a Lane or clips whose player has run for the block.
+    enum class Part : std::uint8_t {
+        none,  // the value before it is not changed
+        some,
+        whole, // and stands still: it sets that value alone
+    };
+    static Part part_of(LanePlace& lane, std::size_t first, std::size_t change_frames) noexcept
+        EVENFLOW_REALTIME;
+    // Where the value jumps in the block, by the Lane and by the clips.
+    static std::span<const std::size_t> jumps_of(Destination& destination) noexcept
+        EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Runs the LFO's waveform, the envelope, the step sequencer or the random

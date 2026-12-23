@@ -206,3 +206,31 @@ TEST_CASE("A control follows its Lane while that counts, and else is its own",
     (void)renderer.render(6400);
     CHECK(control_modulation(every.project, engine, volume).shown(-3.0) == -3.0);
 }
+
+TEST_CASE("A control follows the clip that plays, and is taken over only then",
+          "[app][CLA-1][AUT-10][MOD-26]")
+{
+    EveryKind every;
+    const ModulationDestination volume = TrackVolumeDestination{every.midi};
+    const ClipId clip = every.project.create_midi_clip(every.midi, 0).id;
+    every.project.set_clip_automation(clip, volume, {{.tick = 0, .value = -12.0}});
+    every.project.set_launch_quantization(LaunchQuantization::none());
+    Engine engine;
+    engine.update(every.project);
+    evenflow::engine::OfflineRenderer renderer(
+        engine, {.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2});
+    (void)renderer.render(6400);
+    CHECK(control_modulation(every.project, engine, volume).shown(-3.0) == -3.0);
+    CHECK_FALSE(evenflow::app::take_over(every.project, engine, volume, -6.0));
+
+    REQUIRE(engine.launch_clip(every.midi, clip));
+    (void)renderer.render(6400);
+    const ControlModulation shown = control_modulation(every.project, engine, volume);
+    CHECK(shown.automated);
+    CHECK_FALSE(shown.lane);
+    CHECK(shown.shown(-3.0) == Catch::Approx(-12.0));
+    CHECK(evenflow::app::take_over(every.project, engine, volume, -6.0));
+    (void)renderer.render(6400);
+    CHECK(control_modulation(every.project, engine, volume).held);
+    CHECK(control_modulation(every.project, engine, volume).shown(-3.0) == Catch::Approx(-6.0));
+}

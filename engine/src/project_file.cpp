@@ -667,6 +667,26 @@ void add_destination(Value& amount, const Project& project,
     std::visit([&](const auto& kind) { add_fields(value, project, kind); }, destination);
 }
 
+// Adds a Destination and its points, each on a line of its own (PRJ-45).
+void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
+{
+    add_destination(entry, project, lane.destination);
+    const bool level = in_decibels(project, lane.destination);
+    Value& points = entry.add("points", Value::array());
+    for (const AutomationPoint& point : lane.points()) {
+        Value& line = points.push(Value::object(true));
+        line.add("tick", Value::integer(static_cast<std::uint64_t>(point.tick)));
+        line.add("value", level ? decibels_value(point.value) : Value::number(point.value));
+        // Only where they are not as a point starts.
+        if (point.curve != 0.0) {
+            line.add("curve", Value::number(point.curve));
+        }
+        if (point.hold) {
+            line.add("hold", Value::boolean(true));
+        }
+    }
+}
+
 // Adds an Amount's Source: a Modulator's id, a Macro (MAC-1), what a voice puts out
 // (CV-17), or what every note of a track has (VOX-2).
 void add_source(Value& amount, const ModulationSource& source)
@@ -1598,6 +1618,11 @@ struct ProjectFileAccess {
                 read_lane(lane, project);
             }
         }
+        if (root.find("clip_automation") != nullptr) {
+            for (const Value& entry : array(root, "clip_automation")) {
+                read_clip_automation(entry, project);
+            }
+        }
         if (root.find("perform_controls") != nullptr) {
             for (const Value& entry : array(root, "perform_controls")) {
                 read_shown(entry, project);
@@ -2484,17 +2509,9 @@ private:
         }
     }
 
-    static void read_lane(const Value& value, Project& project)
+    static AutomationPoints read_points(const Value& value, const Project& project,
+                                        const ModulationDestination& destination)
     {
-        const ModulationDestination destination = read_destination(
-            member(value, "destination"), project,
-            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
-        if (!project.has(destination)) {
-            invalid(member(value, "destination"), "there is no such Destination");
-        }
-        if (project.lane(destination) != nullptr) {
-            invalid(member(value, "destination"), "a Destination has at most one Lane");
-        }
         const bool level = in_decibels(project, destination);
         AutomationPoints points;
         for (const Value& entry : array(value, "points")) {
@@ -2510,13 +2527,62 @@ private:
             }
             points.push_back(point);
         }
-        if (points.empty()) {
-            invalid(member(value, "points"), "a Lane has at least one point");
-        }
         if (const auto refused = points_refusal(project, destination, points)) {
             invalid(member(value, "points"), *refused);
         }
+        return points;
+    }
+
+    static void read_lane(const Value& value, Project& project)
+    {
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        if (!project.has(destination)) {
+            invalid(member(value, "destination"), "there is no such Destination");
+        }
+        if (project.lane(destination) != nullptr) {
+            invalid(member(value, "destination"), "a Destination has at most one Lane");
+        }
+        AutomationPoints points = read_points(value, project, destination);
+        if (points.empty()) {
+            invalid(member(value, "points"), "a Lane has at least one point");
+        }
         project.set_automation(destination, std::move(points));
+    }
+
+    // Clip Automation (CLA-1), which names its clip.
+    static void read_clip_automation(const Value& value, Project& project)
+    {
+        const ClipId clip{whole_number(value, "clip")};
+        const std::optional<ClipPlace> place = project.find_clip(clip);
+        if (!place || place->timeline != nullptr) {
+            invalid(member(value, "clip"), "there is no such clip in a Slot");
+        }
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        if (!project.has(destination) || project.track_of(destination) != place->track) {
+            invalid(member(value, "destination"), "there is no such Destination on its track");
+        }
+        if (std::ranges::any_of(project.clip_automation(clip),
+                                [&destination](const ClipAutomation& automation) {
+                                    return automation.curve.destination == destination;
+                                })) {
+            invalid(member(value, "destination"), "a clip has each Destination once");
+        }
+        std::optional<Tick> length;
+        if (value.find("length") != nullptr) {
+            length = tick(value, "length");
+            if (*length <= 0) {
+                invalid(member(value, "length"), "\"length\" must be above 0");
+            }
+        }
+        AutomationPoints points = read_points(value, project, destination);
+        if (points.empty()) {
+            invalid(member(value, "points"), "Clip Automation has at least one point");
+        }
+        project.set_clip_automation(clip, destination, std::move(points), length);
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
@@ -2845,27 +2911,33 @@ std::string project_document(const Project& project)
             entry.add("maximum", end(amount.maximum));
         }
     }
-    // The Lanes (AUT-1), each point on a line of its own (PRJ-45), only when there are some.
+    // The Lanes (AUT-1), only when there are some.
     if (!project.lanes().empty()) {
         Value& automation = root.add("automation", Value::array());
         for (const AutomationLane& lane : project.lanes()) {
-            Value& entry = automation.push(Value::object());
-            add_destination(entry, project, lane.destination);
-            const bool level = in_decibels(project, lane.destination);
-            Value& points = entry.add("points", Value::array());
-            for (const AutomationPoint& point : lane.points()) {
-                Value& line = points.push(Value::object(true));
-                line.add("tick", Value::integer(static_cast<std::uint64_t>(point.tick)));
-                line.add("value", level ? decibels_value(point.value) : Value::number(point.value));
-                // Only where they are not as a point starts.
-                if (point.curve != 0.0) {
-                    line.add("curve", Value::number(point.curve));
+            add_curve(automation.push(Value::object()), project, lane);
+        }
+    }
+    // Clip Automation (CLA-1) likewise, each with its clip: only when there is some.
+    Value of_clips = Value::array();
+    for (const Track& track : project.tracks()) {
+        for (const Slot& slot : track.slots) {
+            if (slot.empty()) {
+                continue;
+            }
+            const ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+            for (const ClipAutomation& automation : project.clip_automation(clip)) {
+                Value& entry = of_clips.push(Value::object());
+                entry.add("clip", id_value(clip));
+                if (automation.length) {
+                    entry.add("length", tick_value(automation.length));
                 }
-                if (point.hold) {
-                    line.add("hold", Value::boolean(true));
-                }
+                add_curve(entry, project, automation.curve);
             }
         }
+    }
+    if (!of_clips.items().empty()) {
+        root.add("clip_automation", std::move(of_clips));
     }
     // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's
     // name no track.

@@ -1176,6 +1176,15 @@ private:
         DestinationValues::Index place = 0;
     };
     std::vector<LaneLink> lanes_;
+    // The Clip Automation of a Track's clips (CLA-1): where it is played, and what the Track
+    // plays in the frames being run.
+    struct ClipLink {
+        TrackNode* track = nullptr;
+        std::vector<DestinationValues::Index> places;
+        std::vector<ClipPart> parts;
+    };
+    std::vector<ClipLink> clip_links_;
+    void link_clip_automation(const Project& project);
     // Tells each whether it counts in the `frames` from `first` on. The tracks' clips have
     // begun the block.
     void let_lanes_count(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;

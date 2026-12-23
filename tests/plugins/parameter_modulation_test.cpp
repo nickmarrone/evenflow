@@ -488,3 +488,32 @@ TEST_CASE("A Lane reaches a plugin's parameter with its jumps on their frames, a
     REQUIRE(session.engine.plugins().parameter(session.device, tp::param_tone));
     CHECK(session.engine.plugins().parameter(session.device, tp::param_tone)->value == 0.5);
 }
+
+TEST_CASE("Clip Automation alone reaches a plugin's parameter, and lets go at the clip's end",
+          "[engine][CLA-1][CLA-4][PLG-23][test_plugins][TEST-5]")
+{
+    Session session(1.0);
+    TempFolder sources;
+    const auto file = sources.write(
+        "short.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(1'000, 0.1F)}));
+    const ClipId clip = session.project.import_audio_clip(session.track, 0, file, true).id;
+    session.project.set_clip_stretch(clip, false);
+    session.project.set_launch_quantization(LaunchQuantization::none());
+    session.project.set_clip_automation(clip,
+                                        PluginParameterDestination{session.device, tp::param_tone},
+                                        {{.tick = 0, .value = 0.75}});
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    REQUIRE(session.engine.transport().play());
+    (void)renderer.render(block);
+    REQUIRE(session.engine.launch_clip(session.track, clip));
+    (void)renderer.render(4 * block);
+    const auto sent = session.events("param_mod");
+    REQUIRE(sent.size() >= 2);
+    const auto& there = sent[sent.size() - 2];
+    const auto& gone = sent.back();
+    CHECK(frame_of(there) == block);
+    CHECK(there.real("amount") == Approx(0.25));
+    CHECK(frame_of(gone) == block + 1'000);
+    CHECK(gone.real("amount") == Approx(0.0).margin(1.0e-9));
+}

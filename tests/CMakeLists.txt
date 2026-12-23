@@ -105,6 +105,7 @@ add_executable(evenflow_tests
     engine/cv_level_device_test.cpp
     engine/automation_edit_test.cpp
     engine/automation_playback_test.cpp
+    engine/clip_automation_test.cpp
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
     engine/pitch_gate_device_test.cpp
