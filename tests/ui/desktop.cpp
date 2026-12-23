@@ -83,6 +83,11 @@ struct Desktop::Impl {
         if (scale > 1) {
             tell_scale(scale);
         }
+        // On many keyboards Alt is Meta while Shift is held. Here it always is, whatever
+        // layouts the machine has.
+        KeySym alt[] = {XK_Alt_L, XK_Meta_L};
+        XChangeKeyboardMapping(display, XKeysymToKeycode(display, XK_Alt_L), 2, alt, 1);
+        XSync(display, False);
     }
     ~Impl() { XCloseDisplay(display); }
     Impl(const Impl&) = delete;
