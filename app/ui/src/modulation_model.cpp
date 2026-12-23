@@ -2695,7 +2695,9 @@ void ModulationModel::release_all()
 
 bool ModulationModel::holds_any() const
 {
-    return !engine_.held_controls().empty();
+    const engine::TransportState transport = engine_.transport().state();
+    return !engine_.held_controls().empty() || transport.tempo_held
+           || transport.time_signature_held;
 }
 
 ParameterSource ModulationModel::parameter_source()

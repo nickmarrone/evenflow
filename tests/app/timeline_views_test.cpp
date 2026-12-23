@@ -23,6 +23,7 @@ TEST_CASE("How each Project's Timeline was looked at is remembered on the comput
     look.step = 5;
     look.lanes = {{"track_volume 4", 30}, {"effect_setting 9 2", 0}};
     look.unfolded = {4, 17};
+    look.tempo = true;
     TimelineViews views;
     views.keep("/music/a song\twith a tab", look);
     views.keep("/music/another", {});

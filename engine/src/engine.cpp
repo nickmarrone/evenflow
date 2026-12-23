@@ -921,6 +921,13 @@ void Engine::update(const Project& project)
         known_signature_ = project.time_signature();
         transport_.set_time_signature(known_signature_);
     }
+    // With no changes left there is nothing to hold them against (TMP-10).
+    if (!project.tempo_map().changes_tempo()) {
+        transport_.release_tempo();
+    }
+    if (!project.tempo_map().changes_signature()) {
+        transport_.release_time_signature();
+    }
 }
 
 std::shared_ptr<const AudioData>
@@ -1529,6 +1536,8 @@ void Engine::release_all()
     while (!held_.empty()) {
         release(ModulationDestination{held_.back().destination});
     }
+    transport_.release_tempo();
+    transport_.release_time_signature();
 }
 
 const HeldControl* Engine::held(const ModulationDestination& destination) const noexcept

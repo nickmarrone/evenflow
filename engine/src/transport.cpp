@@ -58,6 +58,16 @@ void Transport::set_time_signature(const TimeSignature& signature) noexcept
     requested_signature_.store(packed(signature), std::memory_order_relaxed);
 }
 
+void Transport::hold_tempo(Tempo tempo) noexcept
+{
+    held_tempo_.store(tempo.hundredths_of_bpm(), std::memory_order_relaxed);
+}
+
+void Transport::hold_time_signature(const TimeSignature& signature) noexcept
+{
+    held_signature_.store(packed(signature), std::memory_order_relaxed);
+}
+
 TransportState Transport::state() const noexcept
 {
     return TransportState{
@@ -68,6 +78,8 @@ TransportState Transport::state() const noexcept
                   .origin = published_origin_.load(std::memory_order_relaxed),
                   .bars_before = published_bars_.load(std::memory_order_relaxed)},
         .clock_lost = published_clock_lost_.load(std::memory_order_relaxed),
+        .tempo_held = held_tempo_.load(std::memory_order_relaxed) != 0,
+        .time_signature_held = held_signature_.load(std::memory_order_relaxed) != 0,
     };
 }
 
@@ -94,6 +106,8 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     events_ = {};
     const std::optional<Tempo> followed = clock != nullptr ? clock->tempo() : std::nullopt;
     taken_tempo_ = requested_tempo_.load(std::memory_order_relaxed);
+    taken_held_tempo_ = held_tempo_.load(std::memory_order_relaxed);
+    taken_held_signature_ = held_signature_.load(std::memory_order_relaxed);
     follows_ = followed.has_value();
     tempo_ = followed.value_or(Tempo::from_hundredths_of_bpm(taken_tempo_));
     rate_ = TickRate(rate_.sample_rate(), tempo_);
@@ -131,9 +145,14 @@ void Transport::follow_song() noexcept EVENFLOW_REALTIME
     if (tempo_of_song()) {
         tempo_ = song_->tempo_at(position_.tick);
         rate_ = TickRate(rate_.sample_rate(), tempo_);
+    } else if (song_ != nullptr && song_->changes_tempo() && !follows_) {
+        tempo_ = Tempo::from_hundredths_of_bpm(taken_held_tempo_);
+        rate_ = TickRate(rate_.sample_rate(), tempo_);
     }
-    if (song_ != nullptr && song_->changes_signature()) {
+    if (bars_of_song()) {
         meter_ = song_->meter_at(next_tick_);
+    } else if (song_ != nullptr && song_->changes_signature()) {
+        change_time_signature(unpacked(taken_held_signature_));
     }
 }
 
@@ -147,7 +166,7 @@ std::optional<Tick> Transport::next_change(const TransportBlock& block) const no
     if (tempo_of_song()) {
         next = song_->next_step(block.start().tick);
     }
-    if (song_->changes_signature()) {
+    if (bars_of_song()) {
         const std::optional<Tick> bar = song_->next_signature(block.first_tick());
         next = next && bar ? std::min(next, bar) : next ? next : bar;
     }
@@ -209,7 +228,17 @@ TransportBlock Transport::end_before(const TransportBlock& block, Tick tick) noe
 bool Transport::change(std::optional<Tempo> tempo,
                        const std::optional<TimeSignature>& signature) noexcept EVENFLOW_REALTIME
 {
-    if (signature && (song_ == nullptr || !song_->changes_signature())) {
+    // Unless the user has just held or released it, which comes with the next block.
+    const auto hold = [](std::atomic<std::int32_t>& held, std::int32_t& taken,
+                         std::int32_t value) noexcept EVENFLOW_REALTIME {
+        std::int32_t before = taken;
+        (void)held.compare_exchange_strong(before, value, std::memory_order_relaxed);
+        taken = value;
+    };
+    if (signature && song_ != nullptr && song_->changes_signature()) {
+        hold(held_signature_, taken_held_signature_, packed(*signature));
+        change_time_signature(*signature);
+    } else if (signature) {
         // Unless the user has just set another, which comes with the next block.
         std::int32_t taken = taken_signature_;
         if (requested_signature_.compare_exchange_strong(taken, packed(*signature),
@@ -218,7 +247,11 @@ bool Transport::change(std::optional<Tempo> tempo,
         }
         change_time_signature(*signature);
     }
-    if (!tempo || follows_ || tempo_of_song()) {
+    if (!tempo || follows_) {
+        return false;
+    }
+    if (song_ != nullptr && song_->changes_tempo()) {
+        hold(held_tempo_, taken_held_tempo_, tempo->hundredths_of_bpm());
         return false;
     }
     std::int32_t taken = taken_tempo_;
@@ -242,7 +275,9 @@ void Transport::take_time_signature() noexcept EVENFLOW_REALTIME
     const std::int32_t requested = requested_signature_.load(std::memory_order_relaxed);
     if (requested != taken_signature_) {
         taken_signature_ = requested;
-        change_time_signature(unpacked(requested));
+        if (song_ == nullptr || !song_->changes_signature()) {
+            change_time_signature(unpacked(requested));
+        }
     }
 }
 

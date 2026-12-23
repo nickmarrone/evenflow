@@ -83,6 +83,7 @@ says "None:" and why.
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
+| `Release` (`Release tempo`, `Release time signature`) | A tempo typed against the Timeline is held until its release |
 | `Tempo source` | A MIDI port's switches and offset are set |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` | A clip's Next Action is set and carried out |
@@ -193,6 +194,16 @@ says "None:" and why.
 | `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
 | `Lanes of Main and Returns`, the scroll bar, and the wheel | All lanes with automation are opened at once, each of its own height |
 | `Draw` | Automation is drawn by the grid, and with Alt as the hand goes |
+| `Tempo`, which opens the rows | Tempo changes are added, dragged, typed, ramped and deleted with the mouse |
+
+## Tempo and time signature along the Timeline (`tempo_rows`)
+
+| Control | Test |
+| --- | --- |
+| `Tempo changes`: a double-click on an empty place or a change, a drag; `Ramp to the Next`, `Type Tempo...` with `Tempo from here`, `Delete Tempo Change` | Tempo changes are added, dragged, typed, ramped and deleted with the mouse |
+| `Time signature changes`: the arrows, with Ctrl, Return with `Time signature from here`, Delete; `Type Time Signature...`, `Delete Time Signature` | Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
+| `Add tempo change here`, `Add time signature here`, in the menu of the ruler and the rows | Tempo changes are added, dragged, typed, ramped and deleted with the mouse; Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
+| `+` (`Add tempo change`, `Add time signature`) | A tempo typed against the Timeline is held until its release; Time signatures are added, moved, typed and deleted with the keys, and the ruler counts by them |
 
 ## The points of a lane (`curve_view`)
 

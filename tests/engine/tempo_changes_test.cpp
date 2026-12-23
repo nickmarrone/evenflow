@@ -609,3 +609,80 @@ TEST_CASE("Under a clock that is followed the tempo changes rest, the time signa
     CHECK(state.meter == Meter{.signature = seven_eight, .origin = bar, .bars_before = 1});
     device.stop();
 }
+
+TEST_CASE("A tempo that is set holds against the song until its release",
+          "[engine][TMP-10][TMP-11]")
+{
+    Song song;
+    const Scene scene = song.project.scenes().at(0);
+    song.project.set_scene_tempo(0, bpm(150));
+    song.project.set_scene_time_signature(0, TimeSignature{.numerator = 5, .denominator = 4});
+    song.project.set_launch_quantization(LaunchQuantization::none());
+    const std::string before = project_document(song.project);
+    Engine engine;
+    engine.update(song.project);
+    OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
+                                      .max_block_frames = 480,
+                                      .output_channels = 2});
+    Transport& transport = engine.transport();
+    REQUIRE(transport.locate(4 * bar));
+    REQUIRE(transport.play());
+    (void)renderer.render(4'800);
+    const TempoMap& map = song.project.tempo_map();
+    const auto as_the_song = [&] {
+        const TransportState state = transport.state();
+        CHECK_FALSE(state.tempo_held);
+        CHECK_FALSE(state.time_signature_held);
+        CHECK(std::abs(state.tempo.bpm() - map.tempo_at(state.tick).bpm()) < 1.0);
+        CHECK(state.meter == map.meter_at(state.tick));
+    };
+    as_the_song();
+
+    SECTION("Typed")
+    {
+        transport.hold_tempo(bpm(200));
+        const Tick from = transport.state().tick;
+        (void)renderer.render(48'000);
+        CHECK(transport.state().tempo_held);
+        CHECK(transport.state().tempo == bpm(200));
+        const Tick went = transport.state().tick - from;
+        CHECK(std::abs(went - quarter * 200 / 60) <= 6);
+        CHECK(transport.state().meter == map.meter_at(from)); // by itself
+        transport.release_tempo();
+    }
+    SECTION("By a Scene")
+    {
+        const Tick set = transport.state().tick;
+        REQUIRE(engine.launch_scene(scene.id));
+        (void)renderer.render(48'000);
+        CHECK(transport.state().tempo == bpm(150));
+        CHECK(transport.state().tempo_held);
+        CHECK(transport.state().time_signature_held);
+        // Bars count from there, and from tick 0 once it goes back before that.
+        CHECK(transport.state().meter.signature.numerator == 5);
+        CHECK(std::abs(transport.state().meter.origin - set) <= 4);
+        CHECK_FALSE(engine.take_scene_change().has_value()); // nothing for the document
+        REQUIRE(transport.stop());
+        (void)renderer.render(480);
+        REQUIRE(transport.locate(bar));
+        (void)renderer.render(480);
+        CHECK(transport.state().meter
+              == Meter{.signature = {.numerator = 5, .denominator = 4}});
+        engine.release_all();
+    }
+    SECTION("Until the song has no changes")
+    {
+        transport.hold_tempo(bpm(200));
+        (void)renderer.render(4'800);
+        song.project.set_tempo_changes({{.tick = 0, .tempo = bpm(90)}});
+        engine.update(song.project);
+        transport.set_tempo(bpm(90));
+        (void)renderer.render(4'800);
+        CHECK_FALSE(transport.state().tempo_held);
+        CHECK(transport.state().tempo == bpm(90));
+        return;
+    }
+    (void)renderer.render(4'800);
+    as_the_song();
+    CHECK(project_document(song.project) == before);
+}

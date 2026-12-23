@@ -3846,6 +3846,7 @@ void Project::insert_time(Tick at, Tick length)
         }
         drop_loose_crossfades(track);
     }
+    tempo_map_ = tempo_map_.with_time_inserted(at, length);
     if (loop_range_.start >= at) {
         loop_range_.start += length;
     }
@@ -3869,6 +3870,7 @@ void Project::remove_time(Tick from, Tick to)
             }
         }
     }
+    tempo_map_ = tempo_map_.with_time_removed(from, to);
     const auto after = [&](Tick tick) {
         return tick <= from ? tick : std::max(tick - length, from);
     };

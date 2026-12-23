@@ -57,6 +57,7 @@ add_library(evenflow_app_ui
     ui/src/timeline_editor.cpp
     ui/src/timeline_layout.cpp
     ui/src/lanes_model.cpp
+    ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp
     ui/src/point_editor.cpp
     ui/src/timeline_model.cpp
@@ -203,6 +204,7 @@ if(EVENFLOW_WITH_JACK)
         src/curve_view.cpp
         src/clip_curves.cpp
         src/lane_rows.cpp
+        src/tempo_rows.cpp
         src/timeline_view.cpp
         src/modulation_view.cpp
         src/problem_list.cpp
