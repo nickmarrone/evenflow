@@ -13,7 +13,7 @@ It remembers what it found, so only the first start takes long. To add a folder 
 
 ## The chain
 
-Click a track's name, and the detail area shows its chain: the devices that the sound goes through, from left to right.
+Click a track's name, and the tab **Chain** in the lower area shows its chain: the devices that the sound goes through, from left to right.
 
 ![The chain of a MIDI Track](pictures/chain.png)
 
@@ -24,7 +24,7 @@ Click a track's name, and the detail area shows its chain: the devices that the 
 - **Editor** opens the plugin's own window.
 - **Parameters...** opens a list of all its settings. Those that you choose [for its panel](#the-parameter-list) are on the card too.
 
-The strip beside the tabs shows the whole chain, with a frame around what is in sight. Click a device there to go to it. When you make the detail area taller, by dragging the handle beside **+ Device** or with **Fill**, the effects show their pictures.
+The strip beside the tabs shows the whole chain, with a frame around what is in sight. Click a device there to go to it. When you make the lower area taller, by dragging the handle beside **+ Device** or with **Fill**, the effects show their pictures.
 
 The chain scrolls sideways when it is longer than the window. Plugins load in the background, so a big one can take a moment to sound. Evenflow evens out the delay that some plugins add, so that all tracks stay together.
 
@@ -71,7 +71,7 @@ Plugins run outside Evenflow, in a process called a **Sandbox**. If one crashes,
 
 ![The message about it](pictures/trouble-problems.png)
 
-Click **Reload** on its card, or click the message. The plugin comes back with the settings it had at the last save or autosave.
+Click **Reload** on its card, or beside the message in the [list of problems](troubleshooting.md). The plugin comes back with the settings it had at the last save or autosave.
 
 By default all plugins share one Sandbox, which costs the least computing power. If one plugin crashes often, give it a process of its own: in **Settings... > Plugins**, tick **run alone** beside it. Or choose *A process for each plugin* for all of them.
 

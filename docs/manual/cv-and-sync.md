@@ -54,7 +54,7 @@ Evenflow sends a constant 0 V for the reference note, so tune the oscillator to 
 
 ## Send a steady or moving voltage
 
-Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then **Map here** on the device, and the LFO becomes a modulation source for your rack. How far it moves the voltage is the amount of the [mapping](modulation.md): make it smaller to turn the LFO down, and negative to invert it.
+Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then the frame around the **Level**, and the LFO becomes a modulation source for your rack. How far it moves the voltage is the amount of the [mapping](modulation.md): make it smaller to turn the LFO down, and negative to invert it.
 
 The sound and the notes of the track pass through the device unchanged.
 

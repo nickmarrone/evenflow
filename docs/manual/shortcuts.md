@@ -22,6 +22,7 @@
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save as a new folder |
 | Ctrl+, | Settings |
+| Ctrl+L | Let the lower area fill the window, and back |
 | Ctrl+Shift+E | Hide or show the plugins' windows |
 | Ctrl+Q | Quit |
 
@@ -94,7 +95,7 @@ Every control has a name, and says its value and its state. On Windows and macOS
 | Click a name | Select |
 | Ctrl+click or Shift+click a track's name | Select several |
 | Drop a track on the middle of a Group's name | Put it into the Group |
-| Click the square of an empty Slot | Stop the track |
+| Click the square of an empty Slot, or beside a track's name | Stop the track |
 | Double-click a name | Rename |
 | Click an empty Slot | Import an audio file, or make a MIDI clip |
 | Drag a clip, a track or a Scene | Move it |
@@ -108,9 +109,9 @@ Every control has a name, and says its value and its state. On Windows and macOS
 
 | Gesture | |
 | --- | --- |
-| Shift+click on **Solo** | Solo this track too, beside the others |
-| Ctrl+click on a Return's **Solo** | Never silence it for another track's solo |
-| Click the box beside a meter | Clear the mark that says it was over 0 dB |
+| Shift+click on **S** | Solo this track too, beside the others |
+| Ctrl+click on a Return's **S** | Never silence it for another track's solo |
+| Click the box over a meter | Clear the mark that says it was over 0 dB |
 
 ## The waveform
 
@@ -151,10 +152,10 @@ Every control has a name, and says its value and its state. On Windows and macOS
 | Drag a band of the parametric EQ | Frequency and gain |
 | Wheel over a band | Q |
 
-## The problems area
+## The list of problems
 
 | Gesture | |
 | --- | --- |
-| Click a message | Do something about it where Evenflow can, such as reload a plugin or link a file; otherwise dismiss it |
-| Right-click a message | Dismiss it |
-| Wheel | Scroll, when there are more than fit |
+| Click the message at the left of the status bar | Open the list, or close it |
+| Click the button of a problem | Do something about it, such as reload a plugin or link a file |
+| Click the cross | Dismiss it |

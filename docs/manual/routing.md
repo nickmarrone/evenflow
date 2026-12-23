@@ -19,7 +19,7 @@ A **Group** is a track that holds other tracks and mixes them. Its volume, its e
 | Undo the Group and keep its tracks | Select it and press Ctrl+Shift+G |
 | Add an empty Group | **+ Track > Add Group** |
 
-A Group has no clips of its own. A filled Slot in its column launches that row of its tracks, and its **Stop** stops them all. Deleting a Group deletes what is in it. Groups can hold Groups.
+A Group has no clips of its own. A filled Slot in its column launches that row of its tracks, and the square beside its name stops them all. Deleting a Group deletes what is in it. Groups can hold Groups.
 
 ## Returns and Sends
 
@@ -37,7 +37,7 @@ A Return has Sends as well, also to itself. Such a loop comes round one audio bu
 
 A soloed track is heard with everything on its way: its Groups with their effects, and the Returns it sends to, but from those only its own part. Soloing a Return lets you hear what all the tracks send to it.
 
-Ctrl+click on a Return's **Solo** keeps it from ever being silenced by another track's solo.
+Ctrl+click on a Return's **S** keeps it from ever being silenced by another track's solo.
 
 ## Where a track's sound goes
 
@@ -68,7 +68,7 @@ Some Instruments, such as drum machines, have an output for each sound. Click **
 
 ### Notes from another track
 
-On the card **MIDI in**, the box with the ports also lists the other MIDI Tracks: the track then plays what that one plays, for a second sound on the same notes. On the card **MIDI out** of a track without an Instrument, choose another MIDI Track and a channel, so that several tracks play one plugin.
+Under **Notes in**, at the left of the chain, the box with the ports also lists the other MIDI Tracks: the track then plays what that one plays, for a second sound on the same notes. Under **Notes out** of a track without an Instrument, choose another MIDI Track and a channel, so that several tracks play one plugin.
 
 ## Sidechains
 

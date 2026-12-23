@@ -1,8 +1,8 @@
 # Audio clips
 
-Select a clip in the Grid, and the detail area shows its settings and its sound.
+Select a clip in the Grid, and the tab **Clip** in the lower area shows its settings and its sound.
 
-![An audio clip in the detail area](pictures/clip.png)
+![An audio clip in the lower area](pictures/clip.png)
 
 ## Import a file
 
@@ -47,8 +47,10 @@ For example, to straighten a drummer who drifts: choose **Set downbeat here** on
 | Setting | |
 | --- | --- |
 | **Name**, **Colour** | Only for you; the file keeps its name. *Track's colour* follows the track |
-| **Launch** | A [launch quantization](grid.md#when-a-launch-takes-effect) of its own, or *Global* |
-| Time signature | How the clip counts its bars on screen. It does not change the sound |
+| **Mode** | Its [launch mode](grid.md#what-holding-the-triangle-does) |
+| **At** | A [launch quantization](grid.md#when-a-launch-takes-effect) of its own, or *Global* |
+| **Signature** | How the clip counts its bars on screen. It does not change the sound |
+| **Legato**, **Next Action** | See [What holding the triangle does](grid.md#what-holding-the-triangle-does) and [Next Actions](grid.md#next-actions) |
 | **Active** | Off, the clip does not play when it is launched |
 | **Start**, **End** | The part of the file that plays, as bar.beat: `3.1` is the start of bar 3 |
 | **Loop**, **from**, **for** | The part that repeats, and its length: type `2 bars`, or a number of beats. The clip plays from its start into the loop and stays there |
@@ -56,7 +58,7 @@ For example, to straighten a drummer who drifts: choose **Set downbeat here** on
 | **Declick** | Short fades where the clip starts, ends and is cut, so that nothing clicks. Turn it off if it softens a drum hit |
 | **Gain** | Down to silence, and up to +24 dB |
 | **Transpose**, **Detune** | The pitch, by up to 48 semitones and 50 cents either way. They need *High quality* |
-| **Keep formants** | Keeps a voice sounding like the same person when you move its pitch |
+| **Formants** | Keeps a voice sounding like the same person when you move its pitch |
 | **Tempo**, **/2**, **x2**, **Fit to bars** | See [above](#the-clips-own-tempo) |
 
-On the waveform, the gold bar at the top is the loop, and what lies outside the start and end is dimmed. You set them by typing, not by dragging.
+Over the waveform, the light bar is the loop, and what lies outside the start and end is dimmed. You set them by typing, not by dragging.

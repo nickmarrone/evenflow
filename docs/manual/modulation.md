@@ -22,6 +22,9 @@ Click a Source, and the **Source** tab at the bottom of the window shows its set
 
 1. Click a track's name, then **+ Add** beside *This track* in the left panel, and choose **LFO**. **+ Source** in the Source tab does the same.
 2. Click **Map**. Every control that the LFO can move now has a frame in its colour, with a plus. Should you change your mind, press Esc or click **Cancel mapping**.
+
+   ![While the LFO waits, what it can move has a frame](pictures/mapping.png)
+
 3. Click a control with a frame, such as a track's volume. The LFO starts to move it.
 4. On the right of the Source tab, the line with the control's name shows how far the LFO moves it. Change the strength.
 
@@ -69,6 +72,8 @@ A control that is moved shows the tag of the Source beside it. Hatching shows ho
 A mapping that says how late it is moves something that is heard before the sound the Modulator listens to.
 
 ## Patch view
+
+![Patch view: a cable from the LFO to the volume that it moves](pictures/patch-view.png)
 
 Click **Patch view**, at the right of the top bar, to see the mappings as cables. Every Source and every control that can be moved then has a jack.
 
