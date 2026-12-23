@@ -584,6 +584,54 @@ std::string TimelineEditor::duplicate()
     return refused;
 }
 
+std::string TimelineEditor::crop()
+{
+    constexpr const char* none = "Select time over the clips to crop first.";
+    if (!time()) {
+        return none;
+    }
+    std::vector<std::pair<ClipId, std::pair<Tick, Tick>>> trims;
+    for (const TrackId track : time_->tracks) {
+        for (const TimelineClip& clip : project_.track(track).timeline) {
+            const Tick start = std::max(clip.position, time_->from);
+            const Tick end = std::min(end_of(clip), time_->to);
+            if (start < end) {
+                trims.push_back({clip.id(), {start, end}});
+            }
+        }
+    }
+    if (trims.empty()) {
+        return none;
+    }
+    return editor_.edit("Crop", [&] {
+        for (const auto& [clip, edges] : trims) {
+            project_.trim_clip(clip, edges.first, edges.second);
+        }
+    });
+}
+
+std::string TimelineEditor::insert_time()
+{
+    if (!time()) {
+        return "Select as much time as to insert first.";
+    }
+    return editor_.edit("Insert Time",
+                        [&] { project_.insert_time(time_->from, time_->to - time_->from); });
+}
+
+std::string TimelineEditor::remove_time()
+{
+    if (!time()) {
+        return "Select the time to remove first.";
+    }
+    std::string refused =
+        editor_.edit("Remove Time", [&] { project_.remove_time(time_->from, time_->to); });
+    if (refused.empty()) {
+        time_.reset(); // what is there now is something else
+    }
+    return refused;
+}
+
 std::string TimelineEditor::paste(const CopiedClips& clips)
 {
     if (clips.rows.empty()) {

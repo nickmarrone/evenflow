@@ -201,3 +201,34 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
     app.pick_from_menu({"Edit", "Delete"});
     app.wait_gone(clip("Chords"));
 }
+
+TEST_CASE("Clips are cropped, and time inserted and removed, from the Edit menu",
+          "[ui][TED-8][TED-16]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    const Path clips{"Timeline", "component:Clips"};
+    const Part all = app.part(clips);
+    const Part wash = app.part(clip("Wash")); // bars 9 to 17
+    const auto select_bars = [&](int from, int count) {
+        const int x = wash.x - all.x + (from - 9) * a_bar + 2;
+        const int y = wash.y - all.y + 38;
+        app.drag_at(clips, {x, y}, {x + count * a_bar, y});
+        app.wait_for(time_selected);
+    };
+    select_bars(11, 2);
+    app.press("ctrl+shift+x");
+    app.wait_value(clip("Wash"), "notes, at 11.1.1");
+    CHECK(app.part(clip("Wash")).width == 2 * a_bar - 1);
+    app.pick_from_menu({"Edit", "Undo Crop"});
+    app.wait_value(clip("Wash"), "notes, at 9.1.1");
+
+    // Before all of it, on every track.
+    select_bars(8, 1);
+    app.press("ctrl+i");
+    app.wait_value(clip("Wash"), "notes, at 10.1.1");
+    app.wait_value(clip("Chords"), "notes, off, at 10.1.1");
+    app.pick_from_menu({"Edit", "Remove Time"});
+    app.wait_value(clip("Wash"), "notes, at 9.1.1");
+    app.wait_value(clip("Chords"), "notes, off, at 9.1.1");
+}

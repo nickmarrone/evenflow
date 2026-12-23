@@ -471,3 +471,21 @@ TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][
     app.wait_until({"Grid", "slot:MIDI 1, 1"}, "plays", [](const Part& part) { return part.on; });
     app.wait_until({"Grid", "slot:MIDI 1, 2"}, "plays", [](const Part& part) { return part.on; });
 }
+
+TEST_CASE("A part of the waveform is selected, and the clip cropped to it", "[ui][TED-8]")
+{
+    AppWindow app;
+    import_tone(app);
+    const Path part{"component:Clip", "Waveform", "time selection:Selected part"};
+    // Eight beats in 668 points.
+    app.drag_at(waveform, {170, 100}, {500, 100});
+    app.wait_value(part, "25.0 % to 75.0 %");
+    app.press("shift+right");
+    app.wait_value(part, "25.0 % to 87.5 %");
+    app.press("ctrl+shift+x");
+    app.wait_gone(part);
+    app.wait_value({"component:Clip", "Waveform", "marker:Start"}, "25.0 %");
+    app.wait_value({"component:Clip", "Waveform", "marker:End"}, "87.5 %");
+    app.pick_from_menu({"Edit", "Undo Crop"});
+    app.wait_value({"component:Clip", "Waveform", "marker:End"}, "100.0 %");
+}

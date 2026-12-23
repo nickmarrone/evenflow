@@ -150,6 +150,10 @@ public:
     // nothing.
     std::string set_position(const Target& target, Field field, const std::string& text);
     std::string set_loop(const Target& target, bool loop);
+    // Sets start and end of an audio clip to two places on its waveform, from 0 to 1 (TED-8).
+    std::string crop(const Target& target, double from, double to);
+    // The beat nearest to such a place, for a clip that has beats.
+    [[nodiscard]] double beat_near(const Target& target, double position) const;
 
     // A clip is always called something: an empty name changes nothing.
     std::string set_name(const Target& target, const std::string& name);

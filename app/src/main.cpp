@@ -569,6 +569,25 @@ public:
         copy();
         grid_.show_message(timeline_editor_.remove("Cut"));
     }
+    // What is selected of the Timeline's time, or in the clip that the lower area shows.
+    [[nodiscard]] bool can_crop()
+    {
+        return time_selected() || (part() == Part::other && clip_.can_crop());
+    }
+    void crop()
+    {
+        if (time_selected()) {
+            grid_.show_message(timeline_editor_.crop());
+        } else {
+            clip_.crop();
+        }
+    }
+    [[nodiscard]] bool time_selected()
+    {
+        return on_clips() && timeline_editor_.time().has_value();
+    }
+    void insert_time() { grid_.show_message(timeline_editor_.insert_time()); }
+    void remove_time() { grid_.show_message(timeline_editor_.remove_time()); }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
 
     [[nodiscard]] bool can_copy()
@@ -875,6 +894,9 @@ enum CommandId : juce::CommandID {
     copy_command,
     paste_command,
     split_command,
+    crop_command,
+    insert_time_command,
+    remove_time_command,
     delete_command,
     group_command,
     ungroup_command,
@@ -935,6 +957,9 @@ public:
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, split_command);
+            menu.addCommandItem(&commands_, crop_command);
+            menu.addCommandItem(&commands_, insert_time_command);
+            menu.addCommandItem(&commands_, remove_time_command);
             menu.addCommandItem(&commands_, delete_command);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
@@ -1264,7 +1289,8 @@ public:
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
-                           split_command, delete_command,
+                           split_command, crop_command, insert_time_command,
+                           remove_time_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command, fill_command,
@@ -1476,6 +1502,28 @@ public:
             info.addDefaultKeypress('e', command);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case crop_command:
+            info.setInfo("Crop",
+                         "Trims the clips in a time selection to it, or a clip to what is "
+                         "selected in it",
+                         "Edit", 0);
+            info.addDefaultKeypress('x', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(main_view() != nullptr && main_view()->can_crop());
+            break;
+        case insert_time_command:
+            info.setInfo("Insert Time",
+                         "Puts as much empty time as is selected before it, on all tracks of the "
+                         "Timeline",
+                         "Edit", 0);
+            info.addDefaultKeypress('i', command);
+            info.setActive(main_view() != nullptr && main_view()->time_selected());
+            break;
+        case remove_time_command:
+            info.setInfo("Remove Time",
+                         "Takes the time selected out of all tracks of the Timeline", "Edit", 0);
+            info.addDefaultKeypress('i', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(main_view() != nullptr && main_view()->time_selected());
+            break;
         case copy_command:
             info.setInfo("Copy", "Copies the selected clips, tracks, devices or Modulator", "Edit", 0);
             info.addDefaultKeypress('c', command);
@@ -1621,6 +1669,15 @@ public:
             } else if (main_view() != nullptr) {
                 main_view()->cut_clips();
                 commands_.commandStatusChanged();
+            }
+            return true;
+        case crop_command:
+        case insert_time_command:
+        case remove_time_command:
+            if (main_view() != nullptr) {
+                info.commandID == crop_command          ? main_view()->crop()
+                : info.commandID == insert_time_command ? main_view()->insert_time()
+                                                        : main_view()->remove_time();
             }
             return true;
         case split_command:

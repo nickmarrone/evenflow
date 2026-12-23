@@ -459,3 +459,81 @@ TEST_CASE("Random edits keep the Timeline in order, and change only what they ar
         }
     }
 }
+
+TEST_CASE("Time is inserted on all tracks, and removed again", "[engine][TED-16]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    project.set_tempo(Tempo::from_bpm(131.0));
+    const Tempo tempo = project.tempo();
+    const ClipId across = project.copy_to_timeline(sound.source, sound.track, bar);
+    const ClipId frames = project.copy_to_timeline(sound.source, sound.track, 4 * bar);
+    project.set_clip_stretch(frames, false);
+    project.set_clip_region(frames, 500, 90'000);
+    const TrackId keys = project.add_midi_track("Keys");
+    const ClipId phrase = project.create_midi_clip(keys, 0).id;
+    (void)project.copy_to_timeline(phrase, keys, bar);
+    (void)project.copy_to_timeline(phrase, keys, 6 * bar);
+    project.set_loop_range({bar, 3 * bar});
+    const Tick at = GENERATE(as<Tick>{}, 0, bar, bar + quarter + 77, 2 * bar, 4 * bar + 2 * quarter + 5);
+    CAPTURE(at);
+    const std::vector<Heard> before = heard(project.track(sound.track), 10 * bar, tempo, 101);
+    const std::vector<Heard> notes = heard(project.track(keys), 10 * bar, tempo, 101);
+    const LoopRange loop = project.loop_range();
+    const Project as_it_was = project;
+
+    project.insert_time(at, 3 * bar);
+    check_order(project);
+    for (Tick tick = 0; tick < 13 * bar; tick += 101) {
+        CAPTURE(tick);
+        for (const TrackId track : {keys, sound.track}) {
+            const Heard now = heard_at(project.track(track), tick, tempo);
+            if (tick >= at + 4 && tick < at + 3 * bar) {
+                REQUIRE_FALSE(now.has_value());
+            } else if (tick < at || tick >= at + 3 * bar) {
+                const Heard was = heard_at(as_it_was.track(track), tick < at ? tick : tick - 3 * bar, tempo);
+                REQUIRE(now.has_value() == was.has_value());
+                REQUIRE((!now || std::abs(now->second - was->second) <= 1));
+            }
+        }
+    }
+    CHECK(project.loop_range().start == (bar >= at ? 4 * bar : bar));
+    CHECK(project.loop_range().end == (3 * bar > at ? 6 * bar : 3 * bar));
+
+    project.remove_time(at, at + 3 * bar);
+    check_order(project);
+    CHECK(project.loop_range() == loop);
+    CHECK(heard(project.track(keys), 10 * bar, tempo, 101) == notes);
+    const auto after = heard(project.track(sound.track), 10 * bar, tempo, 101);
+    for (std::size_t n = 0; n < after.size(); ++n) {
+        REQUIRE(after[n].has_value() == before[n].has_value());
+        if (after[n]) {
+            // A piece of plain audio is counted in whole frames from its own start.
+            REQUIRE(std::abs(after[n]->second - before[n]->second) <= 1);
+        }
+    }
+    // But for the cut it is the same document.
+    const auto& timeline = project.track(sound.track).timeline;
+    std::size_t pieces = 0;
+    for (std::size_t n = 0; n + 1 < timeline.size(); ++n) {
+        pieces += plays_on_into(timeline[n], timeline[n + 1], tempo) ? 1U : 0U;
+    }
+    CHECK(timeline.size() - pieces == 2);
+    CHECK(timeline.front().id() == across);
+}
+
+TEST_CASE("Time that is removed takes what is in it along", "[engine][TED-16]")
+{
+    Notebook book;
+    (void)book.put("First", 0, 2 * bar);
+    (void)book.put("Gone", 3 * bar, bar);
+    (void)book.put("Last", 6 * bar, 2 * bar);
+    book.project.set_loop_range({3 * bar, 4 * bar});
+    book.project.remove_time(bar, 7 * bar);
+    REQUIRE(book.clips().size() == 2);
+    CHECK(book.clips()[0].end(book.project.tempo()) == bar);
+    CHECK(book.clips()[1].position == bar);
+    CHECK(book.clips()[1].midi_clip->start == 2 * bar);
+    CHECK(book.project.loop_range() == LoopRange{bar, bar + LoopRange::least});
+    CHECK_THROWS_AS(book.project.insert_time(-1, bar), std::invalid_argument);
+}

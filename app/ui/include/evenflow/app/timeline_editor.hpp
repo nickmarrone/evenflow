@@ -119,6 +119,12 @@ public:
     [[nodiscard]] CopiedClips copied();
     std::string remove(const char* name = "Delete");
     std::string duplicate();
+    // Of a time selection: trims its clips to it, and changes nothing else (TED-8).
+    std::string crop();
+    // Puts as much empty time as is selected before it on all tracks, or takes it out of all of
+    // them (TED-16).
+    std::string insert_time();
+    std::string remove_time();
     // At the position, from the selected track on down (TED-15). What was pasted is selected.
     std::string paste(const CopiedClips& clips);
 

@@ -378,3 +378,34 @@ TEST_CASE("Random edits of the Timeline are undone and redone, and saved as they
     }
     CHECK(project_document(rig.project) == documents.back());
 }
+
+TEST_CASE("Clips are cropped to a time selection, and time is inserted and removed",
+          "[app][TED-8][TED-16]")
+{
+    Rig rig;
+    (void)rig.put(rig.keys, 0);
+    (void)rig.put(rig.keys, 3 * bar);
+    (void)rig.put(rig.bass, bar);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.crop() == "Select time over the clips to crop first.");
+    CHECK(edits.insert_time() == "Select as much time as to insert first.");
+    CHECK(edits.remove_time() == "Select the time to remove first.");
+
+    edits.select_time(bar, 2 * bar, 0, 2);
+    CHECK(edits.crop().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar, 2 * bar}, {3 * bar, 5 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{bar, 2 * bar}});
+    REQUIRE(rig.editor.undo());
+
+    // On all tracks, whichever are selected.
+    edits.select_time(bar, 2 * bar, 0, 0);
+    CHECK(edits.insert_time().empty());
+    CHECK(rig.on(rig.keys) == Spans{{0, bar}, {2 * bar, 3 * bar}, {4 * bar, 6 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 4 * bar}});
+    CHECK(edits.time().has_value()); // the empty time
+    CHECK(edits.remove_time().empty());
+    CHECK_FALSE(edits.time().has_value());
+    CHECK(rig.on(rig.keys) == Spans{{0, bar}, {bar, 2 * bar}, {3 * bar, 5 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{bar, 3 * bar}});
+}

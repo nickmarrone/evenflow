@@ -793,6 +793,13 @@ public:
     ClipId place_clip(TrackId track, TimelineClip clip, Tick position);
     // Takes what is from `from` up to `to` out of a track's Timeline.
     void clear_timeline(TrackId track, Tick from, Tick to);
+    // Puts `length` ticks with nothing in them at `at` on every track (TED-16). What is from
+    // there on comes later, a clip across it is cut in two, and the loop range moves along or
+    // gets longer. Throws std::invalid_argument for a place or a length below 0.
+    void insert_time(Tick at, Tick length);
+    // Takes the time from `from` up to `to` out of every track, with what is in it; what is
+    // after it comes sooner. The loop range stays as long as it has to be, at least.
+    void remove_time(Tick from, Tick to);
     // Cuts a clip in two at `at`, and returns the second, which goes on where the first now
     // ends: that is not heard (TLN-8). None if `at` is not inside the clip.
     std::optional<ClipId> split_clip(ClipId clip, Tick at);

@@ -3200,6 +3200,67 @@ void Project::clear_timeline(TrackId track, Tick from, Tick to)
                [this] { return ClipId{new_id()}; });
 }
 
+void Project::insert_time(Tick at, Tick length)
+{
+    if (at < 0 || length < 0) {
+        throw std::invalid_argument("Project: time is inserted at tick 0 or later");
+    }
+    if (length == 0) {
+        return;
+    }
+    for (Track& track : tracks_) {
+        std::vector<TimelineClip>& timeline = track.timeline;
+        // The last one that begins before is the only one that can be heard across it.
+        const auto next =
+            std::ranges::lower_bound(timeline, at, {}, &TimelineClip::position);
+        if (next != timeline.begin()) {
+            const ClipId across = std::prev(next)->id();
+            const bool cut_short = next != timeline.end() && next->position == at;
+            if (cut_short && std::prev(next)->end(tempo_) > at) {
+                if (auto heard = with_edges(*std::prev(next), std::prev(next)->position, at,
+                                            tempo_)) {
+                    *std::prev(next) = std::move(*heard);
+                }
+            } else {
+                (void)split_clip(across, at);
+            }
+        }
+        for (TimelineClip& clip : timeline) {
+            if (clip.position >= at) {
+                clip.position += length;
+            }
+        }
+    }
+    if (loop_range_.start >= at) {
+        loop_range_.start += length;
+    }
+    if (loop_range_.end > at) {
+        loop_range_.end += length;
+    }
+}
+
+void Project::remove_time(Tick from, Tick to)
+{
+    from = std::max<Tick>(from, 0);
+    if (from >= to) {
+        return;
+    }
+    const Tick length = to - from;
+    for (Track& track : tracks_) {
+        clear_timeline(track.id, from, to);
+        for (TimelineClip& clip : track.timeline) {
+            if (clip.position >= to) {
+                clip.position -= length;
+            }
+        }
+    }
+    const auto after = [&](Tick tick) {
+        return tick <= from ? tick : std::max(tick - length, from);
+    };
+    loop_range_.start = after(loop_range_.start);
+    loop_range_.end = std::max(after(loop_range_.end), loop_range_.start + LoopRange::least);
+}
+
 std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
 {
     TimelineClip* const there = placed(clip);

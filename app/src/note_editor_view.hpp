@@ -60,6 +60,9 @@ public:
 
     // Called regularly: follows the model, repainting if what is shown has
     // changed.
+    // Around the selected notes (TED-8).
+    [[nodiscard]] bool can_crop() const { return model_.selected_count() > 0; }
+    void crop() { apply(model_.crop(model_.view().target)); }
     void refresh();
 
     // Told what an edit said, when it was not done.
