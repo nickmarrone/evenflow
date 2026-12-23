@@ -33,7 +33,7 @@ constexpr int clip_width = 140;
 constexpr int plays_width = 120;
 constexpr int stretch_width = 182;
 constexpr int launch_width = 184;
-constexpr int curve_width = 62; // beside the length of a fade
+constexpr int curve_width = 56; // beside the length of a fade
 // Over the waveform: the ruler, and the strip that shows what loops.
 constexpr int ruler_height = 18;
 constexpr int loop_height = 10;
@@ -567,7 +567,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
                   [this, edge](const ClipModel::Target& target, const std::string& text) {
                       return model_.set_fade_curve(target, edge, text);
                   });
-        field->row.keep(curve_width);
+        field->row.keep(curve_width + 4);
     }
     add_field(crossfade_, "Crossfade",
               "Over how long the clip gives way to the one that begins where it ends; 0 for not "

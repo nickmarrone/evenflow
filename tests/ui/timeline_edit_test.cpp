@@ -360,13 +360,15 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     app.press("ctrl+e");
     app.press("escape");
     app.wait_gone(time_selected);
-    app.click_at(clips, {corner.x + a_bar / 2, corner.y + 14}); // the first of them
+    const Point first{corner.x + a_bar / 2, corner.y + 14}; // of them
+    app.click_at(clips, first);
     app.pick_from_menu({"Edit", "Crossfade"});
     app.wait_value(field("Crossfade"), "1 beat");
     app.choose({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
     app.wait_value({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
     app.enter(field("Crossfade"), "2 beats");
     app.wait_value(field("Crossfade"), "2 beats");
+    app.click_at(clips, first);
     app.pick_from_menu({"Edit", "Crossfade"});
     app.wait_value(field("Crossfade"), "0");
 }
