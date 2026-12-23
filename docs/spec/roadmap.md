@@ -43,10 +43,13 @@ Detailed in [m3/](m3/README.md).
 
 ## Milestone 4: recording
 
-- Audio and MIDI recording into Slots and the Timeline, with monitoring and count-in.
-- Takes and comping.
+Detailed in [m4/](m4/README.md), a draft that is not agreed yet.
+
+- Audio and MIDI recording into Slots and the Timeline, with monitoring, count-in and punching, placed by the measured latency.
+- Takes, and choosing from them.
+- Playing long files from the disk.
 - Automatic transient and tempo detection; a slice Stretch mode for drums; final names for the Stretch modes.
-- External instrument and external effect devices.
+- Hardware Instruments and Hardware Effects, in time with the mix; export in real time through them.
 - The oscillator tuner, calibrating a whole CV chain per voice.
 
 ## Milestone 5: performance and the rest of the toolbox
