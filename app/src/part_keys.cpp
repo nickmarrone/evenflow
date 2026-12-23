@@ -217,19 +217,21 @@ void PartKeys::to_selected()
     }
 }
 
+void PartKeys::to(const PaintedPart& part)
+{
+    role_ = part.role;
+    name_ = part.name;
+    place_ = part.bounds.getCentre();
+    key_mouse::keys_went();
+    if (auto* const handler = view_.getAccessibilityHandler()) {
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+}
+
 bool PartKeys::key_pressed(const juce::KeyPress& key)
 {
     const auto parts = all();
     const auto now = part();
-    const auto go_to = [this](const PaintedPart& to) {
-        role_ = to.role;
-        name_ = to.name;
-        place_ = to.bounds.getCentre();
-        key_mouse::keys_went();
-        if (auto* const handler = view_.getAccessibilityHandler()) {
-            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
-        }
-    };
     const auto mods = key.getModifiers();
     if (const auto arrow = arrow_of(key); arrow && !mods.isCommandDown() && !mods.isShiftDown()) {
         if (parts.empty()) {
@@ -237,7 +239,7 @@ bool PartKeys::key_pressed(const juce::KeyPress& key)
         }
         if (!now) {
             const auto selected = std::ranges::find(parts, true, &PaintedPart::selected);
-            go_to(selected != parts.end() ? *selected : parts.front());
+            to(selected != parts.end() ? *selected : parts.front());
             return true;
         }
         if (mods.isAltDown()) {
@@ -260,7 +262,7 @@ bool PartKeys::key_pressed(const juce::KeyPress& key)
             }
         }
         if (best != nullptr) {
-            go_to(*best);
+            to(*best);
         }
         return true;
     }

@@ -139,6 +139,8 @@ public:
     std::string move_by(int steps, int rows, const timeline_layout::Sight& sight);
     // Trims or slides those selected by a step.
     std::string change_by(Grip grip, int steps, const timeline_layout::Sight& sight);
+    // From where to where the time selection goes, or the clips selected; none without either.
+    [[nodiscard]] std::optional<engine::LoopRange> selected_range();
     std::string split(); // at the position, or at both ends of the time selection (TED-7)
     [[nodiscard]] CopiedClips copied();
     std::string remove(const char* name = "Delete");

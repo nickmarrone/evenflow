@@ -200,9 +200,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-134 | `app/find_test.cpp`, `ui/find_test.cpp` |
 | UI-135 | `ui/timeline_view_test.cpp` |
 | UI-136 | `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
-| UI-137 | Not built yet: #440 |
-| UI-138 | Not built yet: #440 |
-| UI-139 | Not built yet: #440 |
+| UI-137 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
+| UI-138 | `ui/timeline_keys_test.cpp` |
+| UI-139 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
 
 ## Acceptance
 
@@ -211,7 +211,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TEST-13 | `engine/timeline_playback_test.cpp` |
 | TEST-14 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp` |
 | TEST-15 | `engine/audio_file_writer_test.cpp`, `engine/timeline_export_test.cpp` |
-| TEST-16 | Not built yet: #440 |
+| TEST-16 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
 | TEST-17 | `plugins/plugin_transport_test.cpp`, `plugins/export_plugins_test.cpp` |
 | 29 | Not built yet: #442 |
 | 30 | Not built yet: #442 |

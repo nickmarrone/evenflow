@@ -128,7 +128,8 @@ public:
         : choices_(choices), keep_choices_(std::move(keep_choices)),
           session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
-          perform_model_(open.perform), timeline_editor_(open.timeline_editor),
+          perform_model_(open.perform), timeline_model_(open.timeline),
+          timeline_editor_(open.timeline_editor),
           consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
@@ -681,6 +682,22 @@ public:
     {
         timeline_editor_.set_automation_follows(session_.automation_follows());
     }
+    [[nodiscard]] std::optional<engine::LoopRange> selected_range()
+    {
+        return timeline_editor_.selected_range();
+    }
+    void loop_selection()
+    {
+        if (const auto range = selected_range()) {
+            grid_.show_message(timeline_model_.set_loop_range(*range));
+        }
+    }
+    void switch_loop() { timeline_model_.set_loops(!timeline_model_.loops()); }
+    void go_to_end() { timeline_model_.locate(timeline_model_.end()); }
+    void go_to_start() { timeline_model_.locate(0); }
+    void back_to_timeline() { grid_.selected_back_to_timeline(); }
+    [[nodiscard]] bool can_release() const { return modulation_model_.holds_any(); }
+    void release_all() { modulation_model_.release_all(); }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
@@ -997,6 +1014,7 @@ private:
     ModulationModel& modulation_model_;
     LanesModel& lanes_model_;
     PerformModel& perform_model_;
+    TimelineModel& timeline_model_;
     TimelineEditor& timeline_editor_;
     Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
@@ -1027,6 +1045,14 @@ enum CommandId : juce::CommandID {
     export_command,
     collect_command,
     play_stop_command,
+    record_command,
+    to_start_command,
+    to_end_command,
+    loop_command,
+    loop_selection_command,
+    back_command,
+    release_command,
+    lanes_command,
     launch_command,
     stop_all_command,
     all_back_command,
@@ -1120,6 +1146,18 @@ public:
             timeline.addSeparator();
             timeline.addCommandItem(&commands_, automation_follows_command);
             menu.addSubMenu("Clips and Time", timeline);
+            juce::PopupMenu playing;
+            playing.addCommandItem(&commands_, record_command);
+            playing.addSeparator();
+            playing.addCommandItem(&commands_, to_start_command);
+            playing.addCommandItem(&commands_, to_end_command);
+            playing.addCommandItem(&commands_, loop_command);
+            playing.addCommandItem(&commands_, loop_selection_command);
+            playing.addSeparator();
+            playing.addCommandItem(&commands_, back_command);
+            playing.addCommandItem(&commands_, release_command);
+            playing.addCommandItem(&commands_, lanes_command);
+            menu.addSubMenu("Timeline", playing);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();
@@ -1438,13 +1476,30 @@ public:
         });
     }
 
+    // The keys of the Timeline (UI-137).
+    static void on_timeline(juce::CommandID id, MainView& view)
+    {
+        switch (id) {
+        case to_start_command: view.go_to_start(); break;
+        case to_end_command: view.go_to_end(); break;
+        case loop_command: view.switch_loop(); break;
+        case loop_selection_command: view.loop_selection(); break;
+        case back_command: view.back_to_timeline(); break;
+        case release_command: view.release_all(); break;
+        case lanes_command: view.timeline().switch_lanes(); break;
+        default: break;
+        }
+    }
+
     // ---- The menus (ApplicationCommandTarget) -------------------------------
 
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
-                           play_stop_command,
+                           play_stop_command, record_command, to_start_command, to_end_command,
+                           loop_command, loop_selection_command, back_command, release_command,
+                           lanes_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
@@ -1613,7 +1668,58 @@ public:
         case all_back_command:
             info.setInfo("All Back to Timeline",
                          "Brings all tracks back from the Grid to their Timeline", "Edit", 0);
+            info.addDefaultKeypress('b', command | juce::ModifierKeys::shiftModifier);
             info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
+            break;
+        case record_command:
+            info.setInfo("Record", "Writes what the Grid plays, and moves of controls, into the Timeline",
+                         "Edit", 0);
+            info.addDefaultKeypress('r', command);
+            info.setTicked(session_ != nullptr
+                           && session_->recorder().state() != RecordModel::State::off);
+            info.setActive(session_ != nullptr);
+            break;
+        case to_start_command:
+            info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::homeKey, 0);
+            info.setActive(main_view() != nullptr);
+            break;
+        case to_end_command:
+            info.setInfo("Go to End", "Goes to the end of the last clip of the Timeline", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::endKey, 0);
+            info.setActive(main_view() != nullptr);
+            break;
+        case loop_command:
+            info.setInfo("Loop", "Plays the loop range round and round", "Edit", 0);
+            info.addDefaultKeypress('l', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(main_view() != nullptr && session_->project().loops());
+            info.setActive(main_view() != nullptr);
+            break;
+        case loop_selection_command:
+            info.setInfo("Loop Range to Selection",
+                         "Sets the loop range to the time or the clips selected", "Edit", 0);
+            info.addDefaultKeypress('l', command | juce::ModifierKeys::altModifier);
+            info.setActive(choices_.timeline && main_view() != nullptr
+                           && main_view()->selected_range().has_value());
+            break;
+        case back_command:
+            info.setInfo("Back to Timeline",
+                         "Brings the selected tracks back from the Grid to their Timeline", "Edit", 0);
+            info.addDefaultKeypress('b', command);
+            info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
+            break;
+        case release_command:
+            info.setInfo("Release All",
+                         "Gives every control taken over by hand back to its Range mapping or its "
+                         "automation",
+                         "Edit", 0);
+            info.addDefaultKeypress('r', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(main_view() != nullptr && main_view()->can_release());
+            break;
+        case lanes_command:
+            info.setInfo("Lanes", "Shows the lanes of the selected tracks, or hides them", "Edit", 0);
+            info.addDefaultKeypress('a', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
@@ -1664,7 +1770,7 @@ public:
                          "Cuts the selected clips of the Timeline at the position, or all in a "
                          "time selection at its ends",
                          "Edit", 0);
-            info.addDefaultKeypress('e', command);
+            info.addDefaultKeypress('k', command);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
         case crossfade_command:
@@ -1926,6 +2032,22 @@ public:
         case all_back_command:
             if (session_ != nullptr) {
                 session_->grid().all_back_to_timeline();
+            }
+            return true;
+        case record_command:
+            if (session_ != nullptr) {
+                session_->recorder().toggle();
+            }
+            return true;
+        case to_start_command:
+        case to_end_command:
+        case loop_command:
+        case loop_selection_command:
+        case back_command:
+        case release_command:
+        case lanes_command:
+            if (MainView* const view = main_view()) {
+                on_timeline(info.commandID, *view);
             }
             return true;
         case stop_all_command:

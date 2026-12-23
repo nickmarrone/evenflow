@@ -62,7 +62,8 @@ namespace evenflow::app {
 //
 // On the clips the arrows go from one to the next, and Return selects. The arrows then move
 // what is selected, by steps and tracks; with Shift they move its end, with Alt and Shift its
-// start, and with Alt what it plays. Esc lets go of it.
+// start, and with Alt what it plays. Esc lets go of it. While nothing is, Shift with an arrow
+// selects time, from the position on, and Return makes a clip of it on a MIDI Track.
 //
 // The models must outlive the view.
 class TimelineView final : public juce::Component,
@@ -90,6 +91,8 @@ public:
     // The whole Timeline at once (UI-125).
     void show_all();
     void zoom(double factor);
+    // Shows the open lanes of the selected tracks, or hides them (AUT-11).
+    void switch_lanes();
     // Brings the row of the track into sight.
     void reveal(std::size_t track);
     // Selects the clip, brings its start into sight and the keys to it.

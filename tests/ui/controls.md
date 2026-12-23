@@ -22,7 +22,10 @@ says "None:" and why.
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
-| `All Back to Timeline` in the menu *Edit* | All tracks go back to the Timeline together, or those that are selected |
+| `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
+| `Timeline` in the menu *Edit*; `Record`, `Ctrl+R`; `Go to Start`, `Home`; `Go to End`, `End`; `Loop`, `Ctrl+Shift+L`; `Loop Range to Selection`, `Ctrl+Alt+L` | The keys go to the ends of the Timeline, set its loop range and record |
+| `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
+| `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
@@ -58,7 +61,7 @@ says "None:" and why.
 | `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
 | `Consolidate` in *Edit > Clips and Time*, `Ctrl+M` | Pieces of a clip become one with Ctrl+M, and are there again after Undo |
 | `Take the Tempo from This Clip` in *Edit > Clips and Time* | The tempo is taken from a clip, by the menu |
-| `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
+| `Cut`, `Ctrl+X`; `Split`, `Ctrl+K` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
@@ -201,6 +204,8 @@ says "None:" and why.
 | `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher |
 | `Ruler`: a click, and the arrows | A click on the ruler and a typed position go there |
 | `What the ruler counts`: `Bars`, `Time` | A click on the ruler and a typed position go there |
+| The arrows from clip to clip | The arrows go from clip to clip, and say which it is |
+| Shift and the arrows select time; `Return` makes a clip | Shift with the arrows selects time, and Return makes a clip of it; A clip is made, moved, split and automated without the mouse |
 | `Loop range`, `Start of the loop`, `End of the loop`: dragged, and with the arrows; `Loop` | The loop range is dragged, switched and undone |
 | `Position`, as the ruler has it | A click on the ruler and a typed position go there |
 | `Follow` | Follow keeps the position in sight, and waits while the user looks elsewhere |

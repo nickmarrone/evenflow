@@ -185,7 +185,7 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
     app.wait_for(clip("Stabs"));
 
     app.click(clip("Wash"));
-    app.press("ctrl+e");
+    app.press("ctrl+k");
     app.wait_until("there are two halves", [&] {
         const auto halves = app.look().find(clip("Wash"));
         return halves.size() == 2 && halves[0].width == 4 * a_bar - 1
@@ -357,7 +357,7 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     const Point corner{tone.x - all.x, tone.y - all.y};
     app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
     app.wait_for(time_selected);
-    app.press("ctrl+e");
+    app.press("ctrl+k");
     app.press("escape");
     app.wait_gone(time_selected);
     const Point first{corner.x + a_bar / 2, corner.y + 14}; // of them

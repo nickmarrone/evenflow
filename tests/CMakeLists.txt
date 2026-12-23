@@ -371,6 +371,7 @@ if(EVENFLOW_WITH_JACK)
         ui/keyboard_test.cpp
         ui/perform_test.cpp
         ui/timeline_edit_test.cpp
+        ui/timeline_keys_test.cpp
         ui/lanes_test.cpp
     ui/record_test.cpp
     ui/tempo_rows_test.cpp
