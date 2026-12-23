@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "carrying.hpp"
 #include "choice_box.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
@@ -9,6 +10,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
 #include <evenflow/app/timeline_model.hpp>
 #include <evenflow/app/timeline_views.hpp>
@@ -37,6 +39,13 @@ namespace evenflow::app {
 //     its ends (TR-18). Both keep to the lines of the ruler, but not with Alt held.
 //   - A click on a head or in a row selects the track. A right-click has what the Grid has
 //     for a track, and a double-click on its name renames it.
+//   - A clip is taken by its upper part: dragged it moves, by an edge it is trimmed, and with
+//     Shift held what it plays slides under its edges. Ctrl moves a copy, Alt does not snap,
+//     and Esc leaves all as it was. A click selects it, with Ctrl or Shift more of them.
+//   - A double-click on an empty place of a MIDI Track makes a clip there. Files are dropped
+//     onto a row, and clips dragged over the switch above go to the Grid.
+//   - From an empty place in the upper part of a row a rectangle selects clips; the lower part
+//     of a row selects time, on clips too.
 //   - The lower edge of a head is dragged to make the row higher or lower.
 //   - The wheel goes up and down, with Shift along the time, and with Ctrl it zooms around
 //     the pointer.
@@ -44,12 +53,17 @@ namespace evenflow::app {
 // By keys: on the ruler left and right go a bar back and forward, and with Shift a beat;
 // down goes on to the loop range and its ends, which left and right move.
 //
+// On the clips the arrows go from one to the next, and Return selects. The arrows then move
+// what is selected, by steps and tracks; with Shift they move its end, with Alt and Shift its
+// start, and with Alt what it plays. Esc lets go of it.
+//
 // The models must outlive the view.
 class TimelineView final : public juce::Component,
+                           public juce::FileDragAndDropTarget,
                            private juce::Timer,
                            private juce::ScrollBar::Listener {
 public:
-    TimelineView(TimelineModel& model, GridModel& grid, MixerModel& mixer,
+    TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
                  ModulationModel& modulation,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
@@ -74,6 +88,18 @@ public:
     // The positions of the tracks whose rows are in sight, the first and the last.
     [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> in_sight() const;
     void rename(engine::TrackId track);
+    // Clips dragged from here to the Grid (TED-19), and those from there. The window brings
+    // the two together.
+    CarryClips on_carry;
+    void carry(Carry what, juce::Point<int> screen, const CopiedClips& clips, bool free);
+
+    // Files make clips where they are dropped (TED-18).
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+    // Whether the keys are on the clips, rather than on the heads or anything else.
+    [[nodiscard]] bool on_clips() const;
 
     // Why a click did nothing, or nothing when it did; and a right-click on a track, which is
     // selected by then. The window sets them.
@@ -122,10 +148,13 @@ private:
     [[nodiscard]] double time_width() const;
     [[nodiscard]] std::vector<timeline_layout::Mark> marks() const;
     [[nodiscard]] engine::Tick snapped(engine::Tick tick) const;
+    [[nodiscard]] engine::Tick tick_at_x(int x) const;
+    void say(const std::string& refused) const;
     [[nodiscard]] engine::Tick last_tick() const;
     void look_changed() const;
 
     TimelineModel& model_;
+    TimelineEditor& edits_;
     GridModel& grid_;
     MixerModel& mixer_;
     ModulationModel& modulation_;
@@ -151,6 +180,7 @@ private:
     juce::TextButton all_{"Show all"};
     ChoiceBox counts_;
     ValueSlider row_height_;
+    ChoiceBox step_;
     juce::ScrollBar time_bar_{false};
     juce::ScrollBar rows_bar_{true};
     std::unique_ptr<juce::TextEditor> editor_;

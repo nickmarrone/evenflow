@@ -1878,3 +1878,18 @@ TEST_CASE("Notes are chosen, added and made longer without the mouse", "[app][UI
     // At the end there is no room for another.
     CHECK_FALSE(rig.editor.add_next(rig.target()).message.empty());
 }
+
+TEST_CASE("A clip is cropped around the selected notes, to lines of the grid", "[app][TED-8]")
+{
+    Rig rig;
+    rig.put(note(60, 0, step_ticks));
+    rig.put(note(62, 2 * step_ticks + 10, step_ticks / 2));
+    rig.put(note(64, 4 * step_ticks, step_ticks));
+    rig.editor.refresh();
+    CHECK(rig.editor.crop(rig.target()).message == "Select the notes to crop to first.");
+    (void)rig.editor.select_all(rig.target());
+    CHECK(rig.editor.crop(rig.target()).message.empty());
+    CHECK(rig.clip().start == 0);
+    CHECK(rig.clip().end == 5 * step_ticks);
+    CHECK(rig.clip().notes.size() == 3);
+}

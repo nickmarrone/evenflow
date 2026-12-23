@@ -3,6 +3,8 @@
 
 // Copy and Paste (PRJ-42): what was last copied, and where it goes.
 
+#include <evenflow/app/copied_clips.hpp>
+
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/modulator.hpp>
 #include <evenflow/engine/plugin_host.hpp>
@@ -39,6 +41,9 @@ public:
     std::string copy_devices();                     // those selected in the chain shown
     std::string copy_layer(engine::LayerId layer);
     std::string copy_modulator(engine::ModulatorId modulator);
+    void copy_clips(CopiedClips clips); // from Slots or the Timeline
+    // Those, if they were copied last, for the Timeline to paste; paste() puts them into Slots.
+    [[nodiscard]] const CopiedClips* clips() const noexcept;
 
     // What Paste would paste, such as "Tracks" or "LFO"; empty if there is nothing.
     [[nodiscard]] std::string holds() const;
@@ -58,14 +63,14 @@ public:
 private:
     using Tracks = std::vector<engine::TrackId>;
     using Devices = std::vector<engine::DeviceId>;
+    using What = std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId, CopiedClips>;
     struct Held {
         // The whole Project as it was: its audio is shared.
         engine::Project from;
-        std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId> what;
+        What what;
         std::map<engine::DeviceId, engine::PluginStates> states{};
     };
-    void hold(std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId> what,
-              const std::vector<const std::vector<engine::Device>*>& chains);
+    void hold(What what, const std::vector<const std::vector<engine::Device>*>& chains);
     std::string paste_modulator(engine::ModulatorId modulator);
 
     ProjectSession& session_;

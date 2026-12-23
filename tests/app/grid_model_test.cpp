@@ -1665,6 +1665,12 @@ TEST_CASE("The next change counts clips that start on the Timeline, and tracks t
     CHECK(next->others == 1);
     CHECK(next->playing == "Root");
 
+    // A cut in what plays is no change.
+    REQUIRE(app.project.split_clip(app.project.track(bass_id).timeline.front().id(), bar / 2));
+    app.engine.update(app.project);
+    (void)renderer.render(480);
+    CHECK(grid.next_change()->what == "Walk");
+
     // Round the loop the first is next again.
     app.project.set_loop_range({0, bar});
     app.project.set_loops(true);

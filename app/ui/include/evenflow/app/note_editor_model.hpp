@@ -311,6 +311,8 @@ public:
     Result nudge(const Target& target, int steps, int semitones);
     // Deletes the selected notes (and never the clip).
     Result delete_selected(const Target& target);
+    // Sets the clip's start and end around the selected notes, to lines of the grid (TED-8).
+    Result crop(const Target& target);
 
     // ---- Edits -------------------------------------------------------------
 

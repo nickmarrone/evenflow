@@ -77,6 +77,7 @@ add_executable(evenflow_tests
     app/slot_state_test.cpp
     app/status_text_test.cpp
     app/strip_layout_test.cpp
+    app/timeline_editor_test.cpp
     app/timeline_layout_test.cpp
     app/timeline_model_test.cpp
     app/timeline_views_test.cpp
@@ -216,6 +217,7 @@ add_executable(evenflow_tests
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
+    engine/timeline_edit_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
@@ -343,6 +345,7 @@ if(EVENFLOW_WITH_JACK)
         ui/lock_test.cpp
         ui/keyboard_test.cpp
         ui/perform_test.cpp
+        ui/timeline_edit_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp
         ui/patch_view_test.cpp

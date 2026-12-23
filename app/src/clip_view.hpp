@@ -49,6 +49,10 @@ public:
     ClipView(ClipView&&) = delete;
     ClipView& operator=(ClipView&&) = delete;
 
+    // Crop: to the part of the waveform or the notes that are selected (TED-8).
+    [[nodiscard]] bool can_crop() const;
+    void crop();
+
     // For the row of the tabs.
     [[nodiscard]] TabHead& head() { return head_; }
 
@@ -70,7 +74,7 @@ private:
     // beat; Ctrl-Shift-drag is free); double-click between them to add one;
     // right-click for a menu to add or delete one, set the downbeat or fit
     // to bars. A click chooses an Anchor, or a place between them, for the
-    // buttons above it.
+    // buttons above it, and a drag from there selects a part, to the beat (with Alt free).
     class Waveform final : public juce::Component,
                            public juce::SettableTooltipClient,
                            public PaintsParts,
@@ -85,6 +89,7 @@ private:
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
         void mouseDoubleClick(const juce::MouseEvent& event) override;
+        // With Shift the arrows select from the place chosen on, and Esc lets go of it.
         // Left and right choose a place, or the Anchor near it; with Alt they drag the
         // Anchor. Return plays from there, and Shift+F10 opens the menu.
         bool keyPressed(const juce::KeyPress& key) override;
@@ -114,6 +119,7 @@ private:
             double ticks_per_width = 0.0;
         };
         std::optional<Drag> drag_;
+        std::optional<double> selects_from_; // while the mouse selects
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
         // Why the clip's file is offline, or empty (AUD-50): there is no
@@ -135,6 +141,14 @@ private:
         std::optional<std::size_t> anchor; // that is there
         std::size_t anchors = 0;           // that there were, to tell that one came or went
     };
+
+    // The part of the waveform that is selected: where that began, and where it is now.
+    struct Part {
+        double from = 0.0;
+        double to = 0.0;
+        friend bool operator==(const Part&, const Part&) = default;
+    };
+    void select_part(std::optional<Part> part);
 
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
@@ -219,6 +233,8 @@ private:
     NextActionEditor next_action_;
 
     std::optional<Chosen> chosen_;
+    std::optional<Part> part_;
+    ClipModel::Target part_of_; // the clip that it is of
     juce::TextButton add_anchor_{"Add Anchor here"};
     juce::TextButton downbeat_{"Set downbeat here"};
     juce::TextButton delete_anchor_{"Delete Anchor"};

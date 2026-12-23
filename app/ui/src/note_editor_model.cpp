@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/note_editor_model.hpp>
+
+#include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/pitch_names.hpp>
 
 #include <algorithm>
@@ -1359,6 +1361,46 @@ NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
             session_.project().remove_midi_notes(place->clip->id, indices);
         });
         selection_.clear();
+        return whole_area();
+    } catch (const std::exception&) {
+        return refused("That cannot be done to this clip.");
+    }
+}
+
+NoteEditorModel::Result NoteEditorModel::crop(const Target& target)
+{
+    const auto place = usable(target);
+    if (!place) {
+        return refused("That clip is no longer in the Project.");
+    }
+    const engine::MidiClip& clip = *place->clip;
+    Tick first = clip.length;
+    Tick last = 0;
+    for (const MidiNote& note : clip.notes) {
+        if (selection_.contains(key_of(note))) {
+            first = std::min(first, note.start);
+            last = std::max(last, note.end());
+        }
+    }
+    if (first >= last) {
+        return refused("Select the notes to crop to first.");
+    }
+    const Tick step = grid_step();
+    clip_region::Region region{.start = first / step * step,
+                               .end = std::min((last + step - 1) / step * step,
+                                               clip.length),
+                               .limit = clip.length,
+                               .loop = clip.loop,
+                               .loop_start = clip.loop_start,
+                               .loop_length = clip.loop_length};
+    region = clip_region::normalised(region);
+    try {
+        session_.editor().edit("Crop", [&] {
+            engine::Project& project = session_.project();
+            const engine::ClipId id = place->clip->id;
+            project.set_midi_clip_region(id, region.start, region.end);
+            project.set_midi_clip_loop(id, region.loop, region.loop_start, region.loop_length);
+        });
         return whole_area();
     } catch (const std::exception&) {
         return refused("That cannot be done to this clip.");

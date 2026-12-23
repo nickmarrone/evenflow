@@ -17,8 +17,7 @@ Clipboard::Clipboard(ProjectSession& session, engine::Engine& engine, ChainModel
 {
 }
 
-void Clipboard::hold(std::variant<Tracks, Devices, engine::LayerId, engine::ModulatorId> what,
-                     const std::vector<const std::vector<engine::Device>*>& chains)
+void Clipboard::hold(What what, const std::vector<const std::vector<engine::Device>*>& chains)
 {
     auto held = std::make_unique<Held>(Held{.from = session_.project(), .what = std::move(what)});
     for (const std::vector<engine::Device>* const chain : chains) {
@@ -29,6 +28,16 @@ void Clipboard::hold(std::variant<Tracks, Devices, engine::LayerId, engine::Modu
         });
     }
     held_ = std::move(held);
+}
+
+void Clipboard::copy_clips(CopiedClips clips)
+{
+    hold(std::move(clips), {});
+}
+
+const CopiedClips* Clipboard::clips() const noexcept
+{
+    return held_ != nullptr ? std::get_if<CopiedClips>(&held_->what) : nullptr;
 }
 
 std::string Clipboard::copy_tracks()
@@ -90,6 +99,9 @@ std::string Clipboard::holds() const
     if (const auto* const tracks = std::get_if<Tracks>(&held_->what)) {
         return tracks->size() > 1 ? "Tracks" : "Track";
     }
+    if (const CopiedClips* const copied = clips()) {
+        return copied->count() == 1 ? "Clip" : "Clips";
+    }
     if (const auto* const devices = std::get_if<Devices>(&held_->what)) {
         return devices->size() > 1 ? "Devices" : "Device";
     }
@@ -104,6 +116,9 @@ std::string Clipboard::paste()
     pasted_modulator_.reset();
     if (held_ == nullptr) {
         return "Nothing has been copied yet.";
+    }
+    if (const CopiedClips* const copied = clips()) {
+        return session_.grid().paste_clips(*copied);
     }
     const PluginStateOf state_of =
         [this](engine::DeviceId device) {

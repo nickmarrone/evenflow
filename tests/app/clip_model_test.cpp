@@ -1010,3 +1010,26 @@ TEST_CASE("A clip moved while a field of it is typed in still gets the edit", "[
     CHECK(moved->name == "Riff");
     CHECK(moved->end == 2 * evenflow::engine::ticks_per_quarter_note);
 }
+
+TEST_CASE("An audio clip is cropped to a part of its waveform", "[app][TED-8]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    // Two bars: a beat is an eighth of it.
+    CHECK(rig.clips.beat_near(target, 0.30) == Approx(0.25));
+    CHECK(rig.clips.crop(target, 0.75, 0.25).empty());
+    CHECK(rig.clips.view().start == "1.3");
+    CHECK(rig.clips.view().end == "2.3");
+    CHECK(rig.clips.view().loop_start == "1.3");
+    CHECK(rig.clips.crop(target, 0.5, 0.5) == "There is nothing of the clip there.");
+    CHECK(rig.clips.view().start == "1.3");
+    REQUIRE(rig.session.editor().undo());
+    CHECK(rig.clips.view().start == "1.1");
+
+    // One that is not stretched is cropped to the frame.
+    REQUIRE(rig.clips.set_stretch(target, false).empty());
+    CHECK(rig.clips.beat_near(target, 0.30) == Approx(0.30));
+    CHECK(rig.clips.crop(target, 0.25, 0.75).empty());
+    CHECK(rig.audio().start == file_frames / 4);
+    CHECK(rig.audio().end == file_frames * 3 / 4);
+}

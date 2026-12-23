@@ -2,7 +2,10 @@
 
 #include "timeline_runs.hpp"
 
+#include <evenflow/engine/timeline_edit.hpp>
+
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 namespace evenflow::engine {
@@ -71,14 +74,18 @@ bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& nex
                                  loop_end(clip));
 }
 
-// Whether `next` begins on the sample after the last one of `clip`.
+// Whether `next` begins where the last sample of `clip` ends.
 bool touch(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
 {
     if (clip.by_ticks()) {
         return clip.position + clip.plays_for() == next.position;
     }
     const TickRate rate(clip.clip->audio->sample_rate(), tempo);
-    return rate.samples_until({.tick = clip.position}, next.position) == clip.plays_for();
+    // Each starts on a sample, somewhat after its tick, so the pieces of a clip that was cut
+    // can be one sample off, counted from the start of the one or the other. As they are one
+    // again here, that is not heard.
+    return std::abs(rate.samples_until({.tick = clip.position}, next.position) - clip.plays_for())
+           <= 1;
 }
 
 bool joins(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
@@ -88,6 +95,13 @@ bool joins(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
     }
     return clip.midi_clip ? goes_on(*clip.midi_clip, clip.plays_for(), *next.midi_clip)
                           : goes_on(*clip.clip, clip.plays_for(), *next.clip);
+}
+
+// Whether it is on, and its file is there (TLN-9).
+bool sounds(const TimelineClip& one)
+{
+    return one.midi_clip ? one.midi_clip->active
+                         : one.clip && one.clip->active && !one.clip->offline();
 }
 
 void take_in(TimelineClip& clip, const TimelineClip& next)
@@ -105,14 +119,18 @@ void take_in(TimelineClip& clip, const TimelineClip& next)
 
 } // namespace
 
+bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
+{
+    const TimelineClip both[] = {clip, next};
+    return joined_clips(both, tempo).size() == 1 && sounds(clip) && sounds(next);
+}
+
 std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Tempo tempo)
 {
     std::vector<TimelineClip> joined;
     bool whole = false; // the last of them ends where the clip before does
     for (const TimelineClip& one : clips) {
-        const bool sounds = one.midi_clip ? one.midi_clip->active
-                                          : one.clip && one.clip->active && !one.clip->offline();
-        if (!sounds) {
+        if (!sounds(one)) {
             whole = false;
             continue;
         }

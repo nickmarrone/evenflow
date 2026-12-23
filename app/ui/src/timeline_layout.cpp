@@ -46,10 +46,15 @@ Tick bar_step(const Sight& sight, const engine::TimeSignature& signature) noexce
         return static_cast<double>(ticks) / quarter * sight.zoom;
     };
     if (points(signature.ticks_per_beat()) >= line_room) {
-        return signature.ticks_per_beat();
+        // Down to 1/64 notes, further in.
+        Tick step = signature.ticks_per_beat();
+        while (points(step / 2) >= line_room && step / 2 >= engine::ticks_per_quarter_note / 16) {
+            step /= 2;
+        }
+        return step;
     }
     Tick step = signature.ticks_per_bar();
-    while (points(step) < label_room) {
+    while (points(step) < line_room) {
         step *= 2;
     }
     return step;
@@ -110,20 +115,30 @@ std::vector<Mark> bar_marks(const Sight& sight, double width,
 {
     const auto step = static_cast<double>(bar_step(sight, signature));
     if (step < static_cast<double>(signature.ticks_per_bar())) {
-        const bool numbered = step / quarter * sight.zoom >= label_room;
-        const std::int64_t beats = signature.numerator;
+        const auto beat = static_cast<double>(signature.ticks_per_beat());
+        const bool numbered = beat / quarter * sight.zoom >= label_room;
+        const auto in_beat = static_cast<std::int64_t>(std::llround(beat / step));
+        const std::int64_t in_bar = signature.numerator * in_beat;
         return marks_every(sight, width, step, [&](std::int64_t n) {
-            const bool first = n % beats == 0;
-            Mark mark{.label = std::to_string(n / beats + 1), .strong = first};
+            const bool first = n % in_bar == 0;
+            Mark mark{.label = std::to_string(n / in_bar + 1), .strong = first};
             if (!first) {
-                mark.label = numbered ? mark.label + "." + std::to_string(n % beats + 1) : "";
+                mark.label = numbered && n % in_beat == 0
+                                 ? mark.label + "." + std::to_string(n % in_bar / in_beat + 1)
+                                 : "";
             }
             return mark;
         });
     }
     const std::int64_t every = std::llround(step) / signature.ticks_per_bar();
-    return marks_every(sight, width, step, [every](std::int64_t n) {
-        return Mark{.label = std::to_string(n * every + 1), .strong = n % 2 == 0};
+    std::int64_t numbered = 1; // one line in so many
+    while (static_cast<double>(numbered) * step / quarter * sight.zoom < label_room) {
+        numbered *= 2;
+    }
+    return marks_every(sight, width, step, [every, numbered](std::int64_t n) {
+        return n % numbered == 0 ? Mark{.label = std::to_string(n * every + 1),
+                                        .strong = n / numbered % 2 == 0}
+                                 : Mark{};
     });
 }
 
@@ -145,6 +160,11 @@ std::vector<Mark> time_marks(const Sight& sight, double width, engine::Tempo tem
                       static_cast<long long>(tenths % 10));
         return Mark{.label = text.data(), .strong = n % 2 == 0};
     });
+}
+
+Tick finest_step(const Sight& sight, const engine::TimeSignature& signature) noexcept
+{
+    return bar_step(sight, signature);
 }
 
 Tick snapped(Tick tick, const Sight& sight, const engine::TimeSignature& signature) noexcept

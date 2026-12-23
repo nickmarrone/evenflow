@@ -20,6 +20,7 @@ TEST_CASE("How each Project's Timeline was looked at is remembered on the comput
     look.in_time = true;
     look.taller = 20;
     look.own_taller = {{4, 0}, {17, 96}};
+    look.step = 5;
     TimelineViews views;
     views.keep("/music/a song\twith a tab", look);
     views.keep("/music/another", {});

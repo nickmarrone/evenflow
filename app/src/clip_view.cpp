@@ -169,6 +169,15 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     g.fillRect(area.withX(std::min(start, getWidth() - 1)).withWidth(1));
     g.fillRect(area.withX(std::max(0, end - 1)).withWidth(1));
 
+    if (owner_.part_) {
+        const int from = x_of(std::min(owner_.part_->from, owner_.part_->to));
+        const int to = x_of(std::max(owner_.part_->from, owner_.part_->to));
+        g.setColour(parts::to_juce(look::ink).withAlpha(0.2F));
+        g.fillRect(area.withX(from).withWidth(to - from));
+        g.setColour(parts::to_juce(look::ink));
+        g.fillRect(area.withX(from).withWidth(1));
+        g.fillRect(area.withX(std::max(to - 1, from)).withWidth(1));
+    }
     // The place chosen, where no Anchor is.
     if (chosen_) {
         const int x = std::min(x_of(*chosen_), getWidth() - 1);
@@ -244,6 +253,13 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
                          .bounds = {from, ruler_height, std::max(1, x_of(markers_.loop_end) - from),
                                     loop_height}});
     }
+    if (owner_.part_) {
+        const auto [from, to] = std::minmax(owner_.part_->from, owner_.part_->to);
+        parts.push_back({.role = "time selection",
+                         .name = "Selected part",
+                         .value = percent(from) + " to " + percent(to),
+                         .bounds = area.withX(x_of(from)).withWidth(x_of(to) - x_of(from))});
+    }
     for (std::size_t n = 0; n < anchors_.size(); ++n) {
         parts.push_back({.role = "anchor",
                          .name = "Anchor " + juce::String(n + 1),
@@ -276,6 +292,7 @@ std::optional<std::size_t> ClipView::Waveform::anchor_at(int x) const
 void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
 {
     drag_.reset();
+    selects_from_.reset();
     const auto at = anchor_at(event.x);
     if (event.mods.isPopupMenu()) {
         owner_.show_anchor_menu(position_of(event.x), at);
@@ -289,7 +306,9 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
     if (!event.mods.isLeftButtonDown()) {
         return;
     }
+    owner_.select_part(std::nullopt);
     if (!at) {
+        selects_from_ = position_of(event.x);
         owner_.choose_place(position_of(event.x));
         return;
     }
@@ -315,6 +334,17 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
 
 void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
 {
+    if (selects_from_) {
+        if (event.getDistanceFromDragStart() >= 3) {
+            const auto edge = [&](double position) {
+                return event.mods.isAltDown()
+                           ? position
+                           : owner_.model_.beat_near(owner_.view_.target, position);
+            };
+            owner_.select_part(Part{edge(*selects_from_), edge(position_of(event.x))});
+        }
+        return;
+    }
     if (!drag_ || getWidth() <= 0 || event.mods.isPopupMenu()) {
         return;
     }
@@ -342,6 +372,7 @@ void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
 void ClipView::Waveform::mouseUp(const juce::MouseEvent&)
 {
     drag_.reset();
+    selects_from_.reset();
 }
 
 void ClipView::Waveform::mouseDoubleClick(const juce::MouseEvent& event)
@@ -361,6 +392,23 @@ bool ClipView::Waveform::keyPressed(const juce::KeyPress& key)
     const auto mods = key.getModifiers();
     const auto& chosen = owner_.chosen_;
     const juce::Point<int> here{chosen ? x_of(chosen->position) : 0, wave_area().getCentreY()};
+    if (key == juce::KeyPress::escapeKey && owner_.part_) {
+        owner_.select_part(std::nullopt);
+        return true;
+    }
+    if (way && way->x != 0 && mods.isShiftDown() && !mods.isCommandDown() && !mods.isAltDown()) {
+        key_mouse::keys_went();
+        const double from = owner_.part_ ? owner_.part_->from : chosen ? chosen->position : 0.0;
+        const double now = owner_.part_ ? owner_.part_->to : from;
+        // To the next beat, however near they are, or a hundredth of a clip without beats.
+        double to = now;
+        for (int n = 1; n <= 200 && to == now; ++n) {
+            to = owner_.model_.beat_near(owner_.view_.target,
+                                         std::clamp(now + way->x * n / 200.0, 0.0, 1.0));
+        }
+        owner_.select_part(Part{from, to});
+        return true;
+    }
     if (way && way->x != 0 && !mods.isCommandDown()) {
         key_mouse::keys_went();
         if (mods.isAltDown()) {
@@ -713,6 +761,9 @@ void ClipView::refresh()
     if (!shown) {
         return;
     }
+    if (part_ && !(part_of_ == view_.target)) {
+        select_part(std::nullopt); // another clip
+    }
     if (view_.midi) {
         editor_.refresh();
     }
@@ -762,6 +813,36 @@ void ClipView::refresh()
                  &tempo_.text, &halve_, &double_, &fit_}) {
             component->setEnabled(!view_.anchors.empty());
         }
+    }
+}
+
+bool ClipView::can_crop() const
+{
+    return isShowing() && (view_.midi ? editor_.can_crop() : part_.has_value());
+}
+
+void ClipView::crop()
+{
+    if (view_.midi) {
+        editor_.crop();
+    } else if (part_) {
+        std::string refused = model_.crop(part_of_, part_->from, part_->to);
+        if (refused.empty()) {
+            select_part(std::nullopt);
+        }
+        done(std::move(refused));
+    }
+}
+
+void ClipView::select_part(std::optional<Part> part)
+{
+    if (part && part->from == part->to) {
+        part.reset();
+    }
+    if (part != part_) {
+        part_ = part;
+        part_of_ = view_.target;
+        waveform_.repaint();
     }
 }
 

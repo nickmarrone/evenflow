@@ -65,6 +65,9 @@ std::string TimelineViews::to_text() const
         for (const auto& [track, taller] : look.own_taller) {
             out << '\t' << track << '\t' << taller;
         }
+        if (look.step) {
+            out << '\t' << *look.step; // the one that has no other
+        }
         out << '\n';
     }
     return out.str();
@@ -98,6 +101,9 @@ std::optional<TimelineViews> TimelineViews::from_text(std::string_view text, std
             if (whole(fields[n], track) && whole_int(fields[n + 1], taller) && allowed(taller)) {
                 look.own_taller[track] = taller;
             }
+        }
+        if (std::size_t step = 0; fields.size() % 2 == 0 && whole(fields.back(), step)) {
+            look.step = step;
         }
         views.kept_.push_back({unescape(fields[1]), std::move(look)});
     }

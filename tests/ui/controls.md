@@ -49,7 +49,9 @@ says "None:" and why.
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
-| `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
+| `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
+| `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
+| `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
@@ -170,6 +172,10 @@ says "None:" and why.
 | --- | --- |
 | `Tracks`, the heads of the rows: a click, a double-click for the `Name`, a right-click, the triangle of a Group, the lower edge | Rows select, rename, fold and mix, and are made higher |
 | `Row height` | Rows select, rename, fold and mix, and are made higher |
+| A clip of the Timeline: dragged, by its middle or an edge, with Ctrl, Shift or Alt; Esc | Clips are dragged, copied, trimmed and slid, and Esc leaves all as it was |
+| A clip dragged over `Show Grid` or `Show Timeline`, from the Grid or the Timeline; `Cut`, `Copy` and `Paste` between them | Clips go from the Grid to the Timeline and back, over the switch or by the clipboard |
+| Files dropped on a row; a double-click on an empty place | Files are dropped on the Timeline, and a double-click makes a clip |
+| Clips and time selected with the mouse; the arrows on what is selected; `Snap` | Clips and time are selected with the mouse, and clips moved with the keys |
 | `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher |
 | `Ruler`: a click, and the arrows | A click on the ruler and a typed position go there |
 | `What the ruler counts`: `Bars`, `Time` | A click on the ruler and a typed position go there |
@@ -300,6 +306,7 @@ says "None:" and why.
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
 | `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
+| `Waveform`: dragged where no Anchor is, or Shift with the arrows; `Crop` there | A part of the waveform is selected, and the clip cropped to it |
 | `Add Anchor here`, `Set downbeat here`, `Delete Anchor` as buttons, for the place chosen | The Anchor chosen is worked on with the buttons over the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |

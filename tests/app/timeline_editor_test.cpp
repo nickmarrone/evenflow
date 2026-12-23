@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "../engine/midi_bytes.hpp"
+#include "../engine/wav_writer.hpp"
+
+#include <evenflow/app/timeline_editor.hpp>
+#include <evenflow/app/undo_history.hpp>
+
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project_file.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace evenflow::app;
+using namespace evenflow::engine;
+using evenflow::test::TempFolder;
+using Grip = TimelineEditor::Grip;
+
+namespace {
+
+constexpr Tick quarter = ticks_per_quarter_note;
+constexpr Tick bar = 4 * quarter;
+// A beat is 24 points wide, so the finest lines are eighths.
+constexpr timeline_layout::Sight sight{.first = 0.0, .zoom = 24.0};
+constexpr Tick eighth = quarter / 2;
+
+// Rows: Keys, Sound (audio), Bass.
+struct Rig {
+    TempFolder folder;
+    Project project{folder.path(), 4};
+    Engine engine;
+    TrackId keys = project.add_midi_track("Keys");
+    TrackId sound = project.add_audio_track("Sound");
+    TrackId bass = project.add_midi_track("Bass");
+    ProjectEditor editor{project, engine};
+    GridModel grid{editor, engine};
+    TimelineModel timeline{editor, engine, grid};
+    TimelineEditor edits{editor, grid, timeline};
+    OfflineRenderer renderer{engine,
+                             {.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2}};
+    ClipId phrase = make_phrase();
+
+    ClipId make_phrase()
+    {
+        const ClipId clip = project.create_midi_clip(keys, 0).id;
+        project.set_midi_clip_length(clip, 2 * bar);
+        project.set_midi_clip_loop(clip, false);
+        return clip;
+    }
+    // A step of its own, so that what is undone is only what came after.
+    ClipId put(TrackId track, Tick at)
+    {
+        ClipId clip;
+        (void)editor.edit("Put", [&] { clip = project.copy_to_timeline(phrase, track, at); });
+        return clip;
+    }
+    void ready()
+    {
+        engine.update(project);
+        (void)renderer.render(480);
+    }
+    void go_to(Tick tick)
+    {
+        timeline.locate(tick);
+        (void)renderer.render(480);
+    }
+    [[nodiscard]] std::vector<std::pair<Tick, Tick>> on(TrackId track) const
+    {
+        std::vector<std::pair<Tick, Tick>> spans;
+        for (const TimelineClip& clip : project.track(track).timeline) {
+            spans.emplace_back(clip.position, clip.end(project.tempo()));
+        }
+        return spans;
+    }
+};
+using Spans = std::vector<std::pair<Tick, Tick>>;
+
+} // namespace
+
+TEST_CASE("Clips are selected one by one, up to one, and within a span", "[app][TED-1]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, 0);
+    const ClipId b = rig.put(rig.keys, 4 * bar);
+    const ClipId c = rig.put(rig.bass, 2 * bar);
+    const ClipId d = rig.put(rig.bass, 8 * bar);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK_FALSE(edits.anything_selected());
+    edits.select(a);
+    edits.select(c, true);
+    CHECK(edits.clips() == std::vector{a, c});
+    edits.select(a, true);
+    CHECK(edits.clips() == std::vector{c});
+    edits.select(a);
+    edits.select_up_to(c);
+    CHECK(edits.clips().size() == 2);
+    edits.select_up_to(d);
+    CHECK(edits.clips().size() == 4);
+
+    edits.select_within(bar, 3 * bar, 2, 0, false);
+    CHECK(edits.clips() == std::vector{a, c});
+    edits.select_within(4 * bar, 5 * bar, 0, 0, true);
+    CHECK(edits.clips() == std::vector{a, c, b});
+
+    // A time selection is instead of those.
+    edits.select_time(3 * bar, bar, 1, 2);
+    CHECK(edits.clips().empty());
+    REQUIRE(edits.time().has_value());
+    CHECK(*edits.time()
+          == TimelineEditor::TimeSelection{bar, 3 * bar, {rig.sound, rig.bass}});
+    edits.select_time(bar, bar, 0, 2);
+    CHECK_FALSE(edits.time().has_value());
+
+    // One that goes is no longer selected.
+    edits.select(b);
+    CHECK(edits.remove().empty());
+    CHECK_FALSE(edits.anything_selected());
+}
+
+TEST_CASE("A move keeps the offset from the grid, and is drawn to edges", "[app][TED-2][TED-3]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, bar + 100);
+    (void)rig.put(rig.keys, 6 * bar + 777);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.step(sight) == eighth);
+
+    edits.begin_drag(a, Grip::move, 2 * bar);
+    edits.drag(2 * bar + quarter + 900, 0, false, false, sight);
+    REQUIRE(edits.ghosts().size() == 1);
+    CHECK(edits.ghosts()[0].start == bar + quarter + 100);
+    // Nothing is edited before the end.
+    CHECK(rig.on(rig.keys)[0].first == bar + 100);
+    // Its end near the start of the other.
+    edits.drag(2 * bar + (3 * bar + 600), 0, false, false, sight);
+    CHECK(edits.ghosts()[0].end == 6 * bar + 777);
+    edits.drag(2 * bar + 1'234, 0, false, true, sight);
+    CHECK(edits.ghosts()[0].start == bar + 100 + 1'234);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys)[0].first == bar + 1'334);
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.on(rig.keys)[0].first == bar + 100);
+
+    // Steps can be chosen, with triplets among them.
+    const auto steps = edits.steps();
+    CHECK(steps.front() == std::pair(8 * bar, std::string("8 bars")));
+    CHECK(steps.back() == std::pair(quarter / 16 * 2 / 3, std::string("1/64 T")));
+    edits.set_step(3); // a bar
+    edits.begin_drag(a, Grip::move, 0);
+    edits.drag(3 * quarter, 0, false, false, sight);
+    CHECK(edits.ghosts()[0].start == 2 * bar + 100);
+    edits.cancel_drag();
+    CHECK(edits.ghosts().empty());
+    CHECK(rig.on(rig.keys)[0].first == bar + 100);
+    CHECK(rig.editor.history().can_redo()); // nothing was edited since
+}
+
+TEST_CASE("Clips are dragged together to tracks of their kind, or copied", "[app][TED-3][TED-4]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, bar);
+    const ClipId b = rig.put(rig.keys, 4 * bar);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    edits.select(a);
+    edits.select(b, true);
+    edits.begin_drag(b, Grip::move, 4 * bar);
+    // A row down is audio, two are notes.
+    edits.drag(5 * bar, 1, false, false, sight);
+    CHECK(edits.ghosts()[0].track == rig.keys);
+    edits.drag(5 * bar, 2, true, false, sight);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar, 3 * bar}, {4 * bar, 6 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 4 * bar}, {5 * bar, 7 * bar}});
+    CHECK(edits.clips().size() == 2);
+    CHECK_FALSE(edits.is_selected(a)); // the copies are
+
+    // None before the start, and all keep their distance.
+    edits.begin_drag(edits.clips().front(), Grip::move, 5 * bar);
+    edits.drag(0, 0, false, false, sight);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.bass) == Spans{{0, 2 * bar}, {3 * bar, 5 * bar}});
+
+    // With the keys: a step, and over the audio track to the next of notes.
+    CHECK(edits.move_by(2, 0, sight).empty());
+    CHECK(rig.on(rig.bass).front().first == quarter);
+    CHECK(edits.move_by(0, -1, sight).empty());
+    CHECK(rig.on(rig.bass).empty());
+    CHECK(rig.on(rig.keys)
+          == Spans{{quarter, 2 * bar + quarter}, {2 * bar + quarter, 3 * bar},
+                   {3 * bar + quarter, 5 * bar + quarter}, {5 * bar + quarter, 6 * bar}});
+}
+
+TEST_CASE("Edges are dragged to the lines, no further than there are notes", "[app][TED-5][TED-6]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, bar + 100);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    edits.begin_drag(a, Grip::start, bar + 100);
+    edits.drag(bar + quarter, 0, false, false, sight);
+    CHECK(edits.ghosts()[0].start == bar + quarter);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 3 * bar + 100}});
+    edits.begin_drag(a, Grip::end, 3 * bar);
+    edits.drag(9 * bar, 0, false, false, sight);
+    CHECK(edits.ghosts()[0].end == 3 * bar + 100);
+    edits.drag(2 * bar, 0, false, false, sight);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 2 * bar}});
+
+    edits.begin_drag(a, Grip::slip, bar);
+    edits.drag(bar + eighth + 10, 0, false, false, sight);
+    CHECK(edits.ghosts()[0].slid == eighth);
+    CHECK(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 2 * bar}});
+    CHECK(rig.project.find_clip(a)->midi->start == quarter - 100 - eighth);
+
+    // By steps, as the keys do.
+    CHECK(edits.change_by(Grip::end, -1, sight).empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 2 * bar - eighth}});
+    CHECK(edits.change_by(Grip::slip, -1, sight).empty());
+    CHECK(rig.project.find_clip(a)->midi->start == quarter - 100);
+}
+
+TEST_CASE("Clips are split at the position, or at the ends of a time selection", "[app][TED-7]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, 0);
+    (void)rig.put(rig.bass, 0);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.split() == "Select the clips to split first.");
+    edits.select(a);
+    rig.go_to(3 * bar);
+    CHECK(edits.split() == "No selected clip is at the position.");
+    rig.go_to(bar);
+    CHECK(edits.split().empty());
+    CHECK(rig.on(rig.keys) == Spans{{0, bar}, {bar, 2 * bar}});
+    CHECK(rig.on(rig.bass).size() == 1);
+
+    edits.select_time(quarter, 3 * quarter, 0, 2);
+    CHECK(edits.split().empty());
+    CHECK(rig.on(rig.keys)
+          == Spans{{0, quarter}, {quarter, 3 * quarter}, {3 * quarter, bar}, {bar, 2 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{0, quarter}, {quarter, 3 * quarter}, {3 * quarter, 2 * bar}});
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.on(rig.bass).size() == 1);
+}
+
+TEST_CASE("Clips and parts of them are cut, copied, pasted and duplicated", "[app][TED-15]")
+{
+    Rig rig;
+    const ClipId a = rig.put(rig.keys, bar);
+    const ClipId b = rig.put(rig.bass, 2 * bar);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    edits.select(a);
+    edits.select(b, true);
+    const CopiedClips both = edits.copied();
+    CHECK(both.count() == 2);
+
+    rig.go_to(8 * bar);
+    CHECK(edits.paste(both) == "Select the track to paste onto first.");
+    rig.grid.select_track(*rig.grid.track_position(rig.keys));
+    CHECK(edits.paste(both).empty());
+    CHECK(rig.on(rig.keys).back() == std::pair(8 * bar, 10 * bar));
+    CHECK(rig.on(rig.bass).back() == std::pair(9 * bar, 11 * bar));
+    CHECK(edits.clips().size() == 2);
+    // From the lowest track on there is one of notes, for two.
+    rig.go_to(20 * bar);
+    rig.grid.select_track(*rig.grid.track_position(rig.sound));
+    CHECK(edits.paste(both) == "1 clip was left out: there is no track of the kind below.");
+    CHECK(rig.on(rig.bass).back() == std::pair(20 * bar, 22 * bar));
+
+    // Right after the original.
+    edits.select(a);
+    CHECK(edits.duplicate().empty());
+    CHECK(rig.on(rig.keys)[1] == std::pair(3 * bar, 5 * bar));
+    CHECK_FALSE(edits.is_selected(a));
+
+    // Of a time selection, the parts in it.
+    edits.select_time(bar + quarter, 2 * bar + quarter, 0, 2);
+    const CopiedClips parts = edits.copied();
+    REQUIRE(parts.rows.size() == 2);
+    CHECK(parts.rows[0].clips[0].position == 0);
+    CHECK(parts.rows[1].clips[0].position == 3 * quarter);
+    CHECK(edits.remove("Cut").empty());
+    CHECK(rig.on(rig.keys)[0] == std::pair(bar, bar + quarter));
+    CHECK(rig.on(rig.keys)[1] == std::pair(2 * bar + quarter, 3 * bar));
+    CHECK(rig.on(rig.bass)[0] == std::pair(2 * bar + quarter, 4 * bar));
+}
+
+TEST_CASE("Random edits of the Timeline are undone and redone, and saved as they are",
+          "[app][TEST-14]")
+{
+    Rig rig;
+    (void)rig.put(rig.keys, 0);
+    (void)rig.put(rig.keys, 3 * bar);
+    (void)rig.put(rig.bass, bar);
+    rig.ready();
+    std::minstd_rand random(11);
+    const auto pick = [&random](int most) { return static_cast<int>(random() % static_cast<unsigned>(most)); };
+    TimelineEditor& edits = rig.edits;
+    std::vector<std::string> documents{project_document(rig.project)};
+    CopiedClips kept;
+    for (int step = 0; step < 150; ++step) {
+        std::vector<ClipId> all;
+        for (const TrackId track : {rig.keys, rig.bass}) {
+            for (const TimelineClip& clip : rig.project.track(track).timeline) {
+                all.push_back(clip.id());
+            }
+        }
+        if (all.empty()) {
+            rig.grid.select_track(*rig.grid.track_position(rig.keys));
+            (void)edits.paste(kept);
+        } else {
+            const ClipId clip = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+            if (pick(3) == 0) {
+                edits.select_time(pick(40) * eighth, pick(80) * eighth, 0, 2);
+            } else {
+                edits.select(clip);
+            }
+            rig.go_to(pick(12 * static_cast<int>(bar)));
+            rig.grid.select_track(*rig.grid.track_position(rig.keys));
+            switch (pick(7)) {
+            case 0: (void)edits.split(); break;
+            case 1: (void)edits.duplicate(); break;
+            case 2: (void)edits.paste(kept); break;
+            case 3:
+                if (const CopiedClips now = edits.copied(); !now.rows.empty()) {
+                    kept = now;
+                }
+                (void)edits.remove();
+                break;
+            default:
+                edits.begin_drag(clip, static_cast<Grip>(pick(4)), 4 * bar);
+                edits.drag(pick(8 * static_cast<int>(bar)), pick(5) - 2, pick(3) == 0, pick(2) == 0,
+                           sight);
+                (void)edits.finish_drag();
+                break;
+            }
+        }
+        const std::string now = project_document(rig.project);
+        if (now != documents.back()) {
+            documents.push_back(now);
+        }
+        for (const Track& track : rig.project.tracks()) {
+            for (std::size_t n = 0; n + 1 < track.timeline.size(); ++n) {
+                REQUIRE(track.timeline[n].end(rig.project.tempo())
+                        <= track.timeline[n + 1].position);
+            }
+        }
+    }
+    CHECK(documents.size() > 60);
+    save_project(rig.project);
+    CHECK(project_document(open_project(rig.folder.path())) == documents.back());
+
+    // All the way back, and forward again.
+    std::vector<std::string> back{documents.back()};
+    while (back.back() != documents.front()) {
+        REQUIRE(rig.editor.undo());
+        if (const std::string now = project_document(rig.project); now != back.back()) {
+            back.push_back(now);
+        }
+    }
+    std::ranges::reverse(back);
+    CHECK(back == documents);
+    while (rig.editor.history().can_redo()) {
+        REQUIRE(rig.editor.redo());
+    }
+    CHECK(project_document(rig.project) == documents.back());
+}
+
+TEST_CASE("Clips are cropped to a time selection, and time is inserted and removed",
+          "[app][TED-8][TED-16]")
+{
+    Rig rig;
+    (void)rig.put(rig.keys, 0);
+    (void)rig.put(rig.keys, 3 * bar);
+    (void)rig.put(rig.bass, bar);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.crop() == "Select time over the clips to crop first.");
+    CHECK(edits.insert_time() == "Select as much time as to insert first.");
+    CHECK(edits.remove_time() == "Select the time to remove first.");
+
+    edits.select_time(bar, 2 * bar, 0, 2);
+    CHECK(edits.crop().empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar, 2 * bar}, {3 * bar, 5 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{bar, 2 * bar}});
+    REQUIRE(rig.editor.undo());
+
+    // On all tracks, whichever are selected.
+    edits.select_time(bar, 2 * bar, 0, 0);
+    CHECK(edits.insert_time().empty());
+    CHECK(rig.on(rig.keys) == Spans{{0, bar}, {2 * bar, 3 * bar}, {4 * bar, 6 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 4 * bar}});
+    CHECK(edits.time().has_value()); // the empty time
+    CHECK(edits.remove_time().empty());
+    CHECK_FALSE(edits.time().has_value());
+    CHECK(rig.on(rig.keys) == Spans{{0, bar}, {bar, 2 * bar}, {3 * bar, 5 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{bar, 3 * bar}});
+}
+
+TEST_CASE("Files go onto tracks of their kind, and on new ones where there are none",
+          "[app][TED-18]")
+{
+    Rig rig;
+    rig.ready();
+    TempFolder sources;
+    const auto tone = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+    const auto hum = sources.write(
+        "Hum.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(48'000, 0.25F)}));
+    evenflow::test::MidiTrackBytes notes;
+    notes.note_on(0, 0, 60, 100).note_off(480, 0, 60).end();
+    const auto tune =
+        sources.write("Tune.mid", evenflow::test::midi_file_bytes(1, 480, {notes, notes}));
+    const auto broken = sources.write("Broken.wav", std::vector<std::uint8_t>{1, 2, 3});
+    TimelineEditor& edits = rig.edits;
+
+    const std::vector<std::filesystem::path> files{tone, broken, tune, hum};
+    const std::string said = edits.import(files, rig.keys, 2 * bar);
+    CHECK(said.find("Broken") != std::string::npos);
+    // Tone on Sound, the first of the tune on Bass, and new tracks for the others.
+    CHECK(rig.on(rig.keys).empty());
+    CHECK(rig.on(rig.sound) == Spans{{2 * bar, 3 * bar}});
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 3 * bar}});
+    REQUIRE(rig.project.tracks().size() == 5);
+    CHECK(rig.project.tracks()[3].name == "Tune 2");
+    CHECK(rig.project.tracks()[4].name == "Hum");
+    CHECK(edits.clips().size() == 4);
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.project.tracks().size() == 3);
+    CHECK(rig.on(rig.bass).empty());
+}
+
+TEST_CASE("A new clip is a bar long, fills a gap, or is as long as the time selected",
+          "[app][TED-18]")
+{
+    Rig rig;
+    (void)rig.put(rig.keys, 0);
+    (void)rig.put(rig.keys, 2 * bar + 3 * quarter);
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.add_clip(rig.keys, 2 * bar + quarter + 5, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.keys)[1] == std::pair(2 * bar + quarter, 2 * bar + 3 * quarter));
+    CHECK(edits.clips().size() == 1);
+    CHECK(edits.add_clip(rig.bass, bar + 7, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.bass) == Spans{{bar, 2 * bar}});
+    edits.select_time(4 * bar, 7 * bar, 2, 2);
+    const auto span = edits.time();
+    CHECK(edits.add_clip(rig.bass, 5 * bar, span, sight).empty());
+    CHECK(rig.on(rig.bass)[1] == std::pair(4 * bar, 7 * bar));
+    CHECK(edits.add_clip(rig.sound, 0, std::nullopt, sight).empty());
+    CHECK(rig.on(rig.sound).empty());
+}
+
+TEST_CASE("Clips are pasted from Slots to the Timeline and back", "[app][TED-19]")
+{
+    Rig rig;
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    const CopiedClips phrase = rig.grid.copied(*rig.grid.track_position(rig.keys), 0);
+    REQUIRE(phrase.count() == 1);
+    CHECK(rig.grid.copied(*rig.grid.track_position(rig.keys), 1).count() == 0);
+    const auto landings = edits.landings(phrase, rig.sound, 4 * bar);
+    REQUIRE(landings.size() == 1);
+    CHECK(landings[0].track == rig.bass);
+    CHECK(landings[0].start == 4 * bar);
+    CHECK(landings[0].end == 6 * bar);
+    CHECK(edits.put(phrase, rig.sound, 4 * bar).empty());
+    CHECK(rig.on(rig.bass) == Spans{{4 * bar, 6 * bar}});
+
+    // Two of one track go into Slots one below the other, past the last Scene.
+    (void)rig.put(rig.bass, 8 * bar);
+    edits.select_within(0, 20 * bar, 2, 2, false);
+    const CopiedClips both = edits.copied();
+    CHECK(rig.grid.paste_clips(both) == "Select the Slot to paste into first.");
+    rig.grid.select_slot(*rig.grid.track_position(rig.bass), 3);
+    CHECK(rig.grid.paste_clips(both).empty());
+    CHECK(rig.project.scene_count() == 5);
+    CHECK(rig.grid.slot(*rig.grid.track_position(rig.bass), 3).filled);
+    CHECK(rig.grid.slot(*rig.grid.track_position(rig.bass), 4).filled);
+
+    const CopiedClips audio{.rows = {{.midi = false, .clips = {TimelineClip{}}}}};
+    rig.grid.select_slot(*rig.grid.track_position(rig.bass), 0);
+    CHECK(rig.grid.paste_clips(audio)
+          == "1 clip was left out: there is no track of the kind below.");
+}

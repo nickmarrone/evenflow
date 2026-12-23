@@ -20,6 +20,8 @@ struct TimelineLook {
     bool follow = true;   // keeps the position in sight while playing
     bool in_time = false; // the ruler counts minutes and seconds
     int taller = 0;       // the rows, than the layout has them
+    // What edits snap to, of TimelineEditor::steps(); none goes by the zoom.
+    std::optional<std::size_t> step{};
     std::map<std::uint64_t, int> own_taller{}; // for rows of their own height, by track
     [[nodiscard]] int taller_of(std::uint64_t track) const
     {

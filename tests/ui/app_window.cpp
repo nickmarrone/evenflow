@@ -68,7 +68,7 @@ constexpr std::string_view roles[] = {"block", "next change", "next action", "st
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
     "notes", "lane", "velocity", "wave", "marker", "anchor",
     "jack", "cable", "away", "still sounding", "clip", "ruler", "loop", "loop start", "loop end",
-    "mark", "timeline"};
+    "mark", "timeline", "time selection", "landing"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -659,6 +659,11 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held,
     if (meanwhile) {
         meanwhile();
     }
+    // JUCE can ask X whether the button is still down as it takes a move: were it up already,
+    // the drag of a slow app would end before the moves that still wait. An app that has
+    // answered has taken them.
+    (void)look();
+    (void)look();
     desktop_->release(Button::left);
     std::this_thread::sleep_for(20ms);
     hold(held, false);
@@ -727,6 +732,26 @@ void AppWindow::drag_to(const Path& from, const Path& to, const std::string& hel
 {
     const Point end = part(to).centre();
     drag_points(ready(from).centre(), end, held, meanwhile);
+}
+
+void AppWindow::drag_through(const Path& from, const Path& over, const Path& to, Point offset,
+                             const std::function<void()>& meanwhile)
+{
+    drag_to(from, over, {}, [&] {
+        const Point start = part(over).centre();
+        const Part there = part(to);
+        const Point end{there.x + offset.x, there.y + offset.y};
+        constexpr int steps = 12;
+        for (int n = 1; n <= steps; ++n) {
+            desktop_->move_to({start.x + (end.x - start.x) * n / steps,
+                               start.y + (end.y - start.y) * n / steps});
+            std::this_thread::sleep_for(12ms);
+        }
+        std::this_thread::sleep_for(60ms);
+        if (meanwhile) {
+            meanwhile();
+        }
+    });
 }
 
 void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)

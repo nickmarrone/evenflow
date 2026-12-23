@@ -508,6 +508,46 @@ std::string ClipModel::set_loop(const Target& target, bool loop)
     });
 }
 
+std::string ClipModel::crop(const Target& target, double from, double to)
+{
+    if (from > to) {
+        std::swap(from, to);
+    }
+    return edit(target, "Crop", [&](const Place& place) -> std::string {
+        if (place.audio == nullptr || !place.audio->audio) {
+            return offline_message;
+        }
+        Region region = region_of(place);
+        const auto place_of = [&](double position) {
+            return tick_at(target, position)
+                .value_or(std::llround(std::clamp(position, 0.0, 1.0)
+                                       * static_cast<double>(place.audio->audio->frames())));
+        };
+        region.start = std::max<std::int64_t>(place_of(from), 0);
+        region.end = std::min<std::int64_t>(place_of(to), region.limit);
+        if (region.start >= *region.end) {
+            return "There is nothing of the clip there.";
+        }
+        apply(place, clip_region::normalised(region));
+        return {};
+    });
+}
+
+double ClipModel::beat_near(const Target& target, double position) const
+{
+    const std::optional<Place> place = find(target);
+    const auto tick = tick_at(target, position);
+    if (!tick) {
+        return position;
+    }
+    const Tick beat = signature_of(*place).ticks_per_beat();
+    const Tick near = std::max<Tick>(*tick + beat / 2, 0) / beat * beat;
+    std::size_t hint = 0;
+    return std::clamp(anchor_map(*place->audio).frame_at(static_cast<double>(near), hint)
+                          / static_cast<double>(place->audio->audio->frames()),
+                      0.0, 1.0);
+}
+
 std::string ClipModel::set_name(const Target& target, const std::string& name)
 {
     if (name.empty()) {

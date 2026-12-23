@@ -9,7 +9,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | TLN-1 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
-| TLN-2 | `engine/timeline_project_test.cpp`. Not built yet: #418 |
+| TLN-2 | `engine/timeline_project_test.cpp`, `engine/timeline_edit_test.cpp` |
 | TLN-3 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
 | TLN-4 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
 | TLN-5 | `engine/timeline_playback_test.cpp` |
@@ -61,25 +61,25 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TED-1 | Not built yet: #416, #417 |
-| TED-2 | Not built yet: #416 |
-| TED-3 | Not built yet: #416 |
-| TED-4 | Not built yet: #416 |
-| TED-5 | Not built yet: #416 |
-| TED-6 | Not built yet: #416 |
-| TED-7 | Not built yet: #416 |
-| TED-8 | Not built yet: #417 |
+| TED-1 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; lanes not built yet: #425 |
+| TED-2 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-3 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-4 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-5 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-6 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-7 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-8 | `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `app/note_editor_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | TED-9 | Not built yet: #438 |
 | TED-10 | Not built yet: #420 |
 | TED-11 | Not built yet: #419 |
 | TED-12 | Not built yet: #419 |
 | TED-13 | Not built yet: #419 |
 | TED-14 | Not built yet: #419 |
-| TED-15 | Not built yet: #416, #417, #425 |
-| TED-16 | Not built yet: #417, #425 |
+| TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation not built yet: #425 |
+| TED-16 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation and tempo changes not built yet: #425 |
 | TED-17 | Not built yet: #425 |
-| TED-18 | Not built yet: #418 |
-| TED-19 | Not built yet: #418 |
+| TED-18 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-19 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 
 ## Automation
 
@@ -209,7 +209,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | TEST-13 | `engine/timeline_playback_test.cpp` |
-| TEST-14 | Not built yet: #416 |
+| TEST-14 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp` |
 | TEST-15 | Not built yet: #435 |
 | TEST-16 | Not built yet: #440 |
 | TEST-17 | `plugins/plugin_transport_test.cpp`. Not built yet: #434 |

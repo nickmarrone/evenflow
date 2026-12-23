@@ -78,9 +78,12 @@ TEST_CASE("The ruler numbers bars and beats as there is room", "[app][UI-124]")
 
 TEST_CASE("What is dragged snaps to the finest line of the ruler", "[app][UI-124]")
 {
-    const Sight far{.first = 0.0, .zoom = 6.0}; // a line every four bars
-    CHECK(snapped(bar, far, {}) == 0);
-    CHECK(snapped(3 * bar, far, {}) == 4 * bar);
+    const Sight far{.first = 0.0, .zoom = 6.0}; // a line on each bar, and a number on every fourth
+    CHECK(snapped(bar + bar / 3, far, {}) == bar);
+    CHECK(snapped(2 * bar + 2 * bar / 3, far, {}) == 3 * bar);
+    CHECK(finest_step({.first = 0.0, .zoom = 1.0}, {}) == 4 * bar);
+    CHECK(finest_step({.first = 0.0, .zoom = 48.0}, {}) == bar / 16);
+    CHECK(finest_step({.first = 0.0, .zoom = 400.0}, {}) == bar / 64);
     CHECK(snapped(-9 * bar, far, {}) == 0);
     const Sight near{.first = 0.0, .zoom = 20.0}; // on each beat
     CHECK(snapped(bar + bar / 3, near, {}) == bar + bar / 4);
