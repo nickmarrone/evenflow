@@ -11,12 +11,12 @@ bool TypingLabel::canModalEventBeSentToComponent(const juce::Component* target)
 
 juce::TextEditor* TypingLabel::createEditorComponent()
 {
-    juce::TextEditor* const editor = juce::Label::createEditorComponent();
-    for (const juce::Component* named = this; named != nullptr && editor->getTitle().isEmpty();
+    juce::TextEditor* const field = juce::Label::createEditorComponent();
+    for (const juce::Component* named = this; named != nullptr && field->getTitle().isEmpty();
          named = named->getParentComponent()) {
-        editor->setTitle(named->getTitle());
+        field->setTitle(named->getTitle());
     }
-    return editor;
+    return field;
 }
 
 void finish_typing()
