@@ -3,6 +3,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/status_text.hpp>
 
+#include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -314,13 +315,20 @@ struct Start {
 [[nodiscard]] std::optional<Start> next_start(const engine::Project& project,
                                               const engine::Track& track, engine::Tick now)
 {
-    const auto from = [&track](engine::Tick tick) {
-        return std::ranges::find_if(track.timeline, [tick](const engine::TimelineClip& clip) {
-            return clip.position >= tick
-                   && (clip.midi_clip ? clip.midi_clip->active : clip.clip->active);
+    const engine::LoopRange loop = project.loop_range();
+    // One that goes on with what plays, as after a split, is no change (TLN-8).
+    const auto from = [&](engine::Tick tick) {
+        return std::ranges::find_if(track.timeline, [&](const engine::TimelineClip& clip) {
+            if (clip.position < tick
+                || !(clip.midi_clip ? clip.midi_clip->active : clip.clip->active)) {
+                return false;
+            }
+            const engine::TimelineClip* const before =
+                &clip != track.timeline.data() ? &clip - 1 : nullptr;
+            return clip.position == loop.start || before == nullptr
+                   || !engine::plays_on_into(*before, clip, project.tempo());
         });
     };
-    const engine::LoopRange loop = project.loop_range();
     const bool comes_round = project.loops() && now < loop.end;
     auto next = from(now + 1);
     if (next != track.timeline.end() && (!comes_round || next->position < loop.end)) {
