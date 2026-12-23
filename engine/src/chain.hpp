@@ -217,6 +217,8 @@ public:
     [[nodiscard]] std::optional<DeviceId> take_broken() noexcept EVENFLOW_REALTIME;
     // Has every Device forget what it heard: the plugins as they next run.
     void reset() noexcept EVENFLOW_REALTIME;
+    // Only this one, in a Layer or not; a Stack with all that is in it.
+    void reset(DeviceId device) noexcept EVENFLOW_REALTIME;
 
     // Before the values of a block are worked out: gives them the Base Values.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
@@ -351,6 +353,7 @@ private:
     // What it listens to, if it has a sidechain.
     [[nodiscard]] static SideInput* side_of(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static DeviceId id_of(const Entry& entry) noexcept EVENFLOW_REALTIME;
+    static void reset(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::size_t latency_to(DeviceId device, bool running,
                                          bool inclusive = true) const noexcept;
     // Hands the plugin, which is in its Sandbox's block, what it listens to.

@@ -230,9 +230,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (silences) {
         begin_silence();
     }
-    while (const auto track = clears_.try_pop()) {
+    while (const auto clear = clears_.try_pop()) {
         if (current != nullptr) {
-            current->clear_sound(*track, fade_frames_);
+            current->clear_sound(clear->track, clear->device, fade_frames_);
         }
     }
     // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a

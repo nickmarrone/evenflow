@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -68,6 +71,43 @@ private:
     Stage stage_ = Stage::none;
     int blocks_ = 0;
     GainRamp share_;
+};
+
+// The same for a chain, and which of its Devices are to be emptied: all of them (SIG-6), or
+// some (UI-104). Audio thread.
+class ChainClearing : public Clearing {
+public:
+    void begin(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+    {
+        all_ = true;
+        Clearing::begin(fade_frames);
+    }
+    // More of them in one fade than there is room for empty the whole chain.
+    void begin(std::size_t fade_frames, DeviceId device) noexcept EVENFLOW_REALTIME
+    {
+        if (count_ < devices_.size()) {
+            devices_[count_++] = device;
+        } else {
+            all_ = true;
+        }
+        Clearing::begin(fade_frames);
+    }
+    [[nodiscard]] bool all() const noexcept EVENFLOW_REALTIME { return all_; }
+    [[nodiscard]] std::span<const DeviceId> devices() const noexcept EVENFLOW_REALTIME
+    {
+        return std::span(devices_).first(count_);
+    }
+    // They have been emptied.
+    void done() noexcept EVENFLOW_REALTIME
+    {
+        all_ = false;
+        count_ = 0;
+    }
+
+private:
+    bool all_ = false;
+    std::size_t count_ = 0;
+    std::array<DeviceId, 8> devices_{};
 };
 
 } // namespace evenflow::engine

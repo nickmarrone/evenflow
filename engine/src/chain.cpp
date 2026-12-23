@@ -528,21 +528,39 @@ std::optional<DeviceId> Chain::take_broken() noexcept EVENFLOW_REALTIME
     return std::nullopt;
 }
 
+void Chain::reset(Entry& entry) noexcept EVENFLOW_REALTIME
+{
+    if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+        effect->reset();
+    } else if (auto* const plugin = std::get_if<Plugin>(&entry);
+               plugin != nullptr && plugin->hosted != nullptr) {
+        plugin->hosted->reset();
+        if (plugin->side != nullptr) {
+            plugin->side->delay.clear();
+        }
+    } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+        for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+            layer->chain.reset();
+            layer->align.clear();
+        }
+    }
+}
+
 void Chain::reset() noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
-            effect->reset();
-        } else if (auto* const plugin = std::get_if<Plugin>(&entry);
-                   plugin != nullptr && plugin->hosted != nullptr) {
-            plugin->hosted->reset();
-            if (plugin->side != nullptr) {
-                plugin->side->delay.clear();
-            }
+        reset(entry);
+    }
+}
+
+void Chain::reset(DeviceId device) noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (id_of(entry) == device) {
+            reset(entry);
         } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
-                layer->chain.reset();
-                layer->align.clear();
+                layer->chain.reset(device);
             }
         }
     }

@@ -289,7 +289,7 @@ struct TrackPlaying {
     GainRamp input_share;
     GainRamp clip_share;
     // Lets no more out of its chain while that is being emptied (SIG-6).
-    Clearing clearing;
+    ChainClearing clearing;
     // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
@@ -608,7 +608,7 @@ struct MainNode {
     std::size_t input_latency = 0;
     Chain chain;
     // As a track's (SIG-6).
-    Clearing clearing;
+    ChainClearing clearing;
     // After the chain: makes up for what its plugins that are skipped report (TRK-3),
     // so switching one moves nothing.
     DelayLine<2> delay;
@@ -929,7 +929,9 @@ public:
     void forget_all_sound() noexcept EVENFLOW_REALTIME;
     // Audio thread, before a block: starts to clear the sound of a track, or of Main
     // (SIG-6). Then after each block, for all that are being cleared.
-    void clear_sound(TrackId track, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // With a `device`, only that one of its chain is emptied.
+    void clear_sound(TrackId track, std::optional<DeviceId> device,
+                     std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     void go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
