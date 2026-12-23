@@ -59,6 +59,7 @@ struct EveryKind {
         LayerSettingDestination{.layer = layer, .setting = LayerSetting::pan},
         LayerSelectorDestination{stack},
         MacroDestination{macro},
+        evenflow::engine::MainVolumeDestination{},
     };
     std::vector<AmountId> amounts;
 
@@ -75,7 +76,7 @@ struct EveryKind {
 TEST_CASE("Every control a mapping reaches shows its modulation, and is taken over while driven",
           "[app][MOD-5][MOD-6][MOD-12][MOD-24][MOD-25][UI-92]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 13,
+    static_assert(std::variant_size_v<ModulationDestination> == 14,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     std::set<std::size_t> kinds;
