@@ -117,6 +117,20 @@ struct HandPress {
     bool held = true;
 };
 
+// A control that a hand has taken over from the Range mapping that drives it (MOD-24).
+struct HeldControl {
+    ModulationDestination destination{};
+    AmountId mapping{};
+    double value = 0.0; // of the control, in the Destination's own units
+
+    friend bool operator==(const HeldControl&, const HeldControl&) = default;
+};
+// One taken over, moved on or, if not `holds`, given back (Engine::take_over()).
+struct HandMove {
+    HeldControl control{};
+    bool holds = true;
+};
+
 // The engine: everything that makes sound, driven block by block by an audio
 // device (or the offline renderer) through the AudioCallback interface.
 //
@@ -502,6 +516,19 @@ public:
     // A press and a let-go at once, for an LFO.
     bool retrigger_lfo(ModulatorId lfo) noexcept;
 
+    // Puts a control that the Range mapping `mapping` drives where a hand has it: the
+    // mapping waits until it is released (MOD-24), and its value goes there from where it
+    // is. It is no part of the Project: undo, saving and stopping the transport do not
+    // touch it, and it ends when the mapping goes.
+    void take_over(const ModulationDestination& destination, AmountId mapping, double value);
+    // Gives it back to its mapping, in release_seconds (MOD-25), or all of them.
+    void release(const ModulationDestination& destination);
+    void release_all();
+    // Those held, in the order they were taken.
+    [[nodiscard]] std::span<const HeldControl> held_controls() const noexcept { return held_; }
+    [[nodiscard]] const HeldControl* held(const ModulationDestination& destination) const noexcept;
+    static constexpr double release_seconds = 0.05;
+
     // Frees the graphs the audio thread has finished with, and with them the
     // audio of clips no longer in the Project. update() calls it too; call it
     // regularly, as from a UI timer, so memory is not held after edits.
@@ -535,6 +562,11 @@ public:
     // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) noexcept;
+    // The Base Value of one that a Range mapping drives, before the Offsets: where the
+    // mapping, or the hand that holds it, puts it. None without one, or if it has not been
+    // played yet. UI thread.
+    [[nodiscard]] std::optional<double>
+    driven_base(const ModulationDestination& destination) noexcept;
     // How late the Amount's modulation gets to what it moves (FOL-7, FOL-8, UI-37),
     // in the graph that plays. None if it is not there. UI thread.
     [[nodiscard]] std::optional<ModulationLateness> amount_lateness(AmountId amount) noexcept;
@@ -602,6 +634,12 @@ private:
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply_retriggers() noexcept EVENFLOW_REALTIME;
+    void apply_hands() noexcept EVENFLOW_REALTIME;
+    // Sends what waits in unsent_hands_, as far as there is room.
+    void send_hands();
+    void send_hand(const HeldControl& control, bool holds);
+    // Lets go of the controls whose Range mapping is not in the Project any more.
+    void let_go_of_gone(const Project& project);
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
 
@@ -610,6 +648,7 @@ private:
     static constexpr std::size_t preview_capacity = 64;
     static constexpr std::size_t bend_capacity = 256;
     static constexpr std::size_t retrigger_capacity = 64;
+    static constexpr std::size_t hand_capacity = 256;
 
     Transport transport_;
     Metronome metronome_;
@@ -636,6 +675,11 @@ private:
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
     SpscQueue<HandPress, retrigger_capacity> retriggers_;
+    SpscQueue<HandMove, hand_capacity> hands_;
+    // UI thread only: the controls held, and the moves the queue had no room for, one for
+    // each control at most.
+    std::vector<HeldControl> held_;
+    std::vector<HandMove> unsent_hands_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.

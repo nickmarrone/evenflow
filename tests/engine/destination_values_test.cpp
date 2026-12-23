@@ -356,6 +356,74 @@ TEST_CASE("A Range mapping with an end beyond the range is clamped there, and sa
     CHECK(values[0] == Approx(4.0));
 }
 
+TEST_CASE("A hand takes a control over from its Range without a jump, and gives it back",
+          "[engine][MOD-24][MOD-25]")
+{
+    const std::vector<ModulationAmount> amounts{range(1, 1, -4.0, 4.0), offset(2, 2, 0.1)};
+    const std::vector<Modulator> lfos{lfo(1, 50.0), lfo(2, 1.0)};
+    One one(ten, 0.0, lfos, amounts);
+    One untouched(ten, 0.0, lfos, amounts);
+    std::vector<double> values = one.run(240);
+    (void)untouched.run(240);
+    const std::optional<double> base = one.values.base_setting(volume);
+    REQUIRE(base);
+    CHECK(*base == Approx(4.0 * sine(50.0, 239)));
+
+    // Taken hold of where it is, nothing moves but the Offset; then it goes where the hand
+    // goes, and the Range does nothing to it.
+    const auto go_on = [&](std::size_t frames) {
+        const std::vector<double> part = one.run(frames);
+        values.insert(values.end(), part.begin(), part.end());
+    };
+    one.values.take_over(volume, AmountId{1}, *base);
+    go_on(200);
+    CHECK(*one.values.base_setting(volume) == Approx(*base));
+    CHECK(values.back() == Approx(*base + sine(1.0, 439)));
+    one.values.take_over(volume, AmountId{1}, -2.0);
+    go_on(ramp);
+    CHECK(*one.values.base_setting(volume) == Approx(-2.0));
+    go_on(1000);
+    CHECK(values.back() == Approx(-2.0 + sine(1.0, 1539)));
+
+    // Released, it is where it would have been.
+    constexpr std::size_t glide = 480;
+    one.values.release(volume, AmountId{1}, glide);
+    go_on(glide + 100);
+    const std::vector<double> as_ever = untouched.run(1300 + glide + 100);
+    CHECK(values.back() == Approx(as_ever.back()));
+    for (std::size_t n = 1; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(std::abs(values[n] - values[n - 1]) < 0.08); // 6 in `ramp` frames at most
+    }
+}
+
+TEST_CASE("A held control stays held through an edit, and is free once its mapping is gone",
+          "[engine][MOD-24][MOD-25][RT-2]")
+{
+    const std::vector<Modulator> lfos{lfo(1, 50.0)};
+    One one(ten, 1.0, lfos, {range(1, 1, -4.0, 4.0)});
+    (void)one.run(240);
+    one.values.take_over(volume, AmountId{1}, 3.0);
+    (void)one.run(ramp);
+
+    // As the engine compiles it: with the hand where it is.
+    One edited(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
+    edited.values.take_over(volume, AmountId{1}, 3.0);
+    edited.values.take_over_from(one.values);
+    for (const double value : edited.run(500)) {
+        REQUIRE(value == Approx(3.0));
+    }
+    // Another mapping in its place is not held.
+    One other(ten, 1.0, lfos, {range(7, 1, -1.0, -0.5)});
+    other.values.take_over_from(edited.values);
+    const std::vector<double> after = other.run(500);
+    CHECK(after.front() == Approx(3.0).margin(0.2));
+    CHECK(after.back() < 0.0);
+    One bare(ten, 1.0, lfos, {});
+    bare.values.take_over_from(edited.values);
+    CHECK(bare.run(500).back() == Approx(1.0));
+}
+
 TEST_CASE("A Range mapping comes in, changes and goes without a step",
           "[engine][MOD-3][MOD-12][RT-2]")
 {
