@@ -247,6 +247,7 @@ add_executable(evenflow_tests
     plugins/latency_compensation_test.cpp
     plugins/effect_chain_test.cpp
     plugins/main_effects_playback_test.cpp
+    plugins/plugin_transport_test.cpp
     plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp

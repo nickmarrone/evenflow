@@ -112,9 +112,11 @@ public:
     // Runs one block from `in` into `out` (two channels each, `frames` long,
     // at most the activated maximum) with `events`; `out` is silent on entry. The outputs
     // after the first go to further_output(). `sidechain` is like `in`, or null for silence.
+    // `transport` is what it is told of that, in order, the first at frame 0; it may be empty.
     virtual void process(std::uint32_t frames, float* const in[2], float* const out[2],
                          const float* const* sidechain, const engine::PluginEvent* events,
-                         std::uint32_t event_count) noexcept = 0;
+                         std::uint32_t event_count,
+                         std::span<const engine::PluginTransport> transport) noexcept = 0;
     // The notes that ended in the last process(), at most Sandbox::ended_capacity.
     [[nodiscard]] virtual std::span<const engine::EndedNote> ended_notes() const noexcept
     {

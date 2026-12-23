@@ -588,9 +588,22 @@ void Sandbox::add_to_block(SandboxSlot slot, bool chained, bool reset) noexcept 
     shared_->entries[shared_->entry_count++] =
         sandbox_protocol::Entry{.slot = index, .chained = chained ? 1u : 0u,
                                 .reset = reset ? 1u : 0u, .outputs = 0, .further_at = 0,
-                                .sidechain = 0};
+                                .sidechain = 0, .transport_count = 0};
     shared_->slots[index].event_count = 0;
     shared_->slots[index].ended_count = 0;
+}
+
+void Sandbox::tell_transport(std::span<const PluginTransport> transport) noexcept
+    EVENFLOW_REALTIME
+{
+    if (shared_->entry_count == 0) {
+        return;
+    }
+    sandbox_protocol::Entry& entry = shared_->entries[shared_->entry_count - 1];
+    entry.transport_count = static_cast<std::uint32_t>(
+        std::min<std::size_t>(transport.size(), transport_capacity));
+    std::copy_n(transport.begin(), entry.transport_count,
+                shared_->slots[entry.slot].transport);
 }
 
 std::optional<std::uint32_t> Sandbox::want_outputs(std::uint32_t outputs) noexcept

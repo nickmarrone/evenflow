@@ -158,6 +158,9 @@ public:
     tresult PLUGIN_API process(vst::ProcessData& data) SMTG_OVERRIDE
     {
         core_.log().begin_block(static_cast<std::uint32_t>(std::max(data.numSamples, 0)));
+        if (data.processContext != nullptr) {
+            record(*data.processContext);
+        }
         handle_parameters(data.inputParameterChanges);
         handle_events(data.inputEvents);
         render(data);
@@ -187,6 +190,29 @@ public:
     }
 
 private:
+    void record(const vst::ProcessContext& told)
+    {
+        if (!core_.log().wants_transport()) {
+            return;
+        }
+        const auto is = [&](std::uint32_t flag) {
+            return static_cast<std::int64_t>((told.state & flag) != 0 ? 1 : 0);
+        };
+        core_.log().event("transport",
+                          {{"offset", std::int64_t{0}},
+                           {"playing", is(vst::ProcessContext::kPlaying)},
+                           {"tempo", told.tempo},
+                           {"beats", told.projectTimeMusic},
+                           {"seconds", static_cast<double>(told.projectTimeSamples)
+                                           / told.sampleRate},
+                           {"bar_start", told.barPositionMusic},
+                           {"numerator", static_cast<std::int64_t>(told.timeSigNumerator)},
+                           {"denominator", static_cast<std::int64_t>(told.timeSigDenominator)},
+                           {"loops", is(vst::ProcessContext::kCycleActive)},
+                           {"loop_start", told.cycleStartMusic},
+                           {"loop_end", told.cycleEndMusic}});
+    }
+
     void handle_parameters(vst::IParameterChanges* changes)
     {
         if (changes == nullptr) {

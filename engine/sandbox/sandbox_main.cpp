@@ -354,7 +354,9 @@ public:
     // `in`, or null for none.
     bool process(std::uint32_t frames, float* const in[2], float* const out[2],
                  const float* const* sidechain, const PluginEvent* events,
-                 std::uint32_t event_count, bool reset, std::uint32_t wanted,
+                 std::uint32_t event_count,
+                 std::span<const PluginTransport> transport, bool reset,
+                 std::uint32_t wanted,
                  protocol::FurtherOutput* further) noexcept
     {
         const auto silence = [&]() noexcept {
@@ -395,10 +397,10 @@ public:
             const auto room = static_cast<std::uint32_t>(Sandbox::event_capacity - missed_.size());
             missed_.insert(missed_.end(), events, events + std::min(event_count, room));
             plugin_->process(frames, in, out, sidechain, missed_.data(),
-                             static_cast<std::uint32_t>(missed_.size()));
+                             static_cast<std::uint32_t>(missed_.size()), transport);
             missed_.clear();
         } else {
-            plugin_->process(frames, in, out, sidechain, events, event_count);
+            plugin_->process(frames, in, out, sidechain, events, event_count, transport);
         }
         ran_ = true;
         const bool was_broken = broken_;
@@ -907,7 +909,10 @@ private:
                               && entry.further_at <= Sandbox::further_in_block - further;
             if (instances_[entry.slot]->process(
                     frames, in, out, entry.sidechain != 0 ? sidechain : nullptr, slot.events,
-                    events, entry.reset != 0,
+                    events,
+                    {slot.transport,
+                     std::min(entry.transport_count, Sandbox::transport_capacity)},
+                    entry.reset != 0,
                     fits ? entry.outputs : 0,
                     shared_.further + (fits ? entry.further_at : 0))) {
                 shared_.broken[entry.slot].fetch_add(1, std::memory_order_release);

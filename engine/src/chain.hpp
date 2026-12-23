@@ -58,6 +58,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
+#include "recent_transport.hpp"
 #include "block_sandboxes.hpp"
 #include "effect_node.hpp"
 #include "side_input.hpp"
@@ -93,6 +94,10 @@ struct ChainBlock {
     // time (tempo and transport) they are for.
     const DestinationValues* values = nullptr;
     ModulationTime time{};
+    // Where the transport has been, and how long before the end of that these frames begin:
+    // what the plugins are told of it. Null: nothing.
+    const RecentTransport* transport = nullptr;
+    std::int64_t ago = 0;
     // The Device whose sidechain is heard in place of its output (SIDE-4), if any.
     DeviceId listened{};
 };
@@ -171,7 +176,7 @@ public:
     [[nodiscard]] std::size_t running_latency_before(DeviceId device) const noexcept;
     // Tells `destinations` how late the sound is at each of its settings and
     // parameters, if it goes in `late` frames late (MOD-14).
-    void set_lateness(DestinationValues& destinations, std::size_t late) const;
+    void set_lateness(DestinationValues& destinations, std::size_t late);
     // Tells the modulation where its Devices' settings are used: in `use`.
     void set_use(DestinationValues& destinations, DestinationUse use) const;
 
@@ -294,6 +299,8 @@ private:
         bool crashed = false;
         // What it reports, in frames (PLG-40).
         std::uint32_t latency = 0;
+        // How many frames late the sound is that it gets.
+        std::size_t lateness = 0;
         // Its parameters that are Destinations.
         std::vector<PluginParameters::Modulated> modulated{};
         // Of its further outputs those that are taken, by number, and a bit for each: what

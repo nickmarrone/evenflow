@@ -29,7 +29,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TR-21 | `engine/timeline_playback_test.cpp` |
 | SYNC-14 | `engine/midi_clock_test.cpp`, `engine/clock_output_test.cpp` |
 | SYNC-15 | `engine/clock_transport_test.cpp` |
-| PLG-73 | Not built yet: #411 |
+| PLG-73 | `plugins/plugin_transport_test.cpp` |
 
 ## Grid and Timeline
 
@@ -212,7 +212,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TEST-14 | Not built yet: #416 |
 | TEST-15 | Not built yet: #435 |
 | TEST-16 | Not built yet: #440 |
-| TEST-17 | Not built yet: #411 |
+| TEST-17 | `plugins/plugin_transport_test.cpp`. Not built yet: #434 |
 | 29 | Not built yet: #442 |
 | 30 | Not built yet: #442 |
 | 31 | Not built yet: #442 |

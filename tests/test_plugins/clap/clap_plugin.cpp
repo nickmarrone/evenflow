@@ -123,6 +123,33 @@ private:
 
     static std::int64_t id_of(std::int32_t value) { return value; }
 
+    void record(const clap_event_transport_t& told)
+    {
+        if (!core_.log().wants_transport()) {
+            return;
+        }
+        const auto beats = [](clap_beattime time) {
+            return static_cast<double>(time) / static_cast<double>(CLAP_BEATTIME_FACTOR);
+        };
+        const auto is = [&](std::uint32_t flag) {
+            return static_cast<std::int64_t>((told.flags & flag) != 0 ? 1 : 0);
+        };
+        core_.log().event(
+            "transport",
+            {{"offset", static_cast<std::int64_t>(told.header.time)},
+             {"playing", is(CLAP_TRANSPORT_IS_PLAYING)},
+             {"tempo", told.tempo},
+             {"beats", beats(told.song_pos_beats)},
+             {"seconds", static_cast<double>(told.song_pos_seconds)
+                             / static_cast<double>(CLAP_SECTIME_FACTOR)},
+             {"bar_start", beats(told.bar_start)},
+             {"numerator", static_cast<std::int64_t>(told.tsig_num)},
+             {"denominator", static_cast<std::int64_t>(told.tsig_denom)},
+             {"loops", is(CLAP_TRANSPORT_IS_LOOP_ACTIVE)},
+             {"loop_start", beats(told.loop_start_beats)},
+             {"loop_end", beats(told.loop_end_beats)}});
+    }
+
     void handle(const clap_event_header_t& header)
     {
         if (header.space_id != CLAP_CORE_EVENT_SPACE_ID) {
@@ -200,6 +227,9 @@ private:
             }
             break;
         }
+        case CLAP_EVENT_TRANSPORT:
+            record(*reinterpret_cast<const clap_event_transport_t*>(&header));
+            break;
         case CLAP_EVENT_MIDI: {
             const auto& midi = *reinterpret_cast<const clap_event_midi_t*>(&header);
             log.event("midi", {{"offset", offset},
@@ -274,6 +304,9 @@ private:
     clap_process_status process(const clap_process_t& process)
     {
         core_.log().begin_block(process.frames_count);
+        if (process.transport != nullptr) {
+            record(*process.transport);
+        }
         out_events_ = process.out_events;
         edit_if_asked();
         const clap_input_events_t* events = process.in_events;

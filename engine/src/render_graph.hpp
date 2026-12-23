@@ -821,6 +821,14 @@ public:
     void run_modulation(const TransportBlock& transport, std::size_t first, std::size_t frames,
                         double seconds_per_frame, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // Audio thread: what the plugins are told of the transport in the frames rendered next,
+    // the first of which is `ago` before the end of it.
+    void tell_transport(const RecentTransport& transport, std::int64_t ago) noexcept
+        EVENFLOW_REALTIME
+    {
+        recent_transport_ = &transport;
+        ago_ = ago;
+    }
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
@@ -980,6 +988,8 @@ public:
                 .fade_frames = fade_frames,
                 .values = &destinations_,
                 .time = modulation_time_,
+                .transport = recent_transport_,
+                .ago = ago_,
                 .listened = listened_};
     }
     // The same of one of its tracks, from what that started with.
@@ -1152,6 +1162,9 @@ private:
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
+    // What the plugins are told of the transport in those frames (ChainBlock).
+    const RecentTransport* recent_transport_ = nullptr;
+    std::int64_t ago_ = 0;
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;

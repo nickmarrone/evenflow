@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -49,6 +50,7 @@ union ClapEvent {
     clap_event_param_value_t param_value;
     clap_event_param_mod_t param_mod;
     clap_event_midi_t midi;
+    clap_event_transport_t transport;
 };
 
 clap_event_header_t header_for(std::uint32_t time, std::uint16_t type, std::size_t size)
@@ -60,6 +62,41 @@ clap_event_header_t header_for(std::uint32_t time, std::uint16_t type, std::size
     header.type = type;
     header.flags = 0;
     return header;
+}
+
+clap_event_transport_t transport_event(const engine::PluginTransport& from)
+{
+    const auto beats = [](double quarters) {
+        return static_cast<clap_beattime>(
+            std::llround(quarters * static_cast<double>(CLAP_BEATTIME_FACTOR)));
+    };
+    clap_event_transport_t event{};
+    event.header = header_for(from.frame, CLAP_EVENT_TRANSPORT, sizeof event);
+    event.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
+                  | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    if (from.playing) {
+        event.flags |= CLAP_TRANSPORT_IS_PLAYING;
+    }
+    if (from.loops) {
+        event.flags |= CLAP_TRANSPORT_IS_LOOP_ACTIVE;
+    }
+    const auto seconds = [&](double quarters) {
+        return static_cast<clap_sectime>(std::llround(
+            quarters * 60.0 / from.bpm * static_cast<double>(CLAP_SECTIME_FACTOR)));
+    };
+    event.song_pos_beats = beats(from.quarters);
+    event.song_pos_seconds = static_cast<clap_sectime>(
+        std::llround(from.seconds * static_cast<double>(CLAP_SECTIME_FACTOR)));
+    event.tempo = from.bpm;
+    event.loop_start_beats = beats(from.loop_start);
+    event.loop_end_beats = beats(from.loop_end);
+    event.loop_start_seconds = seconds(from.loop_start);
+    event.loop_end_seconds = seconds(from.loop_end);
+    event.bar_start = beats(from.bar_start);
+    event.bar_number = from.bar;
+    event.tsig_num = from.numerator;
+    event.tsig_denom = from.denominator;
+    return event;
 }
 
 // The CLAP event for `event`, at frame `time`.
@@ -329,8 +366,8 @@ public:
             static_cast<ClapPlugin*>(host->host_data)
                 ->callback_requested_.store(true, std::memory_order_release);
         };
-        events_.resize(Sandbox::event_capacity);
-        order_.resize(Sandbox::event_capacity);
+        events_.resize(Sandbox::event_capacity + Sandbox::transport_capacity);
+        order_.resize(Sandbox::event_capacity + Sandbox::transport_capacity);
     }
 
     ~ClapPlugin() override
@@ -544,7 +581,8 @@ public:
 
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
                  const float* const* sidechain, const PluginEvent* events,
-                 std::uint32_t event_count) noexcept override
+                 std::uint32_t event_count,
+                 std::span<const engine::PluginTransport> transport) noexcept override
     {
         // The main ports use the shared memory; any others their own buffers.
         if (sidechain_ >= 0) {
@@ -571,13 +609,20 @@ public:
             events_[n] = to_clap(midi_notes_ ? as_midi(events[n]) : events[n],
                                  std::min(events[n].offset, frames - 1));
         }
+        clap_event_transport_t begins{};
+        if (!transport.empty()) {
+            begins = transport_event(transport.front());
+            for (const engine::PluginTransport& change : transport.subspan(1)) {
+                insert(transport_event(change), change.frame);
+            }
+        }
         const clap_input_events_t in_events{this, &ClapPlugin::event_count, &ClapPlugin::event_at};
         const clap_output_events_t out_events{this, &ClapPlugin::take_event};
 
         clap_process_t data{};
         data.steady_time = -1;
         data.frames_count = frames;
-        data.transport = nullptr;
+        data.transport = transport.empty() ? nullptr : &begins;
         data.audio_inputs = input_buffers_.empty() ? nullptr : input_buffers_.data();
         data.audio_outputs = output_buffers_.empty() ? nullptr : output_buffers_.data();
         data.audio_inputs_count = static_cast<std::uint32_t>(input_buffers_.size());
@@ -737,6 +782,22 @@ private:
         std::vector<float*> pointers;
     };
 
+    // Audio thread: puts the change of the transport among the block's events, before those
+    // of the same frame.
+    void insert(const clap_event_transport_t& change, std::uint32_t frame) noexcept
+    {
+        if (event_count_ == events_.size()) {
+            return;
+        }
+        const auto first = order_.begin();
+        const auto last = first + static_cast<std::ptrdiff_t>(event_count_);
+        const auto place = std::find_if(
+            first, last, [&](std::uint32_t n) { return events_[n].header.time >= frame; });
+        std::copy_backward(place, last, last + 1);
+        *place = event_count_;
+        events_[event_count_].transport = change;
+        ++event_count_;
+    }
     static std::uint32_t event_count(const clap_input_events_t* list)
     {
         return static_cast<const ClapPlugin*>(list->ctx)->event_count_;

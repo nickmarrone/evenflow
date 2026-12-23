@@ -30,6 +30,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -705,8 +706,13 @@ public:
 
     void process(std::uint32_t frames, float* const in[2], float* const out[2],
                  const float* const* sidechain, const PluginEvent* events,
-                 std::uint32_t event_count) noexcept override
+                 std::uint32_t event_count,
+                 std::span<const engine::PluginTransport> transport) noexcept override
     {
+        if (!transport.empty()) {
+            // The format tells it once a block: what changes in it comes with the next one.
+            tell(transport.front());
+        }
         if (sidechain_ >= 0) {
             const std::vector<float*>& channels =
                 inputs_[static_cast<std::size_t>(sidechain_)].pointers;
@@ -1152,6 +1158,28 @@ private:
     std::vector<Bus> outputs_;
     std::vector<vst::AudioBusBuffers> input_buffers_;
     std::vector<vst::AudioBusBuffers> output_buffers_;
+    void tell(const engine::PluginTransport& transport) noexcept
+    {
+        using Context = vst::ProcessContext;
+        context_.state = Context::kTempoValid | Context::kTimeSigValid
+                         | Context::kProjectTimeMusicValid | Context::kBarPositionValid
+                         | Context::kCycleValid;
+        if (transport.playing) {
+            context_.state |= Context::kPlaying;
+        }
+        if (transport.loops) {
+            context_.state |= Context::kCycleActive;
+        }
+        context_.projectTimeSamples = std::llround(transport.seconds * context_.sampleRate);
+        context_.projectTimeMusic = transport.quarters;
+        context_.barPositionMusic = transport.bar_start;
+        context_.cycleStartMusic = transport.loop_start;
+        context_.cycleEndMusic = transport.loop_end;
+        context_.tempo = transport.bpm;
+        context_.timeSigNumerator = transport.numerator;
+        context_.timeSigDenominator = transport.denominator;
+    }
+
     vst::ProcessContext context_{};
 
     // Sorted by id.
