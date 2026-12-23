@@ -34,6 +34,10 @@ public:
     // Then, once all is known that happens in it: what to get ready for after the block.
     static void look_ahead(const TransportBlock& block, const TimelineRuns& runs,
                            ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    // The Track goes back to its Timeline on `frame` of the block, which is at `tick`, from the
+    // Grid, whose clip gives way (GRID-64).
+    void join(const TransportBlock& block, Tick tick, std::size_t frame, const TimelineRuns& runs,
+              ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Gets ready what the Timeline has at `at`, to start there in `lead` frames.
     static void look_to(const TickPosition& at, const TickRate& rate, std::size_t lead,
                         const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
@@ -43,8 +47,11 @@ public:
 
 private:
     // Has the right thing sound on the first frame that plays, if it began before that.
-    void look_up(const TransportBlock& block, const TimelineRuns& runs, ClipPlayer& sound) noexcept
-        EVENFLOW_REALTIME;
+    void look_up(const TransportBlock& block, Tick now, std::size_t frame,
+                 const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    // What starts and ends in the block from tick `from` on.
+    void go_on(const TransportBlock& block, Tick from, const TimelineRuns& runs,
+               ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Whether what sounds is `run` where it is to be, `into` it.
     [[nodiscard]] bool is_right(const TimelineRun& run, const Into& into, const TickRate& rate,
                                 const ClipPlayer& sound) const noexcept EVENFLOW_REALTIME;

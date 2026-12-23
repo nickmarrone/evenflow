@@ -1386,6 +1386,35 @@ TEST_CASE("The clips playing are captured into a Scene that plays them again",
     CHECK(grid.slot(kick, 2).filled);
 }
 
+TEST_CASE("Capture takes the clips of the Grid, and leaves tracks with the Timeline to it",
+          "[app][GRID-70]")
+{
+    Grouped rig;
+    GridModel& grid = rig.grid();
+    const std::size_t kick = rig.at(rig.kick);
+    const std::size_t hat = rig.at(rig.hat);
+    const std::size_t bass = rig.at(rig.bass);
+    REQUIRE(grid.create_midi_clip(hat, 0).empty());
+    REQUIRE(grid.create_midi_clip(bass, 0).empty());
+    evenflow::engine::Project& project = rig.app.project;
+    (void)project.copy_to_timeline(project.tracks()[bass].slots[0].midi_clip->id, rig.bass, 0);
+    rig.app.engine.update(project);
+    OfflineRenderer renderer(rig.app.engine, stereo);
+    REQUIRE(rig.app.engine.transport().play());
+    (void)renderer.render(4'800);
+    // The Timeline's clip alone is nothing to capture.
+    CHECK_FALSE(grid.any_clip_plays());
+    CHECK_FALSE(grid.capture_playing_clips().has_value());
+    grid.launch(hat, 0);
+    (void)renderer.render(200'000);
+    grid.select_scene(0);
+    REQUIRE(grid.capture_playing_clips() == 1);
+    CHECK(grid.slot(hat, 1).filled);
+    CHECK_FALSE(grid.slot(bass, 1).filled);
+    CHECK_FALSE(grid.slot(bass, 1).stop_mark);
+    CHECK(grid.slot(kick, 1).stop_mark); // nothing on its Timeline
+}
+
 TEST_CASE("A Scene that starts gives the Project its tempo, without an undo step",
           "[app][GRID-45][GRID-46][PRJ-30]")
 {

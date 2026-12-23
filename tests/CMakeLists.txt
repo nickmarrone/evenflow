@@ -210,6 +210,7 @@ add_executable(evenflow_tests
     engine/project_file_test.cpp
     engine/project_snapshot_test.cpp
     engine/locate_test.cpp
+    engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
     engine/timeline_project_test.cpp

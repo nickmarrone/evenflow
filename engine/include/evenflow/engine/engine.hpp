@@ -62,6 +62,8 @@ struct ClipCommand {
         cancel_scene,
         launch_scene,
         launch_group,
+        go_back,
+        go_back_all,
     };
     Kind kind = Kind::launch;
     TrackId track{};
@@ -109,6 +111,10 @@ struct TrackPlayback {
     // How long it is until the Next Action of the clip playing is due, if it has one
     // (UI-35).
     std::optional<Tick> next_left;
+    // Whether the track is with the Grid rather than with its Timeline (GRID-60), and how long
+    // it is until it goes back to that, if it waits to (GRID-63).
+    bool with_grid = false;
+    std::optional<Tick> back_left;
 };
 
 // The Retrigger control, pressed or let go (Engine::retrigger()).
@@ -451,6 +457,13 @@ public:
     // The same for every track (GRID-42). The transport runs on.
     bool stop_all() noexcept;
 
+    // Brings a track, or the tracks of a Group, back from the Grid to the Timeline, or without
+    // one all of them, on the next boundary of the Project's launch quantization, or at once
+    // while the transport is stopped (GRID-63). A launch or a stop takes a track to the Grid.
+    // Until it happens it waits as a launch does, and is dropped as one. Returns false as
+    // launch_clip() does.
+    bool back_to_timeline(std::optional<TrackId> track = std::nullopt) noexcept;
+
     // Silences everything at once (TR-14): the transport stops where it is, clips, notes and
     // launches end, and once what sounds has faded out, in a few milliseconds, all effects
     // and plugins are emptied. Gates and clocks go to 0 V and pitches stay. Every MIDI
@@ -623,6 +636,8 @@ private:
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Whether the transport can go where it is to go.
     [[nodiscard]] bool jump_is_ready() noexcept EVENFLOW_REALTIME;
+    // A stop or a return to the Timeline while the transport is stopped.
+    void apply_standing(const ClipCommand& command) noexcept EVENFLOW_REALTIME;
     void prepare_place(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     // What the transport did over `block`, all of it or a part that a Scene's tempo or time
     // signature begins or ends.

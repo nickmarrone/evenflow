@@ -49,6 +49,13 @@ public:
     {
         launches_.stop(asked, quantization);
     }
+    void go_back(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
+        EVENFLOW_REALTIME
+    {
+        launches_.go_back(asked, quantization);
+    }
+    // While the transport is stopped (GRID-63).
+    void change_to(bool grid) noexcept EVENFLOW_REALTIME { launches_.change_to(grid); }
     void come(const ClipNode* clip, Tick tick, std::optional<Tempo> tempo) noexcept
         EVENFLOW_REALTIME
     {
@@ -114,7 +121,7 @@ public:
         if (follows) {
             timeline_.begin_block(block, *clips.timeline, sound_);
         }
-        launches_.begin_block(block, clips.grid, sound_);
+        launches_.begin_block(block, clips.grid, sound_, timeline_, clips.timeline);
         if (follows && !launches_.has_track()) {
             TimelineFollower::look_ahead(block, *clips.timeline, sound_);
         } else {
@@ -134,6 +141,30 @@ public:
         } else {
             sound_.get_ready(std::nullopt, ClipPlayer::jump_place);
         }
+        goes_back_ = std::nullopt;
+    }
+    // Instead of that, after `block`, when the Track is with the Grid: gets ready what the
+    // Timeline has where the Track goes back to it, if it will. False if it will not.
+    bool prepare_back(const TransportBlock& block, const TrackClips& clips) noexcept
+        EVENFLOW_REALTIME
+    {
+        const std::optional<Tick> tick = launches_.goes_back_at();
+        if (!tick || !block.playing() || clips.timeline == nullptr) {
+            return false;
+        }
+        const std::int64_t frames =
+            std::max<std::int64_t>(block.rate().samples_until(block.start(), *tick), 0);
+        const std::int64_t left = std::max<std::int64_t>(frames - block.frames(), 0);
+        if (left >= preparation_frames) {
+            return false;
+        }
+        if (goes_back_ != tick) {
+            goes_back_ = tick;
+            sound_.drop_ready(ClipPlayer::jump_place);
+        }
+        TimelineFollower::look_to(block.rate().advance(block.start(), frames), block.rate(),
+                                  static_cast<std::size_t>(left), *clips.timeline, sound_);
+        return true;
     }
     // Whether that takes some time, and whether it is done.
     [[nodiscard]] bool takes_time_at(Tick tick, const TrackClips& clips) const noexcept
@@ -193,10 +224,19 @@ public:
         return playing() ? launches_.stop_left() : std::nullopt;
     }
 
+    // Whether the Track is with the Grid (GRID-60), and how long it is until it goes back to
+    // its Timeline, if that waits.
+    [[nodiscard]] bool with_grid() const noexcept { return launches_.has_track(); }
+    [[nodiscard]] std::optional<Tick> back_left() const noexcept { return launches_.back_left(); }
+
 private:
+    // How long before it goes back what the Timeline has there is got ready.
+    static constexpr std::int64_t preparation_frames = 24'000;
+
     TrackLaunches launches_;
     TimelineFollower timeline_;
     ClipPlayer sound_;
+    std::optional<Tick> goes_back_{}; // the tick that something is ready for
 };
 static_assert(std::is_trivially_copyable_v<TrackPlayer>);
 

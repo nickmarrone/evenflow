@@ -305,6 +305,8 @@ struct TrackPlaying {
     // Next Action is due, or 0 where there is none.
     Published<std::uint64_t> pending_left;
     Published<std::uint64_t> stop_left;
+    Published<std::uint64_t> back_left;
+    Published<bool> with_grid;
     Published<std::uint64_t> next_left;
 };
 
@@ -748,6 +750,11 @@ public:
     void cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME;
     void cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME;
     // Stops every track, with the Project's launch quantization (GRID-42).
+    // Back to the Timeline, for a Track, those in a Group, or all (GRID-63).
+    void go_back(std::optional<TrackId> track, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
+    // While the transport is stopped: the same at once, or with `grid` to the Grid.
+    void change_to(std::optional<TrackId> track, bool grid) noexcept EVENFLOW_REALTIME;
     void stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // The clip's own launch control goes down or up (GRID-30), as launch_clip().
     void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked) noexcept
