@@ -90,8 +90,6 @@ public:
     [[nodiscard]] const std::vector<MidiRecord>& midi_events(std::uint32_t port) const noexcept;
     // Forgets what the ports have received.
     void clear_midi_events() noexcept;
-    // How many messages were not recorded because a port's record was full.
-    [[nodiscard]] std::uint64_t midi_dropped() const noexcept { return midi_dropped_; }
 
 private:
     AudioCallback& callback_;
@@ -110,7 +108,6 @@ private:
     std::vector<MidiBuffer> midi_buffers_;
     std::vector<MidiBuffer*> midi_pointers_;
     std::vector<std::vector<MidiRecord>> midi_records_;
-    std::uint64_t midi_dropped_ = 0;
     std::vector<MidiBuffer> midi_input_buffers_;
     std::vector<const MidiBuffer*> midi_input_pointers_;
     // By port: what has arrived and is not delivered yet, in time order, each

@@ -5,6 +5,7 @@
 // tests/engine/sidechain_test.cpp.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -33,6 +34,7 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
 using evenflow::test::problems_of;
@@ -340,7 +342,7 @@ TEST_CASE("Solo leaves a sidechain as it is, and mute only one taken before the 
     {
         source = project.add_group("Drums");
         project.set_track_pan(source, -1.0);
-        project.set_track_group(session.kick, source);
+        set_track_group(project, session.kick, source);
         project.set_track_solo(session.bass, true);
     }
     SECTION("the source muted")

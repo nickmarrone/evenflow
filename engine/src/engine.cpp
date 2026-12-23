@@ -693,11 +693,6 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
     set_outputs(main_outputs(), std::move(outputs), hardware_outputs_);
 }
 
-void Engine::set_main_outputs(const MainOutputs& main)
-{
-    set_outputs(main, cv_outputs_, hardware_outputs_);
-}
-
 void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
                          std::vector<HardwareOutput> hardware)
 {

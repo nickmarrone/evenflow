@@ -5,6 +5,7 @@
 // compensated there (LAT-1). Groups without effects are in
 // tests/engine/group_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "clip_session.hpp"
 #include "playback_support.hpp"
@@ -35,6 +36,7 @@
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using Catch::Approx;
+using evenflow::test::set_track_group;
 using evenflow::test::ClipSession;
 using evenflow::test::constant;
 using evenflow::test::found_plugin;
@@ -99,14 +101,14 @@ struct Session : ClipSession {
         engine.plugins().set_hosting(hosting());
         const auto add = [&](std::optional<TrackId> group, double pan) {
             const TrackId track = add_track(pan);
-            project.set_track_group(track, group);
+            set_track_group(project, track, group);
             return track;
         };
         alone = add({}, 0.25);
         outer = project.add_group("outer");
         in_outer = add(outer, -0.5);
         inner = project.add_group("inner");
-        project.set_track_group(inner, outer);
+        set_track_group(project, inner, outer);
         in_inner = add(inner, 0.75);
         (void)add(inner, -0.125);
     }
@@ -271,11 +273,11 @@ TEST_CASE("Edits around a Group's effects while it plays make no click",
     }
     SECTION("moving a track out")
     {
-        session.project.set_track_group(session.in_inner, std::nullopt);
+        set_track_group(session.project, session.in_inner, std::nullopt);
     }
     SECTION("moving the inner Group out, and removing the other")
     {
-        session.project.set_track_group(session.inner, std::nullopt);
+        set_track_group(session.project, session.inner, std::nullopt);
         session.project.remove_track(session.outer);
     }
     session.engine.update(session.project);

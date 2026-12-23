@@ -2,6 +2,7 @@
 
 // Fades and crossfades of audio clips on the Timeline, against gains worked out by hand.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/lfo.hpp>
@@ -21,6 +22,8 @@
 #include <stdexcept>
 #include <vector>
 
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using namespace evenflow::test::timeline;
 
 namespace {
@@ -31,7 +34,7 @@ enum class Kind { by_frames, repitch, high_quality };
 ClipId put(Sound& sound, Kind kind, Tick at, Tick from, Tick to)
 {
     Project& project = sound.project;
-    const ClipId clip = project.copy_to_timeline(sound.source, sound.track, at);
+    const ClipId clip = copy_to_timeline(project, sound.source, sound.track, at);
     if (kind == Kind::by_frames) {
         project.set_clip_stretch(clip, false);
         project.set_clip_region(clip, static_cast<std::size_t>(frame_of(from, 0, Tempo{})),
@@ -106,7 +109,7 @@ TEST_CASE("A fade goes on round a loop", "[engine][TED-11]")
     Sound sound;
     const ClipId clip = put(sound, kind, 0, 0, bar);
     sound.project.set_clip_loop(clip, true, 0, quarter);
-    sound.project.set_timeline_length(clip, 2 * bar);
+    set_timeline_length(sound.project, clip, 2 * bar);
     const std::vector<float> plain = sound.render(static_cast<std::size_t>(4 * rate), 128);
     sound.project.set_clip_fade_in(clip, {.length = 2 * bar});
     const std::vector<float> faded = sound.render(static_cast<std::size_t>(4 * rate), 128);
@@ -335,7 +338,7 @@ TEST_CASE("Fades are changed while the clip plays, without a step", "[engine][TE
         "flat.wav", evenflow::test::float_wav_file(static_cast<std::uint32_t>(rate),
                                                    {std::vector<float>(4 * rate, 0.5F)}));
     const ClipId flat = sound.project.import_audio_clip(sound.track, 1, file, true).id;
-    const ClipId clip = sound.project.copy_to_timeline(flat, sound.track, 0);
+    const ClipId clip = copy_to_timeline(sound.project, flat, sound.track, 0);
     sound.project.set_clip_loop(clip, false);
     sound.project.set_clip_stretch(clip, kind != Kind::by_frames);
     const std::int64_t whole = clip_of(sound, 0).plays_for();

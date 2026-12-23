@@ -100,7 +100,6 @@ private:
     private:
         // Under the ruler and the strip that shows what loops.
         [[nodiscard]] juce::Rectangle<int> wave_area() const;
-        void show_ruler(const ClipModel::View& view);
         [[nodiscard]] int x_of(double position) const;
         [[nodiscard]] double position_of(int x) const;
         // The Anchor whose line is within a few pixels of `x`, if any.

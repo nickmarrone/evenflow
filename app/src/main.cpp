@@ -34,10 +34,8 @@
 #include "look_and_feel.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
-#ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "parts_sheet.hpp"
 #include "track_text.hpp"
-#endif
 #endif
 
 #include <evenflow/app/app_preferences.hpp>

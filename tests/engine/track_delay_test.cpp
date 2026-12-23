@@ -3,6 +3,7 @@
 // A track's delay (TRK-30): it moves the track's audio, the notes it sends to
 // hardware and its CV, and a negative one delays all the others instead (LAT-3).
 
+#include "../support/arrange.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -25,6 +26,7 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
@@ -204,7 +206,7 @@ TEST_CASE("A delay in a Group moves all it holds", "[engine][TRK-30][LAT-4]")
 {
     Rig rig;
     const TrackId group = rig.project.add_group("Group");
-    rig.project.set_track_group(rig.right, group);
+    set_track_group(rig.project, rig.right, group);
     rig.project.set_track_delay(group, ms(-10.0));
     rig.launch();
     CHECK(rig.engine.compensated_latency() == ten_ms);

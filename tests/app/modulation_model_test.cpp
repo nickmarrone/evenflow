@@ -234,8 +234,8 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
         REQUIRE(rig.modulation.click_track_volume(rig.id(track)).empty());
     }
     CHECK(rig.amounts().size() == 2);
-    CHECK_FALSE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
-    REQUIRE(rig.modulation.remove_lfo(rig.the_project(), lfo).empty());
+    CHECK_FALSE(rig.modulation.remove_modulator(rig.target(rig.first), lfo).empty());
+    REQUIRE(rig.modulation.remove_modulator(rig.the_project(), lfo).empty());
     CHECK(rig.amounts().empty());
     CHECK(rig.modulation.view().lfos.size() == 1);
     REQUIRE(rig.session.undo());
@@ -292,7 +292,7 @@ TEST_CASE("Mapping can be cancelled", "[app][MOD-10]")
 
     // An LFO removed while mapping maps nothing.
     rig.modulation.start_mapping(lfo);
-    REQUIRE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
+    REQUIRE(rig.modulation.remove_modulator(rig.target(rig.first), lfo).empty());
     CHECK_FALSE(rig.modulation.mapping());
     CHECK_FALSE(rig.modulation.click_track_volume(rig.id(rig.first)).empty());
     CHECK(rig.amounts().empty());
@@ -442,7 +442,7 @@ TEST_CASE("The panel removes an Amount, and undo brings it back", "[app][UI-5][P
     CHECK(rig.modulation.view().amounts.size() == 1);
 
     // Removing the LFO removes its Amounts too, as one step.
-    REQUIRE(rig.modulation.remove_lfo(rig.target(rig.first), lfo).empty());
+    REQUIRE(rig.modulation.remove_modulator(rig.target(rig.first), lfo).empty());
     CHECK(rig.amounts().empty());
     CHECK(rig.modulation.view().lfos.empty());
     CHECK(rig.session.history().undo_name() == "Remove LFO");
@@ -536,7 +536,7 @@ TEST_CASE("A free LFO is retriggered, and a synced one is not", "[app][LFO-8][UI
     CHECK(mixer.strip(rig.first).volume_modulation.now.value() == Approx(start).margin(1e-6));
     CHECK(rig.session.history().undo_name() == last_edit);
 
-    REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
+    REQUIRE(rig.modulation.remove_modulator(target, lfo).empty());
     CHECK_FALSE(rig.modulation.retrigger_lfo(target, lfo).empty());
 }
 
@@ -595,7 +595,7 @@ TEST_CASE("An LFO's settings can be changed",
     REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
     CHECK(rig.session.history().undo_name() == "Change LFO Steps");
 
-    REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
+    REQUIRE(rig.modulation.remove_modulator(target, lfo).empty());
     CHECK_FALSE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::sine).empty());
     CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 0.0).empty());
     CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 0).empty());

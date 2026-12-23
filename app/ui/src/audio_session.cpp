@@ -115,7 +115,7 @@ void AudioSession::stop_transport_and_wait()
         return;
     }
     transport_.stop();
-    const auto deadline = std::chrono::steady_clock::now() + stop_timeout_;
+    const auto deadline = std::chrono::steady_clock::now() + stop_timeout;
     while (transport_.state().playing && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

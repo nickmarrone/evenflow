@@ -376,14 +376,16 @@ TEST_CASE("Double-clicking empty space adds a note of one grid step at velocity 
 
     // What to repaint is the note's place, and the model sees it.
     REQUIRE(result.dirty.has_value());
-    const auto box = rig.editor.note_at(rig.editor.x_of(2 * step) + 3, rig.editor.y_of(64) + 3);
-    REQUIRE(box.has_value());
-    CHECK(box->pitch == 64);
-    CHECK(box->velocity == 100);
-    CHECK(box->rect.width == rig.editor.x_of(3 * step) - rig.editor.x_of(2 * step));
-    CHECK(result.dirty->x <= box->rect.x);
-    CHECK(result.dirty->x + result.dirty->width >= box->rect.x + box->rect.width);
-    CHECK(result.dirty->y == box->rect.y);
+    CHECK(rig.editor.hit_at(rig.editor.x_of(2 * step) + 3, rig.editor.y_of(64) + 3)
+          != NoteEditorModel::Hit::none);
+    const auto boxes = rig.editor.visible_notes();
+    REQUIRE(boxes.size() == 1);
+    CHECK(boxes[0].pitch == 64);
+    CHECK(boxes[0].velocity == 100);
+    CHECK(boxes[0].rect.width == rig.editor.x_of(3 * step) - rig.editor.x_of(2 * step));
+    CHECK(result.dirty->x <= boxes[0].rect.x);
+    CHECK(result.dirty->x + result.dirty->width >= boxes[0].rect.x + boxes[0].rect.width);
+    CHECK(result.dirty->y == boxes[0].rect.y);
     CHECK(rig.editor.refresh());
     CHECK(rig.editor.view().note_count == 1);
     CHECK(rig.editor.visible_notes().size() == 1);
@@ -435,11 +437,16 @@ TEST_CASE("A very short note can still be hit", "[app][MID-21]")
     rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
         note(60, quarter, 10));
     rig.editor.refresh();
-    CHECK(rig.editor.note_at(rig.editor.x_of(quarter), rig.editor.y_of(60) + 2).has_value());
-    CHECK(rig.editor.note_at(rig.editor.x_of(quarter) + 3, rig.editor.y_of(60) + 2).has_value());
-    CHECK_FALSE(rig.editor.note_at(rig.editor.x_of(quarter) + 4, rig.editor.y_of(60) + 2));
-    CHECK_FALSE(rig.editor.note_at(rig.editor.x_of(quarter) - 1, rig.editor.y_of(60) + 2));
-    CHECK_FALSE(rig.editor.note_at(rig.editor.x_of(quarter), rig.editor.y_of(61) + 2));
+    CHECK(rig.editor.hit_at(rig.editor.x_of(quarter), rig.editor.y_of(60) + 2)
+          != NoteEditorModel::Hit::none);
+    CHECK(rig.editor.hit_at(rig.editor.x_of(quarter) + 3, rig.editor.y_of(60) + 2)
+          != NoteEditorModel::Hit::none);
+    CHECK(rig.editor.hit_at(rig.editor.x_of(quarter) + 4, rig.editor.y_of(60) + 2)
+          == NoteEditorModel::Hit::none);
+    CHECK(rig.editor.hit_at(rig.editor.x_of(quarter) - 1, rig.editor.y_of(60) + 2)
+          == NoteEditorModel::Hit::none);
+    CHECK(rig.editor.hit_at(rig.editor.x_of(quarter), rig.editor.y_of(61) + 2)
+          == NoteEditorModel::Hit::none);
 }
 
 TEST_CASE("A new note never changes one of the same pitch", "[app][MID-3][MID-21][MID-25]")

@@ -377,11 +377,6 @@ public:
 
     // Adds a sine LFO, a cycle a bar, after the target's others, and selects it.
     std::string add_lfo(const Target& target);
-    // Removes the LFO and its Amounts, as one step.
-    std::string remove_lfo(const Target& target, engine::ModulatorId lfo)
-    {
-        return remove_modulator(target, lfo);
-    }
     // Lets the LFO run freely at this rate, clamped to what its control covers
     // (LFO-3).
     std::string set_lfo_rate(const Target& target, engine::ModulatorId lfo, double rate_hz,

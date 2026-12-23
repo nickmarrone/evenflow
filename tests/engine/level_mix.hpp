@@ -5,6 +5,7 @@
 // tests of where the mix sends them: what each output settles at tells which tracks
 // are heard there, and how many times.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
@@ -78,7 +79,7 @@ struct Mix {
         const auto file = sources.write(
             name + ".wav", float_wav_file(48000, {std::vector<float>(192000, level)}));
         clips[id] = project.import_audio_clip(id, 0, file).id;
-        project.set_track_group(id, group);
+        set_track_group(project, id, group);
         project.set_track_pan(id, -1.0);
         return id;
     }

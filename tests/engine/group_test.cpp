@@ -3,6 +3,7 @@
 // Groups as the Project holds them, saves them and takes them back (GRP-1,
 // GRP-3). How they play is in tests/engine/group_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "reopened.hpp"
 #include "wav_writer.hpp"
 
@@ -59,6 +60,7 @@ std::vector<std::string> outline(const Project& project)
 }
 
 using Outline = std::vector<std::string>;
+using evenflow::test::set_track_group;
 using evenflow::test::reopened;
 
 // kick, Drums {snare, Hats {hat}}, bass
@@ -73,9 +75,9 @@ struct Nested {
 
     Nested()
     {
-        project.set_track_group(snare, drums);
-        project.set_track_group(hats, drums);
-        project.set_track_group(hat, hats);
+        set_track_group(project, snare, drums);
+        set_track_group(project, hats, drums);
+        set_track_group(project, hat, hats);
     }
 };
 
@@ -96,41 +98,41 @@ TEST_CASE("A Group holds tracks and other Groups, right after it", "[engine][GRP
 
     SECTION("one put into a Group is the last in it")
     {
-        project.set_track_group(nested.kick, nested.drums);
+        set_track_group(project, nested.kick, nested.drums);
         CHECK(outline(project) == Outline{"Drums", ".snare", ".Hats", "..hat", ".kick", "bass"});
-        project.set_track_group(nested.bass, nested.hats);
+        set_track_group(project, nested.bass, nested.hats);
         CHECK(outline(project) == Outline{"Drums", ".snare", ".Hats", "..hat", "..bass", ".kick"});
     }
     SECTION("one taken out stands after what it was in")
     {
-        project.set_track_group(nested.hat, std::nullopt);
+        set_track_group(project, nested.hat, std::nullopt);
         CHECK(outline(project) == Outline{"kick", "Drums", ".snare", ".Hats", "hat", "bass"});
-        project.set_track_group(nested.snare, std::nullopt);
+        set_track_group(project, nested.snare, std::nullopt);
         CHECK(outline(project) == Outline{"kick", "Drums", ".Hats", "snare", "hat", "bass"});
     }
     SECTION("a Group takes what it holds along")
     {
-        project.set_track_group(nested.hats, std::nullopt);
+        set_track_group(project, nested.hats, std::nullopt);
         CHECK(outline(project) == Outline{"kick", "Drums", ".snare", "Hats", ".hat", "bass"});
-        project.set_track_group(nested.drums, nested.hats);
+        set_track_group(project, nested.drums, nested.hats);
         CHECK(outline(project) == Outline{"kick", "Hats", ".hat", ".Drums", "..snare", "bass"});
     }
     SECTION("where it is already, nothing changes")
     {
         const std::string before = project_document(project);
-        project.set_track_group(nested.snare, nested.drums);
-        project.set_track_group(nested.kick, std::nullopt);
+        set_track_group(project, nested.snare, nested.drums);
+        set_track_group(project, nested.kick, std::nullopt);
         CHECK(project_document(project) == before);
     }
     SECTION("only a Group holds tracks, and none itself")
     {
         const std::string before = project_document(project);
-        CHECK_THROWS_AS(project.set_track_group(nested.hat, nested.kick), std::invalid_argument);
-        CHECK_THROWS_AS(project.set_track_group(nested.drums, nested.drums),
+        CHECK_THROWS_AS(set_track_group(project, nested.hat, nested.kick), std::invalid_argument);
+        CHECK_THROWS_AS(set_track_group(project, nested.drums, nested.drums),
                         std::invalid_argument);
-        CHECK_THROWS_AS(project.set_track_group(nested.drums, nested.hats), std::invalid_argument);
-        CHECK_THROWS_AS(project.set_track_group(nested.kick, main_track), std::out_of_range);
-        CHECK_THROWS_AS(project.set_track_group(main_track, nested.drums), std::out_of_range);
+        CHECK_THROWS_AS(set_track_group(project, nested.drums, nested.hats), std::invalid_argument);
+        CHECK_THROWS_AS(set_track_group(project, nested.kick, main_track), std::out_of_range);
+        CHECK_THROWS_AS(set_track_group(project, main_track, nested.drums), std::out_of_range);
         CHECK(project_document(project) == before);
     }
 }

@@ -6,6 +6,7 @@
 // return_test.cpp.
 
 #include "../../engine/src/render_graph.hpp"
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
@@ -33,6 +34,7 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::largest_step;
@@ -280,8 +282,8 @@ TEST_CASE("A Group sends the sum of what it holds", "[engine][SEND-2][GRP-3]")
     const TrackId group = mix.project.add_group("Group");
     const TrackId first = mix.steady(0.25f);
     const TrackId second = mix.steady(0.125f);
-    mix.project.set_track_group(first, group);
-    mix.project.set_track_group(second, group);
+    set_track_group(mix.project, first, group);
+    set_track_group(mix.project, second, group);
     mix.project.set_track_volume(group, -inf);
     const TrackId to = mix.project.add_return("Return");
     mix.project.set_send_level(group, to, 0.0);

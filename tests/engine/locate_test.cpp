@@ -3,6 +3,7 @@
 // Going to another place of the Timeline while it plays (TR-15, TR-17, SYNC-14), without a
 // window.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -21,6 +22,7 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::copy_to_timeline;
 using namespace evenflow::test::timeline;
 
 namespace {
@@ -72,11 +74,11 @@ TEST_CASE("A locate while playing ends the notes of the old place and plays thos
     CAPTURE(block);
     Notes rig(block);
     const ClipId low = rig.clip({{.pitch = 40, .start = 0, .length = bar, .velocity = 70}});
-    rig.project.set_midi_clip_loop(rig.project.copy_to_timeline(low, rig.track, 0), false);
+    rig.project.set_midi_clip_loop(copy_to_timeline(rig.project, low, rig.track, 0), false);
     const ClipId high = // in its Slot
         rig.clip({{.pitch = 80, .start = 0, .length = 3 * quarter, .velocity = 90},
                   {.pitch = 81, .start = 2 * quarter + 7, .length = quarter, .velocity = 91}});
-    rig.project.set_midi_clip_loop(rig.project.copy_to_timeline(high, rig.track, 8 * bar), false);
+    rig.project.set_midi_clip_loop(copy_to_timeline(rig.project, high, rig.track, 8 * bar), false);
     rig.play(0);
     rig.device.step(static_cast<std::size_t>(5 * block));
     REQUIRE(rig.engine.transport().locate(8 * bar + quarter + 1));
@@ -103,8 +105,8 @@ TEST_CASE("The old place sounds until the new one is ready, which then sounds fr
     CAPTURE(block, kind);
     Sound sound;
     sound.project.set_tempo(Tempo::from_bpm(101.0));
-    const ClipId near = sound.project.copy_to_timeline(sound.source, sound.track, 0);
-    const ClipId far = sound.project.copy_to_timeline(sound.source, sound.track, 8 * bar + 1'000);
+    const ClipId near = copy_to_timeline(sound.project, sound.source, sound.track, 0);
+    const ClipId far = copy_to_timeline(sound.project, sound.source, sound.track, 8 * bar + 1'000);
     for (const ClipId clip : {near, far}) {
         if (kind == 0) {
             sound.project.set_clip_stretch(clip, false);
@@ -145,7 +147,7 @@ TEST_CASE("The more there is to get ready, the longer a locate takes, up to half
         for (int n = 0; n < tracks; ++n) {
             const TrackId track = n == 0 ? sound.track : sound.project.add_audio_track("More");
             sound.project.set_clip_stretch_mode(
-                sound.project.copy_to_timeline(sound.source, track, 8 * bar),
+                copy_to_timeline(sound.project, sound.source, track, 8 * bar),
                 StretchMode::high_quality);
         }
         const Jump jumped = jump(sound, 128, 1'000, 8 * bar + quarter, 128);

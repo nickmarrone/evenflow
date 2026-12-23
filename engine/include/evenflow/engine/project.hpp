@@ -830,15 +830,10 @@ public:
 
     // ---- The Timeline (TLN-1 to TLN-5) ---------------------------------------
 
-    // Copies a clip, from a Slot or the Timeline, to the Timeline of `track`, at `position`,
-    // and returns the copy's id. From a Slot it is as long as one pass of what it plays
-    // (TED-19). Throws std::out_of_range if there is no such clip or track, IncompatibleSlot
-    // if the track does not take clips of its kind, and std::invalid_argument for a position
-    // below 0 or where another clip is, or for a clip whose length is not known because its
-    // file is missing.
-    ClipId copy_to_timeline(ClipId clip, TrackId track, Tick position);
     // A clip from a Slot or the Timeline as it would be on the Timeline, at position 0, to be
-    // kept for place_clip() or put_in_slot(). Throws as copy_to_timeline() does.
+    // kept for place_clip() or put_in_slot(). From a Slot it is as long as one pass of what it
+    // plays (TED-19). Throws std::out_of_range if there is no such clip, and
+    // std::invalid_argument for one whose length is not known because its file is missing.
     [[nodiscard]] TimelineClip as_on_timeline(ClipId clip) const;
     // Puts such a clip into a Slot, with an id of its own, in place of any clip there (TED-19).
     // It plays the same part, round its loop if it has one, and has the launch settings it had
@@ -853,10 +848,6 @@ public:
                                                bool fit_to_tempo, MediaStorage storage);
     [[nodiscard]] std::vector<TimelineClip>
     read_midi_clips(const std::filesystem::path& file);
-    // How long a clip that loops plays on the Timeline, in ticks above 0. Throws
-    // std::out_of_range if there is no such clip there, and std::invalid_argument for one
-    // that does not loop or would run into the next.
-    void set_timeline_length(ClipId clip, Tick length);
 
     // Edits that make room for themselves (TED-3 to TED-7). What a clip is put onto gives way
     // to it: a clip covered whole goes, one covered in part is trimmed, and one covered in
@@ -1064,19 +1055,13 @@ public:
     // track and Return (SEND-2).
     TrackId add_return(std::string name);
 
-    // Puts `track`, with what it holds if it is a Group, into `group`, after
-    // everything there; without one takes it out of every Group, to stand after
-    // the outermost it was in. Nothing changes if it is there already. Throws
-    // std::out_of_range for a track that does not exist, and
-    // std::invalid_argument if `group` is not a Group, is the track itself or
-    // is in it, for a Return, which is in no Group (SEND-1), and where the track's sound
-    // would then come back to it (TRK-27).
-    void set_track_group(TrackId track, std::optional<TrackId> group);
     // Puts the tracks, in the order they have, into `group`, or into none: before
     // `before`, which is directly in it, or after everything there. A track
     // that is in another of them stays in it. One that is no Return stays before
-    // them all. Throws as set_track_group() does, and std::invalid_argument if
-    // `before` is elsewhere, or is no Return and one of the tracks is.
+    // them all. Throws std::out_of_range for a track that does not exist, and
+    // std::invalid_argument if `group` is not a Group, is one of the tracks or is in one, for
+    // a Return, which is in no Group (SEND-1), where a track's sound would then come back to it
+    // (TRK-27), and if `before` is elsewhere, or is no Return and one of the tracks is.
     void place_tracks(const std::vector<TrackId>& tracks, std::optional<TrackId> group,
                       std::optional<TrackId> before);
     // Puts the tracks into a new Group where the first of them is (GRP-2), as

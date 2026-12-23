@@ -3,6 +3,7 @@
 // Clips on the Timeline in the Project and in its document (TLN-1 to TLN-4, PRJ-44 to
 // PRJ-47). How they play is in timeline_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
@@ -20,6 +21,8 @@
 
 namespace fs = std::filesystem;
 using namespace evenflow::engine;
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -60,9 +63,9 @@ TEST_CASE("Clips are put on the Timeline of a track of their kind", "[engine][TL
     Song song;
     Project& project = song.project;
     project.set_clip_launch_mode(song.loop, LaunchMode::toggle);
-    const ClipId second = project.copy_to_timeline(song.loop, song.audio, 4 * bar);
-    const ClipId first = project.copy_to_timeline(song.loop, song.audio, bar);
-    const ClipId note = project.copy_to_timeline(song.notes, song.midi, 0);
+    const ClipId second = copy_to_timeline(project, song.loop, song.audio, 4 * bar);
+    const ClipId first = copy_to_timeline(project, song.loop, song.audio, bar);
+    const ClipId note = copy_to_timeline(project, song.notes, song.midi, 0);
 
     // In order of position, each with an id of its own.
     REQUIRE(song.on(song.audio).size() == 2);
@@ -89,15 +92,12 @@ TEST_CASE("Clips are put on the Timeline of a track of their kind", "[engine][TL
     CHECK(project.find_clip(first)->audio->gain_db == -6.0);
     CHECK(project.find_clip(second)->audio->name == "loop");
 
-    CHECK_THROWS_AS(project.copy_to_timeline(song.loop, song.midi, 0), IncompatibleSlot);
-    CHECK_THROWS_AS(project.copy_to_timeline(song.notes, song.audio, 0), IncompatibleSlot);
-    CHECK_THROWS_AS(project.copy_to_timeline(song.loop, project.add_group("Group"), 0),
+    CHECK_THROWS_AS(copy_to_timeline(project, song.loop, song.midi, 0), IncompatibleSlot);
+    CHECK_THROWS_AS(copy_to_timeline(project, song.notes, song.audio, 0), IncompatibleSlot);
+    CHECK_THROWS_AS(copy_to_timeline(project, song.loop, project.add_group("Group"), 0),
                     IncompatibleSlot);
-    CHECK_THROWS_AS(project.copy_to_timeline(song.loop, song.audio, -1), std::invalid_argument);
-    CHECK_THROWS_AS(project.copy_to_timeline(song.loop, song.audio, 2 * bar - 1),
-                    std::invalid_argument);
-    CHECK_THROWS_AS(project.copy_to_timeline(song.loop, song.audio, 1), std::invalid_argument);
-    CHECK_THROWS_AS(project.copy_to_timeline(ClipId{999}, song.audio, 0), std::out_of_range);
+    CHECK_THROWS_AS(copy_to_timeline(project, song.loop, song.audio, -1), std::invalid_argument);
+    CHECK_THROWS_AS(copy_to_timeline(project, ClipId{999}, song.audio, 0), std::out_of_range);
 
     project.remove_clip(first);
     CHECK(song.on(song.audio).size() == 1);
@@ -110,26 +110,26 @@ TEST_CASE("A clip that loops is as long as it is made, another as what it plays"
 {
     Song song;
     Project& project = song.project;
-    const ClipId clip = project.copy_to_timeline(song.loop, song.audio, 0);
+    const ClipId clip = copy_to_timeline(project, song.loop, song.audio, 0);
     const auto length = [&] { return song.on(song.audio)[0].plays_for(); };
-    project.set_timeline_length(clip, 2 * bar + quarter);
+    set_timeline_length(project, clip, 2 * bar + quarter);
     CHECK(length() == 2 * bar + quarter);
-    CHECK_THROWS_AS(project.set_timeline_length(clip, 0), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_timeline_length(song.loop, bar), std::out_of_range);
-    (void)project.copy_to_timeline(song.loop, song.audio, 3 * bar);
-    CHECK_THROWS_AS(project.set_timeline_length(clip, 3 * bar + 1), std::invalid_argument);
+    (void)copy_to_timeline(project, song.loop, song.audio, 3 * bar);
+    set_timeline_length(project, clip, 3 * bar + 1); // as far as the next clip
+    CHECK(length() == 3 * bar);
 
     // Without its loop it is never longer than the part that plays, and with one again it
     // stays as long as it is.
     project.set_clip_loop(clip, false);
     CHECK(length() == bar);
-    CHECK_THROWS_AS(project.set_timeline_length(clip, bar), std::invalid_argument);
+    set_timeline_length(project, clip, 2 * bar);
+    CHECK(length() == bar);
     project.set_clip_tick_region(clip, quarter, 3 * quarter);
     CHECK(length() == 2 * quarter);
     project.set_clip_loop(clip, true);
     CHECK(length() == 2 * quarter);
     // A clip shorter than its loop is cut where it ends.
-    project.set_timeline_length(clip, quarter);
+    set_timeline_length(project, clip, quarter);
     project.set_clip_loop(clip, false);
     CHECK(length() == quarter);
 
@@ -143,8 +143,8 @@ TEST_CASE("A clip that loops is as long as it is made, another as what it plays"
     CHECK(song.on(song.audio)[0].end(Tempo::from_bpm(240.0)) == 4 * quarter);
 
     // The same for notes.
-    const ClipId notes = project.copy_to_timeline(song.notes, song.midi, bar);
-    project.set_timeline_length(notes, 8 * bar);
+    const ClipId notes = copy_to_timeline(project, song.notes, song.midi, bar);
+    set_timeline_length(project, notes, 8 * bar);
     CHECK(song.on(song.midi)[0].end(project.tempo()) == 9 * bar);
     project.set_midi_clip_loop(notes, false);
     CHECK(song.on(song.midi)[0].end(project.tempo()) == 2 * bar);
@@ -156,11 +156,11 @@ TEST_CASE("A Project with clips on the Timeline is saved, opened, undone and red
     Song song;
     Project& project = song.project;
     const ProjectSnapshot before = project.snapshot();
-    const ClipId clip = project.copy_to_timeline(song.loop, song.audio, 2 * bar);
-    project.set_timeline_length(clip, 3 * bar + 7);
-    const ClipId late = project.copy_to_timeline(song.loop, song.audio, 8 * bar);
+    const ClipId clip = copy_to_timeline(project, song.loop, song.audio, 2 * bar);
+    set_timeline_length(project, clip, 3 * bar + 7);
+    const ClipId late = copy_to_timeline(project, song.loop, song.audio, 8 * bar);
     project.set_clip_loop(late, false);
-    (void)project.copy_to_timeline(song.notes, song.midi, bar);
+    (void)copy_to_timeline(project, song.notes, song.midi, bar);
     const ProjectSnapshot after = project.snapshot(&before);
 
     const std::string document = project_document(project);
@@ -205,7 +205,7 @@ TEST_CASE("Snapshots share the clips of the Timeline that an edit leaves alone",
     Project& project = song.project;
     std::vector<ClipId> clips;
     for (int n = 0; n < 200; ++n) {
-        clips.push_back(project.copy_to_timeline(song.loop, song.audio, n * bar));
+        clips.push_back(copy_to_timeline(project, song.loop, song.audio, n * bar));
     }
     const ProjectSnapshot first = project.snapshot();
     const ProjectSnapshot same = project.snapshot(&first);
@@ -222,8 +222,8 @@ TEST_CASE("Snapshots share the clips of the Timeline that an edit leaves alone",
 TEST_CASE("A document whose Timeline cannot be is refused, with the line", "[engine][PRJ-45]")
 {
     Song song;
-    (void)song.project.copy_to_timeline(song.loop, song.audio, bar);
-    (void)song.project.copy_to_timeline(song.loop, song.audio, 2 * bar);
+    (void)copy_to_timeline(song.project, song.loop, song.audio, bar);
+    (void)copy_to_timeline(song.project, song.loop, song.audio, 2 * bar);
     const std::string document = project_document(song.project);
     const auto with = [&](const std::string& from, const std::string& to) {
         std::string changed = document;
@@ -247,7 +247,7 @@ TEST_CASE("A missing file used in a Slot and on the Timeline is linked in both a
           "[engine][TLN-9][TLN-11][PRJ-47][AUD-50]")
 {
     Song song;
-    const ClipId clip = song.project.copy_to_timeline(song.loop, song.audio, bar);
+    const ClipId clip = copy_to_timeline(song.project, song.loop, song.audio, bar);
     // In a folder without the file, which Windows does not let go of while it is read.
     const TempFolder elsewhere;
     Project opened = read_project_document(project_document(song.project), elsewhere.path());
@@ -269,8 +269,8 @@ TEST_CASE("Save As and Collect take the files of the Timeline along", "[engine][
         "outside.wav", float_wav_file(48000, {std::vector<float>(4'800, 0.5f)}));
     const ClipId outside =
         song.project.import_audio_clip(song.audio, 1, file, true, MediaStorage::reference).id;
-    const ClipId clip = song.project.copy_to_timeline(outside, song.audio, bar);
-    const ClipId inside = song.project.copy_to_timeline(song.loop, song.audio, 4 * bar);
+    const ClipId clip = copy_to_timeline(song.project, outside, song.audio, bar);
+    const ClipId inside = copy_to_timeline(song.project, song.loop, song.audio, 4 * bar);
     // Only the Timeline has them now.
     song.project.remove_clip(outside);
     song.project.remove_clip(song.loop);
@@ -290,7 +290,7 @@ TEST_CASE("A copied Group has copies of its clips on the Timeline, with ids of t
 {
     Song song;
     Project& project = song.project;
-    const ClipId clip = project.copy_to_timeline(song.loop, song.audio, bar);
+    const ClipId clip = copy_to_timeline(project, song.loop, song.audio, bar);
     const TrackId group = project.group_tracks({song.audio}, "Group");
     const std::size_t before = project.tracks().size();
     (void)project.paste_tracks(project, {group}, std::nullopt);

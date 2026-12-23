@@ -3,6 +3,7 @@
 // Clip Automation (CLA-1 to CLA-6): in the document, and as it is heard against values worked
 // out by a plain, slow reference from the points.
 
+#include "../support/arrange.hpp"
 #include "clip_curves.hpp"
 
 #include <evenflow/engine/automation.hpp>
@@ -28,6 +29,7 @@
 
 using namespace evenflow::test::clips;
 using Catch::Approx;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -69,7 +71,7 @@ TEST_CASE("A clip in a Slot has Clip Automation for what is on its own track", "
     }
     SECTION("clips on the Timeline have none")
     {
-        const ClipId placed = project.copy_to_timeline(song.clip, song.notes, 0);
+        const ClipId placed = copy_to_timeline(project, song.clip, song.notes, 0);
         CHECK(project.clip_automation(placed).empty());
         CHECK_THROWS_AS(project.set_clip_automation(placed, volume, rise), std::invalid_argument);
         const ClipId put =

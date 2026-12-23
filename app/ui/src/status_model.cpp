@@ -437,15 +437,4 @@ std::vector<StatusModel::Entry> StatusModel::worst_first() const
     return sorted;
 }
 
-std::string StatusModel::summary() const
-{
-    if (entries_.empty()) {
-        return "No problems";
-    }
-    if (entries_.size() == 1) {
-        return entries_.front().message;
-    }
-    return std::to_string(entries_.size()) + " problems";
-}
-
 } // namespace evenflow::app

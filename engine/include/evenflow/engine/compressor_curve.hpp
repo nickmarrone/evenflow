@@ -13,7 +13,6 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <cmath>
-#include <limits>
 
 namespace evenflow::engine {
 
@@ -40,17 +39,6 @@ namespace evenflow::engine {
         return (slope - 1.0) * over * over / (2.0 * knee_db);
     }
     return (slope - 1.0) * over_threshold;
-}
-
-// What an input at 0 dBFS loses under the static curve: half of it is the
-// automatic make-up (CMP-4).
-[[nodiscard]] inline double compressor_auto_makeup_db(double threshold_db, double ratio,
-                                                       bool limit, double knee_db) noexcept
-    EVENFLOW_REALTIME
-{
-    const double effective =
-        limit ? std::numeric_limits<double>::infinity() : ratio;
-    return -0.5 * compressor_gain_reduction_db(0.0, threshold_db, effective, knee_db);
 }
 
 } // namespace evenflow::engine

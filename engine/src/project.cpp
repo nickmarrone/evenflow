@@ -655,25 +655,6 @@ std::size_t Project::move_tracks(std::size_t from, std::size_t end, std::size_t 
     return to;
 }
 
-void Project::set_track_group(TrackId track, std::optional<TrackId> group)
-{
-    const std::size_t from = position_of(track);
-    if (tracks_[from].group == group) {
-        return;
-    }
-    std::optional<TrackId> before;
-    if (!group) {
-        std::size_t around = from;
-        while (tracks_[around].group) {
-            around = position_of(*tracks_[around].group);
-        }
-        if (const std::size_t next = track_end(around); next < tracks_.size()) {
-            before = tracks_[next].id;
-        }
-    }
-    place_tracks({track}, group, before);
-}
-
 std::vector<TrackId> Project::outermost(const std::vector<TrackId>& tracks) const
 {
     std::vector<std::size_t> positions;
@@ -3110,17 +3091,6 @@ void TimelineClip::limit_fades() noexcept
 
 namespace {
 
-// Whether the clip still sounds on the sample that `tick` falls on, which is after its start.
-bool sounds_at(const TimelineClip& placed, Tick tick, const TempoMap& song) noexcept
-{
-    if (placed.by_ticks() || !placed.clip->audio) {
-        return placed.end(song) > tick;
-    }
-    return SongRate(placed.clip->audio->sample_rate(), song)
-               .samples_until({.tick = placed.position}, tick)
-           < placed.plays_for();
-}
-
 // Writes down where what an audio clip plays ends, if its file is there to tell.
 void write_end(TimelineClip& placed)
 {
@@ -3523,33 +3493,6 @@ void drop_clip_automation(TimelineClip& placed)
 
 } // namespace
 
-ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
-{
-    const ClipPlace from = where_is(clip);
-    Track& on = find_track(tracks_, track);
-    if (from.midi != nullptr) {
-        require_midi_track(on);
-    } else {
-        require_audio_track(on);
-    }
-    if (position < 0) {
-        throw std::invalid_argument("Project: the Timeline begins at tick 0");
-    }
-    TimelineClip copy = as_on_timeline(clip);
-    copy.position = position;
-    const auto next = std::ranges::upper_bound(on.timeline, position, {}, &TimelineClip::position);
-    if ((next != on.timeline.begin() && sounds_at(*std::prev(next), position, tempo_map_))
-        || (next != on.timeline.end() && sounds_at(copy, next->position, tempo_map_))) {
-        throw std::invalid_argument("Project: there is a clip on the Timeline already");
-    }
-    copy = copy_of(copy);
-    drop_clip_automation(copy);
-    settle_clip_curves(curves_in(copy), track);
-    const ClipId id = copy.id();
-    on.timeline.insert(next, std::move(copy));
-    return id;
-}
-
 TimelineClip Project::as_on_timeline(ClipId clip) const
 {
     const ClipPlace from = where_is(clip);
@@ -3620,25 +3563,6 @@ std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& 
         placed.length = one_pass(placed);
     }
     return clips;
-}
-
-void Project::set_timeline_length(ClipId clip, Tick length)
-{
-    TimelineClip* const there = placed(clip);
-    if (there == nullptr) {
-        throw std::out_of_range("Project: no such clip on the Timeline");
-    }
-    if (!there->loops() || length <= 0) {
-        throw std::invalid_argument(
-            "Project: a clip that loops has a length of its own, longer than nothing");
-    }
-    const auto& timeline = find_track(tracks_, where_is(clip).track).timeline;
-    const auto next = std::ranges::upper_bound(timeline, there->position, {},
-                                               &TimelineClip::position);
-    if (next != timeline.end() && there->position + length > next->position) {
-        throw std::invalid_argument("Project: there is a clip on the Timeline already");
-    }
-    there->length = length;
 }
 
 namespace {

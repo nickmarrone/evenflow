@@ -3,6 +3,7 @@
 // The loop range (TR-18 to TR-20, SYNC-15): the part of the Timeline that is played round
 // and round, without a window.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -23,6 +24,7 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::TempFolder;
 
 TEST_CASE("The loop range is saved with its switch, and an undo leaves the switch",
@@ -84,7 +86,7 @@ TEST_CASE("The end of the loop range plays its start, and a thousand passes stay
         rig.clip({{.pitch = 40, .start = 0, .length = 4 * bar, .velocity = 70},
                   {.pitch = 50, .start = bar + 6'000, .length = 9'000, .velocity = 80}},
                  4 * bar);
-    rig.project.set_midi_clip_loop(rig.project.copy_to_timeline(source, rig.track, 0), false);
+    rig.project.set_midi_clip_loop(copy_to_timeline(rig.project, source, rig.track, 0), false);
     rig.project.set_loop_range(given.range);
     rig.project.set_loops(true);
     rig.play(bar / 2); // from before it
@@ -118,7 +120,7 @@ TEST_CASE("Started after the end of the range it plays on, and switched on befor
     const ClipId source =
         rig.clip({{.pitch = 60, .start = 0, .length = quarter, .velocity = 90}});
     for (int n = 0; n < 6; ++n) {
-        rig.project.set_midi_clip_loop(rig.project.copy_to_timeline(source, rig.track, n * bar),
+        rig.project.set_midi_clip_loop(copy_to_timeline(rig.project, source, rig.track, n * bar),
                                        false);
     }
     rig.project.set_loop_range({.start = bar, .end = 2 * bar});
@@ -165,8 +167,8 @@ TEST_CASE("Audio sounds the same in each pass of the loop, whatever its kind",
     CAPTURE(block, kind);
     Sound sound;
     // One the range starts in, and one that starts soon after.
-    const ClipId first = sound.project.copy_to_timeline(sound.source, sound.track, 0);
-    const ClipId second = sound.project.copy_to_timeline(sound.source, sound.track, 2 * bar);
+    const ClipId first = copy_to_timeline(sound.project, sound.source, sound.track, 0);
+    const ClipId second = copy_to_timeline(sound.project, sound.source, sound.track, 2 * bar);
     for (const ClipId clip : {first, second}) {
         if (kind == 0) {
             sound.project.set_clip_stretch(clip, false);

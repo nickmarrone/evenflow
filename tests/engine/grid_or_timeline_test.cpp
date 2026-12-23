@@ -3,6 +3,7 @@
 // Which a track plays, the Grid or its Timeline, and how it changes over (GRID-60 to
 // GRID-71), without a window: scenarios 30 and 31.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -23,6 +24,7 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
+using evenflow::test::copy_to_timeline;
 
 namespace {
 
@@ -40,7 +42,7 @@ struct Song : Notes {
                                          .start = 0,
                                          .length = bar,
                                          .velocity = 80}});
-            project.set_midi_clip_loop(project.copy_to_timeline(source, track, n * bar), false);
+            project.set_midi_clip_loop(copy_to_timeline(project, source, track, n * bar), false);
         }
         grid = clip({{.pitch = 90, .start = 0, .length = bar, .velocity = 100}});
     }
@@ -66,6 +68,7 @@ struct Song : Notes {
     }
 };
 using Starts = std::vector<std::pair<std::int64_t, int>>;
+using evenflow::test::copy_to_timeline;
 
 } // namespace
 
@@ -109,7 +112,7 @@ TEST_CASE("Audio goes back to where the Timeline is", "[engine][GRID-63][GRID-64
     CAPTURE(kind);
     Sound sound;
     sound.project.set_tempo(Tempo::from_bpm(101.0));
-    const ClipId clip = sound.project.copy_to_timeline(sound.source, sound.track, quarter + 77);
+    const ClipId clip = copy_to_timeline(sound.project, sound.source, sound.track, quarter + 77);
     if (kind == 0) {
         sound.project.set_clip_stretch(clip, false);
     } else {
@@ -202,7 +205,7 @@ TEST_CASE("Stopping a track takes it off the Timeline, silent, also where nothin
           "[engine][GRID-65]")
 {
     Song song(441, 1); // only the first bar has a clip
-    const ClipId late = song.project.copy_to_timeline(song.grid, song.track, 4 * bar);
+    const ClipId late = copy_to_timeline(song.project, song.grid, song.track, 4 * bar);
     song.project.set_midi_clip_loop(late, false);
     const bool all = GENERATE(false, true);
     const bool at_once = GENERATE(false, true);

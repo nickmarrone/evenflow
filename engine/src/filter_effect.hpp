@@ -39,14 +39,6 @@ public:
     {
         return last_cutoff_[side < 2 ? side : 0];
     }
-    [[nodiscard]] double envelope_level() const noexcept EVENFLOW_REALTIME
-    {
-        return envelope_;
-    }
-    [[nodiscard]] double lfo_value(std::size_t side) const noexcept
-    {
-        return last_lfo_[side < 2 ? side : 0];
-    }
 
 private:
     enum class Type : std::uint8_t { low_pass, high_pass, band_pass, notch };

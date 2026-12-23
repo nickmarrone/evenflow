@@ -4,6 +4,7 @@
 // sizes. What is heard is compared with what a plain, slow reference works out from the
 // document (TEST-13).
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -27,6 +28,8 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using namespace evenflow::test::timeline;
 
 TEST_CASE("Notes of the Timeline start and end on their samples, from wherever it plays",
@@ -51,14 +54,14 @@ TEST_CASE("Notes of the Timeline start and end on their samples, from wherever i
                              .velocity = static_cast<std::uint8_t>(1 + up_to(126))});
         }
         const ClipId source = rig.clip(notes);
-        const ClipId placed = rig.project.copy_to_timeline(source, rig.track, at);
+        const ClipId placed = copy_to_timeline(rig.project, source, rig.track, at);
         rig.project.set_midi_clip_loop(placed, false);
         const Tick start = up_to(bar / 2);
         rig.project.set_midi_clip_region(placed, start, start + 1 + up_to(bar - start - 1));
         if (random() % 2 == 0) {
             const Tick from = up_to(bar / 2);
             rig.project.set_midi_clip_loop(placed, true, from, 1'000 + up_to(bar / 2));
-            rig.project.set_timeline_length(placed, 1 + up_to(3 * bar));
+            set_timeline_length(rig.project, placed, 1 + up_to(3 * bar));
         }
         const auto& clips = rig.project.track(rig.track).timeline;
         // Every third touches the one before.
@@ -86,7 +89,7 @@ TEST_CASE("A note held where the Timeline starts to play sounds, and one that is
     const ClipId source =
         rig.clip({{.pitch = 50, .start = 0, .length = quarter, .velocity = 80},
                   {.pitch = 60, .start = 100, .length = bar - 100, .velocity = 90}});
-    const ClipId placed = rig.project.copy_to_timeline(source, rig.track, bar);
+    const ClipId placed = copy_to_timeline(rig.project, source, rig.track, bar);
     rig.project.set_midi_clip_loop(placed, false);
     rig.play(bar + 2 * quarter);
     rig.device.step(static_cast<std::size_t>(2 * rate));
@@ -111,7 +114,7 @@ TEST_CASE("Audio on the Timeline starts and ends on its samples, whatever its ki
     std::vector<Placed> placed;
     for (const int kind : {0, 1, 2}) {
         const Tick at = kind * bar + 7'001 * (kind + 1);
-        const ClipId clip = project.copy_to_timeline(sound.source, sound.track, at);
+        const ClipId clip = copy_to_timeline(project, sound.source, sound.track, at);
         if (kind == 0) {
             project.set_clip_stretch(clip, false);
             project.set_clip_region(clip, 1'000, 41'003);
@@ -163,10 +166,10 @@ TEST_CASE("Audio on the Timeline starts and ends on its samples, whatever its ki
 TEST_CASE("Where the tempo is higher, a clip in time ends as the next begins", "[engine][TLN-5]")
 {
     Sound sound;
-    const ClipId first = sound.project.copy_to_timeline(sound.source, sound.track, 0);
+    const ClipId first = copy_to_timeline(sound.project, sound.source, sound.track, 0);
     sound.project.set_clip_stretch(first, false);
     sound.project.set_clip_region(first, 0, static_cast<std::size_t>(rate));
-    const ClipId second = sound.project.copy_to_timeline(sound.source, sound.track, 2 * quarter);
+    const ClipId second = copy_to_timeline(sound.project, sound.source, sound.track, 2 * quarter);
     sound.project.set_clip_stretch(second, false);
     sound.project.set_clip_region(second, 100, 5'000);
     sound.project.set_tempo(Tempo::from_bpm(240.0));
@@ -188,7 +191,7 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
     Project& project = sound.project;
     project.set_tempo(Tempo::from_bpm(131.0));
     const Tick at = quarter + 77;
-    const ClipId whole = project.copy_to_timeline(sound.source, sound.track, at);
+    const ClipId whole = copy_to_timeline(project, sound.source, sound.track, at);
     if (kind == Kind::by_frames) {
         project.set_clip_stretch(whole, false);
         project.set_clip_region(whole, 500, 190'000);
@@ -198,7 +201,7 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
     }
     if (kind == Kind::loop) {
         project.set_clip_loop(whole, true, quarter, bar);
-        project.set_timeline_length(whole, 3 * bar);
+        set_timeline_length(project, whole, 3 * bar);
     }
     const auto frames = static_cast<std::size_t>(7 * rate);
     const std::vector<float> before = sound.render(frames, block);
@@ -217,14 +220,14 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
             const std::size_t end = *placed.clip->end;
             project.set_clip_region(clip, start, start + in);
             const ClipId rest =
-                project.copy_to_timeline(clip, sound.track, placed.position + after);
+                copy_to_timeline(project, clip, sound.track, placed.position + after);
             project.set_clip_region(rest, start + in, end);
             return rest;
         }
         if (kind == Kind::loop) {
-            project.set_timeline_length(clip, after);
+            set_timeline_length(project, clip, after);
             const ClipId rest =
-                project.copy_to_timeline(clip, sound.track, placed.position + after);
+                copy_to_timeline(project, clip, sound.track, placed.position + after);
             Tick start = placed.clip->start_tick + after;
             const Tick begin = *placed.clip->loop_start;
             const Tick length = *placed.clip->loop_length;
@@ -232,12 +235,12 @@ TEST_CASE("A clip that is cut in the document sounds the same, bit for bit",
                 start = begin + (start - begin) % length;
             }
             project.set_clip_tick_region(rest, start, 2 * bar);
-            project.set_timeline_length(rest, all - after);
+            set_timeline_length(project, rest, all - after);
             return rest;
         }
         const Tick start = placed.clip->start_tick;
         project.set_clip_tick_region(clip, start, start + after);
-        const ClipId rest = project.copy_to_timeline(clip, sound.track, placed.position + after);
+        const ClipId rest = copy_to_timeline(project, clip, sound.track, placed.position + after);
         project.set_clip_tick_region(rest, start + after, start + all);
         return rest;
     };
@@ -257,10 +260,10 @@ TEST_CASE("A note across a cut sounds on, and one across two clips does not", "[
     Notes rig(441);
     const ClipId source =
         rig.clip({{.pitch = 60, .start = quarter, .length = 2 * quarter, .velocity = 90}});
-    const ClipId first = rig.project.copy_to_timeline(source, rig.track, 0);
+    const ClipId first = copy_to_timeline(rig.project, source, rig.track, 0);
     rig.project.set_midi_clip_loop(first, false);
     rig.project.set_midi_clip_region(first, 0, 2 * quarter);
-    const ClipId second = rig.project.copy_to_timeline(first, rig.track, 2 * quarter);
+    const ClipId second = copy_to_timeline(rig.project, first, rig.track, 2 * quarter);
     rig.project.set_midi_clip_region(second, 2 * quarter, bar);
     rig.play(0);
     rig.device.step(static_cast<std::size_t>(3 * rate));
@@ -285,7 +288,7 @@ TEST_CASE("An edit elsewhere leaves what plays on the Timeline alone, and a move
     Notes rig(128);
     const ClipId source =
         rig.clip({{.pitch = 60, .start = 0, .length = 3 * quarter, .velocity = 90}});
-    const ClipId clip = rig.project.copy_to_timeline(source, rig.track, 0);
+    const ClipId clip = copy_to_timeline(rig.project, source, rig.track, 0);
     rig.project.set_midi_clip_loop(clip, false);
     rig.play(0);
     rig.device.step(static_cast<std::size_t>(rate / 2));
@@ -324,7 +327,7 @@ TEST_CASE("An edit of another track does not change a sample of what plays",
     Sound sound;
     const StretchMode mode = GENERATE(StretchMode::repitch, StretchMode::high_quality);
     sound.project.set_tempo(Tempo::from_bpm(101.0));
-    const ClipId clip = sound.project.copy_to_timeline(sound.source, sound.track, 1'000);
+    const ClipId clip = copy_to_timeline(sound.project, sound.source, sound.track, 1'000);
     sound.project.set_clip_stretch_mode(clip, mode);
     const TrackId other = sound.project.add_audio_track("Other");
     const auto render = [&](bool edits) {
@@ -357,8 +360,8 @@ TEST_CASE("A launch in the Grid takes its track over on its sample, and the othe
     rig.project.set_launch_quantization(LaunchQuantization{.grid = QuantizationGrid::one_bar});
     const ClipId held =
         rig.clip({{.pitch = 60, .start = 0, .length = 4 * bar, .velocity = 90}}, 4 * bar);
-    (void)rig.project.copy_to_timeline(held, rig.track, 0);
-    (void)rig.project.copy_to_timeline(held, rig.track, 4 * bar);
+    (void)copy_to_timeline(rig.project, held, rig.track, 0);
+    (void)copy_to_timeline(rig.project, held, rig.track, 4 * bar);
     const ClipId launched =
         rig.clip({{.pitch = 70, .start = 0, .length = quarter, .velocity = 80}});
     rig.project.set_midi_clip_loop(launched, false);

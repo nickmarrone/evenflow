@@ -123,8 +123,7 @@ TEST_CASE("A track whose hardware output is missing is silent until it is back",
     more.push_back({.name = "Out 8", .left = 7, .right = {}});
     mix.engine.set_outputs(MainOutputs{}, {}, more);
     CHECK(near(mix.settled(), levels({{0, ways(0, 1, 0)}, {7, ways(0.5, 0, 0)}})));
-    // Main and CV outputs keep the hardware outputs they are set without.
-    mix.engine.set_main_outputs({0, 1});
+    // CV outputs keep the hardware outputs they are set without.
     mix.engine.set_cv_outputs({});
     CHECK(near(mix.settled(), levels({{0, ways(0, 1, 0)}, {7, ways(0.5, 0, 0)}})));
     mix.engine.set_outputs(MainOutputs{}, {}, hardware);

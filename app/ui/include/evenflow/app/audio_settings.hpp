@@ -197,8 +197,6 @@ struct AudioSettings {
     // Stores the calibration of `output` on this device, replacing an earlier
     // one. False, changing nothing, if it has no positive finite gain.
     bool set_cv_calibration(std::string_view output, const engine::CvCalibration& calibration);
-    // Forgets it: the output is uncalibrated again.
-    void clear_cv_calibration(std::string_view output);
     // The CV outputs by name with their spans and this device's calibrations,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;

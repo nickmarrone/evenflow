@@ -722,20 +722,6 @@ std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
     }
 }
 
-std::string GridModel::set_midi_output(std::size_t track,
-                                       std::optional<engine::MidiOutputTarget> output)
-{
-    try {
-        return editor_.edit("Change MIDI Output", [&] {
-            project_.set_track_midi_output(track_id(track), std::move(output));
-        });
-    } catch (const engine::IncompatibleSlot&) {
-        return "Only a MIDI Track has a MIDI output.";
-    } catch (const std::invalid_argument& error) {
-        return error.what();
-    }
-}
-
 void GridModel::remove_clip(std::size_t track, std::size_t scene)
 {
     editor_.edit("Delete Clip", [&] { project_.remove_clip(track_id(track), scene); });

@@ -597,7 +597,7 @@ TEST_CASE("Main goes to the output pair chosen for it, and nowhere else", "[engi
 
     // The other way round as well: the left side on the higher channel.
     for (const MainOutputs main : {MainOutputs{}, MainOutputs{2, 3}, MainOutputs{5, 1}}) {
-        mix.engine.set_main_outputs(main);
+        mix.engine.set_outputs(main, {});
         CHECK(mix.engine.main_outputs() == main);
         const auto played = renderer.render(640);
         for (std::uint32_t c = 0; c < 6; ++c) {
@@ -608,7 +608,7 @@ TEST_CASE("Main goes to the output pair chosen for it, and nowhere else", "[engi
     }
 
     // A device without those outputs plays nothing.
-    mix.engine.set_main_outputs({8, 9});
+    mix.engine.set_outputs({8, 9}, {});
     for (const auto& channel : renderer.render(640)) {
         CHECK(all_equal(channel, 0, 640, 0.0f));
     }
@@ -617,6 +617,6 @@ TEST_CASE("Main goes to the output pair chosen for it, and nowhere else", "[engi
 TEST_CASE("Main's two outputs are different ones", "[engine][TRK-13]")
 {
     Engine engine;
-    CHECK_THROWS_AS(engine.set_main_outputs({2, 2}), std::invalid_argument);
+    CHECK_THROWS_AS(engine.set_outputs({2, 2}, {}), std::invalid_argument);
     CHECK(engine.main_outputs() == MainOutputs{});
 }

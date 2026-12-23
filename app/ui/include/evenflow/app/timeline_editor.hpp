@@ -64,7 +64,6 @@ public:
     [[nodiscard]] std::vector<std::pair<Tick, std::string>> steps() const;
     // Which of those, or none for the finest lines that are in sight.
     void set_step(std::optional<std::size_t> which) { step_ = which; }
-    [[nodiscard]] std::optional<std::size_t> chosen_step() const noexcept { return step_; }
     [[nodiscard]] Tick step(const timeline_layout::Sight& sight) const;
     // To the nearest line, or to the edge of a clip, the position or an end of the loop range
     // if one of these is about as near.
