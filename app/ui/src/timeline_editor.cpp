@@ -1,0 +1,670 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/timeline_editor.hpp>
+
+#include <evenflow/engine/timeline_edit.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
+#include <limits>
+
+namespace evenflow::app {
+namespace {
+
+using engine::ClipId;
+using engine::Tick;
+using engine::TimelineClip;
+using engine::TrackId;
+
+// So near a dragged edge is drawn to another one, in points.
+constexpr double pull = 6.0;
+
+} // namespace
+
+std::size_t CopiedClips::count() const noexcept
+{
+    std::size_t all = 0;
+    for (const Row& row : rows) {
+        all += row.clips.size();
+    }
+    return all;
+}
+
+TimelineEditor::TimelineEditor(ProjectEditor& editor, GridModel& grid, TimelineModel& timeline)
+    : editor_(editor), project_(editor.project()), grid_(grid), timeline_(timeline)
+{
+}
+
+// ---- Selecting ---------------------------------------------------------------------------
+
+const std::vector<ClipId>& TimelineEditor::clips()
+{
+    std::erase_if(clips_, [this](ClipId clip) { return find(clip) == nullptr; });
+    return clips_;
+}
+
+bool TimelineEditor::anything_selected()
+{
+    return time_.has_value() || !clips().empty();
+}
+
+bool TimelineEditor::is_selected(ClipId clip)
+{
+    return std::ranges::find(clips_, clip) != clips_.end();
+}
+
+void TimelineEditor::select(ClipId clip, bool toggled)
+{
+    time_.reset();
+    if (!toggled) {
+        clips_ = {clip};
+    } else if (std::erase(clips_, clip) == 0) {
+        clips_.push_back(clip);
+    }
+}
+
+void TimelineEditor::select_up_to(ClipId clip)
+{
+    const auto to = project_.find_clip(clip);
+    const auto from = clips().empty() ? std::nullopt : project_.find_clip(clips_.back());
+    if (!to || !from || to->timeline == nullptr || from->timeline == nullptr) {
+        select(clip);
+        return;
+    }
+    const ClipId last = clips_.back();
+    const auto all = tracks();
+    auto first_track = std::ranges::find(all, from->track);
+    auto last_track = std::ranges::find(all, to->track);
+    if (last_track < first_track) {
+        std::swap(first_track, last_track);
+    }
+    const Tick begin = std::min(from->timeline->position, to->timeline->position);
+    const Tick end = std::max(from->timeline->position, to->timeline->position);
+    for (auto track = first_track; track != all.end() && track <= last_track; ++track) {
+        for (const TimelineClip& one : project_.track(*track).timeline) {
+            if (one.position >= begin && one.position <= end && !is_selected(one.id())) {
+                clips_.push_back(one.id());
+            }
+        }
+    }
+    // The next goes on from the same one.
+    std::erase(clips_, last);
+    clips_.push_back(last);
+}
+
+void TimelineEditor::select_within(Tick from, Tick to, std::size_t row, std::size_t other_row,
+                                   bool added)
+{
+    time_.reset();
+    if (!added) {
+        clips_.clear();
+    }
+    for (const TrackId track : tracks_in(row, other_row)) {
+        for (const TimelineClip& one : project_.track(track).timeline) {
+            if (one.position < to && end_of(one) > from && !is_selected(one.id())) {
+                clips_.push_back(one.id());
+            }
+        }
+    }
+}
+
+void TimelineEditor::select_time(Tick from, Tick to, std::size_t row, std::size_t other_row)
+{
+    clips_.clear();
+    time_.reset();
+    if (from > to) {
+        std::swap(from, to);
+    }
+    from = std::max<Tick>(from, 0);
+    auto over = tracks_in(row, other_row);
+    if (from < to && !over.empty()) {
+        time_ = TimeSelection{from, to, std::move(over)};
+    }
+}
+
+void TimelineEditor::clear_selection()
+{
+    clips_.clear();
+    time_.reset();
+}
+
+// ---- Snapping ----------------------------------------------------------------------------
+
+std::vector<std::pair<Tick, std::string>> TimelineEditor::steps() const
+{
+    const Tick bar = project_.time_signature().ticks_per_bar();
+    std::vector<std::pair<Tick, std::string>> steps{
+        {8 * bar, "8 bars"}, {4 * bar, "4 bars"}, {2 * bar, "2 bars"}, {bar, "1 bar"}};
+    for (int part = 2; part <= 64; part *= 2) {
+        const Tick straight = 4 * engine::ticks_per_quarter_note / part;
+        const std::string name = "1/" + std::to_string(part);
+        steps.emplace_back(straight, name);
+        steps.emplace_back(straight * 2 / 3, name + " T");
+    }
+    return steps;
+}
+
+Tick TimelineEditor::step(const timeline_layout::Sight& sight) const
+{
+    return step_.value_or(timeline_layout::finest_step(sight, project_.time_signature()));
+}
+
+std::optional<Tick> TimelineEditor::near(Tick tick, const std::vector<ClipId>& but,
+                                         const timeline_layout::Sight& sight) const
+{
+    const auto reach = static_cast<Tick>(sight.ticks_in(pull));
+    std::optional<Tick> best;
+    const auto offer = [&](Tick to) {
+        if (std::abs(to - tick) <= reach
+            && (!best || std::abs(to - tick) < std::abs(*best - tick))) {
+            best = to;
+        }
+    };
+    for (const TrackId track : tracks()) {
+        for (const TimelineClip& one : project_.track(track).timeline) {
+            if (std::ranges::find(but, one.id()) == but.end()) {
+                offer(one.position);
+                offer(end_of(one));
+            }
+        }
+    }
+    offer(timeline_.now().position);
+    offer(timeline_.loop_range().start);
+    offer(timeline_.loop_range().end);
+    return best;
+}
+
+Tick TimelineEditor::snapped(Tick tick, const timeline_layout::Sight& sight) const
+{
+    const Tick grid = step(sight);
+    const Tick line = std::max<Tick>(tick + grid / 2, 0) / grid * grid;
+    const auto edge = near(tick, {}, sight);
+    return edge && std::abs(*edge - tick) < std::abs(line - tick) ? *edge : line;
+}
+
+Tick TimelineEditor::snapped_move(Tick by, const std::vector<Tick>& edges,
+                                  const std::vector<ClipId>& moved,
+                                  const timeline_layout::Sight& sight, bool to_lines) const
+{
+    const Tick grid = step(sight);
+    Tick best = 0;
+    Tick least = std::numeric_limits<Tick>::max();
+    const auto offer = [&](Tick to) {
+        if (std::abs(to - by) < least) {
+            least = std::abs(to - by);
+            best = to;
+        }
+    };
+    const auto rounded = [grid](Tick tick) {
+        const Tick half = tick < 0 ? -grid / 2 : grid / 2;
+        return (tick + half) / grid * grid;
+    };
+    if (to_lines) {
+        offer(rounded(edges.front() + by) - edges.front());
+    } else {
+        offer(rounded(by)); // each keeps its offset from the lines
+    }
+    for (const Tick edge : edges) {
+        if (const auto to = near(edge + by, moved, sight)) {
+            offer(*to - edge);
+        }
+    }
+    return best;
+}
+
+// ---- Dragging ----------------------------------------------------------------------------
+
+void TimelineEditor::begin_drag(ClipId clip, Grip grip, Tick at)
+{
+    if (find(clip) == nullptr) {
+        return;
+    }
+    if (!is_selected(clip)) {
+        select(clip);
+    }
+    drag_ = Drag{.grip = grip, .held = clip, .clips = clips(), .at = at};
+}
+
+void TimelineEditor::drag(Tick to, int rows, bool copy, bool free,
+                          const timeline_layout::Sight& sight)
+{
+    if (!drag_) {
+        return;
+    }
+    // An edit elsewhere may have taken some of them.
+    std::erase_if(drag_->clips, [this](ClipId clip) { return find(clip) == nullptr; });
+    const TimelineClip* const held = find(drag_->held);
+    if (held == nullptr) {
+        drag_.reset();
+        return;
+    }
+    Tick by = to - drag_->at;
+    const Tick start = held->position;
+    const Tick end = end_of(*held);
+    switch (drag_->grip) {
+    case Grip::move: {
+        if (!free) {
+            by = snapped_move(by, {start, end}, copy ? std::vector<ClipId>{} : drag_->clips, sight,
+                              false);
+        }
+        for (const ClipId clip : drag_->clips) {
+            by = std::max(by, -find(clip)->position); // none before tick 0
+        }
+        drag_->rows = rows_for(drag_->clips, rows);
+        drag_->copy = copy;
+        break;
+    }
+    case Grip::start:
+    case Grip::end:
+        if (!free) {
+            by = snapped_move(by, {drag_->grip == Grip::start ? start : end}, drag_->clips, sight,
+                              true);
+        }
+        break;
+    case Grip::slip:
+        if (!free) {
+            const Tick grid = step(sight);
+            by = (by + (by < 0 ? -grid / 2 : grid / 2)) / grid * grid;
+        }
+        break;
+    }
+    drag_->by = by;
+}
+
+std::vector<TimelineEditor::Ghost> TimelineEditor::ghosts() const
+{
+    std::vector<Ghost> ghosts;
+    if (!drag_) {
+        return ghosts;
+    }
+    if (drag_->grip == Grip::move) {
+        for (const auto& move : moves(drag_->clips, drag_->by, drag_->rows)) {
+            const TimelineClip* const clip = find(move.clip);
+            ghosts.push_back({move.clip, move.track, move.position,
+                              move.position + end_of(*clip) - clip->position});
+        }
+        return ghosts;
+    }
+    for (const ClipId one : drag_->clips) {
+        const auto place = project_.find_clip(one);
+        if (!place || place->timeline == nullptr) {
+            continue;
+        }
+        const TimelineClip& clip = *place->timeline;
+        Tick start = clip.position;
+        Tick end = end_of(clip);
+        if (drag_->grip != Grip::slip) {
+            // As far as Project::trim_clip() would let it.
+            const engine::ClipReach reach = engine::reach_of(clip, project_.tempo());
+            const auto& timeline = project_.track(place->track).timeline;
+            const auto at = std::ranges::find(timeline, one, &TimelineClip::id);
+            if (drag_->grip == Grip::start) {
+                const Tick before = at == timeline.begin() ? 0 : end_of(*std::prev(at));
+                start = std::clamp(start + drag_->by,
+                                   std::max(reach.first, std::min(before, clip.position)),
+                                   end - 1);
+            } else {
+                const Tick after = std::next(at) == timeline.end()
+                                       ? reach.last
+                                       : std::min(reach.last, std::next(at)->position);
+                end = std::clamp(end + drag_->by, start + 1, std::max(after, start + 1));
+            }
+        }
+        ghosts.push_back({one, place->track, start, end});
+    }
+    return ghosts;
+}
+
+std::string TimelineEditor::finish_drag()
+{
+    if (!drag_) {
+        return {};
+    }
+    const std::vector<Ghost> land = ghosts();
+    const Drag drag = std::move(*drag_);
+    drag_.reset();
+    if (drag.by == 0 && drag.rows == 0 && !drag.copy) {
+        return {};
+    }
+    switch (drag.grip) {
+    case Grip::move: {
+        const auto to = moves(drag.clips, drag.by, drag.rows);
+        std::vector<ClipId> moved;
+        std::string refused = editor_.edit(
+            drag.copy ? "Copy Clip" : "Move Clip",
+            [&] { moved = project_.move_clips(to, drag.copy); });
+        if (!moved.empty()) {
+            clips_ = std::move(moved);
+        }
+        return refused;
+    }
+    case Grip::start:
+    case Grip::end:
+        return editor_.edit("Trim Clip", [&] {
+            for (const Ghost& one : land) {
+                project_.trim_clip(one.clip, one.start, one.end);
+            }
+        });
+    case Grip::slip:
+        return editor_.edit("Slide Clip", [&] {
+            for (const ClipId clip : drag.clips) {
+                project_.slip_clip(clip, drag.by);
+            }
+        });
+    }
+    return {};
+}
+
+// ---- Keys and commands -------------------------------------------------------------------
+
+std::string TimelineEditor::move_by(int steps, int rows, const timeline_layout::Sight& sight)
+{
+    if (clips().empty()) {
+        return {};
+    }
+    Tick by = steps * step(sight);
+    for (const ClipId clip : clips_) {
+        by = std::max(by, -find(clip)->position);
+    }
+    // Over the rows between to the next of the kind.
+    const int down = rows < 0 ? -1 : 1;
+    const auto most = static_cast<int>(timeline_.rows().size());
+    int to_row = rows;
+    while (std::abs(to_row) < most && rows_for(clips_, to_row) != to_row) {
+        to_row += down;
+    }
+    rows = rows != 0 && std::abs(to_row) < most ? to_row : 0;
+    if (by == 0 && rows == 0) {
+        return {};
+    }
+    const auto to = moves(clips_, by, rows);
+    return editor_.edit("Move Clip", [&] { (void)project_.move_clips(to); });
+}
+
+std::string TimelineEditor::split()
+{
+    std::vector<std::pair<ClipId, Tick>> cuts;
+    const auto cut = [&](const TimelineClip& clip, Tick at) {
+        if (clip.position < at && at < end_of(clip)) {
+            cuts.emplace_back(clip.id(), at);
+        }
+    };
+    if (time_) {
+        for (const TrackId track : time_->tracks) {
+            for (const TimelineClip& clip : project_.track(track).timeline) {
+                cut(clip, time_->to); // so that the first piece keeps the id for the other cut
+                cut(clip, time_->from);
+            }
+        }
+        if (cuts.empty()) {
+            return "No clip goes across an end of the time selection.";
+        }
+    } else {
+        const Tick at = timeline_.now().position;
+        for (const ClipId clip : clips()) {
+            cut(*find(clip), at);
+        }
+        if (cuts.empty()) {
+            return clips_.empty() ? "Select the clips to split first."
+                                  : "No selected clip is at the position.";
+        }
+    }
+    return editor_.edit("Split Clip", [&] {
+        for (const auto& [clip, at] : cuts) {
+            (void)project_.split_clip(clip, at);
+        }
+    });
+}
+
+CopiedClips TimelineEditor::copied()
+{
+    CopiedClips copied;
+    if (!anything_selected()) {
+        return copied;
+    }
+    std::optional<Tick> first = time_ ? std::optional(time_->from) : std::nullopt;
+    for (const TrackId id : time_ ? time_->tracks : tracks()) {
+        const engine::Track& track = project_.track(id);
+        CopiedClips::Row row{.midi = track.kind == engine::TrackKind::midi};
+        for (const TimelineClip& clip : track.timeline) {
+            if (time_) {
+                if (clip.position >= time_->to || end_of(clip) <= time_->from) {
+                    continue;
+                }
+                if (auto part = engine::with_edges(clip, std::max(clip.position, time_->from),
+                                                   std::min(end_of(clip), time_->to),
+                                                   project_.tempo())) {
+                    row.clips.push_back(std::move(*part));
+                }
+            } else if (is_selected(clip.id())) {
+                row.clips.push_back(clip);
+                first = std::min(first.value_or(clip.position), clip.position);
+            }
+        }
+        if (!row.clips.empty()) {
+            copied.rows.push_back(std::move(row));
+        }
+    }
+    for (CopiedClips::Row& row : copied.rows) {
+        for (TimelineClip& clip : row.clips) {
+            clip.position -= *first;
+        }
+    }
+    return copied;
+}
+
+std::string TimelineEditor::remove(const char* name)
+{
+    if (!anything_selected()) {
+        return {};
+    }
+    return editor_.edit(name, [&] {
+        if (time_) {
+            for (const TrackId track : time_->tracks) {
+                project_.clear_timeline(track, time_->from, time_->to);
+            }
+        } else {
+            for (const ClipId clip : clips_) {
+                project_.remove_clip(clip);
+            }
+        }
+    });
+}
+
+std::vector<ClipId> TimelineEditor::put(const CopiedClips& clips, Tick at,
+                                        std::vector<TrackId> onto)
+{
+    std::vector<ClipId> put;
+    auto next = onto.begin();
+    for (const CopiedClips::Row& row : clips.rows) {
+        next = std::find_if(next, onto.end(), [&](TrackId track) {
+            return (project_.track(track).kind == engine::TrackKind::midi) == row.midi;
+        });
+        if (next == onto.end()) {
+            break; // and those of another kind go no further up
+        }
+        for (const TimelineClip& clip : row.clips) {
+            put.push_back(project_.place_clip(*next, clip, at + clip.position));
+        }
+        ++next;
+    }
+    return put;
+}
+
+std::string TimelineEditor::duplicate()
+{
+    if (!anything_selected()) {
+        return {};
+    }
+    const CopiedClips clips = copied();
+    if (clips.rows.empty()) {
+        return "Nothing is in the time selection.";
+    }
+    Tick at = 0;
+    std::vector<TrackId> onto; // the same tracks
+    if (time_) {
+        at = time_->to;
+    } else {
+        for (const ClipId clip : clips_) {
+            at = std::max(at, end_of(*find(clip)));
+        }
+    }
+    for (const TrackId track : time_ ? time_->tracks : tracks()) {
+        const auto& timeline = project_.track(track).timeline;
+        if (std::ranges::any_of(timeline, [&](const TimelineClip& clip) {
+                return time_ ? clip.position < time_->to && end_of(clip) > time_->from
+                             : is_selected(clip.id());
+            })) {
+            onto.push_back(track);
+        }
+    }
+    std::vector<ClipId> made;
+    std::string refused = editor_.edit("Duplicate Clip", [&] { made = put(clips, at, onto); });
+    if (!made.empty()) {
+        if (time_) {
+            // The copy, so that doing it again goes on.
+            const Tick lasts = time_->to - time_->from;
+            time_->from += lasts;
+            time_->to += lasts;
+        } else {
+            clips_ = std::move(made);
+        }
+    }
+    return refused;
+}
+
+std::string TimelineEditor::paste(const CopiedClips& clips)
+{
+    if (clips.rows.empty()) {
+        return "Nothing has been copied yet.";
+    }
+    const auto selected = grid_.selected_tracks();
+    if (selected.empty()) {
+        return "Select the track to paste onto first.";
+    }
+    const auto top = *std::ranges::min_element(selected);
+    std::vector<TrackId> onto;
+    for (const TrackId track : tracks()) {
+        if (grid_.track_position(track).value_or(0) >= top) {
+            onto.push_back(track);
+        }
+    }
+    const Tick at = timeline_.now().position;
+    std::vector<ClipId> made;
+    std::string refused =
+        editor_.edit("Paste Clip", [&] { made = put(clips, at, std::move(onto)); });
+    if (!refused.empty()) {
+        return refused;
+    }
+    const std::size_t left = clips.count() - made.size();
+    if (!made.empty()) {
+        time_.reset();
+        clips_ = std::move(made);
+    }
+    if (left == 0) {
+        return {};
+    }
+    return (left == 1 ? std::string("1 clip was") : std::to_string(left) + " clips were")
+           + " left out: there is no track of the kind below.";
+}
+
+// ---- Where things are --------------------------------------------------------------------
+
+const TimelineClip* TimelineEditor::find(ClipId clip) const
+{
+    const auto place = project_.find_clip(clip);
+    return place ? place->timeline : nullptr;
+}
+
+Tick TimelineEditor::end_of(const TimelineClip& clip) const
+{
+    return clip.end(project_.tempo());
+}
+
+std::vector<TrackId> TimelineEditor::tracks() const
+{
+    std::vector<TrackId> tracks;
+    for (const engine::Track& track : project_.tracks()) {
+        if (track.kind == engine::TrackKind::audio || track.kind == engine::TrackKind::midi) {
+            tracks.push_back(track.id);
+        }
+    }
+    return tracks;
+}
+
+std::vector<TrackId> TimelineEditor::tracks_in(std::size_t row, std::size_t other) const
+{
+    if (row > other) {
+        std::swap(row, other);
+    }
+    const auto rows = timeline_.rows();
+    if (rows.empty() || row >= rows.size()) {
+        return {};
+    }
+    const std::size_t first = rows[row];
+    const std::size_t end = project_.track_end(rows[std::min(other, rows.size() - 1)]);
+    std::vector<TrackId> in;
+    for (const TrackId track : tracks()) {
+        const std::size_t at = grid_.track_position(track).value_or(end);
+        if (at >= first && at < end) {
+            in.push_back(track);
+        }
+    }
+    return in;
+}
+
+std::optional<TrackId> TimelineEditor::track_below(TrackId from, int rows) const
+{
+    // Rows are counted as they are seen; a clip lands on one of its kind.
+    const auto shown = timeline_.rows();
+    const auto position = grid_.track_position(from);
+    if (!position) {
+        return std::nullopt;
+    }
+    if (rows == 0) {
+        return from;
+    }
+    const auto at = std::ranges::find(shown, *position);
+    if (at == shown.end()) {
+        return std::nullopt; // folded away
+    }
+    const auto to = (at - shown.begin()) + rows;
+    if (to < 0 || to >= std::ssize(shown)) {
+        return std::nullopt;
+    }
+    const TrackId there = grid_.track_id(shown[static_cast<std::size_t>(to)]);
+    return project_.track(there).kind == project_.track(from).kind ? std::optional(there)
+                                                                   : std::nullopt;
+}
+
+int TimelineEditor::rows_for(const std::vector<ClipId>& clips, int rows) const
+{
+    const auto all_can = [&](int by) {
+        return std::ranges::all_of(clips, [&](ClipId clip) {
+            return track_below(project_.find_clip(clip)->track, by).has_value();
+        });
+    };
+    const int back = rows < 0 ? 1 : -1;
+    while (rows != 0 && !all_can(rows)) {
+        rows += back;
+    }
+    return rows;
+}
+
+std::vector<engine::Project::ClipMove> TimelineEditor::moves(const std::vector<ClipId>& clips,
+                                                             Tick by, int rows) const
+{
+    std::vector<engine::Project::ClipMove> moves;
+    for (const ClipId clip : clips) {
+        const auto place = project_.find_clip(clip);
+        if (!place || place->timeline == nullptr) {
+            continue;
+        }
+        moves.push_back({clip, track_below(place->track, rows).value_or(place->track),
+                         std::max<Tick>(place->timeline->position + by, 0)});
+    }
+    return moves;
+}
+
+} // namespace evenflow::app

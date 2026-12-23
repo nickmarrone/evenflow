@@ -77,6 +77,7 @@ add_executable(evenflow_tests
     app/slot_state_test.cpp
     app/status_text_test.cpp
     app/strip_layout_test.cpp
+    app/timeline_editor_test.cpp
     app/timeline_layout_test.cpp
     app/timeline_model_test.cpp
     app/timeline_views_test.cpp

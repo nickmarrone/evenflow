@@ -50,6 +50,9 @@ struct Mark {
 // Minutes and seconds at `tempo`.
 [[nodiscard]] std::vector<Mark> time_marks(const Sight& sight, double width, engine::Tempo tempo);
 
+// How far apart the finest lines are that bar_marks() gives.
+[[nodiscard]] engine::Tick finest_step(const Sight& sight,
+                                       const engine::TimeSignature& signature) noexcept;
 // `tick` moved to the nearest of the finest lines that bar_marks() gives (TED-2).
 [[nodiscard]] engine::Tick snapped(engine::Tick tick, const Sight& sight,
                                    const engine::TimeSignature& signature) noexcept;

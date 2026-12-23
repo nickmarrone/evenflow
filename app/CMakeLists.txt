@@ -53,6 +53,7 @@ add_library(evenflow_app_ui
     ui/src/perform_model.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
+    ui/src/timeline_editor.cpp
     ui/src/timeline_layout.cpp
     ui/src/timeline_model.cpp
     ui/src/timeline_views.cpp
