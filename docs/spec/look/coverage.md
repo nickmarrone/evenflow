@@ -30,11 +30,11 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| UI-70 | Not built yet: #363 |
-| UI-71 | Not built yet: #363 |
-| UI-72 | Not built yet: #363 |
-| UI-73 | Not built yet: #363 |
-| UI-74 | Not built yet: #363 |
+| UI-70 | `app/grid_model_test.cpp`, `app/status_text_test.cpp`, `app/slot_state_test.cpp`, `engine/next_action_test.cpp`, `ui/grid_view_test.cpp` |
+| UI-71 | `app/grid_columns_test.cpp`, `ui/grid_view_test.cpp` |
+| UI-72 | `app/grid_columns_test.cpp`, `ui/grid_view_test.cpp` |
+| UI-73 | `app/grid_columns_test.cpp`, `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
+| UI-74 | `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
 | UI-75 | Not built yet: #364 |
 | UI-76 | Not built yet: #364 |
 | UI-77 | Not built yet: #365 |

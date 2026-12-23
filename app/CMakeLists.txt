@@ -20,6 +20,7 @@ add_library(evenflow_app_ui
     ui/src/control_modulation.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/engine_hand_over.cpp
+    ui/src/grid_columns.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
     ui/src/look.cpp
@@ -168,7 +169,10 @@ if(EVENFLOW_WITH_JACK)
         src/general_settings_page.cpp
         src/settings_pages.cpp
         src/juce_audio_backend.cpp
+        src/grid_overview.cpp
         src/grid_view.cpp
+        src/next_panel.cpp
+        src/slot_painter.cpp
         src/history_window.cpp
         src/look_and_feel.cpp
         src/main.cpp

@@ -13,6 +13,7 @@
 #endif
 #include <windows.h>
 #else
+#include <cerrno>
 #include <signal.h>
 #include <sys/wait.h>
 #endif
@@ -40,7 +41,11 @@ void signal_and_wait(std::int64_t id, int signal, int change)
 {
     REQUIRE(::kill(static_cast<pid_t>(id), signal) == 0);
     siginfo_t reported{};
-    REQUIRE(::waitid(P_PID, static_cast<id_t>(id), &reported, change | WNOWAIT) == 0);
+    const bool changed =
+        ::waitid(P_PID, static_cast<id_t>(id), &reported, change | WNOWAIT) == 0;
+    // A thread of the engine's may have taken the report of its end first: it is gone then.
+    const bool taken = !changed && errno == ECHILD && signal == SIGKILL;
+    REQUIRE((changed || taken));
 }
 
 } // namespace

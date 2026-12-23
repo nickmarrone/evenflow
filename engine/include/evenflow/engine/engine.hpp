@@ -102,6 +102,10 @@ struct TrackPlayback {
     // The clip launched to play from the next quantization boundary, if any
     // (GRID-5), or by a Next Action within the next bar (NEXT-7).
     std::optional<ClipId> pending;
+    // How long it is until that one starts, and until a stop that waits, if any (UI-70).
+    // Nothing until the transport has begun to run.
+    std::optional<Tick> pending_left;
+    std::optional<Tick> stop_left;
     // How long it is until the Next Action of the clip playing is due, if it has one
     // (UI-35).
     std::optional<Tick> next_left;

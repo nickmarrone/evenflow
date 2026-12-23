@@ -30,6 +30,7 @@ add_executable(evenflow_tests
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/engine_hand_over_test.cpp
+    app/grid_columns_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/history_model_test.cpp
@@ -68,6 +69,7 @@ add_executable(evenflow_tests
     app/sidechain_model_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
+    app/slot_state_test.cpp
     app/status_text_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp

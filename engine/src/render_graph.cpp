@@ -2642,8 +2642,12 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
     playing.clip.publish(published(playing.player.playing()));
     playing.progress.publish(playing.player.progress(clips));
     playing.pending.publish(published(playing.player.pending()));
-    const std::optional<Tick> left = playing.player.next_left();
-    playing.next_left.publish(left ? static_cast<std::uint64_t>(*left) + 1 : 0);
+    const auto ticks = [](std::optional<Tick> left) noexcept EVENFLOW_REALTIME {
+        return left ? static_cast<std::uint64_t>(*left) + 1 : 0;
+    };
+    playing.pending_left.publish(ticks(playing.player.pending_left()));
+    playing.stop_left.publish(ticks(playing.player.stop_left()));
+    playing.next_left.publish(ticks(playing.player.next_left()));
 }
 
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept

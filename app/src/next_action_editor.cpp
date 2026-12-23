@@ -153,8 +153,34 @@ void NextActionEditor::show_state()
     }
 }
 
+void NextActionEditor::set_stacked(bool stacked)
+{
+    stacked_ = stacked;
+    resized();
+}
+
 void NextActionEditor::resized()
 {
+    if (stacked_) {
+        auto area = getLocalBounds();
+        const int height = area.getHeight() / stacked_rows;
+        const auto next_row = [&area, height] {
+            return area.removeFromTop(height).withTrimmedBottom(3);
+        };
+        auto when = next_row();
+        on_.setBounds(when.removeFromLeft(98));
+        when.removeFromLeft(4);
+        time_.setBounds(when.removeFromLeft((when.getWidth() - 4) / 2));
+        when.removeFromLeft(4);
+        times_.setBounds(when);
+        length_.setBounds(when);
+        auto first = next_row().withTrimmedLeft(12);
+        chance_.setBounds(first.removeFromRight(56));
+        first.removeFromRight(4);
+        a_.setBounds(first);
+        b_.setBounds(next_row().withTrimmedLeft(12).withTrimmedRight(60));
+        return;
+    }
     auto row = getLocalBounds();
     const auto place = [&row](juce::Component& component, int width) {
         component.setBounds(row.removeFromLeft(width));

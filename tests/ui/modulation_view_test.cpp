@@ -153,7 +153,7 @@ TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][
 {
     AppWindow app;
     heighten(app);
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     app.click({"Grid", "track:Audio 1"});
     add_track_lfo(app);

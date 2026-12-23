@@ -82,7 +82,7 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50][UI-
 TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
 {
     AppWindow app;
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add MIDI Track"});
     app.wait_for({"Grid", "track:MIDI 1"});
     app.click({"Grid", "track:MIDI 1"});
@@ -461,7 +461,7 @@ TEST_CASE("The window answers within a frame while the engine plays", "[ui][UI-2
     for (int n = 1; n <= tracks; ++n) {
         const std::string track = "Audio " + std::to_string(n);
         if (n > 1) {
-            app.click({"Grid", "Add..."});
+            app.click({"Grid", "+ Track"});
             app.pick({"Add Audio Track"});
             app.wait_for({"Grid", "track:" + track});
         }

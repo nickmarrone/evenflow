@@ -22,6 +22,9 @@ namespace evenflow::app {
 class NextActionEditor final : public juce::Component {
 public:
     static constexpr int preferred_width = 566;
+    // Under one another instead, where there is no such width.
+    static constexpr int stacked_rows = 3;
+    void set_stacked(bool stacked);
 
     // Called with the whole of it as changed, during a drag with the drag's gesture.
     using Apply = std::function<void(const engine::NextAction&, Gesture)>;
@@ -44,6 +47,7 @@ private:
     [[nodiscard]] engine::NextAction::Choice chosen(const ChoiceBox& box,
                                                     const engine::NextAction::Choice& before) const;
 
+    bool stacked_ = false;
     engine::NextAction action_;
     engine::TimeSignature signature_{};
     int default_bars_ = 1;

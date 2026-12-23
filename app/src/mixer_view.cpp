@@ -7,7 +7,7 @@
 #include "tap_points.hpp"
 #include "track_text.hpp"
 
-#include <evenflow/app/grid_layout.hpp>
+#include <evenflow/app/grid_columns.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -55,24 +55,22 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto clip = g.getClipBounds();
         const auto& model = owner_.model_;
-        for (std::size_t track = 0; track < owner_.strips_.size(); ++track) {
-            const auto frame = juce::Rectangle<int>(layout::column_x(track), 2, layout::column_width,
-                                                    getHeight() - 4);
-            if (!frame.intersects(clip)) {
+        for (std::size_t n = 0; n < owner_.strips_.size(); ++n) {
+            const Strip& strip = *owner_.strips_[n];
+            if (strip.home != this || !strip.frame.intersects(g.getClipBounds())) {
                 continue;
             }
-            g.setColour(parts::to_juce(look::line));
-            g.drawRoundedRectangle(frame.toFloat(), 3.0f, 1.0f);
+            g.setColour(parts::to_juce(look::panel));
+            g.fillRect(strip.frame);
             // A track deleted since the last refresh still has its strip.
-            const auto position = model.track_position(owner_.ids_[track]);
+            const auto position = model.track_position(owner_.ids_[n]);
             if (!position) {
                 continue;
             }
             if (const auto colour = model.strip(*position).colour) {
                 g.setColour(juce::Colour(colour->red, colour->green, colour->blue));
-                g.fillRect(frame.getX() + 3, frame.getY() + 1, frame.getWidth() - 6, 3);
+                g.fillRect(strip.frame.withHeight(2));
             }
         }
     }
@@ -145,8 +143,11 @@ MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modula
     : model_(model), grid_(grid), modulation_(modulation), shared_(scroll)
 {
     content_ = std::make_unique<Frames>(*this);
+    returns_content_ = std::make_unique<Frames>(*this);
     clip_.addAndMakeVisible(*content_);
+    returns_clip_.addAndMakeVisible(*returns_content_);
     addAndMakeVisible(clip_);
+    addAndMakeVisible(returns_clip_);
 
     main_ = std::make_unique<Strip>();
     main_->volume.setTooltip("Main volume (double-click to reset to 0 dB)");
@@ -262,11 +263,12 @@ void MixerView::height_changed()
     }
     resized(); // also where the window gives it the height it had
     content_->repaint();
+    returns_content_->repaint();
 }
 
 int MixerView::view_width() const
 {
-    return std::max(0, getWidth() - layout::side_width);
+    return plan_.tracks_width + 2 * layout::track_gap;
 }
 
 void MixerView::name_controls(Strip& strip, const juce::String& track)
@@ -340,10 +342,10 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
             show_state();
         }
     };
-    content_->addChildComponent(s.input);
-    content_->addChildComponent(s.tap);
-    content_->addChildComponent(s.monitor);
-    content_->addChildComponent(s.output);
+    s.home->addChildComponent(s.input);
+    s.home->addChildComponent(s.tap);
+    s.home->addChildComponent(s.monitor);
+    s.home->addChildComponent(s.output);
 }
 
 void MixerView::make_delay(Strip& s, engine::TrackId track)
@@ -361,8 +363,8 @@ void MixerView::make_delay(Strip& s, engine::TrackId track)
             show_state();
         }
     };
-    content_->addChildComponent(s.delay);
-    content_->addChildComponent(s.delay_unit);
+    s.home->addChildComponent(s.delay);
+    s.home->addChildComponent(s.delay_unit);
 }
 
 void MixerView::show_delay(Strip& strip, const engine::TrackDelay& delay)
@@ -423,20 +425,20 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     s.volume_modulation.map.onClick = [this, track] { told(modulation_.click_track_volume(track)); };
     s.pan_modulation.map.onClick = [this, track] { told(modulation_.click_track_pan(track)); };
     s.map_mute.onClick = [this, track] { told(modulation_.click_track_mute(track)); };
-    content_->addAndMakeVisible(s.name);
-    content_->addAndMakeVisible(s.meter);
-    content_->addAndMakeVisible(s.volume);
-    content_->addAndMakeVisible(s.pan);
-    content_->addAndMakeVisible(s.mute);
-    content_->addAndMakeVisible(s.solo);
-    content_->addChildComponent(s.volume_modulation.now);
-    content_->addChildComponent(s.pan_modulation.now);
-    content_->addChildComponent(s.volume_modulation.map);
-    content_->addChildComponent(s.pan_modulation.map);
-    content_->addChildComponent(s.map_mute);
+    s.home->addAndMakeVisible(s.name);
+    s.home->addAndMakeVisible(s.meter);
+    s.home->addAndMakeVisible(s.volume);
+    s.home->addAndMakeVisible(s.pan);
+    s.home->addAndMakeVisible(s.mute);
+    s.home->addAndMakeVisible(s.solo);
+    s.home->addChildComponent(s.volume_modulation.now);
+    s.home->addChildComponent(s.pan_modulation.now);
+    s.home->addChildComponent(s.volume_modulation.map);
+    s.home->addChildComponent(s.pan_modulation.map);
+    s.home->addChildComponent(s.map_mute);
 }
 
-void MixerView::make_send(SendRow& row, engine::TrackId track)
+void MixerView::make_send(SendRow& row, engine::TrackId track, juce::Component& home)
 {
     // As for the strip: both tracks are looked up when a control is used.
     const auto change = [this, track, to = row.to](const auto& set) {
@@ -459,11 +461,11 @@ void MixerView::make_send(SendRow& row, engine::TrackId track)
         show_state();
     };
     row.modulated.map.onClick = [this, track, to = row.to] { told(modulation_.click_track_send(track, to)); };
-    content_->addChildComponent(row.name);
-    content_->addChildComponent(row.modulated.now);
-    content_->addChildComponent(row.pre);
-    content_->addChildComponent(row.level);
-    content_->addChildComponent(row.modulated.map);
+    home.addChildComponent(row.name);
+    home.addChildComponent(row.modulated.now);
+    home.addChildComponent(row.pre);
+    home.addChildComponent(row.level);
+    home.addChildComponent(row.modulated.map);
 }
 
 bool MixerView::sync_sends(Strip& strip, engine::TrackId track,
@@ -482,7 +484,7 @@ bool MixerView::sync_sends(Strip& strip, engine::TrackId track,
             continue;
         }
         rows.push_back(std::make_unique<SendRow>(send.to));
-        make_send(*rows.back(), track);
+        make_send(*rows.back(), track, *strip.home);
     }
     strip.sends = std::move(rows);
     return true;
@@ -552,10 +554,10 @@ bool MixerView::sync_macros(Strip& strip, const std::vector<ModulationModel::Mac
             say(modulation_.set_macro_value(row.macro, row.value.getValue(), row.value.gesture()));
         };
         row.modulated.map.onClick = [this, id = macro.id] { told(modulation_.click_macro(id)); };
-        content_->addChildComponent(row.name);
-        content_->addChildComponent(row.modulated.now);
-        content_->addChildComponent(row.value);
-        content_->addChildComponent(row.modulated.map);
+        strip.home->addChildComponent(row.name);
+        strip.home->addChildComponent(row.modulated.now);
+        strip.home->addChildComponent(row.value);
+        strip.home->addChildComponent(row.modulated.map);
     }
     strip.macros = std::move(rows);
     return true;
@@ -607,32 +609,42 @@ void MixerView::sync_strips()
             continue;
         }
         auto strip = std::make_unique<Strip>();
+        const auto at = model_.track_position(track);
+        strip->is_return = at && grid_.is_return(*at);
+        strip->home = strip->is_return ? returns_content_.get() : content_.get();
         make_strip(*strip, track);
         strips.push_back(std::move(strip));
     }
     strips_ = std::move(strips); // the dropped ones go, and leave the view with them
     ids_ = tracks;
+    for (std::size_t n = 0; n < strips_.size(); ++n) {
+        const auto at = model_.track_position(ids_[n]);
+        strips_[n]->is_group = at && grid_.is_group(*at);
+    }
     resized();
     show_state();
     content_->repaint();
+    returns_content_->repaint();
 }
 
 void MixerView::paint(juce::Graphics& g)
 {
-    g.fillAll(parts::to_juce(look::bar));
+    g.fillAll(parts::to_juce(look::ground));
+    g.setColour(parts::to_juce(look::panel));
+    g.fillRect(main_frame());
     g.setColour(parts::to_juce(look::line));
-    g.drawRoundedRectangle(
-        juce::Rectangle<float>(static_cast<float>(view_width() + layout::margin), 2.0f,
-                               static_cast<float>(layout::column_width),
-                               static_cast<float>(getHeight() - 4)),
-        3.0f, 1.0f);
+    g.fillRect(plan_.pinned_x - 7, 0, 1, getHeight());
 }
 
-void MixerView::layout(Strip& strip, int column)
+juce::Rectangle<int> MixerView::main_frame() const
 {
-    auto area = juce::Rectangle<int>(layout::column_x(static_cast<std::size_t>(column)), 2,
-                                     layout::column_width, content_->getHeight() - 4)
-                    .reduced(4, 2);
+    return {plan_.pinned_column_x(plan_.returns_seen), 2, plan_.pinned_column, getHeight() - 4};
+}
+
+void MixerView::layout(Strip& strip, int x, int width)
+{
+    strip.frame = {x, 2, width, content_->getHeight() - 4};
+    auto area = strip.frame.reduced(4, 2);
     auto name = area.removeFromTop(name_height);
     strip.volume_modulation.now.setBounds(name.removeFromRight(text_box_width));
     strip.name.setBounds(name);
@@ -816,48 +828,74 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
 
 void MixerView::resized()
 {
-    clip_.setBounds(0, 0, view_width(), getHeight());
-    content_->setSize(layout::content_width(strips_.size()),
-                      std::max(wanted_height(), getHeight()));
-    for (std::size_t track = 0; track < strips_.size(); ++track) {
-        layout(*strips_[track], static_cast<int>(track));
+    std::vector<bool> groups;
+    std::size_t returns = 0;
+    for (const auto& strip : strips_) {
+        if (strip->is_return) {
+            ++returns;
+        } else {
+            groups.push_back(strip->is_group);
+        }
     }
-    // Main's strip, as if in the column after the last, but at the right.
-    const int main_x = view_width() + layout::margin;
-    select_main_.setBounds(main_x + 4, 4, layout::column_width - 8, name_height);
-    main_->meter.setBounds(main_x + 4, 4 + name_height, layout::column_width - 8, meter_height);
-    main_->volume.setBounds(main_x + 4, 4 + name_height + meter_height + row_gap,
-                            layout::column_width - 8, row_height);
-    auto hide = main_->volume.getBounds().translated(0, row_height + row_gap);
-    auto lower = hide.translated(0, row_height + row_gap);
-    const int third = (lower.getWidth() - 8) / 3;
-    show_sends_.setBounds(lower.removeFromLeft(third));
-    lower.removeFromLeft(4);
-    show_macros_.setBounds(lower.removeFromRight(third));
-    lower.removeFromRight(4);
-    show_delays_.setBounds(lower);
-    show_inputs_.setBounds(hide.removeFromLeft(hide.getWidth() / 2 - 2));
-    hide.removeFromLeft(4);
-    show_outputs_.setBounds(hide);
-    vbar_.setBounds(getWidth() - layout::scrollbar_width, 0, layout::scrollbar_width, getHeight());
-    vbar_.setRangeLimits(0.0, content_->getHeight());
-    scroll_y_ = layout::clamp_scroll(scroll_y_, content_->getHeight(), getHeight());
+    // The same as the Grid's, so that each strip stands under its column.
+    plan_ = layout::grid_plan(getWidth(), returns, layout::column_for_now);
+    columns_ = layout::TrackColumns(groups, plan_);
+
+    const int height = std::max(wanted_height(), getHeight());
+    clip_.setBounds(plan_.tracks_x - layout::track_gap, 0, view_width(), getHeight());
+    content_->setSize(columns_.content_width(), height);
+    const int pitch = plan_.pinned_column + layout::track_gap;
+    returns_clip_.setBounds(plan_.pinned_column_x(0), 0,
+                            static_cast<int>(plan_.returns_seen) * pitch, getHeight());
+    returns_content_->setSize(static_cast<int>(returns) * pitch, height);
+    std::size_t column = 0;
+    int place = 0;
+    for (const auto& strip : strips_) {
+        if (strip->is_return) {
+            layout(*strip, place++ * pitch, plan_.pinned_column);
+        } else {
+            layout(*strip, columns_.x(column), columns_.width(column));
+            ++column;
+        }
+    }
+    // Main's, which does not scroll.
+    auto main = main_frame().reduced(4, 2);
+    select_main_.setBounds(main.removeFromTop(name_height));
+    main_->meter.setBounds(main.removeFromTop(meter_height));
+    main.removeFromTop(row_gap);
+    main_->volume.setBounds(main.removeFromTop(row_height));
+    // What shows and hides the rows stands under the Scenes.
+    auto side = juce::Rectangle<int>(plan_.scenes_x, 4, plan_.scenes_width, getHeight() - 8);
+    for (const auto& [left, right] :
+         {std::pair{&show_inputs_, &show_outputs_}, {&show_sends_, &show_delays_},
+          {&show_macros_, static_cast<juce::TextButton*>(nullptr)}}) {
+        auto row = side.removeFromTop(row_height);
+        side.removeFromTop(row_gap);
+        left->setBounds(row.removeFromLeft(row.getWidth() / 2 - 2));
+        if (right != nullptr) {
+            right->setBounds(row.withTrimmedLeft(4));
+        }
+    }
+    vbar_.setBounds(plan_.bar_x - 1, 0, layout::scrollbar_width, getHeight());
+    vbar_.setRangeLimits(0.0, height);
+    scroll_y_ = layout::clamp_scroll(scroll_y_, height, getHeight());
     vbar_.setCurrentRange(scroll_y_, getHeight(), juce::dontSendNotification);
-    vbar_.setVisible(content_->getHeight() > getHeight());
-    shared_.set_x(layout::clamp_scroll(shared_.x(), layout::content_width(strips_.size()),
-                                        view_width()));
+    vbar_.setVisible(height > getHeight());
     apply_scroll();
 }
 
 void MixerView::apply_scroll()
 {
-    const int clamped = layout::clamp_scroll(shared_.x(), layout::content_width(strips_.size()),
+    const int clamped = layout::clamp_scroll(shared_.x(), columns_.content_width(),
                                              view_width());
     if (clamped != shared_.x()) {
         shared_.set_x(clamped); // comes back here
         return;
     }
     content_->setTopLeftPosition(-shared_.x(), -scroll_y_);
+    returns_content_->setTopLeftPosition(
+        -static_cast<int>(shared_.first_return()) * (plan_.pinned_column + layout::track_gap),
+        -scroll_y_);
 }
 
 void MixerView::scrollBarMoved(juce::ScrollBar*, double new_start)
@@ -907,7 +945,7 @@ void MixerView::mouseWheelMove(const juce::MouseEvent& event,
     const float delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
     shared_.set_x(layout::clamp_scroll(
         shared_.x() + static_cast<int>(std::lround(-delta * pixels_per_wheel_unit)),
-        layout::content_width(strips_.size()), view_width()));
+        columns_.content_width(), view_width()));
 }
 
 void MixerView::timerCallback()

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 namespace evenflow::app {
@@ -30,6 +31,20 @@ public:
         }
     }
 
+    // The first Return in sight, which scroll apart from the tracks (UI-71).
+    [[nodiscard]] std::size_t first_return() const noexcept { return first_return_; }
+
+    void set_first_return(std::size_t first)
+    {
+        if (first == first_return_) {
+            return;
+        }
+        first_return_ = first;
+        for (Listener* listener : listeners_) {
+            listener->scroll_moved();
+        }
+    }
+
     void add(Listener& listener) { listeners_.push_back(&listener); }
     void remove(Listener& listener)
     {
@@ -39,6 +54,7 @@ public:
 
 private:
     int x_ = 0;
+    std::size_t first_return_ = 0;
     std::vector<Listener*> listeners_;
 };
 

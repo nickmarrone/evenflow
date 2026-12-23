@@ -47,7 +47,7 @@ TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14
     AppWindow app{{.sound = true}};
     const Path clip{"Grid", "slot:MIDI 1, 1"};
     const Path freeze{"Chain", "component:Effect 1 settings", "toggle:Freeze"};
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add MIDI Track"});
     app.choose(quantization, "None");
     app.click(clip);

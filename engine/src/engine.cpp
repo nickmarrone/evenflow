@@ -1086,9 +1086,12 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};
     }
-    if (const std::uint64_t left = node->playing.next_left.read()) {
-        playback.next_left = static_cast<Tick>(left - 1);
-    }
+    const auto ticks = [](std::uint64_t left) {
+        return left > 0 ? std::optional(static_cast<Tick>(left - 1)) : std::nullopt;
+    };
+    playback.pending_left = ticks(node->playing.pending_left.read());
+    playback.stop_left = ticks(node->playing.stop_left.read());
+    playback.next_left = ticks(node->playing.next_left.read());
     return playback;
 }
 

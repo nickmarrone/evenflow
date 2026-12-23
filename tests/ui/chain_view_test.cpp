@@ -133,7 +133,7 @@ TEST_CASE("A plugin's sidechain is set up from its card",
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     widen(app);
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Audio Track"});
     app.wait_for({"Grid", "track:Audio 2"});
     app.click({"Grid", "track:Audio 1"});
@@ -411,7 +411,7 @@ TEST_CASE("The delay is set from its card",
     app.wait_value(mix, "30%");
 
     // On a Return it starts at 100 %.
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     app.click({"Grid", "track:Return 1"});
     app.wait_value({"Chain", "Track"}, "Return 1");
@@ -548,7 +548,7 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
 {
     AppWindow app{{.sound = true}};
     widen(app);
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Audio Track"});
     app.wait_for({"Grid", "track:Audio 2"});
     app.click({"Grid", "track:Audio 1"});

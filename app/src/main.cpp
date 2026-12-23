@@ -110,7 +110,7 @@ public:
              std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices)
         : choices_(choices), keep_choices_(std::move(keep_choices)),
-          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, scroll_),
+          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, clips, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
@@ -177,6 +177,7 @@ public:
         };
         detail_.on_fill = [this] { fill_or_restore(); };
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        grid_.is_over = [&mixer](std::size_t track) { return mixer.track_meter(track).clipped; };
         grid_.on_message = [this](const std::string& message) { status_.show_message(message); };
         status_.on_problems = [this] {
             if (problems_.isVisible()) {

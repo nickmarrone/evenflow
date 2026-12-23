@@ -796,7 +796,7 @@ TEST_CASE("Folding a Group changes nothing that is heard", "[app][GRP-5]")
 }
 
 TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops them",
-          "[app][GRP-6][UI-20]")
+          "[app][GRP-6][UI-20][UI-73]")
 {
     using Kind = GridModel::Selection::Kind;
     Grouped rig;
@@ -828,6 +828,8 @@ TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops
     CHECK(grid.slot(hat, 0).playing);
     CHECK(grid.slot(drums, 0).playing);
     CHECK(grid.slot(hats, 0).playing);
+    CHECK(grid.slot(drums, 0).name == "2 of 2 on"); // UI-73
+    CHECK(grid.slot(hats, 0).name == "1 of 1 on");
     CHECK_FALSE(grid.slot(drums, 1).playing);
 
     // An empty Slot among them stops its track, as a Scene does.
@@ -1372,4 +1374,67 @@ TEST_CASE("A Scene that starts gives the Project its tempo, without an undo step
     CHECK(grid.project_tempo().bpm() == 90.5);
     CHECK(rig.app.engine.transport().state().tempo.bpm() == 90.5);
     CHECK(rig.app.engine.transport().state().meter.signature.numerator == 3);
+}
+
+TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-74]")
+{
+    App app;
+    const TrackId second = app.project.add_midi_track("Bass");
+    const TrackId third = app.project.add_midi_track("Keys");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const std::size_t bass = grid.track_position(second).value();
+    const std::size_t keys = grid.track_position(third).value();
+    for (const std::size_t track : {bass, keys}) {
+        for (const std::size_t scene : {0U, 1U}) {
+            REQUIRE(grid.create_midi_clip(track, scene).empty());
+        }
+    }
+    grid.rename_clip(bass, 1, "Walk");
+    grid.rename_clip(keys, 1, "Stabs");
+    CHECK_FALSE(grid.next_change().has_value());
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch_scene(0);
+    (void)renderer.render(24'000); // a beat
+    CHECK_FALSE(grid.next_change().has_value());
+    CHECK(grid.slot(bass, 0).pending_left.empty());
+
+    // The soonest counts, and how many come with it.
+    grid.set_launch_quantization({.grid = QuantizationGrid::two_bars});
+    grid.launch(keys, 1);
+    (void)renderer.render(24'000);
+    CHECK(grid.slot(keys, 1).pending_left == "1.2.0");
+    auto next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == keys);
+    CHECK(next->what == "Stabs");
+    CHECK(next->left == "1.2.0");
+    CHECK(next->others == 0);
+
+    grid.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    grid.launch(bass, 1);
+    (void)renderer.render(6'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == bass);
+    CHECK(next->what == "Walk");
+    CHECK(next->left == "0.1.3");
+    grid.stop(keys);
+    (void)renderer.render(6'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == bass);
+    CHECK(next->others == 1);
+    CHECK(grid.slot(keys, 0).stop_left == "0.1.2");
+    CHECK(grid.slot(keys, 1).pending_left.empty());
+
+    grid.cancel_launches();
+    (void)renderer.render(64);
+    CHECK_FALSE(grid.next_change().has_value());
+
+    // One that is switched off says so.
+    CHECK(grid.slot(bass, 0).active);
+    app.project.set_midi_clip_active(second, 0, false);
+    CHECK_FALSE(grid.slot(bass, 0).active);
 }
