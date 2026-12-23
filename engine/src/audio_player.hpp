@@ -4,6 +4,7 @@
 // What an Audio Track plays: its clips as compiled, the voices that sound them
 // (AUD-10, AUD-40..48), and the fades between one and the next (RT-2).
 
+#include "pace.hpp"
 #include "stretch_engine.hpp"
 
 #include <evenflow/engine/audio_data.hpp>
@@ -142,6 +143,7 @@ struct Voice {
     double feed_tick = 0.0;      // its tick in the clip, plus feed_offset
     double feed_offset = 0.0;
     double ratio = 0.0;          // output frames per input frame; 0 until primed
+    bool takes_up = false;       // it is making up what it is off its tick
     std::size_t trim = 0;        // output frames still to drop (the start delay)
     bool lead_with_audio = false;
     bool sounded = false; // it has been rendered: `direct` below is set
@@ -248,7 +250,7 @@ public:
     // clip that was not got ready starts, which may need the stretcher. `into` is where it
     // will start if the tempo stays; if it then starts elsewhere, this was in vain.
     void prepare(std::size_t place, ClipId id, const AudioClipNode& clip, std::size_t frames,
-                 std::size_t lead, double ticks_per_frame, Into into = {}) noexcept
+                 std::size_t lead, const Pace& pace, Into into = {}) noexcept
         EVENFLOW_REALTIME;
     void drop_prepared(std::size_t place) noexcept EVENFLOW_REALTIME;
     void drop_prepared() noexcept EVENFLOW_REALTIME;
@@ -274,14 +276,14 @@ public:
     void follow(const AudioClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // Adds the next `frames` frames of every voice to `left` and `right`.
-    // `ticks_per_frame` is the Transport's speed over the block: how far
+    // `pace` is the Transport's speed over the block: how far
     // stretched clips move on in the clip with each frame.
     void render(double* left, double* right, std::size_t frames, std::size_t fade_frames,
-                double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                const Pace& pace) noexcept EVENFLOW_REALTIME;
 
     // After a block: has each clip in High quality leave the step of its stretcher that the next
     // block of `frames` frames needs, if it needs one (high_quality_voice.hpp).
-    void feed_ahead(std::size_t frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    void feed_ahead(std::size_t frames, const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Puts the stretchers with a step left to do, as many as there is room for,
     // into `into`. Returns how many. Any thread may then do them
     // (Stretcher::do_step()) until the next block.

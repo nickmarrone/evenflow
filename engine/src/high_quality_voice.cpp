@@ -17,10 +17,12 @@ constexpr double max_ratio = 8.0;
 // tempo the sound is off by what was already on its way. The voice measures
 // that and takes it up over this many frames, never changing the speed by
 // more than max_correction to do so. A difference up to the dead zone (a third
-// of a millisecond) is left, for a steady speed.
+// of a millisecond) is left, for a steady speed; but one that is being taken up is so to the
+// last frame, so that nothing is left of a change of tempo (TMP-5).
 constexpr double correction_frames = 2'400.0;
 constexpr double max_correction = 0.3;
 constexpr double dead_zone_frames = 16.0;
+constexpr double taken_up_frames = 1.0;
 // The most pushes one render may make (a guard: a working stretcher needs a
 // handful per block, and a few more to fill up at the start).
 constexpr int max_pushes = 1024;
@@ -82,7 +84,7 @@ struct NextInput {
 // Puts what the stretcher, which has no output ready, needs next into its input, up to
 // the loop's end, and sets the ratio that keeps its output on the voice's tick. It
 // is for the caller to push.
-NextInput fill_next(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+NextInput fill_next(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
     Stretcher& stretcher = *voice.stretcher;
@@ -109,18 +111,25 @@ NextInput fill_next(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REAL
     if (voice.feed_offset > 0.0 && in_clip < plan.loop_start_tick) {
         in_clip += plan.loop_end_tick - plan.loop_start_tick; // still in the pass before
     }
-    double ratio = nominal_ratio(voice, ticks_per_frame,
+    // When that is heard: after the output put aside, and what is in the stretcher.
+    const double ahead =
+        static_cast<double>(engine.start_delay()) - static_cast<double>(voice.trim);
+    const std::size_t aside = stretcher.output_aside();
+    const Pace::Then heard = pace.changes()
+                                 ? pace.after(static_cast<double>(aside) + std::max(ahead, 0.0))
+                                 : Pace::Then{.speed = pace.now()};
+    double ratio = nominal_ratio(voice, heard.speed,
                                  plan.map.frames_per_tick_at(in_clip, voice.anchor_hint));
-    if (ticks_per_frame > 0.0) {
-        // When that is heard, after the output put aside, and the tick the voice
-        // will be at then.
-        const double ahead =
-            static_cast<double>(engine.start_delay()) - static_cast<double>(voice.trim);
-        const std::size_t elapsed = voice.elapsed + stretcher.output_aside();
+    if (heard.speed > 0.0) {
+        // The tick that the voice will be at then.
         const double tick =
-            voice.tick + static_cast<double>(elapsed) * voice.rate + ahead * ticks_per_frame;
-        const double late = (tick - middle_tick) / ticks_per_frame;
-        if (std::abs(late) > dead_zone_frames) {
+            pace.changes()
+                ? voice.tick + static_cast<double>(voice.elapsed) * voice.rate + heard.ticks
+                : voice.tick + static_cast<double>(voice.elapsed + aside) * voice.rate
+                      + ahead * pace.now();
+        const double late = (tick - middle_tick) / heard.speed;
+        voice.takes_up = std::abs(late) > (voice.takes_up ? taken_up_frames : dead_zone_frames);
+        if (voice.takes_up) {
             ratio *= 1.0 - std::clamp(late / correction_frames, -max_correction, max_correction);
             ratio = std::clamp(ratio, min_ratio, max_ratio);
         }
@@ -144,20 +153,20 @@ NextInput fill_next(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REAL
 }
 
 // Feeds the stretcher, which has no output ready.
-void feed(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+void feed(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     Stretcher& stretcher = *voice.stretcher;
-    const NextInput next = fill_next(voice, ticks_per_frame);
+    const NextInput next = fill_next(voice, pace);
     stretcher.engine->push(stretcher.in_left.data(), stretcher.in_right.data(), next.frames);
 }
 
 // Feeds the stretcher, which has no output ready, up to the push that completes
 // its next window, and leaves that one (Stretcher::leave_step()).
-void leave_next_step(Voice& voice, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+void leave_next_step(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     Stretcher& stretcher = *voice.stretcher;
     for (int pushes = 0; pushes < max_pushes; ++pushes) {
-        const NextInput next = fill_next(voice, ticks_per_frame);
+        const NextInput next = fill_next(voice, pace);
         if (next.whole_window) {
             stretcher.leave_step(next.frames);
             return;
@@ -220,11 +229,12 @@ void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
     voice.elapsed = 0;
     voice.rate = 0.0;
     voice.ratio = 0.0; // not primed yet
+    voice.takes_up = false;
     voice.sounded = false;
     voice.lead_with_audio = lead_with_audio;
 }
 
-void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+void feed_ahead(Voice& voice, std::size_t frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
     if (voice.stretcher == nullptr || voice.ratio == 0.0) {
@@ -246,24 +256,24 @@ void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexce
         return;
     }
     stretcher.put_output_aside();
-    leave_next_step(voice, ticks_per_frame);
+    leave_next_step(voice, pace);
 }
 
-bool prepare_high_quality(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+bool prepare_high_quality(Voice& voice, std::size_t frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
     if (voice.ratio == 0.0) {
-        prime(voice, ticks_per_frame);
+        prime(voice, pace.now());
         return false;
     }
     while (voice.trim > 0 && voice.stretcher->output_ready() > 0) {
         drop_start_delay(voice);
     }
     if (voice.trim > 0) {
-        leave_next_step(voice, ticks_per_frame);
+        leave_next_step(voice, pace);
         return false;
     }
-    feed_ahead(voice, frames, ticks_per_frame);
+    feed_ahead(voice, frames, pace);
     return true;
 }
 
@@ -274,7 +284,7 @@ void clear_voice(Voice& voice) noexcept EVENFLOW_REALTIME
 }
 
 void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
-                         std::size_t fade_frames, double ticks_per_frame) noexcept
+                         std::size_t fade_frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
     const StretchPlan& plan = *voice.plan;
@@ -284,6 +294,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     const float* source_right = audio.channel(audio.channel_count() - 1).data();
     const auto size = static_cast<std::ptrdiff_t>(audio.frames());
     std::size_t hint = 0; // the Anchors' segment at the frame heard
+    const double ticks_per_frame = pace.now();
     if (voice.ratio == 0.0) {
         prime(voice, ticks_per_frame);
     }
@@ -310,7 +321,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
             if (pushes++ == max_pushes) {
                 break; // never with a working stretcher; silence rather than a hang
             }
-            feed(voice, ticks_per_frame);
+            feed(voice, pace.further(n));
             continue;
         }
         if (voice.trim > 0) {

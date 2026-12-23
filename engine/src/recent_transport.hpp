@@ -42,6 +42,7 @@ private:
         bool playing = false;
         Meter meter{};
         std::optional<LoopRange> loop{};
+        std::optional<double> seconds{}; // at `start`, where the song changes its tempo
     };
     static constexpr std::size_t capacity = 256;
     // Before the numbers in TickRate::advance() become too large.

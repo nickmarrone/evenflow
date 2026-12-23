@@ -99,6 +99,7 @@
 
 #include "chain.hpp"
 #include "mix_routes.hpp"
+#include "pace.hpp"
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
 #include "strip_gains.hpp"
@@ -480,7 +481,7 @@ struct TrackNode {
     void aim_shares() noexcept EVENFLOW_REALTIME;
     // Audio thread: puts that into its block.
     void render_sound(std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                      const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Audio thread: in place of that, while there is none.
     void skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
@@ -728,6 +729,8 @@ public:
     // Null if there is no such Scene.
     // The loop range, if it is on.
     [[nodiscard]] const std::optional<LoopRange>& loop() const noexcept { return loop_; }
+    // The song's tempos and time signatures (TMP-1, TMP-8).
+    [[nodiscard]] const TempoMap& song() const noexcept { return song_; }
     [[nodiscard]] std::span<const SceneNode> scenes() const noexcept EVENFLOW_REALTIME
     {
         return scenes_;
@@ -919,7 +922,7 @@ public:
     enum class MixPass : std::uint8_t { sound, chain, out };
     // Audio thread: the passes `from` to `to` of the tracks of `stage`.
     void mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first, std::size_t frames,
-                    std::size_t fade_frames, double ticks_per_frame,
+                    std::size_t fade_frames, const Pace& pace,
                     MixPass from = MixPass::sound, MixPass to = MixPass::out) noexcept
         EVENFLOW_REALTIME;
     // Audio thread: whether a follower listens to a track of `stage` between its
@@ -967,7 +970,7 @@ public:
     // its chain plays again.
     bool begin_chains(std::size_t stage, const MixBus& bus, std::size_t first,
                       std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                      const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Audio thread: calls `body` with the chain of every track of `stage`.
     template <typename Body>
     void for_each_chain(std::size_t stage, Body& body) noexcept EVENFLOW_REALTIME
@@ -1120,6 +1123,7 @@ private:
     MainNode main_;
     std::vector<SceneNode> scenes_;
     std::optional<LoopRange> loop_;
+    TempoMap song_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
     // The mapped Macros of every Stack (MAC-1), with their controls, which the UI thread

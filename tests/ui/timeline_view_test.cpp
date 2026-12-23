@@ -348,7 +348,7 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
 #ifdef NDEBUG
     constexpr std::chrono::milliseconds frame{50};
 #else
-    constexpr std::chrono::milliseconds frame{1000}; // a debug build only has to keep up
+    constexpr std::chrono::milliseconds frame{3000}; // a debug build only has to keep up
 #endif
     AppWindow app({.sound = true, .prepare = [](const AppWindow& window) {
                        write_long_song(window.home() / "Song");

@@ -67,6 +67,9 @@ void ProjectEditor::deliver(Delivery delivery)
         break;
     case Delivery::Reach::tempo:
         engine_.transport().set_tempo(project_.tempo());
+        if (project_.tempo_map().changes_tempo()) {
+            hand_over_.soon(delivery.interval_, delivery.settle_); // the graph has them
+        }
         break;
     }
 }

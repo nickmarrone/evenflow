@@ -17,6 +17,7 @@
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -353,9 +354,9 @@ struct TimelineClip {
     [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
     // How long it plays: in ticks if by_ticks(), else in frames of its file.
     [[nodiscard]] std::int64_t plays_for() const noexcept;
-    // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
+    // The first tick after it in `song`, without regard to what comes next (TLN-5). A file
     // that is missing and not stretched counts as one of 48 kHz.
-    [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+    [[nodiscard]] Tick end(const TempoMap& song) const noexcept;
     // Makes the fades no longer than it is: the fade in goes first.
     void limit_fades() noexcept;
 
@@ -706,8 +707,11 @@ public:
     // Counts the tracks, Slots, clips, notes and names, not the audio.
     [[nodiscard]] std::size_t bytes_beyond(const ProjectSnapshot& other) const;
 
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
-    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    [[nodiscard]] TimeSignature time_signature() const noexcept
+    {
+        return tempo_map_.signatures().front().signature;
+    }
     // The same document but for these, which a Scene that starts sets without an edit
     // (GRID-46).
     [[nodiscard]] ProjectSnapshot with_tempo(Tempo tempo) const;
@@ -728,8 +732,7 @@ private:
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
     std::vector<AutomationLane> lanes_;
-    Tempo tempo_;
-    TimeSignature time_signature_;
+    TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;
@@ -775,12 +778,23 @@ public:
     // The Project's tempo (TR-4), 120 BPM until set. The Transport plays the
     // tempo it is given; this is the value saved with the Project, which the
     // app hands to the Transport when the Project opens.
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
-    void set_tempo(Tempo tempo) noexcept { tempo_ = tempo; }
+    // It is the first of the tempo changes (TMP-1).
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    void set_tempo(Tempo tempo);
 
-    // The Project's one time signature (TR-5), 4/4 until set. The engine plays
+    // The tempo and the time signature all through the Timeline (TMP-1, TMP-8).
+    [[nodiscard]] const TempoMap& tempo_map() const noexcept { return tempo_map_; }
+    // Throw std::invalid_argument for those that changes_refusal() refuses. Everything stays
+    // at its tick (TMP-4).
+    void set_tempo_changes(std::vector<TempoChange> changes);
+    void set_signature_changes(std::vector<SignatureChange> changes);
+
+    // The Project's time signature (TR-5), 4/4 until set: the first of its changes. The engine plays
     // it once handed the Project with Engine::update().
-    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    [[nodiscard]] TimeSignature time_signature() const noexcept
+    {
+        return tempo_map_.signatures().front().signature;
+    }
     // Throws std::invalid_argument unless the signature is valid
     // (TimeSignature::valid()); the Project is then unchanged.
     void set_time_signature(TimeSignature signature);
@@ -1784,8 +1798,7 @@ private:
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
     std::vector<AutomationLane> lanes_;
-    Tempo tempo_;
-    TimeSignature time_signature_;
+    TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;

@@ -187,7 +187,33 @@ void Project::set_time_signature(TimeSignature signature)
     if (!signature.valid()) {
         throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
     }
-    time_signature_ = signature;
+    std::vector<SignatureChange> changes = tempo_map_.signatures();
+    changes.front().signature = signature;
+    tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
+}
+
+void Project::set_tempo(Tempo tempo)
+{
+    std::vector<TempoChange> changes = tempo_map_.tempos();
+    changes.front().tempo = tempo;
+    tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
+}
+
+void Project::set_tempo_changes(std::vector<TempoChange> changes)
+{
+    if (const auto refused = changes_refusal(changes)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    changes.back().ramps = false; // to nothing
+    tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
+}
+
+void Project::set_signature_changes(std::vector<SignatureChange> changes)
+{
+    if (const auto refused = changes_refusal(changes)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
 }
 
 void Project::set_loop_range(const LoopRange& range)
@@ -3065,13 +3091,13 @@ std::int64_t TimelineClip::plays_for() const noexcept
     return static_cast<std::int64_t>(clip->region_end()) - static_cast<std::int64_t>(clip->start);
 }
 
-Tick TimelineClip::end(Tempo tempo) const noexcept
+Tick TimelineClip::end(const TempoMap& song) const noexcept
 {
     if (by_ticks()) {
         return position + plays_for();
     }
     const std::uint32_t rate = clip->audio ? clip->audio->sample_rate() : 48000;
-    const TickPosition end = TickRate(rate, tempo).advance({.tick = position}, plays_for());
+    const TickPosition end = SongRate(rate, song).advance({.tick = position}, plays_for());
     return end.tick + (end.fraction > 0 ? 1 : 0);
 }
 
@@ -3085,12 +3111,12 @@ void TimelineClip::limit_fades() noexcept
 namespace {
 
 // Whether the clip still sounds on the sample that `tick` falls on, which is after its start.
-bool sounds_at(const TimelineClip& placed, Tick tick, Tempo tempo) noexcept
+bool sounds_at(const TimelineClip& placed, Tick tick, const TempoMap& song) noexcept
 {
     if (placed.by_ticks() || !placed.clip->audio) {
-        return placed.end(tempo) > tick;
+        return placed.end(song) > tick;
     }
-    return TickRate(placed.clip->audio->sample_rate(), tempo)
+    return SongRate(placed.clip->audio->sample_rate(), song)
                .samples_until({.tick = placed.position}, tick)
            < placed.plays_for();
 }
@@ -3199,8 +3225,8 @@ void Project::fit(AudioClip& clip, const FileTempo& metadata) const
         }
     }
     FittedAnchors fitted = fit_anchors(clip.audio ? clip.audio->frames() : 0,
-                                       clip.audio ? clip.audio->sample_rate() : 1, tempo_,
-                                       time_signature_);
+                                       clip.audio ? clip.audio->sample_rate() : 1, tempo(),
+                                       time_signature());
     clip.anchors = std::move(fitted.anchors);
     clip.source_tempo = fitted.source_tempo;
 }
@@ -3464,7 +3490,7 @@ void Project::keep_length(ClipId id, bool loop)
 Tick Project::placed_end(ClipId id)
 {
     const TimelineClip* const there = placed(id);
-    return there != nullptr ? there->end(tempo_) : 0;
+    return there != nullptr ? there->end(tempo_map_) : 0;
 }
 
 void Project::settle(ClipId id, Tick end_before)
@@ -3477,8 +3503,8 @@ void Project::settle(ClipId id, Tick end_before)
     const auto next = std::ranges::find(track.timeline, id, &TimelineClip::id) + 1;
     if (next != track.timeline.end()) {
         const Tick room = std::max(next->position, end_before);
-        if (there->end(tempo_) > room) {
-            if (auto held = with_edges(*there, there->position, room, tempo_)) {
+        if (there->end(tempo_map_) > room) {
+            if (auto held = with_edges(*there, there->position, room, tempo_map_)) {
                 *there = std::move(*held);
             }
         }
@@ -3512,8 +3538,8 @@ ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
     TimelineClip copy = as_on_timeline(clip);
     copy.position = position;
     const auto next = std::ranges::upper_bound(on.timeline, position, {}, &TimelineClip::position);
-    if ((next != on.timeline.begin() && sounds_at(*std::prev(next), position, tempo_))
-        || (next != on.timeline.end() && sounds_at(copy, next->position, tempo_))) {
+    if ((next != on.timeline.begin() && sounds_at(*std::prev(next), position, tempo_map_))
+        || (next != on.timeline.end() && sounds_at(copy, next->position, tempo_map_))) {
         throw std::invalid_argument("Project: there is a clip on the Timeline already");
     }
     copy = copy_of(copy);
@@ -3632,7 +3658,7 @@ void Project::put_on_timeline(Track& track, TimelineClip clip)
 {
     drop_clip_automation(clip);
     settle_clip_curves(curves_in(clip), track.id);
-    clear_span(track.timeline, clip.position, clip.end(tempo_), tempo_,
+    clear_span(track.timeline, clip.position, clip.end(tempo_map_), tempo_map_,
                [this] { return ClipId{new_id()}; });
     const auto next =
         std::ranges::upper_bound(track.timeline, clip.position, {}, &TimelineClip::position);
@@ -3645,7 +3671,7 @@ void Project::drop_loose_crossfades(Track& track)
         TimelineClip& clip = track.timeline[n];
         if (clip.crossfade
             && (n + 1 == track.timeline.size()
-                || !clips_touch(clip, track.timeline[n + 1], tempo_))) {
+                || !clips_touch(clip, track.timeline[n + 1], tempo_map_))) {
             clip.crossfade.reset();
         }
     }
@@ -3680,7 +3706,7 @@ void Project::set_clip_fade_in(ClipId clip, const Fade& fade)
     const auto [timeline, n] = audio_on_timeline(clip);
     TimelineClip& there = (*timeline)[n];
     there.fade_in = {std::min(fade.length, there.plays_for() - there.fade_out.length), fade.curve};
-    if (fade.length > 0 && n > 0 && clips_touch((*timeline)[n - 1], there, tempo_)) {
+    if (fade.length > 0 && n > 0 && clips_touch((*timeline)[n - 1], there, tempo_map_)) {
         (*timeline)[n - 1].crossfade.reset();
     }
 }
@@ -3707,7 +3733,7 @@ void Project::set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfa
     if (crossfade->length <= 0) {
         throw std::invalid_argument("Project: a crossfade is longer than nothing");
     }
-    if (n + 1 == timeline->size() || !clips_touch(there, (*timeline)[n + 1], tempo_)) {
+    if (n + 1 == timeline->size() || !clips_touch(there, (*timeline)[n + 1], tempo_map_)) {
         throw std::invalid_argument("Project: a crossfade is between two clips that touch");
     }
     there.crossfade = crossfade;
@@ -3782,7 +3808,7 @@ ClipId Project::place_clip(TrackId track, TimelineClip clip, Tick position)
 
 void Project::clear_timeline(TrackId track, Tick from, Tick to)
 {
-    clear_span(find_track(tracks_, track).timeline, from, to, tempo_,
+    clear_span(find_track(tracks_, track).timeline, from, to, tempo_map_,
                [this] { return ClipId{new_id()}; });
     drop_loose_crossfades(find_track(tracks_, track));
 }
@@ -3803,9 +3829,9 @@ void Project::insert_time(Tick at, Tick length)
         if (next != timeline.begin()) {
             const ClipId across = std::prev(next)->id();
             const bool cut_short = next != timeline.end() && next->position == at;
-            if (cut_short && std::prev(next)->end(tempo_) > at) {
+            if (cut_short && std::prev(next)->end(tempo_map_) > at) {
                 if (auto heard = with_edges(*std::prev(next), std::prev(next)->position, at,
-                                            tempo_)) {
+                                            tempo_map_)) {
                     cut_end(*heard);
                     *std::prev(next) = std::move(*heard);
                 }
@@ -3856,12 +3882,12 @@ std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
     if (there == nullptr) {
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
-    const Tick end = there->end(tempo_);
+    const Tick end = there->end(tempo_map_);
     if (at <= there->position || at >= end) {
         return std::nullopt;
     }
-    auto first = with_edges(*there, there->position, at, tempo_);
-    auto second = with_edges(*there, at, end, tempo_);
+    auto first = with_edges(*there, there->position, at, tempo_map_);
+    auto second = with_edges(*there, at, end, tempo_map_);
     if (!first || !second) {
         return std::nullopt;
     }
@@ -3885,12 +3911,12 @@ void Project::trim_clip(ClipId clip, Tick start, Tick end)
     const auto at = std::ranges::find(timeline, clip, &TimelineClip::id);
     if (at != timeline.begin()) {
         // One before that runs into this one is heard up to it (TLN-5).
-        start = std::max(start, std::min(std::prev(at)->end(tempo_), at->position));
+        start = std::max(start, std::min(std::prev(at)->end(tempo_map_), at->position));
     }
-    if (std::next(at) != timeline.end() && end != at->end(tempo_)) {
+    if (std::next(at) != timeline.end() && end != at->end(tempo_map_)) {
         end = std::min(end, std::next(at)->position);
     }
-    if (auto trimmed = with_edges(*there, start, end, tempo_)) {
+    if (auto trimmed = with_edges(*there, start, end, tempo_map_)) {
         *there = std::move(*trimmed);
         there->limit_fades();
         drop_loose_crossfades(find_track(tracks_, where_is(clip).track));
@@ -3903,7 +3929,7 @@ void Project::slip_clip(ClipId clip, Tick by)
     if (there == nullptr) {
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
-    *there = slipped(*there, by, tempo_);
+    *there = slipped(*there, by, tempo_map_);
 }
 
 void Project::remove_clip(ClipId clip)
@@ -4261,7 +4287,7 @@ const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
     MidiClip clip;
     clip.id = ClipId{new_id()};
     clip.name = "MIDI clip";
-    clip.length = time_signature_.ticks_per_bar();
+    clip.length = time_signature().ticks_per_bar();
     target.clip.reset();
     target.midi_clip = std::move(clip);
     return *target.midi_clip;
@@ -4295,7 +4321,7 @@ std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file)
     if (parts.empty()) {
         throw MidiFileError("the file \"" + utf8(file) + "\" holds no notes");
     }
-    const Tick bar = time_signature_.ticks_per_bar();
+    const Tick bar = time_signature().ticks_per_bar();
     std::vector<MidiClip> clips;
     for (std::size_t n = 0; n < parts.size(); ++n) {
         MidiClip& clip = clips.emplace_back();
@@ -4526,8 +4552,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
 
     ProjectSnapshot shot;
     shot.scenes_ = scenes_;
-    shot.tempo_ = tempo_;
-    shot.time_signature_ = time_signature_;
+    shot.tempo_map_ = tempo_map_;
     shot.loop_range_ = loop_range_;
     shot.launch_quantization_ = launch_quantization_;
     shot.next_actions_ = next_actions_;
@@ -4631,8 +4656,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     }
     tracks_ = std::move(tracks);
     scenes_ = snapshot.scenes_;
-    tempo_ = snapshot.tempo_;
-    time_signature_ = snapshot.time_signature_;
+    tempo_map_ = snapshot.tempo_map_;
     loop_range_ = snapshot.loop_range_;
     launch_quantization_ = snapshot.launch_quantization_;
     next_actions_ = snapshot.next_actions_;
@@ -4646,7 +4670,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
 
 bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
-    if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
+    if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_
         || a.launch_quantization_ != b.launch_quantization_
         || a.next_actions_ != b.next_actions_
@@ -4739,14 +4763,18 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
 ProjectSnapshot ProjectSnapshot::with_tempo(Tempo tempo) const
 {
     ProjectSnapshot other = *this;
-    other.tempo_ = tempo;
+    std::vector<TempoChange> changes = tempo_map_.tempos();
+    changes.front().tempo = tempo;
+    other.tempo_map_ = TempoMap(std::move(changes), tempo_map_.signatures());
     return other;
 }
 
 ProjectSnapshot ProjectSnapshot::with_time_signature(TimeSignature signature) const
 {
     ProjectSnapshot other = *this;
-    other.time_signature_ = signature;
+    std::vector<SignatureChange> changes = tempo_map_.signatures();
+    changes.front().signature = signature;
+    other.tempo_map_ = TempoMap(tempo_map_.tempos(), std::move(changes));
     return other;
 }
 

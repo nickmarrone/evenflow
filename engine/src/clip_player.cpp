@@ -144,7 +144,7 @@ void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clip
 
 void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* right,
                                std::size_t frames, std::size_t fade_frames,
-                               double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                               const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     const auto audio_of = [&](ClipId id) noexcept EVENFLOW_REALTIME {
         const ClipNode* const clip = find_clip(clips, id);
@@ -167,7 +167,7 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
         // Up to it as before, then from its sample on as it leaves the track (GRID-2).
         const Change& change = changes_[next_change_];
         const std::size_t before = change.frame - rendered_ - done;
-        audio_.render(left + done, right + done, before, fade_frames, ticks_per_frame);
+        audio_.render(left + done, right + done, before, fade_frames, pace.further(done));
         done += before;
         if (!change.starts) {
             audio_.stop(fade_frames);
@@ -175,9 +175,10 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
             audio_.start(change.clip, *audio, fade_frames, change.into, change.over);
         }
     }
-    audio_.render(left + done, right + done, frames - done, fade_frames, ticks_per_frame);
+    audio_.render(left + done, right + done, frames - done, fade_frames,
+                  pace.further(done));
     rendered_ += frames;
-    audio_.feed_ahead(frames, ticks_per_frame);
+    audio_.feed_ahead(frames, pace.later(frames));
     for (std::size_t place = 0; place < ahead_.size(); ++place) {
         if (!ahead_[place]) {
             continue;
@@ -185,7 +186,7 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
         const Ahead& ahead = *ahead_[place];
         if (const AudioClipNode* const audio = audio_of(ahead.clip)) {
             audio_.prepare(place, ahead.clip, *audio, frames, ahead.lead,
-                           ahead.rate > 0.0 ? ahead.rate : ticks_per_frame, ahead.into);
+                           ahead.pace ? *ahead.pace : pace.later(frames + ahead.lead), ahead.into);
         }
     }
 }

@@ -6,6 +6,7 @@
 // output is what the track hears.
 
 #include "audio_player.hpp"
+#include "pace.hpp"
 
 #include <evenflow/engine/realtime.hpp>
 
@@ -32,7 +33,7 @@ void start_high_quality(Voice& voice, Stretcher& stretcher, double tick,
 // not done when the voice is first rendered is done then. The sound is the same,
 // unless the speed has changed since: then the voice takes that up as it does any
 // change.
-bool prepare_high_quality(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+bool prepare_high_quality(Voice& voice, std::size_t frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME;
 
 // After a block: where a high-quality voice has less than `frames` frames ready for the
@@ -40,11 +41,11 @@ bool prepare_high_quality(Voice& voice, std::size_t frames, double ticks_per_fra
 // Transport's speed now. At most one is left at a time, and whether one is depends
 // on nothing but where the voice is, so the sound does not depend on who does it or
 // when (ADR 0016). Does nothing for any other voice.
-void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexcept
+void feed_ahead(Voice& voice, std::size_t frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME;
 
 // Adds the next `frames` frames of a high-quality voice to `left` and
-// `right`; `ticks_per_frame` is the Transport's speed. Clears the voice (giving
+// `right`; `pace` is the Transport's speed. Clears the voice (giving
 // back its stretcher) once it has ended or faded out.
 //
 // Where the voice runs at exactly its own speed it plays its source directly
@@ -52,7 +53,7 @@ void feed_ahead(Voice& voice, std::size_t frames, double ticks_per_frame) noexce
 // (Voice::direct). The stretcher is fed all the while, so it is ready the
 // moment the tempo moves away.
 void render_high_quality(Voice& voice, double* left, double* right, std::size_t frames,
-                         std::size_t fade_frames, double ticks_per_frame) noexcept
+                         std::size_t fade_frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME;
 
 // Clears `voice`, giving back its stretcher if it has one.

@@ -9,6 +9,7 @@
 #include "clip_places.hpp"
 #include "midi_player.hpp"
 #include "next_action_node.hpp"
+#include "pace.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
@@ -131,7 +132,8 @@ public:
     struct Ahead {
         ClipId clip{};
         std::size_t lead = 0;  // frames from the end of the block until then
-        double rate = 0.0;     // ticks per frame there, or 0 for the same as now
+        // How the song goes there, if that is not as after the block and `lead`.
+        std::optional<Pace> pace{};
         Into into{};           // how far in it starts
     };
     // Clips can be got ready side by side, each in a place of its own: what is next in the
@@ -178,7 +180,7 @@ public:
     // `right` (see AudioPlayer::render()).
     void render_audio(const TrackClips& clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                      const Pace& pace) noexcept EVENFLOW_REALTIME;
     // What that left to do before the next call (see AudioPlayer::steps_left()).
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
     {

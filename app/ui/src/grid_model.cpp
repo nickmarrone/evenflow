@@ -331,7 +331,7 @@ struct Start {
             const engine::TimelineClip* const before =
                 &clip != track.timeline.data() ? &clip - 1 : nullptr;
             return clip.position == loop.start || before == nullptr
-                   || !engine::plays_on_into(*before, clip, project.tempo());
+                   || !engine::plays_on_into(*before, clip, project.tempo_map());
         });
     };
     const bool comes_round = project.loops() && now < loop.end;
@@ -572,7 +572,7 @@ std::size_t GridModel::take_automation(const CopiedClips::Row& row,
 {
     const engine::DestinationSurroundings around =
         around_ ? around_() : engine::DestinationSurroundings{};
-    const engine::Tick end = clip.end(project_.tempo());
+    const engine::Tick end = clip.end(project_.tempo_map());
     std::size_t behind = 0;
     for (const CopiedClips::Row::Automation& one : row.automation) {
         if (one.from > clip.position || one.to < end) {
@@ -1543,10 +1543,17 @@ void GridModel::play_clip_from(engine::TrackId track, engine::ClipId clip, doubl
     } else if (!placed.clip->offline()) {
         const std::uint32_t rate = placed.clip->audio->sample_rate();
         into = (place * rate - static_cast<double>(placed.clip->start))
-               / engine::frames_per_tick(rate, project_.tempo());
+               / engine::frames_per_tick(rate, project_.tempo_map().tempo_at(placed.position));
     }
-    const engine::Tick at = placed.position + static_cast<engine::Tick>(std::floor(into));
-    if (into >= 0.0 && at < placed.end(project_.tempo()) && engine_.transport().locate(at)) {
+    engine::Tick at = placed.position + static_cast<engine::Tick>(std::floor(into));
+    if (!placed.by_ticks() && into > 0.0 && project_.tempo_map().changes_tempo()) {
+        const std::uint32_t rate = placed.clip->audio->sample_rate();
+        at = engine::SongRate(rate, project_.tempo_map())
+                 .advance({.tick = placed.position},
+                          std::llround(place * rate) - static_cast<std::int64_t>(placed.clip->start))
+                 .tick;
+    }
+    if (into >= 0.0 && at < placed.end(project_.tempo_map()) && engine_.transport().locate(at)) {
         (void)engine_.transport().play();
     }
 }

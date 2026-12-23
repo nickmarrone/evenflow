@@ -27,8 +27,9 @@ constexpr std::size_t longest_between_steps = 1'500;
 // plays the file's whole frames instead (AUD-32), crossfading between the two
 // over `fade_frames` (Voice::direct).
 void render_stretched(Voice& voice, double* left, double* right, std::size_t frames,
-                      std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                      std::size_t fade_frames, const Pace& pace) noexcept EVENFLOW_REALTIME
 {
+    const double ticks_per_frame = pace.now();
     const StretchPlan& plan = *voice.plan;
     const AudioData& audio = *voice.audio;
     const float* source_left = audio.channel(0).data();
@@ -104,16 +105,16 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
 // Adds the voice's next `frames` frames to `left` and `right`, and silences
 // it once its audio, its end or its fade has run out.
 void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
-                  std::size_t fade_frames, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                  std::size_t fade_frames, const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     if (voice.audio == nullptr) {
         return;
     }
     if (voice.plan != nullptr) {
         if (voice.stretcher != nullptr) {
-            render_high_quality(voice, left, right, frames, fade_frames, ticks_per_frame);
+            render_high_quality(voice, left, right, frames, fade_frames, pace);
         } else {
-            render_stretched(voice, left, right, frames, fade_frames, ticks_per_frame);
+            render_stretched(voice, left, right, frames, fade_frames, pace);
         }
         return;
     }
@@ -376,7 +377,7 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
 }
 
 void AudioPlayer::prepare(std::size_t place, ClipId id, const AudioClipNode& node,
-                          std::size_t frames, std::size_t lead, double ticks_per_frame,
+                          std::size_t frames, std::size_t lead, const Pace& pace,
                           Into into) noexcept EVENFLOW_REALTIME
 {
     Prepared& prepared = prepared_[place];
@@ -410,7 +411,7 @@ void AudioPlayer::prepare(std::size_t place, ClipId id, const AudioClipNode& nod
         prepared.wait = static_cast<std::size_t>((moment * apart()) >> 32U);
     }
     while (prepared.steps != 0 && prepared.wait < frames) {
-        if (prepare_high_quality(prepared.voice, frames, ticks_per_frame)) {
+        if (prepare_high_quality(prepared.voice, frames, pace)) {
             prepared.steps = 0; // ready
             return;
         }
@@ -628,21 +629,21 @@ void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
 }
 
 void AudioPlayer::render(double* left, double* right, std::size_t frames,
-                         std::size_t fade_frames, double ticks_per_frame) noexcept
+                         std::size_t fade_frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
-    render_voice(playing_, left, right, frames, fade_frames, ticks_per_frame);
+    render_voice(playing_, left, right, frames, fade_frames, pace);
     for (Voice& voice : fading_) {
-        render_voice(voice, left, right, frames, fade_frames, ticks_per_frame);
+        render_voice(voice, left, right, frames, fade_frames, pace);
     }
 }
 
-void AudioPlayer::feed_ahead(std::size_t frames, double ticks_per_frame) noexcept
+void AudioPlayer::feed_ahead(std::size_t frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
-    engine::feed_ahead(playing_, frames, ticks_per_frame);
+    engine::feed_ahead(playing_, frames, pace);
     for (Voice& voice : fading_) {
-        engine::feed_ahead(voice, frames, ticks_per_frame);
+        engine::feed_ahead(voice, frames, pace);
     }
 }
 

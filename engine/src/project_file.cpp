@@ -1547,11 +1547,43 @@ struct ProjectFileAccess {
               bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
             invalid(member(root, "tempo"), "the tempo must be from 20 to 999 BPM");
         }
-        project.tempo_ = Tempo::from_bpm(bpm);
+        std::vector<TempoChange> tempos{{.tick = 0,
+                                         .tempo = Tempo::from_bpm(bpm),
+                                         .ramps = root.find("tempo_ramps") != nullptr
+                                                  && boolean(root, "tempo_ramps")}};
+        if (root.find("tempo_changes") != nullptr) {
+            for (const Value& change : array(root, "tempo_changes")) {
+                const double to = number(change, "tempo");
+                if (!(to >= Tempo::min_hundredths_of_bpm / 100.0
+                      && to <= Tempo::max_hundredths_of_bpm / 100.0)) {
+                    invalid(member(change, "tempo"), "the tempo must be from 20 to 999 BPM");
+                }
+                tempos.push_back({.tick = tick(change, "tick"),
+                                  .tempo = Tempo::from_bpm(to),
+                                  .ramps = boolean(change, "ramps")});
+            }
+            if (const auto refused = changes_refusal(tempos)) {
+                invalid(member(root, "tempo_changes"), *refused);
+            }
+        }
         if (member(root, "time_signature").is_null()) {
             invalid(member(root, "time_signature"), "\"time_signature\" must be given");
         }
-        project.time_signature_ = *time_signature(root, "time_signature");
+        std::vector<SignatureChange> signatures{
+            {.tick = 0, .signature = *time_signature(root, "time_signature")}};
+        if (root.find("time_signature_changes") != nullptr) {
+            for (const Value& change : array(root, "time_signature_changes")) {
+                const auto to = time_signature(change, "time_signature");
+                if (!to) {
+                    invalid(change, "\"time_signature\" must be given");
+                }
+                signatures.push_back({.tick = tick(change, "tick"), .signature = *to});
+            }
+            if (const auto refused = changes_refusal(signatures)) {
+                invalid(member(root, "time_signature_changes"), *refused);
+            }
+        }
+        project.tempo_map_ = TempoMap(std::move(tempos), std::move(signatures));
         if (member(root, "launch_quantization").is_null()) {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
@@ -2906,6 +2938,29 @@ std::string project_document(const Project& project)
     root.add("next_id", Value::integer(detail::ProjectFileAccess::next_id(project)));
     root.add("tempo", tempo_value(project.tempo()));
     root.add("time_signature", time_signature_value(project.time_signature()));
+    const auto tick_of = [](Tick tick) {
+        return Value::integer(static_cast<std::uint64_t>(tick));
+    };
+    if (const auto& changes = project.tempo_map().tempos(); changes.size() > 1) {
+        if (changes.front().ramps) {
+            root.add("tempo_ramps", Value::boolean(true));
+        }
+        Value& list = root.add("tempo_changes", Value::array());
+        for (const TempoChange& change : std::span(changes).subspan(1)) {
+            Value& one = list.push(Value::object(true));
+            one.add("tick", tick_of(change.tick));
+            one.add("tempo", tempo_value(change.tempo));
+            one.add("ramps", Value::boolean(change.ramps));
+        }
+    }
+    if (const auto& changes = project.tempo_map().signatures(); changes.size() > 1) {
+        Value& list = root.add("time_signature_changes", Value::array());
+        for (const SignatureChange& change : std::span(changes).subspan(1)) {
+            Value& one = list.push(Value::object(true));
+            one.add("tick", tick_of(change.tick));
+            one.add("time_signature", time_signature_value(change.signature));
+        }
+    }
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
     if (!project.next_actions()) {
         root.add("next_actions", Value::boolean(false));

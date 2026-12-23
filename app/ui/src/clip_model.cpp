@@ -499,7 +499,7 @@ const engine::TimelineClip* touched(const engine::Project& project, const engine
     const auto& timeline = project.track(place.track).timeline;
     const auto next = std::ranges::find(timeline, place.id(), &engine::TimelineClip::id) + 1;
     return next != timeline.end() && place.timeline->clip
-                   && engine::clips_touch(*place.timeline, *next, project.tempo())
+                   && engine::clips_touch(*place.timeline, *next, project.tempo_map())
                ? &*next
                : nullptr;
 }
@@ -538,7 +538,7 @@ ClipModel::View::OnTimeline ClipModel::on_timeline(const Place& place) const
     const engine::Project& project = session_.project();
     const engine::TimelineClip& clip = *place.timeline;
     View::OnTimeline shown;
-    shown.position = clip_region::format_position(clip.position, project.time_signature());
+    shown.position = clip_region::format_position(clip.position, project.tempo_map());
     shown.length = span_text(clip, clip.plays_for());
     if (clip.clip) {
         shown.fade_in = span_text(clip, clip.fade_in.length);
@@ -572,7 +572,7 @@ std::string ClipModel::set_place(const Target& target, const std::string& text)
     return edit_placed(
         target, "Move Clip", [&](const Place& place, const engine::TimelineClip&) -> std::string {
             engine::Project& project = session_.project();
-            const auto at = clip_region::parse_position(text, project.time_signature());
+            const auto at = clip_region::parse_position(text, project.tempo_map());
             if (!at) {
                 return "Type a position as bar.beat, such as \"33.1\".";
             }
@@ -599,9 +599,10 @@ std::string ClipModel::set_length(const Target& target, const std::string& text)
                             ? *span
                             : static_cast<Tick>(std::llround(
                                   static_cast<double>(*span)
-                                  / engine::frames_per_tick(rate_of(clip), project.tempo()))));
+                                  / engine::frames_per_tick(rate_of(clip),
+                                                            project.tempo_map().tempo_at(from)))));
             project.trim_clip(target.clip, from, std::max(end, from + 1));
-            return project.find_clip(target.clip)->timeline->end(project.tempo()) + 1 < end
+            return project.find_clip(target.clip)->timeline->end(project.tempo_map()) + 1 < end
                        ? "It goes no further: there is no more to play, or the next clip is there."
                        : "";
         });
@@ -671,7 +672,7 @@ std::string ClipModel::set_crossfade(const Target& target, const std::string& te
             const auto n = std::ranges::find(timeline, target.clip, &engine::TimelineClip::id)
                            - timeline.begin();
             const Tick heard = 2 * engine::crossfade_reach(timeline, static_cast<std::size_t>(n),
-                                                           project.tempo());
+                                                           project.tempo_map());
             return heard + 1 < *length
                        ? "There is audio for "
                              + clip_region::format_length(heard, project.time_signature()) + " of it."

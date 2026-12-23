@@ -914,7 +914,7 @@ void RenderGraph::press_triggers(std::size_t first, std::size_t frames) noexcept
 }
 
 void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t first,
-                             std::size_t frames, std::size_t fade_frames, double ticks_per_frame,
+                             std::size_t frames, std::size_t fade_frames, const Pace& pace,
                              MixPass from, MixPass to) noexcept EVENFLOW_REALTIME
 {
     // Each track on a thread of its own: its clips, its strip, its meter, into
@@ -942,7 +942,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             skip_sides(track.place, frames, fade_frames);
             return;
         }
-        track.render_sound(frames, fade_frames, ticks_per_frame);
+        track.render_sound(frames, fade_frames, pace);
         fill_sides(track.place, track.chain, frames, fade_frames);
         block.sound_ready = true;
     };
@@ -1214,7 +1214,7 @@ void RenderGraph::go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REAL
 
 bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t first,
                                std::size_t frames, std::size_t fade_frames,
-                               double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                               const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     bool any = false;
     auto look = [&](Chain& chain) noexcept EVENFLOW_REALTIME {
@@ -1228,7 +1228,7 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
             if (!track.block.sound_ready) {
-                track.render_sound(frames, fade_frames, ticks_per_frame);
+                track.render_sound(frames, fade_frames, pace);
                 fill_sides(track.place, track.chain, frames, fade_frames);
                 track.block.sound_ready = true;
             }
@@ -1273,7 +1273,7 @@ void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept
 }
 
 void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
-                             double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                             const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     double* const left = block.out_left.data();
     double* const right = block.out_right.data();
@@ -1284,7 +1284,7 @@ void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
         return share.settled() && share.value() == 1.0;
     };
     if (!sums_tracks(kind)) {
-        playing.player.render_audio(all_clips(), left, right, frames, fade_frames, ticks_per_frame);
+        playing.player.render_audio(all_clips(), left, right, frames, fade_frames, pace);
         clip_delay.process({left, right}, frames, fade_frames);
         if (!is_whole(playing.clip_share)) {
             for (std::size_t n = 0; n < frames; ++n) {
@@ -1766,6 +1766,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
       hardware_(hardware.size()),
       project_quantization_(project.launch_quantization())
 {
+    song_ = project.tempo_map();
     if (project.loops()) {
         loop_ = project.loop_range();
     }
@@ -1844,7 +1845,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     };
     // The longest bar there may be before the next graph, a Scene's or the Project's: a
     // delay counted in bars has room for it.
-    Tick ticks_per_bar = project.time_signature().ticks_per_bar();
+    Tick ticks_per_bar = 0;
+    for (const SignatureChange& change : project.tempo_map().signatures()) {
+        ticks_per_bar = std::max(ticks_per_bar, change.signature.ticks_per_bar());
+    }
     for (const Scene& scene : project.scenes()) {
         if (scene.time_signature) {
             ticks_per_bar = std::max(ticks_per_bar, scene.time_signature->ticks_per_bar());
@@ -2229,8 +2233,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 add_clip(*slot.clip, audio_of(*slot.clip));
             }
         }
-        const std::vector<TimelineClip> joined = joined_clips(track.timeline, project.tempo());
-        const std::vector<CrossfadedClip> crossfades = with_crossfades(joined, project.tempo());
+        const std::vector<TimelineClip> joined = joined_clips(track.timeline, project.tempo_map());
+        const std::vector<CrossfadedClip> crossfades = with_crossfades(joined, project.tempo_map());
         for (std::size_t n = 0; n < crossfades.size(); ++n) {
             const CrossfadedClip& crossfaded = crossfades[n];
             const TimelineClip& placed = crossfaded.clip;
@@ -2272,7 +2276,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             if (audio == nullptr || audio->settings.stretch != nullptr) {
                 run.end = placed.position + placed.plays_for();
             }
-            run.clip.pieces = pieces_of(track.timeline, joined[n], placed, project.tempo());
+            run.clip.pieces = pieces_of(track.timeline, joined[n], placed, project.tempo_map());
             node.timeline.add(std::move(run));
         }
         node.timeline.finish();

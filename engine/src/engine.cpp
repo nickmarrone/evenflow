@@ -214,6 +214,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         transport_.jump_now();
     }
     transport_.set_loop(current != nullptr ? current->loop() : std::nullopt);
+    transport_.set_song(current != nullptr ? &current->song() : nullptr);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
@@ -264,11 +265,12 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     constexpr int max_turns = 8;
     for (int n = 0; n < max_turns;) {
         const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
+        const std::optional<Tick> change = transport_.next_change(transport);
         // Where the loop range ends it goes on at its start (TR-19), whose tick sounds in
         // place of the end's.
         if (const auto& loop = transport.loop();
             loop && transport.playing() && transport.contains(loop->end)
-            && (!turn || turn->tick >= loop->end)) {
+            && (!turn || turn->tick >= loop->end) && (!change || *change >= loop->end)) {
             const bool sounds = transport.sample_offset(loop->end) > 0;
             transport = transport_.end_before(transport, loop->end);
             if (sounds) {
@@ -283,6 +285,16 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             }
             scenes_->follow(transport, scenes);
             continue; // a range is longer than a few samples
+        }
+        // Where the song has another tempo or time signature, another part begins too (TMP-3).
+        if (change && (!turn || *change <= turn->tick)) {
+            transport = transport_.end_before(transport, *change);
+            render();
+            transport = transport_.process_rest(block.frames - from);
+            for (TrackNode& track : current->tracks()) {
+                track.playing.player.follow_meter(transport);
+            }
+            continue; // one of these is longer than a few samples
         }
         if (!turn) {
             break;
@@ -340,7 +352,7 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
     constexpr std::int64_t frames_for_each = 768;
     constexpr double most_seconds = 0.5;
     RenderGraph& graph = *graphs_.playing();
-    const TickRate rate = transport.rate();
+    const SongRate rate = transport.along();
     const auto most_frames = static_cast<std::int64_t>(most_seconds * rate.sample_rate());
     std::optional<Tick> target; // which stays while the exact place may differ by a sample
     std::optional<TickPosition> at;
@@ -360,8 +372,9 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
             at->tick -= loop->end - loop->start;
         }
     }
+    const Tempo tempo = transport.rate().tempo();
     const bool anew =
-        target != preparing_.at || (!transport.playing() && rate.tempo() != preparing_.tempo);
+        target != preparing_.at || (!transport.playing() && tempo != preparing_.tempo);
     if (anew && at && lead < 0) {
         const Tick tick = at->tick + (at->fraction > 0 ? 1 : 0);
         const auto count =
@@ -373,13 +386,14 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
             std::min(static_cast<std::int64_t>(count) * frames_for_each, most_frames);
     }
     preparing_.at = target;
-    preparing_.tempo = rate.tempo();
+    preparing_.tempo = tempo;
     if (lead < 0) {
         lead = std::max<std::int64_t>(preparing_.left, 0);
     }
     for (TrackNode& track : graph.tracks()) {
         if (!track.playing.player.prepare_back(transport, track.all_clips())) {
-            track.playing.player.prepare_at(at, rate, static_cast<std::size_t>(lead), anew,
+            track.playing.player.prepare_at(at, rate, transport.loop(),
+                                            static_cast<std::size_t>(lead), anew,
                                             track.all_clips());
         }
     }
@@ -446,6 +460,10 @@ void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
     SceneChange made{.tempo = scene.tempo, .time_signature = scene.time_signature};
     if (!transport_.change(made.tempo, made.time_signature)) {
         made.tempo.reset();
+    }
+    if (const RenderGraph* const graph = graphs_.playing();
+        graph != nullptr && graph->song().changes_signature()) {
+        made.time_signature.reset();
     }
     if (made.tempo || made.time_signature) {
         (void)scene_changes_.try_push(made);

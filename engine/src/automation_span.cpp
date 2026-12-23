@@ -74,10 +74,10 @@ void put_automation(Project& project, const DestinationSurroundings& around,
 std::vector<LanePart> automation_in(const Project& project, const DestinationSurroundings& around,
                                     const TimelineClip& clip)
 {
-    const ClipPath path = path_of(clip, project.tempo());
+    const ClipPath path = path_of(clip, project.tempo_map());
     // How long it is, in the ticks of its curves.
     const auto lasts =
-        static_cast<Tick>(std::ceil(static_cast<double>(path.lasts) * path.per_tick - 1.0e-6));
+        static_cast<Tick>(std::ceil(path.curve_at(static_cast<double>(path.lasts)) - 1.0e-6));
     std::vector<LanePart> parts;
     for (const ClipAutomation& automation :
          clip.clip ? clip.clip->automation : clip.midi_clip->automation) {
@@ -99,9 +99,9 @@ std::vector<LanePart> automation_in(const Project& project, const DestinationSur
         }
         if (path.per_tick != 1.0) {
             heard = with_ticks(std::move(heard), [&path](Tick at) {
-                return std::min(static_cast<Tick>(std::llround(static_cast<double>(at)
-                                                               / path.per_tick)),
-                                path.lasts);
+                return std::min(
+                    static_cast<Tick>(std::llround(path.on_at(static_cast<double>(at)))),
+                    path.lasts);
             });
         }
         parts.push_back({automation.curve.destination, std::move(heard)});
@@ -112,7 +112,7 @@ std::vector<LanePart> automation_in(const Project& project, const DestinationSur
 AutomationPoints for_clip(const Project& project, const DestinationSurroundings& around,
                           const LanePart& lane, Tick at, const TimelineClip& clip)
 {
-    const ClipPath path = path_of(clip, project.tempo());
+    const ClipPath path = path_of(clip, project.tempo_map());
     const DestinationRange range =
         reach_for(project, around, lane.destination, lane.points).range;
     const Tick first =
@@ -127,7 +127,7 @@ AutomationPoints for_clip(const Project& project, const DestinationSurroundings&
     const AutomationPoints pass = with_ticks(part_of(lane.points, range, at, at + first),
                                              [&path](Tick on) {
                                                  return static_cast<Tick>(std::llround(
-                                                     static_cast<double>(on) * path.per_tick));
+                                                     path.curve_at(static_cast<double>(on))));
                                              });
     append_part(points, pass, path.start);
     return points;

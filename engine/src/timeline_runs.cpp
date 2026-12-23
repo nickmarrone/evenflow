@@ -74,10 +74,10 @@ bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& nex
                                  loop_end(clip));
 }
 
-bool joins(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
+bool joins(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song)
 {
     if (clip.midi_clip.has_value() != next.midi_clip.has_value()
-        || !clips_touch(clip, next, tempo)) {
+        || !clips_touch(clip, next, song)) {
         return false;
     }
     // Fades part them, and so does a crossfade but for one that only gives the clip again.
@@ -113,13 +113,13 @@ void take_in(TimelineClip& clip, const TimelineClip& next)
 
 } // namespace
 
-bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
+bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song)
 {
     const TimelineClip both[] = {clip, next};
-    return joined_clips(both, tempo).size() == 1 && sounds(clip) && sounds(next);
+    return joined_clips(both, song).size() == 1 && sounds(clip) && sounds(next);
 }
 
-std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Tempo tempo)
+std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, const TempoMap& song)
 {
     std::vector<TimelineClip> joined;
     bool whole = false; // the last of them ends where the clip before does
@@ -132,7 +132,7 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Temp
         if (clip.midi_clip) {
             clip.midi_clip->start = first_tick(*clip.midi_clip);
         }
-        if (whole && joins(joined.back(), clip, tempo)) {
+        if (whole && joins(joined.back(), clip, song)) {
             take_in(joined.back(), clip);
         } else {
             joined.push_back(std::move(clip));
@@ -144,9 +144,9 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Temp
 
 std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
                                  const TimelineClip& joined, const TimelineClip& placed,
-                                 Tempo tempo)
+                                 const TempoMap& song)
 {
-    const Tick end = joined.end(tempo);
+    const Tick end = joined.end(song);
     std::vector<ClipPiece> pieces;
     bool curves = false;
     for (const TimelineClip& one : timeline) {
@@ -170,7 +170,7 @@ std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
     return pieces;
 }
 
-std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips, Tempo tempo)
+std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips, const TempoMap& song)
 {
     std::vector<CrossfadedClip> all;
     all.reserve(clips.size());
@@ -179,14 +179,14 @@ std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips, Tem
         all.back().clip.limit_fades();
     }
     for (std::size_t n = 0; n + 1 < clips.size(); ++n) {
-        const Tick reach = crossfade_reach(clips, n, tempo);
+        const Tick reach = crossfade_reach(clips, n, song);
         const Tick cut = clips[n + 1].position;
         if (reach <= 0) {
             continue;
         }
-        const auto longer = with_edges(all[n].clip, all[n].clip.position, cut + reach, tempo);
+        const auto longer = with_edges(all[n].clip, all[n].clip.position, cut + reach, song);
         const auto earlier =
-            with_edges(all[n + 1].clip, cut - reach, all[n + 1].clip.end(tempo), tempo);
+            with_edges(all[n + 1].clip, cut - reach, all[n + 1].clip.end(song), song);
         if (!longer || !earlier) {
             continue;
         }

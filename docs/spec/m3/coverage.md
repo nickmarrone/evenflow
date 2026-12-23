@@ -129,14 +129,14 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TMP-1 | Not built yet: #429 |
-| TMP-2 | Not built yet: #429 |
-| TMP-3 | Not built yet: #429 |
-| TMP-4 | Not built yet: #429 |
-| TMP-5 | Not built yet: #429 |
-| TMP-6 | Not built yet: #429 |
-| TMP-7 | Not built yet: #429 |
-| TMP-8 | Not built yet: #429 |
+| TMP-1 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-2 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-3 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-4 | `engine/tempo_changes_test.cpp` |
+| TMP-5 | `engine/tempo_changes_test.cpp` |
+| TMP-6 | `engine/tempo_changes_test.cpp` |
+| TMP-7 | `engine/tempo_changes_test.cpp` |
+| TMP-8 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp`, `app/timeline_layout_test.cpp`, `app/clip_region_test.cpp` |
 | TMP-9 | Not built yet: #430 |
 | TMP-10 | Not built yet: #430 |
 | TMP-11 | Not built yet: #430 |

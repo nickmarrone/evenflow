@@ -205,6 +205,8 @@ add_executable(evenflow_tests
     engine/modulation_playback_test.cpp
     engine/metronome_test.cpp
     engine/musical_time_test.cpp
+    engine/tempo_map_test.cpp
+    engine/tempo_changes_test.cpp
     engine/offline_renderer_test.cpp
     engine/parallel_render_test.cpp
     engine/path_text_test.cpp
