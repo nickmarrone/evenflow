@@ -120,20 +120,16 @@ std::optional<TimelineClip> frames_with_edges(const TimelineClip& placed, Tick s
     TimelineClip changed = placed;
     AudioClip& clip = *changed.clip;
     const TickRate rate = rate_of(clip, tempo);
-    auto first = static_cast<std::int64_t>(clip.start);
-    if (start > placed.position) {
-        first += rate.samples_until({.tick = placed.position}, start);
-    } else {
-        first -= rate.samples_until({.tick = start}, placed.position);
-    }
+    // From the start of the Timeline, so that the pieces of a clip that is cut, however often,
+    // are where they were in it when it plays from there.
+    const auto sample = [&rate](Tick tick) { return rate.samples_until({}, tick); };
+    const std::int64_t first = std::max<std::int64_t>(
+        static_cast<std::int64_t>(clip.start) + sample(start) - sample(placed.position), 0);
     auto last = static_cast<std::int64_t>(clip.region_end());
     if (end != placed.end(tempo)) {
-        // Counted from where the clip was, so that a piece ends where the next begins.
-        last = static_cast<std::int64_t>(clip.start)
-               + rate.samples_until({.tick = placed.position}, end);
+        last = static_cast<std::int64_t>(clip.start) + sample(end) - sample(placed.position);
     }
     const auto most = clip.audio ? static_cast<std::int64_t>(clip.audio->frames()) : last;
-    first = std::max<std::int64_t>(first, 0);
     last = std::min(last, most);
     if (first >= last) {
         return std::nullopt;
@@ -278,9 +274,12 @@ Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n, Tempo t
     const TimelineClip& next = clips[n + 1];
     const Tick cut = next.position;
     // One that has a crossfade at either end gives half of itself to each.
-    const Tick before = (cut - clip.position) / (n > 0 && fades(n - 1) ? 2 : 1);
-    const Tick after = (next.end(tempo) - cut) / (fades(n + 1) ? 2 : 1);
-    return std::max<Tick>(std::min({clip.crossfade->length / 2, before - 1, after - 1,
+    const auto share = [](Tick lasts, bool with_another) {
+        return with_another ? lasts / 2 : lasts - 1;
+    };
+    const Tick before = share(cut - clip.position, n > 0 && fades(n - 1));
+    const Tick after = share(next.end(tempo) - cut, fades(n + 1));
+    return std::max<Tick>(std::min({clip.crossfade->length / 2, before, after,
                                     reach_of(clip, tempo).last - cut,
                                     cut - reach_of(next, tempo).first}),
                           0);
