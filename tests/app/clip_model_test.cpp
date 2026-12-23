@@ -7,6 +7,8 @@
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/timeline_editor.hpp>
+#include <evenflow/app/timeline_model.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -1032,4 +1034,166 @@ TEST_CASE("An audio clip is cropped to a part of its waveform", "[app][TED-8]")
     CHECK(rig.clips.crop(target, 0.25, 0.75).empty());
     CHECK(rig.audio().start == file_frames / 4);
     CHECK(rig.audio().end == file_frames * 3 / 4);
+}
+
+namespace {
+
+constexpr Tick bar = 4 * ticks_per_quarter_note;
+
+// The two-bar file and the one-bar MIDI clip on the Timeline too, from bar 3.
+struct PlacedRig : Rig {
+    TimelineModel timeline{session.editor(), engine, session.grid()};
+    TimelineEditor edits{session.editor(), session.grid(), timeline};
+    TrackId sound = session.project().tracks().at(0).id;
+    ClipId tone = session.project().copy_to_timeline(audio().id, sound, 2 * bar);
+    ClipId notes = session.project().copy_to_timeline(
+        midi().id, session.project().tracks().at(midi_track).id, 2 * bar);
+
+    ClipModel::Target select(ClipId clip)
+    {
+        edits.select(clip);
+        return clips.view().target;
+    }
+    const TimelineClip& on_timeline(ClipId clip)
+    {
+        return *session.project().find_clip(clip)->timeline;
+    }
+};
+
+using Edge = ClipModel::Edge;
+
+} // namespace
+
+TEST_CASE("The clip selected last is shown, in a Slot or on the Timeline", "[app][UI-129]")
+{
+    PlacedRig rig;
+    GridModel& grid = rig.session.grid();
+    (void)rig.select_audio();
+    REQUIRE_FALSE(rig.clips.view().on_timeline);
+
+    (void)rig.select(rig.tone);
+    auto view = rig.clips.view();
+    REQUIRE(view.shown);
+    CHECK(view.target.clip == rig.tone);
+    REQUIRE(view.on_timeline);
+    CHECK(view.on_timeline->position == "3.1");
+    CHECK(view.on_timeline->length == "2 bars");
+    CHECK(view.on_timeline->fade_in == "0");
+    CHECK_FALSE(view.on_timeline->can_crossfade);
+    CHECK(grid.selection().kind == GridModel::Selection::Kind::track);
+
+    (void)rig.select(rig.notes);
+    view = rig.clips.view();
+    CHECK(view.midi);
+    REQUIRE(view.on_timeline);
+    CHECK(view.on_timeline->length == "1 bar");
+
+    // Selecting anything of the Grid lets go of it.
+    (void)rig.select_midi();
+    CHECK_FALSE(rig.clips.view().on_timeline);
+    CHECK(rig.edits.clips().empty());
+    (void)rig.select(rig.notes);
+    grid.select_track(0);
+    CHECK_FALSE(rig.clips.view().shown);
+}
+
+TEST_CASE("Position, length and fades of a clip on the Timeline are typed",
+          "[app][UI-129][TED-11]")
+{
+    PlacedRig rig;
+    auto target = rig.select(rig.tone);
+    ClipModel& clips = rig.clips;
+    CHECK(clips.set_place(target, "5.2").empty());
+    CHECK(rig.on_timeline(rig.tone).position == 4 * bar + bar / 4);
+    CHECK_FALSE(clips.set_place(target, "soon").empty());
+    CHECK(clips.set_length(target, "1 bar 2 beats").empty());
+    CHECK(rig.on_timeline(rig.tone).plays_for() == bar + bar / 2);
+    CHECK_FALSE(clips.set_length(target, "0").empty());
+
+    CHECK(clips.set_fade(target, Edge::start, "1 bar").empty());
+    CHECK(clips.set_fade_curve(target, Edge::start, "-35 %").empty());
+    CHECK_FALSE(clips.set_fade_curve(target, Edge::start, "101").empty());
+    // Only as long as there is room for, and it says so.
+    CHECK_FALSE(clips.set_fade(target, Edge::end, "1 bar").empty());
+    CHECK(rig.on_timeline(rig.tone).fade_in == Fade{bar, -0.35});
+    CHECK(rig.on_timeline(rig.tone).fade_out == Fade{bar / 2, 0.0});
+    auto shown = *clips.view().on_timeline;
+    CHECK(shown.fade_in == "1 bar");
+    CHECK(shown.fade_out == "2 beats");
+    CHECK(ClipModel::curve_text(shown.curve_in) == "-35 %");
+
+    // Not stretched, in time.
+    CHECK(clips.set_stretch(target, false).empty());
+    CHECK(clips.set_fade(target, Edge::end, "0").empty());
+    CHECK(clips.set_length(target, "2.5").empty());
+    CHECK(clips.set_fade(target, Edge::start, "250 ms").empty());
+    CHECK(rig.on_timeline(rig.tone).fade_in.length == 12'000);
+    shown = *clips.view().on_timeline;
+    CHECK(shown.length == "2.500 s");
+    CHECK(shown.fade_in == "0.250 s");
+
+    // Each was a step.
+    REQUIRE(rig.session.undo());
+    CHECK(rig.on_timeline(rig.tone).fade_in.length != 12'000);
+
+    // One in a Slot has none of them.
+    CHECK_FALSE(clips.set_place(rig.select_audio(), "3").empty());
+}
+
+TEST_CASE("What a clip on the Timeline plays is typed, and stays clear of the next",
+          "[app][UI-129][TLN-5][TED-11]")
+{
+    PlacedRig rig;
+    ClipModel& clips = rig.clips;
+    const auto target = rig.select(rig.tone);
+    CHECK(clips.set_loop(target, false).empty());
+    CHECK(clips.set_position(target, Field::end, "2.1").empty());
+    CHECK(clips.set_fade(target, Edge::end, "1 bar").empty());
+    CHECK(clips.set_position(target, Field::end, "1.3").empty());
+    CHECK(rig.on_timeline(rig.tone).fade_out.length == bar / 2); // no longer than the clip
+    const ClipId next =
+        rig.session.project().copy_to_timeline(rig.audio().id, rig.sound, 3 * bar);
+    CHECK(clips.set_position(target, Field::end, "3.1").empty());
+    CHECK(rig.on_timeline(rig.tone).plays_for() == bar);
+    CHECK(rig.on_timeline(next).position == 3 * bar);
+}
+
+TEST_CASE("A crossfade into the next clip is typed, and its shape chosen",
+          "[app][UI-129][TED-13]")
+{
+    PlacedRig rig;
+    ClipModel& clips = rig.clips;
+    const auto target = rig.select(rig.tone);
+    CHECK_FALSE(clips.set_crossfade(target, "1 beat").empty());
+    REQUIRE(rig.session.project().split_clip(rig.tone, 3 * bar));
+    CHECK(clips.view().on_timeline->can_crossfade);
+    CHECK(clips.set_crossfade(target, "2 beats").empty());
+    CHECK(clips.set_crossfade_shape(target, Crossfade::Shape::equal_gain).empty());
+    CHECK(rig.on_timeline(rig.tone).crossfade
+          == Crossfade{.length = bar / 2, .shape = Crossfade::Shape::equal_gain});
+    CHECK(clips.view().on_timeline->crossfade == "2 beats");
+    CHECK(clips.set_crossfade(target, "0").empty());
+    CHECK_FALSE(rig.on_timeline(rig.tone).crossfade);
+    CHECK_FALSE(clips.set_crossfade_shape(target, Crossfade::Shape::equal_gain).empty());
+}
+
+TEST_CASE("A clip on the Timeline plays from a place in it, and shows where it is",
+          "[app][UI-129][GRID-51]")
+{
+    PlacedRig rig;
+    OfflineRenderer renderer(rig.engine, stereo);
+    rig.engine.update(rig.session.project());
+    (void)renderer.render(64);
+    const auto target = rig.select(rig.tone);
+    CHECK_FALSE(rig.clips.view().playing);
+    CHECK(rig.clips.play_from(target, 0.5).empty()); // the second bar of two
+    for (int n = 0; n < 400 && !rig.clips.view().playing; ++n) {
+        (void)renderer.render(64);
+    }
+    const auto state = rig.engine.transport().state();
+    CHECK(state.playing);
+    CHECK(state.tick >= 3 * bar);
+    CHECK(state.tick < 3 * bar + bar / 2);
+    REQUIRE(rig.clips.view().playing);
+    CHECK(*rig.clips.view().playing == Approx(0.5).margin(0.2));
 }

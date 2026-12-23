@@ -24,7 +24,8 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
                        PerformView& perform, ModulationModel& sources)
     : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
       perform_(perform),
-      sources_(sources), selection_(grid.selection()), selections_(grid.selections()),
+      sources_(sources), selection_(grid.selection()),
+      clip_picked_(grid.selected_clip()), selections_(grid.selections()),
       source_selections_(sources.selections())
 {
     for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_,
@@ -178,12 +179,15 @@ void DetailArea::follow()
     }
     const GridModel::Selection selection = grid_.selection();
     const std::uint64_t selections = grid_.selections();
-    if (selection == selection_ && selections == selections_) {
+    const auto clip = grid_.selected_clip();
+    const bool other_clip = clip && clip != clip_picked_;
+    clip_picked_ = clip;
+    if (selection == selection_ && selections == selections_ && !other_clip) {
         return;
     }
     selection_ = selection;
     selections_ = selections;
-    if (selection.kind == GridModel::Selection::Kind::clip) {
+    if (clip) {
         show_picked(Shown::clip);
     } else if (selection.kind == GridModel::Selection::Kind::track
                || selection.kind == GridModel::Selection::Kind::main) {

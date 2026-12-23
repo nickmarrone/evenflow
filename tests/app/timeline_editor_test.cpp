@@ -8,10 +8,12 @@
 
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/timeline_edit.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -497,4 +499,84 @@ TEST_CASE("Clips are pasted from Slots to the Timeline and back", "[app][TED-19]
     rig.grid.select_slot(*rig.grid.track_position(rig.bass), 0);
     CHECK(rig.grid.paste_clips(audio)
           == "1 clip was left out: there is no track of the kind below.");
+}
+
+TEST_CASE("Fades are dragged at the ends of an audio clip", "[app][TED-11]")
+{
+    Rig rig;
+    TempFolder sources;
+    const auto file = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(192'000, 0.5F)}));
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.import({file}, rig.sound, 2 * bar).empty());
+    REQUIRE(rig.on(rig.sound) == Spans{{2 * bar, 4 * bar}});
+    const ClipId tone = rig.project.track(rig.sound).timeline.front().id();
+    const auto clip = [&]() -> const TimelineClip& {
+        return rig.project.track(rig.sound).timeline.front();
+    };
+    const auto drag = [&](bool at_end, Tick to, bool free = false) {
+        edits.begin_fade(tone, at_end);
+        REQUIRE(edits.held_fade());
+        edits.drag_fade(to, free, sight);
+        CHECK(edits.finish_fade().empty());
+        CHECK_FALSE(edits.held_fade());
+    };
+    drag(false, 3 * bar + 100); // to the line
+    CHECK(clip().fade_in.length == bar);
+    drag(false, 3 * bar + 100, true);
+    CHECK(clip().fade_in.length == bar + 100);
+    REQUIRE(rig.editor.undo());
+    drag(true, 0); // no further than the other
+    CHECK(clip().fade_out.length == bar);
+    drag(true, 9 * bar);
+    CHECK(clip().fade_out.length == 0);
+
+    // What is not let go of changes nothing.
+    edits.begin_fade(tone, false);
+    edits.drag_fade(2 * bar, false, sight);
+    CHECK(edits.held_fade()->ticks == 0.0);
+    edits.cancel_fade();
+    CHECK(clip().fade_in.length == bar);
+
+    // MIDI clips have none.
+    edits.begin_fade(rig.put(rig.keys, 0), false);
+    CHECK_FALSE(edits.held_fade());
+
+    // One that is not stretched has them in frames: half a bar is a second.
+    rig.project.set_clip_stretch(tone, false);
+    rig.project.set_clip_fade_in(tone, {});
+    drag(false, 2 * bar + bar / 2);
+    CHECK(clip().fade_in.length == 48'000);
+    const auto shown = rig.timeline.clips(1, 0, 9 * bar);
+    REQUIRE(shown.size() == 1);
+    CHECK(std::abs(shown.front().fade_in.ticks - static_cast<double>(bar) / 2) < 2.0);
+}
+
+TEST_CASE("Audio clips that touch are crossfaded, and that taken away", "[app][TED-13][TED-14]")
+{
+    Rig rig;
+    TempFolder sources;
+    const auto file = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(192'000, 0.5F)}));
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.import({file}, rig.sound, 0).empty());
+    CHECK_FALSE(edits.crossfade().empty()); // nothing touches it
+    const ClipId first = edits.clips().front();
+    const auto second = rig.project.split_clip(first, bar);
+    REQUIRE(second);
+    CHECK(edits.crossfade().empty()); // with the next
+    const auto crossfade = [&] { return rig.project.track(rig.sound).timeline.front().crossfade; };
+    REQUIRE(crossfade());
+    CHECK(crossfade()->length == quarter);
+    const auto shown = rig.timeline.clips(1, 0, 9 * bar);
+    REQUIRE(shown.size() == 2);
+    REQUIRE(shown[0].crossfade_out);
+    CHECK(shown[0].crossfade_out->reach == quarter / 2);
+    CHECK(shown[1].crossfade_in == shown[0].crossfade_out);
+    CHECK_FALSE(shown[1].crossfade_out);
+    edits.select(*second, true);
+    CHECK(edits.crossfade().empty());
+    CHECK_FALSE(crossfade());
+    REQUIRE(rig.editor.undo());
+    CHECK(crossfade());
 }

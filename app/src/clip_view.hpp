@@ -225,6 +225,18 @@ private:
     ControlCell detune_{"Detune", ClipModel::detune_control()};
     ControlCell gain_{"Gain", ClipModel::gain_control()};
 
+    // Of a clip on the Timeline, in place of what is for launching (UI-129). The curve of a
+    // fade is in the row of its length.
+    TextField place_{"Position"};
+    TextField length_{"Length"};
+    TextField fade_in_{"Fade in"};
+    TextField fade_out_{"Fade out"};
+    TextField curve_in_{""};
+    TextField curve_out_{""};
+    TextField crossfade_{"Crossfade"};
+    ChoiceBox shape_;
+    NamedRow shape_row_{"Shape", shape_};
+
     ChoiceBox launch_mode_;
     NamedRow launch_mode_row_{"Mode", launch_mode_};
     ChoiceBox quantization_;

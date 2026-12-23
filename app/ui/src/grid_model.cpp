@@ -3,6 +3,8 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/status_text.hpp>
 
+#include "timeline_loop.hpp"
+
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/audio_file.hpp>
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <iterator>
@@ -1337,6 +1340,7 @@ void GridModel::clear_selection() noexcept
 void GridModel::select(Target target) noexcept
 {
     target_ = target;
+    timeline_clips_.clear();
     ++selections_;
     engine_.set_selected_track(target == Target::track || target == Target::slot
                                    ? std::optional(selected_track_)
@@ -1472,7 +1476,95 @@ void GridModel::nudge_playing(int steps)
 
 void GridModel::play_clip_from(engine::TrackId track, engine::ClipId clip, double place)
 {
-    (void)engine_.launch_clip_from(track, clip, place);
+    const auto there = project_.find_clip(clip);
+    if (!there || there->timeline == nullptr) {
+        (void)engine_.launch_clip_from(track, clip, place);
+        return;
+    }
+    const engine::TimelineClip& placed = *there->timeline;
+    const TimelineLoop loop = TimelineLoop::of(placed);
+    double into = 0.0;
+    if (placed.by_ticks()) {
+        const auto of = loop.into(place);
+        if (!of) {
+            return;
+        }
+        into = *of;
+    } else if (!placed.clip->offline()) {
+        const std::uint32_t rate = placed.clip->audio->sample_rate();
+        into = (place * rate - static_cast<double>(placed.clip->start))
+               / engine::frames_per_tick(rate, project_.tempo());
+    }
+    const engine::Tick at = placed.position + static_cast<engine::Tick>(std::floor(into));
+    if (into >= 0.0 && at < placed.end(project_.tempo()) && engine_.transport().locate(at)) {
+        (void)engine_.transport().play();
+    }
+}
+
+std::optional<engine::ClipId> GridModel::selected_clip() const
+{
+    const Selection selected = selection();
+    if (selected.kind == Selection::Kind::clip) {
+        const engine::Slot& slot = project_.tracks().at(selected.track).slots.at(selected.scene);
+        return slot.midi_clip ? std::optional(slot.midi_clip->id)
+               : slot.clip    ? std::optional(slot.clip->id)
+                              : std::nullopt;
+    }
+    if (selected.kind == Selection::Kind::track) {
+        for (auto clip = timeline_clips_.rbegin(); clip != timeline_clips_.rend(); ++clip) {
+            if (const auto there = project_.find_clip(*clip); there && there->timeline != nullptr) {
+                return *clip;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<double> GridModel::place_playing(engine::ClipId clip) const
+{
+    const auto there = project_.find_clip(clip);
+    if (!there || (there->audio != nullptr && there->audio->offline())) {
+        return std::nullopt;
+    }
+    const engine::TrackPlayback playback = engine_.playback(there->track);
+    if (playback.clip != clip || playback.with_grid != (there->timeline == nullptr)) {
+        return std::nullopt;
+    }
+    if (there->timeline != nullptr) {
+        const engine::TimelineClip& placed = *there->timeline;
+        const engine::TransportState state = engine_.transport().state();
+        const auto into = static_cast<double>(state.tick - placed.position);
+        if (into < 0.0) {
+            return std::nullopt;
+        }
+        return placed.by_ticks()
+                   ? TimelineLoop::of(placed).place(into)
+                   : static_cast<double>(placed.clip->start)
+                         + into
+                               * engine::frames_per_tick(placed.clip->audio->sample_rate(),
+                                                         state.tempo);
+    }
+    const auto position = track_position(there->track);
+    const SlotView playing = slot(*position, there->scene);
+    if (!playing.playing) {
+        return std::nullopt;
+    }
+    // Its progress is through what plays: to the loop's end, if it loops.
+    const auto through = [&playing](engine::Tick from, engine::Tick to) {
+        return static_cast<double>(from) + playing.progress * static_cast<double>(to - from);
+    };
+    if (there->midi != nullptr) {
+        const engine::MidiClip& notes = *there->midi;
+        return through(notes.start, notes.loop ? notes.loop_end() : notes.region_end());
+    }
+    const engine::AudioClip& audio = *there->audio;
+    if (!audio.stretch) {
+        return through(static_cast<engine::Tick>(audio.start), static_cast<engine::Tick>(audio.region_end()));
+    }
+    const engine::Tick begin = audio.loop_start.value_or(audio.start_tick);
+    const engine::Tick end = audio.region_end_tick();
+    return through(audio.start_tick,
+                   audio.loop ? begin + audio.loop_length.value_or(end - begin) : end);
 }
 
 bool GridModel::can_launch_selection() const

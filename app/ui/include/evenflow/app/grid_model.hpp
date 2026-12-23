@@ -396,6 +396,17 @@ public:
     // Selects Main (MIX-7), which none of the edits below change.
     void select_main() noexcept;
     void clear_selection() noexcept;
+    // The clips of the Timeline that are selected, in that order (TimelineEditor), with a
+    // track or tracks. Selecting anything here lets go of them.
+    [[nodiscard]] std::vector<engine::ClipId>& timeline_clips() noexcept
+    {
+        return timeline_clips_;
+    }
+    // The clip that is shown as the selected one: a Slot's, or the last of those (UI-129).
+    [[nodiscard]] std::optional<engine::ClipId> selected_clip() const;
+    // The place that this one plays now, if it does: ticks in a stretched or MIDI clip, for
+    // another frames of its file.
+    [[nodiscard]] std::optional<double> place_playing(engine::ClipId clip) const;
     [[nodiscard]] Selection selection() const;
     // Goes up with every selection made, so that a view can tell that what was
     // selected already was selected again.
@@ -455,7 +466,9 @@ public:
     // (GRID-50). Launching it again undoes that; it is no edit.
     void nudge_playing(int steps);
     [[nodiscard]] bool can_nudge() const;
-    // Launches the clip from `place` in it (GRID-51), see Engine::launch_clip_from().
+    // Launches the clip from `place` in it (GRID-51), see Engine::launch_clip_from(). For one
+    // on the Timeline the transport goes to where it first plays that, and plays; nothing
+    // happens if it does not play it.
     void play_clip_from(engine::TrackId track, engine::ClipId clip, double place);
 
     // Stops every track's clip (GRID-42).
@@ -528,6 +541,7 @@ private:
     Target target_ = Target::none;
     std::uint64_t selections_ = 0;
     engine::TrackId selected_track_{};
+    std::vector<engine::ClipId> timeline_clips_;
     // What a drag of the track moves.
     [[nodiscard]] std::vector<engine::TrackId> dragged_with(std::size_t track) const;
     std::vector<engine::TrackId> selected_tracks_; // in no order, with selected_track_

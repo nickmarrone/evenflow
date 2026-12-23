@@ -1658,6 +1658,10 @@ private:
     void put_on_timeline(Track& track, TimelineClip clip);
     // Crossfades go once their clips no longer touch (TED-14).
     void drop_loose_crossfades(Track& track);
+    // Where a clip of the Timeline ends, before an edit of what it plays; and after it: one
+    // that is longer now is held to the next clip (TLN-5), and its fades to it.
+    [[nodiscard]] Tick placed_end(ClipId id);
+    void settle(ClipId id, Tick end_before);
     // The clip and where it is on its track's Timeline: throws unless it is of audio there.
     std::pair<std::vector<TimelineClip>*, std::size_t> audio_on_timeline(ClipId clip);
     AudioClip read_audio(const std::filesystem::path& file, bool fit_to_tempo,

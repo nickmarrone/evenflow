@@ -309,3 +309,59 @@ TEST_CASE("Files are dropped on the Timeline, and a double-click makes a clip",
     app.wait_value(clip("MIDI clip"), "notes, at 4.1.1");
     app.wait_until(clip("MIDI clip"), "is selected", is_selected);
 }
+
+TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch crossfaded",
+          "[ui][TED-11][TED-13][UI-129]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    write_tone(app.home() / "Tone.wav", 48.0); // at 20 BPM, four bars
+    app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
+    app.click(clip("Tone"));
+    app.wait_value({"Lower area", "text:Kind of clip"}, "on the Timeline");
+    const auto field = [](const std::string& name) {
+        return Path{"component:Clip", "editor:" + name};
+    };
+    CHECK(app.value(field("Position")) == "5.1");
+    CHECK_FALSE(app.shows({"component:Clip", "choice:Launch mode"}));
+
+    const Path fade_in{"Timeline", "fade:Tone, fade in"};
+    const Path fade_out{"Timeline", "fade:Tone, fade out"};
+    REQUIRE(app.value(fade_in) == "none");
+    app.drag(fade_in, a_bar, 0);
+    app.wait_value(fade_in, "1 bar");
+    app.wait_value(field("Fade in"), "1 bar");
+    app.drag(fade_out, -a_bar, 0);
+    app.wait_value(field("Fade out"), "1 bar");
+    app.pick_from_menu({"Edit", "Undo Change Fade Out"});
+    app.wait_value(fade_out, "none");
+
+    app.enter(field("Fade out"), "2 beats");
+    app.wait_value(fade_out, "2 beats");
+    app.enter(field("Fade out curve"), "40");
+    app.wait_value(field("Fade out curve"), "+40 %");
+    app.enter(field("Fade in curve"), "-40");
+    app.wait_value(field("Fade in curve"), "-40 %");
+    const int wide = app.part(clip("Tone")).width;
+    app.enter(field("Position"), "6.1");
+    app.wait_value(clip("Tone"), "audio, at 6.1.1, fades in over 1 bar, fades out over 2 beats");
+    app.enter(field("Length"), "2 bars");
+    app.wait_until(clip("Tone"), "is shorter",
+                   [&](const Part& part) { return part.width < wide; });
+
+    // Cut in two, the halves touch.
+    CHECK_FALSE(app.part(field("Crossfade")).enabled);
+    app.drag_at(clip("Tone"), {a_bar, 38}, {2 * a_bar - 2, 38});
+    app.wait_for(time_selected);
+    app.press("ctrl+e");
+    app.press("escape");
+    app.click(clip("Tone")); // the first of them
+    app.pick_from_menu({"Edit", "Crossfade"});
+    app.wait_value(field("Crossfade"), "1 beat");
+    app.choose({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
+    app.wait_value({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
+    app.enter(field("Crossfade"), "2 beats");
+    app.wait_value(field("Crossfade"), "2 beats");
+    app.pick_from_menu({"Edit", "Crossfade"});
+    app.wait_value(field("Crossfade"), "0");
+}

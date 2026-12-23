@@ -71,10 +71,10 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-8 | `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `app/note_editor_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | TED-9 | Not built yet: #438 |
 | TED-10 | Not built yet: #420 |
-| TED-11 | Not built yet: #419 |
-| TED-12 | Not built yet: #419 |
-| TED-13 | Not built yet: #419 |
-| TED-14 | Not built yet: #419 |
+| TED-11 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-12 | `engine/timeline_fade_test.cpp` |
+| TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-14 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp` |
 | TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation not built yet: #425 |
 | TED-16 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation and tempo changes not built yet: #425 |
 | TED-17 | Not built yet: #425 |
@@ -192,7 +192,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-126 | Not built yet: #424 |
 | UI-127 | Not built yet: #424 |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-129 | Not built yet: #419, #428 |
+| UI-129 | `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp`; curves not built yet: #428 |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |

@@ -2,6 +2,10 @@
 
 #include <evenflow/app/timeline_model.hpp>
 
+#include "timeline_loop.hpp"
+
+#include <evenflow/engine/timeline_edit.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -15,44 +19,6 @@ namespace {
 // More than are told apart in the widest window.
 constexpr std::size_t most_notes = 4000;
 constexpr std::size_t most_rounds = 2000;
-
-// Where in a clip the loop starts, and how long a pass is: 0 without one.
-struct Loop {
-    Tick first = 0; // the first tick that plays
-    Tick begin = 0;
-    Tick span = 0;
-};
-
-Loop loop_of(const engine::TimelineClip& placed)
-{
-    if (placed.midi_clip) {
-        const engine::MidiClip& clip = *placed.midi_clip;
-        return {.first = clip.start,
-                .begin = clip.loop_begin(),
-                .span = clip.loop ? std::max<Tick>(clip.loop_end() - clip.loop_begin(), 0) : 0};
-    }
-    const engine::AudioClip& clip = *placed.clip;
-    if (!clip.stretch) {
-        return {};
-    }
-    const Tick begin = clip.loop_start.value_or(clip.start_tick);
-    const Tick end = clip.end_tick.value_or(begin);
-    return {.first = clip.start_tick,
-            .begin = begin,
-            .span = clip.loop ? std::max<Tick>(clip.loop_length.value_or(end - begin), 0) : 0};
-}
-
-// The place in the clip that plays `into` ticks after its start.
-double place_in(const Loop& loop, double into)
-{
-    const double place = static_cast<double>(loop.first) + into;
-    const auto begin = static_cast<double>(loop.begin);
-    const auto span = static_cast<double>(loop.span);
-    if (loop.span == 0 || place < begin + span) {
-        return place;
-    }
-    return begin + std::fmod(place - begin, span);
-}
 
 } // namespace
 
@@ -110,8 +76,37 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
             common(*placed->clip);
             view.offline = placed->clip->offline();
         }
+        if (placed->clip) {
+            const double per_tick =
+                placed->clip->stretch
+                    ? 1.0
+                    : engine::frames_per_tick(view.offline ? 48'000
+                                                           : placed->clip->audio->sample_rate(),
+                                              tempo);
+            const auto shown = [per_tick](const engine::Fade& fade) {
+                return ClipView::Fade{.ticks = static_cast<double>(fade.length) / per_tick,
+                                      .curve = fade.curve};
+            };
+            view.fade_in = shown(placed->fade_in);
+            view.fade_out = shown(placed->fade_out);
+            const auto n = static_cast<std::size_t>(placed - row.timeline.begin());
+            const auto crossfade = [&](std::size_t before) -> std::optional<ClipView::Crossfade> {
+                const Tick reach = engine::crossfade_reach(row.timeline, before, tempo);
+                if (reach <= 0) {
+                    return std::nullopt;
+                }
+                return ClipView::Crossfade{
+                    .reach = reach,
+                    .equal_power = row.timeline[before].crossfade->shape
+                                   == engine::Crossfade::Shape::equal_power};
+            };
+            view.crossfade_out = crossfade(n);
+            if (n > 0) {
+                view.crossfade_in = crossfade(n - 1);
+            }
+        }
         view.plays = !playback.with_grid && view.active && playback.clip == view.id;
-        if (const Loop loop = loop_of(*placed); loop.span > 0) {
+        if (const TimelineLoop loop = TimelineLoop::of(*placed); loop.span > 0) {
             Tick round = placed->position + loop.begin + loop.span - loop.first;
             if (round < from) {
                 round += (from - round + loop.span - 1) / loop.span * loop.span;
@@ -144,7 +139,7 @@ std::vector<TimelineModel::NoteMark> TimelineModel::notes(engine::ClipId clip, T
     const auto [lowest, highest] =
         std::ranges::minmax(notes.notes, {}, &engine::MidiNote::pitch);
     const int range = highest.pitch - lowest.pitch;
-    const Loop loop = loop_of(*placed);
+    const TimelineLoop loop = TimelineLoop::of(*placed);
     const Tick start = placed->position;
     const Tick end = start + placed->plays_for();
     // The passes: from `first`, then round and round.
@@ -192,7 +187,7 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
     const engine::AudioClip& audio = *placed->clip;
     const engine::WaveformOverview& overview = *audio.overview;
     std::vector<engine::Peak> peaks(columns);
-    const Loop loop = loop_of(*placed);
+    const TimelineLoop loop = TimelineLoop::of(*placed);
     const engine::Tempo tempo = this->tempo();
     const std::uint32_t rate = audio.audio->sample_rate();
     std::optional<engine::AnchorMap> map;
@@ -203,7 +198,7 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
     const auto last_frame = static_cast<double>(audio.region_end());
     std::size_t hint = 0;
     const auto frame_at = [&](double into) {
-        return map ? map->frame_at(place_in(loop, into), hint)
+        return map ? map->frame_at(loop.place(into), hint)
                    : static_cast<double>(audio.start) + into * per_tick;
     };
     const std::size_t ready = overview.ready();

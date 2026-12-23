@@ -24,7 +24,8 @@ constexpr double pull = 6.0;
 } // namespace
 
 TimelineEditor::TimelineEditor(ProjectEditor& editor, GridModel& grid, TimelineModel& timeline)
-    : editor_(editor), project_(editor.project()), grid_(grid), timeline_(timeline)
+    : editor_(editor), project_(editor.project()), grid_(grid), timeline_(timeline),
+      clips_(grid.timeline_clips())
 {
 }
 
@@ -65,6 +66,19 @@ void TimelineEditor::select(ClipId clip, bool toggled)
         clips_ = {clip};
     } else if (std::erase(clips_, clip) == 0) {
         clips_.push_back(clip);
+    }
+    show_selected();
+}
+
+void TimelineEditor::show_selected()
+{
+    if (clips_.empty() || grid_.selection().kind == GridModel::Selection::Kind::track) {
+        return;
+    }
+    if (const auto place = project_.find_clip(clips_.back())) {
+        const auto clips = clips_;
+        grid_.select_track(*grid_.track_position(place->track)); // which lets go of them
+        clips_ = clips;
     }
 }
 
@@ -111,6 +125,7 @@ void TimelineEditor::select_within(Tick from, Tick to, std::size_t row, std::siz
             }
         }
     }
+    show_selected();
 }
 
 void TimelineEditor::select_time(Tick from, Tick to, std::size_t row, std::size_t other_row)
@@ -382,6 +397,96 @@ std::string TimelineEditor::finish_drag()
         });
     }
     return {};
+}
+
+// ---- Fades ---------------------------------------------------------------------------------
+
+void TimelineEditor::begin_fade(ClipId clip, bool at_end)
+{
+    const TimelineClip* const there = find(clip);
+    if (there != nullptr && there->clip && !grid_.held_back()) {
+        const engine::Fade& fade = at_end ? there->fade_out : there->fade_in;
+        fade_ = HeldFade{.clip = clip,
+                         .at_end = at_end,
+                         .ticks = static_cast<double>(fade.length) / fade_units_per_tick(*there)};
+    }
+}
+
+double TimelineEditor::fade_units_per_tick(const TimelineClip& clip) const
+{
+    if (clip.by_ticks()) {
+        return 1.0;
+    }
+    return engine::frames_per_tick(clip.clip->offline() ? 48'000 : clip.clip->audio->sample_rate(),
+                                   project_.tempo());
+}
+
+void TimelineEditor::drag_fade(Tick to, bool free, const timeline_layout::Sight& sight)
+{
+    const TimelineClip* const clip = fade_ ? find(fade_->clip) : nullptr;
+    if (clip == nullptr || !clip->clip) {
+        fade_.reset(); // an edit elsewhere took it
+        return;
+    }
+    const double per_tick = fade_units_per_tick(*clip);
+    const std::int64_t other = fade_->at_end ? clip->fade_in.length : clip->fade_out.length;
+    if (!free) {
+        to = snapped(to, sight);
+    }
+    fade_->ticks = std::clamp(
+        static_cast<double>(fade_->at_end ? end_of(*clip) - to : to - clip->position), 0.0,
+        static_cast<double>(clip->plays_for() - other) / per_tick);
+}
+
+std::string TimelineEditor::finish_fade()
+{
+    const auto held = std::exchange(fade_, std::nullopt);
+    const TimelineClip* const clip = held ? find(held->clip) : nullptr;
+    if (clip == nullptr || !clip->clip) {
+        return {};
+    }
+    engine::Fade fade = held->at_end ? clip->fade_out : clip->fade_in;
+    const std::int64_t length = std::llround(held->ticks * fade_units_per_tick(*clip));
+    if (length == fade.length) {
+        return {};
+    }
+    fade.length = length;
+    return editor_.edit(held->at_end ? "Change Fade Out" : "Change Fade In", [&] {
+        held->at_end ? project_.set_clip_fade_out(held->clip, fade)
+                     : project_.set_clip_fade_in(held->clip, fade);
+    });
+}
+
+std::string TimelineEditor::crossfade()
+{
+    std::vector<ClipId> cuts; // the clips before them
+    bool all = true;
+    const bool one = clips().size() == 1;
+    for (const TrackId track : tracks()) {
+        const auto& timeline = project_.track(track).timeline;
+        for (std::size_t n = 0; n + 1 < timeline.size(); ++n) {
+            const TimelineClip& clip = timeline[n];
+            const TimelineClip& next = timeline[n + 1];
+            if (clip.clip && is_selected(clip.id()) && (one || is_selected(next.id()))
+                && engine::clips_touch(clip, next, project_.tempo())) {
+                cuts.push_back(clip.id());
+                all = all && clip.crossfade.has_value();
+            }
+        }
+    }
+    if (cuts.empty()) {
+        return "Select audio clips that touch to crossfade them.";
+    }
+    return editor_.edit(all ? "Remove Crossfade" : "Crossfade", [&] {
+        for (const ClipId cut : cuts) {
+            if (all) {
+                project_.set_crossfade(cut, std::nullopt);
+            } else if (!find(cut)->crossfade) {
+                project_.set_crossfade(
+                    cut, engine::Crossfade{.length = project_.time_signature().ticks_per_beat()});
+            }
+        }
+    });
 }
 
 // ---- Keys and commands -------------------------------------------------------------------

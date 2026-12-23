@@ -3084,6 +3084,32 @@ void Project::keep_length(ClipId id, bool loop)
     end = std::min(pass, from + there->length);
 }
 
+Tick Project::placed_end(ClipId id)
+{
+    const TimelineClip* const there = placed(id);
+    return there != nullptr ? there->end(tempo_) : 0;
+}
+
+void Project::settle(ClipId id, Tick end_before)
+{
+    TimelineClip* const there = placed(id);
+    if (there == nullptr) {
+        return;
+    }
+    Track& track = find_track(tracks_, where_is(id).track);
+    const auto next = std::ranges::find(track.timeline, id, &TimelineClip::id) + 1;
+    if (next != track.timeline.end()) {
+        const Tick room = std::max(next->position, end_before);
+        if (there->end(tempo_) > room) {
+            if (auto held = with_edges(*there, there->position, room, tempo_)) {
+                *there = std::move(*held);
+            }
+        }
+    }
+    there->limit_fades();
+    drop_loose_crossfades(track);
+}
+
 ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
 {
     const ClipPlace from = where_is(clip);
@@ -3552,9 +3578,11 @@ void Project::set_clip_region(ClipId id, std::size_t start, std::optional<std::s
         throw std::invalid_argument(
             "Project: a clip's start must be before its end, and its end within the file");
     }
+    const Tick before = placed_end(id);
     clip.start = start;
     clip.end = end;
     pin_end(id);
+    settle(id, before);
 }
 
 void Project::set_clip_stretch(ClipId id, bool stretch)
@@ -3653,9 +3681,11 @@ void Project::set_clip_tick_region(ClipId id, Tick start, std::optional<Tick> en
     if (start >= trial.region_end_tick()) {
         throw std::invalid_argument("Project: a clip's start must be before its end");
     }
+    const Tick before = placed_end(id);
     clip.start_tick = start;
     clip.end_tick = end;
     pin_end(id);
+    settle(id, before);
 }
 
 void Project::set_clip_loop(ClipId id, bool loop,
@@ -3672,10 +3702,12 @@ void Project::set_clip_loop(ClipId id, bool loop,
                                         "longer than nothing");
         }
     }
+    const Tick before = placed_end(id);
     keep_length(id, loop);
     clip.loop = loop;
     clip.loop_start = loop_start;
     clip.loop_length = loop_length;
+    settle(id, before);
 }
 
 void Project::set_clip_gain_db(ClipId id, double gain_db)
@@ -3907,8 +3939,10 @@ void Project::set_midi_clip_region(ClipId id, Tick start, std::optional<Tick> en
         throw std::invalid_argument(
             "Project: a clip's start must be before its end, and its end within the clip");
     }
+    const Tick before = placed_end(id);
     clip.start = start;
     clip.end = end;
+    settle(id, before);
 }
 
 void Project::set_midi_clip_loop(ClipId id, bool loop,
@@ -3920,10 +3954,12 @@ void Project::set_midi_clip_loop(ClipId id, bool loop,
         throw std::invalid_argument(
             "Project: a loop starts at tick 0 or later and lasts longer than nothing");
     }
+    const Tick before = placed_end(id);
     keep_length(id, loop);
     clip.loop = loop;
     clip.loop_start = loop_start;
     clip.loop_length = loop_length;
+    settle(id, before);
 }
 
 Slot& Project::slot(TrackId track, std::size_t scene)

@@ -33,6 +33,7 @@ constexpr int clip_width = 140;
 constexpr int plays_width = 120;
 constexpr int stretch_width = 182;
 constexpr int launch_width = 184;
+constexpr int curve_width = 62; // beside the length of a fade
 // Over the waveform: the ruler, and the strip that shows what loops.
 constexpr int ruler_height = 18;
 constexpr int loop_height = 10;
@@ -545,6 +546,43 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
                      target, item == 0 ? std::nullopt
                                        : std::optional(time_signature_choices().at(item - 1)));
              });
+    using Edge = ClipModel::Edge;
+    add_field(place_, "Position", "Where on the Timeline the clip starts",
+              [this](const ClipModel::Target& target, const std::string& text) {
+                  return model_.set_place(target, text);
+              });
+    add_field(length_, "Length", "How long the clip is on the Timeline",
+              [this](const ClipModel::Target& target, const std::string& text) {
+                  return model_.set_length(target, text);
+              });
+    for (const auto& [field, curve, edge, name] :
+         {std::tuple{&fade_in_, &curve_in_, Edge::start, "Fade in"},
+          std::tuple{&fade_out_, &curve_out_, Edge::end, "Fade out"}}) {
+        add_field(*field, name, "How long the clip fades; 0 for not at all",
+                  [this, edge](const ClipModel::Target& target, const std::string& text) {
+                      return model_.set_fade(target, edge, text);
+                  });
+        add_field(*curve, juce::String(name) + " curve",
+                  "How the fade bends, from -100 % to +100 %; 0 is straight",
+                  [this, edge](const ClipModel::Target& target, const std::string& text) {
+                      return model_.set_fade_curve(target, edge, text);
+                  });
+        field->row.keep(curve_width);
+    }
+    add_field(crossfade_, "Crossfade",
+              "Over how long the clip gives way to the one that begins where it ends; 0 for not "
+              "at all",
+              [this](const ClipModel::Target& target, const std::string& text) {
+                  return model_.set_crossfade(target, text);
+              });
+    add_list(shape_, "Crossfade shape",
+             "Equal power for two sounds that differ, Equal gain for two parts of one",
+             {"Equal power", "Equal gain"},
+             [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_crossfade_shape(target,
+                                                   item == 0 ? engine::Crossfade::Shape::equal_power
+                                                             : engine::Crossfade::Shape::equal_gain);
+             });
     juce::StringArray launch_modes;
     for (const engine::LaunchMode mode : launch_mode_choices) {
         launch_modes.add(juce::String(launch_mode_name(mode)));
@@ -622,7 +660,7 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     };
     next_action_.set_narrow(true);
     for (juce::Component* const row : std::initializer_list<juce::Component*>{
-             &colour_row_, &signature_row_, &launch_mode_row_, &quantization_row_}) {
+             &colour_row_, &signature_row_, &launch_mode_row_, &quantization_row_, &shape_row_}) {
         addChildComponent(row);
     }
     addChildComponent(next_action_);
@@ -727,7 +765,8 @@ void ClipView::refresh()
     if (other) {
         message_.clear(); // what was said was about another clip
     }
-    const bool layout = other || view.midi != view_.midi;
+    const bool layout = other || view.midi != view_.midi
+                        || view.on_timeline.has_value() != view_.on_timeline.has_value();
     view_ = std::move(view);
 
     const bool shown = view_.shown;
@@ -735,9 +774,22 @@ void ClipView::refresh()
     const bool offline = audio && view_.offline;
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &name_.row, &colour_row_, &signature_row_, &active_, &start_.row, &end_.row, &loop_,
-             &loop_start_.row, &loop_length_.row, &launch_mode_row_, &quantization_row_, &legato_,
-             &next_action_}) {
+             &loop_start_.row, &loop_length_.row}) {
         component->setVisible(shown);
+    }
+    const bool placed = shown && view_.on_timeline.has_value();
+    for (juce::Component* component : std::initializer_list<juce::Component*>{
+             &launch_mode_row_, &quantization_row_, &legato_, &next_action_}) {
+        component->setVisible(shown && !placed);
+    }
+    for (juce::Component* component :
+         std::initializer_list<juce::Component*>{&place_.row, &length_.row}) {
+        component->setVisible(placed);
+    }
+    for (juce::Component* component : std::initializer_list<juce::Component*>{
+             &fade_in_.row, &curve_in_.row, &fade_out_.row, &curve_out_.row, &crossfade_.row,
+             &shape_row_}) {
+        component->setVisible(placed && audio);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &declick_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_, &formants_,
@@ -757,7 +809,7 @@ void ClipView::refresh()
         repaint();
     }
     head_.show(shown ? juce::String(view_.name) : juce::String("No clip is selected"),
-               !shown ? "" : view_.midi ? "MIDI clip" : "Audio clip", view_.seen_colour);
+               !shown ? "" : placed ? "on the Timeline" : view_.midi ? "MIDI clip" : "Audio clip", view_.seen_colour);
     if (!shown) {
         return;
     }
@@ -776,6 +828,19 @@ void ClipView::refresh()
     for (juce::Component* component : std::initializer_list<juce::Component*>{
              &loop_, &loop_start_.text, &loop_length_.text}) {
         component->setEnabled(view_.can_loop);
+    }
+    if (const auto& there = view_.on_timeline) {
+        show_text(place_, there->position);
+        show_text(length_, there->length);
+        show_text(fade_in_, there->fade_in);
+        show_text(fade_out_, there->fade_out);
+        show_text(curve_in_, ClipModel::curve_text(there->curve_in));
+        show_text(curve_out_, ClipModel::curve_text(there->curve_out));
+        show_text(crossfade_, there->crossfade);
+        crossfade_.text.setEnabled(there->can_crossfade);
+        shape_.setEnabled(there->shape.has_value());
+        shape_.show_text(there->shape == engine::Crossfade::Shape::equal_gain ? "Equal gain"
+                                                                              : "Equal power");
     }
     active_.setToggleState(view_.active, juce::dontSendNotification);
     loop_.setToggleState(view_.loop, juce::dontSendNotification);
@@ -974,7 +1039,18 @@ void ClipView::resized()
         stack(column, {&transpose_, &detune_, &gain_}, cell_height);
     }
     column = next_column(launch_width);
-    stack(column, {&launch_mode_row_, &quantization_row_});
+    if (view_.on_timeline) {
+        stack(column, {&place_.row, &length_.row, &fade_in_.row, &fade_out_.row, &crossfade_.row,
+                       &shape_row_});
+        for (const auto& [curve, fade] :
+             {std::pair{&curve_in_, &fade_in_}, {&curve_out_, &fade_out_}}) {
+            curve->row.setBounds(fade->row.getBounds().removeFromRight(curve_width));
+        }
+        curve_in_.row.toFront(false);
+        curve_out_.row.toFront(false);
+    } else {
+        stack(column, {&launch_mode_row_, &quantization_row_});
+    }
     legato_.setBounds(column.withHeight(row_height - 3).withWidth(74));
     next_action_.setBounds(column.withHeight(row_height * NextActionEditor::narrow_rows));
 
@@ -1022,7 +1098,8 @@ void ClipView::paint(juce::Graphics& g)
     };
     heading("Clip", name_.row);
     heading("Plays", start_.row);
-    heading("Launch", launch_mode_row_);
+    view_.on_timeline ? heading("On the Timeline", place_.row)
+                      : heading("Launch", launch_mode_row_);
     if (!view_.midi) {
         heading("Stretch", mode_);
         if (!view_.offline) {

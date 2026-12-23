@@ -122,6 +122,7 @@ private:
     juce::Rectangle<int> labels_;
     // The selection the area last followed.
     GridModel::Selection selection_;
+    std::optional<engine::ClipId> clip_picked_; // GridModel::selected_clip()
     std::uint64_t selections_ = 0;
     std::uint64_t source_selections_ = 0;
 };

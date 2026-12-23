@@ -51,6 +51,7 @@ says "None:" and why.
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
+| `Crossfade` in the menu *Edit* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
@@ -173,6 +174,7 @@ says "None:" and why.
 | `Tracks`, the heads of the rows: a click, a double-click for the `Name`, a right-click, the triangle of a Group, the lower edge | Rows select, rename, fold and mix, and are made higher |
 | `Row height` | Rows select, rename, fold and mix, and are made higher |
 | A clip of the Timeline: dragged, by its middle or an edge, with Ctrl, Shift or Alt; Esc | Clips are dragged, copied, trimmed and slid, and Esc leaves all as it was |
+| The handles of a clip's fades, at its upper corners: dragged | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | A clip dragged over `Show Grid` or `Show Timeline`, from the Grid or the Timeline; `Cut`, `Copy` and `Paste` between them | Clips go from the Grid to the Timeline and back, over the switch or by the clipboard |
 | Files dropped on a row; a double-click on an empty place | Files are dropped on the Timeline, and a double-click makes a clip |
 | Clips and time selected with the mouse; the arrows on what is selected; `Snap` | Clips and time are selected with the mouse, and clips moved with the keys |
@@ -302,6 +304,7 @@ says "None:" and why.
 | --- | --- |
 | Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
+| Of a clip on the Timeline: `Position`, `Length`, `Fade in`, `Fade out`, their curves, `Crossfade`, `Crossfade shape` (`Equal power`, `Equal gain`) | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Formants` (`Keep formants`) | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
 | `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |

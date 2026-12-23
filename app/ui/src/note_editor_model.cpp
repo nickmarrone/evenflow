@@ -102,12 +102,10 @@ bool NoteEditorModel::refresh()
 {
     View view;
     std::uint64_t print = 0;
-    const GridModel::Selection selection = session_.grid().selection();
-    const auto& tracks = session_.project().tracks();
-    if (selection.kind == GridModel::Selection::Kind::clip && selection.track < tracks.size()
-        && selection.scene < tracks[selection.track].slots.size()
-        && tracks[selection.track].slots[selection.scene].midi_clip) {
-        const MidiClip& clip = *tracks[selection.track].slots[selection.scene].midi_clip;
+    const auto selected = session_.grid().selected_clip();
+    const auto place = selected ? session_.project().find_clip(*selected) : std::nullopt;
+    if (place && place->midi != nullptr) {
+        const MidiClip& clip = *place->midi;
         view.shown = true;
         view.target = {.project = session_.generation(), .clip = clip.id};
         view.name = clip.name;
@@ -116,7 +114,7 @@ bool NoteEditorModel::refresh()
         view.region_end = clip.region_end();
         view.signature = clip.time_signature.value_or(session_.project().time_signature());
         view.note_count = clip.notes.size();
-        view.colour = clip.colour ? clip.colour : tracks[selection.track].colour;
+        view.colour = clip.colour ? clip.colour : session_.project().track(place->track).colour;
         print = fingerprint(clip);
         if (!view_.shown || view_.target != view.target) {
             view_ = view; // the area is for the new clip from here
@@ -1265,19 +1263,8 @@ NoteEditorModel::Result NoteEditorModel::set_velocity(const Target& target, int 
 std::optional<int> NoteEditorModel::playing_x() const
 {
     const MidiClip* const clip = clip_now();
-    const GridModel::Selection selection = session_.grid().selection();
-    if (clip == nullptr || selection.kind != GridModel::Selection::Kind::clip) {
-        return std::nullopt;
-    }
-    const GridModel::SlotView slot = session_.grid().slot(selection.track, selection.scene);
-    if (!slot.playing) {
-        return std::nullopt;
-    }
-    // Its progress is through what plays: to the loop's end, if it loops.
-    const Tick end = clip->loop ? clip->loop_end() : clip->region_end();
-    return x_of(view_.region_start
-                + static_cast<Tick>(std::llround(slot.progress
-                                                 * static_cast<double>(end - view_.region_start))));
+    const auto at = clip != nullptr ? session_.grid().place_playing(clip->id) : std::nullopt;
+    return at ? std::optional(x_of(static_cast<Tick>(std::llround(*at)))) : std::nullopt;
 }
 
 std::string NoteEditorModel::selection_text() const

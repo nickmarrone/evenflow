@@ -643,6 +643,7 @@ public:
     void insert_time() { grid_.show_message(timeline_editor_.insert_time()); }
     void remove_time() { grid_.show_message(timeline_editor_.remove_time()); }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
+    void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
 
     [[nodiscard]] bool can_copy()
     {
@@ -960,6 +961,7 @@ enum CommandId : juce::CommandID {
     copy_command,
     paste_command,
     split_command,
+    crossfade_command,
     crop_command,
     insert_time_command,
     remove_time_command,
@@ -1023,6 +1025,7 @@ public:
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, split_command);
+            menu.addCommandItem(&commands_, crossfade_command);
             menu.addCommandItem(&commands_, crop_command);
             menu.addCommandItem(&commands_, insert_time_command);
             menu.addCommandItem(&commands_, remove_time_command);
@@ -1355,7 +1358,7 @@ public:
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
-                           split_command, crop_command, insert_time_command,
+                           split_command, crossfade_command, crop_command, insert_time_command,
                            remove_time_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -1569,6 +1572,13 @@ public:
             info.addDefaultKeypress('e', command);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case crossfade_command:
+            info.setInfo("Crossfade",
+                         "Gives the selected audio clips that touch a crossfade, or a clip and "
+                         "the next; takes it away if they have one",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
         case crop_command:
             info.setInfo("Crop",
                          "Trims the clips in a time selection to it, or a clip to what is "
@@ -1750,6 +1760,11 @@ public:
         case split_command:
             if (main_view() != nullptr) {
                 main_view()->split_clips();
+            }
+            return true;
+        case crossfade_command:
+            if (main_view() != nullptr) {
+                main_view()->crossfade_clips();
             }
             return true;
         case copy_command:
