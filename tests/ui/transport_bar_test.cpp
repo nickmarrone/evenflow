@@ -53,7 +53,7 @@ TEST_CASE("Stop all sound stops everything and switches Freeze off", "[ui][TR-14
     app.click(clip);
     app.wait_value(clip, "MIDI clip");
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
     app.wait_for(freeze);
     const auto start_all = [&] {

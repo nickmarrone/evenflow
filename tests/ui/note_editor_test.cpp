@@ -327,7 +327,7 @@ TEST_CASE("Notes are heard as they are worked on, once preview is on", "[ui][MID
     app.click({"Grid", "track:MIDI 1"});
     choose_instrument(app, test_instrument + " (CLAP)");
     app.wait_value({"Chain", "component:Instrument", "Caption"},
-                   "Instrument: " + test_instrument);
+                   test_instrument);
     app.click({"Grid", "slot:MIDI 1, 1"});
     app.wait_for(notes);
 
@@ -340,5 +340,11 @@ TEST_CASE("Notes are heard as they are worked on, once preview is on", "[ui][MID
     wait_on(app, in_editor("toggle:Preview"));
     app.click_at(notes, at(app, "C4", 1.1));
     app.wait_until(level, "shows the note",
+                   [](const Part& part) { return part.value != "silent"; });
+
+    // Folded, the Instrument's card shows its level (UI-81).
+    app.click({"Lower area", "Show the chain"});
+    app.click({"Chain", "Instrument head", "Fold " + test_instrument});
+    app.wait_until({"Chain", "component:Instrument", "meter:Level"}, "shows the note",
                    [](const Part& part) { return part.value != "silent"; });
 }

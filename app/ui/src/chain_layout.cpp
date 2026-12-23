@@ -46,14 +46,29 @@ CardPlan card_plan(const CardContent& content, int height)
     const int under = inside - card_picture_height - card_margin;
     const bool over = content.picture > 0 && !content.picture_always
                       && under >= card_least_height - card_head_height - card_margin;
-    const std::size_t rows = rows_in(over ? under : inside);
+    std::size_t rows = rows_in(over ? under : inside);
     int columns = columns_of(content.settings, rows);
+    const auto across = [](int count) { return count * (card_cell_width + card_margin); };
     if (over) { // which may need more columns to be as wide as it has to be
-        while (columns * (card_cell_width + card_margin) - card_margin < content.picture) {
+        while (across(columns) - card_margin < content.picture) {
             ++columns;
         }
-        plan.picture = {x, top, columns * (card_cell_width + card_margin) - card_margin,
-                        card_picture_height};
+    }
+    // The settings use the width that the head needs in any case.
+    bool wider = false;
+    if (content.settings > 0) {
+        while (x + across(columns + 1) <= content.least
+               && columns < static_cast<int>(content.settings)) {
+            ++columns;
+            wider = true;
+        }
+    }
+    if (wider) {
+        rows = std::max<std::size_t>(1, (content.settings + static_cast<std::size_t>(columns) - 1)
+                                            / static_cast<std::size_t>(columns));
+    }
+    if (over) {
+        plan.picture = {x, top, across(columns) - card_margin, card_picture_height};
     }
     const int settings_top = over ? top + card_picture_height + card_margin : top;
     for (std::size_t n = 0; n < content.settings; ++n) {

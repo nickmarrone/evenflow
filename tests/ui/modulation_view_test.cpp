@@ -258,7 +258,8 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     widen(app);
     choose_instrument(app, pitch_and_gate);
     app.wait_for({"Chain", "component:Voice 1"});
-    app.click({"Chain", "+ CV level"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"CV level"});
     app.wait_for({"Chain", "component:CV level 1"});
 
     // The voice's own outputs are Sources.
@@ -268,7 +269,7 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
         app.wait_value(in_view("Mappings title"),
                        std::string{source} + " mappings: none (press Map)");
     }
-    map(app, "Voice 1 velocity", {"Chain", "component:CV level 1", "Map level"},
+    map(app, "Voice 1 velocity", {"Chain", "component:CV level 1", "Map Level"},
         "MIDI 1: CV level (CV 1)");
     show_chain(app);
     app.wait_for({"Chain", "component:CV level 1", "Level now"});
@@ -288,7 +289,7 @@ TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     const std::string settings = "component:Effect 1 settings";
     app.wait_for({"Chain", settings});
@@ -346,7 +347,7 @@ TEST_CASE("A plugin's parameters are set and mapped in a window of their own",
 }
 
 TEST_CASE("What a plugin's panel shows is chosen, put in order, and added by touch",
-          "[ui][PLG-70][PLG-71][UI-20][serial]")
+          "[ui][PLG-70][PLG-71][UI-20][UI-83][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "edits"}};
     add_midi_track(app);
@@ -366,6 +367,12 @@ TEST_CASE("What a plugin's panel shows is chosen, put in order, and added by tou
     app.click(all);
     app.wait_gone(in_window("Gain", "Name"));
     CHECK(app.shows(in_window("Tone", "Name")));
+    // The card has it too, and only it (UI-83).
+    const Path on_card{"Chain", "component:Instrument settings", "slider:Tone"};
+    app.wait_for(on_card);
+    CHECK_FALSE(app.shows({"Chain", "component:Instrument settings", "slider:Gain"}));
+    app.set(on_card, "0.75");
+    app.wait_until(on_card, "has the value", [](const Part& part) { return part.value.starts_with("0.75"); });
 
     // The test plugin's window moves its Gain when it opens, as a hand would.
     app.click({"window:Parameters", "Add touched"});
@@ -736,7 +743,7 @@ TEST_CASE("A Layer's volume, pan and mute are mapped in the chain",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const std::string card = "component:Layer 1";
     app.wait_for({"Chain", card, "slider:Layer volume"});
@@ -759,7 +766,7 @@ TEST_CASE("The Layer Selector is moved, mapped and spread over the Layers",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const std::string path = "component:Path";
     app.click({"Chain", path, "+ Layer"});
@@ -798,7 +805,7 @@ TEST_CASE("Macros are mapped, set, named and removed, and shown on the strip",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     show_source(app);
     app.wait_for(in_view("button:Macro 1"));
@@ -859,7 +866,7 @@ TEST_CASE("An LFO is moved to a Stack, which is copied with it", "[ui][STK-30][S
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     app.wait_for({"Chain", "component:Layer 1"});
     add_track_lfo(app);

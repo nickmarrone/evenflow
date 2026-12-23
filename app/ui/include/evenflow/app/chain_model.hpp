@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/effect_picture.hpp>
 #include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/preset_use.hpp>
 #include <evenflow/engine/built_in_presets.hpp>
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -245,6 +247,14 @@ public:
     struct OutputsView {
         std::size_t count = 0;
         std::size_t untaken = 0;
+        // Each further output by its name, and the first track that takes it; empty if none
+        // does.
+        struct Output {
+            std::string name;
+            std::string track;
+            friend bool operator==(const Output&, const Output&) = default;
+        };
+        std::vector<Output> each = {};
     };
 
     // What a device listens to besides the sound it plays (SIDE-1).
@@ -550,6 +560,11 @@ public:
                                                          ZonePart part, double value) noexcept;
     std::string set_layer_zone(const Target& target, engine::LayerId layer, ZoneKind kind,
                                const engine::NoteZone& zone, Gesture gesture = {});
+    // What the picture on an effect's card shows (FX-8); it is worked out anew when a setting
+    // or the tempo has changed. Empty for an effect that is gone.
+    [[nodiscard]] const EffectPicture& picture_of(const Target& target, engine::DeviceId device) const;
+    // What the Device puts out now.
+    [[nodiscard]] engine::LevelReading device_level(engine::DeviceId device) const;
     // What the Layer's meter reads now.
     [[nodiscard]] engine::LevelReading layer_level(engine::LayerId layer) const;
 
@@ -788,6 +803,12 @@ private:
         std::vector<double> levels = {};
     };
     mutable std::vector<ShownSpectrum> spectra_;
+    struct ShownPicture {
+        std::vector<double> values;
+        engine::Tempo tempo;
+        EffectPicture picture;
+    };
+    mutable std::map<engine::DeviceId, ShownPicture> pictures_;
     // The band heard alone, if any.
     engine::DeviceId band_device_{};
     std::optional<std::size_t> band_listened_;

@@ -40,6 +40,13 @@ public:
     // no mapping is being made, or this control cannot be moved.
     void offer_mapping(std::optional<look::Source> source, const juce::String& tag = {});
 
+    // The user has changed it.
+    std::function<void()> on_change;
+    // Shows `value`, which the model has now, unless the user is moving the slider.
+    void follow(double value);
+    // Room at the right end of the slider for something else.
+    void keep(int room);
+
     std::function<void()> on_release; // gives a control taken over back to its Range
     std::function<void()> on_map; // maps the waiting Source to it
 
@@ -58,6 +65,7 @@ private:
     juce::TextButton release_{"Release"};
     juce::TextButton map_;
     Moved moved_;
+    int room_ = 0;
     std::optional<look::Source> offered_;
 };
 

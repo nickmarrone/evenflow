@@ -35,8 +35,8 @@ The calibration belongs to this computer and this output, not to the Project. Ke
 
 ![A pitch and gate device with one voice](pictures/cv-chain.png)
 
-1. Add a MIDI Track. On its card *Instrument*, click **Choose...** and pick **Pitch and gate device (CV)**.
-2. On the card *Voice 1*, choose the outputs for **Pitch** and **Gate**, and for **Velocity** if you want it.
+1. Add a MIDI Track. In its chain, click **+ Device** and pick **Pitch and gate device (CV)**.
+2. On its card, choose the outputs for **V1 pitch** and **V1 gate**, and for **V1 velocity** if you want it. With more voices there are the same for **V2** and on.
 3. Connect the pitch to the oscillator's 1 V/octave input and the gate to the envelope, and play a clip.
 
 | Setting | |
@@ -54,7 +54,7 @@ Evenflow sends a constant 0 V for the reference note, so tune the oscillator to 
 
 ## Send a steady or moving voltage
 
-Click **+ CV level** in the chain of any track, choose the output, and set the level in volts. Click **Map** on an LFO and then **Map here** on the device, and the LFO becomes a modulation source for your rack.
+Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then **Map here** on the device, and the LFO becomes a modulation source for your rack. How far it moves the voltage is the amount of the [mapping](modulation.md): make it smaller to turn the LFO down, and negative to invert it.
 
 The sound and the notes of the track pass through the device unchanged.
 
@@ -62,12 +62,12 @@ The sound and the notes of the track pass through the device unchanged.
 
 ![A clock device with its reset and run outputs](pictures/cv-clock.png)
 
-Click **+ Clock** in the chain of any track and choose the output.
+Click **+ Device** in the chain of any track, pick **Clock** and choose the output.
 
 | Setting | |
 | --- | --- |
 | Rate | The pulses in a quarter note (PPQ). 4 gives sixteenth notes, which most sequencers expect |
-| Pulse width | As a share of the time between pulses, or in milliseconds |
+| **Pulse width** | As a share of the time between pulses, or in milliseconds: **Width in** says which |
 | **Reset** | A second output: one pulse when the transport starts, and when you move in the song |
 | **Run** | A third output: high while the transport runs |
 

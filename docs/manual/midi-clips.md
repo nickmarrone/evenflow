@@ -5,7 +5,7 @@ A MIDI Track plays notes through an Instrument, or sends them to another device.
 ## Make a MIDI Track sound
 
 1. Click **+ Track** and choose **Add MIDI Track**.
-2. In the detail area, find the card **Instrument**, click **Choose...** and pick an instrument plugin. If the list is empty, see [Plugins](plugins.md#find-your-plugins).
+2. In the detail area, click **+ Device** and pick an instrument plugin. If the list is empty, see [Plugins](plugins.md#find-your-plugins).
 3. Click an empty Slot of the track. It gets an empty clip of one bar, and the detail area shows the note editor.
 4. Double-click in the editor to add some notes, then click the clip's triangle in the Grid.
 

@@ -7,6 +7,9 @@
 #include "preset_menu.hpp"
 
 #include "choice_box.hpp"
+#include "control_cell.hpp"
+#include "device_card.hpp"
+#include "fold_button.hpp"
 #include "keyboard_focus.hpp"
 #include "meter_bar.hpp"
 #include "painted_parts.hpp"
@@ -15,6 +18,7 @@
 #include "modulated_control.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/chain_layout.hpp>
 #include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/meter_model.hpp>
@@ -27,6 +31,7 @@
 #include <cstdint>
 #include <limits>
 #include <exception>
+#include <initializer_list>
 #include <utility>
 
 namespace evenflow::app {
@@ -34,37 +39,13 @@ namespace evenflow::app {
 namespace {
 
 constexpr int refreshes_per_second = 5;
-constexpr int left_width = 168;
 constexpr const char* select_hint = "Select a track, or Main, to see its chain.";
-constexpr int add_width = 190;
 constexpr int row_height = 24;
-constexpr int parameters_width = 100;
-constexpr int editor_width = 60;
-constexpr int outputs_width = 84;
 constexpr int gap = 6;
+constexpr int heading_height = 22;
 constexpr int power_width = 48;
 constexpr int move_width = 28;
-constexpr int instrument_width = 476;
 constexpr int presets_width = 64;
-constexpr int midi_out_width = 220;
-constexpr int midi_in_width = 270;
-constexpr int channel_width = 64;
-constexpr int effect_width = 426;
-constexpr int built_in_effect_width = 240;
-constexpr int effect_setting_width = 217;
-constexpr int effect_setting_label_width = 76;
-constexpr int effect_setting_now_width = 60;
-constexpr int sidechain_width = 400;
-constexpr int sidechain_caption_width = 130;
-constexpr int sidechain_tap_width = 128;
-constexpr int listen_width = 60;
-constexpr int cv_width = 300;
-constexpr int clock_width = 420;
-constexpr int clock_reset_run_width = 360;
-constexpr int pitch_gate_outputs_width = 420;
-constexpr int pitch_gate_voices_width = 220;
-constexpr int setting_label_width = 62;
-constexpr int setting_width = 214;
 constexpr int stack_width = 420;
 constexpr int path_width = 620;
 constexpr int layer_width = 420;
@@ -107,7 +88,7 @@ juce::String numbered(const juce::String& kind, std::size_t index)
 juce::String added_card(const ChainModel::View& before, const ChainModel::View& after)
 {
     if (after.pitch_gate && !before.pitch_gate) {
-        return "Pitch and gate";
+        return "Instrument";
     }
     if (after.instrument_stack && !before.instrument_stack) {
         return "Instrument";
@@ -140,8 +121,9 @@ std::string structure_of(const ChainModel::View& view)
     if (view.instrument_stack) {
         key += " t" + std::to_string(static_cast<std::uint64_t>(view.instrument_stack->id));
     }
-    if (view.instrument_sidechain.shown) {
-        key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device)) + "s";
+    if (view.instrument) {
+        key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device))
+               + (view.instrument_sidechain.shown ? "s" : "");
     }
     // Inside a Stack: the Layer shown, and its Stack's Layers (UI-32).
     key += " l" + std::to_string(static_cast<std::uint64_t>(view.target.layer));
@@ -168,10 +150,11 @@ std::string structure_of(const ChainModel::View& view)
 // device has no such output now, and a menu of the others under it when clicked.
 class CvOutputButton final : public juce::TextButton {
 public:
-    // `label` goes before the output's name ("Gate: CV 2"), if there is one.
-    explicit CvOutputButton(juce::String label = {}) : label_(std::move(label))
+    // `title` says what is sent there; the button says where: `none` for nowhere.
+    explicit CvOutputButton(const juce::String& title = "Output", juce::String none = "No output")
+        : none_(std::move(none))
     {
-        setTitle(label_.isEmpty() ? juce::String("Output") : label_ + " output");
+        setTitle(title);
     }
 
     void update(const ChainModel::CvOutputView& output, const std::vector<CvOutputChoice>& choices)
@@ -181,10 +164,10 @@ public:
         for (const CvOutputChoice& choice : choices) {
             names_.push_back(choice.name);
         }
-        const juce::String name = !output.name     ? (label_.isEmpty() ? "No output" : "none")
+        const juce::String name = !output.name     ? none_
                                   : !output.found ? juce::String(*output.name) + " (missing)"
                                                   : juce::String(*output.name);
-        setButtonText(label_.isEmpty() ? name : label_ + ": " + name);
+        setButtonText(name);
         setColour(textColourOffId, output.found ? getLookAndFeel().findColour(textColourOffId)
                                                 : parts::to_juce(look::warning));
     }
@@ -193,7 +176,7 @@ public:
     [[nodiscard]] const std::optional<std::string>& current() const { return current_; }
 
 private:
-    juce::String label_;
+    juce::String none_;
     std::vector<std::string> names_;
     std::optional<std::string> current_;
 };
@@ -221,7 +204,7 @@ public:
             done({});
         }
     }
-    void show_selected(const std::vector<engine::DeviceId>& devices)
+    virtual void show_selected(const std::vector<engine::DeviceId>& devices)
     {
         const bool selected = device() != engine::DeviceId{}
                               && std::ranges::find(devices, device()) != devices.end();
@@ -229,6 +212,13 @@ public:
             selected_ = selected;
             repaint();
         }
+    }
+
+    void paint_caption(juce::Graphics& g) const
+    {
+        g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
+        g.setColour(parts::to_juce(warning_ ? look::warning : look::ink));
+        g.drawText(caption_, caption_area(), juce::Justification::centredLeft, true);
     }
 
     void paint(juce::Graphics& g) override
@@ -263,8 +253,16 @@ public:
         return parts;
     }
 
-    [[nodiscard]] virtual int width() const = 0;
+    [[nodiscard]] virtual int width() const { return 0; }
     [[nodiscard]] virtual int height() const { return ChainView::card_height; }
+    // What it has to show, and where that goes: the row of cards works it out (UI-81). A
+    // card of the old kind has a size of its own.
+    [[nodiscard]] virtual CardContent content() const { return {.least = width()}; }
+    [[nodiscard]] virtual bool is_device_card() const { return false; }
+    // For the strip of the whole chain.
+    [[nodiscard]] virtual juce::String short_name() const { return getTitle(); }
+    [[nodiscard]] virtual bool is_on() const { return true; }
+    virtual void place_on(const CardPlan& /*plan*/) {}
     // Brings the card's text and controls up to date with the model.
     virtual void update(const ChainModel::View& view) = 0;
 
@@ -279,21 +277,6 @@ protected:
     }
     [[nodiscard]] virtual juce::Rectangle<int> caption_area() const { return first_row(); }
 
-    // The button of a plugin's further outputs (PLG-61, PLG-62), at the end of the first
-    // row, for a plugin that has any. The caption goes beside it.
-    void add_outputs_button(juce::TextButton& button)
-    {
-        add_button(button, "Says how many of the plugin's further outputs are not heard, and "
-                           "adds tracks for them");
-        button.setVisible(false);
-    }
-    void show_outputs_button(juce::TextButton& button, const ChainModel::OutputsView& outputs)
-    {
-        if (button.isVisible() != (outputs.count > 0)) {
-            button.setVisible(outputs.count > 0);
-            repaint();
-        }
-    }
     // The button of the device's presets (DEV-3), in the first row, `before` its end.
     void add_presets_button(juce::TextButton& button)
     {
@@ -307,15 +290,9 @@ protected:
     {
         button.setBounds(first_row().withTrimmedRight(before).removeFromRight(presets_width));
     }
-    void place_outputs_button(juce::TextButton& button) const
-    {
-        button.setBounds(first_row().removeFromRight(outputs_width));
-    }
-    [[nodiscard]] juce::Rectangle<int> beside(const juce::TextButton& button) const
-    {
-        return first_row().withTrimmedRight(button.isVisible() ? outputs_width + gap : 0);
-    }
 
+    [[nodiscard]] const juce::String& caption() const { return caption_; }
+    [[nodiscard]] bool caption_warns() const { return warning_; }
     void set_caption(const juce::String& caption, bool warning)
     {
         if (caption != caption_ || warning != warning_) {
@@ -357,11 +334,30 @@ protected:
     {
         owner_.show_parameters(device, title);
     }
-    void show_outputs(juce::Component& under, engine::DeviceId device)
-    {
-        owner_.show_outputs(under, target_, device);
-    }
+    [[nodiscard]] ParameterSource parameter_source() const { return owner_.modulation_.parameter_source(); }
     void show_editor(engine::DeviceId device) { done(owner_.editors_.open(device)); }
+    [[nodiscard]] bool is_selected() const { return selected_; }
+    [[nodiscard]] bool is_folded(const std::string& what) const { return owner_.folded_.contains(what); }
+    void fold(const std::string& what, bool folded)
+    {
+        if (folded) {
+            owner_.folded_.insert(what);
+        } else {
+            owner_.folded_.erase(what);
+        }
+        done({});
+    }
+    // The first time this part is shown: a rebuilt card stays as the user has left it.
+    void start_folded(const std::string& what, bool folded)
+    {
+        if (owner_.met_.insert(what).second && folded) {
+            owner_.folded_.insert(what);
+        }
+    }
+    void drag_device(engine::DeviceId device, juce::Point<int> at, bool dropped)
+    {
+        owner_.drag_device(target_, device, at, dropped);
+    }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     PickName chosen, const TrackItems& tracks = {})
@@ -394,153 +390,443 @@ std::vector<std::string> channel_names()
     return names;
 }
 
-// A MIDI Track's Instrument (TRK-1, PLG-4).
-// The two buttons of a card for states A and B (DEV-1): one shows the state its device is
-// in and goes to the other, one makes the other the same.
-class StateButtons {
+juce::Rectangle<int> rectangle(const FrameArea& area)
+{
+    return {area.x, area.y, area.width, area.height};
+}
+
+// What a Device is known by while the app runs: which cards are open is not saved (UI-81).
+std::string key_of(engine::DeviceId device)
+{
+    return std::to_string(static_cast<std::uint64_t>(device));
+}
+
+// A row of a card: a name at the left, and a control that fills what is left of it.
+class NamedRow final : public juce::Component {
 public:
-    static constexpr int width = 30 + 44;
-
-    void show(bool in_b, bool enabled)
+    NamedRow(const juce::String& name, juce::Component& control, int width = 0)
+        : name_(name), control_(control), width_(width)
     {
-        change.setButtonText(in_b ? "B" : "A");
-        copy.setButtonText(in_b ? "> A" : "> B");
-        change.setEnabled(enabled);
-        copy.setEnabled(enabled);
-    }
-    void place(juce::Rectangle<int> area)
-    {
-        change.setBounds(area.removeFromLeft(30));
-        copy.setBounds(area);
+        setInterceptsMouseClicks(false, true);
+        addAndMakeVisible(control_);
     }
 
-    juce::TextButton change{"A"};
-    juce::TextButton copy{"> B"};
-};
+    // Takes the control, for one that was made part of the card after this.
+    void adopt() { addAndMakeVisible(control_); }
 
-class InstrumentCard final : public Card {
-public:
-    InstrumentCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    // Room at the right end for something else.
+    void keep(int room)
     {
-        add_button(pick_, "Picks the Instrument this MIDI Track plays through", "Choose");
-        pick_.onClick = [this] { show_instruments(pick_); };
-        add_presets_button(presets_);
-        add_button(remove_, "Takes the Instrument off this MIDI Track");
-        remove_.onClick = [this] {
-            done(pitch_gate_ ? model().remove_pitch_gate_device(target_)
-                             : model().remove_instrument(target_));
-        };
-        add_button(parameters_, "Lists the Instrument's parameters, to search and change them");
-        parameters_.onClick = [this] {
-            if (crashed_) {
-                done(model().reload_plugin(target_, device_));
-            } else {
-                show_parameters(device_, plugin_);
-            }
-        };
-        add_button(editor_, "Opens the Instrument's own window");
-        editor_.onClick = [this] { show_editor(device_); };
-        add_outputs_button(outputs_);
-        outputs_.onClick = [this] { show_outputs(outputs_, device_); };
-        add_button(power_, "Switches the Instrument off: it then plays nothing and is not run",
-                   "Power");
-        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
-        add_button(states_.change, "Goes from one of the device's two states to the other",
-                   "State A or B");
-        states_.change.onClick = [this] { done(model().switch_state(target_, device_)); };
-        add_button(states_.copy, "Makes the other state the same as this one",
-                   "Copy to the other state");
-        states_.copy.onClick = [this] { done(model().copy_to_other_state(target_, device_)); };
+        if (room != room_) {
+            room_ = room;
+            resized();
+        }
     }
 
-    int width() const override { return instrument_width; }
-    engine::DeviceId device() const override { return device_; }
-
-    void update(const ChainModel::View& view) override
+    void paint(juce::Graphics& g) override
     {
-        pitch_gate_ = view.pitch_gate.has_value();
-        enabled_ = view.instrument_enabled;
-        power_.setButtonText(enabled_ ? "On" : "Off");
-        power_.setEnabled(view.instrument.has_value());
-        show_outputs_button(outputs_, view.instrument_outputs);
-        states_.show(view.instrument_in_b, view.instrument.has_value());
-        presets_.setEnabled(view.instrument.has_value());
-        if (pitch_gate_) {
-            // The device makes CV, not sound: it has no parameters to list and
-            // nothing to switch off.
-            set_caption("Instrument: pitch and gate device (CV)", false);
-            pick_.setButtonText("Replace...");
-            remove_.setEnabled(true);
-            device_ = view.pitch_gate->id;
-            plugin_.clear();
-            crashed_ = false;
-            parameters_.setButtonText("Parameters...");
-            parameters_.setEnabled(false);
-            editor_.setEnabled(false);
-            return;
-        }
-        if (view.instrument) {
-            set_caption("Instrument: " + juce::String(view.instrument->text)
-                            + (enabled_ ? "" : " (off)"),
-                        needs_attention(*view.instrument));
-        } else {
-            set_caption("Instrument: none", false);
-        }
-        pick_.setButtonText(view.instrument ? "Replace..." : "Choose...");
-        remove_.setEnabled(view.instrument.has_value());
-        device_ = view.instrument_device;
-        plugin_ = view.instrument ? view.instrument->text : std::string{};
-        crashed_ = view.instrument && view.instrument->state == InstrumentStatus::State::crashed;
-        if (view.instrument) {
-            show_parameters_or_reload(parameters_, *view.instrument);
-        } else {
-            parameters_.setButtonText("Parameters...");
-            parameters_.setEnabled(false);
-        }
-        editor_.setEnabled(view.instrument && runs(*view.instrument));
+        g.setFont(parts::font());
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(name_, name_area_, juce::Justification::centredLeft, true);
     }
 
     void resized() override
     {
-        auto row = second_row();
-        power_.setBounds(row.removeFromLeft(power_width));
-        row.removeFromLeft(gap);
-        pick_.setBounds(row.removeFromLeft(110));
-        row.removeFromLeft(gap);
-        remove_.setBounds(row.removeFromLeft(80));
-        row.removeFromLeft(gap);
-        parameters_.setBounds(row.removeFromLeft(parameters_width));
-        row.removeFromLeft(gap);
-        editor_.setBounds(row.removeFromLeft(editor_width));
-        place_outputs_button(outputs_);
-        // The second row is full. Beside "Outputs...", whether that is shown or not.
-        states_.place(first_row()
-                          .withTrimmedRight(outputs_width + gap)
-                          .removeFromRight(StateButtons::width));
-        place_presets_button(presets_, outputs_width + gap + StateButtons::width + gap);
+        auto area = getLocalBounds().withTrimmedRight(room_);
+        const int name = juce::roundToInt(parts::width_of(name_, parts::font())) + 6;
+        const int most = std::max(0, area.getWidth() - (width_ > 0 ? width_ : 64));
+        name_area_ = area.removeFromLeft(std::min(name, most));
+        const auto control = width_ > 0 ? area.removeFromRight(width_) : area;
+        control_.setBounds(control.withSizeKeepingCentre(control.getWidth(), 26));
+    }
+
+private:
+    juce::String name_;
+    juce::Rectangle<int> name_area_;
+    juce::Component& control_;
+    int width_;
+    int room_ = 0;
+};
+
+// One setting of an effect of Evenflow's own (FX-8), in a cell: a slider with its value over
+// it, a switch or a list, made from the effect's table.
+class SettingCell final : public juce::Component, public juce::SettableTooltipClient {
+public:
+    using Setting = ChainModel::EffectSettingView;
+
+    // `shown_name` is what it says; its own name is the setting's.
+    SettingCell(const Setting& setting, const juce::String& shown_name)
+    {
+        setInterceptsMouseClicks(false, true);
+        const juce::String name(setting.name);
+        switch (setting.type) {
+        case Setting::Type::flag:
+            toggle_ = std::make_unique<juce::ToggleButton>();
+            toggle_->onClick = [this] { tell(toggle_->getToggleState() ? 1.0 : 0.0, {}); };
+            row_ = std::make_unique<NamedRow>(shown_name, *toggle_, 34);
+            break;
+        case Setting::Type::list:
+            list_ = std::make_unique<ChoiceBox>();
+            for (std::size_t n = 0; n < setting.choices.size(); ++n) {
+                list_->addItem(juce::String(setting.choices[n]), static_cast<int>(n) + 1);
+            }
+            list_->on_choice = [this] { tell(list_->getSelectedId() - 1, {}); };
+            row_ = std::make_unique<NamedRow>(shown_name, *list_);
+            break;
+        case Setting::Type::number:
+        case Setting::Type::decibels:
+            number_ = std::make_unique<ControlCell>(shown_name, setting.control);
+            number_->slider().setTooltip(name + "; double-click for the default");
+            number_->on_change = [this] { tell(number_->slider().getValue(), number_->slider().gesture()); };
+            addAndMakeVisible(*number_);
+            break;
+        }
+        if (row_) {
+            addAndMakeVisible(*row_);
+        }
+        control().setTitle(name);
+        keep_focus_away(control());
+        modulated_.now.setTitle(name + " now");
+        addChildComponent(modulated_.now);
+        // Over the control while a Source is picked to map (MOD-10).
+        modulated_.map.setTitle("Map " + name);
+        modulated_.map.setTooltip("Modulates this setting with the Source picked");
+        modulated_.map.onClick = [this] {
+            if (on_map) {
+                on_map();
+            }
+        };
+        addChildComponent(modulated_.map);
+    }
+
+    std::function<void(double, Gesture)> on_set;
+    std::function<void()> on_map;
+
+    void show(const Setting& setting, bool mapping)
+    {
+        const bool mappable = mapping && setting.modulatable;
+        const NowText text = [&](double value) { return text_of(setting, value); };
+        bool moved = false;
+        if (number_) {
+            number_->follow(setting.value);
+            moved = modulated_.show(number_->slider(), setting.modulation, text, mappable);
+            number_->setEnabled(number_->slider().isEnabled());
+        } else {
+            if (toggle_) {
+                toggle_->setToggleState(setting.value >= 0.5, juce::dontSendNotification);
+            } else {
+                list_->follow(static_cast<int>(setting.value) + 1);
+            }
+            moved = modulated_.show(control(), setting.modulation, text, mappable);
+        }
+        if (moved) {
+            resized();
+        }
+    }
+
+    void resized() override
+    {
+        const auto area = getLocalBounds();
+        const bool moves = modulated_.now.isVisible();
+        if (number_) {
+            number_->keep(moves ? now_width : 0);
+            number_->setBounds(area);
+            modulated_.now.setBounds(area.withTrimmedTop(18).removeFromRight(now_width));
+            modulated_.map.setBounds(area.withTrimmedTop(16));
+        } else {
+            row_->keep(moves ? now_width : 0);
+            row_->setBounds(area);
+            modulated_.now.setBounds(area.withTrimmedLeft(area.getWidth() - now_width));
+            modulated_.map.setBounds(area.withTrimmedLeft(area.getWidth() / 2).reduced(0, 4));
+        }
+    }
+
+private:
+    static constexpr int now_width = 54;
+
+    [[nodiscard]] juce::Component& control() const
+    {
+        return number_   ? static_cast<juce::Component&>(number_->slider())
+               : toggle_ ? static_cast<juce::Component&>(*toggle_)
+                         : static_cast<juce::Component&>(*list_);
+    }
+
+    void tell(double value, Gesture gesture)
+    {
+        if (on_set) {
+            on_set(value, gesture);
+        }
+    }
+
+    // What the setting's value is now, in words.
+    [[nodiscard]] juce::String text_of(const Setting& setting, double value) const
+    {
+        if (number_) {
+            return number_->slider().getTextFromValue(value);
+        }
+        if (toggle_) {
+            return value >= 0.5 ? "On" : "Off";
+        }
+        const auto choice = static_cast<std::size_t>(std::max(value, 0.0));
+        return choice < setting.choices.size() ? juce::String(setting.choices[choice])
+                                               : juce::String();
+    }
+
+    std::unique_ptr<ControlCell> number_;
+    std::unique_ptr<juce::ToggleButton> toggle_;
+    std::unique_ptr<ChoiceBox> list_;
+    std::unique_ptr<NamedRow> row_;
+    ModulatedControl modulated_;
+};
+
+// The settings of an effect of Evenflow's own that are in one part of its card. It covers
+// that part, and lets the mouse through beside them.
+class SettingCells final : public Card {
+public:
+    using Setting = ChainModel::EffectSettingView;
+
+    SettingCells(ChainView& owner, const ChainModel::Target& target, engine::DeviceId effect)
+        : Card(owner, target), effect_(effect)
+    {
+        setInterceptsMouseClicks(false, true);
+    }
+
+    // For settings that are not those of an effect of Evenflow's own: what to do in place of
+    // setting and mapping those. Each returns a message for the user, or an empty string.
+    std::function<std::string(std::size_t setting, double value, Gesture gesture)> change;
+    std::function<std::string(std::size_t setting)> on_map;
+
+    // The next show() makes every cell anew.
+    void forget() { which_.clear(); }
+
+    // `which` of `settings` it shows, said without `prefix`.
+    void show(const std::vector<Setting>& settings, const std::vector<std::size_t>& which,
+              const juce::String& prefix = {})
+    {
+        if (which != which_ || which.size() != cells_.size()) {
+            which_ = which;
+            cells_.clear();
+            for (const std::size_t setting : which) {
+                const juce::String name(settings.at(setting).name);
+                auto cell = std::make_unique<SettingCell>(
+                    settings[setting], name.startsWith(prefix) ? name.substring(prefix.length()) : name);
+                cell->on_set = [this, setting](double value, Gesture gesture) {
+                    set(setting, value, gesture);
+                };
+                cell->on_map = [this, setting] {
+                    done(on_map ? on_map(setting)
+                                : modulation().click_effect_setting(effect_, setting));
+                };
+                addAndMakeVisible(*cell);
+                cells_.push_back(std::move(cell));
+            }
+            put_cells(); // others may stand where these stood
+        }
+        for (std::size_t n = 0; n < cells_.size(); ++n) {
+            cells_[n]->show(settings.at(which_[n]), modulation().mapping());
+        }
+    }
+
+    // Where they go, from its own corner; it uses those from `first` on.
+    void place_cells(const std::vector<FrameArea>& places, std::size_t first)
+    {
+        places_ = places;
+        first_ = first;
+        put_cells();
+    }
+
+    [[nodiscard]] std::size_t count() const { return cells_.size(); }
+    void update(const ChainModel::View&) override {}
+    void paint(juce::Graphics&) override {}
+
+private:
+    void put_cells()
+    {
+        for (std::size_t n = 0; n < cells_.size() && first_ + n < places_.size(); ++n) {
+            cells_[n]->setBounds(rectangle(places_[first_ + n]));
+        }
+    }
+
+    void set(std::size_t setting, double value, Gesture gesture)
+    {
+        const std::string message =
+            change ? change(setting, value, gesture)
+                   : model().set_effect_setting(target_, effect_, setting, value, gesture);
+        if (message != said_) {
+            said_ = message;
+            done(message);
+        }
+    }
+
+    engine::DeviceId effect_;
+    std::vector<std::size_t> which_;
+    std::vector<std::unique_ptr<SettingCell>> cells_;
+    std::vector<FrameArea> places_;
+    std::size_t first_ = 0;
+    std::string said_;
+};
+
+// What a Device listens to besides the sound it plays (SIDE-1..5): a part that folds out at
+// the right of its card, with the settings of an effect of Evenflow's own that are about it.
+class SidechainPart final : public Card {
+public:
+    SidechainPart(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device), key_(key_of(device) + " sidechain"),
+          settings_(owner, target, device)
+    {
+        add_button(source_, "The track this device listens to", "Source");
+        source_.onClick = [this] {
+            const auto choose = [chain = &model(), target = target_,
+                                 device = device_](std::optional<engine::TrackId> source) {
+                return chain->set_sidechain_source(target, device, source);
+            };
+            show_names(source_, {}, std::nullopt, "None: only what it plays",
+                       [choose](const std::optional<std::string>&) { return choose({}); },
+                       {.tracks = model().sidechain_tracks(),
+                        .current = current_,
+                        .chosen = choose});
+        };
+        add_button(listen_, "Plays what this device listens to in place of its output");
+        listen_.onClick = [this] {
+            done(model().listen_to_sidechain(target_, device_, !listen_.getToggleState()));
+        };
+        tap_.setTitle("Tap point");
+        tap_.setTooltip("Where the audio is taken from that track");
+        tap_.offer(tap_names(), 1);
+        tap_.on_choice = [this] {
+            done(model().set_sidechain_tap(target_, device_, tap_of(tap_.getSelectedId())));
+        };
+        keep_focus_away(tap_);
+        source_row_.adopt();
+        gain_.slider().setTooltip("How loud this device hears that track; double-click for 0 dB");
+        gain_.on_change = [this] {
+            done(model().set_sidechain_gain(target_, device_, gain_.slider().getValue(),
+                                            gain_.slider().gesture()));
+        };
+        keep_focus_away(gain_.slider());
+        fold_.onClick = [this] { fold(key_, !folded_); };
+        fold_.setMouseClickGrabsKeyboardFocus(false);
+        fold_.setWantsKeyboardFocus(false);
+        for (juce::Component* const part :
+             std::initializer_list<juce::Component*>{&settings_, &source_row_, &tap_row_, &gain_, &fold_}) {
+            addAndMakeVisible(part);
+        }
+    }
+
+    static constexpr std::size_t own_rows = 4; // Source, Tap point, Gain, Listen
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        return {{.role = "text", .name = "Heading", .value = caption(), .bounds = caption_area()}};
+    }
+
+    [[nodiscard]] CardFold fold_content() const
+    {
+        return {.folded = folded_, .settings = own_rows + settings_.count()};
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const bool effect = found != view.effects.end();
+        const ChainModel::SidechainView& sidechain =
+            effect ? found->sidechain : view.instrument_sidechain;
+        // One that listens to nothing starts folded.
+        if (!std::exchange(met_, true)) {
+            start_folded(key_, !sidechain.source.has_value());
+        }
+        folded_ = is_folded(key_);
+        fold_.show("Sidechain", folded_);
+        set_caption(sidechain.late ? "Sidechain: 1 block late" : "Sidechain", sidechain.late);
+        current_ = sidechain.source;
+        source_.setButtonText(current_ ? utf8(sidechain.track) : juce::String("No source"));
+        tap_.follow(tap_item(sidechain.tap));
+        gain_.follow(sidechain.gain);
+        listen_.setToggleState(sidechain.listening, juce::dontSendNotification);
+        listen_.setEnabled(current_.has_value());
+        tap_.setEnabled(current_.has_value());
+        gain_.setEnabled(current_.has_value());
+        gain_.slider().setEnabled(current_.has_value());
+        if (effect && found->built_in) {
+            settings_.show(found->settings, sidechain_settings(*found), "Sidechain ");
+        }
+    }
+
+    static std::vector<std::size_t> sidechain_settings(const ChainModel::EffectView& effect)
+    {
+        std::vector<std::size_t> which;
+        for (std::size_t n = 0; n < effect.settings.size(); ++n) {
+            if (effect.settings[n].name.starts_with("Sidechain ")) {
+                which.push_back(n);
+            }
+        }
+        return which;
+    }
+
+    // `plan` is from the corner of the card it is on.
+    void place_fold(const FoldPlan& plan)
+    {
+        setBounds(rectangle(plan.area));
+        fold_.setBounds(getWidth() - 30, 3, 26, 26);
+        std::vector<FrameArea> places = plan.settings;
+        for (FrameArea& place : places) {
+            place.x -= plan.area.x;
+            place.y -= plan.area.y;
+        }
+        const bool open = !places.empty();
+        for (juce::Component* const part :
+             std::initializer_list<juce::Component*>{&settings_, &source_row_, &tap_row_, &gain_, &listen_}) {
+            part->setVisible(open);
+        }
+        if (open) {
+            source_row_.setBounds(rectangle(places[0]));
+            tap_row_.setBounds(rectangle(places[1]));
+            gain_.setBounds(rectangle(places[2]));
+            listen_.setBounds(rectangle(places[3]).reduced(0, 4));
+            settings_.setBounds(getLocalBounds());
+            settings_.place_cells(places, own_rows);
+        }
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        parts::paint_shape(g, getLocalBounds().toFloat(), {.fill = look::bar}, 4.0F);
+        const auto font = parts::font(look::usual_text, parts::Weight::semi_bold);
+        g.setFont(font);
+        g.setColour(parts::to_juce(caption_warns() ? look::warning : look::ink));
+        if (!folded_) {
+            g.drawText(caption(), caption_area(), juce::Justification::centredLeft, true);
+            return;
+        }
+        const juce::Graphics::ScopedSaveState state(g);
+        g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi)
+                           .translated(0.0F, static_cast<float>(getHeight())));
+        g.drawText(caption(), juce::Rectangle<int>(8, 0, getHeight() - 44, getWidth()),
+                   juce::Justification::centredLeft, true);
     }
 
 protected:
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
-        return first_row().withTrimmedRight(outputs_width + gap + StateButtons::width + gap
-                                            + presets_width + gap);
+        return folded_ ? getLocalBounds().withTrimmedTop(32)
+                       : getLocalBounds().removeFromTop(32).withTrimmedLeft(12).withTrimmedRight(34);
     }
 
 private:
-    juce::TextButton outputs_{"Outputs..."};
-    juce::TextButton pick_{"Choose..."};
-    juce::TextButton remove_{"Remove"};
-    juce::TextButton parameters_{"Parameters..."};
-    juce::TextButton editor_{"Editor"};
-    juce::TextButton power_{"On"};
-    StateButtons states_;
-    juce::TextButton presets_{"Presets"};
-    engine::DeviceId device_{};
-    bool enabled_ = true;
-    bool pitch_gate_ = false;
-    bool crashed_ = false;
-    std::string plugin_;
+    engine::DeviceId device_;
+    std::string key_;
+    std::optional<engine::TrackId> current_;
+    juce::TextButton source_{"No source"};
+    juce::TextButton listen_{"Listen"};
+    ChoiceBox tap_;
+    NamedRow source_row_{"Source", source_};
+    NamedRow tap_row_{"Tap point", tap_};
+    ControlCell gain_{"Gain", ChainModel::sidechain_gain_control()};
+    FoldButton fold_{"Sidechain"};
+    SettingCells settings_;
+    bool folded_ = false;
+    bool met_ = false;
 };
 
 // What a MIDI Track plays live, and when it is heard (TRK-10, TRK-11).
@@ -595,14 +881,14 @@ public:
         };
     }
 
-    int width() const override { return midi_in_width; }
+    void paint(juce::Graphics& g) override { paint_caption(g); }
 
     void update(const ChainModel::View& view) override
     {
         const bool missing = !view.midi_input.port_found;
         current_ = view.midi_input.source;
         ports_ = view.midi_input_ports;
-        set_caption("MIDI in", missing);
+        set_caption("Notes in", missing);
         port_.setButtonText(current_.track   ? utf8(view.midi_input.track)
                             : !current_.port ? juce::String("All ports")
                             : missing        ? juce::String(*current_.port) + " (missing)"
@@ -615,12 +901,19 @@ public:
 
     void resized() override
     {
-        auto row = second_row();
-        monitor_.setBounds(row.removeFromRight(power_width));
-        row.removeFromRight(gap);
-        channel_.setBounds(row.removeFromRight(channel_width));
-        row.removeFromRight(gap);
-        port_.setBounds(row);
+        auto area = getLocalBounds().withTrimmedTop(heading_height);
+        port_.setBounds(area.removeFromTop(26));
+        area.removeFromTop(4);
+        auto row = area.removeFromTop(26);
+        monitor_.setBounds(row.removeFromRight(46));
+        row.removeFromRight(4);
+        channel_.setBounds(row);
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return getLocalBounds().withHeight(heading_height);
     }
 
 private:
@@ -674,7 +967,18 @@ public:
         };
     }
 
-    int width() const override { return midi_out_width; }
+    static constexpr int wanted_height = 100;
+
+    void paint(juce::Graphics& g) override
+    {
+        paint_caption(g);
+        if (!in_use_) {
+            g.setFont(parts::font(look::smallest_text));
+            g.setColour(parts::to_juce(look::muted));
+            g.drawText("The Instrument plays", getLocalBounds().withTrimmedTop(80).withHeight(18),
+                       juce::Justification::centredLeft, true);
+        }
+    }
 
     void update(const ChainModel::View& view) override
     {
@@ -682,8 +986,11 @@ public:
         ports_ = view.midi_output_ports;
         current_ = output.target;
         const bool missing = output.target && !output.port_found;
-        set_caption(output.in_use ? "MIDI out" : "MIDI out: the Instrument plays",
-                    missing);
+        if (in_use_ != output.in_use) {
+            in_use_ = output.in_use;
+            repaint();
+        }
+        set_caption("Notes out", missing);
         port_.setButtonText(!current_         ? juce::String("No port")
                             : current_->track ? utf8(output.track)
                             : missing         ? juce::String(current_->port) + " (missing)"
@@ -695,10 +1002,16 @@ public:
 
     void resized() override
     {
-        auto row = second_row();
-        channel_.setBounds(row.removeFromRight(channel_width));
-        row.removeFromRight(gap);
-        port_.setBounds(row);
+        auto area = getLocalBounds().withTrimmedTop(heading_height);
+        port_.setBounds(area.removeFromTop(26));
+        area.removeFromTop(4);
+        channel_.setBounds(area.removeFromTop(26));
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return getLocalBounds().withHeight(heading_height);
     }
 
 private:
@@ -715,391 +1028,49 @@ private:
     juce::TextButton channel_{"Ch 1"};
     std::vector<std::string> ports_;
     std::optional<engine::MidiOutputTarget> current_;
+    bool in_use_ = true;
 };
 
-// How many voices the pitch and gate device has (CV-10), and which of them plays
-// a new note (CV-15).
-class PitchGateVoicesCard final : public Card {
+// What notes a MIDI Track takes, and where it sends them (UI-83): the first card of its chain.
+class NotesCard final : public Card {
 public:
-    PitchGateVoicesCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    NotesCard(ChainView& owner, const ChainModel::Target& target)
+        : Card(owner, target), in_(owner, target), out_(owner, target)
     {
-        add_button(count_, "How many notes the device plays at once, each on outputs of its own; "
-                           "one voice plays the last note held",
-                   "Voices");
-        count_.onClick = [this] {
-            std::vector<std::string> counts;
-            for (std::size_t count = 1; count <= engine::PitchGateDevice::max_voices; ++count) {
-                counts.push_back(std::to_string(count));
-            }
-            show_names(count_, counts, std::to_string(current_count_), {},
-                       [chain = &model(), target = target_](const std::optional<std::string>& count) {
-                           return count ? chain->set_pitch_gate_voices(
-                                              target, static_cast<std::size_t>(
-                                                          juce::String(*count).getIntValue()))
-                                        : std::string{};
-                       });
-        };
-        add_button(allocation_, "Which free voice plays a new note. Rotate: the next in turn. "
-                                "Reuse: the one that last played the same pitch. Lowest: the "
-                                "lowest numbered",
-                   "Voice allocation");
-        allocation_.onClick = [this] {
-            std::vector<std::string> names;
-            for (const auto& [allocation, name] : allocations) {
-                names.emplace_back(name);
-            }
-            show_names(allocation_, names, name_of(current_allocation_), {},
-                       [chain = &model(), target = target_](const std::optional<std::string>& chosen) {
-                           for (const auto& [allocation, name] : allocations) {
-                               if (chosen == name) {
-                                   return chain->set_voice_allocation(target, allocation);
-                               }
-                           }
-                           return std::string{};
-                       });
-        };
+        in_.setTitle("MIDI in");
+        out_.setTitle("MIDI out");
+        addChildComponent(in_);
+        addChildComponent(out_);
     }
 
-    int width() const override { return pitch_gate_voices_width; }
-
+    CardContent content() const override { return {.least = 128}; }
+    bool is_device_card() const override { return true; }
+    void place_on(const CardPlan&) override
+    {
+        auto area = getLocalBounds().reduced(8, 6);
+        if (in_.isVisible()) {
+            in_.setBounds(area.removeFromTop(heading_height + 56));
+            area.removeFromTop(8);
+        }
+        out_.setBounds(area.removeFromTop(MidiOutCard::wanted_height));
+    }
     void update(const ChainModel::View& view) override
     {
-        if (!view.pitch_gate) {
-            return;
-        }
-        current_count_ = view.pitch_gate->voices.size();
-        current_allocation_ = view.pitch_gate->allocation;
-        set_caption("Pitch and gate", false);
-        count_.setButtonText(current_count_ == 1 ? juce::String("1 voice")
-                                                 : juce::String(current_count_) + " voices");
-        allocation_.setButtonText(name_of(current_allocation_));
-        // One voice plays every note.
-        allocation_.setEnabled(current_count_ > 1);
+        in_.setVisible(view.midi_input.shown);
+        out_.setVisible(view.midi_output.shown);
+        in_.update(view);
+        out_.update(view);
     }
-
-    void resized() override
+    void paint(juce::Graphics& g) override
     {
-        auto row = second_row();
-        count_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
-        row.removeFromLeft(gap);
-        allocation_.setBounds(row);
+        parts::paint_shape(g, getLocalBounds().toFloat(), {.fill = look::panel}, 4.0F);
     }
 
 private:
-    static constexpr std::array<std::pair<engine::VoiceAllocation, const char*>, 3> allocations{
-        {{engine::VoiceAllocation::rotate, "Rotate"},
-         {engine::VoiceAllocation::reuse, "Reuse"},
-         {engine::VoiceAllocation::lowest, "Lowest"}}};
-    static const char* name_of(engine::VoiceAllocation wanted)
-    {
-        for (const auto& [allocation, name] : allocations) {
-            if (allocation == wanted) {
-                return name;
-            }
-        }
-        return "";
-    }
-
-    juce::TextButton count_{"1 voice"};
-    juce::TextButton allocation_{"Rotate"};
-    std::size_t current_count_ = 1;
-    engine::VoiceAllocation current_allocation_ = engine::VoiceAllocation::rotate;
+    MidiInCard in_;
+    MidiOutCard out_;
 };
 
-// Where one voice of the pitch and gate device sends its pitch, gate and
-// velocity (CV-10): a CV output each, or nowhere; and what modulation adds to the
-// pitch (CV-17).
-class PitchGateOutputsCard final : public Card {
-public:
-    PitchGateOutputsCard(ChainView& owner, const ChainModel::Target& target, std::size_t voice)
-        : Card(owner, target), voice_(voice)
-    {
-        set_up(pitch_, &engine::PitchGateVoiceOutputs::pitch,
-               "the pitch (1 V per octave) is sent to");
-        set_up(gate_, &engine::PitchGateVoiceOutputs::gate,
-               "the gate is sent to: high while a note is held");
-        set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
-               "the velocity is sent to; none sends no velocity");
-        added_.setJustificationType(juce::Justification::centredRight);
-        added_.setColour(juce::Label::textColourId, parts::to_juce(look::ink));
-        added_.setTitle("Added to the pitch");
-        added_.setTooltip("What modulation adds to the pitch, in semitones");
-        addChildComponent(added_);
-        // Over the pitch's button while a Source is picked to map (MOD-10).
-        add_button(map_, "Modulates this voice's pitch with the Source picked");
-        map_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
-        map_.setTitle("Map pitch");
-        map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
-        map_.setVisible(false);
-    }
-
-    int width() const override { return pitch_gate_outputs_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        if (!view.pitch_gate || voice_ >= view.pitch_gate->voices.size()) {
-            return;
-        }
-        device_ = view.pitch_gate->id;
-        const ChainModel::PitchGateVoiceView& voice = view.pitch_gate->voices[voice_];
-        pitch_.update(voice.pitch, view.cv_outputs);
-        gate_.update(voice.gate, view.cv_outputs);
-        velocity_.update(voice.velocity, view.cv_outputs);
-        set_caption("Voice " + juce::String(voice_ + 1) + ": CV outputs",
-                    !voice.pitch.found || !voice.gate.found || !voice.velocity.found);
-        // MOD-6: the value moving; there is no control to mark.
-        const ControlModulation& pitch = voice.pitch_modulation;
-        added_.setVisible(pitch.any());
-        if (pitch.any()) {
-            added_.setText(pitch.now ? "Pitch " + juce::String(*pitch.now >= 0.0 ? "+" : "")
-                                           + juce::String(*pitch.now, 2) + " st"
-                                     : juce::String("Pitch ~"),
-                           juce::dontSendNotification);
-        }
-        map_.setVisible(modulation().mapping());
-        // VOX-5: said before it is mapped.
-        const std::string voices =
-            modulation().mapped_voices(engine::VoicePitchDestination{device_, voice_});
-        map_.setButtonText("Map pitch" + juce::String(voices.empty() ? "" : ": " + voices));
-    }
-
-    void resized() override
-    {
-        added_.setBounds(first_row().removeFromRight(added_width));
-        auto row = second_row();
-        const int each = (row.getWidth() - 2 * gap) / 3;
-        map_.setBounds(row.withWidth(each));
-        pitch_.setBounds(row.removeFromLeft(each));
-        row.removeFromLeft(gap);
-        gate_.setBounds(row.removeFromLeft(each));
-        row.removeFromLeft(gap);
-        velocity_.setBounds(row);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
-    {
-        return first_row().withTrimmedRight(added_width);
-    }
-
-private:
-    static constexpr int added_width = 120;
-
-    void set_up(CvOutputButton& button, ChainModel::PitchGateOutput which,
-                const juce::String& what)
-    {
-        add_output_button(button, what,
-                          [chain = &model(), target = target_, voice = voice_,
-                           which](const std::optional<std::string>& output) {
-                              return chain->set_pitch_gate_output(target, voice, which, output);
-                          });
-    }
-
-    std::size_t voice_;
-    CvOutputButton pitch_{"Pitch"};
-    CvOutputButton gate_{"Gate"};
-    CvOutputButton velocity_{"Velocity"};
-    engine::DeviceId device_{};
-    juce::Label added_;
-    juce::TextButton map_{"Map pitch"};
-};
-
-// A card of labelled sliders for settings of the pitch and gate device, two
-// to a row (CV-11..CV-14, UI-21).
-class PitchGateSettingsCard final : public Card {
-public:
-    struct Entry {
-        PitchGateSetting setting;
-        const char* label;
-        const char* tip;
-    };
-
-    PitchGateSettingsCard(ChainView& owner, const ChainModel::Target& target,
-                          const std::vector<Entry>& entries)
-        : Card(owner, target)
-    {
-        for (const Entry& entry : entries) {
-            auto control = std::make_unique<Control>(entry);
-            Control& added = *control;
-            added.label.setText(entry.label, juce::dontSendNotification);
-            added.label.setTooltip(entry.tip);
-            added.label.setInterceptsMouseClicks(false, false);
-            addAndMakeVisible(added.label);
-            added.slider.setTitle(entry.label);
-            added.slider.setSliderStyle(juce::Slider::LinearHorizontal);
-            added.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
-            keep_focus_away(added.slider);
-            added.slider.setTooltip(juce::String(entry.tip) + "; double-click for the default");
-            const ControlSpec spec = ChainModel::pitch_gate_control(entry.setting);
-            if (spec.decimals == 0) {
-                added.slider.setRange(spec.min, spec.max, 1.0);
-            }
-            added.slider.onValueChange = [this, &added] {
-                const std::string message = model().set_pitch_gate_setting(
-                    target_, added.setting, added.slider.getValue(), added.slider.gesture());
-                if (message != said_) {
-                    said_ = message;
-                    done(message);
-                }
-            };
-            addAndMakeVisible(added.slider);
-            controls_.push_back(std::move(control));
-        }
-    }
-
-    int width() const override { return 2 * setting_width + gap + 2 * 6; }
-
-    void update(const ChainModel::View& view) override
-    {
-        if (!view.pitch_gate) {
-            return;
-        }
-        for (auto& control : controls_) {
-            const double value = view.pitch_gate->value(control->setting);
-            control->slider.follow(value);
-        }
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced(6, 3);
-        auto top = area.removeFromTop(row_height);
-        auto bottom = area.removeFromBottom(row_height);
-        for (std::size_t n = 0; n < controls_.size(); ++n) {
-            auto& row = n < 2 ? top : bottom;
-            auto cell = (n % 2 == 0) ? row.removeFromLeft(setting_width) : row.removeFromRight(setting_width);
-            controls_[n]->label.setBounds(cell.removeFromLeft(setting_label_width));
-            controls_[n]->slider.setBounds(cell);
-        }
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
-
-private:
-    struct Control {
-        explicit Control(const Entry& entry)
-            : setting(entry.setting), slider(ChainModel::pitch_gate_control(entry.setting))
-        {
-        }
-        PitchGateSetting setting;
-        juce::Label label;
-        ValueSlider slider;
-    };
-
-    std::vector<std::unique_ptr<Control>> controls_;
-    std::string said_;
-};
-
-// An audio effect (PLG-4).
-class EffectCard final : public Card {
-public:
-    EffectCard(ChainView& owner, const ChainModel::Target& target,
-               const ChainModel::EffectView& effect)
-        : Card(owner, target), device_(effect.id), built_in_(effect.built_in)
-    {
-        add_presets_button(presets_);
-        add_button(remove_, "Takes this effect out of the chain");
-        remove_.onClick = [this] { done(model().remove_effect(target_, device_)); };
-        add_button(parameters_, "Lists the effect's parameters, to search and change them");
-        parameters_.onClick = [this] {
-            if (crashed_) {
-                done(model().reload_plugin(target_, device_));
-            } else {
-                show_parameters(device_, plugin_);
-            }
-        };
-        add_button(editor_, "Opens the effect's own window");
-        editor_.onClick = [this] { show_editor(device_); };
-        add_outputs_button(outputs_);
-        outputs_.onClick = [this] { show_outputs(outputs_, device_); };
-        add_button(power_,
-                   "Switches the effect off: it then passes the audio through and is not run",
-                   "Power");
-        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
-        add_button(states_.change, "Goes from one of the device's two states to the other",
-                   "State A or B");
-        states_.change.onClick = [this] { done(model().switch_state(target_, device_)); };
-        add_button(states_.copy, "Makes the other state the same as this one",
-                   "Copy to the other state");
-        states_.copy.onClick = [this] { done(model().copy_to_other_state(target_, device_)); };
-        add_button(earlier_, "Moves the effect earlier in the chain", "Move earlier");
-        earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
-        add_button(later_, "Moves the effect later in the chain", "Move later");
-        later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
-        // An effect of Evenflow's own has its settings on the card beside this one.
-        parameters_.setVisible(!built_in_);
-        editor_.setVisible(!built_in_);
-    }
-
-    engine::DeviceId device() const override { return device_; }
-    int width() const override
-    {
-        return (built_in_ ? built_in_effect_width : effect_width) + StateButtons::width + gap;
-    }
-
-    void update(const ChainModel::View& view) override
-    {
-        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
-        if (found != view.effects.end()) {
-            enabled_ = found->enabled;
-            position_ = static_cast<std::size_t>(found - view.effects.begin());
-            power_.setButtonText(enabled_ ? "On" : "Off");
-            set_caption("Effect: " + juce::String(found->status.text) + (enabled_ ? "" : " (off)"),
-                        needs_attention(found->status));
-            plugin_ = found->status.text;
-            crashed_ = found->status.state == InstrumentStatus::State::crashed;
-            show_parameters_or_reload(parameters_, found->status);
-            show_outputs_button(outputs_, found->outputs);
-            states_.show(found->in_b, true);
-            editor_.setEnabled(runs(found->status));
-            earlier_.setEnabled(position_ > 0);
-            later_.setEnabled(position_ + 1 < view.effects.size());
-        }
-    }
-
-    void resized() override
-    {
-        auto row = second_row();
-        power_.setBounds(row.removeFromLeft(power_width));
-        row.removeFromLeft(gap);
-        states_.place(row.removeFromLeft(StateButtons::width));
-        row.removeFromLeft(gap);
-        earlier_.setBounds(row.removeFromLeft(move_width));
-        later_.setBounds(row.removeFromLeft(move_width));
-        remove_.setBounds(row.removeFromRight(80));
-        row.removeFromRight(gap);
-        editor_.setBounds(row.removeFromRight(editor_width));
-        row.removeFromRight(gap);
-        parameters_.setBounds(row.removeFromRight(parameters_width));
-        place_outputs_button(outputs_);
-        place_presets_button(presets_, built_in_ ? 0 : outputs_width + gap);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
-    {
-        return first_row().withTrimmedRight(presets_width + gap
-                                            + (built_in_ ? 0 : outputs_width + gap));
-    }
-
-private:
-    juce::TextButton outputs_{"Outputs..."};
-    engine::DeviceId device_;
-    bool built_in_;
-    juce::TextButton remove_{"Remove"};
-    juce::TextButton parameters_{"Parameters..."};
-    juce::TextButton editor_{"Editor"};
-    juce::TextButton power_{"On"};
-    StateButtons states_;
-    juce::TextButton presets_{"Presets"};
-    juce::TextButton earlier_{"<"};
-    juce::TextButton later_{">"};
-    bool enabled_ = true;
-    std::size_t position_ = 0;
-    bool crashed_ = false;
-    std::string plugin_;
-};
 
 // The compressor's graph (CMP-7): its gain curve and threshold, the current
 // input, a meter of the current reduction, and the last seconds of reduction.
@@ -1110,8 +1081,6 @@ public:
         : Card(owner, target), device_(device)
     {
     }
-
-    int width() const override { return 320; }
 
     void update(const ChainModel::View& view) override
     {
@@ -1135,9 +1104,8 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        Card::paint(g);
-        auto area = getLocalBounds().reduced(4);
-        auto plot = area.removeFromLeft(170);
+        auto area = getLocalBounds();
+        auto plot = area.removeFromLeft(getWidth() / 2);
         area.removeFromLeft(6);
         auto meter = area.removeFromLeft(16);
         area.removeFromLeft(6);
@@ -1237,8 +1205,8 @@ public:
 
     std::vector<PaintedPart> painted_parts() const override
     {
-        auto area = getLocalBounds().reduced(4);
-        auto plot = area.removeFromLeft(170);
+        auto area = getLocalBounds();
+        auto plot = area.removeFromLeft(getWidth() / 2);
         area.removeFromLeft(6);
         auto meter = area.removeFromLeft(16);
         area.removeFromLeft(6);
@@ -1273,6 +1241,205 @@ private:
     ChainModel::CompressorReadingsView readings_;
 };
 
+// The picture of the EQ, the filter, the delay or the reverb (FX-8).
+class EffectPictureCard final : public Card {
+public:
+    EffectPictureCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device)
+    {
+    }
+
+    void update(const ChainModel::View&) override
+    {
+        const EffectPicture& now = model().picture_of(target_, device_);
+        if (now.words != picture_.words || now.curve != picture_.curve
+            || now.fainter_curve != picture_.fainter_curve || now.bars != picture_.bars
+            || now.marks != picture_.marks) {
+            picture_ = now;
+            repaint();
+        }
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        g.setColour(parts::to_juce(look::well));
+        g.fillRect(area);
+        g.setColour(parts::to_juce(look::line));
+        for (const float part : {0.25F, 0.5F, 0.75F}) {
+            g.drawHorizontalLine(juce::roundToInt(area.getHeight() * part), 0.0F, area.getWidth());
+        }
+        g.setColour(parts::to_juce(look::edge));
+        for (const double mark : picture_.marks) {
+            g.drawVerticalLine(juce::roundToInt(mark * (getWidth() - 1)), 0.0F,
+                               area.getHeight());
+        }
+        for (const EffectPicture::Bar& bar : picture_.bars) {
+            const auto height = static_cast<float>(bar.height) * area.getHeight();
+            const auto x = static_cast<float>(bar.at) * (area.getWidth() - bar_width);
+            g.setColour(parts::to_juce(bar.faint ? look::muted : look::ink));
+            g.fillRect(x, area.getHeight() - height, bar_width, height);
+        }
+        stroke(g, picture_.fainter_curve, look::muted, 1.0F);
+        stroke(g, picture_.curve, look::ink, 1.8F);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        return {{.role = "text",
+                 .name = "Shown",
+                 .value = juce::String(picture_.words),
+                 .bounds = getLocalBounds()}};
+    }
+
+private:
+    static constexpr float bar_width = 4.0F;
+
+    void stroke(juce::Graphics& g, const std::vector<double>& heights, look::Colour colour,
+                float width) const
+    {
+        if (heights.size() < 2) {
+            return;
+        }
+        juce::Path path;
+        const float across = static_cast<float>(getWidth()) / static_cast<float>(heights.size() - 1);
+        for (std::size_t n = 0; n < heights.size(); ++n) {
+            const juce::Point<float> at{static_cast<float>(n) * across,
+                                        1.0F
+                                            + static_cast<float>(1.0 - heights[n])
+                                                  * (static_cast<float>(getHeight()) - 2.0F)};
+            if (n == 0) {
+                path.startNewSubPath(at);
+            } else {
+                path.lineTo(at);
+            }
+        }
+        g.setColour(parts::to_juce(colour));
+        g.strokePath(path, juce::PathStrokeType(width));
+    }
+
+    engine::DeviceId device_;
+    EffectPicture picture_;
+};
+
+// A plugin's further outputs, folded out at the right of its card (UI-83, PLG-62): which track
+// takes each, and a track for those that none does (PLG-61).
+class OutputsPart final : public Card {
+public:
+    OutputsPart(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
+        : Card(owner, target), device_(device), key_(key_of(device) + " outputs")
+    {
+        add_button(add_, "Adds an Audio Track for each output that no track takes");
+        add_.onClick = [this] { done(model().add_output_tracks(target_, device_)); };
+        fold_.onClick = [this] { fold(key_, true); };
+        fold_.setMouseClickGrabsKeyboardFocus(false);
+        fold_.setWantsKeyboardFocus(false);
+        fold_.show("Outputs", false);
+        addAndMakeVisible(fold_);
+        start_folded(key_, true);
+    }
+
+    [[nodiscard]] bool is_open() const { return !is_folded(key_) && !outputs_.each.empty(); }
+    void toggle() { fold(key_, !is_folded(key_)); }
+
+    [[nodiscard]] CardFold fold_content() const
+    {
+        return {.folded = false, .settings = outputs_.each.size() + 2};
+    }
+
+    void show(const ChainModel::OutputsView& outputs)
+    {
+        add_.setEnabled(outputs.untaken > 0 && target_.track != engine::main_track);
+        set_caption("Outputs", false);
+        if (outputs.each != outputs_.each) {
+            outputs_ = outputs;
+            repaint();
+        }
+    }
+    void update(const ChainModel::View&) override {}
+
+    // `plan` is from the corner of the card it is on.
+    void place_fold(const FoldPlan& plan)
+    {
+        setBounds(rectangle(plan.area));
+        fold_.setBounds(getWidth() - 30, 3, 26, 26);
+        places_.clear();
+        for (const FrameArea& place : plan.settings) {
+            places_.push_back(rectangle(place) - getPosition());
+        }
+        if (!places_.empty()) {
+            add_.setBounds(places_.back().reduced(0, 4));
+        }
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        parts::paint_shape(g, getLocalBounds().toFloat(), {.fill = look::bar}, 4.0F);
+        paint_caption(g);
+        for (const PaintedPart& part : painted_parts()) {
+            auto row = part.bounds;
+            const bool counts = part.name == "Outputs not heard";
+            const bool warns = part.value == not_heard;
+            if (!counts) {
+                g.setFont(parts::font(look::usual_text));
+                g.setColour(parts::to_juce(look::muted));
+                g.drawText(part.name, row.removeFromLeft(row.getWidth() / 2),
+                           juce::Justification::centredLeft, true);
+            }
+            if (warns) {
+                parts::paint_warning(
+                    g, row.removeFromRight(12).toFloat().withSizeKeepingCentre(10.0F, 10.0F),
+                    look::warning);
+            }
+            g.setFont(parts::font(look::usual_text, warns ? parts::Weight::semi_bold
+                                                          : parts::Weight::regular));
+            g.setColour(parts::to_juce(counts ? look::muted : look::ink));
+            g.drawText(part.value, row, juce::Justification::centredLeft, true);
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> told;
+        if (places_.size() < outputs_.each.size() + 2) {
+            return told;
+        }
+        told.push_back({.role = "text",
+                        .name = "Outputs not heard",
+                        .value = outputs_.untaken == 0
+                                     ? juce::String("Each has a track")
+                                     : juce::String(outputs_.untaken) + " of "
+                                           + juce::String(outputs_.count) + " not heard",
+                        .bounds = places_.front()});
+        for (std::size_t n = 0; n < outputs_.each.size(); ++n) {
+            const ChainModel::OutputsView::Output& output = outputs_.each[n];
+            told.push_back({.role = "text",
+                            .name = utf8(output.name),
+                            .value = output.track.empty() ? juce::String(not_heard)
+                                                          : utf8(output.track),
+                            .bounds = places_[n + 1]});
+        }
+        return told;
+    }
+
+protected:
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return getLocalBounds().removeFromTop(32).withTrimmedLeft(12).withTrimmedRight(34);
+    }
+
+private:
+    static constexpr const char* not_heard = "not heard";
+
+    engine::DeviceId device_;
+    std::string key_;
+    ChainModel::OutputsView outputs_;
+    std::vector<juce::Rectangle<int>> places_;
+    juce::TextButton add_{"Add tracks for outputs"};
+    FoldButton fold_{"Outputs"};
+};
+
 // The parametric EQ's picture (PEQ-7): each band's curve and their sum over the
 // spectrum of what goes in or comes out. A band's handle is dragged: frequency
 // across, gain up; the wheel over it, or a drag with Ctrl held, sets its Q. Listen
@@ -1305,8 +1472,13 @@ public:
     ParametricEqGraphCard(const ParametricEqGraphCard&) = delete;
     ParametricEqGraphCard& operator=(const ParametricEqGraphCard&) = delete;
 
-    int width() const override { return 440; }
-    int height() const override { return 3 * row_height + 10; }
+    // The band chosen here, whose settings the card shows, and one chosen there.
+    std::function<void(std::size_t)> on_choose_band;
+    void choose_band(std::size_t band)
+    {
+        selected_ = band;
+        repaint();
+    }
 
     void update(const ChainModel::View& view) override
     {
@@ -1326,13 +1498,13 @@ public:
     void resized() override
     {
         auto buttons = buttons_area();
-        listen_.setBounds(buttons.removeFromTop(row_height));
-        spectrum_.setBounds(buttons.removeFromBottom(row_height));
+        listen_.setBounds(buttons.removeFromLeft(76));
+        buttons.removeFromLeft(gap);
+        spectrum_.setBounds(buttons.removeFromLeft(76));
     }
 
     void paint(juce::Graphics& g) override
     {
-        Card::paint(g);
         const auto plot = plot_area();
         g.setColour(parts::to_juce(look::well));
         g.fillRect(plot);
@@ -1425,6 +1597,7 @@ public:
             return;
         }
         selected_ = *dragged_;
+        tell_band();
         gesture_ = Gesture::start();
         pressed_q_ = setting(*dragged_, engine::ParametricEqSetting::q);
         const juce::Point<float> place{
@@ -1471,6 +1644,7 @@ public:
             wheel_gesture_ = Gesture::start();
         }
         selected_ = *band;
+        tell_band();
         const double q = setting(*band, Setting::q)
                          * std::pow(2.0, static_cast<double>(wheel.deltaY) * 2.5);
         done(model().set_band(target_, device_, *band, setting(*band, Setting::frequency),
@@ -1486,11 +1660,11 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> buttons_area() const
     {
-        return getLocalBounds().reduced(4).removeFromLeft(buttons_width);
+        return getLocalBounds().removeFromBottom(26);
     }
     [[nodiscard]] juce::Rectangle<int> plot_area() const
     {
-        return getLocalBounds().reduced(4).withTrimmedLeft(buttons_width + 4);
+        return getLocalBounds().withTrimmedBottom(26 + gap);
     }
 
     [[nodiscard]] float x_of(double hz) const
@@ -1639,6 +1813,13 @@ private:
         return colours.at(band % colours.size());
     }
 
+    void tell_band()
+    {
+        if (on_choose_band) {
+            on_choose_band(selected_);
+        }
+    }
+
     // Held, Listen plays the chosen band; let go, all of the sound again.
     void follow_listen()
     {
@@ -1668,447 +1849,1056 @@ private:
     std::size_t listened_ = 0;
 };
 
-std::unique_ptr<Card> make_effect_graph(ChainView& owner, const ChainModel::Target& target,
-                                        const ChainModel::EffectView& effect)
-{
-    switch (effect.kind) {
-    case engine::EffectKind::utility:
-    case engine::EffectKind::eq:
-    case engine::EffectKind::delay:
-    case engine::EffectKind::filter:
-    case engine::EffectKind::reverb:
-        return {};
-    case engine::EffectKind::parametric_eq:
-        return std::make_unique<ParametricEqGraphCard>(owner, target, effect.id);
-    case engine::EffectKind::compressor:
-        return std::make_unique<CompressorGraphCard>(owner, target, effect.id);
-    }
-    return {};
-}
-
-// The settings of an effect that comes with Evenflow (FX-8), in rows: a
-// slider, a switch or a list for each, made from the effect's table.
-class EffectSettingsCard final : public Card {
+// The numbers that choose which band of the parametric EQ the settings are of. A line under
+// a number says that its band is on.
+class BandButtons final : public juce::Component {
 public:
-    EffectSettingsCard(ChainView& owner, const ChainModel::Target& target,
-                       const ChainModel::EffectView& effect)
-        : Card(owner, target), device_(effect.id)
+    BandButtons()
     {
-        for (std::size_t n = 0; n < effect.settings.size(); ++n) {
-            controls_.push_back(std::make_unique<Control>());
-            set_up(*controls_.back(), n, effect.settings[n]);
+        setInterceptsMouseClicks(false, true);
+        for (std::size_t band = 0; band < bands_.size(); ++band) {
+            juce::TextButton& button = bands_[band];
+            button.setButtonText(juce::String(band + 1));
+            button.setTitle("Band " + juce::String(band + 1));
+            button.setTooltip("Shows the settings of this band");
+            keep_focus_away(button);
+            button.onClick = [this, band] {
+                if (on_choose) {
+                    on_choose(band);
+                }
+            };
+            addAndMakeVisible(button);
         }
-        place(effect.settings);
     }
 
-    int width() const override
-    {
-        return columns_ * (effect_setting_width + gap) - gap + 2 * 6;
-    }
+    std::function<void(std::size_t)> on_choose;
 
-    int height() const override { return rows() * row_height + 10; }
-
-    void update(const ChainModel::View& view) override
+    void show(std::size_t chosen, const std::array<bool, engine::ParametricEqSetting::band_count>& on)
     {
-        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
-        if (found == view.effects.end()) {
-            return;
+        for (std::size_t band = 0; band < bands_.size(); ++band) {
+            bands_[band].setToggleState(band == chosen, juce::dontSendNotification);
         }
-        for (std::size_t n = 0; n < controls_.size() && n < found->settings.size(); ++n) {
-            show(*controls_[n], found->settings[n]);
+        if (on != on_) {
+            on_ = on;
+            repaint();
         }
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced(6, 3);
-        for (std::size_t n = 0; n < controls_.size(); ++n) {
-            controls_[n]->area = {area.getX() + cells_[n].column * (effect_setting_width + gap),
-                                  area.getY() + cells_[n].row * row_height, effect_setting_width,
-                                  row_height};
-            lay_out(*controls_[n]);
+        const int each = getWidth() / 4;
+        for (std::size_t band = 0; band < bands_.size(); ++band) {
+            const int n = static_cast<int>(band);
+            bands_[band].setBounds(juce::Rectangle<int>(n % 4 * each, n / 4 * (getHeight() / 2), each,
+                                                        getHeight() / 2)
+                                       .reduced(2, 4));
+        }
+    }
+
+    void paintOverChildren(juce::Graphics& g) override
+    {
+        for (std::size_t band = 0; band < bands_.size(); ++band) {
+            if (on_[band]) {
+                g.setColour(parts::to_juce(bands_[band].getToggleState() ? look::ink_on_light : look::live));
+                g.fillRect(bands_[band].getBounds().reduced(8, 3).removeFromBottom(2));
+            }
+        }
+    }
+
+private:
+    std::array<juce::TextButton, engine::ParametricEqSetting::band_count> bands_;
+    std::array<bool, engine::ParametricEqSetting::band_count> on_{};
+};
+
+// The card of an Instrument or an effect, a plugin or one of Evenflow's own (UI-81..UI-83).
+class DeviceBox final : public Card {
+public:
+    // Its place in the chain is not the Instrument's to choose.
+    DeviceBox(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
+              const ChainModel::EffectView* effect, bool has_sidechain)
+        : Card(owner, target), device_(device), instrument_(effect == nullptr),
+          own_(effect != nullptr && effect->built_in),
+          kind_(effect != nullptr ? effect->kind : engine::EffectKind::utility),
+          settings_(owner, target, device),
+          panel_(parameter_source()),
+          further_(owner, target, device)
+    {
+        face_.setInterceptsMouseClicks(false, true);
+        face_.on_fold = [this] { fold(key_of(device_), !folded_); };
+        if (!own_) {
+            settings_.change = [this](std::size_t setting, double value, Gesture gesture) {
+                return setting < chosen_.size() ? panel_.set_value(chosen_[setting], value, gesture)
+                                                : std::string{};
+            };
+            settings_.on_map = [this](std::size_t setting) {
+                return setting < chosen_.size() ? panel_.map(chosen_[setting]) : std::string{};
+            };
+            addChildComponent(further_);
+        }
+        face_.on_switch = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        addAndMakeVisible(face_);
+        addAndMakeVisible(settings_);
+
+        add_button(replace_, "Picks another Instrument", "Choose");
+        replace_.onClick = [this] { show_instruments(replace_); };
+        for (const bool b : {false, true}) {
+            juce::TextButton& state = b ? state_b_ : state_a_;
+            add_button(state, juce::String("Goes to the device's state ") + (b ? "B" : "A"),
+                       juce::String("State ") + (b ? "B" : "A"));
+            state.onClick = [this, b] {
+                if (in_b_ != b) {
+                    done(model().switch_state(target_, device_));
+                }
+            };
+        }
+        state_a_.setConnectedEdges(juce::Button::ConnectedOnRight);
+        state_b_.setConnectedEdges(juce::Button::ConnectedOnLeft);
+        add_presets_button(presets_);
+        add_button(menu_, "Copies, moves and removes the device", "Device menu");
+        menu_.onClick = [this] { show_menu(); };
+
+        add_button(editor_, "Opens the plugin's own window");
+        editor_.onClick = [this] { show_editor(device_); };
+        add_button(parameters_, {});
+        parameters_.onClick = [this] {
+            if (crashed_) {
+                done(model().reload_plugin(target_, device_));
+            } else {
+                show_parameters(device_, name_);
+            }
+        };
+        add_button(outputs_, "Shows which tracks take the plugin's further outputs");
+        outputs_.onClick = [this] { further_.toggle(); };
+
+        if (has_sidechain) {
+            sidechain_ = std::make_unique<SidechainPart>(owner, target, device);
+            addAndMakeVisible(*sidechain_);
+        }
+        if (own_ && kind_ == engine::EffectKind::parametric_eq) {
+            auto graph = std::make_unique<ParametricEqGraphCard>(owner, target, device);
+            graph->on_choose_band = [this](std::size_t band) { choose_band(band); };
+            equaliser_ = graph.get();
+            picture_ = std::move(graph);
+            bands_ = std::make_unique<BandButtons>();
+            bands_->on_choose = [this](std::size_t band) { choose_band(band); };
+            addAndMakeVisible(*bands_);
+        } else if (own_ && kind_ == engine::EffectKind::compressor) {
+            picture_ = std::make_unique<CompressorGraphCard>(owner, target, device);
+        } else if (own_ && has_effect_picture(kind_)) {
+            picture_ = std::make_unique<EffectPictureCard>(owner, target, device);
+        }
+        if (picture_) {
+            addAndMakeVisible(*picture_);
+        }
+    }
+
+    // What its parts are called, after what the card is.
+    void name_parts(const juce::String& title)
+    {
+        setTitle(title);
+        face_.setTitle(title + " head");
+        settings_.setTitle(title + " settings");
+        if (sidechain_) {
+            sidechain_->setTitle(title + " sidechain");
+        }
+        if (!own_) {
+            further_.setTitle(title + " outputs");
+        }
+        if (picture_) {
+            picture_->setTitle(kind_ == engine::EffectKind::compressor      ? "Compressor graph"
+                               : kind_ == engine::EffectKind::parametric_eq ? "Parametric EQ graph"
+                                                                            : "Picture");
+        }
+    }
+
+    engine::DeviceId device() const override { return device_; }
+    bool is_device_card() const override { return true; }
+    juce::String short_name() const override { return juce::String(name_); }
+    bool is_on() const override { return enabled_; }
+
+    CardContent content() const override
+    {
+        CardContent content;
+        content.folded = folded_;
+        content.settings = settings_.count() + (bands_ ? band_rows : 0);
+        content.buttons = own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
+        content.least = 34 + name_width() + head_width() + 40;
+        if (picture_) {
+            content.picture = bands_ ? 380 : kind_ == engine::EffectKind::compressor ? 290 : 280;
+            content.picture_always = bands_ != nullptr;
+        }
+        if (sidechain_) {
+            content.folds.push_back(sidechain_->fold_content());
+        }
+        if (further_.is_open()) {
+            content.folds.push_back(further_.fold_content());
+        }
+        return content;
+    }
+
+    void place_on(const CardPlan& plan) override
+    {
+        plan_ = plan;
+        face_.setBounds(getLocalBounds());
+        const bool open = !folded_;
+        settings_.setVisible(open);
+        settings_.setBounds(getLocalBounds());
+        settings_.place_cells(plan.settings, bands_ ? band_rows : 0);
+        if (bands_) {
+            bands_->setVisible(open);
+            if (open) {
+                bands_->setBounds(rectangle(plan.settings[0]).getUnion(rectangle(plan.settings[1])));
+            }
+        }
+        if (picture_) {
+            picture_->setVisible(open && plan.picture.width > 0);
+            picture_->setBounds(rectangle(plan.picture));
+        }
+        if (sidechain_) {
+            sidechain_->setVisible(open);
+            if (open) {
+                sidechain_->place_fold(plan.folds.front());
+            }
+        }
+        const bool outputs = open && further_.is_open() && plan.folds.size() > (sidechain_ ? 1U : 0U);
+        further_.setVisible(outputs);
+        if (outputs) {
+            further_.place_fold(plan.folds.back());
+        }
+        // The head, from its right end.
+        auto head = getLocalBounds().removeFromTop(card_head_height).withTrimmedRight(36).reduced(0, 3);
+        const auto put = [&](juce::Component& part, int width, bool shown, int before) {
+            part.setVisible(open && shown);
+            if (open && shown) {
+                part.setBounds(head.removeFromRight(width));
+                head.removeFromRight(before);
+            }
+        };
+        put(menu_, menu_width, true, 4);
+        put(presets_, presets_width, true, gap);
+        put(state_b_, state_width, true, 0);
+        put(state_a_, state_width, true, gap);
+        put(replace_, replace_width, instrument_, gap);
+        face_.keep_head(open ? head_width() : 0);
+
+        auto column = rectangle(plan.buttons);
+        trouble_area_ = trouble_.isNotEmpty() ? column.removeFromTop(66) : juce::Rectangle<int>();
+        const auto stack = [&](juce::TextButton& button, bool shown) {
+            button.setVisible(open && !own_ && shown);
+            if (button.isVisible()) {
+                button.setBounds(column.removeFromTop(26).withWidth(104));
+                column.removeFromTop(4);
+            }
+        };
+        stack(editor_, !crashed_);
+        stack(parameters_, true);
+        stack(outputs_, has_outputs_);
+        repaint();
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        folded_ = is_folded(key_of(device_));
+        const InstrumentStatus* status = nullptr;
+        const ChainModel::OutputsView* outputs = nullptr;
+        if (instrument_) {
+            enabled_ = view.instrument_enabled;
+            in_b_ = view.instrument_in_b;
+            status = view.instrument ? &*view.instrument : nullptr;
+            outputs = &view.instrument_outputs;
+            position_ = 0;
+            count_ = 1;
+        } else {
+            const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+            if (found == view.effects.end()) {
+                return;
+            }
+            enabled_ = found->enabled;
+            in_b_ = found->in_b;
+            status = &found->status;
+            outputs = &found->outputs;
+            position_ = static_cast<std::size_t>(found - view.effects.begin());
+            count_ = view.effects.size();
+            if (own_) {
+                show_settings(*found);
+            }
+        }
+        using State = InstrumentStatus::State;
+        crashed_ = status != nullptr && status->state == State::crashed;
+        // Which of its buttons are there: they are placed anew, as a plugin comes to run.
+        const bool changed = std::exchange(has_outputs_, outputs->count > 0) != has_outputs_;
+        const juce::String text = status != nullptr ? juce::String(status->text) : juce::String();
+        // The status says after the name, in brackets, why it cannot play.
+        name_ = text.upToFirstOccurrenceOf(" (", false, false).toStdString();
+        trouble_ = status != nullptr && needs_attention(*status)
+                       ? text.fromFirstOccurrenceOf(" (", false, false).upToLastOccurrenceOf(")", false, false)
+                       : juce::String();
+        state_ = status == nullptr                     ? look::CardState::on
+                 : crashed_                            ? look::CardState::crashed
+                 : status->state == State::loading     ? look::CardState::loading
+                 : needs_attention(*status)            ? look::CardState::missing
+                 : !enabled_                           ? look::CardState::off
+                                                       : look::CardState::on;
+        face_.show_name(juce::String(name_));
+        face_.show_state(state_);
+        face_.show_enabled(enabled_);
+        face_.show_folded(folded_);
+        if (folded_ && state_ == look::CardState::on) {
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            level_.update(model().device_level(device_), (now - last_reading_) / 1000.0);
+            last_reading_ = now;
+            face_.show_level(level_.view());
+        }
+        set_caption(juce::String(name_), false);
+        state_a_.setToggleState(!in_b_, juce::dontSendNotification);
+        state_b_.setToggleState(in_b_, juce::dontSendNotification);
+        if (status != nullptr) {
+            show_parameters_or_reload(parameters_, *status);
+            editor_.setEnabled(runs(*status));
+            if (!own_) {
+                further_.show(*outputs);
+                show_chosen(runs(*status));
+            }
+        }
+        if (sidechain_) {
+            sidechain_->update(view);
+        }
+        if (picture_ && picture_->isVisible()) {
+            picture_->update(view);
+        }
+        if (changed && plan_) {
+            place_on(CardPlan(*plan_));
+        }
+    }
+
+    void show_selected(const std::vector<engine::DeviceId>& devices) override
+    {
+        Card::show_selected(devices);
+        face_.show_selected(is_selected());
+    }
+
+    void paint(juce::Graphics&) override {} // the face does
+
+    void paintOverChildren(juce::Graphics& g) override
+    {
+        if (!folded_ && trouble_.isNotEmpty()) {
+            g.setFont(parts::font());
+            g.setColour(parts::to_juce(look::ink));
+            g.drawFittedText(trouble_text(), trouble_area_, juce::Justification::topLeft, 3, 1.0F);
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> told = Card::painted_parts();
+        const juce::String words = look::card(state_).words;
+        if (words.isNotEmpty()) {
+            told.push_back({.role = "text", .name = "State", .value = words, .bounds = caption_area()});
+        }
+        if (folded_ && state_ == look::CardState::on) {
+            const double peak = std::max(level_.view().left.peak_db, level_.view().right.peak_db);
+            told.push_back({.role = "meter",
+                            .name = "Level",
+                            .value = std::isfinite(peak) ? juce::String(peak, 1) + " dB"
+                                                         : juce::String("silent"),
+                            .bounds = getLocalBounds().withTrimmedTop(62)});
+        }
+        if (!folded_ && trouble_.isNotEmpty()) {
+            told.push_back({.role = "text", .name = "Why", .value = trouble_text(), .bounds = trouble_area_});
+        }
+        return told;
+    }
+
+    // Its head, or all of it while it is folded, is dragged to another place.
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (!instrument_ && event.mods.isLeftButtonDown() && event.getDistanceFromDragStart() > 6
+            && (folded_ || event.getMouseDownY() < card_head_height)) {
+            dragged_ = true;
+            drag_device(device_, event.getScreenPosition(), false);
+        }
+    }
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (std::exchange(dragged_, false)) {
+            drag_device(device_, event.getScreenPosition(), true);
         }
     }
 
 protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return folded_ ? getLocalBounds().withTrimmedTop(62)
+                       : juce::Rectangle<int>(32, 0, name_width(), card_head_height);
+    }
 
 private:
-    using Setting = ChainModel::EffectSettingView;
+    static constexpr std::size_t band_rows = 2;
+    static constexpr int menu_width = 28;
+    static constexpr int state_width = 26;
+    static constexpr int replace_width = 76;
 
-    struct Control {
-        juce::Rectangle<int> area;
-        juce::Label label;
-        // The one the setting's type calls for.
-        std::unique_ptr<ValueSlider> slider;
-        std::unique_ptr<juce::ToggleButton> toggle;
-        std::unique_ptr<ChoiceBox> list;
-        ModulatedControl modulated;
-
-        [[nodiscard]] juce::Component& part() const
-        {
-            return slider   ? static_cast<juce::Component&>(*slider)
-                   : toggle ? static_cast<juce::Component&>(*toggle)
-                            : static_cast<juce::Component&>(*list);
-        }
-    };
-
-    struct Cell {
-        int row = 0;
-        int column = 0;
-    };
-
-    [[nodiscard]] int rows() const { return controls_.size() > 6 ? 3 : 2; }
-
-    // Fills the rows in the settings' order, in as few columns as hold them all
-    // with each group of settings in one row.
-    void place(const std::vector<Setting>& settings)
+    [[nodiscard]] int name_width() const
     {
-        std::vector<int> groups;
-        for (const Setting& setting : settings) {
-            if (groups.empty() || setting.starts_group) {
-                groups.push_back(0);
-            }
-            ++groups.back();
-        }
-        if (groups.size() == 1) { // none are grouped: each stands alone
-            groups.assign(settings.size(), 1);
-        }
-        const int count = static_cast<int>(settings.size());
-        columns_ = (count + rows() - 1) / rows();
-        while (!fits(groups)) {
-            ++columns_;
-        }
+        // Always with room for the state in words, so that the card keeps its width when that
+        // comes and goes.
+        return juce::roundToInt(parts::width_of(juce::String(name_), parts::font(15.0F, parts::Weight::semi_bold)))
+               + 70;
+    }
+    [[nodiscard]] int head_width() const
+    {
+        return menu_width + 4 + presets_width + 2 * gap + 2 * state_width
+               + (instrument_ ? replace_width + gap : 0);
+    }
+    [[nodiscard]] juce::String trouble_text() const
+    {
+        return trouble_.substring(0, 1).toUpperCase() + trouble_.substring(1);
     }
 
-    // Places the groups in the columns there are; false when the rows run out.
-    bool fits(const std::vector<int>& groups)
+    // The parameters chosen for a plugin's panel (PLG-70), and those that are modulated
+    // besides (PLG-71): none until some are chosen.
+    void show_chosen(bool runs)
     {
-        cells_.clear();
-        Cell next;
-        for (const int size : groups) {
-            if (next.column > 0 && next.column + size > columns_) {
-                ++next.row;
-                next.column = 0;
-            }
-            if (next.row >= rows() || size > columns_) {
-                return false;
-            }
-            for (int n = 0; n < size; ++n) {
-                cells_.push_back(next);
-                ++next.column;
+        const ParameterSource source = parameter_source();
+        const std::vector<std::uint32_t> picked =
+            runs && source.panel ? source.panel(device_) : std::vector<std::uint32_t>{};
+        if (picked != picked_) {
+            picked_ = picked;
+            panel_.open(device_, name_);
+            panel_.set_show_all(false);
+        }
+        std::vector<std::uint32_t> ids;
+        std::vector<ChainModel::EffectSettingView> settings;
+        std::vector<std::size_t> which;
+        if (!picked_.empty()) {
+            for (const ParameterPanelModel::Row& row : panel_.view().rows) {
+                ids.push_back(row.id);
+                which.push_back(settings.size());
+                ChainModel::EffectSettingView setting;
+                setting.name = row.name;
+                setting.control = row.control;
+                setting.value = row.value;
+                setting.modulation = row.modulation;
+                settings.push_back(std::move(setting));
             }
         }
-        return true;
+        if (ids != chosen_) {
+            chosen_ = ids;
+            settings_.forget();
+        }
+        settings_.show(settings, which);
     }
 
-    void set_up(Control& control, std::size_t setting, const Setting& shown)
+    void show_settings(const ChainModel::EffectView& effect)
     {
-        const juce::String name(shown.name);
-        control.label.setText(name, juce::dontSendNotification);
-        control.label.setInterceptsMouseClicks(false, false);
-        addAndMakeVisible(control.label);
-        switch (shown.type) {
-        case Setting::Type::flag:
-            control.toggle = std::make_unique<juce::ToggleButton>();
-            control.toggle->onClick = [this, &control, setting] {
-                set(setting, control.toggle->getToggleState() ? 1.0 : 0.0, {});
-            };
-            break;
-        case Setting::Type::list:
-            control.list = std::make_unique<ChoiceBox>();
-            for (std::size_t n = 0; n < shown.choices.size(); ++n) {
-                control.list->addItem(juce::String(shown.choices[n]), static_cast<int>(n) + 1);
-            }
-            control.list->on_choice = [this, &control, setting] {
-                set(setting, control.list->getSelectedId() - 1, {});
-            };
-            break;
-        case Setting::Type::number:
-        case Setting::Type::decibels:
-            control.slider = std::make_unique<ValueSlider>(shown.control);
-            control.slider->setSliderStyle(juce::Slider::LinearHorizontal);
-            control.slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
-            control.slider->setTooltip(name + "; double-click for the default");
-            control.slider->onValueChange = [this, &control, setting] {
-                set(setting, control.slider->getValue(), control.slider->gesture());
-            };
-            break;
-        }
-        control.part().setTitle(name);
-        keep_focus_away(control.part());
-        addAndMakeVisible(control.part());
-
-        control.modulated.now.setTitle(name + " now");
-        addChildComponent(control.modulated.now);
-
-        // Over the control while a Source is picked to map (MOD-10).
-        add_button(control.modulated.map, "Modulates this setting with the Source picked",
-                   "Map " + name);
-        control.modulated.map.onClick = [this, setting] {
-            done(modulation().click_effect_setting(device_, setting));
+        std::vector<std::size_t> which;
+        std::array<bool, engine::ParametricEqSetting::band_count> on{};
+        const std::string band = std::to_string(band_ + 1) + " ";
+        const auto value_of = [&](std::string_view name) {
+            const auto found = std::ranges::find(effect.settings, name, &ChainModel::EffectSettingView::name);
+            return found != effect.settings.end() ? found->value : 0.0;
         };
-        control.modulated.map.setVisible(false);
-    }
-
-    void set(std::size_t setting, double value, Gesture gesture)
-    {
-        const std::string message =
-            model().set_effect_setting(target_, device_, setting, value, gesture);
-        if (message != said_) {
-            said_ = message;
-            done(message);
-        }
-    }
-
-    void show(Control& control, const Setting& shown)
-    {
-        const bool mappable = modulation().mapping() && shown.modulatable;
-        const NowText text = [&](double value) { return text_of(control, shown, value); };
-        bool moved = false;
-        if (control.slider) {
-            control.slider->follow(shown.value);
-            moved = control.modulated.show(*control.slider, shown.modulation, text, mappable);
-        } else {
-            if (control.toggle) {
-                control.toggle->setToggleState(shown.value >= 0.5, juce::dontSendNotification);
-            } else {
-                control.list->follow(static_cast<int>(shown.value) + 1);
+        const bool synced = kind_ == engine::EffectKind::delay && value_of("Sync") >= 0.5;
+        for (std::size_t n = 0; n < effect.settings.size(); ++n) {
+            const std::string& name = effect.settings[n].name;
+            if (sidechain_ && name.starts_with("Sidechain ")) {
+                continue; // in the part that folds out
             }
-            moved = control.modulated.show(control.part(), shown.modulation, text, mappable);
+            if (kind_ == engine::EffectKind::parametric_eq) {
+                if (name.ends_with(" On")) {
+                    const auto number = static_cast<std::size_t>(name.front() - '1');
+                    if (number < on.size()) {
+                        on[number] = effect.settings[n].value >= 0.5;
+                    }
+                }
+                if (name != "Output" && !name.starts_with(band)) {
+                    continue;
+                }
+            }
+            // The times of a delay stand where the notes are while it does not follow the
+            // tempo.
+            if (kind_ == engine::EffectKind::delay
+                && (synced ? name == "Left Time" || name == "Right Time"
+                           : name == "Left Note" || name == "Right Note")) {
+                continue;
+            }
+            which.push_back(n);
         }
-        if (moved) {
-            lay_out(control); // the label takes its room from the control
+        settings_.show(effect.settings, which);
+        if (bands_) {
+            bands_->show(band_, on);
         }
     }
 
-    // What the setting's value is now, in words.
-    static juce::String text_of(Control& control, const Setting& shown, double value)
+    void choose_band(std::size_t band)
     {
-        if (control.slider) {
-            return control.slider->getTextFromValue(value);
+        if (band != band_) {
+            band_ = band;
+            equaliser_->choose_band(band);
+            done({}); // shows its settings
         }
-        if (control.toggle) {
-            return value >= 0.5 ? "On" : "Off";
-        }
-        const auto choice = static_cast<std::size_t>(std::max(value, 0.0));
-        return choice < shown.choices.size() ? juce::String(shown.choices[choice])
-                                             : juce::String();
     }
 
-    static void lay_out(Control& control)
+    void show_menu()
     {
-        auto cell = control.area;
-        control.label.setBounds(cell.removeFromLeft(effect_setting_label_width));
-        control.modulated.map.setBounds(cell);
-        if (control.modulated.now.isVisible()) {
-            control.modulated.now.setBounds(cell.removeFromRight(effect_setting_now_width));
+        juce::PopupMenu menu;
+        const juce::Component::SafePointer<DeviceBox> self(this);
+        const auto add = [&](const juce::String& text, bool enabled, auto action) {
+            menu.addItem(text, enabled, false, [self, action] {
+                if (self != nullptr) {
+                    self->done(action(*self));
+                }
+            });
+        };
+        add("Copy to the other state", true, [](DeviceBox& box) {
+            return box.model().copy_to_other_state(box.target_, box.device_);
+        });
+        if (!instrument_) {
+            add("Move left", position_ > 0, [](DeviceBox& box) {
+                return box.model().move_effect(box.target_, box.device_, box.position_ - 1);
+            });
+            add("Move right", position_ + 1 < count_, [](DeviceBox& box) {
+                return box.model().move_effect(box.target_, box.device_, box.position_ + 1);
+            });
+            add("Duplicate", true, [](DeviceBox& box) {
+                box.model().select_device(box.device_, false);
+                return box.model().duplicate_selected(box.target_);
+            });
         }
-        control.part().setBounds(cell);
+        add("Remove", true, [](DeviceBox& box) {
+            return box.instrument_ ? box.model().remove_instrument(box.target_)
+                                   : box.model().remove_effect(box.target_, box.device_);
+        });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(menu_));
     }
 
     engine::DeviceId device_;
-    std::vector<std::unique_ptr<Control>> controls_;
-    std::vector<Cell> cells_; // where each control is
-    int columns_ = 1;
+    bool instrument_;
+    bool own_;
+    engine::EffectKind kind_;
+    DeviceCard face_{"Device"};
+    MeterModel level_; // of what it puts out, while it is folded
+    double last_reading_ = 0.0;
+    SettingCells settings_;
+    std::unique_ptr<SidechainPart> sidechain_;
+    ParameterPanelModel panel_; // a plugin's
+    std::vector<std::uint32_t> picked_; // chosen for its panel
+    std::vector<std::uint32_t> chosen_; // shown on the card
+    OutputsPart further_;
+    std::unique_ptr<Card> picture_;
+    ParametricEqGraphCard* equaliser_ = nullptr; // the picture, when it is that
+    std::unique_ptr<BandButtons> bands_;
+    juce::TextButton replace_{"Replace..."};
+    juce::TextButton state_a_{"A"};
+    juce::TextButton state_b_{"B"};
+    juce::TextButton presets_{"Presets"};
+    juce::TextButton menu_{"..."};
+    juce::TextButton editor_{"Editor"};
+    juce::TextButton parameters_{"Parameters..."};
+    juce::TextButton outputs_{"Outputs..."};
+    std::string name_;
+    juce::String trouble_; // why it does not play
+    juce::Rectangle<int> trouble_area_;
+    look::CardState state_ = look::CardState::on;
+    std::size_t band_ = 0;
+    std::size_t position_ = 0;
+    std::size_t count_ = 1;
+    bool enabled_ = true;
+    bool in_b_ = false;
+    bool crashed_ = false;
+    bool has_outputs_ = false;
+    std::optional<CardPlan> plan_; // where its parts were put last
+    bool folded_ = false;
+    bool dragged_ = false;
+};
+
+// A Device that sends CV: a card with a head, and rows for what it has. It has no states,
+// and nothing switches it off.
+class CvBox : public Card {
+public:
+    CvBox(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
+          const juce::String& name)
+        : Card(owner, target), device_(device), face_(name), name_(name)
+    {
+        face_.setInterceptsMouseClicks(false, true);
+        face_.show_switch(false);
+        face_.on_fold = [this] { fold(key_of(device_), !folded_); };
+        addAndMakeVisible(face_);
+        add_button(menu_, "Removes the device", "Device menu");
+        menu_.onClick = [this] { show_menu(); };
+        set_caption(name, false);
+    }
+
+    engine::DeviceId device() const override { return device_; }
+    bool is_device_card() const override { return true; }
+    juce::String short_name() const override { return name_; }
+
+    CardContent content() const override
+    {
+        return {.folded = folded_, .settings = rows_.size(),
+                .least = 34 + name_width() + 80 + extra_head()};
+    }
+
+    void place_on(const CardPlan& plan) override
+    {
+        face_.setBounds(getLocalBounds());
+        menu_.setVisible(!folded_);
+        auto head = getLocalBounds().removeFromTop(card_head_height).withTrimmedRight(36).reduced(0, 3);
+        menu_.setBounds(head.removeFromRight(28));
+        head.removeFromRight(gap);
+        face_.keep_head(folded_ ? 0 : 40 + extra_head());
+        place_in_head(head, !folded_);
+        for (std::size_t n = 0; n < rows_.size(); ++n) {
+            rows_[n]->setVisible(!folded_);
+            if (!folded_ && n < plan.settings.size()) {
+                rows_[n]->setBounds(rectangle(plan.settings[n]));
+            }
+        }
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        folded_ = is_folded(key_of(device_));
+        face_.show_folded(folded_);
+        follow(view);
+    }
+
+    void show_selected(const std::vector<engine::DeviceId>& devices) override
+    {
+        Card::show_selected(devices);
+        face_.show_selected(is_selected());
+    }
+    void paint(juce::Graphics&) override {} // the face does
+
+protected:
+    virtual void follow(const ChainModel::View& view) = 0;
+    [[nodiscard]] virtual std::string remove() = 0;
+    // What else stands in the head, and how wide it is.
+    [[nodiscard]] virtual int extra_head() const { return 0; }
+    virtual void place_in_head(juce::Rectangle<int> /*area*/, bool /*open*/) {}
+
+    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    {
+        return folded_ ? getLocalBounds().withTrimmedTop(62)
+                       : juce::Rectangle<int>(12, 0, name_width(), card_head_height);
+    }
+
+    void add_row(juce::Component& row)
+    {
+        rows_.push_back(&row);
+        addAndMakeVisible(row);
+    }
+    void add_named(const juce::String& name, juce::Component& control)
+    {
+        named_.push_back(std::make_unique<NamedRow>(name, control));
+        add_row(*named_.back());
+    }
+
+    // A warning that an output cannot give what is asked of it (CV-4).
+    void warn(bool clipping)
+    {
+        set_caption(name_, clipping);
+        face_.show_warning(clipping ? "Clipping" : "");
+    }
+
+private:
+    [[nodiscard]] int name_width() const
+    {
+        return juce::roundToInt(parts::width_of(name_, parts::font(15.0F, parts::Weight::semi_bold))) + 86;
+    }
+    void show_menu()
+    {
+        juce::PopupMenu menu;
+        const juce::Component::SafePointer<CvBox> self(this);
+        menu.addItem("Remove", [self] {
+            if (self != nullptr) {
+                self->done(self->remove());
+            }
+        });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(menu_));
+    }
+
+    engine::DeviceId device_;
+    DeviceCard face_;
+    juce::String name_;
+    juce::TextButton menu_{"..."};
+    std::vector<std::unique_ptr<NamedRow>> named_;
+    std::vector<juce::Component*> rows_;
+    bool folded_ = false;
+};
+
+// A number on such a card, in the same cell as an effect's setting.
+class NumberCell final : public juce::Component {
+public:
+    NumberCell(const juce::String& name, ControlSpec spec, const juce::String& tip = {})
+        : name_(name), tip_(tip)
+    {
+        setInterceptsMouseClicks(false, true);
+        make(std::move(spec));
+    }
+
+    std::function<void(double, Gesture)> on_set;
+    std::function<void()> on_map;
+
+    void show(double value, const ControlModulation& modulation = {}, bool mapping = false)
+    {
+        setting_.value = value;
+        setting_.modulation = modulation;
+        cell_->show(setting_, mapping);
+    }
+    // It can be in another unit now.
+    void follow_spec(const ControlSpec& spec)
+    {
+        if (spec.unit != setting_.control.unit) {
+            make(spec);
+            resized();
+        }
+    }
+    void resized() override { cell_->setBounds(getLocalBounds()); }
+
+private:
+    void make(ControlSpec spec)
+    {
+        setting_.name = name_.toStdString();
+        setting_.control = std::move(spec);
+        cell_ = std::make_unique<SettingCell>(setting_, name_);
+        cell_->setTooltip(tip_);
+        cell_->on_set = [this](double value, Gesture gesture) {
+            if (on_set) {
+                on_set(value, gesture);
+            }
+        };
+        cell_->on_map = [this] {
+            if (on_map) {
+                on_map();
+            }
+        };
+        addAndMakeVisible(*cell_);
+    }
+
+    juce::String name_;
+    juce::String tip_;
+    ChainModel::EffectSettingView setting_;
+    std::unique_ptr<SettingCell> cell_;
+};
+
+// Where one voice of the pitch and gate device sends its pitch, gate and velocity (CV-10): a
+// CV output each, or nowhere; and what modulation adds to the pitch (CV-17). Its rows are
+// among those of the card, which it covers.
+class VoiceRows final : public Card {
+public:
+    VoiceRows(ChainView& owner, const ChainModel::Target& target, std::size_t voice)
+        : Card(owner, target), voice_(voice), rows_{NamedRow{row_name("pitch"), pitch_},
+                                                    NamedRow{row_name("gate"), gate_},
+                                                    NamedRow{row_name("velocity"), velocity_}}
+    {
+        setTitle("Voice " + juce::String(voice + 1));
+        setInterceptsMouseClicks(false, true);
+        set_up(pitch_, &engine::PitchGateVoiceOutputs::pitch,
+               "the pitch (1 V per octave) is sent to");
+        set_up(gate_, &engine::PitchGateVoiceOutputs::gate,
+               "the gate is sent to: high while a note is held");
+        set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
+               "the velocity is sent to; none sends no velocity");
+        for (NamedRow& row : rows_) {
+            row.adopt();
+            addAndMakeVisible(row);
+        }
+        added_.setJustificationType(juce::Justification::centredRight);
+        added_.setFont(parts::font(look::smallest_text));
+        added_.setBorderSize({0, 0, 0, 0});
+        added_.setColour(juce::Label::textColourId, parts::to_juce(look::ink));
+        added_.setTitle("Added to the pitch");
+        added_.setTooltip("What modulation adds to the pitch, in semitones");
+        addChildComponent(added_);
+        // Over the pitch's button while a Source is picked to map (MOD-10).
+        add_button(map_, "Modulates this voice's pitch with the Source picked");
+        map_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
+        map_.setTitle("Map pitch");
+        map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
+        map_.setVisible(false);
+    }
+
+    static constexpr std::size_t count = 3;
+
+    void place_rows(const std::vector<FrameArea>& places, std::size_t first)
+    {
+        for (std::size_t n = 0; n < count && first + n < places.size(); ++n) {
+            rows_[n].setBounds(rectangle(places[first + n]));
+        }
+        const auto pitch = rows_[0].getBounds();
+        added_.setBounds(pitch.withTrimmedLeft(pitch.getWidth() - added_width));
+        map_.setBounds(pitch.reduced(0, 4));
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.pitch_gate || voice_ >= view.pitch_gate->voices.size()) {
+            return;
+        }
+        device_ = view.pitch_gate->id;
+        const ChainModel::PitchGateVoiceView& voice = view.pitch_gate->voices[voice_];
+        pitch_.update(voice.pitch, view.cv_outputs);
+        gate_.update(voice.gate, view.cv_outputs);
+        velocity_.update(voice.velocity, view.cv_outputs);
+        // MOD-6: the value moving; there is no control to mark.
+        const ControlModulation& pitch = voice.pitch_modulation;
+        added_.setVisible(pitch.any());
+        rows_[0].keep(pitch.any() ? added_width : 0);
+        if (pitch.any()) {
+            added_.setText(pitch.now ? juce::String(*pitch.now >= 0.0 ? "+" : "")
+                                           + juce::String(*pitch.now, 2) + " st"
+                                     : juce::String("~"),
+                           juce::dontSendNotification);
+        }
+        map_.setVisible(modulation().mapping());
+        // VOX-5: said before it is mapped.
+        const std::string voices =
+            modulation().mapped_voices(engine::VoicePitchDestination{device_, voice_});
+        map_.setButtonText("Map pitch" + juce::String(voices.empty() ? "" : ": " + voices));
+    }
+    void paint(juce::Graphics&) override {}
+
+private:
+    static constexpr int added_width = 54;
+
+    [[nodiscard]] juce::String row_name(const char* what) const
+    {
+        return "V" + juce::String(voice_ + 1) + " " + what;
+    }
+    void set_up(CvOutputButton& button, ChainModel::PitchGateOutput which,
+                const juce::String& what)
+    {
+        add_output_button(button, what,
+                          [chain = &model(), target = target_, voice = voice_,
+                           which](const std::optional<std::string>& output) {
+                              return chain->set_pitch_gate_output(target, voice, which, output);
+                          });
+    }
+
+    std::size_t voice_;
+    CvOutputButton pitch_{"Pitch output", "None"};
+    CvOutputButton gate_{"Gate output", "None"};
+    CvOutputButton velocity_{"Velocity output", "None"};
+    std::array<NamedRow, count> rows_;
+    engine::DeviceId device_{};
+    juce::Label added_;
+    juce::TextButton map_{"Map pitch"};
+};
+
+// The pitch and gate device (CV-10..CV-17), which takes the Instrument's place.
+class PitchGateBox final : public CvBox {
+public:
+    PitchGateBox(ChainView& owner, const ChainModel::Target& target,
+                 const ChainModel::PitchGateView& device)
+        : CvBox(owner, target, device.id, "Pitch and gate")
+    {
+        add_button(replace_, "Picks another Instrument", "Choose");
+        replace_.onClick = [this] { show_instruments(replace_); };
+        add_button(count_, "How many notes the device plays at once, each on outputs of its own; "
+                           "one voice plays the last note held",
+                   "Voices");
+        count_.onClick = [this] {
+            std::vector<std::string> counts;
+            for (std::size_t count = 1; count <= engine::PitchGateDevice::max_voices; ++count) {
+                counts.push_back(std::to_string(count));
+            }
+            show_names(count_, counts, std::to_string(voices_.size()), {},
+                       [chain = &model(), target = target_](const std::optional<std::string>& count) {
+                           return count ? chain->set_pitch_gate_voices(
+                                              target, static_cast<std::size_t>(
+                                                          juce::String(*count).getIntValue()))
+                                        : std::string{};
+                       });
+        };
+        add_button(allocation_, "Which free voice plays a new note. Rotate: the next in turn. "
+                                "Reuse: the one that last played the same pitch. Lowest: the "
+                                "lowest numbered",
+                   "Voice allocation");
+        allocation_.onClick = [this] {
+            std::vector<std::string> names;
+            for (const auto& [allocation, name] : allocations) {
+                names.emplace_back(name);
+            }
+            show_names(allocation_, names, name_of(current_allocation_), {},
+                       [chain = &model(), target = target_](const std::optional<std::string>& chosen) {
+                           for (const auto& [allocation, name] : allocations) {
+                               if (chosen == name) {
+                                   return chain->set_voice_allocation(target, allocation);
+                               }
+                           }
+                           return std::string{};
+                       });
+        };
+        add_named("Voices", count_);
+        add_named("Next voice", allocation_);
+        for (const auto& [setting, name, tip] : settings) {
+            auto cell = std::make_unique<NumberCell>(name, ChainModel::pitch_gate_control(setting), tip);
+            cell->on_set = [this, which = setting](double value, Gesture gesture) {
+                const std::string message =
+                    model().set_pitch_gate_setting(target_, which, value, gesture);
+                if (message != said_) {
+                    said_ = message;
+                    done(message);
+                }
+            };
+            add_row(*cell);
+            cells_.push_back(std::move(cell));
+        }
+        for (std::size_t voice = 0; voice < device.voices.size(); ++voice) {
+            voices_.push_back(std::make_unique<VoiceRows>(owner, target, voice));
+            addAndMakeVisible(*voices_.back());
+        }
+    }
+
+    CardContent content() const override
+    {
+        CardContent content = CvBox::content();
+        content.settings += voices_.size() * VoiceRows::count;
+        return content;
+    }
+
+    void place_on(const CardPlan& plan) override
+    {
+        CvBox::place_on(plan);
+        std::size_t first = 2 + cells_.size();
+        for (auto& voice : voices_) {
+            voice->setVisible(!plan.settings.empty());
+            voice->setBounds(getLocalBounds());
+            voice->place_rows(plan.settings, first);
+            first += VoiceRows::count;
+        }
+    }
+
+protected:
+    void follow(const ChainModel::View& view) override
+    {
+        if (!view.pitch_gate) {
+            return;
+        }
+        current_allocation_ = view.pitch_gate->allocation;
+        count_.setButtonText(voices_.size() == 1 ? juce::String("1 voice")
+                                                 : juce::String(voices_.size()) + " voices");
+        allocation_.setButtonText(name_of(current_allocation_));
+        // One voice plays every note.
+        allocation_.setEnabled(voices_.size() > 1);
+        for (std::size_t n = 0; n < cells_.size(); ++n) {
+            cells_[n]->show(view.pitch_gate->value(settings[n].setting));
+        }
+        for (auto& voice : voices_) {
+            voice->update(view);
+        }
+    }
+    std::string remove() override { return model().remove_pitch_gate_device(target_); }
+    int extra_head() const override { return 76 + gap; }
+    void place_in_head(juce::Rectangle<int> area, bool open) override
+    {
+        replace_.setVisible(open);
+        replace_.setBounds(area.removeFromRight(76));
+    }
+
+private:
+    struct Entry {
+        PitchGateSetting setting;
+        const char* name;
+        const char* tip;
+    };
+    static constexpr std::array<Entry, 7> settings{
+        {{PitchGateSetting::reference_note, "Ref note", "The MIDI note that sends 0 V"},
+         {PitchGateSetting::transpose, "Transpose",
+          "Moves the pitch by semitones, up to 48 either way"},
+         {PitchGateSetting::fine_tune, "Fine tune",
+          "Moves the pitch by cents, up to 100 either way"},
+         {PitchGateSetting::bend_range, "Bend range",
+          "How far pitch bend moves the pitch, in semitones either way"},
+         {PitchGateSetting::gate_volts, "Gate level",
+          "The voltage of the gate while a note is held, 1 to 10 V"},
+         {PitchGateSetting::velocity_max_volts, "Vel max",
+          "The voltage velocity 127 sends; velocity 1 sends 0 V"},
+         {PitchGateSetting::retrigger_ms, "Retrigger",
+          "How long the gate drops when a note follows another; 0 turns it off"}}};
+    static constexpr std::array<std::pair<engine::VoiceAllocation, const char*>, 3> allocations{
+        {{engine::VoiceAllocation::rotate, "Rotate"},
+         {engine::VoiceAllocation::reuse, "Reuse"},
+         {engine::VoiceAllocation::lowest, "Lowest"}}};
+    static const char* name_of(engine::VoiceAllocation wanted)
+    {
+        for (const auto& [allocation, name] : allocations) {
+            if (allocation == wanted) {
+                return name;
+            }
+        }
+        return "";
+    }
+
+    juce::TextButton replace_{"Replace..."};
+    juce::TextButton count_{"1 voice"};
+    juce::TextButton allocation_{"Rotate"};
+    engine::VoiceAllocation current_allocation_ = engine::VoiceAllocation::rotate;
+    std::vector<std::unique_ptr<NumberCell>> cells_;
+    std::vector<std::unique_ptr<VoiceRows>> voices_;
     std::string said_;
 };
 
 // A CV level device (CV-20): the CV output and the level in volts (UI-21).
-class CvCard final : public Card {
+class CvLevelBox final : public CvBox {
 public:
-    CvCard(ChainView& owner, const ChainModel::Target& target,
-           const ChainModel::CvDeviceView& device)
-        : Card(owner, target), device_(device.id), level_(device.control)
+    CvLevelBox(ChainView& owner, const ChainModel::Target& target,
+               const ChainModel::CvDeviceView& device)
+        : CvBox(owner, target, device.id, "CV level"),
+          level_("Level", device.control, "The level in volts across the output's span; double-click for 0 V")
     {
-        modulated_.now.setTitle("Level now");
-        addChildComponent(modulated_.now);
         add_output_button(output_, "this device sends its level to",
                           [chain = &model(), target,
                            id = device.id](const std::optional<std::string>& output) {
                               return chain->set_cv_output(target, id, output);
                           });
-        add_button(remove_, "Takes this device off the track", "Remove");
-        remove_.onClick = [this] { done(model().remove_cv_level_device(target_, device_)); };
-
-        level_.setTitle("Level");
-        level_.setSliderStyle(juce::Slider::LinearHorizontal);
-        level_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        keep_focus_away(level_);
-        level_.setTooltip("The level in volts across the output's span; double-click for 0 V");
-        level_.onValueChange = [this] {
-            const std::string message =
-                model().set_cv_level(target_, device_, level_.getValue(), level_.gesture());
+        level_.on_set = [this](double value, Gesture gesture) {
+            const std::string message = model().set_cv_level(target_, this->device(), value, gesture);
             if (message != said_) {
                 said_ = message;
                 done(message);
             }
         };
-        addAndMakeVisible(level_);
-
-        // Over the slider while a Source is picked to map (MOD-10).
-        add_button(modulated_.map, "Modulates this level with the Source picked", "Map level");
-        modulated_.map.onClick = [this] { done(modulation().click_cv_level(device_)); };
-        modulated_.map.setVisible(false);
-    }
-
-    engine::DeviceId device() const override { return device_; }
-    int width() const override { return cv_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        const auto found =
-            std::ranges::find(view.cv_devices, device_, &ChainModel::CvDeviceView::id);
-        if (found == view.cv_devices.end()) {
-            return;
-        }
-        set_caption("CV level", found->clipping);
-        output_.update(found->output, view.cv_outputs);
-        level_.follow(found->level_volts);
-        // MOD-6: the mark, and the value moving.
-        if (modulated_.show(level_, found->modulation,
-                            [this](double volts) { return level_.getTextFromValue(volts); },
-                            modulation().mapping())) {
-            resized(); // the label takes its room from the output's button
-        }
-    }
-
-    void resized() override
-    {
-        auto top = first_row();
-        remove_.setBounds(top.removeFromRight(row_height));
-        top.removeFromRight(gap);
-        top.removeFromLeft(62); // the caption
-        if (modulated_.now.isVisible()) {
-            modulated_.now.setBounds(top.removeFromRight(70));
-        }
-        output_.setBounds(top);
-        level_.setBounds(second_row());
-        modulated_.map.setBounds(second_row());
+        level_.on_map = [this] { done(modulation().click_cv_level(this->device())); };
+        add_named("Output", output_);
+        add_row(level_);
     }
 
 protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
+    void follow(const ChainModel::View& view) override
     {
-        return first_row().withWidth(60);
+        const auto found =
+            std::ranges::find(view.cv_devices, device(), &ChainModel::CvDeviceView::id);
+        if (found != view.cv_devices.end()) {
+            warn(found->clipping);
+            output_.update(found->output, view.cv_outputs);
+            level_.show(found->level_volts, found->modulation, modulation().mapping());
+        }
     }
+    std::string remove() override { return model().remove_cv_level_device(target_, device()); }
 
 private:
-    engine::DeviceId device_;
     CvOutputButton output_;
-    juce::TextButton remove_{"x"};
-    ValueSlider level_;
-    ModulatedControl modulated_;
+    NumberCell level_;
     std::string said_;
 };
 
-// What a plugin listens to besides the sound it plays (SIDE-1..5): beside the plugin's
-// own card.
-class SidechainCard final : public Card {
+// A clock output device (CV-30..CV-32): the CV output, the rate, the pulse width as a share
+// of the period or a fixed time, and the optional reset and run outputs.
+class ClockBox final : public CvBox {
 public:
-    SidechainCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
-        : Card(owner, target), device_(device), gain_(ChainModel::sidechain_gain_control())
+    ClockBox(ChainView& owner, const ChainModel::Target& target, const ChainModel::ClockView& device)
+        : CvBox(owner, target, device.id, "Clock"),
+          width_("Pulse width", device.width_control, "The pulse width; double-click for the default"),
+          reset_width_("Reset width", ChainModel::clock_reset_width_control(),
+                       "The width of the reset pulse; double-click for the default")
     {
-        add_button(source_, "The track this device listens to", "Source");
-        source_.onClick = [this] {
-            const auto choose = [chain = &model(), target = target_,
-                                 device = device_](std::optional<engine::TrackId> source) {
-                return chain->set_sidechain_source(target, device, source);
-            };
-            show_names(source_, {}, std::nullopt, "None: only what it plays",
-                       [choose](const std::optional<std::string>&) { return choose({}); },
-                       {.tracks = model().sidechain_tracks(),
-                        .current = current_,
-                        .chosen = choose});
-        };
-        add_button(listen_, "Plays what this device listens to in place of its output");
-        listen_.onClick = [this] {
-            done(model().listen_to_sidechain(target_, device_, !listen_.getToggleState()));
-        };
-
-        tap_.setTitle("Tap point");
-        tap_.setTooltip("Where the audio is taken from that track");
-        tap_.offer(tap_names(), 1);
-        tap_.on_choice = [this] {
-            done(model().set_sidechain_tap(target_, device_, tap_of(tap_.getSelectedId())));
-        };
-        keep_focus_away(tap_);
-        addAndMakeVisible(tap_);
-
-        gain_.setTitle("Gain");
-        gain_.setSliderStyle(juce::Slider::LinearHorizontal);
-        gain_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        gain_.setTooltip("How loud this device hears that track; double-click for 0 dB");
-        gain_.onValueChange = [this] {
-            done(model().set_sidechain_gain(target_, device_, gain_.getValue(),
-                                            gain_.gesture()));
-        };
-        keep_focus_away(gain_);
-        addAndMakeVisible(gain_);
-    }
-
-    int width() const override { return sidechain_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
-        const ChainModel::SidechainView& sidechain =
-            found != view.effects.end() ? found->sidechain : view.instrument_sidechain;
-        set_caption(sidechain.late ? "Sidechain: 1 block late" : "Sidechain", sidechain.late);
-        current_ = sidechain.source;
-        source_.setButtonText(current_ ? utf8(sidechain.track) : juce::String("No source"));
-        tap_.follow(tap_item(sidechain.tap));
-        gain_.follow(sidechain.gain);
-        listen_.setToggleState(sidechain.listening, juce::dontSendNotification);
-        listen_.setEnabled(current_.has_value());
-        tap_.setEnabled(current_.has_value());
-        gain_.setEnabled(current_.has_value());
-    }
-
-    void resized() override
-    {
-        auto top = first_row().withTrimmedLeft(sidechain_caption_width + gap);
-        listen_.setBounds(top.removeFromRight(listen_width));
-        top.removeFromRight(gap);
-        source_.setBounds(top);
-        auto row = second_row();
-        tap_.setBounds(row.removeFromLeft(sidechain_tap_width));
-        row.removeFromLeft(gap);
-        gain_.setBounds(row);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
-    {
-        return first_row().withWidth(sidechain_caption_width);
-    }
-
-private:
-    engine::DeviceId device_;
-    std::optional<engine::TrackId> current_;
-    juce::TextButton source_{"No source"};
-    juce::TextButton listen_{"Listen"};
-    ChoiceBox tap_;
-    ValueSlider gain_;
-};
-
-// A clock output device (CV-30, CV-31): the CV output, the rate, and the pulse
-// width as a share of the period or a fixed time.
-class ClockCard final : public Card {
-public:
-    ClockCard(ChainView& owner, const ChainModel::Target& target,
-              const ChainModel::ClockView& device)
-        : Card(owner, target), device_(device.id), width_(device.width_control)
-    {
-        add_output_button(output_, "this device sends its clock pulses to",
-                          [chain = &model(), target,
-                           id = device.id](const std::optional<std::string>& output) {
-                              return chain->set_clock_output(target, id,
-                                                             &engine::ClockDevice::output, output);
-                          });
-        add_button(remove_, "Takes this device off the track", "Remove");
-        remove_.onClick = [this] { done(model().remove_clock_device(target_, device_)); };
-
+        set_up(output_, &engine::ClockDevice::output, "this device sends its clock pulses to");
+        set_up(reset_, &engine::ClockDevice::reset_output,
+               "a pulse is sent to when the transport starts, and when the song position is moved "
+               "while playing");
+        set_up(run_, &engine::ClockDevice::run_output, "that is high while the transport runs");
         for (const std::uint8_t rate : engine::ClockDevice::rates) {
             rate_.addItem(juce::String(rate) + " PPQ", rate);
         }
@@ -2116,177 +2906,78 @@ public:
         rate_.setTooltip("Pulses per quarter note");
         keep_focus_away(rate_);
         rate_.on_choice = [this] {
-            if (!updating_) {
-                done(model().set_clock_rate(target_, device_, rate_.getSelectedId()));
-            }
+            done(model().set_clock_rate(target_, this->device(), rate_.getSelectedId()));
         };
-        addAndMakeVisible(rate_);
-
         mode_.setTitle("Pulse width unit");
         mode_.addItem("%", 1);
         mode_.addItem("ms", 2);
         mode_.setTooltip("Pulse width as a share of the pulse period, or as a fixed time");
         keep_focus_away(mode_);
         mode_.on_choice = [this] {
-            if (!updating_) {
-                done(model().set_clock_width_mode(target_, device_,
-                                                  mode_.getSelectedId() == 2
-                                                      ? engine::ClockWidthMode::milliseconds
-                                                      : engine::ClockWidthMode::percent));
-            }
+            done(model().set_clock_width_mode(target_, this->device(),
+                                              mode_.getSelectedId() == 2
+                                                  ? engine::ClockWidthMode::milliseconds
+                                                  : engine::ClockWidthMode::percent));
         };
-        addAndMakeVisible(mode_);
-
-        width_.setTitle("Pulse width");
-        width_.setSliderStyle(juce::Slider::LinearHorizontal);
-        width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        keep_focus_away(width_);
-        width_.setTooltip("The pulse width; double-click for the default");
-        width_.onValueChange = [this] {
-            if (updating_) {
-                return;
-            }
-            const std::string message =
-                model().set_clock_width(target_, device_, width_.getValue(), width_.gesture());
+        const auto tell = [this](std::string message) {
             if (message != said_) {
                 said_ = message;
-                done(message);
+                done(std::move(message));
             }
         };
-        addAndMakeVisible(width_);
+        width_.on_set = [this, tell](double value, Gesture gesture) {
+            tell(model().set_clock_width(target_, this->device(), value, gesture));
+        };
+        reset_width_.on_set = [this, tell](double value, Gesture gesture) {
+            tell(model().set_clock_reset_width(target_, this->device(), value, gesture));
+        };
+        add_named("Output", output_);
+        add_named("Rate", rate_);
+        add_row(width_);
+        add_named("Width in", mode_);
+        add_named("Reset", reset_);
+        add_row(reset_width_);
+        add_named("Run", run_);
     }
 
-    engine::DeviceId device() const override { return device_; }
-    int width() const override { return clock_width; }
-
-    void update(const ChainModel::View& view) override
+protected:
+    void follow(const ChainModel::View& view) override
     {
         const auto found =
-            std::ranges::find(view.clock_devices, device_, &ChainModel::ClockView::id);
+            std::ranges::find(view.clock_devices, device(), &ChainModel::ClockView::id);
         if (found == view.clock_devices.end()) {
             return;
         }
-        set_caption("Clock", found->clipping);
+        warn(found->clipping || found->reset_or_run_clipping);
         output_.update(found->output, view.cv_outputs);
-        updating_ = true;
+        reset_.update(found->reset, view.cv_outputs);
+        run_.update(found->run, view.cv_outputs);
         rate_.follow(found->pulses_per_quarter);
         const bool percent = found->width_mode == engine::ClockWidthMode::percent;
         mode_.follow(percent ? 1 : 2);
-        if (width_.model().spec().unit != found->width_control.unit) {
-            width_.set_spec(found->width_control);
-        }
-        const double value = percent ? found->width_percent : found->width_ms;
-        width_.follow(value);
-        updating_ = false;
+        width_.follow_spec(found->width_control);
+        width_.show(percent ? found->width_percent : found->width_ms);
+        reset_width_.show(found->reset_width_ms);
     }
-
-    void resized() override
-    {
-        auto top = first_row();
-        remove_.setBounds(top.removeFromRight(row_height));
-        top.removeFromRight(gap);
-        top.removeFromLeft(62); // the caption
-        output_.setBounds(top);
-        auto bottom = second_row();
-        rate_.setBounds(bottom.removeFromLeft(90));
-        bottom.removeFromLeft(gap);
-        mode_.setBounds(bottom.removeFromLeft(56));
-        bottom.removeFromLeft(gap);
-        width_.setBounds(bottom);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
-    {
-        return first_row().withWidth(60);
-    }
+    std::string remove() override { return model().remove_clock_device(target_, device()); }
 
 private:
-    engine::DeviceId device_;
-    CvOutputButton output_;
-    juce::TextButton remove_{"x"};
-    ChoiceBox rate_;
-    ChoiceBox mode_;
-    ValueSlider width_;
-    std::string said_;
-    bool updating_ = false;
-};
-
-// The optional reset and run outputs of a clock output device (CV-32), beside its
-// ClockCard.
-class ClockResetRunCard final : public Card {
-public:
-    ClockResetRunCard(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device)
-        : Card(owner, target), device_(device), width_(ChainModel::clock_reset_width_control())
-    {
-        set_up(reset_, &engine::ClockDevice::reset_output,
-               "a pulse is sent to when the transport starts, and when the song position is moved "
-               "while playing");
-        set_up(run_, &engine::ClockDevice::run_output, "that is high while the transport runs");
-
-        width_.setTitle("Reset width");
-        width_.setSliderStyle(juce::Slider::LinearHorizontal);
-        width_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, row_height);
-        keep_focus_away(width_);
-        width_.setTooltip("The width of the reset pulse; double-click for the default");
-        width_.onValueChange = [this] {
-            const std::string message =
-                model().set_clock_reset_width(target_, device_, width_.getValue(),
-                                              width_.gesture());
-            if (message != said_) {
-                said_ = message;
-                done(message);
-            }
-        };
-        addAndMakeVisible(width_);
-    }
-
-    int width() const override { return clock_reset_run_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        const auto found =
-            std::ranges::find(view.clock_devices, device_, &ChainModel::ClockView::id);
-        if (found == view.clock_devices.end()) {
-            return;
-        }
-        set_caption("Clock: reset and run", found->reset_or_run_clipping);
-        reset_.update(found->reset, view.cv_outputs);
-        run_.update(found->run, view.cv_outputs);
-        width_.follow(found->reset_width_ms);
-    }
-
-    void resized() override
-    {
-        width_.setBounds(first_row().withTrimmedLeft(caption_width + gap));
-        auto row = second_row();
-        reset_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
-        row.removeFromLeft(gap);
-        run_.setBounds(row);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override
-    {
-        return first_row().withWidth(caption_width);
-    }
-
-private:
-    static constexpr int caption_width = 130;
-
     void set_up(CvOutputButton& button, ChainModel::ClockOutput which, const juce::String& what)
     {
         add_output_button(button, what,
-                          [chain = &model(), target = target_, device = device_,
+                          [chain = &model(), target = target_, id = device(),
                            which](const std::optional<std::string>& output) {
-                              return chain->set_clock_output(target, device, which, output);
+                              return chain->set_clock_output(target, id, which, output);
                           });
     }
 
-    engine::DeviceId device_;
-    CvOutputButton reset_{"Reset"};
-    CvOutputButton run_{"Run"};
-    ValueSlider width_;
+    CvOutputButton output_;
+    CvOutputButton reset_{"Reset output", "None"};
+    CvOutputButton run_{"Run output", "None"};
+    ChoiceBox rate_;
+    ChoiceBox mode_;
+    NumberCell width_;
+    NumberCell reset_width_;
     std::string said_;
 };
 
@@ -3161,47 +3852,17 @@ public:
                     }
                 }
             }
-            if (view.midi_input.shown) {
-                add<MidiInCard>("MIDI in", owner, view.target);
+            if (view.midi_input.shown || view.midi_output.shown) {
+                add<NotesCard>("Notes", owner, view.target);
             }
             if (view.instrument_stack) {
                 add<StackCard>("Instrument", owner, view.target, *view.instrument_stack, true);
-            } else if (view.takes_instrument) {
-                add<InstrumentCard>("Instrument", owner, view.target);
-                if (view.instrument_sidechain.shown) {
-                    add<SidechainCard>("Instrument sidechain", owner, view.target,
-                                       view.instrument_device);
-                }
-            }
-            if (view.midi_output.shown) {
-                add<MidiOutCard>("MIDI out", owner, view.target);
-            }
-            if (view.pitch_gate) {
-                add<PitchGateVoicesCard>("Pitch and gate", owner, view.target);
-                for (std::size_t voice = 0; voice < view.pitch_gate->voices.size(); ++voice) {
-                    add<PitchGateOutputsCard>(numbered("Voice", voice), owner, view.target, voice);
-                }
-                using Entry = PitchGateSettingsCard::Entry;
-                add<PitchGateSettingsCard>(
-                    "Pitch settings", owner, view.target,
-                    std::vector<Entry>{
-                        {PitchGateSetting::reference_note, "Ref note",
-                         "The MIDI note that sends 0 V"},
-                        {PitchGateSetting::transpose, "Transpose",
-                         "Moves the pitch by semitones, up to 48 either way"},
-                        {PitchGateSetting::fine_tune, "Fine tune",
-                         "Moves the pitch by cents, up to 100 either way"},
-                        {PitchGateSetting::bend_range, "Bend range",
-                         "How far pitch bend moves the pitch, in semitones either way"}});
-                add<PitchGateSettingsCard>(
-                    "Gate settings", owner, view.target,
-                    std::vector<Entry>{
-                        {PitchGateSetting::gate_volts, "Gate level",
-                         "The voltage of the gate while a note is held, 1 to 10 V"},
-                        {PitchGateSetting::velocity_max_volts, "Vel max",
-                         "The voltage velocity 127 sends; velocity 1 sends 0 V"},
-                        {PitchGateSetting::retrigger_ms, "Retrigger",
-                         "How long the gate drops when a note follows another; 0 turns it off"}});
+            } else if (view.pitch_gate) {
+                add<PitchGateBox>("Instrument", owner, view.target, *view.pitch_gate);
+            } else if (view.instrument) {
+                add_box("Instrument", std::make_unique<DeviceBox>(owner, view.target,
+                                                                  view.instrument_device, nullptr,
+                                                                  view.instrument_sidechain.shown));
             }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
@@ -3209,36 +3870,27 @@ public:
                     add<StackCard>(title, owner, view.target, view.effects[n], false);
                     continue;
                 }
-                add<EffectCard>(title, owner, view.target, view.effects[n]);
-                if (view.effects[n].sidechain.shown) {
-                    add<SidechainCard>(title + " sidechain", owner, view.target,
-                                       view.effects[n].id);
-                }
-                if (view.effects[n].built_in) {
-                    if (auto graph =
-                            make_effect_graph(owner, view.target, view.effects[n])) {
-                        add_card(juce::String(view.effects[n].status.text) + " graph",
-                                 std::move(graph));
-                    }
-                    add<EffectSettingsCard>(title + " settings", owner, view.target,
-                                            view.effects[n]);
-                }
+                add_box(title, std::make_unique<DeviceBox>(owner, view.target, view.effects[n].id,
+                                                           &view.effects[n],
+                                                           view.effects[n].sidechain.shown));
             }
             for (std::size_t n = 0; n < view.cv_devices.size(); ++n) {
-                add<CvCard>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
+                add<CvLevelBox>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
             }
             for (std::size_t n = 0; n < view.clock_devices.size(); ++n) {
                 const auto title = numbered("Clock", n);
                 const ChainModel::ClockView& device = view.clock_devices[n];
-                add<ClockCard>(title, owner, view.target, device);
-                add<ClockResetRunCard>(title + " reset and run", owner, view.target, device.id);
+                add<ClockBox>(title, owner, view.target, device);
             }
         }
         for (auto& card : cards_) {
             addAndMakeVisible(*card);
         }
         update(view);
-        layout(getParentWidth(), getHeight());
+        if (room_ > 0) {
+            layout(room_, room_high_);
+        }
+        update(view);
     }
 
     void update(const ChainModel::View& view)
@@ -3247,24 +3899,98 @@ public:
             card->update(view);
             card->show_selected(view.selected);
         }
+        if (room_ > 0 && contents() != contents_) {
+            layout(room_, room_high_);
+            // A picture that has just come into sight has nothing to show yet.
+            for (auto& card : cards_) {
+                card->update(view);
+            }
+        }
     }
 
-    // Lays the cards out and sizes the strip to hold them, or `at_least` wide.
-    // At least as large as the room there is, so that the wheel scrolls it from anywhere
-    // in the tab: a viewport lets the mouse through where it has nothing.
-    void layout(int at_least, int at_least_high)
+    // Lays the cards out for a room of this size, and sizes the strip to hold them. At least
+    // as large as the room there is, so that the wheel scrolls it from anywhere in the tab: a
+    // viewport lets the mouse through where it has nothing.
+    void layout(int room, int room_high)
     {
-        int x = 1;
-        int tallest = card_height;
+        room_ = room;
+        room_high_ = room_high;
+        contents_ = contents();
+        const ChainPlan plan = chain_plan(contents_, room - 2 * edge, room_high - 2 * edge);
+        int tallest = 0;
         for (std::size_t n = 0; n < cards_.size(); ++n) {
             Card& card = *cards_[n];
-            const int card_w = card.width();
-            card.setBounds(x, 1, card_w, card.height());
-            tallest = std::max(tallest, card.height());
-            x += card_w + (n + 1 < cards_.size() ? gap : 0);
+            auto area = rectangle(plan.cards[n]).translated(edge, edge);
+            if (!card.is_device_card()) { // its own size
+                area.setHeight(card.height());
+            }
+            tallest = std::max(tallest, area.getBottom());
+            card.setBounds(area);
+            card.place_on(plan.plans[n]);
         }
         empty_ = cards_.empty();
-        setSize(std::max(at_least, x), std::max(at_least_high, tallest + 2));
+        setSize(std::max(room, plan.width + 2 * edge), std::max(room_high, tallest + edge));
+        if (on_layout) {
+            on_layout();
+        }
+    }
+    std::function<void()> on_layout;
+
+    // Where each card stands, and what it is called.
+    struct Place {
+        FrameArea area;
+        juce::String title;
+        juce::String name;
+        bool on = true;
+    };
+    [[nodiscard]] std::vector<Place> places() const
+    {
+        std::vector<Place> all;
+        for (const auto& card : cards_) {
+            const auto area = card->getBounds();
+            all.push_back({{area.getX(), area.getY(), area.getWidth(), area.getHeight()},
+                           card->getTitle(), card->short_name(), card->is_on()});
+        }
+        return all;
+    }
+
+    // Where among the effects one dropped here goes, and the line that says so.
+    [[nodiscard]] std::size_t drop_place(juce::Point<int> at, engine::DeviceId dragged)
+    {
+        std::size_t place = 0;
+        drop_line_ = {};
+        const Card* last = nullptr;
+        for (const auto& card : cards_) {
+            if (!card->getTitle().startsWith("Effect ") || card->device() == engine::DeviceId{}) {
+                continue;
+            }
+            const auto area = card->getBounds();
+            const bool before = at.y < area.getY() || (at.y < area.getBottom() && at.x < area.getCentreX());
+            if (before) {
+                drop_line_ = area.withX(area.getX() - card_gap / 2 - 1).withWidth(2);
+                repaint();
+                return place;
+            }
+            last = card.get();
+            if (card->device() != dragged) {
+                ++place;
+            }
+        }
+        if (last != nullptr) {
+            drop_line_ = last->getBounds().withX(last->getRight() + card_gap / 2 - 1).withWidth(2);
+        }
+        repaint();
+        return place;
+    }
+    void end_drop()
+    {
+        drop_line_ = {};
+        repaint();
+    }
+    void paintOverChildren(juce::Graphics& g) override
+    {
+        g.setColour(parts::to_juce(look::live));
+        g.fillRect(drop_line_);
     }
 
     // Where a device's cards are: the one with this title, and those that say more
@@ -3314,15 +4040,230 @@ private:
         add_card(title, std::make_unique<Kind>(std::forward<Arguments>(arguments)...));
     }
 
+    void add_box(const juce::String& title, std::unique_ptr<DeviceBox> box)
+    {
+        box->name_parts(title);
+        cards_.push_back(std::move(box));
+    }
+
+    [[nodiscard]] std::vector<CardContent> contents() const
+    {
+        std::vector<CardContent> all;
+        for (const auto& card : cards_) {
+            all.push_back(card->content());
+        }
+        return all;
+    }
+
     void add_card(const juce::String& title, std::unique_ptr<Card> card)
     {
         card->setTitle(title);
         cards_.push_back(std::move(card));
     }
 
+    static constexpr int edge = 1; // around the cards
+
     std::vector<std::unique_ptr<Card>> cards_;
+    std::vector<CardContent> contents_; // that they are laid out for
+    int room_ = 0;
+    int room_high_ = 0;
+    juce::Rectangle<int> drop_line_;
     juce::String hint_;
     bool empty_ = true;
+};
+
+// What stands in the row of the tabs while the chain is shown (UI-82): the track's name at
+// its left end; and the strip of the whole chain, with the buttons that add to it.
+class ChainView::Head final : public juce::Component, public PaintsParts {
+public:
+    Head()
+    {
+        setInterceptsMouseClicks(false, true);
+        setTitle("Chain");
+    }
+
+    void show(const juce::String& name, const juce::String& kind)
+    {
+        if (name != name_ || kind != kind_) {
+            name_ = name;
+            kind_ = kind;
+            repaint();
+        }
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto font = parts::font(17.0F, parts::Weight::semi_bold);
+        g.setFont(font);
+        g.setColour(parts::to_juce(look::ink));
+        g.drawText(name_, name_area(), juce::Justification::centredLeft, true);
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(kind_, kind_area(), juce::Justification::centredLeft, true);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        if (name_.isEmpty()) {
+            return {};
+        }
+        return {{.role = "text", .name = "Track", .value = name_, .bounds = name_area()},
+                {.role = "text", .name = "Kind of track", .value = kind_, .bounds = kind_area()}};
+    }
+
+private:
+    [[nodiscard]] juce::Rectangle<int> name_area() const
+    {
+        const int width = juce::roundToInt(parts::width_of(name_, parts::font(17.0F, parts::Weight::semi_bold))) + 8;
+        return getLocalBounds().withWidth(std::min(width, getWidth() * 2 / 3));
+    }
+    [[nodiscard]] juce::Rectangle<int> kind_area() const
+    {
+        return getLocalBounds().withTrimmedLeft(name_area().getRight());
+    }
+
+    juce::String name_;
+    juce::String kind_;
+};
+
+class ChainView::Tools final : public juce::Component, public PaintsParts {
+public:
+    Tools(juce::TextButton& stack_these, juce::TextButton& add)
+        : stack_these_(stack_these), add_(add)
+    {
+        // The row beside them is dragged.
+        setInterceptsMouseClicks(false, true);
+        setTitle("Chain");
+        marks_.on_paint = [this](juce::Graphics& g) { paint_marks(g); };
+        marks_.on_press = [this](int x) {
+            if (const auto mark = mark_at(strip_, x); mark && on_go) {
+                on_go(places_[*mark].title);
+            }
+        };
+        marks_.setTitle("Whole chain");
+        addAndMakeVisible(marks_);
+        addAndMakeVisible(stack_these_);
+        addAndMakeVisible(add_);
+    }
+
+    std::function<void(const juce::String&)> on_go;
+
+    void show(std::vector<Strip::Place> places, int from, int to)
+    {
+        places_ = std::move(places);
+        from_ = from;
+        to_ = to;
+        lay_out_marks();
+    }
+    // What an edit said, in place of the strip.
+    void say(const juce::String& message)
+    {
+        if (message != message_) {
+            message_ = message;
+            marks_.setVisible(message.isEmpty());
+            repaint();
+        }
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        add_.setBounds(area.removeFromRight(84));
+        area.removeFromRight(gap);
+        stack_these_.setBounds(area.removeFromRight(94));
+        area.removeFromRight(gap);
+        marks_.setBounds(area);
+        lay_out_marks();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        if (message_.isNotEmpty()) {
+            g.setFont(parts::font());
+            g.setColour(parts::to_juce(look::warning));
+            g.drawFittedText(message_, marks_.getBounds(), juce::Justification::centredLeft, 2, 1.0F);
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> told;
+        if (message_.isNotEmpty()) {
+            told.push_back({.role = "text", .name = "Message", .value = message_, .bounds = marks_.getBounds()});
+            return told;
+        }
+        for (std::size_t n = 0; n < strip_.marks.size(); ++n) {
+            told.push_back({.role = "block",
+                            .name = places_[n].name,
+                            .value = n < seen_.size() && seen_[n] ? "in sight" : "",
+                            .bounds = rectangle(strip_.marks[n]).translated(marks_.getX(), marks_.getY())});
+        }
+        return told;
+    }
+
+private:
+    class Marks final : public juce::Component {
+    public:
+        std::function<void(juce::Graphics&)> on_paint;
+        std::function<void(int)> on_press;
+        void paint(juce::Graphics& g) override { on_paint(g); }
+        void mouseDown(const juce::MouseEvent& event) override { on_press(event.x); }
+        bool hitTest(int x, int) override { return x < used; }
+        int used = 0;
+    };
+
+    void lay_out_marks()
+    {
+        std::vector<FrameArea> cards;
+        for (const Strip::Place& place : places_) {
+            cards.push_back(place.area);
+        }
+        strip_ = chain_strip(cards, from_, to_, marks_.getWidth(), marks_.getHeight());
+        seen_.clear();
+        for (const FrameArea& mark : strip_.marks) {
+            seen_.push_back(mark.x >= strip_.frame.x && mark.right() <= strip_.frame.right());
+        }
+        marks_.used = strip_.marks.empty() ? 0 : strip_.marks.back().right();
+        repaint();
+    }
+
+    void paint_marks(juce::Graphics& g) const
+    {
+        g.setFont(parts::font(look::smallest_text));
+        for (std::size_t n = 0; n < strip_.marks.size(); ++n) {
+            const auto area = rectangle(strip_.marks[n]).toFloat().reduced(2.0F, 4.0F);
+            parts::paint_shape(g, area, {.outline = look::line, .dashed = !places_[n].on});
+            g.setColour(parts::to_juce(places_[n].on ? look::ink : look::muted));
+            g.drawText(places_[n].name, area.reduced(3.0F, 0.0F), juce::Justification::centred, true);
+        }
+        if (strip_.frame.width > 0) {
+            parts::paint_shape(g, rectangle(strip_.frame).toFloat(),
+                               {.outline = look::ink, .line_width = 1.5F}, 2.0F);
+        }
+    }
+
+    juce::TextButton& stack_these_;
+    juce::TextButton& add_;
+    Marks marks_;
+    std::vector<Strip::Place> places_;
+    std::vector<bool> seen_;
+    ChainStrip strip_;
+    int from_ = 0;
+    int to_ = 0;
+    juce::String message_;
+};
+
+// The row of cards, which says when it is scrolled.
+class ChainView::Scroll final : public juce::Viewport {
+public:
+    std::function<void()> on_scroll;
+    Scroll() { setTitle("Cards"); }
+    void visibleAreaChanged(const juce::Rectangle<int>&) override
+    {
+        if (on_scroll) {
+            on_scroll();
+        }
+    }
 };
 
 // ---- The view ----------------------------------------------------------------
@@ -3336,34 +4277,27 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
       catalog_(catalog),
       keys_(keys),
       parameters_(modulation.parameter_source()),
-      strip_(std::make_unique<Strip>())
+      viewport_(std::make_unique<Scroll>()),
+      strip_(std::make_unique<Strip>()),
+      head_(std::make_unique<Head>()),
+      tools_(std::make_unique<Tools>(stack_these_, add_))
 {
     setWantsKeyboardFocus(true);
-    viewport_.setViewedComponent(strip_.get(), false);
-    viewport_.setScrollBarsShown(false, true);
-    viewport_.setScrollBarThickness(8);
-    keep_focus_away(viewport_);
-    addAndMakeVisible(viewport_);
+    viewport_->setViewedComponent(strip_.get(), false);
+    viewport_->setScrollBarsShown(false, true);
+    viewport_->setScrollBarThickness(8);
+    keep_focus_away(*viewport_);
+    addAndMakeVisible(*viewport_);
 
+    viewport_->on_scroll = [this] { show_whole_chain(); };
+    strip_->on_layout = [this] { show_whole_chain(); };
+    tools_->on_go = [this](const juce::String& title) { show_card(title); };
     // The chain shown lags the selection by up to a refresh: a track clicked just
     // before must still get what is added. These buttons outlive a rebuild.
-    add_effect_.onClick = [this] {
+    add_.setTooltip("Adds a device: an Instrument or an effect, a Stack, a CV level or a clock");
+    add_.onClick = [this] {
         refresh();
-        show_effects(add_effect_);
-    };
-    add_cv_.setTooltip("Adds a device that sends a voltage to a CV output");
-    add_cv_.onClick = [this] {
-        refresh();
-        if (view_.shown && view_.takes_cv_devices) {
-            done(model_.add_cv_level_device(view_.target));
-        }
-    };
-    add_clock_.setTooltip("Adds a device that sends clock pulses to a CV output");
-    add_clock_.onClick = [this] {
-        refresh();
-        if (view_.shown && view_.takes_cv_devices) {
-            done(model_.add_clock_device(view_.target));
-        }
+        show_devices(add_);
     };
     stack_these_.setTooltip("Turns the devices selected into a Stack with one Layer: click a "
                             "device, then Shift-click another, to select them");
@@ -3373,9 +4307,8 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
             done(model_.stack_selected(view_.target));
         }
     };
-    for (auto* button : {&add_effect_, &stack_these_, &add_cv_, &add_clock_}) {
+    for (auto* button : {&add_, &stack_these_}) {
         keep_focus_away(*button);
-        addAndMakeVisible(*button);
     }
     refresh();
     startTimerHz(refreshes_per_second);
@@ -3397,7 +4330,7 @@ void ChainView::go_to(engine::DeviceId device)
     show(view_.clock_devices, "Clock");
     if (view_.instrument_device == device || (view_.pitch_gate && view_.pitch_gate->id == device)
         || (view_.instrument_stack && view_.instrument_stack->id == device)) {
-        viewport_.setViewPosition(0, 0); // it stands first
+        viewport_->setViewPosition(0, 0); // it stands first
     }
 }
 
@@ -3447,14 +4380,19 @@ void ChainView::refresh()
         added = added_card(view_, view);
     }
     view_ = std::move(view);
-    add_effect_.setEnabled(view_.shown && view_.takes_effects);
-    add_effect_.setTooltip(view_.shown && !view_.takes_effects
-                               ? "Audio effects follow the Instrument: choose one first"
-                               : "Adds an audio effect at the end of this chain");
-    stack_these_.setEnabled(!view_.selected.empty());
-    add_cv_.setEnabled(view_.takes_cv_devices);
-    add_clock_.setEnabled(view_.takes_cv_devices);
-    strip_->set_hint(!view_.shown            ? ""
+    add_.setEnabled(view_.shown);
+    stack_these_.setVisible(!view_.selected.empty());
+    head_->show(juce::String(view_.shown ? view_.track_name : std::string()),
+                !view_.shown             ? select_hint
+                : view_.is_midi          ? "MIDI Track"
+                : view_.is_group         ? "Group"
+                : view_.is_return        ? "Return"
+                : view_.takes_cv_devices ? "Audio Track"
+                                         : "All the tracks together");
+    tools_->say(juce::String(message_));
+    strip_->set_hint(!view_.shown            ? select_hint
+                     : view_.takes_instrument && !view_.takes_effects
+                         ? "No Instrument yet. + Device adds one."
                      : view_.takes_cv_devices ? "No devices yet. Add an audio effect, a CV level "
                                                 "device or a clock."
                                               : "No effects yet. Those added here process all "
@@ -3476,82 +4414,48 @@ void ChainView::show_card(const juce::String& title)
     if (card.isEmpty()) {
         return;
     }
-    viewport_.setViewPosition(grid_layout::scroll_to_reveal(viewport_.getViewPositionX(),
-                                                            viewport_.getMaximumVisibleWidth(),
+    viewport_->setViewPosition(grid_layout::scroll_to_reveal(viewport_->getViewPositionX(),
+                                                            viewport_->getMaximumVisibleWidth(),
                                                             card.getX(), card.getRight()),
                               0);
 }
 
+void ChainView::show_whole_chain()
+{
+    tools_->show(strip_->places(), viewport_->getViewPositionX(),
+                 viewport_->getViewPositionX() + viewport_->getMaximumVisibleWidth());
+}
+
+juce::Component& ChainView::head()
+{
+    return *head_;
+}
+
+juce::Component& ChainView::tools()
+{
+    return *tools_;
+}
+
+void ChainView::drag_device(const ChainModel::Target& target, engine::DeviceId device,
+                            juce::Point<int> at, bool dropped)
+{
+    const std::size_t place = strip_->drop_place(strip_->getLocalPoint(nullptr, at), device);
+    if (dropped) {
+        strip_->end_drop();
+        done(model_.move_effect(target, device, place));
+    }
+}
+
 void ChainView::resized()
 {
-    auto area = getLocalBounds();
-    area.removeFromLeft(left_width);
-    auto add = area.removeFromRight(add_width);
-    auto first = juce::Rectangle<int>(add.getX() + gap, 4, add_width - 2 * gap, row_height);
-    add_effect_.setBounds(first.removeFromLeft((first.getWidth() - gap) / 2));
-    first.removeFromLeft(gap);
-    stack_these_.setBounds(first);
-    // The two CV devices share the second row.
-    auto second = juce::Rectangle<int>(add.getX() + gap, 4 + row_height + gap + 1,
-                                       add_width - 2 * gap, row_height);
-    add_cv_.setBounds(second.removeFromLeft((second.getWidth() - gap) / 2));
-    second.removeFromLeft(gap);
-    add_clock_.setBounds(second);
-    viewport_.setBounds(area);
-    strip_->layout(viewport_.getMaximumVisibleWidth(), viewport_.getMaximumVisibleHeight());
+    viewport_->setBounds(getLocalBounds().withTrimmedLeft(6).withTrimmedRight(6).withTrimmedTop(4));
+    // Always with room for the scroll bar, so that the cards keep their height when it comes.
+    strip_->layout(viewport_->getWidth(), viewport_->getHeight() - viewport_->getScrollBarThickness());
 }
 
 void ChainView::paint(juce::Graphics& g)
 {
     g.fillAll(parts::to_juce(look::bar));
-    auto area = getLocalBounds().reduced(8, 4).withWidth(left_width - 12);
-    g.setColour(parts::to_juce(look::muted));
-    if (!view_.shown) {
-        g.setFont(parts::font(look::smallest_text));
-        g.setColour(parts::to_juce(look::muted));
-        g.drawFittedText(select_hint, area, juce::Justification::topLeft, 3);
-        return;
-    }
-    g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
-    g.drawText(juce::String(view_.track_name), area.removeFromTop(row_height),
-               juce::Justification::centredLeft, true);
-    g.setFont(parts::font(look::smallest_text));
-    if (!message_.empty()) {
-        g.setColour(parts::to_juce(look::warning));
-        g.drawFittedText(juce::String(message_), area, juce::Justification::topLeft, 3, 1.0f);
-    } else {
-        g.setColour(parts::to_juce(look::muted));
-        g.drawText(view_.is_midi            ? "MIDI Track"
-                   : view_.is_group         ? "Group"
-                   : view_.is_return        ? "Return"
-                   : view_.takes_cv_devices ? "Audio Track"
-                                            : "All the tracks together",
-                   area,
-                   juce::Justification::topLeft, true);
-    }
-}
-
-std::vector<PaintedPart> ChainView::painted_parts() const
-{
-    auto area = getLocalBounds().reduced(8, 4).withWidth(left_width - 12);
-    if (!view_.shown) {
-        return {{.role = "text",
-                 .name = "Hint",
-                 .value = select_hint,
-                 .bounds = area}};
-    }
-    std::vector<PaintedPart> parts;
-    parts.push_back({.role = "text",
-                     .name = "Track",
-                     .value = juce::String(view_.track_name),
-                     .bounds = area.removeFromTop(row_height)});
-    if (!message_.empty()) {
-        parts.push_back({.role = "text",
-                         .name = "Message",
-                         .value = juce::String(message_),
-                         .bounds = area});
-    }
-    return parts;
 }
 
 // ---- Menus -------------------------------------------------------------------
@@ -3606,7 +4510,7 @@ void ChainView::show_instruments(juce::Component& under)
     // An Instrument Stack (STK-1) and the pitch and gate device (CV-10) are Instruments
     // too, so they are offered first, ahead of the plugins.
     juce::Component::SafePointer<ChainView> self(this);
-    const auto device = [self, target = view_.target,
+    const auto device = [self, under = &under, target = view_.target,
                          chosen = view_.pitch_gate.has_value(),
                          stacked = view_.instrument_stack.has_value()](juce::PopupMenu& menu) {
         add_preset_menu(menu, *self, self->presets_, target, true,
@@ -3621,6 +4525,9 @@ void ChainView::show_instruments(juce::Component& under)
                 self->done(self->model_.choose_pitch_gate_device(target));
             }
         });
+        if (self != nullptr && &*under == &self->add_) {
+            self->add_cv_items(menu);
+        }
         menu.addSeparator();
     };
     show_plugins(under, view_.target, catalog_.instruments(), catalog_.instrument_groups(),
@@ -3648,32 +4555,43 @@ void ChainView::show_parameters(engine::DeviceId device, const std::string& titl
     }
 }
 
-void ChainView::show_outputs(juce::Component& under, const ChainModel::Target& target,
-                             engine::DeviceId device)
+void ChainView::add_cv_items(juce::PopupMenu& menu)
 {
-    // A track can have taken one since the cards were last brought up to date.
-    const ChainModel::OutputsView outputs = model_.outputs_of(device);
-    juce::PopupMenu menu;
-    // The first one, which goes on through the track, is not counted.
-    menu.addItem(outputs.untaken == 0
-                     ? juce::String("Each further output has a track")
-                     : juce::String(outputs.untaken) + " of " + juce::String(outputs.count)
-                           + " further outputs not heard",
-                 false, false, [] {});
+    if (!view_.takes_cv_devices) {
+        return;
+    }
     juce::Component::SafePointer<ChainView> self(this);
-    menu.addItem("Add tracks for outputs",
-                 outputs.untaken > 0 && target.track != engine::main_track, false,
-                 [self, target, device] {
-                     if (self != nullptr) {
-                         self->done(self->model_.add_output_tracks(target, device));
-                     }
-                 });
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
+    menu.addItem("CV level", [self, target = view_.target] {
+        if (self != nullptr) {
+            self->done(self->model_.add_cv_level_device(target));
+        }
+    });
+    menu.addItem("Clock", [self, target = view_.target] {
+        if (self != nullptr) {
+            self->done(self->model_.add_clock_device(target));
+        }
+    });
+}
+
+void ChainView::show_devices(juce::Component& under)
+{
+    // Audio effects follow the Instrument: it is chosen first.
+    if (view_.shown && view_.takes_instrument && !view_.takes_effects && !view_.pitch_gate) {
+        show_instruments(under);
+    } else {
+        show_effects(under);
+    }
 }
 
 void ChainView::show_effects(juce::Component& under)
 {
-    if (!view_.shown || !view_.takes_effects) {
+    if (!view_.shown) {
+        return;
+    }
+    if (!view_.takes_effects) { // after a pitch and gate device
+        juce::PopupMenu menu;
+        add_cv_items(menu);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&under));
         return;
     }
     // The effects that come with Evenflow (FX-1), ahead of the plugins.
@@ -3693,6 +4611,9 @@ void ChainView::show_effects(juce::Component& under)
                     self->done(self->model_.add_effect(target, kind));
                 }
             });
+        }
+        if (self != nullptr) {
+            self->add_cv_items(menu);
         }
         menu.addSeparator();
     };

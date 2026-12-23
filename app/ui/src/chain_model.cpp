@@ -229,8 +229,17 @@ std::vector<engine::PluginOutput> ChainModel::untaken_outputs(engine::DeviceId d
 
 ChainModel::OutputsView ChainModel::outputs_of(engine::DeviceId device) const
 {
-    return {.count = engine_.plugins().outputs(device).size(),
-            .untaken = untaken_outputs(device).size()};
+    OutputsView view;
+    for (const std::string& name : engine_.plugins().outputs(device)) {
+        const engine::PluginOutput output{device, static_cast<std::uint32_t>(++view.count)};
+        const auto& tracks = session_.project().tracks();
+        const auto taker = std::ranges::find_if(tracks, [&output](const engine::Track& track) {
+            return track.audio_input.output == output;
+        });
+        view.untaken += taker == tracks.end() ? 1U : 0U;
+        view.each.push_back({.name = name, .track = taker != tracks.end() ? taker->name : ""});
+    }
+    return view;
 }
 
 ChainModel::SidechainView ChainModel::sidechain_of(const engine::PluginDevice& device) const
@@ -1720,6 +1729,31 @@ std::string ChainModel::set_layer_zone(const Target& target, engine::LayerId lay
             return {};
         },
         gesture);
+}
+
+const EffectPicture& ChainModel::picture_of(const Target& target, engine::DeviceId device) const
+{
+    static const EffectPicture none;
+    const engine::Track* const track = find(target);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(device) : nullptr;
+    if (effect == nullptr) {
+        pictures_.erase(device);
+        return none;
+    }
+    const engine::Tempo tempo = session_.project().tempo();
+    ShownPicture& shown = pictures_[device];
+    if (shown.values != effect->values || shown.tempo != tempo) {
+        shown = {.values = effect->values,
+                 .tempo = tempo,
+                 .picture = effect_picture(effect->effect, effect->values, tempo)};
+    }
+    return shown.picture;
+}
+
+engine::LevelReading ChainModel::device_level(engine::DeviceId device) const
+{
+    return engine_.device_level(device);
 }
 
 engine::LevelReading ChainModel::layer_level(engine::LayerId layer) const
