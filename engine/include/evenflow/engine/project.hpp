@@ -773,6 +773,35 @@ public:
     // std::out_of_range if there is no such clip there, and std::invalid_argument for one
     // that does not loop or would run into the next.
     void set_timeline_length(ClipId clip, Tick length);
+
+    // Edits that make room for themselves (TED-3 to TED-7). What a clip is put onto gives way
+    // to it: a clip covered whole goes, one covered in part is trimmed, and one covered in
+    // its middle becomes two (TED-4). Each throws std::out_of_range if a clip or track is not
+    // there, and then changes nothing.
+    struct ClipMove {
+        ClipId clip{};
+        TrackId track{};
+        Tick position = 0;
+    };
+    // Moves clips of the Timeline together, or with `copy` puts copies there, and returns
+    // the ids they have there, in the order given. They are taken out before room is made,
+    // so they never cut each other where they were. Throws IncompatibleSlot if a track does
+    // not take clips of the kind, and std::invalid_argument for a position below 0.
+    std::vector<ClipId> move_clips(const std::vector<ClipMove>& moves, bool copy = false);
+    // Puts a clip that was kept by hand, as Cut and Copy do, on a Timeline, with an id of its
+    // own. Throws as move_clips() does.
+    ClipId place_clip(TrackId track, TimelineClip clip, Tick position);
+    // Takes what is from `from` up to `to` out of a track's Timeline.
+    void clear_timeline(TrackId track, Tick from, Tick to);
+    // Cuts a clip in two at `at`, and returns the second, which goes on where the first now
+    // ends: that is not heard (TLN-8). None if `at` is not inside the clip.
+    std::optional<ClipId> split_clip(ClipId clip, Tick at);
+    // Moves the edges of a clip, as far as there is something to play and up to the clips
+    // beside it. What it plays stays where it is in time. Does nothing if none would be left.
+    void trim_clip(ClipId clip, Tick start, Tick end);
+    // Moves what a clip plays under its edges, `by` ticks later.
+    void slip_clip(ClipId clip, Tick by);
+
     // Takes the clip away, from a Slot or the Timeline. Throws std::out_of_range if there is
     // none with that id.
     void remove_clip(ClipId clip);
@@ -1569,6 +1598,7 @@ private:
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);
     TimelineClip copy_of(const TimelineClip& placed);
+    void put_on_timeline(Track& track, TimelineClip clip);
     MidiClip& midi_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.

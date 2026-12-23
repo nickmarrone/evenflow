@@ -2,6 +2,8 @@
 
 #include "timeline_runs.hpp"
 
+#include <evenflow/engine/timeline_edit.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -90,6 +92,13 @@ bool joins(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
                           : goes_on(*clip.clip, clip.plays_for(), *next.clip);
 }
 
+// Whether it is on, and its file is there (TLN-9).
+bool sounds(const TimelineClip& one)
+{
+    return one.midi_clip ? one.midi_clip->active
+                         : one.clip && one.clip->active && !one.clip->offline();
+}
+
 void take_in(TimelineClip& clip, const TimelineClip& next)
 {
     if (clip.loops()) {
@@ -105,14 +114,18 @@ void take_in(TimelineClip& clip, const TimelineClip& next)
 
 } // namespace
 
+bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
+{
+    const TimelineClip both[] = {clip, next};
+    return joined_clips(both, tempo).size() == 1 && sounds(clip) && sounds(next);
+}
+
 std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Tempo tempo)
 {
     std::vector<TimelineClip> joined;
     bool whole = false; // the last of them ends where the clip before does
     for (const TimelineClip& one : clips) {
-        const bool sounds = one.midi_clip ? one.midi_clip->active
-                                          : one.clip && one.clip->active && !one.clip->offline();
-        if (!sounds) {
+        if (!sounds(one)) {
             whole = false;
             continue;
         }

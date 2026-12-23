@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/timeline_edit.hpp>
+
+#include <evenflow/engine/stretch.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <utility>
+
+namespace evenflow::engine {
+namespace {
+
+constexpr Tick far_away = std::numeric_limits<Tick>::max() / 4;
+
+struct Loop {
+    Tick begin = 0;
+    Tick span = 0; // 0 without one
+};
+Loop loop_of(const TimelineClip& placed)
+{
+    if (!placed.loops()) {
+        return {};
+    }
+    if (placed.midi_clip) {
+        const MidiClip& clip = *placed.midi_clip;
+        return {clip.loop_begin(), clip.loop_end() - clip.loop_begin()};
+    }
+    const AudioClip& clip = *placed.clip;
+    const Tick begin = clip.loop_start.value_or(clip.start_tick);
+    return {begin, clip.loop_length.value_or(clip.region_end_tick() - begin)};
+}
+
+// Where in its own ticks a clip begins to play.
+Tick first_tick(const TimelineClip& placed, const Loop& loop)
+{
+    const Tick start = placed.midi_clip ? placed.midi_clip->start : placed.clip->start_tick;
+    if (loop.span <= 0 || start < loop.begin + loop.span) {
+        return start;
+    }
+    // A MIDI clip whose start marker is behind the loop begins with that.
+    return placed.midi_clip ? loop.begin : loop.begin + (start - loop.begin) % loop.span;
+}
+
+// What is played `by` ticks after `place`, or before it. Before the loop there is what comes
+// before it in the clip, if it was to be heard, and else the pass before.
+Tick place_from(Tick place, Tick by, const Loop& loop)
+{
+    const Tick there = place + by;
+    if (loop.span <= 0 || (place < loop.begin && there < loop.begin + loop.span)
+        || (there >= loop.begin && there < loop.begin + loop.span)) {
+        return there;
+    }
+    const Tick into = (there - loop.begin) % loop.span;
+    return loop.begin + (into < 0 ? into + loop.span : into);
+}
+
+// The ticks of the clip that there is something to play at, of one without a loop.
+struct Content {
+    Tick first = 0;
+    Tick last = 0;
+};
+Content content_of(const TimelineClip& placed)
+{
+    if (placed.midi_clip) {
+        return {0, placed.midi_clip->length};
+    }
+    const AudioClip& clip = *placed.clip;
+    const Tick end = clip.end_tick.value_or(clip.region_end_tick());
+    if (clip.offline() || clip.anchors.empty()) {
+        return {clip.start_tick, end}; // no more is known
+    }
+    const AnchorMap map(clip.anchors, 1.0,
+                        frames_per_tick(clip.audio->sample_rate(), clip.source_tempo));
+    AudioClip whole = clip;
+    whole.end_tick.reset();
+    return {std::clamp<Tick>(static_cast<Tick>(std::ceil(map.tick_at(0.0))), 0, clip.start_tick),
+            std::max(end, whole.region_end_tick())};
+}
+
+TickRate rate_of(const AudioClip& clip, Tempo tempo)
+{
+    return {clip.audio ? clip.audio->sample_rate() : 48'000U, tempo};
+}
+
+// Lets a clip with a loop begin to play at `start`, with its loop as it is.
+void begin_at(TimelineClip& placed, Tick start, const Loop& loop)
+{
+    const auto set = [&](auto& clip, Tick& marker) {
+        if (loop.span > 0) {
+            clip.loop_start = loop.begin;
+            clip.loop_length = loop.span;
+        }
+        marker = start;
+    };
+    if (placed.midi_clip) {
+        MidiClip& clip = *placed.midi_clip;
+        set(clip, clip.start);
+        if (loop.span > 0 && start >= clip.region_end()) {
+            // The marker stays before the end, which a clip with a loop does not play to.
+            clip.end = start + 1;
+            clip.length = std::max(clip.length, start + 1);
+        }
+    } else {
+        AudioClip& clip = *placed.clip;
+        set(clip, clip.start_tick);
+        if (loop.span > 0 && clip.end_tick && start >= *clip.end_tick) {
+            clip.end_tick = start + 1;
+        }
+    }
+}
+
+std::optional<TimelineClip> frames_with_edges(const TimelineClip& placed, Tick start, Tick end,
+                                              Tempo tempo)
+{
+    TimelineClip changed = placed;
+    AudioClip& clip = *changed.clip;
+    const TickRate rate = rate_of(clip, tempo);
+    auto first = static_cast<std::int64_t>(clip.start);
+    if (start > placed.position) {
+        first += rate.samples_until({.tick = placed.position}, start);
+    } else {
+        first -= rate.samples_until({.tick = start}, placed.position);
+    }
+    auto last = static_cast<std::int64_t>(clip.region_end());
+    if (end != placed.end(tempo)) {
+        // Counted from where the clip was, so that a piece ends where the next begins.
+        last = static_cast<std::int64_t>(clip.start)
+               + rate.samples_until({.tick = placed.position}, end);
+    }
+    const auto most = clip.audio ? static_cast<std::int64_t>(clip.audio->frames()) : last;
+    first = std::max<std::int64_t>(first, 0);
+    last = std::min(last, most);
+    if (first >= last) {
+        return std::nullopt;
+    }
+    clip.start = static_cast<std::size_t>(first);
+    clip.end = static_cast<std::size_t>(last);
+    changed.position = start;
+    return changed;
+}
+
+} // namespace
+
+ClipReach reach_of(const TimelineClip& clip, Tempo tempo)
+{
+    const Tick end = clip.end(tempo);
+    if (!clip.by_ticks()) {
+        if (clip.clip->offline()) {
+            return {clip.position, end};
+        }
+        const TickRate rate = rate_of(*clip.clip, tempo);
+        const TickPosition before =
+            rate.before(clip.position, static_cast<std::uint32_t>(clip.clip->start));
+        TimelineClip whole = clip;
+        whole.clip->end = clip.clip->audio->frames();
+        // The first tick from which all of what comes before is not more than there is.
+        const Tick first = before.tick + (before.fraction > 0 ? 1 : 0);
+        return {std::clamp<Tick>(first, 0, clip.position), whole.end(tempo)};
+    }
+    const Loop loop = loop_of(clip);
+    const Tick start = first_tick(clip, loop);
+    if (loop.span > 0) {
+        const Tick first = start < loop.begin ? clip.position - start : 0;
+        return {std::max<Tick>(first, 0), far_away};
+    }
+    const Content content = content_of(clip);
+    return {std::max<Tick>(clip.position - (start - content.first), 0),
+            std::max(end, clip.position + content.last - start)};
+}
+
+std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tick end, Tempo tempo)
+{
+    const ClipReach reach = reach_of(clip, tempo);
+    start = std::max(start, reach.first);
+    end = std::min(end, reach.last);
+    if (start >= end) {
+        return std::nullopt;
+    }
+    if (start == clip.position && end == clip.end(tempo)) {
+        return clip;
+    }
+    if (!clip.by_ticks()) {
+        return frames_with_edges(clip, start, end, tempo);
+    }
+    TimelineClip changed = clip;
+    const Loop loop = loop_of(clip);
+    const Tick first = first_tick(clip, loop);
+    const Tick begins = place_from(first, start - clip.position, loop);
+    changed.position = start;
+    begin_at(changed, begins, loop);
+    if (loop.span > 0) {
+        changed.length = end - start;
+    } else if (changed.midi_clip) {
+        changed.midi_clip->end = begins + (end - start);
+    } else {
+        changed.clip->end_tick = begins + (end - start);
+    }
+    return changed;
+}
+
+TimelineClip slipped(const TimelineClip& clip, Tick by, Tempo tempo)
+{
+    TimelineClip changed = clip;
+    if (!clip.by_ticks()) {
+        if (clip.clip->offline()) {
+            return clip;
+        }
+        AudioClip& audio = *changed.clip;
+        const auto start = static_cast<std::int64_t>(audio.start);
+        const auto end = static_cast<std::int64_t>(audio.region_end());
+        const auto frames =
+            std::llround(static_cast<double>(by) / rate_of(audio, tempo).ticks_per_sample());
+        const std::int64_t back =
+            std::clamp<std::int64_t>(frames, end - static_cast<std::int64_t>(audio.audio->frames()),
+                                     start);
+        audio.start = static_cast<std::size_t>(start - back);
+        audio.end = static_cast<std::size_t>(end - back);
+        return changed;
+    }
+    const Loop loop = loop_of(clip);
+    const Tick first = first_tick(clip, loop);
+    if (loop.span > 0) {
+        begin_at(changed, std::max<Tick>(place_from(first, -by, loop), 0), loop);
+        return changed;
+    }
+    const Content content = content_of(clip);
+    const Tick lasts = clip.plays_for();
+    const Tick begins =
+        std::clamp(first - by, content.first, std::max(content.first, content.last - lasts));
+    begin_at(changed, begins, loop);
+    (changed.midi_clip ? changed.midi_clip->end : changed.clip->end_tick) = begins + lasts;
+    return changed;
+}
+
+void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, Tempo tempo,
+                const std::function<ClipId()>& new_id)
+{
+    if (from >= to) {
+        return;
+    }
+    std::vector<TimelineClip> left;
+    left.reserve(timeline.size() + 1);
+    for (std::size_t n = 0; n < timeline.size(); ++n) {
+        TimelineClip& clip = timeline[n];
+        const Tick end = clip.end(tempo);
+        if (clip.position >= to || end <= from) {
+            left.push_back(std::move(clip));
+            continue;
+        }
+        // One that runs into the next is heard no further than that (TLN-5).
+        const Tick heard = n + 1 < timeline.size() ? std::min(end, timeline[n + 1].position) : end;
+        const bool begins_before = clip.position < from;
+        if (begins_before) {
+            if (auto before = with_edges(clip, clip.position, from, tempo)) {
+                left.push_back(std::move(*before));
+            }
+        }
+        if (heard > to) {
+            if (auto after = with_edges(clip, to, end, tempo)) {
+                if (begins_before) {
+                    (after->midi_clip ? after->midi_clip->id : after->clip->id) = new_id();
+                }
+                left.push_back(std::move(*after));
+            }
+        }
+    }
+    timeline = std::move(left);
+}
+
+} // namespace evenflow::engine

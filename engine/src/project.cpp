@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -3123,6 +3124,132 @@ void Project::set_timeline_length(ClipId clip, Tick length)
         throw std::invalid_argument("Project: there is a clip on the Timeline already");
     }
     there->length = length;
+}
+
+namespace {
+
+void require_kind(const Track& track, const TimelineClip& clip)
+{
+    if (clip.midi_clip) {
+        require_midi_track(track);
+    } else {
+        require_audio_track(track);
+    }
+}
+
+} // namespace
+
+void Project::put_on_timeline(Track& track, TimelineClip clip)
+{
+    clear_span(track.timeline, clip.position, clip.end(tempo_), tempo_,
+               [this] { return ClipId{new_id()}; });
+    const auto next =
+        std::ranges::upper_bound(track.timeline, clip.position, {}, &TimelineClip::position);
+    track.timeline.insert(next, std::move(clip));
+}
+
+std::vector<ClipId> Project::move_clips(const std::vector<ClipMove>& moves, bool copy)
+{
+    std::vector<TimelineClip> clips;
+    clips.reserve(moves.size());
+    for (const ClipMove& move : moves) {
+        const ClipPlace from = where_is(move.clip);
+        if (from.timeline == nullptr) {
+            throw std::out_of_range("Project: no such clip on the Timeline");
+        }
+        if (move.position < 0) {
+            throw std::invalid_argument("Project: the Timeline begins at tick 0");
+        }
+        require_kind(find_track(tracks_, move.track), *from.timeline);
+        clips.push_back(*from.timeline);
+        clips.back().position = move.position;
+    }
+    std::vector<ClipId> moved;
+    moved.reserve(moves.size());
+    for (std::size_t n = 0; n < moves.size(); ++n) {
+        if (copy) {
+            clips[n] = copy_of(clips[n]);
+        } else {
+            remove_clip(moves[n].clip);
+        }
+        moved.push_back(clips[n].id());
+    }
+    for (std::size_t n = 0; n < moves.size(); ++n) {
+        put_on_timeline(find_track(tracks_, moves[n].track), std::move(clips[n]));
+    }
+    return moved;
+}
+
+ClipId Project::place_clip(TrackId track, TimelineClip clip, Tick position)
+{
+    Track& on = find_track(tracks_, track);
+    require_kind(on, clip);
+    if (position < 0) {
+        throw std::invalid_argument("Project: the Timeline begins at tick 0");
+    }
+    clip = copy_of(clip);
+    clip.position = position;
+    const ClipId id = clip.id();
+    put_on_timeline(on, std::move(clip));
+    return id;
+}
+
+void Project::clear_timeline(TrackId track, Tick from, Tick to)
+{
+    clear_span(find_track(tracks_, track).timeline, from, to, tempo_,
+               [this] { return ClipId{new_id()}; });
+}
+
+std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
+{
+    TimelineClip* const there = placed(clip);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such clip on the Timeline");
+    }
+    const Tick end = there->end(tempo_);
+    if (at <= there->position || at >= end) {
+        return std::nullopt;
+    }
+    auto first = with_edges(*there, there->position, at, tempo_);
+    auto second = with_edges(*there, at, end, tempo_);
+    if (!first || !second) {
+        return std::nullopt;
+    }
+    second = copy_of(*second);
+    const ClipId id = second->id();
+    auto& timeline = find_track(tracks_, where_is(clip).track).timeline;
+    *there = std::move(*first);
+    timeline.insert(std::ranges::find(timeline, clip, &TimelineClip::id) + 1, std::move(*second));
+    return id;
+}
+
+void Project::trim_clip(ClipId clip, Tick start, Tick end)
+{
+    TimelineClip* const there = placed(clip);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such clip on the Timeline");
+    }
+    const auto& timeline = find_track(tracks_, where_is(clip).track).timeline;
+    const auto at = std::ranges::find(timeline, clip, &TimelineClip::id);
+    if (at != timeline.begin()) {
+        // One before that runs into this one is heard up to it (TLN-5).
+        start = std::max(start, std::min(std::prev(at)->end(tempo_), at->position));
+    }
+    if (std::next(at) != timeline.end() && end != at->end(tempo_)) {
+        end = std::min(end, std::next(at)->position);
+    }
+    if (auto trimmed = with_edges(*there, start, end, tempo_)) {
+        *there = std::move(*trimmed);
+    }
+}
+
+void Project::slip_clip(ClipId clip, Tick by)
+{
+    TimelineClip* const there = placed(clip);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such clip on the Timeline");
+    }
+    *there = slipped(*there, by, tempo_);
 }
 
 void Project::remove_clip(ClipId clip)
