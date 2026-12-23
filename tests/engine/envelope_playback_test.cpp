@@ -7,6 +7,7 @@
 // At 120 BPM and 48 kHz a frame is 3.36 ticks, so a multiple of 25 frames is a
 // whole number of ticks: the notes below start and end on such frames.
 
+#include "../support/arrange.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -27,6 +28,7 @@
 
 using namespace evenflow::engine;
 using Catch::Approx;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
 
@@ -216,10 +218,10 @@ TEST_CASE("A clip of the Timeline starts an envelope and its end lets it go, but
     Rig rig;
     rig.set_trigger({.kind = TriggerKind::launches});
     const ClipId source = rig.clip(rig.bass, {});
-    const ClipId clip = rig.project.copy_to_timeline(source, rig.bass, tick_at(1000));
+    const ClipId clip = copy_to_timeline(rig.project, source, rig.bass, tick_at(1000));
     rig.project.set_midi_clip_loop(clip, false);
     rig.project.set_midi_clip_region(clip, 0, tick_at(1200));
-    const ClipId rest = rig.project.copy_to_timeline(clip, rig.bass, tick_at(2200));
+    const ClipId rest = copy_to_timeline(rig.project, clip, rig.bass, tick_at(2200));
     rig.project.set_midi_clip_region(rest, tick_at(1200), tick_at(2000));
     rig.update();
     REQUIRE(rig.engine.transport().play());

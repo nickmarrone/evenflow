@@ -4,6 +4,7 @@
 // which ways through the mixer stay open while something is soloed. What a Solo
 // button does to the other tracks is in mixer_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
@@ -28,6 +29,7 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::largest_step;
@@ -67,14 +69,14 @@ struct Mix {
         const auto file = sources.write(
             name + ".wav", float_wav_file(48000, {std::vector<float>(96000, level)}));
         clips[id] = project.import_audio_clip(id, 0, file).id;
-        project.set_track_group(id, group);
+        set_track_group(project, id, group);
         project.set_track_pan(id, -1.0);
         return id;
     }
     TrackId group(std::optional<TrackId> parent = {})
     {
         const TrackId id = project.add_group("Group");
-        project.set_track_group(id, parent);
+        set_track_group(project, id, parent);
         project.set_track_pan(id, -1.0);
         return id;
     }

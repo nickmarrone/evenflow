@@ -678,12 +678,9 @@ TEST_CASE("Calibration survives a restart, by device and channel name, and is no
     CHECK(loaded->cv_calibration("Pitch\tCV") == pitch);
     CHECK(loaded->cv_outputs()[0].calibration == pitch);
 
-    // Calibrating again replaces; clearing forgets.
+    // Calibrating again replaces.
     REQUIRE(settings.set_cv_calibration("Pitch\tCV", {0.0, 1.0}));
     CHECK(settings.cv_calibrations.size() == 2);
-    settings.clear_cv_calibration("Pitch\tCV");
-    CHECK(settings.cv_calibration("Pitch\tCV") == evenflow::engine::CvCalibration{});
-    CHECK(settings.cv_calibrations.size() == 1);
 
     // Settings from before calibration load uncalibrated.
     const auto old = evenflow::app::audio_settings_from_text("evenflow-audio-settings\t1\n");

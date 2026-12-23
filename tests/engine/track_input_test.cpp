@@ -5,6 +5,7 @@
 // (TRK-20), and the loops neither may close (TRK-27). How it plays is in
 // tests/engine/track_input_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "reopened.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
@@ -23,6 +24,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::MessageMatches;
+using evenflow::test::set_track_group;
 using evenflow::test::reopened;
 
 namespace {
@@ -36,7 +38,7 @@ struct Tracks {
     TrackId snare = project.add_midi_track("snare");
     TrackId echo = project.add_return("echo");
 
-    Tracks() { project.set_track_group(snare, drums); }
+    Tracks() { set_track_group(project, snare, drums); }
 };
 
 } // namespace
@@ -137,7 +139,7 @@ TEST_CASE("An input or output that would close a loop is refused, and says why",
     // A Group's sound is what it holds: what goes into it cannot take it in.
     project.set_track_output(tracks.kick, AudioOutput{});
     project.set_track_input(tracks.bass, tracks.drums);
-    CHECK_THROWS_AS(project.set_track_group(tracks.bass, tracks.drums), std::invalid_argument);
+    CHECK_THROWS_AS(set_track_group(project, tracks.bass, tracks.drums), std::invalid_argument);
     // A new Group goes where the first track is, in Drums.
     const TrackId pad = project.add_audio_track("pad");
     project.set_track_input(pad, tracks.drums);
@@ -149,7 +151,7 @@ TEST_CASE("An input or output that would close a loop is refused, and says why",
     CHECK(project.track(project.group_tracks({tracks.bass, pad}, "Both")).group == std::nullopt);
     project.ungroup(project.track(tracks.bass).group.value());
     project.remove_track(pad);
-    project.set_track_group(tracks.kick, tracks.drums);
+    set_track_group(project, tracks.kick, tracks.drums);
     CHECK(project.loop_of_output(tracks.bass, AudioOutput::to_track(tracks.kick))
           == std::vector{tracks.bass, tracks.kick, tracks.drums});
     CHECK_THROWS_AS(project.set_track_output(tracks.bass, AudioOutput::to_track(tracks.kick)),

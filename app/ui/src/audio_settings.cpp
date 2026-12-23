@@ -357,13 +357,6 @@ bool AudioSettings::set_cv_calibration(std::string_view output,
     return true;
 }
 
-void AudioSettings::clear_cv_calibration(std::string_view output)
-{
-    std::erase_if(cv_calibrations, [&](const CvCalibrationEntry& entry) {
-        return entry.device == device && entry.output == output;
-    });
-}
-
 std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
 {
     auto outputs_by_name = this->outputs.cv_outputs();

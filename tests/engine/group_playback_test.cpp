@@ -5,6 +5,7 @@
 // from one to another is not heard as a click. How the Project holds them is in
 // group_test.cpp; their effects are in tests/plugins/group_effects_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
@@ -31,6 +32,7 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::largest_step;
@@ -64,7 +66,7 @@ struct Mix {
         const TrackId id = project.add_audio_track(name);
         const auto file = sources.write(name + ".wav", float_wav_file(48000, clip));
         ids[id] = project.import_audio_clip(id, 0, file).id;
-        project.set_track_group(id, group);
+        set_track_group(project, id, group);
         clips[id] = clip;
         return id;
     }
@@ -76,7 +78,7 @@ struct Mix {
     TrackId group(std::optional<TrackId> parent = {})
     {
         const TrackId id = project.add_group("Group");
-        project.set_track_group(id, parent);
+        set_track_group(project, id, parent);
         return id;
     }
 
@@ -266,7 +268,7 @@ TEST_CASE("Moving a playing track into, between and out of Groups fades from one
 
     const double grouped = 0.5 * centre * centre * db_to_gain(6.0);
     const auto move = [&](std::optional<TrackId> group, double level) {
-        mix.project.set_track_group(track, group);
+        set_track_group(mix.project, track, group);
         mix.engine.update(mix.project);
         const std::vector<float> after = renderer.render(settled_after)[0];
         CHECK(largest_step(after, before) < 0.01f);
@@ -293,7 +295,7 @@ TEST_CASE("Moving a whole Group with a playing track in it makes no click",
     OfflineRenderer renderer(mix.engine, stereo);
     mix.launch_all();
     const float before = renderer.render(settled_after)[0].back();
-    mix.project.set_track_group(inner, outer);
+    set_track_group(mix.project, inner, outer);
     mix.engine.update(mix.project);
     const std::vector<float> after = renderer.render(settled_after)[0];
     CHECK(largest_step(after, before) < 0.01f);
@@ -322,7 +324,7 @@ TEST_CASE("Removing a Group fades out all that plays in it", "[engine][GRP-1][RT
     }
     SECTION("once its tracks are moved out: they play on")
     {
-        mix.project.set_track_group(track, std::nullopt);
+        set_track_group(mix.project, track, std::nullopt);
         mix.project.remove_track(outer);
         mix.engine.update(mix.project);
         const std::vector<float> after = renderer.render(settled_after)[0];
@@ -335,7 +337,7 @@ TEST_CASE("Removing a Group fades out all that plays in it", "[engine][GRP-1][RT
         const TrackId late = mix.steady(0.25f);
         mix.launch_all();
         float last = renderer.render(settled_after)[0].back();
-        mix.project.set_track_group(late, inner);
+        set_track_group(mix.project, late, inner);
         mix.engine.update(mix.project);
         for (const bool remove : {false, true}) {
             if (remove) {
@@ -362,10 +364,10 @@ TEST_CASE("Two edits that turn Groups inside out within a fade still settle on t
     mix.launch_all();
     (void)renderer.render(settled_after);
     // `second` is still fading out of `first` when `first` goes into it.
-    mix.project.set_track_group(second, std::nullopt);
+    set_track_group(mix.project, second, std::nullopt);
     mix.engine.update(mix.project);
     (void)renderer.render(64);
-    mix.project.set_track_group(first, second);
+    set_track_group(mix.project, first, second);
     mix.engine.update(mix.project);
     const std::vector<float> after = renderer.render(settled_after)[0];
     CHECK(std::ranges::all_of(after, [](float sample) { return sample > 0.0f && sample < 1.0f; }));

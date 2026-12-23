@@ -645,13 +645,17 @@ void FocusMark::follow()
     const auto* const view = dynamic_cast<const HasFocusWithin*>(focused_.getComponent());
     const auto part = view != nullptr ? view->focus_within() : std::nullopt;
     const auto around = focused_->localAreaToGlobal(part.value_or(focused_->getLocalBounds()));
-    // What the window holds, and what of it the lists on the way there let through.
+    // What the window holds, and what of it the parts on the way there let through.
     juce::Component* over = focused_;
     auto sight = around.expanded(parts::focus_room);
     do {
         over = over->getParentComponent();
-        if (const auto* const list = dynamic_cast<const juce::Viewport*>(over)) {
-            sight = sight.getIntersection(list->getScreenBounds());
+        // What the control sticks out of cuts it off, and its mark with it.
+        if (over != nullptr) {
+            const auto bounds = over->getScreenBounds();
+            if (!bounds.contains(around) || dynamic_cast<const juce::Viewport*>(over) != nullptr) {
+                sight = sight.getIntersection(bounds);
+            }
         }
     } while (over != nullptr && !over->isOnDesktop() && over->getParentComponent() != nullptr
              && !over->getParentComponent()->isOnDesktop());

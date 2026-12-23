@@ -4,6 +4,7 @@
 // the sound it moves whatever the latency, and a block late where it closes a loop.
 // Its settings and how it measures are in follower_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -22,6 +23,7 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 using S = CompressorSetting;
@@ -197,8 +199,8 @@ TEST_CASE("One that drives something ahead of its tap point is one block late an
     // before the Group, so its volume comes from the block before.
     Session session;
     const TrackId group = session.project.add_group("Both");
-    session.project.set_track_group(session.kick, group);
-    session.project.set_track_group(session.bass, group);
+    set_track_group(session.project, session.kick, group);
+    set_track_group(session.project, session.bass, group);
     session.listen(group, TapPoint::before_effects);
     const RenderedChannels heard = session.play(kick_at + 4 * block);
     CHECK(first_heard(heard[1]) == kick_at);

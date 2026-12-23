@@ -3,6 +3,7 @@
 // The tempo and the time signature that change along the Timeline (TMP-1 to TMP-8): notes,
 // audio, the metronome, clocks and launches, wherever playing starts and blocks end.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -28,6 +29,7 @@
 
 using namespace evenflow::engine;
 using namespace evenflow::test::timeline;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -145,7 +147,7 @@ struct Song {
         project.set_clip_loop(clip, false);
         project.set_clip_tick_region(clip, 0, length * bar);
         project.set_clip_stretch_mode(clip, mode);
-        return project.copy_to_timeline(clip, sound, at);
+        return copy_to_timeline(project, clip, sound, at);
     }
 };
 
@@ -461,7 +463,7 @@ TEST_CASE("What follows the tempo sounds the same wherever the blocks end",
     const ClipId held = song.project.import_audio_clip(steady, 0, file).id;
     song.project.set_clip_stretch(held, false);
     song.project.set_clip_loop(held, false);
-    song.project.copy_to_timeline(held, steady, 0);
+    copy_to_timeline(song.project, held, steady, 0);
     song.project.set_track_output(steady, AudioOutput::to_hardware("Steady"));
     const ModulatorId lfo = song.project.add_lfo(steady);
     song.project.set_lfo(lfo, {.waveform = LfoWaveform::square,

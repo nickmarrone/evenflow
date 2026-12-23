@@ -4,6 +4,7 @@
 // redone as any other (PRJ-41).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -29,6 +30,7 @@
 
 using namespace evenflow::engine;
 using evenflow::app::ProjectSession;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -43,7 +45,7 @@ void use_everything(Project& project, const std::filesystem::path& file)
     const TrackId second = project.add_midi_track("More keys");
     const TrackId group = project.group_tracks({drums, bass}, "Band");
     const TrackId outer = project.add_group("Everything");
-    project.set_track_group(group, outer);
+    set_track_group(project, group, outer);
     const TrackId hall = project.add_return("Hall");
     const TrackId echo = project.add_return("Echo");
     project.set_send_level(drums, hall, -6.0);

@@ -4,6 +4,7 @@
 // MID-10) and what each edit does to the Project and the sound.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -29,6 +30,7 @@
 
 using namespace evenflow::app;
 using namespace evenflow::engine;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 using Field = ClipModel::Field;
@@ -1045,9 +1047,9 @@ struct PlacedRig : Rig {
     TimelineModel timeline{session.editor(), engine, session.grid()};
     TimelineEditor edits{session.editor(), session.grid(), timeline};
     TrackId sound = session.project().tracks().at(0).id;
-    ClipId tone = session.project().copy_to_timeline(audio().id, sound, 2 * bar);
-    ClipId notes = session.project().copy_to_timeline(
-        midi().id, session.project().tracks().at(midi_track).id, 2 * bar);
+    ClipId tone = copy_to_timeline(session.project(), audio().id, sound, 2 * bar);
+    ClipId notes = copy_to_timeline(session.project(), midi().id,
+                                    session.project().tracks().at(midi_track).id, 2 * bar);
 
     ClipModel::Target select(ClipId clip)
     {
@@ -1152,7 +1154,7 @@ TEST_CASE("What a clip on the Timeline plays is typed, and stays clear of the ne
     CHECK(clips.set_position(target, Field::end, "1.3").empty());
     CHECK(rig.on_timeline(rig.tone).fade_out.length == bar / 2); // no longer than the clip
     const ClipId next =
-        rig.session.project().copy_to_timeline(rig.audio().id, rig.sound, 3 * bar);
+        copy_to_timeline(rig.session.project(), rig.audio().id, rig.sound, 3 * bar);
     CHECK(clips.set_position(target, Field::end, "3.1").empty());
     CHECK(rig.on_timeline(rig.tone).plays_for() == bar);
     CHECK(rig.on_timeline(next).position == 3 * bar);

@@ -104,8 +104,6 @@ void LoopbackDevice::step(std::size_t frames) noexcept
             for (const MidiEvent& event : midi_buffers_[port].events()) {
                 if (midi_records_[port].size() < max_recorded_midi) {
                     midi_records_[port].push_back(MidiRecord{frames_run_ + event.frame, event.message});
-                } else {
-                    ++midi_dropped_;
                 }
             }
         }
@@ -144,7 +142,6 @@ void LoopbackDevice::clear_midi_events() noexcept
     for (auto& records : midi_records_) {
         records.clear();
     }
-    midi_dropped_ = 0;
 }
 
 void LoopbackDevice::stop() noexcept

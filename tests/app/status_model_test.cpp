@@ -134,16 +134,6 @@ TEST_CASE("The status area keeps a problem until the user dismisses it", "[app][
     CHECK(status.entries().size() == 2);
 }
 
-TEST_CASE("The status area has a one-line summary", "[app][UI-22]")
-{
-    StatusModel status;
-    CHECK(status.summary() == "No problems");
-    status.report({ProblemKind::lost_sync, 0, 0});
-    CHECK(status.summary() == status.entries().front().message);
-    status.report({ProblemKind::cv_clipping, 2, 0});
-    CHECK(status.summary() == "2 problems");
-}
-
 TEST_CASE("Device trouble is listed with its reason, never as a dialog", "[app][IO-1][UI-22]")
 {
     StatusModel status;

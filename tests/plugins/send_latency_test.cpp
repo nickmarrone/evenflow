@@ -7,6 +7,7 @@
 // loops leave behind, are in latency_compensation_test.cpp; Groups alone in
 // group_effects_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "clip_session.hpp"
 #include "playback_support.hpp"
@@ -31,6 +32,7 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::set_track_group;
 using evenflow::test::ClipSession;
 using evenflow::test::constant;
 using evenflow::test::found_plugin;
@@ -78,13 +80,13 @@ struct Session : ClipSession {
         direct = add_track(0.25);
         outer = project.add_group("outer");
         inner = project.add_group("inner");
-        project.set_track_group(inner, outer);
+        set_track_group(project, inner, outer);
         in_inner = add_track(-0.5);
-        project.set_track_group(in_inner, inner);
+        set_track_group(project, in_inner, inner);
         sending = add_track(0.75);
         sending_group = project.add_group("sending");
         in_sending = add_track(-0.125);
-        project.set_track_group(in_sending, sending_group);
+        set_track_group(project, in_sending, sending_group);
         // In this order, so that the Send between them is not the one into the later.
         second = project.add_return("second");
         first = project.add_return("first");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -25,6 +26,7 @@ using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -309,7 +311,7 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
 
     // In a Group, the default is the Group.
     const auto group = app.project.add_group("Drums");
-    app.project.set_track_group(track, group);
+    set_track_group(app.project, track, group);
     const std::size_t at = mixer.track_position(track).value();
     mixer.set_output(at, {});
     CHECK(mixer.strip(at).output.group == "Drums");
@@ -404,7 +406,7 @@ TEST_CASE("What would close a loop is not offered, and says which", "[app][TRK-2
     // A Group that goes into a track can close one with the default output.
     const auto group = app.project.add_group("Drums");
     app.project.set_track_output(second, AudioOutput::sends_only());
-    app.project.set_track_group(second, group);
+    set_track_group(app.project, second, group);
     CHECK(mixer.default_output_loop(at(second)).empty());
     app.project.set_track_output(group, AudioOutput::to_track(first));
     CHECK(mixer.default_output_loop(at(second)) == "Two > Drums > One > Two");

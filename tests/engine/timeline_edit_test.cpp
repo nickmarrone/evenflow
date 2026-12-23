@@ -3,6 +3,7 @@
 // Edits of the Timeline (TED-3 to TED-7, TEST-14). What a clip plays at each tick is worked
 // out here by going through it a tick at a time, and compared before and after.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/project_file.hpp>
@@ -20,6 +21,8 @@
 #include <vector>
 
 using namespace evenflow::test::timeline;
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using evenflow::test::TempFolder;
 
 namespace {
@@ -119,9 +122,9 @@ struct Notebook {
         project.set_clip_name(source, name);
         project.set_midi_clip_region(source, bar, 3 * bar);
         project.set_midi_clip_loop(source, loop, 2 * bar, bar);
-        const ClipId id = project.copy_to_timeline(source, track, at);
+        const ClipId id = copy_to_timeline(project, source, track, at);
         if (loop) {
-            project.set_timeline_length(id, length);
+            set_timeline_length(project, id, length);
         } else {
             project.set_midi_clip_region(id, bar, bar + length);
         }
@@ -280,7 +283,7 @@ TEST_CASE("A split is not heard", "[engine][TED-7][TLN-8]")
     Sound sound;
     Project& project = sound.project;
     project.set_tempo(Tempo::from_bpm(131.0));
-    const ClipId whole = project.copy_to_timeline(sound.source, sound.track, quarter + 77);
+    const ClipId whole = copy_to_timeline(project, sound.source, sound.track, quarter + 77);
     if (kind == Kind::by_frames) {
         project.set_clip_stretch(whole, false);
         project.set_clip_region(whole, 500, 190'000);
@@ -290,7 +293,7 @@ TEST_CASE("A split is not heard", "[engine][TED-7][TLN-8]")
     }
     if (kind == Kind::loop) {
         project.set_clip_loop(whole, true, quarter, bar);
-        project.set_timeline_length(whole, 3 * bar);
+        set_timeline_length(project, whole, 3 * bar);
     }
     const auto frames = static_cast<std::size_t>(6 * rate);
     const std::vector<float> before = sound.render(frames, 441);
@@ -329,7 +332,7 @@ TEST_CASE("Random edits keep the Timeline in order, and change only what they ar
     project.set_midi_clip_length(phrase, 2 * bar);
     project.set_clip_name(phrase, "Phrase");
     for (int n = 0; n < 5; ++n) {
-        const ClipId audio = project.copy_to_timeline(sound.source, sound.track, n * 3 * bar);
+        const ClipId audio = copy_to_timeline(project, sound.source, sound.track, n * 3 * bar);
         if (n % 3 == 0) {
             project.set_clip_stretch(audio, false);
             project.set_clip_region(audio, 1'000, 80'000);
@@ -337,7 +340,7 @@ TEST_CASE("Random edits keep the Timeline in order, and change only what they ar
             project.set_clip_loop(audio, true, quarter, bar + quarter);
         }
         project.set_clip_name(audio, "Audio " + std::to_string(n));
-        const ClipId notes = project.copy_to_timeline(phrase, keys, n * 3 * bar);
+        const ClipId notes = copy_to_timeline(project, phrase, keys, n * 3 * bar);
         project.set_midi_clip_loop(notes, n % 2 == 0, quarter, 3 * quarter);
         project.set_clip_name(notes, "Notes " + std::to_string(n));
     }
@@ -470,14 +473,14 @@ TEST_CASE("Time is inserted on all tracks, and removed again", "[engine][TED-16]
     Project& project = sound.project;
     project.set_tempo(Tempo::from_bpm(131.0));
     const Tempo tempo = project.tempo();
-    const ClipId across = project.copy_to_timeline(sound.source, sound.track, bar);
-    const ClipId frames = project.copy_to_timeline(sound.source, sound.track, 4 * bar);
+    const ClipId across = copy_to_timeline(project, sound.source, sound.track, bar);
+    const ClipId frames = copy_to_timeline(project, sound.source, sound.track, 4 * bar);
     project.set_clip_stretch(frames, false);
     project.set_clip_region(frames, 500, 90'000);
     const TrackId keys = project.add_midi_track("Keys");
     const ClipId phrase = project.create_midi_clip(keys, 0).id;
-    (void)project.copy_to_timeline(phrase, keys, bar);
-    (void)project.copy_to_timeline(phrase, keys, 6 * bar);
+    (void)copy_to_timeline(project, phrase, keys, bar);
+    (void)copy_to_timeline(project, phrase, keys, 6 * bar);
     project.set_loop_range({bar, 3 * bar});
     const Tick at = GENERATE(as<Tick>{}, 0, bar, bar + quarter + 77, 2 * bar, 4 * bar + 2 * quarter + 5);
     CAPTURE(at);
@@ -557,7 +560,7 @@ TEST_CASE("A clip taken to the Timeline and back has its launch settings, and pl
         project.set_clip_launch_mode(clip, LaunchMode::gate);
         project.set_clip_legato(clip, true);
         project.set_clip_launch_quantization(clip, LaunchQuantization::none());
-        const ClipId placed = project.copy_to_timeline(clip, track, 5 * bar);
+        const ClipId placed = copy_to_timeline(project, clip, track, 5 * bar);
         const ClipId back =
             project.put_in_slot(track, 2, project.as_on_timeline(placed));
         CHECK(back != placed);
@@ -581,8 +584,8 @@ TEST_CASE("A clip taken to the Timeline and back has its launch settings, and pl
                     IncompatibleSlot);
 
     // Cut on the Timeline, its loop goes on in the Slot.
-    const ClipId placed = project.copy_to_timeline(phrase, keys, 20 * bar);
-    project.set_timeline_length(placed, 5 * bar);
+    const ClipId placed = copy_to_timeline(project, phrase, keys, 20 * bar);
+    set_timeline_length(project, placed, 5 * bar);
     project.trim_clip(placed, 21 * bar + quarter, 22 * bar);
     const ClipId cut = project.put_in_slot(keys, 1, project.as_on_timeline(placed));
     const MidiClip& in_slot = *project.find_clip(cut)->midi;

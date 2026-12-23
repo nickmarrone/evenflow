@@ -128,10 +128,6 @@ public:
     // Changes whenever entries() does, so a view knows when to draw it again.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
 
-    // One line for the status bar's collapsed state: "No problems", the
-    // message of the only problem, or how many there are.
-    [[nodiscard]] std::string summary() const;
-
     // A problem in words.
     [[nodiscard]] static std::string describe(const engine::Problem& problem);
     // The same with the names of the Device and the tracks it is about, as far as

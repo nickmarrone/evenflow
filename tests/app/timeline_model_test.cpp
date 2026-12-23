@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/timeline_model.hpp>
 
@@ -19,6 +20,8 @@
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using Catch::Approx;
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -66,9 +69,9 @@ TEST_CASE("The Timeline shows the clips that are in sight, and what they are", "
 {
     Rig rig;
     const ClipId phrase = rig.phrase({note(60, 0, quarter)}, bar);
-    const ClipId first = rig.project.copy_to_timeline(phrase, rig.notes, 2 * bar);
-    rig.project.set_timeline_length(first, 3 * bar);
-    const ClipId second = rig.project.copy_to_timeline(phrase, rig.notes, 8 * bar);
+    const ClipId first = copy_to_timeline(rig.project, phrase, rig.notes, 2 * bar);
+    set_timeline_length(rig.project, first, 3 * bar);
+    const ClipId second = copy_to_timeline(rig.project, phrase, rig.notes, 8 * bar);
     rig.project.set_clip_active(second, false);
     rig.hand_over();
     rig.run(480);
@@ -112,8 +115,8 @@ TEST_CASE("A clip on the Timeline shows its notes, round its loop too", "[app][U
     Rig rig;
     const ClipId phrase =
         rig.phrase({note(60, 0, quarter), note(72, 2 * quarter, 8 * quarter)}, bar);
-    const ClipId clip = rig.project.copy_to_timeline(phrase, rig.notes, bar);
-    rig.project.set_timeline_length(clip, 2 * bar + quarter);
+    const ClipId clip = copy_to_timeline(rig.project, phrase, rig.notes, bar);
+    set_timeline_length(rig.project, clip, 2 * bar + quarter);
     using Mark = TimelineModel::NoteMark;
     CHECK(rig.timeline.notes(clip, 0, 20 * bar)
           == std::vector<Mark>{{bar, bar + quarter, 0.0},
@@ -136,7 +139,7 @@ TEST_CASE("A clip on the Timeline shows its waveform where it plays", "[app][UI-
     const std::size_t row = *rig.grid.track_position(rig.audio);
     REQUIRE(rig.grid.import_file(row, 0, file).empty());
     const ClipId source = rig.project.tracks()[row].slots[0].clip->id;
-    const ClipId clip = rig.project.copy_to_timeline(source, rig.audio, bar);
+    const ClipId clip = copy_to_timeline(rig.project, source, rig.audio, bar);
     while (!rig.timeline.sound_complete(clip)) {
         std::this_thread::yield();
     }
@@ -230,8 +233,8 @@ TEST_CASE("Looking at the Timeline changes no sample of the sound", "[app][UI-12
         const auto wav = rig.sources.path() / "tone.wav";
         evenflow::test::write_file(wav, float_wav_file(48'000, {tone}));
         const ClipId clip = rig.project.import_audio_clip(rig.audio, 0, wav).id;
-        (void)rig.project.copy_to_timeline(clip, rig.audio, 0);
-        (void)rig.project.copy_to_timeline(clip, rig.audio, 5 * quarter);
+        (void)copy_to_timeline(rig.project, clip, rig.audio, 0);
+        (void)copy_to_timeline(rig.project, clip, rig.audio, 5 * quarter);
         rig.hand_over();
         REQUIRE(rig.engine.transport().play());
         std::vector<float> heard;
@@ -265,8 +268,8 @@ TEST_CASE("Clips and the position are shown by the tempos and bars of their plac
         "second.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(48'000, 0.5F)}));
     const ClipId clip = rig.project.import_audio_clip(rig.audio, 0, file).id;
     rig.project.set_clip_stretch(clip, false);
-    rig.project.copy_to_timeline(clip, rig.audio, 0);
-    rig.project.copy_to_timeline(clip, rig.audio, 4 * bar);
+    copy_to_timeline(rig.project, clip, rig.audio, 0);
+    copy_to_timeline(rig.project, clip, rig.audio, 4 * bar);
     // 120 BPM, and 240 from the fifth bar on, which are bars of 3/4.
     rig.project.set_tempo_changes({{.tick = 0, .tempo = Tempo::from_bpm(120.0)},
                                    {.tick = 4 * bar, .tempo = Tempo::from_bpm(240.0)}});

@@ -283,7 +283,7 @@ TEST_CASE("The metronome goes to Main or to a channel of its own", "[engine][TR-
 
     // Main takes the click with it to the outputs chosen for it (TRK-13).
     rig.engine.metronome().set_output(Metronome::main_output);
-    rig.engine.set_main_outputs({2, 3});
+    rig.engine.set_outputs({2, 3}, {});
     const auto moved = renderer.render(24'000);
     CHECK(clicks_in(moved[0]).empty());
     CHECK(clicks_in(moved[1]).empty());

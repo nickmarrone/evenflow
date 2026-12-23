@@ -272,10 +272,6 @@ public:
     // Creates an empty MIDI clip in a Slot of a MIDI Track, replacing its clip
     // (MID-1). Returns an empty string, or a message saying why not.
     std::string create_midi_clip(std::size_t track, std::size_t scene);
-    // Where a MIDI Track sends its notes (TRK-12); empty for nowhere. Returns an
-    // empty string, or a message saying why not.
-    std::string set_midi_output(std::size_t track,
-                                std::optional<engine::MidiOutputTarget> output);
     // Empties a Slot; a clip playing there fades out.
     void remove_clip(std::size_t track, std::size_t scene);
 

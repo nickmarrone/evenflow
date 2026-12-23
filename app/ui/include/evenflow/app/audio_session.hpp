@@ -90,10 +90,6 @@ public:
     AudioSession(AudioSession&&) = delete;
     AudioSession& operator=(AudioSession&&) = delete;
 
-    // How long reconfigure() waits for the audio thread to take a stop before
-    // closing the device anyway.
-    void set_stop_timeout(std::chrono::milliseconds timeout) noexcept { stop_timeout_ = timeout; }
-
     // Closes whatever is open and opens audio with these settings.
     SessionOutcome start(const AudioSettings& settings);
 
@@ -124,7 +120,9 @@ private:
     engine::AudioCallback& callback_;
     engine::Transport& transport_;
     std::vector<BackendCandidate> candidates_;
-    std::chrono::milliseconds stop_timeout_{250};
+    // How long reconfigure() waits for the audio thread to take a stop before
+    // closing the device anyway.
+    static constexpr std::chrono::milliseconds stop_timeout{250};
     std::unique_ptr<AudioBackend> backend_;
     std::string backend_name_;
     AudioSettings settings_;

@@ -533,19 +533,6 @@ std::optional<std::size_t> NoteEditorModel::note_index_at(const MidiClip& clip, 
     return found;
 }
 
-std::optional<NoteEditorModel::NoteBox> NoteEditorModel::note_at(int x, int y) const
-{
-    const MidiClip* clip = clip_now();
-    if (clip == nullptr) {
-        return std::nullopt;
-    }
-    const auto index = note_index_at(*clip, x, y);
-    if (!index) {
-        return std::nullopt;
-    }
-    return box_of(clip->notes[*index]);
-}
-
 int NoteEditorModel::velocity_bar_height(int velocity, int lane_height) noexcept
 {
     return std::clamp(lane_height * velocity / MidiNote::max_velocity, 2,

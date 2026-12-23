@@ -3,6 +3,7 @@
 // Acceptance scenarios of milestone 2 that need no plugins (docs/spec/m2/08-acceptance.md).
 // Those with plugins are in tests/plugins/milestone_2_scenarios_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
 
@@ -31,6 +32,7 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::Tap;
 using evenflow::test::TempFolder;
@@ -201,13 +203,13 @@ TEST_CASE("A soloed track is heard with its Groups' effects and its reverb, and 
         Mix mix(512);
         const TrackId outer = mix.project.add_group("Outer");
         const TrackId inner = mix.project.add_group("Inner");
-        mix.project.set_track_group(inner, outer);
+        set_track_group(mix.project, inner, outer);
         const TrackId voice = mix.track("Voice", wave(0.03));
-        mix.project.set_track_group(voice, inner);
+        set_track_group(mix.project, voice, inner);
         const TrackId beside = mix.track("Beside", wave(0.05));
-        mix.project.set_track_group(beside, inner);
+        set_track_group(mix.project, beside, inner);
         const TrackId in_outer = mix.track("In outer", wave(0.07));
-        mix.project.set_track_group(in_outer, outer);
+        set_track_group(mix.project, in_outer, outer);
         const TrackId apart = mix.track("Apart", wave(0.11));
         const TrackId hall = mix.project.add_return("Hall");
         const TrackId other = mix.project.add_return("Other");

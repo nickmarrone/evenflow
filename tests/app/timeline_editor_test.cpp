@@ -2,6 +2,7 @@
 
 #include "../engine/midi_bytes.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/undo_history.hpp>
@@ -23,6 +24,7 @@
 
 using namespace evenflow::app;
 using namespace evenflow::engine;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::TempFolder;
 using Grip = TimelineEditor::Grip;
 
@@ -61,7 +63,7 @@ struct Rig {
     ClipId put(TrackId track, Tick at)
     {
         ClipId clip;
-        (void)editor.edit("Put", [&] { clip = project.copy_to_timeline(phrase, track, at); });
+        (void)editor.edit("Put", [&] { clip = copy_to_timeline(project, phrase, track, at); });
         return clip;
     }
     void ready()

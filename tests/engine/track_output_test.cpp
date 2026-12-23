@@ -3,6 +3,7 @@
 // Where a track's audio goes, as the Project holds it, saves it and takes it back
 // (TRK-20, TRK-22, GRP-4). How it plays is in tests/engine/track_output_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "reopened.hpp"
 
 #include <evenflow/engine/project.hpp>
@@ -19,6 +20,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::MessageMatches;
+using evenflow::test::set_track_group;
 using evenflow::test::reopened;
 
 namespace {
@@ -31,7 +33,7 @@ struct Tracks {
     TrackId snare = project.add_midi_track("snare");
     TrackId echo = project.add_return("echo");
 
-    Tracks() { project.set_track_group(snare, drums); }
+    Tracks() { set_track_group(project, snare, drums); }
 };
 
 } // namespace
@@ -82,12 +84,12 @@ TEST_CASE("A track moved into or out of a Group keeps the output it was given",
     Tracks tracks;
     Project& project = tracks.project;
     project.set_track_output(tracks.kick, AudioOutput::to_hardware("Out 3"));
-    project.set_track_group(tracks.kick, tracks.drums);
+    set_track_group(project, tracks.kick, tracks.drums);
     CHECK(project.track(tracks.kick).audio_output == AudioOutput::to_hardware("Out 3"));
-    project.set_track_group(tracks.kick, std::nullopt);
+    set_track_group(project, tracks.kick, std::nullopt);
     CHECK(project.track(tracks.kick).audio_output == AudioOutput::to_hardware("Out 3"));
     // One left to go where it is goes on doing so.
-    project.set_track_group(tracks.snare, std::nullopt);
+    set_track_group(project, tracks.snare, std::nullopt);
     CHECK(project.track(tracks.snare).audio_output == AudioOutput{});
 }
 

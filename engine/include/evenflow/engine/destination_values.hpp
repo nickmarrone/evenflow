@@ -177,7 +177,6 @@ public:
     void set_use(Index destination, DestinationUse use);
     // The follower that the Source is, if it is one.
     [[nodiscard]] const Follower* follower(SourceIndex source) const noexcept;
-    [[nodiscard]] std::size_t source_count() const noexcept { return sources_.size(); }
     // The users of the Destinations that the Source moves, through its Amounts and
     // what those move in turn: once each, in no order.
     [[nodiscard]] std::vector<std::size_t> users_reached(SourceIndex source) const;
@@ -233,8 +232,8 @@ public:
     // Which of these voices an envelope of theirs still plays (VOX-7), after the run.
     [[nodiscard]] std::bitset<NoteVoices::count> sounding(const NoteVoices& voices) const noexcept
         EVENFLOW_REALTIME;
-    // What the Source puts out for a voice over the frames last run, one value each; null
-    // if it is not per voice, or that voice was not in use.
+    // For the tests: what the Source puts out for a voice over the frames last run, one value
+    // each; null if it is not per voice, or that voice was not in use.
     [[nodiscard]] const double* voice_output(SourceIndex source, std::size_t voice) const noexcept
         EVENFLOW_REALTIME;
     // The sound a follower hears in the frames of the run, until it has measured it;

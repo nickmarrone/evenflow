@@ -3,6 +3,7 @@
 // Clip Modulation (CLM-1 to CLM-5): in the document, and as it is heard against values worked
 // out by a plain, slow reference from the points.
 
+#include "../support/arrange.hpp"
 #include "clip_curves.hpp"
 
 #include <evenflow/engine/automation_edit.hpp>
@@ -23,6 +24,7 @@
 #include <vector>
 
 using namespace evenflow::test::clips;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 using Catch::Approx;
@@ -164,7 +166,7 @@ TEST_CASE("The curves go with their clip", "[engine][CLM-4]")
 
     SECTION("to the Timeline, and copied there")
     {
-        const ClipId placed = project.copy_to_timeline(song.clip, song.notes, 0);
+        const ClipId placed = copy_to_timeline(project, song.clip, song.notes, 0);
         CHECK(project.clip_curves(placed) == project.clip_curves(song.clip));
         const ClipId copy = project.move_clips({{placed, song.notes, 8 * bar}}, true).front();
         CHECK(project.clip_curves(copy) == project.clip_curves(song.clip));
@@ -189,7 +191,7 @@ TEST_CASE("The curves go with their clip", "[engine][CLM-4]")
     SECTION("moved along the Timeline of another track")
     {
         project.set_clip_curve(song.clip, first, {});
-        const ClipId placed = project.copy_to_timeline(song.clip, song.notes, 0);
+        const ClipId placed = copy_to_timeline(project, song.clip, song.notes, 0);
         const ClipId moved = project.move_clips({{placed, other, bar}}).front();
         const std::vector<ModulatorId> sources = project.clip_modulation(other);
         REQUIRE(sources.size() == 2);
@@ -209,7 +211,7 @@ TEST_CASE("The curves go with their clip", "[engine][CLM-4]")
     SECTION("into both pieces of one that is split")
     {
         project.set_clip_curve(song.clip, second, wave, quarter);
-        const ClipId placed = project.copy_to_timeline(song.clip, song.notes, bar);
+        const ClipId placed = copy_to_timeline(project, song.clip, song.notes, bar);
         const Tick on = quarter / 3;
         const std::optional<ClipId> rest = project.split_clip(placed, bar + on);
         REQUIRE(rest);
@@ -231,7 +233,7 @@ TEST_CASE("Without the Source its mappings and curves are gone", "[engine][CLM-5
     project.add_offset(first, TrackPanDestination{song.audio}, 0.5);
     project.set_clip_curve(song.clip, first, wave);
     project.set_clip_curve(song.clip, second, flat);
-    const ClipId placed = project.copy_to_timeline(song.clip, song.notes, 0);
+    const ClipId placed = copy_to_timeline(project, song.clip, song.notes, 0);
     const ProjectSnapshot before = project.snapshot();
     project.remove_modulator(first);
     CHECK(project.amounts().empty());
@@ -367,7 +369,7 @@ TEST_CASE("The curve of an audio clip that is not stretched stays at its sound",
     project.set_clip_curve(clip, source, points);
     const Tempo tempo = Tempo::from_bpm(97.3);
     project.set_tempo(tempo);
-    const ClipId placed = project.copy_to_timeline(clip, track, bar);
+    const ClipId placed = copy_to_timeline(project, clip, track, bar);
     if (cut) {
         REQUIRE(project.split_clip(placed, bar + quarter + 1'234));
     }

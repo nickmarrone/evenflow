@@ -5,6 +5,7 @@
 // plugins are in tests/engine/milestone_2_scenarios_test.cpp.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 #include "playback_support.hpp"
 #include "plugin_state_support.hpp"
 
@@ -40,6 +41,7 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::set_track_group;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
 using evenflow::test::problems_of;
@@ -201,13 +203,13 @@ TEST_CASE("Eight tracks in Groups in a Group sound as the same mix made by hand"
                          session.project.add_group("Right half")};
         DeviceId slow{};
         for (std::size_t half = 0; half < 2; ++half) {
-            session.project.set_track_group(halves[half], all);
+            set_track_group(session.project, halves[half], all);
             squeeze(session, halves[half]);
             for (std::size_t n = 0; n < 4; ++n) {
                 const std::size_t number = 4 * half + n;
                 const TrackId track = session.audio("Track " + std::to_string(number),
                                                     sound(number));
-                session.project.set_track_group(track, halves[half]);
+                set_track_group(session.project, track, halves[half]);
                 if (late && number == 5) {
                     slow = session.project.add_plugin_effect(
                         track, found_plugin(tp::Kind::latent_effect));

@@ -2,6 +2,7 @@
 
 // Audio clips played backwards (TED-10), against the noise they hold turned round by hand.
 
+#include "../support/arrange.hpp"
 #include "../support/samples.hpp"
 #include "timeline_rig.hpp"
 
@@ -31,7 +32,7 @@ enum class Kind { by_frames, repitch, high_quality };
 ClipId put(Sound& sound, Kind kind, Tick at, Tick from, Tick to)
 {
     Project& project = sound.project;
-    const ClipId clip = project.copy_to_timeline(sound.source, sound.track, at);
+    const ClipId clip = copy_to_timeline(project, sound.source, sound.track, at);
     if (kind == Kind::by_frames) {
         project.set_clip_stretch(clip, false);
         project.set_clip_region(clip, static_cast<std::size_t>(frame_of(from, 0, Tempo{})),
@@ -105,7 +106,7 @@ TEST_CASE("A reversed clip with a loop plays its passes backwards", "[engine][TE
     Sound sound;
     const ClipId clip = put(sound, kind, 0, quarter, 2 * quarter);
     sound.project.set_clip_loop(clip, true, quarter, quarter);
-    sound.project.set_timeline_length(clip, length);
+    set_timeline_length(sound.project, clip, length);
     sound.project.reverse_clip(clip);
     CHECK(clip_of(sound).end(Tempo{}) == length);
 
@@ -136,12 +137,12 @@ TEST_CASE("Reversed twice, a clip is as it was", "[engine][TED-10]")
     SECTION("with one it starts in")
     {
         project.set_clip_loop(there, true, quarter / 2, 2 * quarter);
-        project.set_timeline_length(there, bar + 77);
+        set_timeline_length(project, there, bar + 77);
     }
     SECTION("with one after its start")
     {
         project.set_clip_loop(there, true, 2 * quarter, quarter);
-        project.set_timeline_length(there, bar);
+        set_timeline_length(project, there, bar);
     }
     SECTION("not stretched, whatever its ticks say")
     {

@@ -3,8 +3,9 @@
 // Automation as it is heard, against values worked out by a plain, slow reference from the
 // points (AUT-3 to AUT-10).
 
-#include "timeline_rig.hpp"
+#include "../support/arrange.hpp"
 #include "output_tap.hpp"
+#include "timeline_rig.hpp"
 
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -28,6 +29,7 @@
 
 using namespace evenflow::test::timeline;
 using Catch::Approx;
+using evenflow::test::copy_to_timeline;
 
 namespace {
 
@@ -359,7 +361,7 @@ TEST_CASE("A track's volume is automated in the Project",
 {
     const std::uint32_t block = GENERATE(16U, 441U);
     Sound sound;
-    const ClipId clip = sound.project.copy_to_timeline(sound.source, sound.track, 0);
+    const ClipId clip = copy_to_timeline(sound.project, sound.source, sound.track, 0);
     sound.project.set_clip_stretch(clip, false);
     const std::vector<float> plain = sound.render(40'000, block);
     const AutomationPoints points{{.tick = 0, .value = -12.0},
@@ -548,7 +550,7 @@ TEST_CASE("Against the automation: a volume is taken over in a fade, and held un
         "steady.wav", evenflow::test::float_wav_file(
                           static_cast<std::uint32_t>(rate), {std::vector<float>(seconds, 0.5F)}));
     const ClipId steady = project.import_audio_clip(track, 0, file).id;
-    project.set_clip_stretch(project.copy_to_timeline(steady, track, 0), false);
+    project.set_clip_stretch(copy_to_timeline(project, steady, track, 0), false);
     const ModulationDestination level = TrackVolumeDestination{track};
     project.set_automation(level, {{.tick = 0, .value = 0.0}, {.tick = 8 * bar, .value = -30.0}});
     const ModulatorId lfo = project.add_lfo(track);

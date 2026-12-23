@@ -3,8 +3,9 @@
 
 // A Project with clips on the Timeline, for the window's tests to open.
 
-#include "material.hpp"
+#include "../support/arrange.hpp"
 #include "app_window.hpp"
+#include "material.hpp"
 
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -44,10 +45,10 @@ inline void write_song(const std::filesystem::path& folder, int more = 0)
     const ClipId cut = project.import_audio_clip(breaks, 0, wav).id;
     project.set_clip_name(cut, "Amen cut");
     for (int bar = 0; bar < 8; ++bar) {
-        (void)project.copy_to_timeline(beat, kick, bar * song_bar);
+        (void)copy_to_timeline(project, beat, kick, bar * song_bar);
     }
-    (void)project.copy_to_timeline(cut, breaks, 4 * song_bar);
-    (void)project.copy_to_timeline(cut, breaks, 6 * song_bar);
+    (void)copy_to_timeline(project, cut, breaks, 4 * song_bar);
+    (void)copy_to_timeline(project, cut, breaks, 6 * song_bar);
 
     const auto phrase = [&project](TrackId track, std::size_t scene, const char* name, Tick length,
                                    const std::vector<std::uint8_t>& pitches) {
@@ -64,17 +65,17 @@ inline void write_song(const std::filesystem::path& folder, int more = 0)
         return clip;
     };
     const TrackId bass = project.add_midi_track("Bass");
-    const ClipId root = project.copy_to_timeline(
-        phrase(bass, 0, "Root", 4 * song_bar, {36, 36, 43, 36, 41, 36, 48, 43}), bass, 0);
-    project.set_timeline_length(root, 16 * song_bar);
+    const ClipId root = copy_to_timeline(
+        project, phrase(bass, 0, "Root", 4 * song_bar, {36, 36, 43, 36, 41, 36, 48, 43}), bass, 0);
+    set_timeline_length(project, root, 16 * song_bar);
     const TrackId keys = project.add_midi_track("Keys");
-    (void)project.copy_to_timeline(phrase(keys, 0, "Stabs", song_bar, {60, 64, 67, 72}), keys,
+    (void)copy_to_timeline(project, phrase(keys, 0, "Stabs", song_bar, {60, 64, 67, 72}), keys,
                                    4 * song_bar);
-    const ClipId chords = project.copy_to_timeline(
-        phrase(keys, 1, "Chords", 4 * song_bar, {60, 65, 62, 67}), keys, 8 * song_bar);
+    const ClipId chords = copy_to_timeline(
+        project, phrase(keys, 1, "Chords", 4 * song_bar, {60, 65, 62, 67}), keys, 8 * song_bar);
     project.set_clip_active(chords, false);
     const TrackId pad = project.add_midi_track("Pad");
-    (void)project.copy_to_timeline(phrase(pad, 0, "Wash", 8 * song_bar, {48, 55, 52, 59}), pad,
+    (void)copy_to_timeline(project, phrase(pad, 0, "Wash", 8 * song_bar, {48, 55, 52, 59}), pad,
                                    8 * song_bar);
     const TrackId drums = project.group_tracks({kick, breaks}, "Drums");
     constexpr Colour yellow{.red = 0xe8, .green = 0xb9, .blue = 0x4a};
@@ -129,7 +130,7 @@ inline void write_long_song(const std::filesystem::path& folder)
     }
     for (int n = 0; n < clips; ++n) {
         const auto& [track, clip] = from[static_cast<std::size_t>(n % tracks)];
-        (void)project.copy_to_timeline(clip, track, n / tracks * 4 * song_bar);
+        (void)copy_to_timeline(project, clip, track, n / tracks * 4 * song_bar);
     }
     save_project(project);
 }

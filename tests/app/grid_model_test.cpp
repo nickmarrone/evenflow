@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../engine/finish_tasks.hpp"
 #include "../engine/midi_bytes.hpp"
 #include "../engine/unity_level.hpp"
-#include "../engine/finish_tasks.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -39,6 +40,8 @@ using evenflow::engine::Project;
 using evenflow::engine::QuantizationGrid;
 using evenflow::engine::TrackId;
 using evenflow::engine::project_document;
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_track_group;
 using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
@@ -426,20 +429,6 @@ TEST_CASE("A MIDI Track's Slots hold MIDI clips that launch, move and show their
     CHECK(grid.move_clip(1, 0, 1, 2).empty());
     CHECK_FALSE(grid.slot(1, 0).filled);
     CHECK(grid.slot(1, 2).filled);
-
-    // The output is a device port name and a channel, or none.
-    CHECK(grid.set_midi_output(1, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 2})
-              .empty());
-    REQUIRE(app.project.tracks()[1].midi_output);
-    CHECK(app.project.tracks()[1].midi_output->channel == 2);
-    CHECK_FALSE(grid.set_midi_output(
-                        1, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 17})
-                    .empty());
-    CHECK_FALSE(grid.set_midi_output(
-                        0, evenflow::engine::MidiOutputTarget{.port = "MIDI Out", .channel = 1})
-                    .empty());
-    CHECK(grid.set_midi_output(1, std::nullopt).empty());
-    CHECK_FALSE(app.project.tracks()[1].midi_output);
 }
 
 TEST_CASE("A Group is added to the Grid, and takes no clips", "[app][GRP-1][GRP-3][GRID-6]")
@@ -478,8 +467,8 @@ TEST_CASE("A track moved right passes a Group whole, and stays in its own", "[ap
     const auto group = app.project.add_group("Group");
     const auto first = app.project.add_audio_track("First");
     const auto second = app.project.add_audio_track("Second");
-    app.project.set_track_group(first, group);
-    app.project.set_track_group(second, group);
+    set_track_group(app.project, first, group);
+    set_track_group(app.project, second, group);
     ProjectEditor editor(app.project, app.engine);
     GridModel grid(editor, app.engine);
     const auto lone = grid.track_id(0);
@@ -519,9 +508,9 @@ struct Grouped {
 
     Grouped()
     {
-        app.project.set_track_group(kick, drums);
-        app.project.set_track_group(hats, drums);
-        app.project.set_track_group(hat, hats);
+        set_track_group(app.project, kick, drums);
+        set_track_group(app.project, hats, drums);
+        set_track_group(app.project, hat, hats);
         editor.emplace(app.project, app.engine);
         model.emplace(*editor, app.engine);
     }
@@ -1400,7 +1389,7 @@ TEST_CASE("Capture takes the clips of the Grid, and leaves tracks with the Timel
     REQUIRE(grid.create_midi_clip(hat, 0).empty());
     REQUIRE(grid.create_midi_clip(bass, 0).empty());
     evenflow::engine::Project& project = rig.app.project;
-    (void)project.copy_to_timeline(project.tracks()[bass].slots[0].midi_clip->id, rig.bass, 0);
+    (void)copy_to_timeline(project, project.tracks()[bass].slots[0].midi_clip->id, rig.bass, 0);
     rig.app.engine.update(project);
     OfflineRenderer renderer(rig.app.engine, stereo);
     REQUIRE(rig.app.engine.transport().play());
@@ -1576,7 +1565,7 @@ TEST_CASE("A track says whether it is with the Grid, and goes back to the Timeli
     const ClipId phrase = app.project.create_midi_clip(bass_id, 0).id;
     app.project.set_midi_clip_length(phrase, 8 * bar);
     app.project.set_clip_name(phrase, "Root");
-    const ClipId placed = app.project.copy_to_timeline(phrase, bass_id, 0);
+    const ClipId placed = copy_to_timeline(app.project, phrase, bass_id, 0);
     app.project.set_clip_name(placed, "Song root");
     (void)app.project.create_midi_clip(keys_id, 0);
     (void)app.project.group_tracks({bass_id, keys_id}, "All");
@@ -1641,13 +1630,13 @@ TEST_CASE("The next change counts clips that start on the Timeline, and tracks t
     const ClipId phrase = app.project.create_midi_clip(bass_id, 0).id;
     app.project.set_midi_clip_length(phrase, bar);
     app.project.set_clip_name(phrase, "Root");
-    (void)app.project.copy_to_timeline(phrase, bass_id, 0);
-    const ClipId off = app.project.copy_to_timeline(phrase, bass_id, bar);
+    (void)copy_to_timeline(app.project, phrase, bass_id, 0);
+    const ClipId off = copy_to_timeline(app.project, phrase, bass_id, bar);
     app.project.set_clip_active(off, false);
-    const ClipId later = app.project.copy_to_timeline(phrase, bass_id, 2 * bar);
+    const ClipId later = copy_to_timeline(app.project, phrase, bass_id, 2 * bar);
     app.project.set_clip_name(later, "Walk");
     const ClipId stabs = app.project.create_midi_clip(keys_id, 0).id;
-    app.project.set_clip_name(app.project.copy_to_timeline(stabs, keys_id, 2 * bar), "Stabs");
+    app.project.set_clip_name(copy_to_timeline(app.project, stabs, keys_id, 2 * bar), "Stabs");
     app.engine.update(app.project);
     grid.set_launch_quantization({.grid = QuantizationGrid::one_bar});
     const std::size_t bass = grid.track_position(bass_id).value();

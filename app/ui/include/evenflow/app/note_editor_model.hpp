@@ -241,8 +241,6 @@ public:
     // The notes that touch the note area, in the clip's order. Cost is the
     // notes up to the right edge, not the clip's whole length of drawing.
     [[nodiscard]] std::vector<NoteBox> visible_notes() const;
-    // The note under a point, the latest if several.
-    [[nodiscard]] std::optional<NoteBox> note_at(int x, int y) const;
 
     // How tall a velocity's bar is in a lane `lane_height` high: from a
     // couple of pixels to the lane's height.

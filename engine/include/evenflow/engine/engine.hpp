@@ -287,11 +287,8 @@ public:
     // twice.
     void set_cv_outputs(std::vector<CvOutput> outputs);
 
-    // The two outputs Main goes to (TRK-13): the first two until it is told
-    // otherwise. They are a device setting too. Main moves between two blocks.
-    // Throws std::invalid_argument, changing nothing, if both are the same
-    // channel or one is a CV output.
-    void set_main_outputs(const MainOutputs& main);
+    // The two outputs Main goes to (TRK-13): the first two until set_outputs() says
+    // otherwise.
     [[nodiscard]] MainOutputs main_outputs() const noexcept
     {
         return main_outputs_.load(std::memory_order_relaxed);
@@ -300,10 +297,11 @@ public:
     // Both at once, so that each can take channels the other leaves, and the
     // hardware outputs that tracks may go to (TRK-20): the Project last handed over
     // by update() is compiled again for them. A hardware output may share Main's
-    // channels, which then carry both (TRK-21). The two above keep the hardware
-    // outputs given here. Throws as they do, changing nothing, and for a hardware
-    // output without a name, of a CV output's channel, or of the same channel twice,
-    // and for a name or a channel two of them use.
+    // channels, which then carry both (TRK-21). set_cv_outputs() keeps the others
+    // given here. Throws as it does, changing nothing, if Main's two are the same
+    // channel or one is a CV output, and for a hardware output without a name, of a
+    // CV output's channel, or of the same channel twice, and for a name or a channel
+    // two of them use.
     void set_outputs(const MainOutputs& main, std::vector<CvOutput> cv_outputs,
                      std::vector<HardwareOutput> hardware = {});
     [[nodiscard]] const std::vector<HardwareOutput>& hardware_outputs() const noexcept

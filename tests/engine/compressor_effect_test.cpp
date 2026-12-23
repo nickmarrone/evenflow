@@ -285,9 +285,7 @@ TEST_CASE("A compressor's make-up adds its gain, and auto follows the curve",
         compressor.set(S::knee, 6.0);
         compressor.set(S::makeup_auto, 1.0);
         const StereoSignal out = compressor.run(in);
-        const double wanted = compressor_auto_makeup_db(-20.0, 4.0, false, 6.0);
-        CHECK_THAT(wanted, WithinAbs(-compressor_gain_reduction_db(0.0, -20.0, 4.0, 6.0) / 2.0,
-                                     1.0e-12));
+        const double wanted = -compressor_gain_reduction_db(0.0, -20.0, 4.0, 6.0) / 2.0;
         CHECK_THAT(decibels(out.left.back() / in.left.back()), WithinAbs(wanted, 0.01));
     }
 }

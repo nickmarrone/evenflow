@@ -231,6 +231,7 @@ add_executable(evenflow_tests
     engine/timeline_edit_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
+    engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp

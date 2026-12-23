@@ -357,12 +357,6 @@ TEST_CASE("Fifty edits of every kind, undone, give back the document; redone, th
              CHECK(rig.chain.remove_clock_device(target, rig.chain.view().clock_devices.at(0).id)
                        .empty());
          }},
-        {"Change MIDI Output",
-         [&] {
-             CHECK(rig.grid()
-                       .set_midi_output(rig.at(midi), MidiOutputTarget{.port = "Drums", .channel = 2})
-                       .empty());
-         }},
         {"Change MIDI Port", [&] { CHECK(rig.chain.set_midi_port(rig.select_track(midi), "Synth").empty()); }},
         {"Change MIDI Channel", [&] { CHECK(rig.chain.set_midi_channel(rig.select_track(midi), 5).empty()); }},
         {"Choose Instrument",

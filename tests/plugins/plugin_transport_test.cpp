@@ -4,6 +4,7 @@
 // also behind plugins with latency, and what changes in the middle of a block.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/arrange.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -32,6 +33,7 @@
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using Catch::Approx;
+using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
 using evenflow::test::TempFolder;
@@ -63,7 +65,7 @@ struct Rig {
         const std::vector<float> steady(static_cast<std::size_t>(8 * rate), 0.25F);
         const auto file = sources.write("steady.wav", float_wav_file(48'000, {steady}));
         clip = project.import_audio_clip(track, 0, file).id;
-        project.copy_to_timeline(clip, track, 0);
+        copy_to_timeline(project, clip, track, 0);
         const PluginInfo recorder = found_plugin(tp::Kind::recorder_effect, format);
         const PluginInfo latent = found_plugin(tp::Kind::latent_effect);
         engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,

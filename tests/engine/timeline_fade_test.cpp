@@ -2,6 +2,7 @@
 
 // Fades and crossfades of audio clips on the Timeline, against gains worked out by hand.
 
+#include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/lfo.hpp>
@@ -21,6 +22,8 @@
 #include <stdexcept>
 #include <vector>
 
+using evenflow::test::copy_to_timeline;
+using evenflow::test::set_timeline_length;
 using namespace evenflow::test::timeline;
 
 namespace {
@@ -31,7 +34,7 @@ enum class Kind { by_frames, repitch, high_quality };
 ClipId put(Sound& sound, Kind kind, Tick at, Tick from, Tick to)
 {
     Project& project = sound.project;
-    const ClipId clip = project.copy_to_timeline(sound.source, sound.track, at);
+    const ClipId clip = copy_to_timeline(project, sound.source, sound.track, at);
     if (kind == Kind::by_frames) {
         project.set_clip_stretch(clip, false);
         project.set_clip_region(clip, static_cast<std::size_t>(frame_of(from, 0, Tempo{})),
@@ -106,7 +109,7 @@ TEST_CASE("A fade goes on round a loop", "[engine][TED-11]")
     Sound sound;
     const ClipId clip = put(sound, kind, 0, 0, bar);
     sound.project.set_clip_loop(clip, true, 0, quarter);
-    sound.project.set_timeline_length(clip, 2 * bar);
+    set_timeline_length(sound.project, clip, 2 * bar);
     const std::vector<float> plain = sound.render(static_cast<std::size_t>(4 * rate), 128);
     sound.project.set_clip_fade_in(clip, {.length = 2 * bar});
     const std::vector<float> faded = sound.render(static_cast<std::size_t>(4 * rate), 128);
@@ -304,6 +307,39 @@ TEST_CASE("A crossfade goes when its clips no longer touch, and stays when they 
     CHECK(crossfades() == 0);
 }
 
+TEST_CASE("A crossfade goes when a clip that is no longer stretched ends sooner",
+          "[engine][TED-14]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    const ClipId a = put(sound, Kind::repitch, 0, 0, bar);
+    (void)put(sound, Kind::repitch, bar, 0, bar);
+    project.set_crossfade(a, Crossfade{.length = quarter});
+    project.set_tempo(Tempo::from_bpm(30.0));
+    REQUIRE(clip_of(sound, 0).crossfade);
+    project.set_clip_stretch(a, false); // all of the file, two bars at 120 BPM
+    REQUIRE(clip_of(sound, 0).end(project.tempo()) < bar);
+    CHECK_FALSE(clip_of(sound, 0).crossfade);
+}
+
+TEST_CASE("A crossfade stays where time put in before it moves the tempo changes too",
+          "[engine][TED-14][TED-16]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    const ClipId a = put(sound, Kind::by_frames, bar, 0, bar);
+    (void)put(sound, Kind::by_frames, 2 * bar, 0, bar);
+    project.set_crossfade(a, Crossfade{.length = quarter});
+    project.set_tempo_changes({{.tick = 0, .tempo = Tempo::from_bpm(120.0)},
+                               {.tick = 2 * bar, .tempo = Tempo::from_bpm(60.0)}});
+    project.insert_time(0, bar);
+    REQUIRE(clip_of(sound, 0).position == 2 * bar);
+    CHECK(clip_of(sound, 0).crossfade);
+    project.remove_time(0, bar);
+    REQUIRE(clip_of(sound, 0).position == bar);
+    CHECK(clip_of(sound, 0).crossfade);
+}
+
 TEST_CASE("Fades are saved with the clip", "[engine][TED-11][TED-13][PRJ-45]")
 {
     Sound sound;
@@ -335,7 +371,7 @@ TEST_CASE("Fades are changed while the clip plays, without a step", "[engine][TE
         "flat.wav", evenflow::test::float_wav_file(static_cast<std::uint32_t>(rate),
                                                    {std::vector<float>(4 * rate, 0.5F)}));
     const ClipId flat = sound.project.import_audio_clip(sound.track, 1, file, true).id;
-    const ClipId clip = sound.project.copy_to_timeline(flat, sound.track, 0);
+    const ClipId clip = copy_to_timeline(sound.project, flat, sound.track, 0);
     sound.project.set_clip_loop(clip, false);
     sound.project.set_clip_stretch(clip, kind != Kind::by_frames);
     const std::int64_t whole = clip_of(sound, 0).plays_for();

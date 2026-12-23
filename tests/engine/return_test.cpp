@@ -3,6 +3,7 @@
 // Returns and Sends as the Project holds them, saves them and takes them back
 // (SEND-1..4). How they play is in tests/engine/return_playback_test.cpp.
 
+#include "../support/arrange.hpp"
 #include "reopened.hpp"
 #include "wav_writer.hpp"
 
@@ -41,6 +42,7 @@ PluginInfo plugin(std::string id, std::string feature = "audio-effect")
 }
 
 using Names = std::vector<std::string>;
+using evenflow::test::set_track_group;
 using evenflow::test::reopened;
 
 Names names(const Project& project)
@@ -72,7 +74,7 @@ struct Sending {
     TrackId room = project.add_return("Room");
     TrackId bass = project.add_midi_track("bass");
 
-    Sending() { project.set_track_group(snare, drums); }
+    Sending() { set_track_group(project, snare, drums); }
 };
 
 } // namespace
@@ -103,9 +105,9 @@ TEST_CASE("Returns stand after the tracks, in an order of their own", "[engine][
         CHECK(names(project) == Names{"bass", "kick", "Drums", "snare", "Echo", "Room"});
         project.place_tracks({sending.bass}, std::nullopt, sending.room);
         CHECK(names(project) == Names{"kick", "Drums", "snare", "bass", "Echo", "Room"});
-        project.set_track_group(sending.snare, std::nullopt);
-        project.set_track_group(sending.bass, sending.drums);
-        project.set_track_group(sending.bass, std::nullopt);
+        set_track_group(project, sending.snare, std::nullopt);
+        set_track_group(project, sending.bass, sending.drums);
+        set_track_group(project, sending.bass, std::nullopt);
         CHECK(names(project) == Names{"kick", "Drums", "bass", "snare", "Echo", "Room"});
         (void)project.duplicate_track(sending.snare);
         CHECK(names(project)
@@ -114,9 +116,9 @@ TEST_CASE("Returns stand after the tracks, in an order of their own", "[engine][
     SECTION("a track never goes among them, nor one of them among the tracks or in a Group")
     {
         const std::string before = project_document(project);
-        CHECK_THROWS_AS(project.set_track_group(sending.echo, sending.drums),
+        CHECK_THROWS_AS(set_track_group(project, sending.echo, sending.drums),
                         std::invalid_argument);
-        CHECK_THROWS_AS(project.set_track_group(sending.kick, sending.echo),
+        CHECK_THROWS_AS(set_track_group(project, sending.kick, sending.echo),
                         std::invalid_argument);
         CHECK_THROWS_AS(project.place_tracks({sending.echo}, std::nullopt, sending.kick),
                         std::invalid_argument);

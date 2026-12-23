@@ -297,7 +297,7 @@ TEST_CASE("The first outputs can be CV once Main goes elsewhere", "[engine][CV-1
     }
 
     // Neither may take the other's channel, and nothing changes when asked to.
-    CHECK_THROWS_AS(rig.engine.set_main_outputs({0, 1}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.engine.set_outputs({0, 1}, {{"Pitch", 0, 10.0}}), std::invalid_argument);
     CHECK_THROWS_AS(rig.engine.set_cv_outputs({{"Pitch", 3, 10.0}}), std::invalid_argument);
     CHECK_THROWS_AS(rig.engine.set_outputs({4, 5}, {{"Pitch", 4, 10.0}}), std::invalid_argument);
     CHECK(rig.engine.main_outputs() == evenflow::engine::MainOutputs{2, 3});
