@@ -87,9 +87,9 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 |---|---|
 | TEST-10 | `app/look_test.cpp`, and `ui/parts_sheet_test.cpp`, which keeps a picture of every state to compare by eye |
 | TEST-11 | `ui/keyboard_test.cpp`; and every window test fails where it sees a control that Tab does not reach or that has no name |
-| TEST-12 | `ui/main_window_test.cpp`; the benchmarks with the window open are part of #377 |
-| 24 | `ui/look_scenarios_test.cpp`; a person goes through it for #377 |
-| 25 | `ui/look_scenarios_test.cpp`; a person goes through it for #377 |
+| TEST-12 | `ui/main_window_test.cpp`; the benchmarks with the window open are part of #441 |
+| 24 | `ui/look_scenarios_test.cpp`; the user accepted the look on 2026-12-23 |
+| 25 | `ui/look_scenarios_test.cpp`; the user accepted the look on 2026-12-23 |
 | 26 | `ui/status_bar_test.cpp` |
 | 27 | `ui/perform_test.cpp`: that all goes on; no layout calls the engine, which is why the sound is the same |
 | 28 | `app/milestone_2_project_test.cpp` |
