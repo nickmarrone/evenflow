@@ -1,4 +1,4 @@
-# The benchmarks for the performance targets (PERF-1 to PERF-7). Run them on
+# The benchmarks for the performance targets (PERF-1 to PERF-7, PERF-9). Run them on
 # demand, from a Release build on an otherwise idle machine; CTest only checks
 # that they run, with short versions that measure nothing.
 find_package(Threads REQUIRED)
@@ -27,7 +27,7 @@ evenflow_target_defaults(evenflow_benchmarks)
 
 add_test(NAME benchmarks.run COMMAND evenflow_benchmarks --brief)
 set_tests_properties(benchmarks.run PROPERTIES
-    LABELS "benchmarks;PERF-1;PERF-2;PERF-3;PERF-4;PERF-5;PERF-6" RUN_SERIAL TRUE)
+    LABELS "benchmarks;PERF-1;PERF-2;PERF-3;PERF-4;PERF-5;PERF-6;PERF-9" RUN_SERIAL TRUE)
 
 # PERF-7: against_milestone_1.py builds it in milestone 1's sources too.
 add_executable(evenflow_milestone_1_project EXCLUDE_FROM_ALL milestone_1_project.cpp)

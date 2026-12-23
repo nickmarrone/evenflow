@@ -173,7 +173,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PERF-8 | Not built yet: #441 |
-| PERF-9 | Not built yet: #441 |
+| PERF-9 | The benchmarks `timeline-loop` and `timeline-locate` |
 | PERF-10 | Not built yet: #441 |
 | PERF-11 | Not built yet: #441 |
 | PERF-12 | Not built yet: #441 |

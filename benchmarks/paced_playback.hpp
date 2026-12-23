@@ -6,8 +6,10 @@
 
 #include "benchmark.hpp"
 
+#include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <functional>
 #include <string>
 
 namespace evenflow::benchmark {
@@ -16,5 +18,11 @@ namespace evenflow::benchmark {
 // what plays, and `prepared` how much of the work, from 0 to 1, was done before.
 Result play_on_time(const engine::Project& project, const std::string& what,
                     const Options& options, JobProgress& progress, double prepared);
+
+// Plays the Timeline for as long instead. `meanwhile` is called about every 10 ms with how
+// many seconds it has played.
+Result play_timeline_on_time(const engine::Project& project, const std::string& what,
+                             const Options& options, JobProgress& progress, double prepared,
+                             const std::function<void(engine::Engine&, double)>& meanwhile);
 
 } // namespace evenflow::benchmark

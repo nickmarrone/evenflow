@@ -121,12 +121,13 @@ NextInput fill_next(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
     double ratio = nominal_ratio(voice, heard.speed,
                                  plan.map.frames_per_tick_at(in_clip, voice.anchor_hint));
     if (heard.speed > 0.0) {
-        // The tick that the voice will be at then.
-        const double tick =
-            pace.changes()
-                ? voice.tick + static_cast<double>(voice.elapsed) * voice.rate + heard.ticks
-                : voice.tick + static_cast<double>(voice.elapsed + aside) * voice.rate
-                      + ahead * pace.now();
+        // The tick that the voice will be at then. One that is yet to sound has no speed of
+        // its own, but what it has put aside will be heard at the Transport's.
+        const double aside_speed = voice.rate != 0.0 ? voice.rate : pace.now();
+        const double tick = voice.tick + static_cast<double>(voice.elapsed) * voice.rate
+                            + (pace.changes() ? heard.ticks
+                                              : static_cast<double>(aside) * aside_speed
+                                                    + ahead * pace.now());
         const double late = (tick - middle_tick) / heard.speed;
         voice.takes_up = std::abs(late) > (voice.takes_up ? taken_up_frames : dead_zone_frames);
         if (voice.takes_up) {

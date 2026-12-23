@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The benchmarks for the performance targets (PERF-1 to PERF-6), each judged against its
+// The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-9), each judged against its
 // target. against_milestone_1.py measures PERF-7.
 
 #include "job_progress.hpp"
@@ -43,6 +43,10 @@ Result lfo_destinations(const Options& options, JobProgress& progress);
 Result open_project(const Options& options, JobProgress& progress);
 // The tracks of PERF-1 in Groups, with effects and Sends (PERF-4).
 Result grouped_mix(const Options& options, JobProgress& progress);
+// The tracks of PERF-1 on the Timeline, in a loop of four bars, and with a locate every five
+// seconds (PERF-9).
+Result timeline_loop(const Options& options, JobProgress& progress);
+Result timeline_locate(const Options& options, JobProgress& progress);
 // 64 voices with three Modulators each (PERF-5).
 Result voice_modulators(const Options& options, JobProgress& progress);
 // One of each effect that has a target (PERF-6).

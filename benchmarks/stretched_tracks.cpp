@@ -2,7 +2,8 @@
 
 // PERF-1: 64 stereo Audio Tracks, each playing a clip stretched by Rubber Band, at 48 kHz
 // and 128 frames, without dropouts. PERF-4: the same in 8 Groups, with a parametric EQ and a
-// compressor on each track, and Sends from each to 4 Returns with a reverb or a delay.
+// compressor on each track, and Sends from each to 4 Returns with a reverb or a delay. PERF-9:
+// the tracks of PERF-1 on the Timeline, looped and located.
 
 #include "benchmark.hpp"
 #include "paced_playback.hpp"
@@ -12,8 +13,11 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/stretch.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::benchmark {
@@ -47,7 +51,79 @@ engine::Project project_in(const WorkFolder& folder)
         {.cache = std::make_shared<engine::DecodeCache>(folder.path() / "cache")});
 }
 
+constexpr engine::Tick bar = 4 * engine::ticks_per_quarter_note;
+
+// The loops from the start of the Timeline on, for `bars`.
+engine::Project on_timeline(const WorkFolder& folder, const Options& options, engine::Tick bars,
+                            JobProgress& progress)
+{
+    engine::Project project = project_in(folder);
+    for (const engine::TrackId track :
+         add_loops(project, folder, options.brief ? 4 : 64, progress)) {
+        engine::TimelineClip placed = project.as_on_timeline(project.clip_at(track, 0));
+        if (!placed.loops()) {
+            throw std::runtime_error("the clip does not loop");
+        }
+        placed.length = bars * bar;
+        (void)project.place_clip(track, std::move(placed), 0);
+    }
+    return project;
+}
+
 } // namespace
+
+Result timeline_loop(const Options& options, JobProgress& progress)
+{
+    const WorkFolder folder(options.folder);
+    engine::Project project = on_timeline(folder, options, 8, progress);
+    project.set_loop_range({.start = 2 * bar, .end = 6 * bar});
+    project.set_loops(true);
+    engine::Tick last = 0;
+    int rounds = 0;
+    Result result = play_timeline_on_time(
+        project, std::to_string(project.tracks().size()) + " tracks in a loop of 4 bars", options,
+        progress, 0.2, [&](engine::Engine& engine, double) {
+            const engine::Tick now = engine.transport().state().tick;
+            rounds += now < last ? 1 : 0;
+            last = now;
+        });
+    // A round is 8 s.
+    if (!options.brief && rounds < 6) {
+        throw std::runtime_error("the loop went round only " + std::to_string(rounds) + " times");
+    }
+    result.measured += "; went round " + std::to_string(rounds) + " times";
+    return result;
+}
+
+Result timeline_locate(const Options& options, JobProgress& progress)
+{
+    const WorkFolder folder(options.folder);
+    const engine::Project project = on_timeline(folder, options, 64, progress);
+    const double every = options.brief ? 0.2 : 5.0;
+    int located = 0;
+    engine::Tick there = 0;
+    Result result = play_timeline_on_time(
+        project,
+        std::to_string(project.tracks().size()) + " tracks with a locate every 5 s", options,
+        progress, 0.2, [&](engine::Engine& engine, double at) {
+            if (at < every * (located + 1)) {
+                return;
+            }
+            const engine::Tick now = engine.transport().state().tick;
+            // 5 s are 2.5 bars. A Debug build may not have gone there yet.
+            if (!options.brief && located > 0 && (now < there || now > there + 3 * bar)) {
+                throw std::runtime_error("the Transport did not go where it was sent");
+            }
+            // Between bars, to and fro, never to where it is.
+            there = (located % 2 == 0 ? 40 : 5) * bar + (located * 7 % 16) * bar / 16;
+            if (!engine.transport().locate(there)) {
+                throw std::runtime_error("the engine took no locate");
+            }
+            ++located;
+        });
+    result.measured += "; " + std::to_string(located) + " locates";
+    return result;
+}
 
 Result stretched_tracks(const Options& options, JobProgress& progress)
 {

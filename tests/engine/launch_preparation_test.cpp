@@ -6,12 +6,21 @@
 // surface, since the sound is the same either way.
 
 #include "stretch_rig.hpp"
+#include "timeline_rig.hpp"
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
+#include <evenflow/engine/project.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -104,4 +113,92 @@ TEST_CASE("An edit before a launch's boundary reaches the clip that starts",
         furthest = std::max(furthest, std::abs(off));
     }
     CHECK(furthest < 0.002);
+}
+
+TEST_CASE("What is ready for another place of the Timeline is still so in the block that goes there",
+          "[engine][PERF-9][TR-15]")
+{
+    // As the engine does it: gets the place ready until the clip is, goes there, and in the
+    // block that does looks for another place, or none.
+    const bool another = GENERATE(false, true);
+    CAPTURE(another);
+    Rig rig;
+    TimelineRuns runs;
+    runs.add({.clip = rig.clips[0], .start = 0, .end = 64 * bar});
+    runs.finish();
+    const TrackClips clips{.grid = {}, .timeline = &runs};
+    const Tick there = 40 * bar + bar / 3;
+    std::optional<Tick> target;
+    int most_pushed = 0;
+    std::optional<int> blocks_since;
+    for (int b = 0; b < 1'000 && blocks_since != 100; ++b) {
+        if (b == 100) {
+            REQUIRE(rig.transport.locate(there));
+        }
+        if (target == there && rig.player.is_prepared()) {
+            rig.transport.jump_now();
+        }
+        const TransportBlock block = rig.transport.process(block_frames);
+        if (blocks_since || block.first_tick() >= there) {
+            blocks_since = blocks_since.value_or(-1) + 1;
+        }
+        const int before = pushes;
+        rig.player.follow_transport(block);
+        rig.player.begin_block(block, clips);
+        std::optional<Tick> next = rig.transport.jump_waits();
+        if (!next && another && blocks_since) {
+            next = 20 * bar;
+        }
+        rig.player.prepare_at(next ? std::optional(TickPosition{.tick = *next}) : std::nullopt,
+                              block.along(), std::nullopt, 24'000, next != target, clips);
+        target = next;
+        std::array<double, block_frames> left{};
+        std::array<double, block_frames> right{};
+        rig.player.render_audio(clips, left.data(), right.data(), block_frames, fade_frames,
+                                block.rate().ticks_per_sample());
+        if (b > 0) { // where it starts, at once
+            most_pushed = std::max(most_pushed, pushes - before);
+        }
+    }
+    REQUIRE(blocks_since == 100);
+    // One for the clip that plays, one for that got ready, and one that fades out.
+    CHECK(most_pushed <= 3);
+}
+
+TEST_CASE("What was got ready for a launch sounds as at once, however long the blocks are",
+          "[engine][PERF-1][AUD-34]")
+{
+    const std::uint32_t block = GENERATE(128U, 1'024U, 2'048U);
+    CAPTURE(block);
+    evenflow::test::timeline::Sound sound;
+    sound.project.set_tempo(Tempo::from_bpm(100.0));
+    sound.project.set_clip_stretch_mode(sound.source, StretchMode::high_quality);
+    // Launched in the first block, for its start or for the bar after it.
+    const auto launched = [&](LaunchQuantization quantization, std::size_t from) {
+        sound.project.set_launch_quantization(quantization);
+        Engine engine;
+        engine.transport().set_tempo(sound.project.tempo());
+        engine.update(sound.project);
+        OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
+                                          .max_block_frames = block,
+                                          .output_channels = 2});
+        REQUIRE(engine.transport().play());
+        (void)renderer.render(block);
+        REQUIRE(engine.launch_clip(sound.track, sound.source));
+        std::vector<float> heard = renderer.render(from + rate)[0];
+        heard.erase(heard.begin(), heard.begin() + static_cast<std::ptrdiff_t>(from));
+        return heard;
+    };
+    const std::vector<float> waited = launched(LaunchQuantization{}, slow_bar_frames - block);
+    const std::vector<float> at_once = launched(LaunchQuantization::none(), 0);
+    double apart = 0.0;
+    double whole = 0.0;
+    for (std::size_t n = fade_frames; n < rate; ++n) {
+        const auto expected = static_cast<double>(at_once[n]);
+        const double difference = static_cast<double>(waited[n]) - expected;
+        apart += difference * difference;
+        whole += expected * expected;
+    }
+    CHECK(whole > 0.0);
+    CHECK(std::sqrt(apart / whole) < 0.05); // noise a frame off is more than its size away
 }
