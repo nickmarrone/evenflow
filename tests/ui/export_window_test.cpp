@@ -59,7 +59,7 @@ TEST_CASE("The Timeline is exported, with a word on what is missing", "[ui][UI-1
     app.answer_chooser("Choose the folder for the files", out);
     app.wait_until(in_window("button:Export"), "can be pressed",
                    [](const Part& part) { return part.enabled; });
-    CHECK(app.value(in_window("label:Folder")) == out.string());
+    CHECK(app.value(in_window("label:Folder chosen")) == out.string());
 
     // What, from where to where, and into which files.
     app.click(in_window("button:All tracks"));
@@ -110,7 +110,10 @@ TEST_CASE("The Timeline is exported, with a word on what is missing", "[ui][UI-1
         return part.value.find("written") != std::string::npos;
     });
     app.click(in_window("button:Close"));
+    app.wait_gone(window);
     app.pick_from_menu({"File", "Export..."});
+    app.wait_until(in_window("button:Export"), "can be pressed",
+                   [](const Part& part) { return part.enabled; });
     app.click(in_window("button:Export"));
     app.wait_for({"window:Replace files?"});
     app.click({"window:Replace files?", "button:Cancel"});

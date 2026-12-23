@@ -161,7 +161,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
             choices.inside_groups = inside_groups_.getToggleState();
         });
     };
-    folder_.setTitle("Folder");
+    folder_.setTitle("Folder chosen");
     folder_.setMinimumHorizontalScale(1.0F);
     folder_.setColour(juce::Label::backgroundColourId, parts::to_juce(look::well));
     choose_folder_.setTitle("Choose the folder");

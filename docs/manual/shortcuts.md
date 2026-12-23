@@ -26,7 +26,7 @@
 | Ctrl+Shift+E | Hide or show the plugins' windows |
 | Ctrl+Q | Quit |
 
-On the Timeline:
+On the [Timeline](timeline.md):
 
 | Keys | |
 | --- | --- |
