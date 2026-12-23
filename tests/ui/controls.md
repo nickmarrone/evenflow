@@ -50,9 +50,9 @@ says "None:" and why.
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
-| `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
-| `Crossfade` in the menu *Edit* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
-| `Reverse` in the menu *Edit* | A clip is reversed from the menu, and in its tab |
+| `Clips and Time` in the menu *Edit*; `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
+| `Crossfade` in *Edit > Clips and Time* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
+| `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
