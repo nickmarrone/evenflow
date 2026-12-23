@@ -1023,7 +1023,7 @@ void Engine::compile(const Project& project)
         hardware_outputs_);
     graph->reserve_block(left_.size(), device_block_frames_);
     for (const HeldControl& control : held_) {
-        graph->take_over(control.destination, control.mapping, control.value);
+        graph->take_over(control.destination, control.value);
     }
     // Stretchers no clip plays through now go (the graphs still playing them
     // keep them alive until the audio thread is done).
@@ -1485,14 +1485,14 @@ void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
 
 // ---- Controls taken over by hand (MOD-24, MOD-25) -------------------------------
 
-void Engine::take_over(const ModulationDestination& destination, AmountId mapping, double value)
+void Engine::take_over(const ModulationDestination& destination, double value)
 {
     if (std::isnan(value)) { // a volume may be at minus infinity
         return;
     }
     const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
     HeldControl& control = held != held_.end() ? *held : held_.emplace_back();
-    control = {.destination = destination, .mapping = mapping, .value = value};
+    control = {.destination = destination, .value = value};
     send_hand(control, true);
 }
 
@@ -1522,10 +1522,8 @@ const HeldControl* Engine::held(const ModulationDestination& destination) const 
 void Engine::let_go_of_gone(const Project& project)
 {
     std::erase_if(held_, [&](const HeldControl& control) {
-        return std::ranges::none_of(project.amounts(), [&](const ModulationAmount& amount) {
-            return amount.id == control.mapping && amount.destination == control.destination
-                   && amount.mode == ModulationMode::range;
-        });
+        return project.lane(control.destination) == nullptr
+               && !project.amounts_to(control.destination).range;
     });
 }
 
@@ -1560,9 +1558,9 @@ void Engine::apply_hands() noexcept EVENFLOW_REALTIME
         // In the graphs that fade out too.
         graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
             if (move->holds) {
-                graph.take_over(control.destination, control.mapping, control.value);
+                graph.take_over(control.destination, control.value);
             } else {
-                graph.release(control.destination, control.mapping, glide);
+                graph.release(control.destination, glide);
             }
         });
     }

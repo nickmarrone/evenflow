@@ -126,7 +126,6 @@ struct HandPress {
 // A control that a hand has taken over from the Range mapping that drives it (MOD-24).
 struct HeldControl {
     ModulationDestination destination{};
-    AmountId mapping{};
     double value = 0.0; // of the control, in the Destination's own units
 
     friend bool operator==(const HeldControl&, const HeldControl&) = default;
@@ -535,12 +534,12 @@ public:
     // A press and a let-go at once, for an LFO.
     bool retrigger_lfo(ModulatorId lfo) noexcept;
 
-    // Puts a control that the Range mapping `mapping` drives where a hand has it: the
-    // mapping waits until it is released (MOD-24), and its value goes there from where it
-    // is. It is no part of the Project: undo, saving and stopping the transport do not
-    // touch it, and it ends when the mapping goes.
-    void take_over(const ModulationDestination& destination, AmountId mapping, double value);
-    // Gives it back to its mapping, in release_seconds (MOD-25), or all of them.
+    // Puts a control that a Range mapping or a Lane drives where a hand has it: they wait
+    // until it is released (MOD-24, MOD-26), and its value goes there from where it is. It is
+    // no part of the Project: undo, saving, stopping the transport and changing between Grid
+    // and Timeline do not touch it, and it ends when neither is left (MOD-27).
+    void take_over(const ModulationDestination& destination, double value);
+    // Gives it back to them, in release_seconds (MOD-25), or all of them.
     void release(const ModulationDestination& destination);
     void release_all();
     // Those held, in the order they were taken.
@@ -581,9 +580,9 @@ public:
     // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) noexcept;
-    // The Base Value of one that a Range mapping drives, before the Offsets: where the
-    // mapping, or the hand that holds it, puts it. None without one, or if it has not been
-    // played yet. UI thread.
+    // The Base Value of one that a Range mapping or a Lane drives, before the Offsets: where
+    // that, or the hand that holds it, puts it. None while its control sets it, or if it has
+    // not been played yet. UI thread.
     [[nodiscard]] std::optional<double>
     driven_base(const ModulationDestination& destination) noexcept;
     // How late the Amount's modulation gets to what it moves (FOL-7, FOL-8, UI-37),

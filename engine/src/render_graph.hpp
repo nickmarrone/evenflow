@@ -848,15 +848,15 @@ public:
     }
     // The same for a control taken over from its Range mapping by hand, and given back
     // (MOD-24, MOD-25); also before the graph is handed over.
-    void take_over(const ModulationDestination& destination, AmountId mapping,
+    void take_over(const ModulationDestination& destination,
                    double setting) noexcept EVENFLOW_REALTIME
     {
-        destinations_.take_over(destination, mapping, setting);
+        destinations_.take_over(destination, setting);
     }
-    void release(const ModulationDestination& destination, AmountId mapping,
+    void release(const ModulationDestination& destination,
                  std::size_t glide_frames) noexcept EVENFLOW_REALTIME
     {
-        destinations_.release(destination, mapping, glide_frames);
+        destinations_.release(destination, glide_frames);
     }
     // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
     [[nodiscard]] std::optional<double>

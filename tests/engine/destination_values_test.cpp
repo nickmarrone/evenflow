@@ -375,11 +375,11 @@ TEST_CASE("A hand takes a control over from its Range without a jump, and gives 
         const std::vector<double> part = one.run(frames);
         values.insert(values.end(), part.begin(), part.end());
     };
-    one.values.take_over(volume, AmountId{1}, *base);
+    one.values.take_over(volume, *base);
     go_on(200);
     CHECK(*one.values.base_setting(volume) == Approx(*base));
     CHECK(values.back() == Approx(*base + sine(1.0, 439)));
-    one.values.take_over(volume, AmountId{1}, -2.0);
+    one.values.take_over(volume, -2.0);
     go_on(ramp);
     CHECK(*one.values.base_setting(volume) == Approx(-2.0));
     go_on(1000);
@@ -387,7 +387,7 @@ TEST_CASE("A hand takes a control over from its Range without a jump, and gives 
 
     // Released, it is where it would have been.
     constexpr std::size_t glide = 480;
-    one.values.release(volume, AmountId{1}, glide);
+    one.values.release(volume, glide);
     go_on(glide + 100);
     const std::vector<double> as_ever = untouched.run(1300 + glide + 100);
     CHECK(values.back() == Approx(as_ever.back()));
@@ -403,12 +403,12 @@ TEST_CASE("A held control stays held through an edit, and is free once its mappi
     const std::vector<Modulator> lfos{lfo(1, 50.0)};
     One one(ten, 1.0, lfos, {range(1, 1, -4.0, 4.0)});
     (void)one.run(240);
-    one.values.take_over(volume, AmountId{1}, 3.0);
+    one.values.take_over(volume, 3.0);
     (void)one.run(ramp);
 
     // As the engine compiles it: with the hand where it is.
     One edited(ten, 1.0, lfos, {range(1, 1, -2.0, 4.0)});
-    edited.values.take_over(volume, AmountId{1}, 3.0);
+    edited.values.take_over(volume, 3.0);
     edited.values.take_over_from(one.values);
     for (const double value : edited.run(500)) {
         REQUIRE(value == Approx(3.0));

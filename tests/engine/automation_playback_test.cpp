@@ -10,6 +10,7 @@
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -22,6 +23,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <vector>
 
 using namespace evenflow::test::timeline;
@@ -288,7 +290,7 @@ TEST_CASE("The Base Value comes from the hand, the Range mapping, the Lane or th
         check(one.run(1'000), 0, [](std::size_t n) { return 3.0 + sine(n); });
         SECTION("and the hand before that")
         {
-            one.values.take_over(volume, AmountId{2}, 9.0);
+            one.values.take_over(volume, 9.0);
             (void)one.run(ramp);
             check(one.run(500), 1'000 + ramp, [](std::size_t) { return 9.0; });
         }
@@ -447,4 +449,148 @@ TEST_CASE("A jump in the Lane of a CV output is on its sample", "[engine][AUT-5]
                        .margin(1.0e-5));
     }
     device.stop();
+}
+
+TEST_CASE("A hand holds what a Lane drives through everything but the end of the Lane, and gives "
+          "it back where it is due",
+          "[engine][MOD-26][MOD-27][AUT-7]")
+{
+    const std::optional<AutomationLane> lane(
+        AutomationLane(volume, {{.tick = 0, .value = 1.0}, {.tick = 400'000, .value = 9.0}}));
+    const std::vector<ModulationAmount> amounts{offset(0.1)};
+    Automated one(ten, lane, amounts);
+    Automated untouched(ten, lane, amounts);
+    std::vector<double> played = one.run(1'000, 128);
+    (void)untouched.run(1'000);
+    const auto go_on = [&](std::size_t frames) {
+        (void)untouched.run(frames);
+        for (const double value : one.run(frames, 128)) {
+            // The hand goes 6 in a ramp, the way back 5 in 480 frames.
+            REQUIRE(std::abs(value - played.back()) < 0.07);
+            played.push_back(value);
+        }
+    };
+    const auto offset_now = [&] { return sine(played.size() - 1); };
+    one.values.take_over(volume, 7.0);
+    go_on(ramp);
+    CHECK(played.back() == Approx(7.0 + offset_now()));
+    REQUIRE(one.values.base_setting(volume));
+    CHECK(*one.values.base_setting(volume) == Approx(7.0));
+
+    // To the Grid and back.
+    one.values.set_lane_counts(one.index, false, 50);
+    go_on(1'000);
+    CHECK(played.back() == Approx(7.0 + offset_now()));
+    one.values.set_lane_counts(one.index, true, 60);
+    go_on(1'000);
+    CHECK(played.back() == Approx(7.0 + offset_now()));
+    // A stop, and somewhere else.
+    one.plays = false;
+    go_on(500);
+    one.plays = true;
+    one.at = {.tick = 350'000};
+    go_on(500);
+    CHECK(played.back() == Approx(7.0 + offset_now()));
+    one.at = untouched.at;
+
+    SECTION("released, it is where it would have been")
+    {
+        one.values.release(volume, 480);
+        go_on(1'000);
+        CHECK(played.back() == Approx(untouched.values.last(untouched.index)));
+    }
+    SECTION("released while the Lane rests, it is at the control's own value")
+    {
+        one.values.set_lane_counts(one.index, false);
+        one.values.release(volume, 480);
+        go_on(1'000);
+        CHECK(played.back() == Approx(3.0 + offset_now()));
+    }
+    SECTION("the Lane is edited, a Range comes and the Lane goes: it is held still")
+    {
+        Automated edited(ten, AutomationLane(volume, {{.tick = 0, .value = 2.0}}), amounts);
+        edited.values.take_over(volume, 7.0);
+        edited.values.take_over_from(one.values);
+        CHECK(edited.run(500).back() == Approx(7.0 + sine(played.size() + 499)));
+        std::vector<ModulationAmount> both = amounts;
+        both.push_back(range(0.0, 1.0));
+        Automated ranged(ten, std::nullopt, both);
+        ranged.values.take_over(volume, 7.0);
+        ranged.values.take_over_from(edited.values);
+        const std::vector<double> after = ranged.run(500);
+        for (std::size_t n = 0; n < after.size(); ++n) {
+            REQUIRE(after[n] == Approx(7.0 + sine(played.size() + 500 + n)));
+        }
+    }
+    SECTION("the Lane goes, with nothing else to drive it: the control's own value counts")
+    {
+        Automated bare(ten, std::nullopt, amounts);
+        bare.values.take_over_from(one.values);
+        const std::vector<double> after = bare.run(500);
+        CHECK(after.front() == Approx(played.back()).margin(0.07));
+        CHECK(after.back() == Approx(3.0 + sine(played.size() + 499)));
+        CHECK_FALSE(bare.values.base_setting(volume));
+    }
+}
+
+TEST_CASE("Against the automation: a volume is taken over in a fade, and held until it is released",
+          "[engine][MOD-26][MOD-27][acceptance][scenario-36]")
+{
+    evenflow::test::TempFolder sources;
+    evenflow::test::TempFolder folder;
+    Project project{folder.path()};
+    project.set_launch_quantization(LaunchQuantization::none());
+    const TrackId track = evenflow::test::add_unity_track(project, "Audio");
+    const TrackId other = project.add_midi_track("Other");
+    const ClipId phrase = project.create_midi_clip(other, 0).id;
+    const auto seconds = static_cast<std::uint32_t>(20 * rate);
+    const auto file = sources.write(
+        "steady.wav", evenflow::test::float_wav_file(
+                          static_cast<std::uint32_t>(rate), {std::vector<float>(seconds, 0.5F)}));
+    const ClipId steady = project.import_audio_clip(track, 0, file).id;
+    project.set_clip_stretch(project.copy_to_timeline(steady, track, 0), false);
+    const ModulationDestination level = TrackVolumeDestination{track};
+    project.set_automation(level, {{.tick = 0, .value = 0.0}, {.tick = 8 * bar, .value = -30.0}});
+    const ModulatorId lfo = project.add_lfo(track);
+    project.set_lfo_rate(lfo, 1.0);
+    (void)project.add_offset(lfo, level, 0.05);
+    const std::string document = project_document(project);
+
+    Engine engine;
+    engine.update(project);
+    OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
+                                      .max_block_frames = 256,
+                                      .output_channels = 2});
+    const auto play = [&](std::size_t frames) {
+        const std::vector<float> heard = renderer.render(frames)[0];
+        // Behind the clip's own fade in.
+        for (std::size_t n = fade + 1; n < heard.size(); ++n) {
+            if (std::abs(heard[n] - heard[n - 1]) > 0.004F) {
+                FAIL("a step at frame " << n);
+            }
+        }
+        const auto [low, high] = std::minmax_element(heard.begin() + fade, heard.end());
+        CHECK(*high - *low > 0.005F); // the Offset goes on
+    };
+    REQUIRE(engine.transport().play());
+    play(48'000);
+    REQUIRE(engine.driven_base(level));
+    engine.take_over(level, -3.0);
+    play(48'000);
+    CHECK(engine.driven_base(level) == Approx(-3.0));
+    REQUIRE(engine.launch_clip(other, phrase));
+    play(48'000);
+    REQUIRE(engine.transport().stop());
+    (void)renderer.render(9'600);
+    CHECK(engine.driven_base(level) == Approx(-3.0));
+    REQUIRE(engine.transport().play());
+    play(48'000);
+    CHECK(engine.held_controls().size() == 1);
+    CHECK(engine.driven_base(level) == Approx(-3.0));
+    engine.release_all();
+    play(48'000);
+    CHECK(engine.held_controls().empty());
+    REQUIRE(engine.driven_base(level));
+    CHECK(*engine.driven_base(level) < -3.0);
+    CHECK(project_document(project) == document);
 }

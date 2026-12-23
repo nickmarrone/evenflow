@@ -236,14 +236,15 @@ public:
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
     // The same by hand, at the first frame of the next run(), if it is here.
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
-    // A hand takes the Destination over from this Range mapping (MOD-24), or moves it on:
-    // its Base Value goes to `setting`, in the Destination's own units, from where it is,
-    // and the mapping waits. Its further readings with it. Nothing if it is not here.
-    void take_over(const ModulationDestination& destination, AmountId mapping,
-                   double setting) noexcept EVENFLOW_REALTIME;
-    // Gives it back: the mapping has it again `glide_frames` frames later (MOD-25).
-    void release(const ModulationDestination& destination, AmountId mapping,
-                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME;
+    // A hand takes the Destination over from what drives it, its Range mapping (MOD-24) or its
+    // Lane (MOD-26), or moves it on: its Base Value goes to `setting`, in the Destination's own
+    // units, from where it is, and they wait. Its further readings with it. Nothing if it is
+    // not here, or has neither.
+    void take_over(const ModulationDestination& destination, double setting) noexcept
+        EVENFLOW_REALTIME;
+    // Gives it back: they have it again `glide_frames` frames later (MOD-25).
+    void release(const ModulationDestination& destination, std::size_t glide_frames) noexcept
+        EVENFLOW_REALTIME;
     // Whether the value will be the control's alone from the next run() on: no
     // Amount or Lane moves it, and none that an edit took away is still fading out. For
     // the block last run, see DestinationBlock::modulated.
@@ -490,7 +491,7 @@ private:
         double added = 0.0;
     };
 
-    // The hand that takes a Destination over from its Range mapping (MOD-24).
+    // The hand that takes a Destination over from what drives it (MOD-24, MOD-26).
     struct Hand {
         bool holds = false;
         double at = 0.0; // where it puts the Base Value, on the travel
@@ -504,9 +505,16 @@ private:
         double share_before = 0.0;
         // The Base Value at the last frame run, which the hand starts from; NaN before one.
         double last = std::numeric_limits<double>::quiet_NaN();
+        // How far from what the others make of it it put the Base Value there.
+        double added = 0.0;
 
         void take(double travel) noexcept EVENFLOW_REALTIME;
         void take_over_from(const Hand& previous) noexcept EVENFLOW_REALTIME;
+        // How much of the Base Value it set at the last frame run.
+        [[nodiscard]] double share_now() const noexcept EVENFLOW_REALTIME
+        {
+            return share.value();
+        }
         [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME
         {
             return !holds && share.settled() && share.value() == 0.0;
@@ -536,9 +544,6 @@ private:
         // How far from the control's value it put the Base Value at the last
         // frame run.
         double added = 0.0;
-        Hand hand{};
-        // For base_setting(): NaN until it has run.
-        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
     };
 
     // A Lane that sets the Base Value (AUT-5).
@@ -553,8 +558,6 @@ private:
         // Where the value jumps in the block, of a Destination that is not smoothed.
         std::array<std::size_t, max_jumps> jumps{};
         std::size_t jump_count = 0;
-        // For base_setting(): NaN while it does not count.
-        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
     };
 
     struct Destination {
@@ -571,6 +574,13 @@ private:
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         std::optional<LanePlace> lane{};
+        Hand hand{};
+        // For base_setting(): NaN while the control sets the Base Value.
+        Published<double> base_shown{std::numeric_limits<double>::quiet_NaN()};
+        [[nodiscard]] bool driven() const noexcept EVENFLOW_REALTIME
+        {
+            return mapping.has_value() || lane.has_value();
+        }
         double base = 0.0;
         // The Base Value as it is now, in the Destination's units.
         GainRamp base_ramp{};

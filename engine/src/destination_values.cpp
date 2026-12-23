@@ -1603,9 +1603,6 @@ void DestinationValues::Hand::take_over_from(const Hand& previous) noexcept EVEN
     *this = previous;
     if (held_here) {
         take(here); // from where it is, if it was not held there yet
-    } else if (holds) {
-        holds = false;
-        glide_frames = 0; // released while no audio ran
     }
 }
 
@@ -1618,23 +1615,23 @@ double DestinationValues::Hand::of(double travel, std::size_t frame, std::size_t
     return travel + much * (to - travel);
 }
 
-void DestinationValues::take_over(const ModulationDestination& destination, AmountId mapping,
+void DestinationValues::take_over(const ModulationDestination& destination,
                                   double setting) noexcept EVENFLOW_REALTIME
 {
     for (Destination& each : destinations_) {
-        if (each.id == destination && each.mapping && each.mapping->id == mapping) {
-            each.mapping->hand.take(std::clamp(each.range.travel_of_setting(setting), 0.0, 1.0));
+        if (each.id == destination && each.driven()) {
+            each.hand.take(std::clamp(each.range.travel_of_setting(setting), 0.0, 1.0));
         }
     }
 }
 
-void DestinationValues::release(const ModulationDestination& destination, AmountId mapping,
+void DestinationValues::release(const ModulationDestination& destination,
                                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
 {
     for (Destination& each : destinations_) {
-        if (each.id == destination && each.mapping && each.mapping->id == mapping) {
-            each.mapping->hand.holds = false;
-            each.mapping->hand.glide_frames = glide_frames;
+        if (each.id == destination) {
+            each.hand.holds = false;
+            each.hand.glide_frames = glide_frames;
         }
     }
 }
@@ -1720,9 +1717,6 @@ void DestinationValues::run_lane(Destination& destination, std::size_t frames,
             lane.jumps[lane.jump_count++] = n;
         }
     }
-    const bool counts = !lane.share.settled() || lane.share.value() != 0.0;
-    lane.shown.publish(counts ? range.value_at(std::clamp(values[frames - 1], 0.0, 1.0))
-                              : std::numeric_limits<double>::quiet_NaN());
 }
 
 void DestinationValues::run(Destination& destination, std::size_t frames,
@@ -1744,9 +1738,9 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         if (!automated) {
             lane.added = 0.0;
             lane.jump_count = 0;
-            lane.shown.publish(std::numeric_limits<double>::quiet_NaN());
         } else if (stands && now.counts && lane.share.settled() && lane.share.value() == 1.0
                    && destination.offsets.empty() && !destination.mapping
+                   && destination.hand.idle()
                    && destination.leaving.settled() && destination.leaving.value() == 0.0) {
             // It stands still, and there is nothing else.
             destination.base_ramp.set_target(destinations_[destination.control].base, 0);
@@ -1754,7 +1748,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
                 now.travel - destination.range.travel_of(destination.base_ramp.value());
             lane.jump_count = 0;
             const double value = destination.range.value_at(now.travel);
-            lane.shown.publish(value);
+            destination.hand.last = now.travel;
+            destination.base_shown.publish(value);
             destination.shown.publish(value);
             destination.block = {.value = value, .modulated = true};
             return;
@@ -1767,7 +1762,14 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     base.set_target(destinations_[destination.control].base, range.smoothed ? ramp_frames : 0);
     leaving.set_target(0.0, ramp_frames);
 
-    if (!automated && destination.offsets.empty() && !destination.mapping && leaving.settled()) {
+    Hand& hand = destination.hand;
+    const bool driven = automated || destination.mapping || !hand.idle();
+    if (!driven) {
+        hand.last = std::numeric_limits<double>::quiet_NaN();
+        hand.added = 0.0;
+        destination.base_shown.publish(hand.last);
+    }
+    if (!driven && destination.offsets.empty() && leaving.settled()) {
         destination.shown.publish(std::numeric_limits<double>::quiet_NaN());
         if (base.settled()) {
             destination.block = {.value = base.value()};
@@ -1819,9 +1821,15 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
             rest = 1.0 - share;
         }
-        Hand& hand = mapping.hand;
+        mapping.added = values[frames - 1] - control;
+        if (destination.lane) {
+            destination.lane->added *= rest; // what of it is still heard
+        }
+    }
+    if (driven) {
         hand.ramp_before = hand.ramp.value();
         hand.share_before = hand.share.value();
+        const double others = values[frames - 1];
         if (!hand.idle()) {
             hand.ramp.set_target(hand.at, range.smoothed ? ramp_frames : 0);
             hand.share.set_target(hand.holds ? 1.0 : 0.0, hand.holds ? 0 : hand.glide_frames);
@@ -1831,12 +1839,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             }
         }
         hand.last = values[frames - 1];
-        mapping.shown.publish(range.value_at(std::clamp(hand.last, 0.0, 1.0)));
-        mapping.added = values[frames - 1] - control;
-        if (destination.lane) {
-            // What of it is still heard.
-            destination.lane->added *= rest * (1.0 - hand.share.value());
-        }
+        hand.added = hand.last - others;
+        destination.base_shown.publish(range.value_at(std::clamp(hand.last, 0.0, 1.0)));
     }
     for (Offset& offset : destination.offsets) {
         const Source& source = sources_[offset.source];
@@ -1950,8 +1954,8 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
             mapping.share.value() * sources_[mapping.source].presence_at(frame);
         travel += share * (low + part * (mapping.high_ramp.value() - low) - travel);
     }
-    if (destination.mapping && !destination.mapping->hand.idle()) {
-        travel = destination.mapping->hand.of(travel, frame, frames_);
+    if (!destination.hand.idle()) {
+        travel = destination.hand.of(travel, frame, frames_);
     }
     for (const Offset& offset : destination.offsets) {
         if (left_out(offset.source)) {
@@ -2049,20 +2053,19 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
     if (mapping) {
         mapping->share.set_target(0.0, 0);
     }
+    double undriven = 0.0; // what a mapping or a Lane that is gone made of it
     if (previous.mapping) {
         const RangeMapping& old = *previous.mapping;
         if (mapping && mapping->id == old.id) {
             mapping->shape.take_over_from(old.shape);
             mapping->low_ramp = old.low_ramp;
             mapping->high_ramp = old.high_ramp;
-            mapping->hand.take_over_from(old.hand);
-            mapping->shown = old.shown;
         }
         if (mapping && mapping->id == old.id && in_time) {
             mapping->share = old.share;
             mapping->added = old.added;
         } else {
-            left += old.added;
+            undriven += old.added;
         }
     }
     if (lane) {
@@ -2074,11 +2077,18 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             lane->player.take_over_from(old.player);
             lane->share = old.share;
             lane->added = old.added;
-            lane->shown = old.shown;
         } else {
-            left += old.added;
+            undriven += old.added;
         }
     }
+    if (driven() && (hand.holds || !previous.hand.holds)) {
+        hand.take_over_from(previous.hand);
+        base_shown = previous.base_shown;
+        undriven *= 1.0 - hand.share_now(); // it hides the rest
+    } else {
+        undriven += previous.hand.added; // let go of, with nothing to go back to
+    }
+    left += undriven;
     leaving = {};
     leaving.set_target(left, 0);
 }
@@ -2113,12 +2123,10 @@ std::optional<double>
 DestinationValues::base_setting(const ModulationDestination& destination) const noexcept
 {
     const std::size_t place = find_from(destinations_, destination, 0);
-    if (place == destinations_.size()
-        || (!destinations_[place].mapping && !destinations_[place].lane)) {
+    if (place == destinations_.size()) {
         return std::nullopt;
     }
-    const double value = destinations_[place].mapping ? destinations_[place].mapping->shown.read()
-                                                      : destinations_[place].lane->shown.read();
+    const double value = destinations_[place].base_shown.read();
     if (std::isnan(value)) {
         return std::nullopt;
     }
