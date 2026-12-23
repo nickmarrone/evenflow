@@ -1374,19 +1374,20 @@ NoteEditorModel::Result NoteEditorModel::crop(const Target& target)
         return refused("That clip is no longer in the Project.");
     }
     const engine::MidiClip& clip = *place->clip;
-    std::optional<std::pair<Tick, Tick>> around;
+    Tick first = clip.length;
+    Tick last = 0;
     for (const MidiNote& note : clip.notes) {
         if (selection_.contains(key_of(note))) {
-            const auto [first, last] = around.value_or(std::pair(note.start, note.end()));
-            around = {std::min(first, note.start), std::max(last, note.end())};
+            first = std::min(first, note.start);
+            last = std::max(last, note.end());
         }
     }
-    if (!around) {
+    if (first >= last) {
         return refused("Select the notes to crop to first.");
     }
     const Tick step = grid_step();
-    clip_region::Region region{.start = around->first / step * step,
-                               .end = std::min((around->second + step - 1) / step * step,
+    clip_region::Region region{.start = first / step * step,
+                               .end = std::min((last + step - 1) / step * step,
                                                clip.length),
                                .limit = clip.length,
                                .loop = clip.loop,
