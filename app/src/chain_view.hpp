@@ -48,6 +48,8 @@ public:
     std::function<std::string(engine::LayerId)> on_copy_layer;
     // Shows this Device of the selected track, in the Stack it is in, and selects it.
     void go_to(engine::DeviceId device);
+    // The Layer of a Stack, opened.
+    void go_to(engine::LayerId layer, engine::DeviceId stack);
     // Duplicate, for the devices selected.
     void duplicate_selected();
     // Says why something could not be done, or nothing.

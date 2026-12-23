@@ -859,6 +859,53 @@ TEST_CASE("A unipolar mapping covers one side of the control as a Range mapping,
     CHECK(rig.amounts()[0].curve == 0.5);
 }
 
+TEST_CASE("A Source is mapped straight to a Destination, and the mapping taken to another",
+          "[app][UI-94][UI-96][PRJ-30]")
+{
+    using evenflow::engine::TrackPanDestination;
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const ModulationSource selected = *rig.modulation.view().selected;
+    const ModulationDestination volume = TrackVolumeDestination{rig.id(rig.second)};
+    const ModulationDestination pan = TrackPanDestination{rig.id(rig.second)};
+
+    REQUIRE(rig.modulation.map(lfo, volume).empty());
+    CHECK(rig.modulation.view().selected == selected);
+    CHECK_FALSE(rig.modulation.mapping());
+    const auto cables = rig.modulation.cables();
+    REQUIRE(cables.size() == 1);
+    CHECK(cables[0].tag == "L1");
+    CHECK(cables[0].source == ModulationSource{lfo});
+    CHECK(cables[0].destination == volume);
+
+    const auto amount = cables[0].amount;
+    REQUIRE(rig.modulation.set_strength(amount, -0.75).empty());
+    REQUIRE(rig.modulation.move_amount(amount, pan).empty());
+    CHECK(rig.session.history().undo_name() == "Move Mapping");
+    CHECK(rig.amounts().at(0).destination == pan);
+    CHECK(rig.amounts().at(0).strength == -0.75);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().at(0).destination == volume);
+
+    // A Range over the lower half of the fader's way is one over the left half of the pan's.
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_minimum(amount, -1000.0).empty()); // silence
+    REQUIRE(rig.modulation.set_maximum(amount, evenflow::engine::volume_db_at(0.5)).empty());
+    REQUIRE(rig.modulation.move_amount(amount, pan).empty());
+    CHECK(rig.amounts().at(0).minimum == Approx(-1.0));
+    CHECK(rig.amounts().at(0).maximum == Approx(0.0).margin(0.02));
+
+    // What cannot be mapped cannot be moved there either.
+    const evenflow::engine::ModulatorSettingDestination own{
+        lfo, ModulationModel::setting_index(LfoSetting::shape)};
+    CHECK_FALSE(rig.modulation.refusal(lfo, own).empty());
+    CHECK_FALSE(rig.modulation.map(lfo, own).empty());
+    CHECK_FALSE(rig.modulation.move_amount(amount, own).empty());
+    CHECK(rig.amounts().size() == 1);
+}
+
 TEST_CASE("A second Range mapping on one parameter is refused", "[app][MOD-5][UI-5]")
 {
     Rig rig;

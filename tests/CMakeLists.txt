@@ -54,6 +54,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/parameter_panel_model_test.cpp
+    app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp
     app/plugin_catalog_test.cpp
     app/plugin_editors_model_test.cpp
@@ -326,6 +327,7 @@ if(EVENFLOW_WITH_JACK)
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
         ui/modulation_view_test.cpp
+        ui/patch_view_test.cpp
         ui/note_editor_test.cpp
         ui/parts_sheet_test.cpp
         ui/png_writer.cpp

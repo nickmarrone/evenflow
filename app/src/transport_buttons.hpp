@@ -82,6 +82,34 @@ private:
     }
 };
 
+// A jack and its name (UI-94).
+class PatchViewButton final : public juce::Button {
+public:
+    PatchViewButton() : juce::Button("Patch view") { setClickingTogglesState(true); }
+
+private:
+    void paintButton(juce::Graphics& g, bool, bool) override
+    {
+        const bool on = getToggleState();
+        const auto area = getLocalBounds().toFloat();
+        g.setColour(parts::to_juce(on ? look::ink : look::field));
+        g.fillRoundedRectangle(area, 3.0F);
+        if (!on) {
+            g.setColour(parts::to_juce(look::edge));
+            g.drawRoundedRectangle(area.reduced(0.5F), 3.0F, 1.0F);
+        }
+        const auto jack = juce::Rectangle<float>(16.0F, 16.0F).withCentre({16.0F, area.getCentreY()});
+        g.setColour(parts::to_juce(on ? look::edge : look::nickel));
+        g.fillEllipse(jack);
+        g.setColour(parts::to_juce(look::well));
+        g.fillEllipse(jack.reduced(4.0F));
+        g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
+        g.setFont(parts::font());
+        g.drawText(getButtonText(), area.withTrimmedLeft(29.0F), juce::Justification::centredLeft,
+                   false);
+    }
+};
+
 // Says On or Off, so that its colour is not all that tells (UI-61).
 class OnOffButton final : public juce::TextButton {
 public:

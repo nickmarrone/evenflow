@@ -61,19 +61,29 @@ SourceTag::SourceTag() : juce::Button({})
     keep_focus_away(*this);
     setTooltip(list_tip);
     setVisible(false);
+    all_.push_back(this);
+}
+
+SourceTag::~SourceTag()
+{
+    std::erase(all_, this);
 }
 
 bool SourceTag::show(const ControlModulation& modulation)
 {
-    if (modulation.sources == modulation_.sources && modulation.held == modulation_.held
+    const auto* const guide = SourceGuide::current();
+    const bool jack = guide != nullptr && modulation.destination && guide->shows_jacks(*this);
+    if (jack == jack_ && modulation.sources == modulation_.sources && modulation.held == modulation_.held
         && modulation.destination == modulation_.destination) {
         return false;
     }
     const int before = isVisible() ? wanted_width() : 0;
     modulation_ = modulation;
+    jack_ = jack;
     if (modulation.sources.empty()) {
-        setVisible(false);
-        return true;
+        setTitle("Jack");
+        setVisible(jack);
+        return (jack ? wanted_width() : 0) != before;
     }
     juce::String title = "Moved by";
     for (const ControlModulation::From& from : modulation.sources) {
@@ -107,6 +117,9 @@ juce::String SourceTag::more_text() const
 
 int SourceTag::wanted_width() const
 {
+    if (is_jack()) {
+        return jack_width;
+    }
     if (held()) {
         return juce::roundToInt(parts::width_of(release_text(), tag_font())) + 8;
     }
@@ -116,6 +129,9 @@ int SourceTag::wanted_width() const
 
 void SourceTag::paintButton(juce::Graphics& g, bool over, bool)
 {
+    if (is_jack()) {
+        return; // the PatchView paints it, over the cables' ends
+    }
     auto area = getLocalBounds().toFloat().reduced(1.0F, 0.0F);
     const auto font = tag_font();
     g.setFont(font);

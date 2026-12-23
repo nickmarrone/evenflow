@@ -39,6 +39,7 @@ inline constexpr Colour ink_on_light = rgb(0x10231d);
 
 inline constexpr Colour live = rgb(0xf4e04d); // plays, is on, has the focus
 inline constexpr Colour meter = rgb(0x74c796);
+inline constexpr Colour nickel = rgb(0xc6d1ca); // a jack
 inline constexpr Colour warning = rgb(0xffb9a3);
 inline constexpr Colour stop_all = rgb(0xd0392e);
 

@@ -37,6 +37,22 @@ public:
     LeftPanel& operator=(LeftPanel&&) = delete;
 
     void show_open(bool open);
+
+    // The jack of a Source in Patch view (UI-94), in the panel's own coordinates. One that is
+    // scrolled away or in a folded group is not in sight; its cables end where it would be.
+    struct SourceJack {
+        engine::ModulationSource source;
+        std::string name;
+        std::string tag;
+        look::Source kind = look::Source::note;
+        juce::Point<int> at;
+        bool in_sight = true;
+        friend bool operator==(const SourceJack&, const SourceJack&) = default;
+    };
+    void show_jacks(bool jacks);
+    [[nodiscard]] std::vector<SourceJack> jacks() const;
+    // The wheel over a jack.
+    void scroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel);
     std::function<void()> on_fold;
     // What an edit said, if it was not made.
     std::function<void(const std::string& message)> on_message;
@@ -75,6 +91,7 @@ private:
     std::unique_ptr<CvList> cv_;
     std::array<bool, 3> folded_{};
     bool open_ = false;
+    bool jacks_ = false;
 };
 
 } // namespace evenflow::app

@@ -39,6 +39,9 @@ public:
     std::function<void(int)> on_height_dragged;
     std::function<void()> on_fill;
     void show_filled(bool filled);
+    // Keeps up to this much room beside the tabs, for the labels of Patch view (UI-97), and
+    // says where it is, in the area's own coordinates.
+    juce::Rectangle<int> label_room(int wanted);
     // Whatever is selected.
     void show_chain() { pick(Shown::chain); }
     void show_source() { pick(Shown::source); }
@@ -89,6 +92,8 @@ private:
     juce::TextButton release_all_{"Release all"};
     juce::TextButton fill_{"Fill"};
     Edge edge_{*this};
+    int labels_wanted_ = 0;
+    juce::Rectangle<int> labels_;
     // The selection the area last followed.
     GridModel::Selection selection_;
     std::uint64_t selections_ = 0;

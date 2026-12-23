@@ -19,6 +19,7 @@ says "None:" and why.
 | `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
+| `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
 | `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
 | `Settings...` in the menu and in the window, `Ctrl+,` | The device, rate, buffer, threads and MIDI ports are set; The menus hold every command |
@@ -76,6 +77,7 @@ says "None:" and why.
 | `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
+| `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 
 ## The Grid (`grid_view`)
 
@@ -147,6 +149,17 @@ says "None:" and why.
 | `<Source>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
 | `Map` and `Remove` in a Source's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `CV outputs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
+
+## Patch view (`patch_view`)
+
+| Control | Test |
+| --- | --- |
+| `Patch view`: a jack of a Source, of a control: dragged to one of the other | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| A plug: dragged to another jack, off its jack | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| `Which one?` | A plug for several mappings asks which one is pulled out |
+| A jack: clicked | A plug for several mappings asks which one is pulled out; Patch view shows the cables of one Source or of all |
+| A label of what is out of sight | A cable to what is out of sight ends in a label that leads there |
+| `<number> more` | Cables to more than there is room for share a label, which lists them |
 
 ## A Scene (`scene_view`)
 
@@ -297,6 +310,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Jack` | A cable is dragged from jack to jack, and its plug moved and pulled out |
 | `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
 | `Release <tag>` (`Release`, or the tag where there is no room) | What a Range sets is taken over by hand and released |
 | `Map here` | An LFO is mapped to the mixer, and the mappings are set |

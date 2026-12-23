@@ -21,7 +21,11 @@ Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNe
     frame.status = {0, height - frame_status_height, width, frame_status_height};
     const int top = frame.transport.bottom();
     const int body = std::max(0, frame.status.y - top);
-    frame.left = {0, top, frame.left_open ? frame_left_open : frame_left_folded, body};
+    frame.left = {0, top,
+                  frame.left_open      ? frame_left_open
+                  : choices.patch_view ? frame_left_folded_with_jacks
+                                       : frame_left_folded,
+                  body};
 
     int strips = 0;
     int lower = body;
@@ -63,6 +67,9 @@ std::string to_text(const FrameChoices& choices)
     }
     out << "strips_whole\t" << (choices.strips_whole ? "true" : "false") << '\n';
     out << "lower_fills\t" << (choices.lower_fills ? "true" : "false") << '\n';
+    out << "patch_view\t" << (choices.patch_view ? "true" : "false") << '\n';
+    out << "all_cables\t" << (choices.all_cables ? "true" : "false") << '\n';
+    out << "cable_opacity\t" << choices.cable_opacity << '\n';
     // Written also when none is hidden: without the line, the rows are as they start.
     out << "hidden_rows";
     for (const std::string& row : choices.hidden_rows) {
@@ -93,6 +100,15 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
             choices.lower_fills = word == "true";
         } else if (key == "strips_whole" && (word == "true" || word == "false")) {
             choices.strips_whole = word == "true";
+        } else if (key == "patch_view" && (word == "true" || word == "false")) {
+            choices.patch_view = word == "true";
+        } else if (key == "all_cables" && (word == "true" || word == "false")) {
+            choices.all_cables = word == "true";
+        } else if (key == "cable_opacity") {
+            int value = 0;
+            if (whole_int(word, value) && value >= 0 && value <= 100) {
+                choices.cable_opacity = value;
+            }
         } else if (key == "hidden_rows") {
             choices.hidden_rows.clear();
             for (std::size_t field = 1; field < fields.size(); ++field) {

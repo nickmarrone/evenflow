@@ -135,7 +135,9 @@ public:
     // Drags the part's middle by so much, or to the middle of another.
     void drag(const Path& path, int dx, int dy, const std::string& held = {});
     void drag_at(const Path& path, Point from, Point to, const std::string& held = {});
-    void drag_to(const Path& from, const Path& to, const std::string& held = {});
+    // `meanwhile` looks at the window before the button goes up.
+    void drag_to(const Path& from, const Path& to, const std::string& held = {},
+                 const std::function<void()>& meanwhile = {});
     // Turns the wheel over the part; up is away from the user.
     void scroll(const Path& path, int notches_up, const std::string& held = {});
     void scroll_at(const Path& path, Point offset, int notches_up,
@@ -206,7 +208,8 @@ private:
     void hold_point(Point at, const std::function<void()>& meanwhile);
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);
-    void drag_points(Point from, Point to, const std::string& held);
+    void drag_points(Point from, Point to, const std::string& held,
+                     const std::function<void()>& meanwhile = {});
     [[nodiscard]] bool log_is_clean() const;
 
     Options options_;

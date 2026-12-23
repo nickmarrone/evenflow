@@ -203,6 +203,9 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
 
     app.click({"Mixer", "Show all rows"});
     app.click({"Mixer", "Hide outputs"});
+    app.click({"Transport", "Patch view"});
+    app.click({"Transport", "Cables of all Sources"});
+    app.set({"Transport", "Cable opacity"}, "35");
     app.press("ctrl+q");
     app.restart_after_quit();
     app.wait_for({"Grid"});
@@ -210,6 +213,9 @@ TEST_CASE("The areas of the window are folded, dragged and remembered", "[ui][UI
     CHECK(app.part({"Lower area"}).height == dragged);
     CHECK(app.part({"Mixer", "Show all rows"}).on);
     CHECK_FALSE(app.shows({"Mixer", "Hide outputs"}));
+    CHECK(app.part({"Transport", "Patch view"}).on);
+    CHECK(app.part({"Transport", "Cables of all Sources"}).on);
+    CHECK(app.value({"Transport", "Cable opacity"}) == "35%");
 }
 
 TEST_CASE("A Scene sets the tempo and the time signature as it starts",

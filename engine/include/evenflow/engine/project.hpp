@@ -1353,6 +1353,11 @@ public:
     // std::invalid_argument also if another Amount is the Destination's Range
     // mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
+    // Takes the Amount to another Destination, with its strength, curve and polarity; a
+    // Range mapping then goes between `minimum` and `maximum`, in the new one's units. It
+    // keeps its id and its place. Throws as add_offset() and set_amount_range() do.
+    void move_amount(AmountId amount, const ModulationDestination& destination, double minimum,
+                     double maximum);
     // How the Amount bends its Source's output, from -1 to +1 (MOD-4), and
     // whether it takes it as unipolar (MOD-16). Both stay when the mode changes.
     void set_amount_curve(AmountId amount, double curve);

@@ -228,6 +228,37 @@ TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wan
     CHECK_THROWS_AS(project.remove_amount(a), std::out_of_range);
 }
 
+TEST_CASE("An Amount is taken to another Destination with its settings", "[engine][UI-96][MOD-5]")
+{
+    Project project{std::filesystem::temp_directory_path(), 1};
+    const TrackId track = project.add_audio_track("Audio");
+    const ModulatorId lfo = project.add_lfo(track);
+    const AmountId moved = project.add_offset(lfo, TrackVolumeDestination{track}, -0.4);
+    const AmountId later = project.add_offset(lfo, TrackVolumeDestination{track}, 0.1);
+    project.set_amount_curve(moved, 0.5);
+    project.set_amount_unipolar(moved, true);
+    project.move_amount(moved, TrackPanDestination{track}, 0.0, 0.0);
+    ModulationAmount expected = project.amounts()[0];
+    CHECK(expected.id == moved);
+    CHECK(expected.destination == ModulationDestination{TrackPanDestination{track}});
+    CHECK(expected.strength == -0.4);
+    CHECK(expected.curve == 0.5);
+    CHECK(expected.unipolar);
+
+    // A Range has other ends there, and there is at most one.
+    project.set_amount_range(later, -20.0, -6.0);
+    project.move_amount(later, TrackPanDestination{track}, -0.5, 0.5);
+    CHECK(project.amounts()[1].minimum == -0.5);
+    CHECK(project.amounts()[1].maximum == 0.5);
+    project.set_amount_range(project.add_offset(lfo, TrackMuteDestination{track}, 0.1), 0.0, 1.0);
+    const std::vector<ModulationAmount> before = project.amounts();
+    CHECK_THROWS_AS(project.move_amount(later, TrackMuteDestination{track}, 0.0, 1.0),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(project.move_amount(moved, TrackPanDestination{TrackId{999}}, 0.0, 0.0),
+                    std::out_of_range);
+    CHECK(project.amounts() == before);
+}
+
 TEST_CASE("An LFO maps to the level of a CV level device on its track",
           "[engine][MOD-10][CV-20][CV-4]")
 {

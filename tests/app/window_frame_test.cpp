@@ -44,6 +44,15 @@ TEST_CASE("The left panel folds by itself in a narrow window", "[app][UI-53]")
     CHECK(frame_of(1280, 720, {.left_open = true}, needs).left.width == frame_left_open);
 }
 
+TEST_CASE("The folded left panel is wider in Patch view, with room for the jacks", "[app][UI-94]")
+{
+    const Frame patched = frame_of(1440, 800, {.left_open = false, .patch_view = true}, needs);
+    CHECK(patched.left.width == frame_left_folded_with_jacks);
+    CHECK(patched.grid.x == frame_left_folded_with_jacks);
+    CHECK(frame_of(1440, 800, {.left_open = true, .patch_view = true}, needs).left.width
+          == frame_left_open);
+}
+
 TEST_CASE("In a lower window the strips shrink first, then the lower area, then the Grid",
           "[app][UI-53]")
 {
@@ -105,10 +114,18 @@ TEST_CASE("The strips can be given room for all their rows", "[app][UI-76]")
 TEST_CASE("The sizes of the window are kept as text", "[app][UI-55]")
 {
     const FrameChoices choices{.left_open = false, .lower_height = 412, .lower_fills = true,
-                               .strips_whole = true, .hidden_rows = {"delays", "sends"}};
+                               .strips_whole = true, .patch_view = true,
+                               .all_cables = true, .cable_opacity = 35,
+                               .hidden_rows = {"delays", "sends"}};
     CHECK(frame_choices_from_text(to_text(choices)) == choices);
     CHECK(frame_choices_from_text(to_text(FrameChoices{})) == FrameChoices{});
     // A line of a newer version loses nothing else.
-    CHECK(frame_choices_from_text(to_text(choices) + "cables\t40\n") == choices);
+    CHECK(frame_choices_from_text(to_text(choices) + "newer\t40\n") == choices);
+    // An opacity that cannot be is left as it starts.
+    for (const char* const wrong : {"-1", "101", "much"}) {
+        CAPTURE(wrong);
+        CHECK(frame_choices_from_text(to_text(FrameChoices{}) + "cable_opacity\t" + wrong + "\n")
+              == FrameChoices{});
+    }
     CHECK_FALSE(frame_choices_from_text("something else").has_value());
 }

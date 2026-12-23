@@ -120,7 +120,8 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and is taken ov
     SECTION("with nothing mapped, there is nothing to show")
     {
         const ModulationDestination other = TrackVolumeDestination{every.midi};
-        CHECK(control_modulation(every.project, engine, other) == ControlModulation{});
+        CHECK(control_modulation(every.project, engine, other)
+              == ControlModulation{.destination = other});
         CHECK_FALSE(control_modulation(every.project, engine, other).any());
         CHECK_FALSE(evenflow::app::take_over(every.project, engine, other, 0.0));
         CHECK(engine.held_controls().empty());

@@ -36,6 +36,7 @@ add_library(evenflow_app_ui
     ui/src/pitch_names.cpp
     ui/src/output_latency.cpp
     ui/src/parameter_panel_model.cpp
+    ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
     ui/src/plugin_editors_model.cpp
     ui/src/plugin_locations.cpp
@@ -162,6 +163,7 @@ if(EVENFLOW_WITH_JACK)
         src/device_card.cpp
         src/detail_area.cpp
         src/left_panel.cpp
+        src/patch_view.cpp
         src/next_action_editor.cpp
         src/open_stack.cpp
         src/scene_view.cpp

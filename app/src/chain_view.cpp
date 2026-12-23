@@ -3454,6 +3454,13 @@ void ChainView::go_to(engine::DeviceId device)
     }
 }
 
+void ChainView::go_to(engine::LayerId layer, engine::DeviceId stack)
+{
+    go_to(stack);
+    model_.show_layer(layer);
+    refresh();
+}
+
 void ChainView::duplicate_selected()
 {
     refresh();

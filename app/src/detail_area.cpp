@@ -4,6 +4,8 @@
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
+#include <algorithm>
+
 namespace evenflow::app {
 
 namespace {
@@ -12,6 +14,7 @@ constexpr int buttons_height = 34;
 constexpr int button_width = 66;
 constexpr int head_width = 200; // the name of what is shown
 constexpr int handle_width = 34; // what the area is dragged by
+constexpr int tools_least = 200; // the chain's buttons
 } // namespace
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
@@ -183,6 +186,8 @@ void DetailArea::resized()
         cancel_mapping_.setBounds(buttons.removeFromRight(130));
         buttons.removeFromRight(6);
     }
+    // Patch view's labels leave the tools their buttons.
+    labels_ = buttons.removeFromLeft(std::clamp(buttons.getWidth() - tools_least, 0, labels_wanted_));
     chain_.tools().setBounds(buttons);
     modulation_.tools().setBounds(buttons.removeFromRight(82));
     edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
@@ -191,6 +196,15 @@ void DetailArea::resized()
     scene_.setBounds(area);
     chain_.setBounds(area);
     modulation_.setBounds(area);
+}
+
+juce::Rectangle<int> DetailArea::label_room(int wanted)
+{
+    if (wanted != labels_wanted_) {
+        labels_wanted_ = wanted;
+        resized();
+    }
+    return labels_;
 }
 
 void DetailArea::show_filled(bool filled)

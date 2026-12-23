@@ -68,6 +68,18 @@ A control that is moved shows the tag of the Source beside it. Hatching shows ho
 
 A mapping that says how late it is moves something that is heard before the sound the Modulator listens to.
 
+## Patch view
+
+Click **Patch view**, at the right of the top bar, to see the mappings as cables. Every Source and every control that can be moved then has a jack.
+
+- Drag from a Source's jack to a control's jack, or the other way round, to map it. While you drag, the jacks it can go to have a ring. **Esc** puts the cable back.
+- Drag a plug to another jack to move the mapping there with its settings, or let go of it where there is no jack to remove the mapping. **Undo** brings it back. Where several Sources move one control, there is one plug with their number, and Evenflow asks which one you mean.
+- Click a Source's jack to select the Source, and a plug to see all that moves the control.
+
+The switch beside the button shows the cables of the selected Source or of **All**, and the slider sets how strongly the cables cover what is under them. The plugs always stay clear. A cable to a control that is not in sight ends in a label beside the tabs; click it to go there.
+
+Patch view stays on when you start Evenflow again. Everything it does can also be done with **Map**.
+
 ## The settings of an LFO
 
 | Setting | |

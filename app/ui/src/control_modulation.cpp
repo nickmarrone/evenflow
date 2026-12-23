@@ -29,7 +29,8 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
 {
     const engine::DestinationAmounts amounts = project.amounts_to(destination);
     if (!amounts.any()) {
-        return {};
+        return {.destination = project.has(destination) ? std::optional(destination)
+                                                        : std::nullopt};
     }
     ControlModulation shown{.modulated = amounts.offsets,
                             .driven = amounts.range,
