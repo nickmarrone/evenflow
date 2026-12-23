@@ -60,10 +60,10 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-91 | `ui/modulation_view_test.cpp` |
 | UI-92 | `ui/left_panel_test.cpp`, `ui/modulation_view_test.cpp` |
 | UI-93 | `ui/left_panel_test.cpp`, `ui/modulation_view_test.cpp` |
-| UI-94 | Not built yet: #372 |
-| UI-95 | Not built yet: #372 |
-| UI-96 | Not built yet: #372 |
-| UI-97 | Not built yet: #372 |
+| UI-94 | `app/modulation_model_test.cpp`, `app/window_frame_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-95 | `app/patch_cable_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-96 | `engine/modulation_document_test.cpp`, `app/modulation_model_test.cpp`, `ui/patch_view_test.cpp` |
+| UI-97 | `ui/patch_view_test.cpp` |
 | MOD-24 | `engine/destination_values_test.cpp`, `app/control_modulation_test.cpp`, `app/modulation_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | MOD-25 | `engine/destination_values_test.cpp`, `app/control_modulation_test.cpp`, `app/modulation_model_test.cpp`, `ui/modulation_view_test.cpp` |
 

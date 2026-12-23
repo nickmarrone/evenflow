@@ -17,6 +17,7 @@ inline constexpr int frame_transport_height = 52;
 inline constexpr int frame_status_height = 30;
 inline constexpr int frame_left_open = 244;
 inline constexpr int frame_left_folded = 40;
+inline constexpr int frame_left_folded_with_jacks = 64; // in Patch view (UI-94)
 inline constexpr int frame_left_folds_below = 1600; // the window's width
 inline constexpr int frame_grid_wanted = 330;       // the heads and ten Scenes
 inline constexpr int frame_grid_least = 180;
@@ -37,6 +38,9 @@ struct FrameChoices {
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
     bool lower_fills = false;
     bool strips_whole = false; // their rows come before the height of what is around them
+    bool patch_view = false;
+    bool all_cables = false; // those of every Source, not only of the selected one
+    int cable_opacity = 60;  // in percent
     std::set<std::string> hidden_rows{"delays"}; // of the strips
     friend bool operator==(const FrameChoices&, const FrameChoices&) = default;
 };

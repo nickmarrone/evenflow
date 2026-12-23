@@ -66,7 +66,8 @@ constexpr std::string_view roles[] = {"block", "next change", "starts in", "stop
     "scroll bar", "component", "image", "table", "progress", "ignored",
     // What views paint themselves (painted_parts()).
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
-    "notes", "lane", "velocity", "wave", "marker", "anchor"};
+    "notes", "lane", "velocity", "wave", "marker", "anchor",
+    "jack", "cable", "away"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -602,7 +603,8 @@ void AppWindow::right_click_at(const Path& path, Point offset)
     click_point({target.x + offset.x, target.y + offset.y}, Button::right, 1, {});
 }
 
-void AppWindow::drag_points(Point from, Point to, const std::string& held)
+void AppWindow::drag_points(Point from, Point to, const std::string& held,
+                            const std::function<void()>& meanwhile)
 {
     if (from == last_click_) {
         std::this_thread::sleep_until(last_click_time_ + 600ms);
@@ -619,6 +621,9 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held)
         std::this_thread::sleep_for(12ms);
     }
     std::this_thread::sleep_for(60ms);
+    if (meanwhile) {
+        meanwhile();
+    }
     desktop_->release(Button::left);
     std::this_thread::sleep_for(20ms);
     hold(held, false);
@@ -682,10 +687,11 @@ void AppWindow::drag_at(const Path& path, Point from, Point to, const std::strin
     drag_points({target.x + from.x, target.y + from.y}, {target.x + to.x, target.y + to.y}, held);
 }
 
-void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held)
+void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held,
+                        const std::function<void()>& meanwhile)
 {
     const Point end = part(to).centre();
-    drag_points(ready(from).centre(), end, held);
+    drag_points(ready(from).centre(), end, held, meanwhile);
 }
 
 void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)

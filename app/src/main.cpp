@@ -19,6 +19,7 @@
 #include "left_panel.hpp"
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
+#include "patch_view.hpp"
 #include "modulation_view.hpp"
 #include "report_window.hpp"
 #include "settings_folder.hpp"
@@ -150,6 +151,7 @@ public:
         addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
+        addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
         addChildComponent(find_);
         status_.on_settings = show_settings;
@@ -176,6 +178,18 @@ public:
             mixer_.show_all_rows(all);
             changed();
         };
+        transport_bar_.on_patch = [this](const TransportBar::Patch& patch) {
+            choices_.patch_view = patch.on;
+            choices_.all_cables = patch.all;
+            choices_.cable_opacity = patch.opacity;
+            changed();
+        };
+        patch_.label_room = [this](int wanted) {
+            return patch_.getLocalArea(&detail_, detail_.label_room(wanted));
+        };
+        patch_.on_message = [this](const std::string& message) { modulation_.say(message); };
+        patch_.on_selected = [this](const juce::String& tag) { transport_bar_.show_selected(tag); };
+        patch_.on_go = [this](const engine::ModulationDestination& to) { go_to(to); };
         left_.on_message = [this](const std::string& message) { modulation_.say(message); };
         left_.on_fold = [this] {
             choices_.left_open = !frame().left_open;
@@ -269,6 +283,64 @@ public:
         }
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
     }
+    [[nodiscard]] bool shows_jacks(const juce::Component& part) const override
+    {
+        return choices_.patch_view && isParentOf(&part);
+    }
+    // Patch view on or off (UI-94), as its button does.
+    void switch_patch_view()
+    {
+        choices_.patch_view = !choices_.patch_view;
+        changed();
+    }
+    // Shows the control of it, wherever it is (UI-97).
+    void go_to(const engine::ModulationDestination& destination)
+    {
+        const engine::Project& project = session_.project();
+        const auto track = [this](engine::TrackId id) {
+            if (choices_.lower_fills) {
+                fill_or_restore(); // the strips are out of sight
+            }
+            grid_.go_to(id);
+        };
+        const auto device = [this, &project](engine::DeviceId id) {
+            if (const engine::Track* const on = project.track_with(id)) {
+                grid_.go_to(on->id);
+                detail_.show_chain();
+                chain_.go_to(id);
+            }
+        };
+        std::visit(
+            [&]<class To>(const To& to) {
+                if constexpr (requires { to.track; }) {
+                    track(to.track);
+                } else if constexpr (requires { to.device; }) {
+                    device(to.device);
+                } else if constexpr (requires { to.stack; }) {
+                    device(to.stack);
+                } else if constexpr (requires { to.modulator; }) {
+                    go_to(engine::ModulationSource{to.modulator});
+                } else if constexpr (requires { to.macro; }) {
+                    go_to(engine::ModulationSource{to.macro});
+                } else if constexpr (requires { to.layer; }) {
+                    const engine::Track* const on = project.track_with(to.layer);
+                    const engine::StackDevice* const stack = project.stack_of(to.layer);
+                    if (on != nullptr && stack != nullptr) {
+                        grid_.go_to(on->id);
+                        detail_.show_chain();
+                        chain_.go_to(to.layer, stack->id);
+                    }
+                } else {
+                    const auto& all = project.amounts();
+                    const auto amount = std::ranges::find(all, to.amount,
+                                                          &engine::ModulationAmount::id);
+                    if (amount != all.end()) {
+                        go_to(engine::ModulationSource{amount->source});
+                    }
+                }
+            },
+            destination);
+    }
     void release(const engine::ModulationDestination& destination) override
     {
         modulation_model_.release(destination);
@@ -300,6 +372,9 @@ public:
     }
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override
     {
+        if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
+            return true;
+        }
         if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
             return false;
         }
@@ -405,6 +480,11 @@ public:
         place(mixer_, now.strips);
         place(detail_, now.lower);
         place(status_, now.status);
+        patch_.setBounds(getLocalBounds());
+        left_.show_jacks(choices_.patch_view);
+        transport_bar_.show_patch(
+            {choices_.patch_view, choices_.all_cables, choices_.cable_opacity});
+        patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
         place_problems();
         place_find();
     }
@@ -525,6 +605,7 @@ private:
     SceneView scene_;
     DetailArea detail_; // shows the four above
     LeftPanel left_;
+    PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
     StatusBar status_;
     ProblemList problems_;
@@ -557,6 +638,7 @@ enum CommandId : juce::CommandID {
     history_command,
     plugin_windows_command,
     fill_command,
+    patch_view_command,
     new_command,
     report_command,
     find_command,
@@ -606,6 +688,7 @@ public:
         }
         if (index == 2) {
             menu.addCommandItem(&commands_, fill_command);
+            menu.addCommandItem(&commands_, patch_view_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
@@ -904,7 +987,8 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command, report_command, find_command});
+                           history_command, plugin_windows_command, fill_command, patch_view_command,
+                           report_command, find_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -990,6 +1074,10 @@ public:
                          "Makes the lower area fill the window, or brings the Grid back", "View", 0);
             info.addDefaultKeypress('l', command);
             info.setTicked(choices_.lower_fills);
+            break;
+        case patch_view_command:
+            info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
+            info.setTicked(choices_.patch_view);
             break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
@@ -1142,6 +1230,12 @@ public:
         case fill_command:
             if (main_view() != nullptr) {
                 main_view()->fill_or_restore();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case patch_view_command:
+            if (main_view() != nullptr) {
+                main_view()->switch_patch_view();
                 commands_.commandStatusChanged();
             }
             return true;

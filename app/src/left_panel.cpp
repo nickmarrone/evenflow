@@ -28,6 +28,7 @@ constexpr int fold_size = 26;
 constexpr int cv_title_height = 28;
 constexpr int cv_pitch = 26;
 constexpr int scroll_bar_width = 6;
+constexpr int jack_width = 26;
 constexpr float tag_width = 30.0F;
 constexpr float picture_width = 46.0F;
 constexpr std::size_t picture_points = 46; // 4.6 seconds
@@ -55,7 +56,7 @@ public:
 
     std::function<void()> on_menu;
 
-    void show(const ModulationModel::SourceItem& item, bool selected, bool open)
+    void show(const ModulationModel::SourceItem& item, bool selected, bool open, bool jack)
     {
         if (item.output) {
             outputs_.push_back(*item.output);
@@ -74,6 +75,7 @@ public:
                    + ". Click for its settings, right-click to map it");
         setToggleState(selected, juce::dontSendNotification);
         open_ = open;
+        jack_ = jack;
         item_ = item;
         repaint();
     }
@@ -87,6 +89,9 @@ private:
         if (open_) {
             g.setColour(parts::to_juce(look::panel));
             g.fillRoundedRectangle(area, 3.0F);
+        }
+        if (jack_) {
+            area.removeFromRight(static_cast<float>(jack_width)); // the PatchView paints it
         }
         TagChip::paint(g, open_ ? area.removeFromLeft(tag_width) : area, kind, utf8(item_.tag));
         if (open_) {
@@ -156,6 +161,7 @@ private:
     ModulationModel::SourceItem item_;
     std::deque<double> outputs_;
     bool open_ = true;
+    bool jack_ = false;
 };
 
 // ---- A group's head ---------------------------------------------------------------------
@@ -390,6 +396,40 @@ void LeftPanel::show_open(bool open)
     repaint();
 }
 
+void LeftPanel::show_jacks(bool jacks)
+{
+    jacks_ = jacks;
+    sync();
+}
+
+std::vector<LeftPanel::SourceJack> LeftPanel::jacks() const
+{
+    std::vector<SourceJack> all;
+    const auto area = viewport_.getBounds();
+    for (std::size_t g = 0; g < groups_.size() && g < rows_.size(); ++g) {
+        for (std::size_t n = 0; n < groups_[g].items.size() && n < rows_[g].size(); ++n) {
+            const auto& item = groups_[g].items[n];
+            const auto& row = *rows_[g][n];
+            const juce::Component& shown =
+                row.isVisible() ? static_cast<const juce::Component&>(row) : *heads_[g];
+            const auto at = getLocalPoint(
+                &shown, juce::Point<int>(shown.getWidth() - jack_width / 2, shown.getHeight() / 2));
+            all.push_back({.source = item.source,
+                           .name = item.name,
+                           .tag = item.tag,
+                           .kind = item.kind,
+                           .at = {at.x, std::clamp(at.y, area.getY(), area.getBottom())},
+                           .in_sight = row.isVisible() && area.contains(at)});
+        }
+    }
+    return all;
+}
+
+void LeftPanel::scroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    viewport_.mouseWheelMove(event.getEventRelativeTo(&viewport_), wheel);
+}
+
 void LeftPanel::timerCallback()
 {
     sync();
@@ -413,7 +453,7 @@ void LeftPanel::sync()
     for (std::size_t g = 0; g < groups_.size(); ++g) {
         for (std::size_t n = 0; n < groups_[g].items.size(); ++n) {
             const auto& item = groups_[g].items[n];
-            rows_[g][n]->show(item, view.selected == item.source, open_);
+            rows_[g][n]->show(item, view.selected == item.source, open_, jacks_);
         }
     }
     std::vector<CvList::Output> outputs;

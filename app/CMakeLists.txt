@@ -163,6 +163,7 @@ if(EVENFLOW_WITH_JACK)
         src/device_card.cpp
         src/detail_area.cpp
         src/left_panel.cpp
+        src/patch_view.cpp
         src/next_action_editor.cpp
         src/open_stack.cpp
         src/scene_view.cpp

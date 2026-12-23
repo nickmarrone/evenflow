@@ -43,6 +43,18 @@ public:
     TransportBar(TransportBar&&) = delete;
     TransportBar& operator=(TransportBar&&) = delete;
 
+    // Patch view and its cables (UI-94), at the right; the window keeps the choices.
+    struct Patch {
+        bool on = false;
+        bool all = false;  // the cables of every Source, not only of the selected one
+        int opacity = 60;  // in percent
+        friend bool operator==(const Patch&, const Patch&) = default;
+    };
+    void show_patch(const Patch& patch);
+    // The tag of the selected Source; empty if none is.
+    void show_selected(const juce::String& tag);
+    std::function<void(const Patch&)> on_patch;
+
     void paint(juce::Graphics& g) override;
     void resized() override;
 
@@ -51,6 +63,7 @@ private:
     void show_state();
 
     void change_time_signature();
+    void change_patch(Patch patch);
 
     engine::Engine& engine_;
     ProjectSession& session_;
@@ -76,6 +89,12 @@ private:
     ValueSlider metronome_volume_;
     juce::Label next_actions_caption_{{}, "Next Actions"};
     OnOffButton next_actions_{"Next Actions"};
+    Patch patch_;
+    PatchViewButton patch_view_;
+    juce::Label cables_caption_{{}, "Cables"};
+    juce::TextButton cables_of_selected_;
+    juce::TextButton cables_of_all_{"All"};
+    ValueSlider cable_opacity_;
     std::vector<engine::LaunchQuantization> quantizations_; // as the box lists them
 };
 

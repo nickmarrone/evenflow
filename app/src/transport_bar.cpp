@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <initializer_list>
 
 namespace evenflow::app {
 
@@ -42,7 +43,8 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
                          .max = 100.0,
                          .default_value = engine::Metronome::default_volume * 100.0,
                          .unit = "%",
-                         .decimals = 0})
+                         .decimals = 0}),
+      cable_opacity_({.min = 0.0, .max = 100.0, .default_value = 60.0, .unit = "%", .decimals = 0})
 {
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
@@ -63,7 +65,8 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
 
     addAndMakeVisible(menus_);
     for (juce::Label* const caption : {&signature_caption_, &quantization_caption_,
-                                       &metronome_caption_, &next_actions_caption_}) {
+                                       &metronome_caption_, &next_actions_caption_,
+                                       &cables_caption_}) {
         caption->setFont(parts::font(look::smallest_text));
         caption->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         caption->setBorderSize({0, 0, 0, 0});
@@ -149,6 +152,32 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     next_actions_.onClick = [this] { grid_.set_next_actions(next_actions_.getToggleState()); };
     addAndMakeVisible(next_actions_);
 
+    patch_view_.setTooltip("Shows the mappings as cables, to patch by hand");
+    patch_view_.onClick = [this] {
+        change_patch({patch_view_.getToggleState(), patch_.all, patch_.opacity});
+    };
+    addAndMakeVisible(patch_view_);
+    cables_of_selected_.setTitle("Cables of the selected Source");
+    cables_of_selected_.setTooltip("Shows the cables of the selected Source only");
+    cables_of_selected_.setConnectedEdges(juce::Button::ConnectedOnRight);
+    cables_of_selected_.onClick = [this] { change_patch({patch_.on, false, patch_.opacity}); };
+    cables_of_all_.setTitle("Cables of all Sources");
+    cables_of_all_.setTooltip("Shows the cables of all Sources; the selected one's are stronger");
+    cables_of_all_.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    cables_of_all_.onClick = [this] { change_patch({patch_.on, true, patch_.opacity}); };
+    cable_opacity_.setSliderStyle(juce::Slider::LinearHorizontal);
+    cable_opacity_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    cable_opacity_.setRange(0.0, 100.0, 1.0);
+    cable_opacity_.setTitle("Cable opacity");
+    cable_opacity_.setTooltip("How strongly the cables cover what is under them");
+    cable_opacity_.onValueChange = [this] {
+        change_patch({patch_.on, patch_.all, juce::roundToInt(cable_opacity_.getValue())});
+    };
+    addChildComponent(cables_of_selected_);
+    addChildComponent(cables_of_all_);
+    addChildComponent(cable_opacity_);
+    show_patch(patch_);
+
     show_state();
     startTimerHz(refreshes_per_second);
 }
@@ -156,6 +185,34 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
 TransportBar::~TransportBar()
 {
     stopTimer();
+}
+
+void TransportBar::show_patch(const Patch& patch)
+{
+    patch_ = patch;
+    patch_view_.setToggleState(patch.on, juce::dontSendNotification);
+    cables_of_selected_.setToggleState(!patch.all, juce::dontSendNotification);
+    cables_of_all_.setToggleState(patch.all, juce::dontSendNotification);
+    cable_opacity_.follow(patch.opacity);
+    for (juce::Component* const part : std::initializer_list<juce::Component*>{
+             &cables_caption_, &cables_of_selected_, &cables_of_all_, &cable_opacity_}) {
+        part->setVisible(patch.on);
+    }
+}
+
+void TransportBar::show_selected(const juce::String& tag)
+{
+    cables_of_selected_.setButtonText(tag.isEmpty() ? juce::String("-") : tag);
+}
+
+void TransportBar::change_patch(Patch patch)
+{
+    if (patch != patch_) {
+        show_patch(patch);
+        if (on_patch) {
+            on_patch(patch);
+        }
+    }
 }
 
 void TransportBar::paint(juce::Graphics& g)
@@ -204,6 +261,17 @@ void TransportBar::resized()
     metronome.removeFromLeft(4);
     metronome_volume_.setBounds(metronome);
     next_actions_.setBounds(settings(next_actions_caption_, 72).withWidth(58));
+
+    // From the right: how the window is used.
+    auto right = getLocalBounds().withTrimmedRight(8);
+    patch_view_.setBounds(right.removeFromRight(96).withSizeKeepingCentre(96, 32));
+    right.removeFromRight(8);
+    auto cables = right.removeFromRight(122);
+    cables_caption_.setBounds(cables.removeFromTop(20).withTrimmedTop(5));
+    cables = cables.withHeight(24);
+    cables_of_selected_.setBounds(cables.removeFromLeft(30));
+    cables_of_all_.setBounds(cables.removeFromLeft(32));
+    cable_opacity_.setBounds(cables.withTrimmedLeft(4));
 }
 
 void TransportBar::timerCallback()
