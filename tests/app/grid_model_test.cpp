@@ -1475,7 +1475,7 @@ TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-7
 
     // One that is switched off says so.
     CHECK(grid.slot(bass, 0).active);
-    app.project.set_midi_clip_active(second, 0, false);
+    app.project.set_clip_active(second, 0, false);
     CHECK_FALSE(grid.slot(bass, 0).active);
 }
 
@@ -1494,7 +1494,7 @@ TEST_CASE("What plays and what comes is told for the next change and for each Ne
     grid.rename_clip(bass, 0, "Root");
     grid.rename_clip(bass, 1, "Walk");
     const auto set = [&](engine::NextAction action) {
-        app.project.set_midi_clip_next_action(id, 0, action);
+        app.project.set_clip_next_action(id, 0, action);
         app.engine.update(app.project);
     };
     grid.set_launch_quantization(engine::LaunchQuantization::none());

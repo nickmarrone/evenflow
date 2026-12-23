@@ -705,7 +705,7 @@ TEST_CASE("What a Next Action does is known before, unless chance decides it",
     CHECK(outcome(2) == launches(0));
     song.set(2, next_to(NextChoice::previous));
     CHECK(outcome(2) == launches(1));
-    song.project.set_midi_clip_active(song.track, 1, false); // passed over
+    song.project.set_clip_active(song.track, 1, false); // passed over
     CHECK(outcome(2) == launches(0));
     song.set(4, next_to(NextChoice::next));
     CHECK(outcome(4) == launches(4));

@@ -37,7 +37,7 @@ TEST_CASE("Part of a name finds what has it, without regard to case", "[app][UI-
     const auto bass = project.add_midi_track("Bass");
     project.add_return("Drum room");
     project.create_midi_clip(bass, 1);
-    project.set_midi_clip_name(bass, 1, "Conundrum");
+    project.set_clip_name(bass, 1, "Conundrum");
     project.rename_scene(2, "Big drums");
 
     CHECK(find_in(project, "").empty());
