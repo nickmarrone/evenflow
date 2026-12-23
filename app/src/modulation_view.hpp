@@ -11,6 +11,7 @@
 #include "source_settings.hpp"
 #include "source_tags.hpp"
 #include "tab_head.hpp"
+#include "typing.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
@@ -147,7 +148,7 @@ private:
     // Over the settings.
     TagChip tag_;
     PowerButton on_{"On"};
-    juce::Label name_;
+    TypingLabel name_;
     juce::TextButton colour_{"Colour"};
     juce::TextButton duplicate_{"Duplicate"};
     juce::TextButton move_{"Move to"};

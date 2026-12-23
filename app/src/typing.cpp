@@ -9,6 +9,16 @@ bool TypingLabel::canModalEventBeSentToComponent(const juce::Component* target)
     return target != nullptr && target->isOnDesktop();
 }
 
+juce::TextEditor* TypingLabel::createEditorComponent()
+{
+    juce::TextEditor* const editor = juce::Label::createEditorComponent();
+    for (const juce::Component* named = this; named != nullptr && editor->getTitle().isEmpty();
+         named = named->getParentComponent()) {
+        editor->setTitle(named->getTitle());
+    }
+    return editor;
+}
+
 void finish_typing()
 {
     if (auto* const label =
