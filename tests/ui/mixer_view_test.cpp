@@ -248,8 +248,18 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
     app.wait_for(last);
     app.set(last, "-12");
     app.wait_value(last, "-12.0 dB");
+    const Part marked = app.part(last);
+    app.wait_until("the Send has the mark of the keys", [&] {
+        return app.colour_at({marked.x - 4, marked.y + marked.height / 2}) == "f4e04d";
+    });
     app.drag_at(bar, {5, app.part(bar).height - 10}, {5, -200});
     app.wait_for(pan);
+    // Out of sight it has no mark over what is below the Mixer (UI-63).
+    const Part mixer = app.part({"Mixer"});
+    for (int y = mixer.y + mixer.height + 6; y < mixer.y + mixer.height + 160; y += 8) {
+        INFO("at " << y);
+        CHECK(app.colour_at({marked.x - 4, y}) != "f4e04d");
+    }
 
     app.click({"Mixer", "Show all rows"});
     app.wait_gone(pan);
