@@ -50,7 +50,10 @@ float apart(const std::vector<float>& a, const std::vector<float>& b)
 {
     float most = 0.0F;
     for (std::size_t n = 0; n < a.size(); ++n) {
-        most = std::max(most, std::abs(a[n] - b[n]));
+        if (std::abs(a[n] - b[n]) > most) {
+            most = std::abs(a[n] - b[n]);
+            UNSCOPED_INFO("frame " << n << ": " << a[n] << " and " << b[n]);
+        }
     }
     return most;
 }

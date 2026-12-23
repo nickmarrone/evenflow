@@ -550,7 +550,7 @@ public:
     }
     [[nodiscard]] std::optional<RecordedEvent> take_recorded() noexcept
     {
-        return recorded_.try_pop();
+        return recorded_->try_pop();
     }
     // The tick up to which it is recorded.
     // Whether it records at this moment, rather than wait for the transport.
@@ -739,7 +739,7 @@ private:
     // Tells the recording, if there is one; without room it ends.
     void tell(const RecordedEvent& event) noexcept EVENFLOW_REALTIME
     {
-        recorded_all_ = recorded_all_ && recorded_.try_push(event);
+        recorded_all_ = recorded_all_ && recorded_->try_push(event);
     }
     void apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // Sends what waits in unsent_hands_, as far as there is room.
@@ -786,7 +786,9 @@ private:
     // And back.
     SpscQueue<SceneChange, 16> scene_changes_;
     static constexpr std::size_t recorded_capacity = 4096;
-    SpscQueue<RecordedEvent, recorded_capacity> recorded_;
+    using RecordedQueue = SpscQueue<RecordedEvent, recorded_capacity>;
+    // Apart, since an Engine with it inside is too large for the stack on Windows.
+    std::unique_ptr<RecordedQueue> recorded_ = std::make_unique<RecordedQueue>();
     std::vector<TrackOutput> track_outputs_;
     std::map<TrackId, std::size_t> output_latencies_; // of those
     std::optional<Tick> stop_at_;

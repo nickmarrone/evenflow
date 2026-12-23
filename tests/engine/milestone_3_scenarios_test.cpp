@@ -188,7 +188,10 @@ TEST_CASE("Cut in ten places a clip sounds the same, and joined again, and turne
     const std::vector<float> after = sound.render(frames, 256);
     float apart = 0.0F;
     for (std::size_t n = 0; n < frames; ++n) {
-        apart = std::max(apart, std::abs(after[n] - before[n]));
+        if (std::abs(after[n] - before[n]) > apart) {
+            apart = std::abs(after[n] - before[n]);
+            UNSCOPED_INFO("frame " << n << ": " << before[n] << " and " << after[n]);
+        }
     }
     CHECK(apart < 1.0e-6F);
 
