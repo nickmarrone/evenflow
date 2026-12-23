@@ -381,6 +381,46 @@ void DelayEffect::advance_time(std::size_t side, double target, std::size_t fram
     }
 }
 
+void DelayEffect::go_by(const Values& values, double ticks_per_frame) noexcept EVENFLOW_REALTIME
+{
+    set_fade_mode(values.change >= 0.5);
+    targets(values, ticks_per_frame, targets_);
+    const bool freeze = values.freeze >= 0.5;
+    set_freeze(freeze);
+    ping_pong_share_.set_target(values.ping_pong >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
+    low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
+    high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
+    freeze_share_.set_target(freeze ? 1.0 : 0.0, control_fade_frames_);
+    input_open_.set_target(freeze ? 0.0 : 1.0, control_fade_frames_);
+}
+
+std::array<double, 2> DelayEffect::crossed(const std::array<double, 2>& sound,
+                                           double ping_pong) const noexcept EVENFLOW_REALTIME
+{
+    if (ping_pong <= 0.0 && ping_pong_share_.settled()) {
+        return sound;
+    }
+    if (ping_pong >= 1.0 && ping_pong_share_.settled()) {
+        return {sound[1], sound[0]};
+    }
+    return {(1.0 - ping_pong) * sound[0] + ping_pong * sound[1],
+            (1.0 - ping_pong) * sound[1] + ping_pong * sound[0]};
+}
+
+void DelayEffect::write(const std::array<double, 2>& sound) noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t side = 0; side < 2; ++side) {
+        line_[side][position_] = sound[side];
+        if (std::abs(sound[side]) > loud_write) {
+            has_loud_[side] = true;
+            last_loud_[side] = now_;
+        }
+    }
+    position_ = (position_ + 1) & mask_;
+    known_ = std::min(known_ + 1, ring_size_);
+    ++now_;
+}
+
 void DelayEffect::process(Settings settings, const ModulationTime& time, double* left,
                           double* right, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
@@ -415,15 +455,7 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         if (!steady) {
             load(values, settings, n);
         }
-        set_fade_mode(values.change >= 0.5);
-        targets(values, time.ticks_per_frame, targets_);
-        const bool desired_freeze = values.freeze >= 0.5;
-        set_freeze(desired_freeze);
-        ping_pong_share_.set_target(values.ping_pong >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-        low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-        high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-        freeze_share_.set_target(desired_freeze ? 1.0 : 0.0, control_fade_frames_);
-        input_open_.set_target(desired_freeze ? 0.0 : 1.0, control_fade_frames_);
+        go_by(values, time.ticks_per_frame);
         const double ping_pong = ping_pong_share_.next();
         const double in_l = left[n];
         const double in_r = right[n];
@@ -435,31 +467,7 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         if (pure_freeze) {
             const double wet_l = read_integer(0, frozen_time_[0]);
             const double wet_r = read_integer(1, frozen_time_[1]);
-            double write_l;
-            double write_r;
-            if (ping_pong <= 0.0 && ping_pong_share_.settled()) {
-                write_l = wet_l;
-                write_r = wet_r;
-            } else if (ping_pong >= 1.0 && ping_pong_share_.settled()) {
-                write_l = wet_r;
-                write_r = wet_l;
-            } else {
-                write_l = (1.0 - ping_pong) * wet_l + ping_pong * wet_r;
-                write_r = (1.0 - ping_pong) * wet_r + ping_pong * wet_l;
-            }
-            line_[0][position_] = write_l;
-            line_[1][position_] = write_r;
-            if (std::abs(write_l) > loud_write) {
-                has_loud_[0] = true;
-                last_loud_[0] = now_;
-            }
-            if (std::abs(write_r) > loud_write) {
-                has_loud_[1] = true;
-                last_loud_[1] = now_;
-            }
-            position_ = (position_ + 1) & mask_;
-            known_ = std::min(known_ + 1, ring_size_);
-            ++now_;
+            write(crossed({wet_l, wet_r}, ping_pong));
             left[n] = dry_wet_blend(in_l, wet_l, mix);
             right[n] = dry_wet_blend(in_r, wet_r, mix);
             continue;
@@ -582,18 +590,8 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         double write_l = normal_write_l;
         double write_r = normal_write_r;
         if (blending_freeze) {
-            double freeze_write_l;
-            double freeze_write_r;
-            if (ping_pong <= 0.0 && ping_pong_share_.settled()) {
-                freeze_write_l = freeze_l;
-                freeze_write_r = freeze_r;
-            } else if (ping_pong >= 1.0 && ping_pong_share_.settled()) {
-                freeze_write_l = freeze_r;
-                freeze_write_r = freeze_l;
-            } else {
-                freeze_write_l = (1.0 - ping_pong) * freeze_l + ping_pong * freeze_r;
-                freeze_write_r = (1.0 - ping_pong) * freeze_r + ping_pong * freeze_l;
-            }
+            const auto [freeze_write_l, freeze_write_r] =
+                crossed({freeze_l, freeze_r}, ping_pong);
             if (freeze_share >= 1.0 && freeze_share_.settled()) {
                 write_l = freeze_write_l;
                 write_r = freeze_write_r;
@@ -608,19 +606,7 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         if (write_r != 0.0 && std::abs(write_r) < tiny) {
             write_r = 0.0;
         }
-        line_[0][position_] = write_l;
-        line_[1][position_] = write_r;
-        if (std::abs(write_l) > loud_write) {
-            has_loud_[0] = true;
-            last_loud_[0] = now_;
-        }
-        if (std::abs(write_r) > loud_write) {
-            has_loud_[1] = true;
-            last_loud_[1] = now_;
-        }
-        position_ = (position_ + 1) & mask_;
-        known_ = std::min(known_ + 1, ring_size_);
-        ++now_;
+        write({write_l, write_r});
         left[n] = dry_wet_blend(in_l, wet_l, mix);
         right[n] = dry_wet_blend(in_r, wet_r, mix);
     }
@@ -637,15 +623,7 @@ void DelayEffect::skip(Settings settings, const ModulationTime& time,
     if (!initialized_) {
         initialize(values, time.ticks_per_frame);
     }
-    set_fade_mode(values.change >= 0.5);
-    targets(values, time.ticks_per_frame, targets_);
-    const bool desired_freeze = values.freeze >= 0.5;
-    set_freeze(desired_freeze);
-    ping_pong_share_.set_target(values.ping_pong >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-    low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-    high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, control_fade_frames_);
-    freeze_share_.set_target(desired_freeze ? 1.0 : 0.0, control_fade_frames_);
-    input_open_.set_target(desired_freeze ? 0.0 : 1.0, control_fade_frames_);
+    go_by(values, time.ticks_per_frame);
     ping_pong_share_.advance(frames);
     low_cut_mix_.advance(frames);
     high_cut_mix_.advance(frames);
