@@ -30,17 +30,22 @@ Tick nearest_clocks(double ticks) noexcept EVENFLOW_REALTIME
 
 bool Transport::play() noexcept
 {
-    return commands_.try_push(Command::play);
+    return commands_.try_push({.kind = Command::Kind::play});
 }
 
 bool Transport::play_for_launch() noexcept
 {
-    return commands_.try_push(Command::play_for_launch);
+    return commands_.try_push({.kind = Command::Kind::play_for_launch});
 }
 
 bool Transport::stop() noexcept
 {
-    return commands_.try_push(Command::stop);
+    return commands_.try_push({.kind = Command::Kind::stop});
+}
+
+bool Transport::locate(Tick tick) noexcept
+{
+    return commands_.try_push({.kind = Command::Kind::locate, .tick = std::max<Tick>(tick, 0)});
 }
 
 void Transport::set_tempo(Tempo tempo) noexcept
@@ -70,8 +75,10 @@ void Transport::prepare(std::uint32_t sample_rate) noexcept
 {
     const TickRate rate(sample_rate, rate_.tempo());
     // The same fraction of a tick over the new denominator, rounded down.
-    position_.fraction =
-        position_.fraction * rate.fraction_denominator() / rate_.fraction_denominator();
+    for (TickPosition* const position : {&position_, &home_}) {
+        position->fraction =
+            position->fraction * rate.fraction_denominator() / rate_.fraction_denominator();
+    }
     rate_ = rate;
     // Another device brings another clock.
     in_time_ = false;
@@ -200,25 +207,34 @@ void Transport::place_bars() noexcept EVENFLOW_REALTIME
     }
 }
 
-void Transport::apply(Command command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME
+void Transport::apply(const Command& command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME
 {
-    switch (command) {
-    case Command::play:
+    switch (command.kind) {
+    case Command::Kind::play:
         start_playing(clock);
         break;
-    case Command::play_for_launch:
+    case Command::Kind::play_for_launch:
         if (clock == nullptr) {
             start_playing(clock);
         } else {
             launch_waits_ = !playing_;
         }
         break;
-    case Command::stop:
+    case Command::Kind::stop:
         launch_waits_ = false;
         if (playing_) {
             halt();
         } else {
-            place({});
+            const bool there =
+                position_.tick == home_.tick && position_.fraction == home_.fraction;
+            home_ = there ? TickPosition{} : home_;
+            place(home_);
+        }
+        break;
+    case Command::Kind::locate:
+        if (!playing_) {
+            place({.tick = command.tick});
+            home_ = position_;
         }
         break;
     }
@@ -233,6 +249,7 @@ void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REAL
     playing_ = true;
     starts_ = true;
     in_time_ = false;
+    home_ = position_;
     if (clock == nullptr || !clock->running()) {
         return;
     }
@@ -243,6 +260,7 @@ void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REAL
                .fraction = std::min(static_cast<std::int64_t>((source->after - whole)
                                                               * static_cast<double>(denominator)),
                                     denominator - 1)});
+        home_ = position_;
         in_time_ = true;
         apart_ = 0;
     }
@@ -268,6 +286,7 @@ void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
     }
     if (const auto tick = clock.places(); tick && !playing_) {
         place({.tick = *tick});
+        home_ = position_;
     }
     if (const auto start = clock.starts()) {
         halt();
@@ -276,6 +295,7 @@ void Transport::obey(const IncomingClock& clock) noexcept EVENFLOW_REALTIME
         events_.lead_in = start->frame;
         position_ = rate_.before(start->tick, start->frame);
         next_tick_ = start->tick;
+        home_ = {.tick = start->tick};
         place_bars();
         in_time_ = true;
         apart_ = 0;

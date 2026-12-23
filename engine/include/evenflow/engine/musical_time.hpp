@@ -188,6 +188,10 @@ public:
     // or past t.
     [[nodiscard]] std::int64_t samples_until(TickPosition from, Tick t) const noexcept;
 
+    // How many samples before `at` the event at tick `t` sounded, as samples_until() has it:
+    // 0 if it does so there, or is yet to.
+    [[nodiscard]] std::int64_t samples_since(Tick t, TickPosition at) const noexcept;
+
 private:
     std::uint32_t sample_rate_;
     Tempo tempo_;

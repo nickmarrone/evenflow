@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// What a Track plays, Audio or MIDI: TrackLaunches decides, ClipPlayer plays.
+// What a Track plays, Audio or MIDI: TimelineFollower decides while it is with its Timeline,
+// TrackLaunches while it is with the Grid (GRID-60), and ClipPlayer plays.
 
 #include "clip_player.hpp"
+#include "timeline_follower.hpp"
+#include "timeline_runs.hpp"
 #include "track_launches.hpp"
 
 #include <cstddef>
@@ -79,33 +82,52 @@ public:
     // After an edit: goes on with `clips`. The clip playing takes up its new
     // settings, or stops if it is gone or no longer active; a launch of such a
     // clip that waits is dropped.
-    void follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME
+    void follow(const TrackClips& clips, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     {
-        launches_.follow(clips);
-        if (!sound_.follow(clips, fade_frames)) {
+        launches_.follow(clips.grid);
+        if (!sound_.follow(clips, fade_frames) && launches_.has_track()) {
             launches_.stop_now();
         }
+        timeline_.look_again();
+    }
+    // Its notes have been ended elsewhere: forgets what plays, but not whether the track is
+    // with the Grid.
+    void forget() noexcept EVENFLOW_REALTIME
+    {
+        launches_.reset();
+        timeline_ = {};
+        sound_ = {};
     }
     // The Track is gone: fades out its sound. Its notes are ended elsewhere.
     void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     {
         sound_.fade_out(fade_frames);
         launches_ = {};
+        timeline_ = {};
     }
 
-    void begin_block(const TransportBlock& block, std::span<const ClipNode> clips) noexcept
+    void begin_block(const TransportBlock& block, const TrackClips& clips) noexcept
         EVENFLOW_REALTIME
     {
-        launches_.begin_block(block, clips, sound_);
+        sound_.begin_block();
+        const bool follows = clips.timeline != nullptr && !launches_.has_track();
+        if (follows) {
+            timeline_.begin_block(block, *clips.timeline, sound_);
+        }
+        launches_.begin_block(block, clips.grid, sound_);
+        if (follows && !launches_.has_track()) {
+            TimelineFollower::look_ahead(block, *clips.timeline, sound_);
+        } else {
+            sound_.get_ready(std::nullopt, ClipPlayer::timeline_place);
+        }
     }
     // See ClipPlayer.
-    void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+    void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME
     {
         sound_.render_midi(block, clips, out);
     }
-    void render_audio(std::span<const ClipNode> clips, double* left, double* right,
+    void render_audio(const TrackClips& clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME
     {
@@ -126,8 +148,7 @@ public:
     {
         return sound_.playing();
     }
-    [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
-        EVENFLOW_REALTIME
+    [[nodiscard]] double progress(const TrackClips& clips) const noexcept EVENFLOW_REALTIME
     {
         return sound_.progress(clips);
     }
@@ -149,6 +170,7 @@ public:
 
 private:
     TrackLaunches launches_;
+    TimelineFollower timeline_;
     ClipPlayer sound_;
 };
 static_assert(std::is_trivially_copyable_v<TrackPlayer>);

@@ -365,7 +365,12 @@ struct TrackNode {
     TrackNode* output_track = nullptr;
     // Whether what an Audio Track takes in is heard (TRK-25).
     bool input_monitor = true;
-    std::vector<ClipNode> clips;
+    std::vector<ClipNode> clips; // in its Slots
+    TimelineRuns timeline;
+    [[nodiscard]] TrackClips all_clips() const noexcept EVENFLOW_REALTIME
+    {
+        return {.grid = clips, .timeline = &timeline};
+    }
     // Where a MIDI Track sends its notes (TRK-12), and the track whose Instrument that
     // is, if it is another's (TRK-26): null otherwise.
     MidiDestination midi_destination;

@@ -105,6 +105,13 @@ struct TransportState {
     bool clock_lost = false;
 };
 
+// What the UI thread asks of a Transport.
+struct TransportCommand {
+    enum class Kind : std::uint8_t { play, play_for_launch, stop, locate };
+    Kind kind = Kind::play;
+    Tick tick = 0; // to locate to
+};
+
 // The one transport that drives the Project (TR-1): play, stop, the musical
 // position and the tempo.
 //
@@ -136,11 +143,14 @@ public:
     // The same for a launch (TR-3). With a clock source that does not play, it
     // starts when that does (SYNC-12), unless stop() comes first.
     bool play_for_launch() noexcept;
-    // Halts playback where it is; while already stopped, returns the position
-    // to tick 0 (TR-2). Each call is one command: two calls before the next
-    // block still stop and then return to the start. Returns false if too
+    // Halts playback where it is; while already stopped, returns the position to where it was
+    // last located to or started from, and from there to tick 0 (TR-2, TR-21). Each call is
+    // one command: two calls before the next block still stop and then return. Returns false if too
     // many commands are waiting (nothing is sent).
     bool stop() noexcept;
+    // Sets the position while the transport is stopped, to a tick from 0 on (TR-15); while it
+    // plays nothing happens. Returns false as play() does.
+    bool locate(Tick tick) noexcept;
     // Sets the tempo (TR-4). Only the latest value set before a block counts.
     void set_tempo(Tempo tempo) noexcept;
     // Sets the time signature (TR-5), in the same way. One that differs starts a new bar
@@ -186,9 +196,9 @@ public:
     [[nodiscard]] TransportBlock process_rest(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
 
 private:
-    enum class Command : std::uint8_t { play, play_for_launch, stop };
+    using Command = TransportCommand;
 
-    void apply(Command command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
+    void apply(const Command& command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
     // Starts where the clock source is, if that plays, or else from the position.
     void start_playing(const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
     void halt() noexcept EVENFLOW_REALTIME;
@@ -246,6 +256,8 @@ private:
     TickPosition position_;
     // The first tick whose events have not sounded yet.
     Tick next_tick_ = 0;
+    // Where it was last located to or started from (TR-21).
+    TickPosition home_;
     Meter meter_;
     std::int32_t taken_signature_ = packed(TimeSignature{}); // the last one requested
     std::int32_t taken_tempo_ = Tempo{}.hundredths_of_bpm();

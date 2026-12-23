@@ -184,7 +184,8 @@ TEST_CASE("MIDI clock stops with the transport and continues on the next sixteen
                      {at + 5600, MidiMessage::continue_playing()},
                      {at + 5600, MidiMessage::clock()}});
 
-    // Back to the beginning, it is Start again.
+    // Back to where that began, and then to the beginning (TR-21), it is Start again.
+    rig.stop();
     rig.stop();
     rig.stop();
     rig.run(64);

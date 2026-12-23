@@ -419,7 +419,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     apply_hands();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
-            track.playing.player.begin_block(transport, track.clips);
+            track.playing.player.begin_block(transport, track.all_clips());
         }
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {

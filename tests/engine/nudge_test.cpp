@@ -250,19 +250,19 @@ TEST_CASE("A stretched loop that is nudged is exactly a step further on",
             static_cast<double>(blocks) * rigs::block_frames / rigs::slow_bar_frames + beats / 4.0;
         return bars - std::floor(bars);
     };
-    CHECK(std::abs(rig.player.progress(rig.clips) - place(500, 0)) < 1.0e-6);
+    CHECK(std::abs(rig.player.progress({.grid = rig.clips}) - place(500, 0)) < 1.0e-6);
     rig.play(100, [&](Tick) { rig.player.nudge(1, beat); });
-    CHECK(std::abs(rig.player.progress(rig.clips) - place(600, 1)) < 1.0e-6);
+    CHECK(std::abs(rig.player.progress({.grid = rig.clips}) - place(600, 1)) < 1.0e-6);
     // Back past where the loop began.
     rig.play(100, [&](Tick) { rig.player.nudge(-3, beat); });
-    CHECK(std::abs(rig.player.progress(rig.clips) - place(700, -2)) < 1.0e-6);
+    CHECK(std::abs(rig.player.progress({.grid = rig.clips}) - place(700, -2)) < 1.0e-6);
     // A tone of 220 Hz at a half steps by 0.0144 from one sample to the next.
     CHECK(largest_step(rig.heard, 1'000) < 0.03);
     // And launched again it starts from its start.
     rig.play(100, [&](Tick now) {
         rig.player.launch(rig.clips[0], now, LaunchQuantization::none());
     });
-    CHECK(std::abs(rig.player.progress(rig.clips) - place(100, 0)) < 1.0e-6);
+    CHECK(std::abs(rig.player.progress({.grid = rig.clips}) - place(100, 0)) < 1.0e-6);
 }
 
 TEST_CASE("Nudging a Group moves the clips of its tracks, and an idle track not at all",

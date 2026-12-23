@@ -177,6 +177,9 @@ struct Voice {
 struct Into {
     double ticks = 0.0;
     std::size_t frames = 0;
+    // As if it had played from its start (TR-16): its notes that began before and are not
+    // over sound too.
+    bool resumes = false;
 
     [[nodiscard]] bool part_way() const noexcept { return frames != 0 || ticks != 0.0; }
 };

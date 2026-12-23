@@ -95,7 +95,20 @@ public:
     // The clip playing is to stop on the first frame of the next block.
     void stop_now() noexcept EVENFLOW_REALTIME { now_ = {.kind = Action::Kind::stop}; }
 
-    // Finds what starts and stops in `block`, and where, and tells `sound`. A stopped
+    // Whether the Track is with the Grid (GRID-60). It starts with its Timeline, and what
+    // starts or stops here takes it to the Grid at that moment, where it stays (GRID-61,
+    // GRID-62, GRID-65): what the Timeline had from there on in the block is dropped.
+    [[nodiscard]] bool has_track() const noexcept { return has_track_; }
+    // Forgets all but that.
+    void reset() noexcept EVENFLOW_REALTIME
+    {
+        const bool had = has_track_;
+        *this = {};
+        has_track_ = had;
+    }
+
+    // Finds what starts and stops in `block`, and where, and tells `sound`, whose block has
+    // begun. A stopped
     // transport stops the clip playing and drops what waits (TR-2), unless that waits for it
     // to play.
     void begin_block(const TransportBlock& block, std::span<const ClipNode> clips,
@@ -128,6 +141,7 @@ private:
         std::optional<Tempo> tempo{}; // for a launch: see launch()
         std::optional<double> place{}; // and launch_from()
         bool held = false; // which is not known until the transport plays
+        bool transports = false; // a stop, of the transport itself
     };
     // Where a clip that plays by ticks plays.
     struct Part {
@@ -222,6 +236,9 @@ private:
     {
         return quantization.step(meter_.signature.ticks_per_bar());
     }
+    void take_track(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+
+    bool has_track_ = false;
     // What happens on the first frame of the next block rendered. A launch that
     // waits may be asked for after it, so it is apart from that.
     Action now_;

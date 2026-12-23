@@ -1140,6 +1140,8 @@ void GridView::go_to(engine::TrackId track, engine::ClipId clip)
         model_.select_slot(*position, *scene);
         edited();
         reveal_scene(*scene);
+    } else if (position) {
+        go_to(*position); // it is on the Timeline
     }
 }
 

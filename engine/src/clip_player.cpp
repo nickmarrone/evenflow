@@ -2,6 +2,8 @@
 
 #include "clip_player.hpp"
 
+#include "timeline_runs.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,6 +23,12 @@ const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept
 {
     const ClipNode* const clip = find_clip(clips, id);
     return clip != nullptr && clip->active ? clip : nullptr;
+}
+
+const ClipNode* find_clip(const TrackClips& clips, ClipId id) noexcept EVENFLOW_REALTIME
+{
+    const ClipNode* const clip = find_clip(clips.grid, id);
+    return clip == nullptr && clips.timeline != nullptr ? clips.timeline->find(id) : clip;
 }
 
 void ClipPlayer::begin_block() noexcept EVENFLOW_REALTIME
@@ -50,14 +58,18 @@ void ClipPlayer::nothing_ahead() noexcept EVENFLOW_REALTIME
     audio_.drop_prepared();
 }
 
-bool ClipPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
+bool ClipPlayer::follow(const TrackClips& clips, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
+    const auto still_there = [&](ClipId id) noexcept EVENFLOW_REALTIME {
+        const ClipNode* const clip = find_clip(clips, id);
+        return clip != nullptr && clip->active ? clip : nullptr;
+    };
     for (std::size_t place = 0; place < AudioPlayer::most_prepared; ++place) {
         // Whether it is still to start the next block sees.
         const Voice& prepared = audio_.prepared(place);
         const ClipNode* const next =
-            prepared.audio != nullptr ? find_active(clips, prepared.clip) : nullptr;
+            prepared.audio != nullptr ? still_there(prepared.clip) : nullptr;
         const auto* const next_audio =
             next != nullptr ? std::get_if<AudioClipNode>(&next->content) : nullptr;
         if (next_audio != nullptr) {
@@ -70,7 +82,7 @@ bool ClipPlayer::follow(std::span<const ClipNode> clips, std::size_t fade_frames
     if (!clip) {
         return true;
     }
-    const ClipNode* const now = find_active(clips, *clip);
+    const ClipNode* const now = still_there(*clip);
     if (now == nullptr) {
         return false;
     }
@@ -87,7 +99,7 @@ void ClipPlayer::fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     begin_block();
 }
 
-void ClipPlayer::render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+void ClipPlayer::render_midi(const TransportBlock& block, const TrackClips& clips,
                               BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
     const auto notes_of = [&](ClipId id) noexcept EVENFLOW_REALTIME {
@@ -105,7 +117,7 @@ void ClipPlayer::render_midi(const TransportBlock& block, std::span<const ClipNo
         EVENFLOW_REALTIME {
             if (const MidiClipNode* const notes = notes_of(id)) {
                 midi_.start(id, *notes, at, frame, out,
-                            static_cast<Tick>(std::llround(into.ticks)));
+                            static_cast<Tick>(std::llround(into.ticks)), into.resumes);
             }
         };
     Tick from = block.first_tick();
@@ -127,7 +139,7 @@ void ClipPlayer::render_midi(const TransportBlock& block, std::span<const ClipNo
     play(from, block.end_tick());
 }
 
-void ClipPlayer::render_audio(std::span<const ClipNode> clips, double* left, double* right,
+void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* right,
                                std::size_t frames, std::size_t fade_frames,
                                double ticks_per_frame) noexcept EVENFLOW_REALTIME
 {
@@ -179,7 +191,7 @@ std::optional<ClipId> ClipPlayer::playing() const noexcept EVENFLOW_REALTIME
     return midi_.is_playing() ? std::optional(midi_.playing_clip()) : std::nullopt;
 }
 
-double ClipPlayer::progress(std::span<const ClipNode> clips) const noexcept EVENFLOW_REALTIME
+double ClipPlayer::progress(const TrackClips& clips) const noexcept EVENFLOW_REALTIME
 {
     const std::optional<ClipId> playing_now = playing();
     const ClipNode* const clip = playing_now ? find_clip(clips, *playing_now) : nullptr;
