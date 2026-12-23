@@ -279,10 +279,12 @@ LanesModel::Named LanesModel::named(const Destination& destination, std::string 
                     const auto settings = engine::modulator_settings(modulator->kind);
                     return {std::string(settings[to.setting].name), modulator->name};
                 }
+                return {std::move(name), {}};
             } else if constexpr (requires { to.device; }) {
                 return {std::move(name), of_device(to.device)};
+            } else {
+                return {std::move(name), {}};
             }
-            return {std::move(name), {}};
         },
         destination);
 }
