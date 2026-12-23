@@ -1313,6 +1313,10 @@ public:
     void move_modulator(ModulatorId modulator, ModulatorOwner owner);
     // What it belongs to; for a Stack's, with the track that is on.
     [[nodiscard]] ModulatorOwner modulator_owner(ModulatorId modulator) const;
+    // The tag of a Modulator, a Macro or what a note has of its own (MOD-23), such as "L1",
+    // "M3" or "N1"; of what a voice puts out, "V" and the voice's number. Empty for one that
+    // is not there.
+    [[nodiscard]] std::string tag_of(const ModulationSource& source) const;
     // The track that holds the Modulator, perhaps Main and perhaps in a Stack; nothing
     // if it is the Project's own.
     [[nodiscard]] std::optional<TrackId> modulator_track(ModulatorId modulator) const;
@@ -1443,6 +1447,9 @@ private:
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
     // Puts it at the end of the owner's, with a new id and the first name that is free.
     ModulatorId add_modulator(const ModulatorOwner& owner, Modulator modulator);
+    // Gives each Modulator and Macro without a tag, or with one that another before it has,
+    // the lowest number that its kind has free (MOD-23).
+    void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these.
     void drop_loose_amounts();

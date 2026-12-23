@@ -429,6 +429,7 @@ void fill_device(Value& entry, const Device& device)
             for (const Macro& macro : stack->macros) {
                 Value& value = macros.push(Value::object(true));
                 value.add("id", id_value(macro.id));
+                value.add("tag", Value::number(macro.tag));
                 if (!macro.name.empty()) {
                     value.add("name", Value::string(macro.name));
                 }
@@ -489,6 +490,7 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         Value& entry = list.push(Value::object(true));
         entry.add("id", id_value(modulator.id));
         entry.add("kind", Value::string(modulator_kind_word(modulator.kind)));
+        entry.add("tag", Value::number(modulator.tag));
         if (modulator.colour) {
             entry.add("colour", colour_value(modulator.colour));
         }
@@ -1507,6 +1509,7 @@ struct ProjectFileAccess {
         read_sends(array(root, "tracks"), project);
         read_routes(root, project);
         read_modulators(root, project.modulators_, ids, true);
+        project.give_tags(); // to those from before there were any
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
                 project.amounts_.push_back(read_amount(amount, project, ids));
@@ -1933,6 +1936,20 @@ private:
         }
     }
 
+    // The number of a tag (MOD-23), or 0 for one from before there were any.
+    static int tag(const Value& value)
+    {
+        constexpr std::uint64_t most = 1'000'000;
+        if (value.find("tag") == nullptr) {
+            return 0;
+        }
+        const std::uint64_t read = whole_number(value, "tag");
+        if (read < 1 || read > most) {
+            invalid(member(value, "tag"), "a tag's number is 1 or more");
+        }
+        return static_cast<int>(read);
+    }
+
     static void read_macros(const std::vector<Value>& list, const Value& entry,
                             StackDevice& stack, Ids& ids)
     {
@@ -1947,7 +1964,7 @@ private:
             return read;
         };
         for (const Value& value : list) {
-            Macro macro{.id = MacroId{ids.take(value)}};
+            Macro macro{.id = MacroId{ids.take(value)}, .tag = tag(value)};
             if (value.find("name") != nullptr) {
                 macro.name = text(value, "name");
             }
@@ -2064,7 +2081,7 @@ private:
     static Modulator read_modulator(const Value& value, std::size_t place, bool projects,
                                     Ids& ids)
     {
-        Modulator modulator{.id = ModulatorId{ids.take(value)}};
+        Modulator modulator{.id = ModulatorId{ids.take(value)}, .tag = tag(value)};
         const std::string& kind = text(value, "kind");
         if (kind == modulator_kind_word(Envelope{})) {
             modulator.kind = Envelope{};

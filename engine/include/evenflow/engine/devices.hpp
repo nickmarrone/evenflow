@@ -361,6 +361,8 @@ struct Macro {
     static constexpr std::size_t new_count = 8;
 
     MacroId id{};
+    // The number of its tag (MOD-23), 3 in "M3", as a Modulator's.
+    int tag = 0;
     // Empty for that of the first Destination mapped to it (MAC-2).
     std::string name{};
     std::optional<Colour> colour{};

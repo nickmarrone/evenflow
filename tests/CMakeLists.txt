@@ -125,6 +125,7 @@ add_executable(evenflow_tests
     engine/paste_test.cpp
     engine/built_in_presets_test.cpp
     engine/preset_test.cpp
+    engine/source_tag_test.cpp
     engine/stack_modulator_test.cpp
     engine/instrument_stack_test.cpp
     engine/note_voices_test.cpp

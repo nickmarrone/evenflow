@@ -62,6 +62,9 @@ struct Modulator {
     // Never empty once it is in a Project, which names a new one "LFO 1", "LFO 2",
     // ... by the first number its owner has not given another.
     std::string name{};
+    // The number of its tag (MOD-23), such as 2 in "L2": unique in the Project among those
+    // of its kind. The Project gives it, and keeps it; 0 until then.
+    int tag = 0;
     // Empty: its owner's colour, as a clip's is (AUD-45).
     std::optional<Colour> colour{};
     // Switched off, its Amounts fade away and add nothing (MOD-17). It goes on
@@ -133,6 +136,8 @@ struct Modulator {
 // "Sequencer", "follower" and "Follower", "random" and "Random".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
+// What its tag starts with (MOD-23): L, E, Q, F or R.
+[[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
 [[nodiscard]] std::string modulator_stem(const ModulatorKind& kind, bool projects);

@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -929,6 +930,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
             track.midi_input.track.reset();
         }
     }
+    give_tags();
     drop_loose_amounts();
     return ids;
 }
@@ -989,8 +991,69 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     std::vector<Modulator>& modulators = modulators_of(owner);
     modulator.id = ModulatorId{new_id()};
     modulator.name = first_free_name(modulators, modulator.kind, !owner.track && !owner.stack);
+    modulator.tag = 0;
     modulators.push_back(std::move(modulator));
-    return modulators.back().id;
+    const ModulatorId id = modulators.back().id;
+    give_tags();
+    return id;
+}
+
+void Project::give_tags()
+{
+    // Those of the Macros come after those of the kinds of Modulator.
+    constexpr std::size_t macros = std::variant_size_v<ModulatorKind>;
+    std::array<std::set<int>, macros + 1> taken;
+    std::vector<std::pair<std::size_t, int*>> without;
+    const auto see = [&](std::size_t kind, int& tag) {
+        if (tag < 1 || !taken[kind].insert(tag).second) {
+            without.emplace_back(kind, &tag);
+        }
+    };
+    const auto see_modulators = [&see](std::vector<Modulator>& modulators) {
+        for (Modulator& modulator : modulators) {
+            see(modulator.kind.index(), modulator.tag);
+        }
+    };
+    see_modulators(modulators_);
+    const auto see_track = [&](Track& track) {
+        for_each_modulators(track, [&](std::vector<Modulator>& modulators, const auto&) {
+            see_modulators(modulators);
+        });
+        for_each_device(track.devices, [&](Device& device) {
+            if (auto* const stack = std::get_if<StackDevice>(&device)) {
+                for (Macro& macro : stack->macros) {
+                    see(macros, macro.tag);
+                }
+            }
+        });
+    };
+    std::ranges::for_each(tracks_, see_track);
+    see_track(main_);
+    for (const auto& [kind, tag] : without) {
+        int free = 1;
+        while (!taken[kind].insert(free).second) {
+            ++free;
+        }
+        *tag = free;
+    }
+}
+
+std::string Project::tag_of(const ModulationSource& source) const
+{
+    if (const auto* const id = std::get_if<ModulatorId>(&source)) {
+        const Modulator* const modulator = find_modulator(*id);
+        return modulator == nullptr
+                   ? std::string()
+                   : modulator_letter(modulator->kind) + std::to_string(modulator->tag);
+    }
+    if (const auto* const id = std::get_if<MacroId>(&source)) {
+        const Macro* const found = macro(*id);
+        return found == nullptr ? std::string() : "M" + std::to_string(found->tag);
+    }
+    if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+        return "N" + std::to_string(static_cast<int>(note->value) + 1);
+    }
+    return "V" + std::to_string(std::get<VoiceSource>(source).voice + 1);
 }
 
 ModulatorId Project::add_lfo(ModulatorOwner owner)
@@ -1191,8 +1254,10 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     Modulator copy = *original;
     copy.id = ModulatorId{new_id()};
     copy.name += " copy";
+    copy.tag = 0;
     const ModulatorId id = copy.id;
     modulators.insert(original + 1, std::move(copy));
+    give_tags();
     if (!with_amounts) {
         return id;
     }
@@ -1255,6 +1320,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     copy_amounts(renewed, from.amounts_);
     const ModulatorId id = copy.front().id;
     modulators.push_back(std::move(copy.front()));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return id;
@@ -1375,6 +1441,7 @@ DeviceId Project::add_device_to_layer(LayerId layer, Device device)
     renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(layer_in(layer).devices, std::move(device));
+    give_tags();
     return id;
 }
 
@@ -1400,6 +1467,7 @@ DeviceId Project::stack_devices(TrackId track, DeviceId first, DeviceId last)
     const DeviceId id = stack.id;
     *begin = std::move(stack);
     chain.erase(begin + 1, end);
+    give_tags();
     return id;
 }
 
@@ -1501,6 +1569,7 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     }
     chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place),
                  std::make_move_iterator(first), std::make_move_iterator(copies.end()));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return ids;
@@ -1553,6 +1622,7 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
     settings.enabled = stack->enabled;
     std::vector<Device>& chain = chain_of(track, device);
     chain[place_of(chain, device)] = std::move(copy);
+    give_tags();
     copy_amounts(renewed, from.amounts_);
     drop_loose_routes();
     drop_loose_amounts();
@@ -1575,6 +1645,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     Modulator changed = settings;
     changed.id = kept.id;
     changed.name = kept.name;
+    changed.tag = kept.tag;
     changed.colour = kept.colour;
     changed.on = kept.on;
     changed.trigger.track = kept.trigger.track;
@@ -1670,6 +1741,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     const LayerId id = copy.id;
     into->layers.insert(into->layers.begin() + static_cast<std::ptrdiff_t>(place),
                         std::move(copy));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return id;
@@ -1773,6 +1845,7 @@ MacroId Project::add_macro(TrackId track, DeviceId stack)
     }
     const MacroId id{new_id()};
     holder->macros.push_back({.id = id});
+    give_tags();
     return id;
 }
 
@@ -2055,6 +2128,7 @@ void Project::renew_ids(Device& device, RenewedIds& renewed)
         for (Macro& macro : stack->macros) {
             const MacroId was = macro.id;
             macro.id = MacroId{new_id()};
+            macro.tag = 0;
             renewed.macros.emplace_back(was, macro.id);
         }
         renew_ids(stack->modulators, renewed);
@@ -2074,6 +2148,7 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
     for (Modulator& modulator : modulators) {
         const ModulatorId was = modulator.id;
         modulator.id = ModulatorId{new_id()};
+        modulator.tag = 0;
         renewed.modulators.emplace_back(was, modulator.id);
     }
 }
@@ -2143,6 +2218,7 @@ DeviceId Project::add_device(TrackId track, Device device)
     renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(devices, std::move(device));
+    give_tags();
     return id;
 }
 

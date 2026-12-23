@@ -146,7 +146,7 @@ TEST_CASE("An LFO's settings are saved and opened",
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": 3, "kind": "lfo", "name": "Project LFO 3", )"
+               ContainsSubstring(R"({"id": 3, "kind": "lfo", "tag": 3, "name": "Project LFO 3", )"
                                  R"("level": 0.5, "bias": -0.5, )"
                                  R"("waveform": "ramp_up", "rate_hz": 250, )"
                                  R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
@@ -456,7 +456,7 @@ TEST_CASE("The Project's LFOs can be undone, saved and opened", "[engine][PRJ-30
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"(
   "modulators": [
-    {"id": 2, "kind": "lfo", )" + first_modulator + R"("waveform": "sine", "rate_hz": 2.5)"
+    {"id": 2, "kind": "lfo", "tag": 1, )" + first_modulator + R"("waveform": "sine", "rate_hz": 2.5)"
                                           + first_settings + R"(}
   ],)"));
     const Project opened = read_project_document(document, folder.path());
@@ -849,7 +849,7 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
-        {"id": 2, "kind": "lfo", "name": "LFO 1", "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
+        {"id": 2, "kind": "lfo", "tag": 1, "name": "LFO 1", "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
                                                + first_settings + R"(}
       ],)"));
     CHECK_THAT(document,
