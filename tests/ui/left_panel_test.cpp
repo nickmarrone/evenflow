@@ -43,6 +43,7 @@ TEST_CASE("The left panel lists the Sources in groups that fold, and adds to the
     app.pick({"LFO"});
     app.wait_value({"Source name"}, "LFO 1");
     app.wait_value({"Source owner"}, "MIDI 1");
+    app.wait_for(listed("LFO 1")); // which moves the Project's group down
     app.click(in_panel("Add to the Project"));
     app.pick({"Envelope"});
     app.wait_value({"Source name"}, "Project Envelope 1");
