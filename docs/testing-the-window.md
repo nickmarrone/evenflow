@@ -96,4 +96,4 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `wait path`, `wait path = value` | waits until the part is there, or shows that value |
 | `pause ms` | |
 
-These variables change what the app starts with: `EVENFLOW_UI_SOUND=1` (a sound server), `EVENFLOW_UI_PLUGINS=1` (the test plugins), `EVENFLOW_UI_CV=1` (outputs marked as CV), `EVENFLOW_UI_EDITOR=yes` (the test plugins have windows) and `EVENFLOW_UI_SCALE=2` (a dense display).
+These variables change what the app starts with: `EVENFLOW_UI_SOUND=1` (a sound server), `EVENFLOW_UI_PLUGINS=1` (the test plugins), `EVENFLOW_UI_CV=1` (outputs marked as CV), `EVENFLOW_UI_SONG=1` (a Project `Song` with clips on the Timeline, to open), `EVENFLOW_UI_EDITOR=yes` (the test plugins have windows) and `EVENFLOW_UI_SCALE=2` (a dense display).

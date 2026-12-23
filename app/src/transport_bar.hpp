@@ -3,6 +3,7 @@
 
 #include "choice_box.hpp"
 #include "transport_buttons.hpp"
+#include "typing.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/window_frame.hpp>
@@ -78,7 +79,13 @@ private:
     PlayButton play_{"Play"};
     StopButton stop_{"Stop"};
     StopAllSoundButton stop_all_sound_{"Stop all sound"};
-    juce::Label position_;
+    // A double-click or Return types a position to go to (UI-124).
+    class PositionField final : public TypingLabel {
+    public:
+        PositionField();
+        bool keyPressed(const juce::KeyPress& key) override;
+    };
+    PositionField position_;
     ValueSlider tempo_;
     juce::Label clock_;          // over the tempo's unit, while it is a clock's
     bool follows_clock_ = false; // as the tempo is shown

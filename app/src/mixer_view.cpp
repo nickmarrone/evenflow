@@ -21,7 +21,6 @@ namespace {
 
 constexpr int refreshes_per_second = 30;
 constexpr int number_height = 24; // the volume's, over its fader
-constexpr int meter_width = 16;
 constexpr int pre_width = 32;
 constexpr int beside_width = 34; // the button at the end of a row
 constexpr int macro_name_width = 22;
@@ -77,25 +76,8 @@ private:
     MixerView& owner_;
 };
 
-void MixerView::SoloButton::set_safe(bool safe)
-{
-    if (safe != safe_) {
-        safe_ = safe;
-        repaint();
-    }
-}
-
-void MixerView::SoloButton::paintButton(juce::Graphics& g, bool over, bool down)
-{
-    juce::TextButton::paintButton(g, over, down);
-    if (safe_) {
-        g.setColour(parts::to_juce(getToggleState() ? look::ink_on_light : look::ink));
-        g.fillRect(getWidth() / 2 - 7, getHeight() - 5, 14, 2);
-    }
-}
-
 MixerView::Strip::Strip()
-    : volume(MixerModel::volume_control()), pan(MixerModel::pan_control()),
+    : pan(MixerModel::pan_control()),
       delay(MixerModel::delay_control(engine::TrackDelay::Unit::ms, engine::TrackDelay::max_ms))
 {
     delay.setSliderStyle(juce::Slider::LinearBar);
@@ -106,22 +88,13 @@ MixerView::Strip::Strip()
     delay.setChangeNotificationOnlyOnRelease(true);
     delay_unit.setTooltip("The unit of the delay: ms or samples. Click for the other");
     delay_unit.setMouseClickGrabsKeyboardFocus(false);
-    volume.setSliderStyle(juce::Slider::LinearVertical);
-    volume.setTextBoxStyle(juce::Slider::TextBoxAbove, false, 200, number_height);
-    volume.set_text_points(15.0F);
-    volume.set_tells_now(true);
-    volume.setTooltip("Volume (double-click to reset to 0 dB)");
     pan.setSliderStyle(juce::Slider::LinearHorizontal);
     pan.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     pan.set_tells_now(true);
     pan.setTooltip("Pan: negative is left, positive is right (double-click to centre)");
-    // The wheel scrolls the strips, and these come under the pointer as it does.
-    volume.setScrollWheelEnabled(false);
+    // The wheel scrolls the strips, and this comes under the pointer as it does.
     pan.setScrollWheelEnabled(false);
-    mute.setTooltip("Silences this track");
     // Space plays and stops the Transport even after a click on these.
-    mute.setMouseClickGrabsKeyboardFocus(false);
-    solo.setMouseClickGrabsKeyboardFocus(false);
     output.setTooltip("Where this track's audio goes");
     output.setMouseClickGrabsKeyboardFocus(false);
     input.setTooltip("The track whose audio this one takes in");
@@ -131,10 +104,7 @@ MixerView::Strip::Strip()
     tap.offer(tap_names(), 1);
     monitor.setTooltip("Whether what this track takes in is heard");
     monitor.setMouseClickGrabsKeyboardFocus(false);
-    volume_modulation.map.setTooltip("Modulates this volume with the Source picked");
     pan_modulation.map.setTooltip("Modulates this pan with the Source picked");
-    map_mute.setTooltip("Modulates this mute with the Source picked");
-    map_mute.set_small(true); // the button is narrow
 }
 
 MixerView::SendRow::SendRow(engine::TrackId to_return)
@@ -330,22 +300,15 @@ int MixerView::view_width() const
 
 void MixerView::name_controls(Strip& strip, const juce::String& track)
 {
-    // The strips stand side by side with the same controls: what a screen
-    // reader says of one must name its track.
-    strip.meter.setTitle(track + " level");
-    strip.volume.setTitle(track + " volume");
+    strip.name(track);
     strip.pan.setTitle(track + " pan");
-    strip.mute.setTitle(track + " mute");
-    strip.solo.setTitle(track + " solo");
     strip.output.setTitle(track + " output");
     strip.input.setTitle(track + " input");
     strip.tap.setTitle(track + " input tap point");
     strip.monitor.setTitle(track + " input monitor");
     strip.delay.setTitle(track + " delay");
     strip.delay_unit.setTitle(track + " delay unit");
-    strip.volume_modulation.map.setTitle("Map " + track + " volume");
     strip.pan_modulation.map.setTitle("Map " + track + " pan");
-    strip.map_mute.setTitle("Map " + track + " mute");
 }
 
 void MixerView::make_routing(Strip& s, engine::TrackId track)
@@ -437,56 +400,21 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     // The strip is for a track, not a position: each control looks the
     // track up when used, and does nothing if it has gone.
     const auto position = [this, track] { return model_.track_position(track); };
-    s.volume.onValueChange = [this, position, &s] {
-        if (const auto at = position()) {
-            say(model_.set_volume_db(*at, MixerModel::volume_from_control(s.volume.getValue()),
-                                     s.volume.gesture()));
-        }
-    };
+    s.work(track, {model_, modulation_, [this](const std::string& message) { told(message); },
+                   [this] {
+                       sync_strips();
+                       show_state(); // the others' Solo buttons follow at once
+                   }});
     s.pan.onValueChange = [this, position, &s] {
         if (const auto at = position()) {
             say(model_.set_pan(*at, MixerModel::pan_from_control(s.pan.getValue()),
                                s.pan.gesture()));
         }
     };
-    s.mute.onClick = [this, position] {
-        if (const auto at = position()) {
-            const MixerModel::StripView now = model_.strip(*at);
-            say(model_.set_mute(*at, now.mute_modulation.shown(now.mute ? 1.0 : 0.0) < 0.5));
-        }
-    };
-    s.solo.onClick = [this, position] {
-        if (const auto at = position()) {
-            const auto held = juce::ModifierKeys::currentModifiers;
-            if (held.isCommandDown() && model_.strip(*at).solo_safe) {
-                model_.toggle_solo_safe(*at);
-            } else {
-                model_.toggle_solo(*at, held.isShiftDown());
-            }
-            sync_strips();
-            show_state(); // the others' Solo buttons follow at once
-        }
-    };
     make_routing(s, track);
     make_delay(s, track);
-    s.meter.on_clear_clip = [this, position] {
-        if (const auto at = position()) {
-            model_.reset_clip(*at);
-        }
-    };
-    s.volume_modulation.map.onClick = [this, track] { told(modulation_.click_track_volume(track)); };
     s.pan_modulation.map.onClick = [this, track] { told(modulation_.click_track_pan(track)); };
-    s.map_mute.onClick = [this, track] { told(modulation_.click_track_mute(track)); };
-    juce::Component& strips = *s.pane->strips;
-    strips.addAndMakeVisible(s.volume);
-    strips.addAndMakeVisible(s.meter); // over the fader's empty side
-    strips.addAndMakeVisible(s.mute);
-    strips.addAndMakeVisible(s.solo);
-    strips.addChildComponent(s.volume_modulation.tag);
-    s.mute_tag.set_small(true);
-    strips.addChildComponent(s.mute_tag);
-    strips.addChildComponent(s.volume_modulation.map);
-    strips.addChildComponent(s.map_mute);
+    s.add_to(*s.pane->strips);
     s.pane->rows.addAndMakeVisible(s.pan);
     s.pane->rows.addChildComponent(s.pan_modulation.tag);
     s.pane->rows.addChildComponent(s.pan_modulation.map);
@@ -680,18 +608,7 @@ void MixerView::layout_level(Strip& strip, juce::Rectangle<int> area)
 {
     area.removeFromTop(2);
     area.removeFromBottom(5);
-    strip.volume.setBounds(area);
-    strip.volume_modulation.map.setBounds(area);
-    // Over the meter, beside the number.
-    const int tag = strip.volume_modulation.tag.isVisible()
-                        ? strip.volume_modulation.tag.wanted_width()
-                        : 0;
-    const int number = area.getWidth() - tag;
-    if (strip.volume.getTextBoxWidth() != number) {
-        strip.volume.setTextBoxStyle(juce::Slider::TextBoxAbove, false, number, number_height);
-    }
-    strip.volume_modulation.tag.setBounds(area.withHeight(number_height).removeFromRight(tag));
-    strip.meter.setBounds(area.withTrimmedTop(number_height + 1).removeFromRight(meter_width));
+    strip.place_level(area);
 }
 
 void MixerView::layout(Strip& strip, int x, int width)
@@ -704,13 +621,7 @@ void MixerView::layout(Strip& strip, int x, int width)
         return juce::Rectangle<int>(x + part.x, part.y - down, part.width, part.height);
     };
     layout_level(strip, at(places.level, 0));
-    strip.map_mute.setBounds(at(places.mute, 0));
-    auto mute = strip.map_mute.getBounds();
-    if (strip.mute_tag.isVisible()) {
-        strip.mute_tag.setBounds(mute.removeFromRight(strip.mute_tag.wanted_width()));
-    }
-    strip.mute.setBounds(mute);
-    strip.solo.setBounds(at(places.solo, 0));
+    strip.place_buttons(at(places.mute, 0), at(places.solo, 0));
 
     const auto shown = [this](Kind kind) {
         return std::ranges::find(rows_, kind, &StripRow::kind) != rows_.end();
@@ -766,32 +677,6 @@ void MixerView::layout(Strip& strip, int x, int width)
                 break;
         }
     }
-}
-
-bool MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
-{
-    const ControlModulation& modulation = view.mute_modulation;
-    const bool muted = modulation.now ? *modulation.now >= 0.5 : view.mute;
-    strip.mute.setToggleState(muted, juce::dontSendNotification);
-    const auto tint = modulation.driven      ? parts::to_juce(look::well)
-                      : modulation.modulated ? parts::to_juce(look::mix(look::field, look::meter, 0.4))
-                                             : strip.mute.getLookAndFeel().findColour(
-                                                   juce::TextButton::buttonColourId);
-    strip.mute.setColour(juce::TextButton::buttonColourId, tint);
-    strip.mute.set_destination(modulation.destination);
-    return strip.mute_tag.show(modulation);
-}
-
-void MixerView::show_solo(Strip& strip, const MixerModel::StripView& view)
-{
-    strip.solo.setToggleState(view.solo, juce::dontSendNotification);
-    const bool safe = view.solo_safe.value_or(false);
-    strip.solo.set_safe(safe);
-    const juce::String tip = "Plays only this track; Shift-click adds to the tracks soloed";
-    strip.solo.setTooltip(
-        view.solo_safe ? juce::String(safe ? "Solo safe. " : "") + tip + ". Ctrl-click (Cmd on a Mac) keeps this Return heard whatever is "
-                               "soloed"
-                       : tip);
 }
 
 void MixerView::show_output(Strip& strip, const MixerModel::OutputView& view)
@@ -892,6 +777,16 @@ void MixerView::show_layout(WindowLayout wanted)
     }
 }
 
+void MixerView::show_timeline(bool shown)
+{
+    if (shown != timeline_) {
+        timeline_ = shown;
+        tracks_.clip.setVisible(!shown);
+        names_clip_.setVisible(!shown);
+        resized();
+    }
+}
+
 void MixerView::resized()
 {
     std::vector<bool> groups;
@@ -951,17 +846,17 @@ void MixerView::resized()
                     .reduced(6, 0);
     side.removeFromBottom(strip_buttons_height - number_height);
     all_rows_.setBounds(side.removeFromBottom(number_height));
-    all_rows_.setVisible(!large()
+    all_rows_.setVisible(!large() && !timeline_
                          && (strip_plan_.rows_height < all_rows || all_rows_.getToggleState()));
     side.removeFromBottom(4);
     show_hidden_.setBounds(side.removeFromBottom(number_height));
-    show_hidden_.setVisible(!large() && !hidden_.empty());
+    show_hidden_.setVisible(!large() && !timeline_ && !hidden_.empty());
 
     vbar_.setBounds(plan_.bar_x - 1, rows_y, layout::scrollbar_width, strip_plan_.rows_height);
     vbar_.setRangeLimits(0.0, all_rows);
     scroll_y_ = layout::clamp_scroll(scroll_y_, all_rows, strip_plan_.rows_height);
     vbar_.setCurrentRange(scroll_y_, strip_plan_.rows_height, juce::dontSendNotification);
-    vbar_.setVisible(strip_plan_.rows_height > 0 && strip_plan_.rows_height < all_rows);
+    vbar_.setVisible(!timeline_ && strip_plan_.rows_height > 0 && strip_plan_.rows_height < all_rows);
     tracks_.strips->repaint();
     pinned_.strips->repaint();
     apply_scroll();
@@ -1043,17 +938,11 @@ void MixerView::show_state()
         }
         const auto view = model_.strip(*position);
         Strip& strip = *strips_[n];
-        strip.meter.show(model_.track_meter(*position));
         const auto name = juce::String::fromUTF8(view.name.c_str());
         name_controls(strip, name);
-        const ControlModulation volume = view.volume_modulation.in_units(
-            [](double db) { return MixerModel::control_from_volume(db); });
         const ControlModulation pan = view.pan_modulation.in_units(
             [](double at) { return MixerModel::control_from_pan(at); });
-        strip.volume.follow(volume.shown(MixerModel::control_from_volume(view.volume_db)));
         strip.pan.follow(pan.shown(MixerModel::control_from_pan(view.pan)));
-        tagged |= show_mute(strip, view);
-        show_solo(strip, view);
         show_output(strip, view.output);
         show_input(strip, view.input);
         show_delay(strip, view.delay);
@@ -1061,13 +950,10 @@ void MixerView::show_state()
         content.tap = content.tap || (view.input && view.input->chosen.track);
         // MOD-6: the mark, and the value moving.
         const bool mapping = modulation_.mapping();
-        tagged |= strip.volume_modulation.show(
-            strip.volume, volume, [&strip](double db) { return strip.volume.getTextFromValue(db); },
-            mapping);
+        tagged |= strip.show(view, model_.track_meter(*position), mapping);
         tagged |= strip.pan_modulation.show(
             strip.pan, pan, [&strip](double at) { return strip.pan.getTextFromValue(at); },
             mapping);
-        strip.map_mute.offer(mapping);
         sends_changed |= sync_sends(strip, ids_[n], view.sends);
         for (std::size_t send = 0; send < view.sends.size(); ++send) {
             tagged |= show_send(*strip.sends[send], view.sends[send], name);

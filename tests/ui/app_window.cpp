@@ -67,7 +67,8 @@ constexpr std::string_view roles[] = {"block", "next change", "next action", "st
     // What views paint themselves (painted_parts()).
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
     "notes", "lane", "velocity", "wave", "marker", "anchor",
-    "jack", "cable", "away", "still sounding"};
+    "jack", "cable", "away", "still sounding", "clip", "ruler", "loop", "loop start", "loop end",
+    "mark"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -135,7 +136,7 @@ std::string key_name(const std::string& key)
         {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
         {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
         {"home", "Home"}, {"end", "End"}, {"comma", "comma"}, {"period", "period"}, {"plus", "plus"},
-        {"minus", "minus"}, {"f6", "F6"}, {"f10", "F10"}};
+        {"minus", "minus"}, {"equal", "equal"}, {"f6", "F6"}, {"f10", "F10"}};
     const auto found = names.find(key);
     if (found != names.end()) {
         return found->second;

@@ -8,6 +8,7 @@
 
 #include "app_window.hpp"
 #include "material.hpp"
+#include "song.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -169,9 +170,14 @@ TEST_CASE("A script works the window", "[.explore]")
                    .plugin_editor = std::getenv("EVENFLOW_UI_EDITOR") != nullptr
                                         ? std::getenv("EVENFLOW_UI_EDITOR")
                                         : "",
-                   .prepare = std::getenv("EVENFLOW_UI_CV") != nullptr
-                                  ? std::function<void(const AppWindow&)>(offer_cv_outputs)
-                                  : nullptr});
+                   .prepare = [](const AppWindow& window) {
+                       if (std::getenv("EVENFLOW_UI_CV") != nullptr) {
+                           offer_cv_outputs(window);
+                       }
+                       if (std::getenv("EVENFLOW_UI_SONG") != nullptr) {
+                           write_song(window.home() / "Song");
+                       }
+                   }});
     for (std::string step; std::getline(script, step);) {
         if (!trimmed(step).empty() && step.front() != '#') {
             INFO(step);

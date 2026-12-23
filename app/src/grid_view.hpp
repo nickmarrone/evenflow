@@ -77,6 +77,21 @@ public:
 
     // Large in Perform (UI-100), as the strips under it.
     void show_layout(WindowLayout layout);
+    // The Timeline stands where the tracks and Scenes are (UI-120); the rest stays. The view of
+    // it lies over timeline_area(), in this view's coordinates, and on down over the strips.
+    void show_timeline(bool shown);
+    [[nodiscard]] juce::Rectangle<int> timeline_area() const;
+    // The switch *Grid | Timeline*, or something here that only the Grid can show. The window
+    // sets these, and what the Timeline does for this view while it is shown: brings a row
+    // into sight, says which are, and renames a track in its row.
+    std::function<void(bool)> on_timeline;
+    std::function<void(std::size_t)> show_row;
+    std::function<GridOverview::Span()> rows_in_sight;
+    std::function<void(engine::TrackId)> rename_row;
+    // The menu of the track that is selected.
+    void show_track_menu() { show_selection_menu(); }
+    void fold(engine::TrackId group) { toggle_fold(group); }
+
     // Where *Still sounding* in Perform looks (UI-105).
     void list_sounding(PerformModel& model) { next_.list_sounding(model); }
 
@@ -188,6 +203,7 @@ private:
     void name_buttons();
     void update_layout();
     void show_overview();
+    void leave_timeline(); // for what only the Grid shows
     void go_to(std::size_t track);
     void centre(std::size_t track);
     void apply_scroll();
@@ -246,6 +262,7 @@ private:
     std::vector<engine::SceneId> scenes_;
     std::size_t returns_ = 0; // how many
     WindowLayout layout_ = WindowLayout::build;
+    bool timeline_ = false; // shown
     grid_layout::GridSizes sizes_ = grid_layout::build_sizes;
     grid_layout::GridPlan plan_;
     grid_layout::TrackColumns columns_;
@@ -273,6 +290,8 @@ private:
     std::unique_ptr<Body> body_;
     std::unique_ptr<Scenes> scenes_view_;
     NextPanel next_;
+    juce::TextButton grid_shown_{"Grid"};
+    juce::TextButton timeline_shown_{"Timeline"};
     juce::TextButton add_{"+ Track"};
     juce::TextButton add_scene_{"+"};
     juce::ScrollBar returns_bar_{false};

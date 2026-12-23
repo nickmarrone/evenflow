@@ -53,6 +53,9 @@ add_library(evenflow_app_ui
     ui/src/perform_model.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
+    ui/src/timeline_layout.cpp
+    ui/src/timeline_model.cpp
+    ui/src/timeline_views.cpp
     ui/src/chain_layout.cpp
     ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
@@ -189,7 +192,10 @@ if(EVENFLOW_WITH_JACK)
         src/main.cpp
         src/media_link_actions.cpp
         src/meter_bar.cpp
+        src/level_controls.cpp
         src/mixer_view.cpp
+        src/timeline_painter.cpp
+        src/timeline_view.cpp
         src/modulation_view.cpp
         src/problem_list.cpp
         src/status_bar.cpp

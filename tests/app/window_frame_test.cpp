@@ -138,7 +138,7 @@ TEST_CASE("The strips can be given room for all their rows", "[app][UI-76]")
 
 TEST_CASE("The sizes of the window are kept as text", "[app][UI-55]")
 {
-    const FrameChoices choices{.left_open = false, .lower_height = 412,
+    const FrameChoices choices{.timeline = true, .left_open = false, .lower_height = 412,
                                .lower_height_in_perform = 230, .lower_fills = true,
                                .strips_whole = true, .patch_view = true,
                                .all_cables = true, .cable_opacity = 35,

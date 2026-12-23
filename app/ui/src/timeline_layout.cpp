@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/timeline_layout.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <utility>
+
+namespace evenflow::app::timeline_layout {
+
+using engine::Tick;
+
+namespace {
+
+constexpr auto quarter = static_cast<double>(engine::ticks_per_quarter_note);
+constexpr double label_room = 60.0; // the least between two numbers
+constexpr double line_room = 12.0;  // and between two lines
+
+double seconds_per_tick(engine::Tempo tempo)
+{
+    return 60.0 / (tempo.bpm() * quarter);
+}
+
+// The marks at every `step` ticks from the one before the left edge on.
+template <class Label>
+std::vector<Mark> marks_every(const Sight& sight, double width, double step, const Label& label)
+{
+    std::vector<Mark> marks;
+    const auto last = sight.tick_at(width);
+    for (auto n = static_cast<std::int64_t>(std::floor(sight.first / step));
+         static_cast<double>(n) * step <= last; ++n) {
+        Mark mark = label(n);
+        mark.x = sight.x_of(static_cast<double>(n) * step);
+        marks.push_back(std::move(mark));
+    }
+    return marks;
+}
+
+// Between two lines of the bars: a beat, a bar, or 2, 4, 8 and so on.
+Tick bar_step(const Sight& sight, const engine::TimeSignature& signature) noexcept
+{
+    const auto points = [&sight](Tick ticks) {
+        return static_cast<double>(ticks) / quarter * sight.zoom;
+    };
+    if (points(signature.ticks_per_beat()) >= line_room) {
+        return signature.ticks_per_beat();
+    }
+    Tick step = signature.ticks_per_bar();
+    while (points(step) < label_room) {
+        step *= 2;
+    }
+    return step;
+}
+
+} // namespace
+
+double Sight::x_of(double tick) const noexcept
+{
+    return (tick - first) / quarter * zoom;
+}
+
+double Sight::tick_at(double x) const noexcept
+{
+    return first + ticks_in(x);
+}
+
+double Sight::ticks_in(double points) const noexcept
+{
+    return points / zoom * quarter;
+}
+
+Sight zoomed(const Sight& sight, double factor, double x) noexcept
+{
+    const double kept = sight.tick_at(x);
+    Sight now{.first = 0.0, .zoom = std::clamp(sight.zoom * factor, least_zoom, most_zoom)};
+    now.first = std::max(0.0, kept - now.ticks_in(x));
+    return now;
+}
+
+Sight scrolled(const Sight& sight, double points) noexcept
+{
+    return {.first = std::max(0.0, sight.first + sight.ticks_in(points)), .zoom = sight.zoom};
+}
+
+Sight showing(Tick from, Tick to, double width) noexcept
+{
+    const double margin = std::min(12.0, width / 10.0);
+    const double quarters = static_cast<double>(std::max<Tick>(to - from, 1)) / quarter;
+    Sight now{.first = 0.0,
+              .zoom = std::clamp((width - 2.0 * margin) / quarters, least_zoom, most_zoom)};
+    now.first = std::max(0.0, static_cast<double>(from) - now.ticks_in(margin));
+    return now;
+}
+
+Sight following(const Sight& sight, Tick position, double width) noexcept
+{
+    const double x = sight.x_of(static_cast<double>(position));
+    if (x >= 0.0 && x < width) {
+        return sight;
+    }
+    return {.first = std::max(0.0, static_cast<double>(position) - sight.ticks_in(width / 10.0)),
+            .zoom = sight.zoom};
+}
+
+std::vector<Mark> bar_marks(const Sight& sight, double width,
+                            const engine::TimeSignature& signature)
+{
+    const auto step = static_cast<double>(bar_step(sight, signature));
+    if (step < static_cast<double>(signature.ticks_per_bar())) {
+        const bool numbered = step / quarter * sight.zoom >= label_room;
+        const std::int64_t beats = signature.numerator;
+        return marks_every(sight, width, step, [&](std::int64_t n) {
+            const bool first = n % beats == 0;
+            Mark mark{.label = std::to_string(n / beats + 1), .strong = first};
+            if (!first) {
+                mark.label = numbered ? mark.label + "." + std::to_string(n % beats + 1) : "";
+            }
+            return mark;
+        });
+    }
+    const std::int64_t every = std::llround(step) / signature.ticks_per_bar();
+    return marks_every(sight, width, step, [every](std::int64_t n) {
+        return Mark{.label = std::to_string(n * every + 1), .strong = n % 2 == 0};
+    });
+}
+
+std::vector<Mark> time_marks(const Sight& sight, double width, engine::Tempo tempo)
+{
+    constexpr std::array<double, 14> steps{0.1, 0.2, 0.5, 1,  2,   5,   10,
+                                           15,  30,  60,  120, 300, 600, 1800};
+    const double tick = seconds_per_tick(tempo);
+    const auto roomy = std::ranges::find_if(steps, [&](double seconds) {
+        return seconds / tick / quarter * sight.zoom >= label_room;
+    });
+    const double every = roomy != steps.end() ? *roomy : 3600.0 * 4;
+    return marks_every(sight, width, every / tick, [every](std::int64_t n) {
+        const auto tenths = static_cast<std::int64_t>(std::llround(static_cast<double>(n) * every * 10));
+        std::array<char, 32> text{};
+        std::snprintf(text.data(), text.size(), every < 1.0 ? "%lld:%02lld.%lld" : "%lld:%02lld",
+                      static_cast<long long>(tenths / 600),
+                      static_cast<long long>(tenths / 10 % 60),
+                      static_cast<long long>(tenths % 10));
+        return Mark{.label = text.data(), .strong = n % 2 == 0};
+    });
+}
+
+Tick snapped(Tick tick, const Sight& sight, const engine::TimeSignature& signature) noexcept
+{
+    const Tick step = bar_step(sight, signature);
+    return std::max<Tick>(tick + step / 2, 0) / step * step;
+}
+
+std::string time_text(Tick tick, engine::Tempo tempo)
+{
+    const auto thousandths = static_cast<long long>(
+        std::floor(static_cast<double>(tick) * seconds_per_tick(tempo) * 1000.0 + 1.0e-6));
+    std::array<char, 40> text{};
+    std::snprintf(text.data(), text.size(), "%lld:%02lld.%03lld", thousandths / 60'000,
+                  thousandths / 1000 % 60, thousandths % 1000);
+    return text.data();
+}
+
+Rows::Rows(std::vector<int> heights) : heights_(std::move(heights))
+{
+    int y = 0;
+    for (const int height : heights_) {
+        starts_.push_back(y);
+        y += height + row_gap;
+    }
+    starts_.push_back(y);
+}
+
+std::optional<std::size_t> Rows::at(int offset) const noexcept
+{
+    if (offset < 0 || offset >= content_height()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::ranges::upper_bound(starts_, offset) - starts_.begin()) - 1;
+}
+
+} // namespace evenflow::app::timeline_layout

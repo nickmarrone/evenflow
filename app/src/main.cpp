@@ -28,6 +28,7 @@
 #include "shared_scroll.hpp"
 #include "problem_list.hpp"
 #include "status_bar.hpp"
+#include "timeline_view.hpp"
 #include "transport_bar.hpp"
 #include "typing.hpp"
 #include "look_and_feel.hpp"
@@ -101,6 +102,12 @@ std::string no_screen_message()
            + ". Start Evenflow from a terminal of the desktop, or set both as they are there.";
 }
 
+// How the open Project's Timeline was looked at last, and where that is kept (UI-125).
+struct TimelineLooks {
+    std::function<TimelineLook()> last;
+    std::function<void(const TimelineLook&)> keep;
+};
+
 // The window's content (UI-50): the transport bar at the top, the Grid with the mixer
 // strips under it, the lower area, the left panel beside them, and the status bar with
 // the problems (UI-22) and whether audio runs.
@@ -115,7 +122,7 @@ public:
              const PluginCatalog& plugins, AudioController& audio,
              juce::KeyListener& keys, juce::MenuBarModel& menus,
              std::function<void()> show_settings, FrameChoices& choices,
-             std::function<void()> keep_choices)
+             std::function<void()> keep_choices, const TimelineLooks& looks)
         : choices_(choices), keep_choices_(std::move(keep_choices)),
           session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, clips, scroll_),
           modulation_model_(session, engine,
@@ -128,7 +135,11 @@ public:
           perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
           detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
           left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
-          mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
+          mixer_(mixer, grid, modulation_model_, scroll_),
+          timeline_model_(session.editor(), engine, grid),
+          timeline_(timeline_model_, grid, mixer, modulation_model_,
+                    [&audio] { return audio.settings().cv_outputs(); }),
+          status_(engine, session, status),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
@@ -137,6 +148,7 @@ public:
         transport_bar_.setTitle("Transport");
         grid_.setTitle("Grid");
         mixer_.setTitle("Mixer");
+        timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
         modulation_.setTitle("Source");
         modulation_model_.set_default_presets(
@@ -156,6 +168,7 @@ public:
         addAndMakeVisible(grid_);
         addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
+        addChildComponent(timeline_); // over a part of the two
         addAndMakeVisible(status_);
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
@@ -184,6 +197,17 @@ public:
             mixer_.show_all_rows(all);
             changed();
         };
+        timeline_.set_look(looks.last());
+        timeline_.on_look_changed = [this, keep = looks.keep] {
+            keep(timeline_.look());
+        };
+        timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
+        timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
+        grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
+        grid_.show_row = [this](std::size_t track) { timeline_.reveal(track); };
+        grid_.rows_in_sight = [this] { return timeline_.in_sight(); };
+        grid_.rename_row = [this](engine::TrackId track) { timeline_.rename(track); };
         transport_bar_.on_patch = [this](const TransportBar::Patch& patch) {
             choices_.patch_view = patch.on;
             choices_.all_cables = patch.all;
@@ -303,6 +327,21 @@ public:
         choices_.layout = layout;
         changed();
     }
+    // The Timeline or the Grid (UI-120). Only what is seen changes.
+    void show_timeline(bool shown)
+    {
+        const auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+        const bool had_keys = timeline_.isParentOf(focused) || grid_.hasKeyboardFocus(true);
+        choices_.timeline = shown;
+        if (choices_.lower_fills) {
+            choices_.lower_fills = false; // both are out of sight
+        }
+        changed();
+        if (had_keys) {
+            focus_on(shown ? static_cast<juce::Component&>(timeline_) : grid_);
+        }
+    }
+    [[nodiscard]] TimelineView& timeline() { return timeline_; }
     // Patch view on or off (UI-94), as its button does.
     void switch_patch_view()
     {
@@ -442,10 +481,24 @@ public:
         keys_from_ = nullptr;
     }
 
-    static constexpr std::size_t area_count = 7;
+    static constexpr std::size_t area_count = 8;
     [[nodiscard]] std::array<juce::Component*, area_count> areas()
     {
-        return {&transport_bar_, &left_, &grid_, &mixer_, &detail_, &status_, &problems_};
+        return {&transport_bar_, &left_, &grid_, &timeline_,
+                &mixer_, &detail_, &status_, &problems_};
+    }
+    // Gives the keys to the area, or to the first in it that takes them.
+    static bool focus_on(juce::Component& area)
+    {
+        auto* const into = area.getWantsKeyboardFocus()
+                               ? &area
+                               : juce::KeyboardFocusTraverser().getDefaultComponent(&area);
+        if (into == nullptr) {
+            return false;
+        }
+        key_mouse::keys_went();
+        into->grabKeyboardFocus();
+        return true;
     }
     // From area to area, in the order they are read (UI-64). In one that was left before,
     // the keys go back to where they were.
@@ -468,14 +521,12 @@ public:
                 continue;
             }
             auto* const before = left_at_[static_cast<std::size_t>(to)].getComponent();
-            auto* const into = before != nullptr && before->isShowing() && before->isEnabled()
-                                   ? before
-                               : area.getWantsKeyboardFocus()
-                                   ? &area
-                                   : juce::KeyboardFocusTraverser().getDefaultComponent(&area);
-            if (into != nullptr) {
+            if (before != nullptr && before->isShowing() && before->isEnabled()) {
                 key_mouse::keys_went();
-                into->grabKeyboardFocus();
+                before->grabKeyboardFocus();
+                return;
+            }
+            if (focus_on(area)) {
                 return;
             }
         }
@@ -574,10 +625,16 @@ public:
         detail_.show_filled(choices_.lower_fills);
         grid_.setVisible(!choices_.lower_fills);
         mixer_.setVisible(!choices_.lower_fills);
+        timeline_.setVisible(choices_.timeline && !choices_.lower_fills);
+        timeline_.show_layout(choices_.layout);
+        grid_.show_timeline(choices_.timeline);
+        mixer_.show_timeline(choices_.timeline);
         place(transport_bar_, now.transport);
         place(left_, now.left);
         place(grid_, now.grid);
         place(mixer_, now.strips);
+        const auto rows = grid_.timeline_area() + grid_.getPosition();
+        timeline_.setBounds(rows.withBottom(std::max(rows.getY(), mixer_.getBottom())));
         place(detail_, now.lower);
         place(status_, now.status);
         patch_.setBounds(getLocalBounds());
@@ -714,7 +771,7 @@ private:
         if (focused == nullptr || !isParentOf(focused)) {
             return std::nullopt;
         }
-        return within(grid_)         ? Part::grid
+        return within(grid_) || within(timeline_) ? Part::grid
                : within(chain_)      ? Part::chain
                : within(modulation_) ? Part::modulation
                                      : Part::other;
@@ -746,6 +803,8 @@ private:
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
+    TimelineModel timeline_model_;
+    TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;
     FindPanel find_;
@@ -784,6 +843,10 @@ enum CommandId : juce::CommandID {
     new_command,
     report_command,
     find_command,
+    timeline_command,
+    show_all_command,
+    zoom_in_command,
+    zoom_out_command,
 };
 
 // The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
@@ -834,6 +897,11 @@ public:
             menu.addCommandItem(&commands_, perform_command);
             menu.addCommandItem(&commands_, build_command);
             menu.addSeparator();
+            menu.addCommandItem(&commands_, timeline_command);
+            menu.addCommandItem(&commands_, show_all_command);
+            menu.addCommandItem(&commands_, zoom_in_command);
+            menu.addCommandItem(&commands_, zoom_out_command);
+            menu.addSeparator();
             menu.addCommandItem(&commands_, patch_view_command);
             menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
@@ -867,7 +935,7 @@ public:
                PluginEditorsModel& editors, PresetsModel& presets, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
                std::function<void()> show_settings, FrameChoices& choices,
-               std::function<void()> keep_choices)
+               std::function<void()> keep_choices, TimelineLooks looks)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
@@ -875,7 +943,7 @@ public:
           engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
           keys_(*commands.getKeyMappings()), menu_(menu),
           show_settings_(std::move(show_settings)), choices_(choices),
-          keep_choices_(std::move(keep_choices))
+          keep_choices_(std::move(keep_choices)), looks_(std::move(looks))
     {
         setUsingNativeTitleBar(true);
         addKeyListener(&keys_);
@@ -912,7 +980,8 @@ public:
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
                                      presets_,
                                      plugins_, audio_,
-                                     keys_, menu_, show_settings_, choices_, keep_choices_),
+                                     keys_, menu_, show_settings_, choices_, keep_choices_,
+                                     looks_),
                         false);
         show_title();
     }
@@ -962,6 +1031,7 @@ private:
     std::function<void()> show_settings_;
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
+    TimelineLooks looks_;
 };
 
 // The system and what it runs on, for a report.
@@ -1019,6 +1089,7 @@ public:
             preferences_.default_launch_quantization);
         use_preferences();
         choices_ = load_frame_choices(path_of(settings_folder()));
+        timeline_views_ = TimelineViews::load(path_of(settings_folder()));
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         load_midi_ports();
         audio_.start();
@@ -1033,7 +1104,17 @@ public:
                                                *editors_, *presets_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
                                                [this] { show_settings(); }, choices_,
-                                               [this] { keep_choices(); });
+                                               [this] { keep_choices(); },
+                                               TimelineLooks{
+                                                   [this] {
+                                                       return session_->untitled()
+                                                                  ? TimelineLook{}
+                                                                  : timeline_views_.of(
+                                                                        session_->project().folder());
+                                                   },
+                                                   [this](const TimelineLook& look) {
+                                                       keep_timeline_look(look);
+                                                   }});
         status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
         if (!preferences_trouble.empty()) {
             status_.report(preferences_problem, "Using the default preferences: "
@@ -1071,8 +1152,7 @@ public:
         edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
         if (choices_timer_.running()) {
-            choices_timer_.stopTimer();
-            (void)save_frame_choices(path_of(settings_folder()), choices_);
+            save_choices();
         }
         upkeep_.reset();
         // A scan still running ends at once, even if a plugin hangs in it, so
@@ -1137,15 +1217,20 @@ public:
                            history_command, plugin_windows_command, fill_command,
                            perform_command, build_command,
                            patch_view_command, lock_command,
-                           report_command, find_command});
+                           report_command, find_command, timeline_command,
+                           show_all_command, zoom_in_command, zoom_out_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
     {
         const auto command = juce::ModifierKeys::commandModifier;
-        const auto kind = session_ ? session_->grid().selection().kind
-                                   : GridModel::Selection::Kind::none;
         using Kind = GridModel::Selection::Kind;
+        auto kind = session_ ? session_->grid().selection().kind : Kind::none;
+        // A clip or a Scene of the Grid is out of sight in the Timeline: no key is to change it.
+        const bool unseen = choices_.timeline && kind != Kind::track && kind != Kind::main;
+        if (unseen) {
+            kind = Kind::none;
+        }
         switch (id) {
         case new_command:
             info.setInfo("New", "Starts a new Project", "File", 0);
@@ -1233,6 +1318,30 @@ public:
             info.setTicked((choices_.layout == WindowLayout::perform) == perform);
             break;
         }
+        case timeline_command:
+            info.setInfo("Timeline", "Shows the Timeline in place of the Grid, or the Grid again",
+                         "View", 0);
+            info.addDefaultKeypress('t', command);
+            info.setTicked(choices_.timeline);
+            break;
+        case show_all_command:
+            info.setInfo("Show Whole Timeline", "Zooms so that all of it is in sight", "View", 0);
+            info.setActive(choices_.timeline && !choices_.lower_fills);
+            break;
+        case zoom_in_command:
+        case zoom_out_command: {
+            const bool in = id == zoom_in_command;
+            info.setInfo(in ? "Zoom In" : "Zoom Out",
+                         in ? "Shows less of the Timeline, larger" : "Shows more of the Timeline",
+                         "View", 0);
+            if (in) {
+                info.addDefaultKeypress('=', command);
+            } else {
+                info.addDefaultKeypress('-', command);
+            }
+            info.setActive(choices_.timeline && !choices_.lower_fills);
+            break;
+        }
         case patch_view_command:
             info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
             info.setTicked(choices_.patch_view);
@@ -1248,7 +1357,7 @@ public:
             // While it is down it must be heard going up, whatever is selected by then.
             info.flags |= juce::ApplicationCommandInfo::wantsKeyUpDownCallbacks;
             info.setActive(session_
-                           && (session_->grid().can_launch_selection()
+                           && ((session_->grid().can_launch_selection() && !unseen)
                                || session_->grid().launch_is_pressed()));
             break;
         case stop_all_command:
@@ -1405,6 +1514,24 @@ public:
                 commands_.commandStatusChanged();
             }
             return true;
+        case timeline_command:
+            if (main_view() != nullptr) {
+                main_view()->show_timeline(!choices_.timeline);
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case show_all_command:
+        case zoom_in_command:
+        case zoom_out_command:
+            if (main_view() != nullptr) {
+                TimelineView& timeline = main_view()->timeline();
+                if (info.commandID == show_all_command) {
+                    timeline.show_all();
+                } else {
+                    timeline.zoom(info.commandID == zoom_in_command ? 1.5 : 1.0 / 1.5);
+                }
+            }
+            return true;
         case patch_view_command:
             if (main_view() != nullptr) {
                 main_view()->switch_patch_view();
@@ -1483,10 +1610,21 @@ private:
     // once it rests.
     void keep_choices()
     {
-        choices_timer_.start(500, [this] {
-            choices_timer_.stopTimer();
-            (void)save_frame_choices(path_of(settings_folder()), choices_);
-        });
+        choices_timer_.start(500, [this] { save_choices(); });
+    }
+    void save_choices()
+    {
+        choices_timer_.stopTimer();
+        (void)save_frame_choices(path_of(settings_folder()), choices_);
+        (void)timeline_views_.save(path_of(settings_folder()));
+    }
+    // One that has not been saved has no folder of its own to know it by.
+    void keep_timeline_look(const TimelineLook& look)
+    {
+        if (!session_->untitled()) {
+            timeline_views_.keep(session_->project().folder(), look);
+            keep_choices();
+        }
     }
 
     void save_preferences()
@@ -2025,6 +2163,9 @@ private:
             }
             try {
                 session_->save_as(*folder);
+                if (main_view() != nullptr) {
+                    keep_timeline_look(main_view()->timeline().look());
+                }
                 window_->show_title();
                 report_project_error({});
             } catch (const std::exception& error) {
@@ -2065,6 +2206,7 @@ private:
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;
     FrameChoices choices_; // of the window
+    TimelineViews timeline_views_;
     std::unique_ptr<UnsavedChangesGuard> guard_;
     // The scan for plugins and the chain area's model, which refer to the
     // session and the engine.

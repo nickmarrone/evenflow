@@ -2,7 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
-#include "meter_bar.hpp"
+#include "level_controls.hpp"
 #include "modulated_control.hpp"
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
@@ -97,6 +97,8 @@ public:
     void paint(juce::Graphics& g) override;
     // Its strips stand under the columns of the Grid, in both layouts (UI-51).
     void show_layout(WindowLayout layout);
+    // The Timeline lies over those of the tracks, whose controls are in its rows (UI-121).
+    void show_timeline(bool shown);
     void resized() override;
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
@@ -126,16 +128,7 @@ private:
         juce::Component rows_clip;
         juce::Component rows;
     };
-    class SoloButton final : public juce::TextButton {
-    public:
-        SoloButton() : juce::TextButton("S") {}
-        void set_safe(bool safe);
-        void paintButton(juce::Graphics& g, bool over, bool down) override;
-
-    private:
-        bool safe_ = false;
-    };
-    struct Strip {
+    struct Strip : LevelControls {
         Strip();
         Pane* pane = nullptr; // Main's is in none
         int x = 0;
@@ -143,17 +136,10 @@ private:
         bool shows_inputs = false;
         bool is_return = false;
         bool is_group = false;
-        ValueSlider volume;
         ValueSlider pan;
-        WithControlMenu<juce::TextButton> mute{"M"};
-        SoloButton solo;
-        MeterBar meter;
-        // The volume and pan as modulation moves them, and the buttons that
-        // cover the controls while a modulation Source is picked.
-        ModulatedControl volume_modulation{"Map volume"};
+        // The pan as modulation moves it, and the button that covers it while a
+        // modulation Source is picked.
         ModulatedControl pan_modulation{"Map pan"};
-        MapButton map_mute{"Map mute"};
-        SourceTag mute_tag;
         std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
         std::vector<std::unique_ptr<MacroRow>> macros;
         // Where the track's audio goes, and what each of its items stands for.
@@ -193,8 +179,6 @@ private:
     void layout(Strip& strip, int x, int width);
     [[nodiscard]] juce::Rectangle<int> main_frame() const;
     static void layout_level(Strip& strip, juce::Rectangle<int> area);
-    static bool show_mute(Strip& strip, const MixerModel::StripView& view);
-    static void show_solo(Strip& strip, const MixerModel::StripView& view);
     void show_output(Strip& strip, const MixerModel::OutputView& view);
     void show_input(Strip& strip, const std::optional<MixerModel::InputView>& view);
     // Lists where the audio of the track at this position could go, or what it could
@@ -242,6 +226,7 @@ private:
     juce::TextButton all_rows_{"Show all rows"};
     juce::ScrollBar vbar_{true};
     int scroll_y_ = 0;
+    bool timeline_ = false; // shown
 };
 
 } // namespace evenflow::app

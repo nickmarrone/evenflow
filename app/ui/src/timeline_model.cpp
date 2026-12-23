@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/timeline_model.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace evenflow::app {
+
+using engine::Tick;
+
+namespace {
+
+// More than are told apart in the widest window.
+constexpr std::size_t most_notes = 4000;
+constexpr std::size_t most_rounds = 2000;
+
+// Where in a clip the loop starts, and how long a pass is: 0 without one.
+struct Loop {
+    Tick first = 0; // the first tick that plays
+    Tick begin = 0;
+    Tick span = 0;
+};
+
+Loop loop_of(const engine::TimelineClip& placed)
+{
+    if (placed.midi_clip) {
+        const engine::MidiClip& clip = *placed.midi_clip;
+        return {.first = clip.start,
+                .begin = clip.loop_begin(),
+                .span = clip.loop ? std::max<Tick>(clip.loop_end() - clip.loop_begin(), 0) : 0};
+    }
+    const engine::AudioClip& clip = *placed.clip;
+    if (!clip.stretch) {
+        return {};
+    }
+    const Tick begin = clip.loop_start.value_or(clip.start_tick);
+    const Tick end = clip.end_tick.value_or(begin);
+    return {.first = clip.start_tick,
+            .begin = begin,
+            .span = clip.loop ? std::max<Tick>(clip.loop_length.value_or(end - begin), 0) : 0};
+}
+
+// The place in the clip that plays `into` ticks after its start.
+double place_in(const Loop& loop, double into)
+{
+    const double place = static_cast<double>(loop.first) + into;
+    const auto begin = static_cast<double>(loop.begin);
+    const auto span = static_cast<double>(loop.span);
+    if (loop.span == 0 || place < begin + span) {
+        return place;
+    }
+    return begin + std::fmod(place - begin, span);
+}
+
+} // namespace
+
+TimelineModel::TimelineModel(ProjectEditor& editor, engine::Engine& engine, GridModel& grid)
+    : editor_(editor), project_(editor.project()), engine_(engine), grid_(grid)
+{
+}
+
+std::vector<std::size_t> TimelineModel::rows() const
+{
+    auto rows = grid_.shown_tracks();
+    std::erase_if(rows, [this](std::size_t track) { return grid_.is_return(track); });
+    return rows;
+}
+
+std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tick from, Tick to) const
+{
+    std::vector<ClipView> views;
+    if (track >= project_.tracks().size()) {
+        return views; // an edit elsewhere took it
+    }
+    const engine::Track& row = project_.tracks()[track];
+    if (row.timeline.empty()) {
+        return views;
+    }
+    const engine::Tempo tempo = this->tempo();
+    const engine::TrackPlayback playback = engine_.playback(row.id);
+    // The one before may reach into it.
+    auto placed = std::ranges::upper_bound(row.timeline, from, {}, &engine::TimelineClip::position);
+    if (placed != row.timeline.begin()) {
+        --placed;
+    }
+    for (; placed != row.timeline.end() && placed->position < to; ++placed) {
+        const auto next = placed + 1;
+        ClipView view;
+        view.id = placed->id();
+        view.start = placed->position;
+        view.end = placed->end(tempo);
+        view.midi = placed->midi_clip.has_value();
+        view.with_grid = playback.with_grid;
+        if (next != row.timeline.end()) {
+            view.end = std::min(view.end, next->position);
+        }
+        if (view.end <= from) {
+            continue;
+        }
+        const auto common = [&](const auto& clip) {
+            view.name = clip.name;
+            view.active = clip.active;
+            view.colour = clip.colour;
+        };
+        if (placed->midi_clip) {
+            common(*placed->midi_clip);
+        } else {
+            common(*placed->clip);
+            view.offline = placed->clip->offline();
+        }
+        view.plays = !playback.with_grid && view.active && playback.clip == view.id;
+        if (const Loop loop = loop_of(*placed); loop.span > 0) {
+            Tick round = placed->position + loop.begin + loop.span - loop.first;
+            if (round < from) {
+                round += (from - round + loop.span - 1) / loop.span * loop.span;
+            }
+            for (; round < std::min(view.end, to) && view.comes_round.size() < most_rounds;
+                 round += loop.span) {
+                view.comes_round.push_back(round);
+            }
+        }
+        views.push_back(std::move(view));
+    }
+    return views;
+}
+
+const engine::TimelineClip* TimelineModel::find(engine::ClipId clip) const
+{
+    const auto place = project_.find_clip(clip);
+    return place ? place->timeline : nullptr;
+}
+
+std::vector<TimelineModel::NoteMark> TimelineModel::notes(engine::ClipId clip, Tick from,
+                                                          Tick to) const
+{
+    std::vector<NoteMark> marks;
+    const engine::TimelineClip* const placed = find(clip);
+    if (placed == nullptr || !placed->midi_clip || placed->midi_clip->notes.empty()) {
+        return marks;
+    }
+    const engine::MidiClip& notes = *placed->midi_clip;
+    const auto [lowest, highest] =
+        std::ranges::minmax(notes.notes, {}, &engine::MidiNote::pitch);
+    const int range = highest.pitch - lowest.pitch;
+    const Loop loop = loop_of(*placed);
+    const Tick start = placed->position;
+    const Tick end = start + placed->plays_for();
+    // The passes: from `first`, then round and round.
+    Tick pass_start = start;
+    Tick place = loop.first;
+    Tick pass_end = loop.span > 0 ? loop.begin + loop.span : loop.first + placed->plays_for();
+    const Tick up_to = std::min(end, to);
+    if (loop.span > 0 && from > start + pass_end - place) {
+        const Tick second = start + pass_end - place;
+        pass_start = second + (from - second) / loop.span * loop.span;
+        place = loop.begin;
+    }
+    while (pass_start < up_to && marks.size() < most_notes) {
+        for (const engine::MidiNote& note : notes.notes) {
+            const Tick on = std::max(note.start, place);
+            const Tick off = std::min(note.start + note.length, pass_end);
+            if (note.start < place || on >= pass_end) {
+                continue; // it began before the part that plays
+            }
+            const Tick at = pass_start + on - place;
+            const Tick until = std::min(pass_start + off - place, end);
+            if (at >= up_to || until <= from) {
+                continue;
+            }
+            marks.push_back({at, until,
+                             range > 0 ? static_cast<double>(note.pitch - lowest.pitch) / range
+                                       : 0.5});
+        }
+        if (loop.span == 0) {
+            break;
+        }
+        pass_start += pass_end - place;
+        place = loop.begin;
+    }
+    return marks;
+}
+
+std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from, double ticks,
+                                               std::size_t columns) const
+{
+    const engine::TimelineClip* const placed = find(clip);
+    if (placed == nullptr || !placed->clip || placed->clip->offline() || !placed->clip->overview) {
+        return {};
+    }
+    const engine::AudioClip& audio = *placed->clip;
+    const engine::WaveformOverview& overview = *audio.overview;
+    std::vector<engine::Peak> peaks(columns);
+    const Loop loop = loop_of(*placed);
+    const engine::Tempo tempo = this->tempo();
+    const std::uint32_t rate = audio.audio->sample_rate();
+    std::optional<engine::AnchorMap> map;
+    if (audio.stretch && !audio.anchors.empty()) {
+        map.emplace(audio.anchors, 1.0, engine::frames_per_tick(rate, audio.source_tempo));
+    }
+    const double per_tick = engine::frames_per_tick(rate, tempo);
+    const auto last_frame = static_cast<double>(audio.region_end());
+    std::size_t hint = 0;
+    const auto frame_at = [&](double into) {
+        return map ? map->frame_at(place_in(loop, into), hint)
+                   : static_cast<double>(audio.start) + into * per_tick;
+    };
+    const std::size_t ready = overview.ready();
+    constexpr auto per_peak = static_cast<double>(engine::WaveformOverview::frames_per_peak);
+    for (std::size_t column = 0; column < columns; ++column) {
+        const double into = from + ticks * static_cast<double>(column)
+                            - static_cast<double>(placed->position);
+        if (into + ticks <= 0.0) {
+            continue;
+        }
+        const double begin = frame_at(std::max(into, 0.0));
+        double end = frame_at(std::max(into, 0.0) + ticks);
+        if (end < begin) {
+            end = begin + 1.0; // the loop comes round in it
+        }
+        if (begin < 0.0 || (!map && begin >= last_frame)) {
+            continue;
+        }
+        const auto first = static_cast<std::size_t>(begin / per_peak);
+        const auto last = std::min(ready, static_cast<std::size_t>(end / per_peak) + 1);
+        // Far out, some of many are enough.
+        const std::size_t step = last > first ? (last - first) / 32 + 1 : 1;
+        engine::Peak& peak = peaks[column];
+        for (std::size_t channel = 0; channel < overview.channel_count(); ++channel) {
+            for (std::size_t n = first; n < last; n += step) {
+                const engine::Peak one = overview.peak(channel, n);
+                peak.min = std::min(peak.min, one.min);
+                peak.max = std::max(peak.max, one.max);
+            }
+        }
+    }
+    return peaks;
+}
+
+bool TimelineModel::sound_complete(engine::ClipId clip) const
+{
+    const engine::TimelineClip* const placed = find(clip);
+    return placed == nullptr || !placed->clip || !placed->clip->overview
+           || placed->clip->overview->complete();
+}
+
+engine::Tempo TimelineModel::tempo() const
+{
+    const engine::TransportState state = engine_.transport().state();
+    return state.playing ? state.tempo : project_.tempo();
+}
+
+std::vector<TimelineModel::Voltage>
+TimelineModel::voltages(std::size_t track, const std::vector<engine::CvOutput>& outputs) const
+{
+    std::vector<Voltage> voltages;
+    if (track >= project_.tracks().size()
+        || project_.tracks()[track].kind != engine::TrackKind::midi) {
+        return voltages;
+    }
+    const engine::Track& row = project_.tracks()[track];
+    const auto add = [&](const char* name, const std::optional<std::string>& to) {
+        if (!to) {
+            return;
+        }
+        const auto output = std::ranges::find(outputs, *to, &engine::CvOutput::name);
+        voltages.push_back({name, output != outputs.end() ? engine_.cv_volts(output->channel)
+                                                          : std::nullopt});
+    };
+    if (row.devices.empty()) {
+        return voltages;
+    }
+    // One that makes notes into CV stands first, and leaves the track silent.
+    if (const auto* const gate = std::get_if<engine::PitchGateDevice>(&row.devices.front())) {
+        add("pitch", gate->voices.front().pitch);
+        add("gate", gate->voices.front().gate);
+    }
+    return voltages;
+}
+
+Tick TimelineModel::end() const
+{
+    const engine::Tempo tempo = this->tempo();
+    Tick end = 0;
+    for (const engine::Track& track : project_.tracks()) {
+        if (!track.timeline.empty()) {
+            end = std::max(end, track.timeline.back().end(tempo));
+        }
+    }
+    return end;
+}
+
+TimelineModel::Now TimelineModel::now() const
+{
+    const engine::TransportState state = engine_.transport().state();
+    return {.playing = state.playing,
+            .position = state.tick,
+            .tempo = tempo(),
+            .signature = project_.time_signature()};
+}
+
+void TimelineModel::locate(Tick tick)
+{
+    (void)engine_.transport().locate(std::max<Tick>(tick, 0));
+}
+
+std::string TimelineModel::set_loop_range(engine::LoopRange range, Gesture gesture)
+{
+    range.start = std::max<Tick>(range.start, 0);
+    range.end = std::max(range.end, range.start + engine::LoopRange::least);
+    return editor_.edit(
+        "Set Loop Range", [&] { project_.set_loop_range(range); }, gesture);
+}
+
+void TimelineModel::set_loops(bool on)
+{
+    if (project_.loops() != on) {
+        project_.set_loops(on);
+        editor_.hand_over();
+    }
+}
+
+} // namespace evenflow::app

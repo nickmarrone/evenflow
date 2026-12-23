@@ -59,7 +59,15 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     position_.setFont(parts::font(large_number, parts::Weight::bold));
     position_.setJustificationType(juce::Justification::centredLeft);
     position_.setBorderSize({0, 0, 0, 0});
-    position_.setTooltip("Position: bar.beat.sixteenth");
+    position_.setTooltip("Position: bar.beat.sixteenth (double-click to type where to go)");
+    position_.onTextChange = [this] {
+        const auto to = position_from_text(position_.getText().toStdString(),
+                                           transport_.state().meter);
+        if (to) {
+            (void)transport_.locate(*to);
+        }
+        show_state();
+    };
     position_.setTitle("Position");
     addAndMakeVisible(position_);
 
@@ -315,12 +323,31 @@ void TransportBar::timerCallback()
     show_state();
 }
 
+TransportBar::PositionField::PositionField()
+{
+    // A click elsewhere leaves it as it is: it has gone on meanwhile.
+    setEditable(false, true, true);
+    setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
+}
+
+bool TransportBar::PositionField::keyPressed(const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress::returnKey) {
+        return false;
+    }
+    showEditor();
+    return true;
+}
+
 void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
     lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu
-    position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);
+    if (!position_.isBeingEdited()) {
+        position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);
+    }
 
     // An undo or a redo can change the tempo and the time signature under the
     // bar: show the Project's, unless the user is changing them.

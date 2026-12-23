@@ -63,6 +63,7 @@ std::string to_text(const FrameChoices& choices)
     std::ostringstream out;
     out << settings_header(file_format);
     out << "layout\t" << (choices.layout == WindowLayout::perform ? "perform" : "build") << '\n';
+    out << "timeline\t" << (choices.timeline ? "true" : "false") << '\n';
     if (choices.left_open) {
         out << "left_panel\t" << (*choices.left_open ? "open" : "folded") << '\n';
     }
@@ -106,6 +107,8 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
                 (key == "lower_height" ? choices.lower_height : choices.lower_height_in_perform) =
                     value;
             }
+        } else if (key == "timeline" && (word == "true" || word == "false")) {
+            choices.timeline = word == "true";
         } else if (key == "lower_fills" && (word == "true" || word == "false")) {
             choices.lower_fills = word == "true";
         } else if (key == "strips_whole" && (word == "true" || word == "false")) {

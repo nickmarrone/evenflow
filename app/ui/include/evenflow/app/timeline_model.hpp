@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/project_editor.hpp>
+#include <evenflow/app/timeline_layout.hpp>
+
+#include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/stretch.hpp>
+#include <evenflow/engine/waveform_overview.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// What the Timeline shows (UI-120 to UI-125), and what its view can do: locate and set the
+// loop range. The tracks and which of them is selected are the Grid's (GridModel).
+//
+// UI thread only. What it is given must outlive it.
+class TimelineModel {
+public:
+    TimelineModel(ProjectEditor& editor, engine::Engine& engine, GridModel& grid);
+
+    // The tracks with a row, by position: those with a column in the Grid, but for Returns.
+    [[nodiscard]] std::vector<std::size_t> rows() const;
+
+    // How a clip looks (UI-122).
+    struct ClipView {
+        engine::ClipId id{};
+        std::string name;
+        engine::Tick start = 0;
+        engine::Tick end = 0; // the next clip's start, where it is cut short there (TLN-5)
+        bool midi = false;
+        bool active = true;
+        bool offline = false; // its file is missing
+        bool plays = false;
+        bool with_grid = false; // its track is, so that it waits for that to come back
+        std::optional<engine::Colour> colour{}; // else its track's
+        std::vector<engine::Tick> comes_round{}; // where its loop starts again
+        friend bool operator==(const ClipView&, const ClipView&) = default;
+    };
+    // Those of the track that are at least in part from `from` up to `to`, in order. A Group
+    // has none of its own.
+    [[nodiscard]] std::vector<ClipView> clips(std::size_t track, engine::Tick from,
+                                              engine::Tick to) const;
+
+    // A note as a clip shows it, its pitch from 0, the lowest of the clip, to 1.
+    struct NoteMark {
+        engine::Tick start = 0;
+        engine::Tick end = 0;
+        double pitch = 0.5;
+        friend bool operator==(const NoteMark&, const NoteMark&) = default;
+    };
+    // Those that sound from `from` up to `to`, no more than there is a point in drawing.
+    [[nodiscard]] std::vector<NoteMark> notes(engine::ClipId clip, engine::Tick from,
+                                              engine::Tick to) const;
+    // The lowest and highest sample of an audio clip in each of `columns` spans of time of
+    // `ticks` each, from `from` on. Empty while its file is missing; zero where its waveform
+    // is not worked out yet.
+    [[nodiscard]] std::vector<engine::Peak> sound(engine::ClipId clip, double from, double ticks,
+                                                  std::size_t columns) const;
+    // Whether the waveform of the clip is worked out to its end, so that it need not be read
+    // again.
+    [[nodiscard]] bool sound_complete(engine::ClipId clip) const;
+
+    // What a track that plays only CV sends out now (UI-121): "pitch" and "gate" of its first
+    // voice, or its level. Empty for one that is heard. An output that the device lacks has
+    // no volts.
+    struct Voltage {
+        std::string name;
+        std::optional<double> volts;
+        friend bool operator==(const Voltage&, const Voltage&) = default;
+    };
+    [[nodiscard]] std::vector<Voltage> voltages(std::size_t track,
+                                                const std::vector<engine::CvOutput>& outputs) const;
+
+    // Goes up with what is edited, so that a view can tell that it has to paint again.
+    [[nodiscard]] std::size_t edits() const { return editor_.history().position(); }
+
+    // The end of the last clip (TLN-12), 0 without one.
+    [[nodiscard]] engine::Tick end() const;
+
+    struct Now {
+        bool playing = false;
+        engine::Tick position = 0;
+        engine::Tempo tempo{};
+        engine::TimeSignature signature{};
+        friend bool operator==(const Now&, const Now&) = default;
+    };
+    [[nodiscard]] Now now() const;
+    // To a place on the Timeline (TR-15).
+    void locate(engine::Tick tick);
+
+    [[nodiscard]] engine::LoopRange loop_range() const { return project_.loop_range(); }
+    [[nodiscard]] bool loops() const { return project_.loops(); }
+    // An undo step (TR-18), which a gesture is one of. Moved into what is allowed: from tick
+    // 0 on, and no shorter than the least. Says why nothing changed, if Lock holds it back.
+    std::string set_loop_range(engine::LoopRange range, Gesture gesture = {});
+    // No undo step, and never held back.
+    void set_loops(bool on);
+
+private:
+    [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
+    // That which plays, or until then the Project's.
+    [[nodiscard]] engine::Tempo tempo() const;
+
+    ProjectEditor& editor_;
+    engine::Project& project_;
+    engine::Engine& engine_;
+    GridModel& grid_;
+};
+
+} // namespace evenflow::app
