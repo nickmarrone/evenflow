@@ -6,6 +6,7 @@
 // the Grid) knows nothing of voices and notes, and this nothing of launches.
 
 #include "audio_player.hpp"
+#include "clip_places.hpp"
 #include "midi_player.hpp"
 #include "next_action_node.hpp"
 #include "track_notes.hpp"
@@ -104,7 +105,12 @@ public:
         }
     }
     // The clip playing goes on from there on the block's first frame, before all else.
-    void nudge(const Into& into) noexcept EVENFLOW_REALTIME { nudged_ = into; }
+    // That is `by` further, by the same measure.
+    void nudge(const Into& into, double by) noexcept EVENFLOW_REALTIME
+    {
+        nudged_ = into;
+        places_.nudge(into, by);
+    }
     // Those of the block begun, in their order.
     [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
     {
@@ -195,6 +201,20 @@ public:
     {
         return end_frame() - static_cast<std::int64_t>(audio_.playing().position);
     }
+    // What it had come to when the block began: which clip, and place().
+    struct Reached {
+        ClipId clip{};
+        double place = 0.0;
+    };
+    [[nodiscard]] const std::optional<Reached>& reached() const noexcept { return reached_; }
+    // Where it is in its clip in the `frames` frames from `first`: see ClipPlaces::parts().
+    [[nodiscard]] std::span<const ClipPart>
+    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+          std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
+        EVENFLOW_REALTIME
+    {
+        return places_.parts(*this, block, clips, first, frames, seconds_per_frame, into);
+    }
     // How far the clip playing is through the part that plays (AUD-40, MID-10),
     // from its start marker to its end, or with a loop to the loop's end: 0 to
     // 1, and 0 while none plays.
@@ -208,6 +228,8 @@ private:
 
     AudioPlayer audio_; // idle on a MIDI Track
     MidiPlayer midi_;   // idle on an Audio Track
+    ClipPlaces places_;
+    std::optional<Reached> reached_{};
     std::optional<Into> nudged_{};
     std::optional<double> since_{};
     std::size_t rendered_ = 0; // frames of the block

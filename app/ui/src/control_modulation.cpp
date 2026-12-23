@@ -26,18 +26,28 @@ look::Source source_kind(const engine::Project& project, const engine::Modulatio
                                                     : look::Source::lfo;
 }
 
+namespace {
+
+// By its Lane or by a clip.
+bool is_automated(const engine::Project& project, const engine::ModulationDestination& destination)
+{
+    return project.lane(destination) != nullptr || project.has_clip_automation(destination);
+}
+
+} // namespace
+
 ControlModulation control_modulation(const engine::Project& project, engine::Engine& engine,
                                      const engine::ModulationDestination& destination)
 {
     const engine::DestinationAmounts amounts = project.amounts_to(destination);
     const engine::HeldControl* const held = engine.held(destination);
     const std::optional<double> automated =
-        !amounts.range && project.lane(destination) != nullptr
+        !amounts.range && is_automated(project, destination)
             ? held != nullptr ? std::optional(held->value) : engine.driven_base(destination)
             : std::nullopt;
     const engine::AutomationLane* const lane = project.lane(destination);
     std::optional<double> lane_at;
-    if (automated && held != nullptr) {
+    if (automated && held != nullptr && lane != nullptr) {
         const auto reach =
             engine::destination_reach(project, {.plugins = &engine.plugins(), .cv_span = {}}, destination);
         if (reach) {
@@ -84,9 +94,10 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
 bool take_over(const engine::Project& project, engine::Engine& engine,
                const engine::ModulationDestination& destination, double value)
 {
-    // A Lane that rests drives nothing: moving the control is an edit then (AUT-9).
+    // A Lane that rests drives nothing, nor does a clip that does not play: moving the control
+    // is an edit then (AUT-9).
     const bool drives = project.amounts_to(destination).range
-                        || (project.lane(destination) != nullptr
+                        || (is_automated(project, destination)
                             && (engine.held(destination) != nullptr
                                 || engine.driven_base(destination).has_value()));
     if (drives) {

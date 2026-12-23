@@ -38,6 +38,8 @@ void ClipPlayer::begin_block() noexcept EVENFLOW_REALTIME
     rendered_ = 0;
     nudged_.reset();
     since_.reset();
+    const std::optional<ClipId> clip = playing();
+    reached_ = clip ? std::optional(Reached{.clip = *clip, .place = place()}) : std::nullopt;
 }
 
 void ClipPlayer::get_ready(const std::optional<Ahead>& ahead, std::size_t place) noexcept

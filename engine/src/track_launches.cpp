@@ -336,7 +336,7 @@ void TrackLaunches::nudge_clip(const ClipNode& clip, const TransportBlock& block
     if (const auto* const notes = std::get_if<MidiClipNode>(&clip.content)) {
         const double into =
             inside(sound.place() + static_cast<double>(nudge_ - notes->start), *notes);
-        sound.nudge(Into{.ticks = into});
+        sound.nudge(Into{.ticks = into}, static_cast<double>(nudge_));
         // The next with Legato takes over from there (GRID-36).
         since_.tick -= nudge_;
         if (since_.tick > at) {
@@ -350,7 +350,7 @@ void TrackLaunches::nudge_clip(const ClipNode& clip, const TransportBlock& block
     if (const StretchPlan* const plan = settings.stretch) {
         const double into =
             inside(sound.place() + static_cast<double>(nudge_) - plan->start_tick, *plan);
-        sound.nudge(Into{.ticks = into});
+        sound.nudge(Into{.ticks = into}, static_cast<double>(nudge_));
         Into since = since_.in(0, rate);
         since.ticks += static_cast<double>(nudge_);
         since_ = {.ticks = since.ticks < 0.0 ? into : since.ticks, .frames = since.frames};
@@ -360,7 +360,7 @@ void TrackLaunches::nudge_clip(const ClipNode& clip, const TransportBlock& block
     const std::size_t into =
         whole_frames(sound.place() + static_cast<double>(nudge_) / rate
                      - static_cast<double>(settings.start));
-    sound.nudge(Into{.frames = into});
+    sound.nudge(Into{.frames = into}, static_cast<double>(nudge_) / rate);
     since_ = {.ticks = static_cast<double>(into) * rate, .frames = into};
     playing_.frames_left = sound.end_frame() - static_cast<std::int64_t>(settings.start + into);
 }

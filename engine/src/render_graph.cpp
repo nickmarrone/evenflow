@@ -747,6 +747,13 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     }
     if (!replaced_) { // else its tracks have been taken over, with what plays
         let_lanes_count(first, frames);
+        for (ClipLink& link : clip_links_) {
+            const std::span<const ClipPart> parts = link.track->playing.player.parts(
+                transport, link.track->clips, first, frames, seconds_per_frame, link.parts);
+            for (const DestinationValues::Index place : link.places) {
+                destinations_.set_clip_parts(place, parts);
+            }
+        }
     }
     const TickRate rate = transport.rate();
     const TickPosition at =
@@ -791,6 +798,42 @@ void RenderGraph::let_lanes_count(std::size_t first, std::size_t frames) noexcep
         } else {
             destinations_.set_lane_counts(link.place, counts);
         }
+    }
+}
+
+void RenderGraph::link_clip_automation(const Project& project)
+{
+    for (const Track& track : project.tracks()) {
+        std::vector<std::pair<ModulationDestination, std::vector<AutomationPlayer::OfClip>>> all;
+        for (const Slot& slot : track.slots) {
+            if (slot.empty()) {
+                continue;
+            }
+            const ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+            for (const ClipAutomation& automation :
+                 slot.clip ? slot.clip->automation : slot.midi_clip->automation) {
+                auto of_it = std::ranges::find_if(all, [&automation](const auto& each) {
+                    return each.first == automation.curve.destination;
+                });
+                if (of_it == all.end()) {
+                    of_it = all.insert(all.end(), {automation.curve.destination, {}});
+                }
+                of_it->second.push_back({.points = automation.curve.shared_points(),
+                                         .clip = clip,
+                                         .length = automation.length});
+            }
+        }
+        TrackNode* const node = all.empty() ? nullptr : find(track.id);
+        if (node == nullptr) {
+            continue;
+        }
+        ClipLink link{.track = node, .places = {}, .parts = {}};
+        for (const auto& [destination, clips] : all) {
+            const auto places = destinations_.add_clip_automation(destination, clips);
+            link.places.insert(link.places.end(), places.begin(), places.end());
+        }
+        link.parts.resize(ClipPlaces::most_parts);
+        clip_links_.push_back(std::move(link));
     }
 }
 
@@ -1782,6 +1825,19 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
     }
     std::size_t next = 0;
+    // The plugins' parameters are Destinations only where something moves them.
+    std::vector<AutomationLane> curves = project.lanes();
+    for (const Track& track : project.tracks()) {
+        for (const Slot& slot : track.slots) {
+            if (slot.empty()) {
+                continue;
+            }
+            for (const ClipAutomation& automation :
+                 slot.clip ? slot.clip->automation : slot.midi_clip->automation) {
+                curves.push_back(automation.curve);
+            }
+        }
+    }
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
         node.id = track.id;
@@ -1889,7 +1945,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         std::vector<LayerChoice> choices;
         const auto add_plugin = [&](const PluginDevice& device) {
             if (has_audio) {
-                into->add(device, resolved(device), project.amounts(), project.lanes(), destinations_);
+                into->add(device, resolved(device), project.amounts(), curves, destinations_);
             }
         };
         const auto add_effect = [&](const EffectDevice& device) {
@@ -2211,7 +2267,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                               Chain& into) -> void {
         for (const Device& device : devices) {
             if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
-                into.add(*plugin, resolved(*plugin), project.amounts(), project.lanes(), destinations_);
+                into.add(*plugin, resolved(*plugin), project.amounts(), curves, destinations_);
             } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
                 into.add(*effect, sample_rate, destinations_);
             } else if (const auto* const stack = std::get_if<StackDevice>(&device)) {
@@ -2313,6 +2369,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
+    link_clip_automation(project);
     set_uses();
     wire_followers(followers);
     follow_modulated_levels();

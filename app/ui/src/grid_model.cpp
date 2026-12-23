@@ -549,6 +549,22 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
     return read;
 }
 
+namespace {
+
+// Of the Clip Automation of a clip that went to a track without so many of its parameters.
+std::string left_behind(std::size_t envelopes)
+{
+    if (envelopes == 0) {
+        return {};
+    }
+    return envelopes == 1
+               ? "One parameter's automation in the clip stayed behind: the track does not have it."
+               : "The automation of " + std::to_string(envelopes)
+                     + " parameters in the clip stayed behind: the track does not have them.";
+}
+
+} // namespace
+
 CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
 {
     CopiedClips copied;
@@ -581,6 +597,7 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
         onto.push_back(track_id(next++));
     }
     std::size_t placed = 0;
+    std::size_t behind = 0;
     if (!onto.empty()) {
         std::string refused = editor_.edit("Paste Clip", [&] {
             for (std::size_t n = 0; n < onto.size(); ++n) {
@@ -589,7 +606,9 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
                     while (project_.scene_count() <= at) {
                         (void)project_.add_scene();
                     }
-                    (void)project_.put_in_slot(onto[n], at++, clip);
+                    const engine::ClipId put = project_.put_in_slot(onto[n], at++, clip);
+                    behind += (clip.clip ? clip.clip->automation : clip.midi_clip->automation).size()
+                              - project_.clip_automation(put).size();
                     ++placed;
                 }
             }
@@ -601,7 +620,11 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
             select_slot(*track_position(onto.front()), scene);
         }
     }
-    return editor_.holds_back() ? std::string() : left_out(clips.count() - placed);
+    if (editor_.holds_back()) {
+        return {};
+    }
+    const std::string out = left_out(clips.count() - placed);
+    return out.empty() ? left_behind(behind) : out;
 }
 
 std::string GridModel::paste_clips(const CopiedClips& clips)
@@ -1142,14 +1165,24 @@ std::string wrong_track(engine::TrackKind kind)
     return {};
 }
 
+// How many envelopes the clip in the Slot has.
+std::size_t automation_at(const engine::Project& project, std::size_t track, std::size_t scene)
+{
+    const engine::Slot& slot = project.tracks().at(track).slots.at(scene);
+    return slot.clip ? slot.clip->automation.size()
+                     : slot.midi_clip ? slot.midi_clip->automation.size() : 0;
+}
+
 } // namespace
 
 std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
+    const std::size_t had = automation_at(project_, from_track, from_scene);
     try {
         return editor_.edit("Move Clip", [&] {
             project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
+            remark_ = left_behind(had - automation_at(project_, to_track, to_scene));
         });
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);
@@ -1160,6 +1193,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
     const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
+    const std::size_t had = automation_at(project_, from_track, from_scene);
     try {
         return editor_.edit("Copy Clip", [&] {
             if (midi) {
@@ -1169,6 +1203,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                 (void)project_.copy_clip(track_id(from_track), from_scene, track_id(to_track),
                                          to_scene);
             }
+            remark_ = left_behind(had - automation_at(project_, to_track, to_scene));
         });
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);

@@ -198,6 +198,15 @@ public:
         return sound_.changes();
     }
 
+    // See ClipPlayer.
+    [[nodiscard]] std::span<const ClipPart>
+    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+          std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
+        EVENFLOW_REALTIME
+    {
+        return sound_.parts(block, clips, first, frames, seconds_per_frame, into);
+    }
+
     // For the UI: what plays, what waits, and how long after the block begun it comes.
     [[nodiscard]] bool idle() const noexcept { return sound_.idle(); }
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME

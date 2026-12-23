@@ -17,6 +17,7 @@ add_library(evenflow_engine
     src/block_renderer.cpp
     src/built_in_effect.cpp
     src/chain.cpp
+    src/clip_places.cpp
     src/clip_player.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp

@@ -6,6 +6,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <variant>
 
 namespace evenflow::engine {
@@ -367,6 +368,21 @@ std::vector<DestinationValues::Index> DestinationValues::add_lane(const Automati
         if (destination.id == lane.destination) {
             destination.lane.emplace(LanePlace{
                 .player = AutomationPlayer(lane.shared_points(), destination.range)});
+            places.push_back(n);
+        }
+    }
+    return places;
+}
+
+std::vector<DestinationValues::Index>
+DestinationValues::add_clip_automation(const ModulationDestination& destination,
+                                       const std::vector<AutomationPlayer::OfClip>& clips)
+{
+    std::vector<Index> places;
+    for (Index n = 0; n < destinations_.size(); ++n) {
+        if (destinations_[n].id == destination) {
+            destinations_[n].clips.emplace(
+                LanePlace{.player = AutomationPlayer(clips, destinations_[n].range)});
             places.push_back(n);
         }
     }
@@ -779,6 +795,9 @@ void DestinationValues::reserve_block(std::size_t frames)
         if (destination.lane) {
             destination.lane->player.reserve(destination.lateness, frames);
         }
+        if (destination.clips) {
+            destination.clips->player.reserve(destination.lateness, frames);
+        }
         if (destination.hears_voices) {
             destination.travels.resize(std::max(frames, destination.travels.size()));
         }
@@ -798,6 +817,14 @@ void DestinationValues::set_lane_counts(Index destination, bool counts,
 {
     if (destinations_[destination].lane) {
         destinations_[destination].lane->player.set_counts(counts, from);
+    }
+}
+
+void DestinationValues::set_clip_parts(Index destination,
+                                       std::span<const ClipPart> parts) noexcept EVENFLOW_REALTIME
+{
+    if (destinations_[destination].clips) {
+        destinations_[destination].clips->parts = parts;
     }
 }
 
@@ -1696,64 +1723,115 @@ void DestinationValues::reach_all() noexcept EVENFLOW_REALTIME
     reach(std::numeric_limits<std::size_t>::max());
 }
 
-void DestinationValues::run_lane(Destination& destination, std::size_t frames,
-                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+double DestinationValues::run_lane(Destination& destination, LanePlace& lane,
+                                   std::size_t frames, std::size_t change_frames) noexcept
+    EVENFLOW_REALTIME
 {
-    LanePlace& lane = *destination.lane;
-    const DestinationRange& range = destination.range;
     double* const values = destination.values.data();
     const std::size_t first = destination.lateness + frames;
-    // From one step to another there is nothing in between.
-    const std::size_t change_frames = range.steps > 1 ? 0 : ramp_frames;
-    lane.jump_count = 0;
     for (std::size_t n = 0; n < frames; ++n) {
         const AutomationPlayer::Moment moment = lane.player.ago(first - n);
+        const double share_before = lane.share.value();
         lane.share.set_target(moment.counts ? 1.0 : 0.0, change_frames);
-        const double control = values[n];
-        values[n] += lane.share.next() * (moment.travel - control);
-        lane.added = values[n] - control;
-        if (moment.jumps && moment.counts && !range.smoothed
+        const double before = values[n];
+        values[n] += lane.share.next() * (moment.travel - before);
+        lane.added = values[n] - before;
+        // Of clips also where one lets go.
+        if (moment.jumps && (moment.counts || share_before != 0.0) && !destination.range.smoothed
             && lane.jump_count < lane.jumps.size()) {
             lane.jumps[lane.jump_count++] = n;
         }
     }
+    return 1.0 - lane.share.value();
+}
+
+DestinationValues::Part DestinationValues::part_of(LanePlace& lane, std::size_t first,
+                                                   std::size_t change_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    lane.jump_count = 0;
+    const AutomationPlayer::Moment now = lane.player.ago(1);
+    if (!lane.player.stood_for(first)) {
+        return Part::some;
+    }
+    if (!now.counts) {
+        lane.share.set_target(0.0, change_frames);
+        if (lane.share.settled() && lane.share.value() == 0.0) {
+            lane.added = 0.0;
+            return Part::none;
+        }
+    }
+    return now.counts && lane.share.settled() && lane.share.value() == 1.0 ? Part::whole
+                                                                           : Part::some;
+}
+
+std::span<const std::size_t> DestinationValues::jumps_of(Destination& destination) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!destination.clips) {
+        return destination.lane
+                   ? std::span<const std::size_t>(destination.lane->jumps)
+                         .first(destination.lane->jump_count)
+                   : std::span<const std::size_t>{};
+    }
+    LanePlace& all = *destination.clips;
+    if (destination.lane) {
+        const LanePlace& lane = *destination.lane;
+        for (std::size_t n = 0; n < lane.jump_count && all.jump_count < all.jumps.size(); ++n) {
+            all.jumps[all.jump_count++] = lane.jumps[n];
+        }
+        const auto end = all.jumps.begin() + static_cast<std::ptrdiff_t>(all.jump_count);
+        std::sort(all.jumps.begin(), end);
+        all.jump_count =
+            static_cast<std::size_t>(std::unique(all.jumps.begin(), end) - all.jumps.begin());
+    }
+    return std::span<const std::size_t>(all.jumps).first(all.jump_count);
 }
 
 void DestinationValues::run(Destination& destination, std::size_t frames,
                             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
-    // Whether the Lane has a part in it: one that rests, and has done so for as long as it is
-    // heard late, leaves the control alone.
-    bool automated = false;
+    // Whether the Lane and the clips have a part in it: one that rests, and has done so for as
+    // long as it is heard late, leaves the control alone. From one step to another there is
+    // nothing in between, and a clip takes over a value that is not smoothed at once (CLA-4).
+    const std::size_t lane_frames = destination.range.steps > 1 ? 0 : ramp_frames;
+    const std::size_t clip_frames = destination.range.smoothed ? lane_frames : 0;
+    const std::size_t heard = destination.lateness + frames;
+    Part of_lane = Part::none;
+    Part of_clips = Part::none;
     if (destination.lane) {
-        LanePlace& lane = *destination.lane;
-        lane.player.run(frames, time_, ramp_frames);
-        const std::size_t first = destination.lateness + frames;
-        const AutomationPlayer::Moment now = lane.player.ago(1);
-        const bool stands = lane.player.stood_for(first);
-        if (stands && !now.counts) {
-            lane.share.set_target(0.0, destination.range.steps > 1 ? 0 : ramp_frames);
-        }
-        automated = !stands || now.counts || !lane.share.settled() || lane.share.value() != 0.0;
-        if (!automated) {
+        destination.lane->player.run(frames, time_, ramp_frames);
+        of_lane = part_of(*destination.lane, heard, lane_frames);
+    }
+    if (destination.clips) {
+        destination.clips->player.run(frames, std::exchange(destination.clips->parts, {}),
+                                      ramp_frames);
+        of_clips = part_of(*destination.clips, heard, clip_frames);
+    }
+    const bool automated = of_lane != Part::none || of_clips != Part::none;
+    if ((of_clips == Part::whole || (of_clips == Part::none && of_lane == Part::whole))
+        && destination.offsets.empty() && !destination.mapping && destination.hand.idle()
+        && destination.leaving.settled() && destination.leaving.value() == 0.0) {
+        // It stands still, and there is nothing else.
+        LanePlace& set_by = of_clips == Part::whole ? *destination.clips : *destination.lane;
+        const double travel = set_by.player.ago(1).travel;
+        destination.base_ramp.set_target(destinations_[destination.control].base, 0);
+        double before = destination.range.travel_of(destination.base_ramp.value());
+        if (destination.lane && of_clips == Part::whole) {
+            // Where it would be if the clip let go.
+            LanePlace& lane = *destination.lane;
+            const AutomationPlayer::Moment under = lane.player.ago(destination.lateness + 1);
+            lane.share.set_target(under.counts ? 1.0 : 0.0, 0);
+            before += lane.share.value() * (under.travel - before);
             lane.added = 0.0;
-            lane.jump_count = 0;
-        } else if (stands && now.counts && lane.share.settled() && lane.share.value() == 1.0
-                   && destination.offsets.empty() && !destination.mapping
-                   && destination.hand.idle()
-                   && destination.leaving.settled() && destination.leaving.value() == 0.0) {
-            // It stands still, and there is nothing else.
-            destination.base_ramp.set_target(destinations_[destination.control].base, 0);
-            lane.added =
-                now.travel - destination.range.travel_of(destination.base_ramp.value());
-            lane.jump_count = 0;
-            const double value = destination.range.value_at(now.travel);
-            destination.hand.last = now.travel;
-            destination.base_shown.publish(value);
-            destination.shown.publish(value);
-            destination.block = {.value = value, .modulated = true};
-            return;
         }
+        set_by.added = travel - before;
+        const double value = destination.range.value_at(travel);
+        destination.hand.last = travel;
+        destination.base_shown.publish(value);
+        destination.shown.publish(value);
+        destination.block = {.value = value, .modulated = true};
+        return;
     }
     GainRamp& base = destination.base_ramp;
     GainRamp& leaving = destination.leaving;
@@ -1797,8 +1875,14 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] = range.travel_of(base.next());
         }
     }
-    if (automated) {
-        run_lane(destination, frames, ramp_frames);
+    if (of_lane != Part::none) {
+        (void)run_lane(destination, *destination.lane, frames, lane_frames);
+    }
+    if (of_clips != Part::none) {
+        const double rest = run_lane(destination, *destination.clips, frames, clip_frames);
+        if (destination.lane) {
+            destination.lane->added *= rest;
+        }
     }
     if (destination.hears_voices) {
         std::copy_n(values, frames, destination.travels.data());
@@ -1824,6 +1908,9 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         mapping.added = values[frames - 1] - control;
         if (destination.lane) {
             destination.lane->added *= rest; // what of it is still heard
+        }
+        if (destination.clips) {
+            destination.clips->added *= rest;
         }
     }
     if (driven) {
@@ -1882,10 +1969,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     }
     destination.block = {
         .steady = false, .values = values, .clamped = clamped, .modulated = true};
-    if (destination.lane) {
-        destination.block.jumps =
-            std::span(destination.lane->jumps).first(destination.lane->jump_count);
-    }
+    destination.block.jumps = jumps_of(destination);
     destination.shown.publish(values[frames - 1]);
 }
 
@@ -1973,7 +2057,8 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
 {
     const Destination& asked = destinations_[destination];
-    return asked.offsets.empty() && !asked.mapping && !asked.lane && asked.leaving.settled()
+    return asked.offsets.empty() && !asked.mapping && !asked.lane && !asked.clips
+           && asked.leaving.settled()
            && asked.leaving.value() == 0.0;
 }
 
@@ -2068,19 +2153,22 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             undriven += old.added;
         }
     }
-    if (lane) {
-        lane->share.set_target(0.0, 0);
-    }
-    if (previous.lane) {
-        const LanePlace& old = *previous.lane;
-        if (lane) {
-            lane->player.take_over_from(old.player);
-            lane->share = old.share;
-            lane->added = old.added;
-        } else {
-            undriven += old.added;
-        }
-    }
+    const auto go_on = [&undriven](std::optional<LanePlace>& now,
+                                   const std::optional<LanePlace>& old) noexcept
+        EVENFLOW_REALTIME {
+            if (now) {
+                now->share.set_target(0.0, 0);
+            }
+            if (now && old) {
+                now->player.take_over_from(old->player);
+                now->share = old->share;
+                now->added = old->added;
+            } else if (old) {
+                undriven += old->added;
+            }
+        };
+    go_on(lane, previous.lane);
+    go_on(clips, previous.clips);
     if (driven() && (hand.holds || !previous.hand.holds)) {
         hand.take_over_from(previous.hand);
         base_shown = previous.base_shown;

@@ -1710,7 +1710,7 @@ void GridView::finish_drag(juce::Point<int> point)
         const std::string problem =
             drag.copy ? model_.copy_clip(*track, *scene, target->track, target->scene)
                       : model_.move_clip(*track, *scene, target->track, target->scene);
-        show_message(problem);
+        show_message(problem.empty() ? model_.take_remark() : problem);
         if (problem.empty()) {
             model_.select_slot(target->track, target->scene);
         }
@@ -2397,7 +2397,7 @@ void GridView::move_by(juce::Point<int> way)
         const std::size_t track = all[static_cast<std::size_t>(column)];
         const std::string problem = model_.move_clip(now.track, now.scene, track,
                                                      static_cast<std::size_t>(scene));
-        show_message(problem);
+        show_message(problem.empty() ? model_.take_remark() : problem);
         if (problem.empty()) {
             model_.select_slot(track, static_cast<std::size_t>(scene));
             reveal_track(track);

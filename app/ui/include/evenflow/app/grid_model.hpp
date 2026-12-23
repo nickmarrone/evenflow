@@ -365,6 +365,9 @@ public:
     // Move or copy a clip to another Slot, replacing any clip there. Return
     // an empty string, or a message for the user saying why the clip was
     // refused (an audio clip on a MIDI Track, or a MIDI clip on an Audio Track).
+    // What the user is to know of a clip that was moved or copied: that some of its automation
+    // stayed behind (CLA-6). Once; empty for nothing.
+    [[nodiscard]] std::string take_remark() { return std::exchange(remark_, {}); }
     std::string move_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
                           std::size_t to_scene);
     std::string copy_clip(std::size_t from_track, std::size_t from_scene, std::size_t to_track,
@@ -551,6 +554,7 @@ private:
     std::optional<std::pair<engine::TrackId, engine::ClipId>> pressed_; // its launch control
 
     ProjectEditor& editor_;
+    std::string remark_; // take_remark()
     engine::Project& project_;
     engine::Engine& engine_;
 };

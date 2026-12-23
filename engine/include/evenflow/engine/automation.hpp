@@ -65,6 +65,21 @@ private:
     std::shared_ptr<const AutomationPoints> points_;
 };
 
+// An envelope in a clip of a Slot (CLA-1): it sets the Base Value of a Destination on the clip's
+// Track while the clip plays.
+struct ClipAutomation {
+    // How many ticks of its points a second has in an audio clip that is not stretched (CLA-2).
+    static constexpr Tick ticks_per_second = 2 * ticks_per_quarter_note;
+
+    // Its points are at places in the clip.
+    AutomationLane curve;
+    // Without one, it goes round with the clip's loop. With one, above 0, it goes round by
+    // itself, from where the clip starts to play, which is its tick 0.
+    std::optional<Tick> length{};
+
+    friend bool operator==(const ClipAutomation&, const ClipAutomation&) = default;
+};
+
 // Whether a Destination of this kind can have a Lane (AUT-2): not a voice's pitch, which has no
 // value of its own.
 [[nodiscard]] bool can_be_automated(const ModulationDestination& destination) noexcept;

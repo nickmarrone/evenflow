@@ -1690,3 +1690,32 @@ TEST_CASE("The next change counts clips that start on the Timeline, and tracks t
     REQUIRE(next.has_value());
     CHECK(next->what == "Back to Timeline");
 }
+
+TEST_CASE("A clip that leaves automation behind on its way to another track says so",
+          "[app][CLA-6]")
+{
+    App app;
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    grid.add_midi_track("Notes");
+    grid.add_midi_track("Others");
+    const TrackId notes = app.project.tracks()[1].id;
+    const ClipId clip = app.project.create_midi_clip(notes, 0).id;
+    app.project.set_clip_automation(clip, evenflow::engine::TrackPanDestination{notes},
+                                    {{.tick = 0, .value = 0.5}});
+    CHECK(grid.copy_clip(1, 0, 2, 0).empty());
+    CHECK(grid.take_remark().empty());
+    const auto level =
+        app.project.add_device(notes, evenflow::engine::CvLevelDevice{.output = "Mod"});
+    app.project.set_clip_automation(clip, evenflow::engine::CvLevelDestination{level},
+                                    {{.tick = 0, .value = 1.0}});
+    CHECK(grid.copy_clip(1, 0, 1, 1).empty());
+    CHECK(grid.take_remark().empty());
+    CHECK(grid.copy_clip(1, 0, 2, 0).empty());
+    CHECK_THAT(grid.take_remark(), ContainsSubstring("stayed behind"));
+    CHECK(grid.take_remark().empty());
+    CHECK_THAT(grid.put_clips(grid.copied(1, 0), 2, 1), ContainsSubstring("stayed behind"));
+    CHECK(grid.move_clip(1, 0, 2, 2).empty());
+    CHECK_THAT(grid.take_remark(), ContainsSubstring("stayed behind"));
+    CHECK(app.project.clip_automation(clip).size() == 1);
+}

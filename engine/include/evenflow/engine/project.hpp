@@ -177,6 +177,9 @@ struct AudioClip {
     // file. This is where all was before, for when it is turned round again.
     std::optional<ClipPositions> reversed{};
 
+    // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
+    std::vector<ClipAutomation> automation{};
+
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
     [[nodiscard]] double pitch_scale() const;
@@ -245,6 +248,8 @@ struct MidiClip {
     std::optional<Colour> colour{};
     // For display only (AUD-47); empty: the Project's.
     std::optional<TimeSignature> time_signature{};
+    // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
+    std::vector<ClipAutomation> automation{};
 
     // Where the region ends: `end`, or the clip's length.
     [[nodiscard]] Tick region_end() const noexcept { return end.value_or(length); }
@@ -1571,6 +1576,15 @@ public:
     void set_automation(const ModulationDestination& destination, AutomationPoints points);
     // Takes away every Lane.
     void clear_automation() noexcept { lanes_.clear(); }
+    // Gives the clip, which is in a Slot, these points for a Destination on its own Track
+    // (CLA-1) in place of what it had; none takes them away. With a `length`, above 0, they go
+    // round by themselves. Refuses what set_automation() does.
+    void set_clip_automation(ClipId clip, const ModulationDestination& destination,
+                             AutomationPoints points,
+                             std::optional<Tick> length = std::nullopt);
+    [[nodiscard]] const std::vector<ClipAutomation>& clip_automation(ClipId clip) const;
+    // Whether any clip has some for the Destination.
+    [[nodiscard]] bool has_clip_automation(const ModulationDestination& destination) const noexcept;
 
     // ---- Controls in Perform (PRJ-43) ---------------------------------------
 
@@ -1670,6 +1684,12 @@ private:
     // What the `copies` show in Perform goes to their own controls.
     void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
+    // The clip in the Slot has come from another Track: its Clip Automation is of the same
+    // settings here, without that of what this Track does not have (CLA-6).
+    void settle_clip_automation(Slot& slot, TrackId track);
+    // The clip's Clip Automation, with what is not in the document any more or no longer on the
+    // Track left out.
+    void drop_loose_clip_automation();
     // Copies the Lanes that `copy_of` gives another Destination, which has none yet.
     void copy_lanes(const std::vector<AutomationLane>& originals,
                     const std::function<std::optional<ModulationDestination>(

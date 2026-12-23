@@ -4,6 +4,7 @@
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/automation_span.hpp>
 
 #include <evenflow/engine/preset.hpp>
 #include <evenflow/engine/audio_file.hpp>
@@ -1376,6 +1377,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
     to.push_back(std::move(*moved));
     from.erase(moved);
     settle_perform_controls();
+    drop_loose_clip_automation();
 }
 
 namespace {
@@ -1926,6 +1928,7 @@ void Project::drop_loose_amounts()
         amounts_.erase(found);
     }
     std::erase_if(lanes_, [this](const AutomationLane& lane) { return !has(lane.destination); });
+    drop_loose_clip_automation();
     settle_perform_controls();
 }
 
@@ -1974,6 +1977,147 @@ void Project::set_automation(const ModulationDestination& destination, Automatio
         *found = std::move(lane);
     } else {
         lanes_.push_back(std::move(lane));
+    }
+}
+
+namespace {
+
+std::vector<ClipAutomation>& automation_in(Slot& slot)
+{
+    return slot.clip ? slot.clip->automation : slot.midi_clip->automation;
+}
+
+// How many of the clip's places a file's frame lasts, in a clip that is not stretched.
+double places_per_frame(const AudioClip& clip)
+{
+    const std::uint32_t rate = clip.audio ? clip.audio->sample_rate() : 48000;
+    return static_cast<double>(ClipAutomation::ticks_per_second) / static_cast<double>(rate);
+}
+
+// Puts each point at the place that `to` gives for its own. Those that would come before the
+// clip's first tick are at it, the last one's value counting.
+template <typename To>
+void move_points(AutomationLane& curve, const To& to)
+{
+    AutomationPoints moved = curve.points();
+    for (AutomationPoint& point : moved) {
+        point.tick = std::max<Tick>(to(point.tick), 0);
+    }
+    AutomationPoints kept;
+    for (const AutomationPoint& point : moved) {
+        if (kept.size() > 1 && kept[kept.size() - 2].tick == point.tick) {
+            kept.erase(kept.end() - (point.tick == 0 ? 2 : 1));
+        }
+        kept.push_back(point);
+    }
+    curve = AutomationLane(curve.destination, std::move(kept));
+}
+
+// Moves every point of what goes round with the clip: a length of its own begins where the clip
+// does.
+template <typename To>
+void move_places(AudioClip& clip, const To& to)
+{
+    for (ClipAutomation& automation : clip.automation) {
+        if (!automation.length) {
+            move_points(automation.curve, to);
+        }
+    }
+}
+
+} // namespace
+
+void Project::settle_clip_automation(Slot& slot, TrackId track)
+{
+    if (slot.empty()) {
+        return;
+    }
+    std::vector<ClipAutomation> kept;
+    for (ClipAutomation& automation : automation_in(slot)) {
+        if (track_of(automation.curve.destination) != track) {
+            const auto here = on_track(automation.curve.destination, track);
+            if (!here) {
+                continue;
+            }
+            automation.curve.destination = *here;
+        }
+        if (has(automation.curve.destination)) {
+            kept.push_back(std::move(automation));
+        }
+    }
+    automation_in(slot) = std::move(kept);
+}
+
+void Project::drop_loose_clip_automation()
+{
+    for (Track& track : tracks_) {
+        for (Slot& slot : track.slots) {
+            if (!slot.empty()) {
+                std::erase_if(automation_in(slot), [&](const ClipAutomation& automation) {
+                    return !has(automation.curve.destination)
+                           || track_of(automation.curve.destination) != track.id;
+                });
+            }
+        }
+    }
+}
+
+const std::vector<ClipAutomation>& Project::clip_automation(ClipId clip) const
+{
+    const ClipPlace place = where_is(clip);
+    return place.audio != nullptr ? place.audio->automation : place.midi->automation;
+}
+
+bool Project::has_clip_automation(const ModulationDestination& destination) const noexcept
+{
+    const std::optional<TrackId> on = track_of(destination);
+    const auto track = on ? std::ranges::find(tracks_, *on, &Track::id) : tracks_.end();
+    return track != tracks_.end()
+           && std::ranges::any_of(track->slots, [&destination](const Slot& slot) {
+                  return !slot.empty()
+                         && std::ranges::any_of(
+                             slot.clip ? slot.clip->automation : slot.midi_clip->automation,
+                             [&destination](const ClipAutomation& automation) {
+                                 return automation.curve.destination == destination;
+                             });
+              });
+}
+
+void Project::set_clip_automation(ClipId clip, const ModulationDestination& destination,
+                                  AutomationPoints points, std::optional<Tick> length)
+{
+    const ClipPlace place = where_is(clip);
+    if (place.timeline != nullptr) {
+        throw std::invalid_argument("Project: a clip on the Timeline has no Clip Automation");
+    }
+    if (!has(destination) || track_of(destination) != place.track) {
+        throw std::out_of_range("Project: no such Destination on the clip's track");
+    }
+    if (length && *length <= 0) {
+        throw std::invalid_argument("Project: a length is above 0");
+    }
+    for (AutomationPoint& point : points) {
+        point.value = kept_range_end(destination, point.value);
+    }
+    if (const auto refused = points_refusal(*this, destination, points)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    std::vector<ClipAutomation>& all = automation_in(slot(place.track, place.scene));
+    const auto found = std::ranges::find(all, destination, [](const ClipAutomation& automation) {
+        return automation.curve.destination;
+    });
+    if (points.empty()) {
+        if (found != all.end()) {
+            all.erase(found);
+        }
+        return;
+    }
+    ClipAutomation automation{.curve = AutomationLane(destination, std::move(points)),
+                              .length = length};
+    if (found != all.end()) {
+        *found = std::move(automation);
+    } else {
+        all.push_back(std::move(automation));
     }
 }
 
@@ -2417,6 +2561,19 @@ void Project::copy_amounts(const RenewedIds& renewed,
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
     copy_lanes(from.lanes_, redirected);
     for (Track& copy : copies) {
+        for (Slot& slot : copy.slots) {
+            if (slot.empty()) {
+                continue;
+            }
+            std::vector<ClipAutomation> kept;
+            for (ClipAutomation& automation : automation_in(slot)) {
+                if (const auto on_copy = redirected(automation.curve.destination)) {
+                    automation.curve.destination = *on_copy;
+                    kept.push_back(std::move(automation));
+                }
+            }
+            automation_in(slot) = std::move(kept);
+        }
         std::vector<ModulationDestination> own;
         for (const ModulationDestination& shown : copy.perform_controls) {
             if (const auto on_copy = redirected(shown)) {
@@ -2683,6 +2840,7 @@ void Project::move_clip(TrackId from_track, std::size_t from_scene, TrackId to_t
         to.midi_clip = std::move(from.midi_clip);
         from.clip.reset();
         from.midi_clip.reset();
+        settle_clip_automation(to, to_track);
     }
 }
 
@@ -2694,6 +2852,7 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
     require_audio_track(find_track(tracks_, to_track));
     AudioClip copy = copy_of(source);
     to.clip = std::move(copy);
+    settle_clip_automation(to, to_track);
     return *to.clip;
 }
 
@@ -2705,6 +2864,7 @@ const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_sce
     require_midi_track(find_track(tracks_, to_track));
     MidiClip copy = copy_of(source);
     to.midi_clip = std::move(copy);
+    settle_clip_automation(to, to_track);
     return *to.midi_clip;
 }
 
@@ -3165,6 +3325,16 @@ void Project::settle(ClipId id, Tick end_before)
     drop_loose_crossfades(track);
 }
 
+namespace {
+
+// The Lanes do its work on the Timeline (CLA-5).
+void drop_clip_automation(TimelineClip& placed)
+{
+    (placed.clip ? placed.clip->automation : placed.midi_clip->automation).clear();
+}
+
+} // namespace
+
 ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
 {
     const ClipPlace from = where_is(clip);
@@ -3185,6 +3355,7 @@ ClipId Project::copy_to_timeline(ClipId clip, TrackId track, Tick position)
         throw std::invalid_argument("Project: there is a clip on the Timeline already");
     }
     copy = copy_of(copy);
+    drop_clip_automation(copy);
     const ClipId id = copy.id();
     on.timeline.insert(next, std::move(copy));
     return id;
@@ -3223,6 +3394,7 @@ ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip
     const ClipId id = copy.id();
     target.clip = std::move(copy.clip);
     target.midi_clip = std::move(copy.midi_clip);
+    settle_clip_automation(target, track);
     return id;
 }
 
@@ -3295,6 +3467,7 @@ void require_kind(const Track& track, const TimelineClip& clip)
 
 void Project::put_on_timeline(Track& track, TimelineClip clip)
 {
+    drop_clip_automation(clip);
     clear_span(track.timeline, clip.position, clip.end(tempo_), tempo_,
                [this] { return ClipId{new_id()}; });
     const auto next =
@@ -3652,6 +3825,18 @@ void Project::set_clip_stretch(ClipId id, bool stretch)
         }
         fit(clip, {});
     }
+    if (clip.stretch != stretch && !clip.automation.empty()) {
+        // It stays at the same sound (CLA-2).
+        const double by_frame = places_per_frame(clip);
+        const std::uint32_t rate = clip.audio ? clip.audio->sample_rate() : 48000;
+        const AnchorMap map(clip.anchors, 1.0, frames_per_tick(rate, clip.source_tempo));
+        std::size_t hint = 0;
+        move_places(clip, [&](Tick at) {
+            return static_cast<Tick>(std::llround(
+                stretch ? map.tick_at(static_cast<double>(at) / by_frame)
+                        : map.frame_at(static_cast<double>(at), hint) * by_frame));
+        });
+    }
     clip.stretch = stretch;
     if (!stretch) {
         keep_length(id, false);
@@ -3787,7 +3972,15 @@ void Project::reverse_clip(ClipId id)
         reverse(*there);
         return;
     }
+    const auto start = [&clip] {
+        return clip.stretch ? static_cast<double>(clip.start_tick)
+                            : static_cast<double>(clip.start) * places_per_frame(clip);
+    };
+    const double before = start();
     reverse(clip);
+    // What is heard is turned round, and the automation goes on as it did.
+    const Tick by = static_cast<Tick>(std::llround(start() - before));
+    move_places(clip, [by](Tick at) { return at + by; });
 }
 
 void Project::set_clip_active(ClipId id, bool active)
@@ -4334,6 +4527,16 @@ std::size_t bytes_of(const Track& head) noexcept
     return bytes;
 }
 
+std::size_t bytes_of(const std::vector<ClipAutomation>& all) noexcept
+{
+    std::size_t bytes = all.capacity() * sizeof(ClipAutomation);
+    for (const ClipAutomation& automation : all) {
+        bytes += sizeof(AutomationPoints)
+                 + automation.curve.points().capacity() * sizeof(AutomationPoint);
+    }
+    return bytes;
+}
+
 // Of a Slot or a clip on the Timeline.
 template <typename Holder>
 std::size_t bytes_of_clip(const Holder& slot) noexcept
@@ -4341,11 +4544,13 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
     std::size_t bytes = sizeof(Holder);
     if (slot.clip) {
         bytes += bytes_of(slot.clip->name) + slot.clip->file.native().capacity()
-                 + slot.clip->anchors.capacity() * sizeof(Anchor);
+                 + slot.clip->anchors.capacity() * sizeof(Anchor)
+                 + bytes_of(slot.clip->automation);
     }
     if (slot.midi_clip) {
         bytes += bytes_of(slot.midi_clip->name)
-                 + slot.midi_clip->notes.capacity() * sizeof(MidiNote);
+                 + slot.midi_clip->notes.capacity() * sizeof(MidiNote)
+                 + bytes_of(slot.midi_clip->automation);
     }
     return bytes;
 }
