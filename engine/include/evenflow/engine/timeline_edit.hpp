@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace evenflow::engine {
@@ -77,5 +78,14 @@ struct ClipPath {
     Tick position = 0;
 };
 [[nodiscard]] ClipPath path_of(const TimelineClip& clip, const TempoMap& song);
+
+// The tempo changes of `song` with those of the clip over its length (TMP-13), so that it plays
+// at its own speed: one from each of its Anchors to the next, and again each time it loops. What
+// is before it and after it stays as it was. Or why there are none.
+struct TakenTempo {
+    std::vector<TempoChange> changes;
+    std::string refusal;
+};
+[[nodiscard]] TakenTempo tempo_taken_from(const TimelineClip& clip, const TempoMap& song);
 
 } // namespace evenflow::engine

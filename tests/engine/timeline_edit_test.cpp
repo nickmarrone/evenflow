@@ -12,7 +12,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -605,4 +607,106 @@ TEST_CASE("An empty clip is made on the Timeline of a MIDI Track", "[engine][TED
     CHECK(book.clips()[0].clip.midi()->notes.empty());
     CHECK_THROWS_AS(book.project.create_midi_clip_at(book.track, bar, 0), std::invalid_argument);
     CHECK_THROWS_AS(book.project.create_midi_clip_at(book.audio, bar, bar), IncompatibleSlot);
+}
+
+TEST_CASE("A clip gives the song its tempo over its length, from Anchor to Anchor",
+          "[engine][TMP-13]")
+{
+    TimelineClip placed;
+    placed.position = 4 * bar;
+    AudioClip audio;
+    audio.name = "Drums";
+    audio.audio = std::make_shared<const AudioData>(
+        48'000, std::vector<std::vector<float>>{std::vector<float>(480'000, 0.1F)});
+    audio.stretch = true;
+    // A bar at 120 BPM lasts 96 000 frames: one a little faster, one a little slower.
+    audio.anchors = {{.sample = 0, .tick = 0},
+                     {.sample = 95'000, .tick = bar},
+                     {.sample = 193'000, .tick = 2 * bar},
+                     {.sample = 289'000, .tick = 3 * bar}};
+    audio.end_tick = 3 * bar;
+    placed.clip = audio;
+    const auto change = [](Tick tick, double bpm, bool ramps = false) {
+        return TempoChange{.tick = tick, .tempo = Tempo::from_bpm(bpm), .ramps = ramps};
+    };
+    const TempoMap song{Tempo::from_bpm(100.0)};
+    const auto own = [&](std::size_t n) {
+        const double seconds =
+            static_cast<double>(audio.anchors[n + 1].sample - audio.anchors[n].sample) / 48'000.0;
+        return 60.0 * 4.0 / seconds;
+    };
+
+    SECTION("one from each Anchor to the next, and the tempo of before after it")
+    {
+        const TakenTempo taken = tempo_taken_from(placed, song);
+        CHECK(taken.refusal.empty());
+        CHECK(taken.changes
+              == std::vector{change(0, 100.0), change(4 * bar, 121.26), change(5 * bar, 117.55),
+                             change(6 * bar, 120.0), change(7 * bar, 100.0)});
+        for (std::size_t n = 0; n < 3; ++n) {
+            CHECK(std::abs(taken.changes[n + 1].tempo.bpm() - own(n)) <= 0.0051);
+        }
+    }
+    SECTION("only for what it plays, on past its last Anchor, and in place of the first tempo")
+    {
+        audio.start_tick = bar + bar / 2;
+        audio.end_tick = 4 * bar;
+        placed.clip = audio;
+        placed.position = 0;
+        CHECK(tempo_taken_from(placed, song).changes
+              == std::vector{change(0, 117.55), change(bar / 2, 120.0),
+                             change(2 * bar + bar / 2, 100.0)});
+    }
+    SECTION("again each time it loops")
+    {
+        audio.loop = true;
+        audio.loop_start = bar;
+        audio.loop_length = 2 * bar;
+        placed.clip = audio;
+        placed.length = 6 * bar;
+        CHECK(tempo_taken_from(placed, song).changes
+              == std::vector{change(0, 100.0), change(4 * bar, 121.26), change(5 * bar, 117.55),
+                             change(6 * bar, 120.0), change(7 * bar, 117.55),
+                             change(8 * bar, 120.0), change(9 * bar, 117.55),
+                             change(10 * bar, 100.0)});
+    }
+    SECTION("changes under it go, and those around it stay")
+    {
+        const TempoMap changing({change(0, 100.0), change(5 * bar, 90.0), change(7 * bar, 80.0),
+                                 change(9 * bar, 70.0)},
+                                {{}});
+        CHECK(tempo_taken_from(placed, changing).changes
+              == std::vector{change(0, 100.0), change(4 * bar, 121.26), change(5 * bar, 117.55),
+                             change(6 * bar, 120.0), change(7 * bar, 80.0), change(9 * bar, 70.0)});
+    }
+    SECTION("a ramp stops at the clip, and goes on behind it")
+    {
+        const TempoMap ramp({change(0, 100.0, true), change(10 * bar, 200.0)}, {{}});
+        const TakenTempo taken = tempo_taken_from(placed, ramp);
+        REQUIRE(taken.changes.size() == 7);
+        CHECK(taken.changes[0] == change(0, 100.0, true));
+        CHECK(taken.changes[1].tick == 4 * bar - TempoMap::step);
+        CHECK(taken.changes[5].tick == 7 * bar);
+        CHECK(taken.changes[5].ramps);
+        const TempoMap after(taken.changes, {{}});
+        for (Tick tick = 0; tick < 10 * bar; tick += bar / 4) {
+            if (tick < 4 * bar || tick >= 7 * bar) {
+                CAPTURE(tick);
+                CHECK(std::abs(after.tempo_at(tick).bpm() - ramp.tempo_at(tick).bpm()) < 0.05);
+            }
+        }
+    }
+    SECTION("not without a tempo, or with one that a song cannot have")
+    {
+        audio.anchors[2].sample = 95'100;
+        placed.clip = audio;
+        CHECK(tempo_taken_from(placed, song).refusal.find("BPM") != std::string::npos);
+        audio.stretch = false;
+        placed.clip = audio;
+        CHECK_FALSE(tempo_taken_from(placed, song).refusal.empty());
+        audio.stretch = true;
+        audio.audio = nullptr;
+        placed.clip = audio;
+        CHECK_FALSE(tempo_taken_from(placed, song).refusal.empty());
+    }
 }

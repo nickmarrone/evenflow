@@ -6,13 +6,17 @@
 #include <evenflow/engine/stretch.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace evenflow::engine {
 namespace {
@@ -408,6 +412,119 @@ void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, const T
         }
     }
     timeline = std::move(left);
+}
+
+namespace {
+
+// A tempo that an audio clip has from one of its ticks on.
+struct OwnTempo {
+    Tick from = 0;
+    double bpm = 0.0;
+};
+
+// From each Anchor to the next; before the first and after the last it goes on as beside them.
+std::vector<OwnTempo> own_tempos(const AudioClip& clip)
+{
+    if (clip.anchors.size() < 2) {
+        return {{.from = 0, .bpm = clip.source_tempo.bpm()}};
+    }
+    const double per_minute = 60.0 * static_cast<double>(clip.audio->sample_rate())
+                              / static_cast<double>(ticks_per_quarter_note);
+    std::vector<OwnTempo> tempos;
+    for (std::size_t n = 0; n + 1 < clip.anchors.size(); ++n) {
+        const Anchor& from = clip.anchors[n];
+        const Anchor& to = clip.anchors[n + 1];
+        tempos.push_back({.from = from.tick,
+                          .bpm = per_minute * static_cast<double>(to.tick - from.tick)
+                                 / static_cast<double>(to.sample - from.sample)});
+    }
+    return tempos;
+}
+
+std::string words(double bpm)
+{
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), "%.2f", bpm);
+    return text.data();
+}
+
+} // namespace
+
+TakenTempo tempo_taken_from(const TimelineClip& clip, const TempoMap& song)
+{
+    const AudioClip* const audio = clip.clip.audio();
+    if (audio == nullptr || !audio->stretch) {
+        return {.changes = {}, .refusal = "Only an audio clip with Stretch on has a tempo to take."};
+    }
+    if (audio->offline() || audio->anchors.empty()) {
+        return {.changes = {}, .refusal = "The file of this clip is missing, so its tempo is not known."};
+    }
+    const ClipPath path = path_of(clip, song);
+    const Tick begin = clip.position;
+    const Tick end = begin + path.lasts;
+    if (end <= begin) {
+        return {.changes = {}, .refusal = "This clip has no length."};
+    }
+
+    // Through what it plays, round its loop as often as it goes.
+    const std::vector<OwnTempo> own = own_tempos(*audio);
+    std::vector<TempoChange> taken;
+    Tick at = path.start;
+    for (Tick now = begin; now < end;) {
+        const Tick stop = path.loops ? std::min(at + (end - now), path.loop_end) : at + (end - now);
+        auto next = std::ranges::upper_bound(own, at, {}, &OwnTempo::from);
+        auto tempo = next == own.begin() ? next : std::prev(next);
+        const Tick pass = now - at;
+        for (bool entered = true; entered || tempo->from < stop; entered = false) {
+            const double hundredths = std::round(tempo->bpm * 100.0);
+            if (!(hundredths >= Tempo::min_hundredths_of_bpm
+                  && hundredths <= Tempo::max_hundredths_of_bpm)) {
+                return {.changes = {},
+                        .refusal = "This clip has a tempo of " + words(tempo->bpm)
+                                   + " BPM, and a tempo is from 20 to 999 BPM."};
+            }
+            const Tempo rounded =
+                Tempo::from_hundredths_of_bpm(static_cast<std::int32_t>(hundredths));
+            // Where it only loops, at the same speed, there is nothing to say.
+            if (!entered || taken.empty() || taken.back().tempo != rounded) {
+                taken.push_back({.tick = pass + std::max(at, tempo->from), .tempo = rounded});
+            }
+            if (++tempo == own.end()) {
+                break;
+            }
+        }
+        if (stop <= at) {
+            break; // a loop of nothing
+        }
+        now += stop - at;
+        at = path.loop_begin;
+    }
+
+    const std::vector<TempoChange>& before = song.tempos();
+    const auto covered = std::ranges::lower_bound(before, begin, {}, &TempoChange::tick);
+    const auto after = std::ranges::lower_bound(before, end, {}, &TempoChange::tick);
+    TakenTempo result;
+    result.changes.assign(before.begin(), covered);
+    if (covered != before.begin() && std::prev(covered)->ramps && covered != before.end()) {
+        // It goes up to the clip as it did, and no longer to what comes with that.
+        const Tick last = begin - TempoMap::step;
+        if (last > result.changes.back().tick) {
+            result.changes.push_back({.tick = last, .tempo = song.tempo_at(last)});
+        } else {
+            result.changes.back().ramps = false;
+        }
+    }
+    result.changes.insert(result.changes.end(), taken.begin(), taken.end());
+    if (after == before.end() || after->tick > end) {
+        result.changes.push_back({.tick = end,
+                                  .tempo = song.tempo_at(end),
+                                  .ramps = after != before.end() && std::prev(after)->ramps});
+    }
+    result.changes.insert(result.changes.end(), after, before.end());
+    if (auto refused = changes_refusal(result.changes)) {
+        return {.changes = {}, .refusal = std::move(*refused)};
+    }
+    return result;
 }
 
 } // namespace evenflow::engine

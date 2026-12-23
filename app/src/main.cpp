@@ -681,6 +681,7 @@ public:
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
+    void take_tempo() { grid_.show_message(timeline_editor_.take_tempo()); }
 
     [[nodiscard]] bool can_copy()
     {
@@ -998,6 +999,7 @@ enum CommandId : juce::CommandID {
     split_command,
     crossfade_command,
     reverse_command,
+    take_tempo_command,
     crop_command,
     insert_time_command,
     remove_time_command,
@@ -1067,6 +1069,7 @@ public:
             timeline.addCommandItem(&commands_, split_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
             timeline.addCommandItem(&commands_, insert_time_command);
             timeline.addCommandItem(&commands_, remove_time_command);
@@ -1386,8 +1389,8 @@ public:
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
-                           split_command, crossfade_command, reverse_command, crop_command,
-                           insert_time_command,
+                           split_command, crossfade_command, reverse_command,
+                           take_tempo_command, crop_command, insert_time_command,
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -1615,6 +1618,13 @@ public:
                          "Edit", 0);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case take_tempo_command:
+            info.setInfo("Take the Tempo from This Clip",
+                         "Writes tempo changes over the length of the selected audio clip of the "
+                         "Timeline, so that it plays at its own speed",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
         case crop_command:
             info.setInfo("Crop",
                          "Trims the clips in a time selection to it, or a clip to what is "
@@ -1819,6 +1829,11 @@ public:
         case reverse_command:
             if (main_view() != nullptr) {
                 main_view()->reverse_clips();
+            }
+            return true;
+        case take_tempo_command:
+            if (main_view() != nullptr) {
+                main_view()->take_tempo();
             }
             return true;
         case copy_command:

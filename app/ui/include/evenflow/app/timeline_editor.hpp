@@ -131,6 +131,8 @@ public:
     std::string crossfade();
     // Turns each selected audio clip round, to play backwards or forwards again (TED-10).
     std::string reverse();
+    // Writes the tempo of the selected clip into the Timeline, over its length (TMP-13).
+    std::string take_tempo();
 
     // ---- Keys and commands ---------------------------------------------------------------
     // By steps in time, and by tracks of the same kind.
