@@ -54,6 +54,13 @@ void ValueSlider::mouseDown(const juce::MouseEvent& event)
 
 void ValueSlider::follow(double value)
 {
+    // Another number in the box would close its editor, and lose what is being typed.
+    for (const juce::Component* const child : getChildren()) {
+        if (const auto* box = dynamic_cast<const juce::Label*>(child);
+            box != nullptr && box->isBeingEdited()) {
+            return;
+        }
+    }
     if (isMouseButtonDown()) {
         if (!pressed_only_ || mark_.kind != look::Mark::range) {
             return;
