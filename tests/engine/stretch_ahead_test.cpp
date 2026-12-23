@@ -279,3 +279,54 @@ TEST_CASE("The Engine has its render threads work ahead between blocks",
     CHECK(alone.load_ahead == 0.0); // there is nobody to do it
     CHECK(helped.load_ahead > 0.0);
 }
+
+TEST_CASE("Two clips are got ready side by side and each starts at once", "[engine][PERF-1][AUD-34]")
+{
+    // The block where each clip starts costs no more than the ones around it, and it
+    // sounds as it does when it is the only one got ready.
+    constexpr std::size_t lead = 200; // blocks
+    const double ticks_per_frame = static_cast<double>(bar) / (bar_frames * 1.2);
+    const auto play = [&](bool both, std::size_t first) {
+        Rig rig;
+        const auto audio = [&](std::size_t clip) -> const AudioClipNode& {
+            return std::get<AudioClipNode>(rig.clips[clip].content);
+        };
+        AudioPlayer player;
+        std::vector<float> heard;
+        const auto block = [&](std::size_t left_of_first, std::size_t left_of_second) {
+            std::array<double, block_frames> left{};
+            std::array<double, block_frames> right{};
+            player.render(left.data(), right.data(), block_frames, fade_frames, ticks_per_frame);
+            player.feed_ahead(block_frames, ticks_per_frame);
+            if (left_of_first > 0 && (both || first == 0)) {
+                player.prepare(0, rig.clips[0].id, audio(0), block_frames,
+                               left_of_first * block_frames, ticks_per_frame);
+            }
+            if (left_of_second > 0 && (both || first == 1)) {
+                player.prepare(1, rig.clips[1].id, audio(1), block_frames,
+                               left_of_second * block_frames, ticks_per_frame);
+            }
+            for (const double sample : left) {
+                heard.push_back(static_cast<float>(sample));
+            }
+        };
+        for (std::size_t n = lead; n > 0; --n) {
+            block(n, n);
+        }
+        CHECK((player.prepared(1 - first).audio != nullptr) == both);
+        const int before = pushes;
+        player.start(rig.clips[first].id, audio(first), fade_frames);
+        CHECK(player.prepared(first).audio == nullptr);
+        CHECK((player.prepared(1 - first).audio != nullptr) == both); // still ready
+        block(0, 0);
+        CHECK(pushes - before <= 2);
+        for (std::size_t n = 0; n < 50; ++n) {
+            block(0, 0);
+        }
+        return heard;
+    };
+    for (const std::size_t first : {0U, 1U}) {
+        CAPTURE(first);
+        CHECK(play(true, first) == play(false, first));
+    }
+}

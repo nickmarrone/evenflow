@@ -40,7 +40,7 @@ struct MidiClipNode {
 // The notes of a MIDI Track's clips: at most one clip plays at a time (GRID-2).
 // A note that starts also ends, wherever the clip goes (MID-11): at its own end,
 // the clip's end or loop point, a replacement, or a stop. When a clip starts or
-// stops is the TrackPlayer's to say.
+// stops is the ClipPlayer's to say.
 //
 // It follows the transport's ticks, not the sample rate: each event is placed
 // on the sample of its tick in the block (TR-6, SYNC-6). It holds no more of the

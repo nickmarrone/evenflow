@@ -18,7 +18,7 @@
 // Launch quantization is resolved when compiling: each clip carries the
 // distance between its launch boundaries in ticks, and the graph the one for
 // stopping a track, so the audio thread only counts ticks. Each track's
-// TrackPlayer decides from those when a launch or a stop takes effect.
+// TrackLaunches decides from those when a launch or a stop takes effect.
 //
 // The mixer's settings (MIX-1..4, MIX-7) are not part of that structure: each
 // track node and the graph hold them as atomics, which the UI thread writes

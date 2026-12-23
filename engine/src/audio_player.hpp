@@ -185,7 +185,7 @@ struct Into {
 // and clips that were stopped, replaced or removed fade out (RT-2). Every fade
 // lasts exactly the fade length it was started with, so a voice that began
 // fading is silent that many frames later. When a clip starts or stops is the
-// TrackPlayer's to say.
+// ClipPlayer's to say.
 //
 // Audio thread only. Trivially copyable, so it can be carried from one graph
 // to the next without allocating.
@@ -195,18 +195,27 @@ public:
     // it would be over by then, nothing plays. The clip playing until now fades out.
     void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames,
                Into into = {}) noexcept EVENFLOW_REALTIME;
-    // Gets `clip` ready to start() in `lead` frames, after the `frames` frames now
+    // How many clips can be got ready side by side, each in a place of its own.
+    static constexpr std::size_t most_prepared = 2;
+    // In `place`, gets `clip` ready to start() in `lead` frames, after the `frames` frames now
     // rendered: in High quality, what its stretcher must be fed before it gives
     // the clip's first sample, a little in each call. The stretcher is the
-    // clip's until it starts, another is got ready, or drop_prepared(). `into` is where it
+    // clip's until it starts, another is got ready there, or drop_prepared(); so also when a
+    // clip that was not got ready starts, which may need the stretcher. `into` is where it
     // will start if the tempo stays; if it then starts elsewhere, this was in vain.
-    void prepare(ClipId id, const AudioClipNode& clip, std::size_t frames, std::size_t lead,
-                 double ticks_per_frame, Into into = {}) noexcept EVENFLOW_REALTIME;
+    void prepare(std::size_t place, ClipId id, const AudioClipNode& clip, std::size_t frames,
+                 std::size_t lead, double ticks_per_frame, Into into = {}) noexcept
+        EVENFLOW_REALTIME;
+    void drop_prepared(std::size_t place) noexcept EVENFLOW_REALTIME;
     void drop_prepared() noexcept EVENFLOW_REALTIME;
-    // The clip got ready; audio is nullptr if none is.
-    [[nodiscard]] const Voice& prepared() const noexcept { return prepared_; }
-    // After an edit: the clip got ready is now `clip`.
-    void follow_prepared(const AudioClipNode& clip) noexcept EVENFLOW_REALTIME;
+    // The clip got ready there; audio is nullptr if none is.
+    [[nodiscard]] const Voice& prepared(std::size_t place) const noexcept
+    {
+        return prepared_[place].voice;
+    }
+    // After an edit: the clip got ready there is now `clip`.
+    void follow_prepared(std::size_t place, const AudioClipNode& clip) noexcept
+        EVENFLOW_REALTIME;
     // Fades out the clip playing, if any.
     void stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // After an edit: the clip playing is now `clip`. It takes up the new
@@ -253,14 +262,18 @@ private:
     void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
+    // A clip to start, silent till then; what is left to do for it, about,
+    // and the frames until the next bit of that.
+    struct Prepared {
+        Voice voice{};
+        double into = 0.0; // Into::ticks
+        std::size_t steps = 0;
+        std::size_t wait = 0;
+    };
+
     Voice playing_;
     std::array<Voice, 3> fading_{};
-    // The clip to start next, silent till then; what is left to do for it, about,
-    // and the frames until the next bit of that.
-    Voice prepared_;
-    double prepared_into_ = 0.0; // Into::ticks
-    std::size_t prepare_steps_ = 0;
-    std::size_t prepare_wait_ = 0;
+    std::array<Prepared, most_prepared> prepared_{};
 };
 
 } // namespace evenflow::engine

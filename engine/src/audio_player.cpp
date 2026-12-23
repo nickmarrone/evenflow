@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace evenflow::engine {
 namespace {
@@ -271,11 +272,13 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     const AudioData* const audio = node.audio.get();
     const ClipSettings& settings = node.settings;
     stop(fade_frames);
-    if (prepared_.audio != nullptr && prepared_.clip == id && prepared_.audio == audio
-        && prepared_.plan == settings.stretch
-        && std::abs(prepared_into_ - into.ticks) < same_place) {
-        playing_ = prepared_;
-        prepared_ = Voice{};
+    const auto ready = std::ranges::find_if(prepared_, [&](const Prepared& prepared) noexcept {
+        return prepared.voice.audio != nullptr && prepared.voice.clip == id
+               && prepared.voice.audio == audio && prepared.voice.plan == settings.stretch
+               && std::abs(prepared.into - into.ticks) < same_place;
+    });
+    if (ready != prepared_.end()) {
+        playing_ = std::exchange(ready->voice, Voice{});
         playing_.gain = settings.gain;
         playing_.gain_target = settings.gain;
         fade_in();
@@ -325,70 +328,80 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     fade_in();
 }
 
-void AudioPlayer::prepare(ClipId id, const AudioClipNode& node, std::size_t frames,
-                          std::size_t lead, double ticks_per_frame, Into into) noexcept
-    EVENFLOW_REALTIME
+void AudioPlayer::prepare(std::size_t place, ClipId id, const AudioClipNode& node,
+                          std::size_t frames, std::size_t lead, double ticks_per_frame,
+                          Into into) noexcept EVENFLOW_REALTIME
 {
+    Prepared& prepared = prepared_[place];
     const AudioData* const audio = node.audio.get();
     const StretchPlan* const plan = node.settings.stretch;
     if (audio == nullptr || plan == nullptr || plan->stretchers == nullptr) {
-        drop_prepared();
+        drop_prepared(place);
         return; // nothing to get ready
     }
     // The steps are spread over the time there is, and no further apart than this:
     // ready early, the clip can start early if the Transport jumps to it.
     const auto apart = [&]() noexcept EVENFLOW_REALTIME {
-        return std::clamp<std::size_t>(lead / std::max<std::size_t>(prepare_steps_, 1), 1,
+        return std::clamp<std::size_t>(lead / std::max<std::size_t>(prepared.steps, 1), 1,
                                        longest_between_steps);
     };
-    if (prepared_.audio != audio || prepared_.clip != id || prepared_.plan != plan) {
-        drop_prepared();
+    if (prepared.voice.audio != audio || prepared.voice.clip != id || prepared.voice.plan != plan) {
+        drop_prepared(place);
         Stretcher* const stretcher = plan->stretchers->take();
         if (stretcher == nullptr) {
             return;
         }
-        prepared_ = Voice{.audio = audio, .clip = id, .plan = plan};
-        start_high_quality(prepared_, *stretcher, plan->start_tick + into.ticks,
+        prepared.voice = Voice{.audio = audio, .clip = id, .plan = plan};
+        start_high_quality(prepared.voice, *stretcher, plan->start_tick + into.ticks,
                            into.part_way());
-        prepared_into_ = into.ticks;
-        prepare_steps_ = expected_steps;
+        prepared.into = into.ticks;
+        prepared.steps = expected_steps;
         // A Scene's clips are all asked for at once: each starts at a moment of its
         // own, so that their steps fall in different blocks.
         constexpr std::uint64_t golden = 0x9e37'79b9'7f4a'7c15U;
-        const std::uint64_t place = (static_cast<std::uint64_t>(id) * golden) >> 32U;
-        prepare_wait_ = static_cast<std::size_t>((place * apart()) >> 32U);
+        const std::uint64_t moment = (static_cast<std::uint64_t>(id) * golden) >> 32U;
+        prepared.wait = static_cast<std::size_t>((moment * apart()) >> 32U);
     }
-    while (prepare_steps_ != 0 && prepare_wait_ < frames) {
-        if (prepare_high_quality(prepared_, frames, ticks_per_frame)) {
-            prepare_steps_ = 0; // ready
+    while (prepared.steps != 0 && prepared.wait < frames) {
+        if (prepare_high_quality(prepared.voice, frames, ticks_per_frame)) {
+            prepared.steps = 0; // ready
             return;
         }
-        prepare_steps_ = std::max<std::size_t>(prepare_steps_ - 1, 1);
-        prepare_wait_ += apart();
+        prepared.steps = std::max<std::size_t>(prepared.steps - 1, 1);
+        prepared.wait += apart();
     }
-    prepare_wait_ -= std::min(prepare_wait_, frames);
+    prepared.wait -= std::min(prepared.wait, frames);
+}
+
+void AudioPlayer::drop_prepared(std::size_t place) noexcept EVENFLOW_REALTIME
+{
+    if (Voice& voice = prepared_[place].voice; voice.audio != nullptr) {
+        clear_voice(voice);
+    }
 }
 
 void AudioPlayer::drop_prepared() noexcept EVENFLOW_REALTIME
 {
-    if (prepared_.audio != nullptr) {
-        clear_voice(prepared_);
+    for (std::size_t place = 0; place < most_prepared; ++place) {
+        drop_prepared(place);
     }
 }
 
-void AudioPlayer::follow_prepared(const AudioClipNode& clip) noexcept EVENFLOW_REALTIME
+void AudioPlayer::follow_prepared(std::size_t place, const AudioClipNode& clip) noexcept
+    EVENFLOW_REALTIME
 {
-    if (prepared_.audio == nullptr) {
+    Voice& voice = prepared_[place].voice;
+    if (voice.audio == nullptr) {
         return;
     }
     const StretchPlan* const plan = clip.settings.stretch;
-    if (prepared_.audio == clip.audio.get() && plan != nullptr
-        && prepared_.stretcher->pool == plan->stretchers.get()
-        && prepared_.plan->start_tick == plan->start_tick
-        && prepared_.plan->end_tick == plan->end_tick && prepared_.plan->plays_as(*plan)) {
-        prepared_.plan = plan;
+    if (voice.audio == clip.audio.get() && plan != nullptr
+        && voice.stretcher->pool == plan->stretchers.get()
+        && voice.plan->start_tick == plan->start_tick
+        && voice.plan->end_tick == plan->end_tick && voice.plan->plays_as(*plan)) {
+        voice.plan = plan;
     } else {
-        drop_prepared();
+        drop_prepared(place);
     }
 }
 
@@ -534,7 +547,9 @@ std::size_t AudioPlayer::steps_left(std::span<Stretcher*> into) const noexcept E
     for (const Voice& voice : fading_) {
         add(voice);
     }
-    add(prepared_);
+    for (const Prepared& prepared : prepared_) {
+        add(prepared.voice);
+    }
     return count;
 }
 

@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Plays what was decided for a Track, Audio or MIDI: which clip starts or stops on which
+// frame of a block, and what to get ready for after it. Who decides that (TrackLaunches for
+// the Grid) knows nothing of voices and notes, and this nothing of launches.
+
+#include "audio_player.hpp"
+#include "midi_player.hpp"
+#include "next_action_node.hpp"
+#include "track_notes.hpp"
+
+#include <evenflow/engine/launch_mode.hpp>
+#include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/transport.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <variant>
+
+namespace evenflow::engine {
+
+// A clip a Track can play. Immutable once compiled.
+struct ClipNode {
+    ClipId id{};
+    // An inactive clip does not play when launched (AUD-46).
+    bool active = true;
+    // The clip's own, or else the Project's (TR-11).
+    LaunchQuantization launch_quantization = LaunchQuantization::none();
+    LaunchMode launch_mode = LaunchMode::trigger;
+    // Starts as far in as the clip it replaces is (GRID-36).
+    bool legato = false;
+    std::variant<AudioClipNode, MidiClipNode> content;
+    // Set once all of the track's clips are there (compile_next_actions()).
+    NextActionNode next{};
+};
+
+[[nodiscard]] const ClipNode* find_clip(std::span<const ClipNode> clips, ClipId id) noexcept
+    EVENFLOW_REALTIME;
+// The clip, if an edit left it playable.
+[[nodiscard]] const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept
+    EVENFLOW_REALTIME;
+
+// The sound and the notes of one Track's clips, of which at most one plays at a time
+// (GRID-2).
+//
+// In each block: begin_block(), then what starts and stops in it, in its order, then
+// render_midi() for a MIDI Track, then render_audio(), in one call or several. `clips` are
+// always the track's, in the graph being rendered: a clip is known by its id, so a newer
+// graph (RT-2) carries the player over as it is.
+//
+// Audio thread only. Trivially copyable, so it can be carried from one graph
+// to the next without allocating.
+class ClipPlayer {
+public:
+    // ---- What is decided for a block --------------------------------------------
+
+    // A clip starting or stopping in the block begun, also for what it triggers (MOD-21):
+    // on which frame of the block.
+    struct Change {
+        std::uint32_t frame = 0;
+        bool starts = false; // else it stops
+        Tick tick = 0;       // which that frame plays
+        ClipId clip{};       // the one that starts,
+        Into into{};         // and how far in
+    };
+
+    void begin_block() noexcept EVENFLOW_REALTIME;
+    // Whether the block has room for one more change; what is beyond that is late.
+    [[nodiscard]] bool has_room() const noexcept { return change_count_ < max_changes; }
+    // No earlier in the block than the change before it, and only while has_room() or as
+    // the first.
+    void change(const Change& change) noexcept EVENFLOW_REALTIME
+    {
+        changes_[change_count_++] = change;
+    }
+    // The clip playing goes on from there on the block's first frame, before all else.
+    void nudge(const Into& into) noexcept EVENFLOW_REALTIME { nudged_ = into; }
+    // Those of the block begun, in their order.
+    [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
+    {
+        return {changes_.data(), change_count_};
+    }
+
+    // A clip that starts soon after the block, for which it is got ready.
+    struct Ahead {
+        ClipId clip{};
+        std::size_t lead = 0;  // frames from the end of the block until then
+        double rate = 0.0;     // ticks per frame there, or 0 for the same as now
+        Into into{};           // how far in it starts
+    };
+    // Two clips can be got ready side by side, each in a place of its own: what is next, and
+    // where the transport is about to jump to. Without one, what was got ready in that place
+    // is dropped, unless it starts in the block.
+    void get_ready(const std::optional<Ahead>& ahead, std::size_t place = 0) noexcept
+        EVENFLOW_REALTIME;
+    // Nothing is to be ready: the transport stands.
+    void nothing_ahead() noexcept EVENFLOW_REALTIME;
+
+    // ---- Between blocks -----------------------------------------------------------
+
+    // The transport is `ticks` further on than it was about to be, or with a minus less far:
+    // the clip playing plays on as if it were not (SYNC-12).
+    void move(Tick ticks) noexcept EVENFLOW_REALTIME { midi_.move(ticks); }
+    // After an edit: goes on with `clips`, so that the clip playing takes up its new settings.
+    // False if that is gone or no longer active; it is then to be stopped.
+    [[nodiscard]] bool follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
+        EVENFLOW_REALTIME;
+    // The Track is gone: fades out its sound. Its notes are ended elsewhere.
+    void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+
+    // ---- Rendering ----------------------------------------------------------------
+
+    // A MIDI Track's notes of the whole block.
+    void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+                     BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // Adds the next `frames` frames of an Audio Track's clips to `left` and
+    // `right` (see AudioPlayer::render()).
+    void render_audio(std::span<const ClipNode> clips, double* left, double* right,
+                      std::size_t frames, std::size_t fade_frames,
+                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // What that left to do before the next call (see AudioPlayer::steps_left()).
+    std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
+    {
+        return audio_.steps_left(into);
+    }
+
+    // ---- What plays ---------------------------------------------------------------
+
+    // Nothing sounds, and nothing starts in the block begun or so soon after it
+    // that it must be got ready: render_audio() would do nothing (SIG-3).
+    [[nodiscard]] bool idle() const noexcept
+    {
+        return next_change_ == change_count_ && !ahead_[0] && !ahead_[1] && audio_.idle();
+    }
+    // The clip playing (not one fading out).
+    [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
+    // Where in it that is: in ticks, or an audio clip that is not stretched in frames of its
+    // file.
+    [[nodiscard]] double place() const noexcept EVENFLOW_REALTIME
+    {
+        return midi_.is_playing() ? static_cast<double>(midi_.place()) : audio_.place();
+    }
+    // For such an audio clip: the frame of its file after the last one that plays.
+    [[nodiscard]] std::int64_t end_frame() const noexcept
+    {
+        return static_cast<std::int64_t>(audio_.playing().end);
+    }
+    [[nodiscard]] std::int64_t frames_left() const noexcept
+    {
+        return end_frame() - static_cast<std::int64_t>(audio_.playing().position);
+    }
+    // How far the clip playing is through the part that plays (AUD-40, MID-10),
+    // from its start marker to its end, or with a loop to the loop's end: 0 to
+    // 1, and 0 while none plays.
+    [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
+        EVENFLOW_REALTIME;
+
+private:
+    // The shortest step there is between launches, a 1/32 triplet at 999 BPM, is 5 ms: more
+    // than a block of 8192 frames at 48 kHz holds.
+    static constexpr std::size_t max_changes = 48;
+
+    AudioPlayer audio_; // idle on a MIDI Track
+    MidiPlayer midi_;   // idle on an Audio Track
+    std::optional<Into> nudged_{};
+    std::size_t rendered_ = 0; // frames of the block
+    std::array<std::optional<Ahead>, AudioPlayer::most_prepared> ahead_{};
+    std::array<Change, max_changes> changes_{};
+    std::size_t change_count_ = 0;
+    std::size_t next_change_ = 0; // the first of them yet to be made
+};
+
+} // namespace evenflow::engine

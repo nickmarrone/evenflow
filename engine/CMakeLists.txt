@@ -13,6 +13,7 @@ add_library(evenflow_engine
     src/block_renderer.cpp
     src/built_in_effect.cpp
     src/chain.cpp
+    src/clip_player.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
     src/compressed_decoders.cpp
@@ -89,7 +90,7 @@ add_library(evenflow_engine
     src/project_file.cpp
     src/track_notes.cpp
     src/next_action_node.cpp
-    src/track_player.cpp
+    src/track_launches.cpp
     src/transport.cpp
     src/utility_effect.cpp
     src/version.cpp
