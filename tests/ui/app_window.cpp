@@ -782,11 +782,12 @@ void AppWindow::hover(const Path& path)
 
 void AppWindow::wait_for_keyboard()
 {
-    desktop_->give_keyboard_to_the_top();
     // A window just opened takes a moment to get it. A plugin's window, which
-    // the app knows nothing of, may have it for longer.
+    // the app knows nothing of, may have it for longer. And a menu that is about to
+    // close may have it still, and leave it to no window.
     (void)support::wait_until(
         [this] {
+            desktop_->give_keyboard_to_the_top();
             const Look now = look();
             return std::ranges::any_of(now.parts(), &Part::focused);
         },
