@@ -61,8 +61,19 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     position_.setBorderSize({0, 0, 0, 0});
     position_.setTooltip("Position: bar.beat.sixteenth (double-click to type where to go)");
     position_.onTextChange = [this] {
-        const auto to = position_from_text(position_.getText().toStdString(),
+        auto to = position_from_text(position_.getText().toStdString(),
                                            transport_.state().meter);
+        // Of the bars that the song has there.
+        const engine::TempoMap& song = project_.tempo_map();
+        if (!transport_.state().time_signature_held && song.changes_signature()) {
+            for (const engine::SignatureChange& change : song.signatures()) {
+                const auto there = position_from_text(position_.getText().toStdString(),
+                                                      song.meter_at(change.tick));
+                if (there && *there >= change.tick) {
+                    to = there;
+                }
+            }
+        }
         if (to) {
             (void)transport_.locate(*to);
         }
@@ -102,6 +113,17 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     clock_.setBorderSize({0, 0, 0, 0});
     clock_.setInterceptsMouseClicks(false, false);
     addChildComponent(clock_);
+    for (const auto& [button, title, of] :
+         {std::tuple{&release_tempo_, "Release tempo", "tempo"},
+          {&release_signature_, "Release time signature", "time signature"}}) {
+        button->setTitle(title);
+        button->setTooltip(juce::String("Set by hand or by a Scene; click for the ") + of
+                           + " that the Timeline has here");
+        button->setToggleState(true, juce::dontSendNotification); // bright, as it is news
+        addChildComponent(*button);
+    }
+    release_tempo_.onClick = [this] { engine_.transport().release_tempo(); };
+    release_signature_.onClick = [this] { engine_.transport().release_time_signature(); };
 
     // Time signature (TR-5): 1 to 99 over 1, 2, 4, 8 or 16.
     numerator_.setSliderStyle(juce::Slider::LinearBarVertical);
@@ -250,6 +272,17 @@ void TransportBar::paint(juce::Graphics& g)
     g.fillAll(parts::to_juce(look::bar));
 }
 
+void TransportBar::paintOverChildren(juce::Graphics& g)
+{
+    if (song_drives_) {
+        // As beside a control that has automation.
+        parts::paint_bent_line(g,
+                               juce::Rectangle<int>(tempo_.getRight() - 36, tempo_.getY() + 4, 14, 9)
+                                   .toFloat(),
+                               look::ink);
+    }
+}
+
 void TransportBar::resized()
 {
     // Fixed widths, from the left: at the least window size there is still room at the
@@ -272,6 +305,7 @@ void TransportBar::resized()
     place(stop_all_sound_, 92, 12);
     place(position_, 104, 8);
     place(tempo_, 138, 12);
+    release_tempo_.setBounds(tempo_.getRight() - 61, tempo_.getY() + 7, 66, 22);
     clock_.setBounds(tempo_.getRight() - 48, tempo_.getY() + 2, 60, 14);
 
     // Without the number of the metronome's volume, and closer, where there is no room.
@@ -284,6 +318,8 @@ void TransportBar::resized()
         return place_of.withHeight(24);
     };
     auto signature = settings(signature_caption_, 84);
+    release_signature_.setBounds(signature_caption_.getBounds().withWidth(76).withHeight(17)
+                                     .translated(0, -1));
     numerator_.setBounds(signature.removeFromLeft(30));
     over_.setBounds(signature.removeFromLeft(10));
     denominator_.setBounds(signature);
@@ -372,6 +408,15 @@ void TransportBar::show_state()
     const engine::TimeSignature signature = project_.tempo_map().changes_signature()
                                                 ? state.meter.signature
                                                 : project_.time_signature();
+    release_tempo_.setVisible(state.tempo_held && !follows_clock_);
+    release_signature_.setVisible(state.time_signature_held);
+    signature_caption_.setVisible(!state.time_signature_held);
+    if (const bool drives = project_.tempo_map().changes_tempo() && !state.tempo_held
+                            && !follows_clock_;
+        drives != song_drives_) {
+        song_drives_ = drives;
+        repaint(tempo_.getBounds());
+    }
     numerator_.follow(signature.numerator);
     denominator_.follow(signature.denominator);
     const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());
@@ -383,7 +428,10 @@ void TransportBar::change_time_signature()
 {
     const engine::TimeSignature signature{.numerator = static_cast<std::int32_t>(numerator_.getValue()),
                                           .denominator = denominator_.getSelectedId()};
-    if (!signature.valid() || signature == project_.time_signature()) {
+    if (!signature.valid()
+        || signature
+               == (project_.tempo_map().changes_signature() ? transport_.state().meter.signature
+                                                            : project_.time_signature())) {
         return;
     }
     try {

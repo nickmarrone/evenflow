@@ -539,7 +539,8 @@ public:
     // no part of the Project: undo, saving, stopping the transport and changing between Grid
     // and Timeline do not touch it, and it ends when neither is left (MOD-27).
     void take_over(const ModulationDestination& destination, double value);
-    // Gives it back to them, in release_seconds (MOD-25), or all of them.
+    // Gives it back to them, in release_seconds (MOD-25), or all of them, and the tempo and
+    // time signature that the transport holds (TMP-11).
     void release(const ModulationDestination& destination);
     void release_all();
     // Those held, in the order they were taken.

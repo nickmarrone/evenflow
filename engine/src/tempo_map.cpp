@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace evenflow::engine {
@@ -188,6 +189,69 @@ double TempoMap::tick_at(double seconds) const noexcept EVENFLOW_REALTIME
         left -= takes;
     }
     return static_cast<double>(part.from + k * step) + ticks_of(left, part.hundredths_at(k));
+}
+
+TempoMap TempoMap::with_time_inserted(Tick at, Tick length) const
+{
+    std::vector<TempoChange> tempos;
+    const auto& before = this->tempos();
+    // The first change is before any time: at tick 0 it stays, and holds.
+    const auto next = std::ranges::lower_bound(before, std::max<Tick>(at, 1), {},
+                                               &TempoChange::tick);
+    tempos.assign(before.begin(), next);
+    if (tempos.back().ramps && next != before.end()) {
+        // A ramp stops there, and goes on behind it from where it was.
+        const Tempo there = tempo_at(at);
+        if (at == 0) {
+            tempos.back().ramps = false;
+        } else {
+            tempos.push_back({.tick = at, .tempo = there});
+        }
+        if (next->tick > at) {
+            tempos.push_back({.tick = at + length, .tempo = there, .ramps = true});
+        }
+    }
+    for (auto change = next; change != before.end(); ++change) {
+        tempos.push_back(*change);
+        tempos.back().tick += length;
+    }
+    std::vector<SignatureChange> signatures = this->signatures();
+    for (SignatureChange& change : signatures) {
+        if (change.tick >= at && change.tick > 0) {
+            change.tick += length;
+        }
+    }
+    return {std::move(tempos), std::move(signatures)};
+}
+
+TempoMap TempoMap::with_time_removed(Tick from, Tick to) const
+{
+    // Of what begins in the time that goes, the last counts from there on.
+    const auto cut = [from, to](const auto& changes, const auto& at_the_end) {
+        auto left = changes;
+        std::erase_if(left, [&](const auto& change) {
+            return change.tick >= from && change.tick <= to;
+        });
+        const auto next = std::ranges::upper_bound(left, from, {}, [](const auto& change) {
+            return change.tick;
+        });
+        for (auto change = next; change != left.end(); ++change) {
+            change->tick -= to - from;
+        }
+        if (left.size() != changes.size() || at_the_end.second) {
+            left.insert(next, at_the_end.first);
+        }
+        return left;
+    };
+    const auto& before = tempos();
+    const auto next = std::ranges::upper_bound(before, to, {}, &TempoChange::tick);
+    const bool in_ramp = std::prev(next)->ramps && next != before.end();
+    return {cut(before, std::pair(TempoChange{.tick = from, .tempo = tempo_at(to),
+                                              .ramps = in_ramp},
+                                  in_ramp)),
+            cut(signatures(), std::pair(SignatureChange{.tick = from,
+                                                        .signature = meter_at(to).signature},
+                                        false))};
 }
 
 const Meter& TempoMap::meter_at(Tick tick) const noexcept EVENFLOW_REALTIME

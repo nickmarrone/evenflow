@@ -61,6 +61,7 @@ public:
     std::function<void(const Patch&)> on_patch;
 
     void paint(juce::Graphics& g) override;
+    void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
 
 private:
@@ -88,6 +89,9 @@ private:
     PositionField position_;
     ValueSlider tempo_;
     juce::Label clock_;          // over the tempo's unit, while it is a clock's
+    juce::TextButton release_tempo_{"Release"}; // both of them held against the song
+    juce::TextButton release_signature_{"Release"};
+    bool song_drives_ = false; // the tempo
     bool follows_clock_ = false; // as the tempo is shown
     juce::Label signature_caption_{{}, "Signature"};
     ValueSlider numerator_;

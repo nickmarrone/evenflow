@@ -76,6 +76,9 @@ std::string TimelineViews::to_text() const
         for (const std::uint64_t track : look.unfolded) {
             out << "lanes_of\t" << track << '\n';
         }
+        if (look.tempo) {
+            out << "tempo\n";
+        }
     }
     return out.str();
 }
@@ -89,6 +92,12 @@ std::optional<TimelineViews> TimelineViews::from_text(std::string_view text, std
     TimelineViews views;
     bool known = false; // the last Project
     for (const SettingsLine& fields : *lines) {
+        if (fields[0] == "tempo") {
+            if (known) {
+                views.kept_.back().look.tempo = true;
+            }
+            continue;
+        }
         if (fields[0] == "lane" || fields[0] == "lanes_of") {
             int taller = 0;
             std::uint64_t track = 0;

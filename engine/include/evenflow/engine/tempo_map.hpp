@@ -75,6 +75,11 @@ public:
     [[nodiscard]] double seconds_at(double tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double tick_at(double seconds) const noexcept EVENFLOW_REALTIME;
 
+    // The song with `length` more ticks at `at`, at the tempo and in the bars of before, and
+    // without those from `from` to `to` (TED-16). What comes after has the tempo it had.
+    [[nodiscard]] TempoMap with_time_inserted(Tick at, Tick length) const;
+    [[nodiscard]] TempoMap with_time_removed(Tick from, Tick to) const;
+
     // The bars there, counted from the last change of the time signature.
     [[nodiscard]] const Meter& meter_at(Tick tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::optional<Tick> next_signature(Tick after) const noexcept EVENFLOW_REALTIME;

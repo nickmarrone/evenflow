@@ -115,6 +115,9 @@ struct TransportState {
     Meter meter;
     // Plays on without the clock it followed (SYNC-13).
     bool clock_lost = false;
+    // Held against the changes of the song (TMP-11).
+    bool tempo_held = false;
+    bool time_signature_held = false;
 };
 
 // What the UI thread asks of a Transport.
@@ -169,6 +172,16 @@ public:
     // Sets the time signature (TR-5), in the same way. One that differs starts a new bar
     // at once if the transport runs (TR-13).
     void set_time_signature(const TimeSignature& signature) noexcept;
+    // Where the song has changes of the tempo or of the time signature, these take its place
+    // from now on (TMP-11), until they are released. A held time signature that differs starts
+    // a new bar as set_time_signature() does.
+    void hold_tempo(Tempo tempo) noexcept;
+    void hold_time_signature(const TimeSignature& signature) noexcept;
+    void release_tempo() noexcept { held_tempo_.store(0, std::memory_order_relaxed); }
+    void release_time_signature() noexcept
+    {
+        held_signature_.store(0, std::memory_order_relaxed);
+    }
 
     // Any thread.
     [[nodiscard]] TransportState state() const noexcept;
@@ -228,7 +241,9 @@ public:
     [[nodiscard]] TransportBlock end_before(const TransportBlock& block, Tick tick) noexcept
         EVENFLOW_REALTIME;
     // Sets them from here on, as though the user had, with a new bar if the time signature
-    // differs. Without a clock source only, for the tempo. Returns whether the tempo counts.
+    // differs; where the song has changes of them, they are held against it (TMP-11). Without
+    // a clock source only, for the tempo. Returns whether the tempo is the Project's from now
+    // on.
     bool change(std::optional<Tempo> tempo, const std::optional<TimeSignature>& signature) noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] TransportBlock process_rest(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
@@ -256,7 +271,11 @@ private:
     void follow_song() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool tempo_of_song() const noexcept EVENFLOW_REALTIME
     {
-        return song_ != nullptr && song_->changes_tempo() && !follows_;
+        return song_ != nullptr && song_->changes_tempo() && !follows_ && taken_held_tempo_ == 0;
+    }
+    [[nodiscard]] bool bars_of_song() const noexcept EVENFLOW_REALTIME
+    {
+        return song_ != nullptr && song_->changes_signature() && taken_held_signature_ == 0;
     }
     // Plays from the position, at `rate_`.
     [[nodiscard]] TransportBlock advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
@@ -283,6 +302,9 @@ private:
     SpscQueue<Command, 64> commands_;
     std::atomic<std::int32_t> requested_tempo_{Tempo{}.hundredths_of_bpm()};
     std::atomic<std::int32_t> requested_signature_{packed(TimeSignature{})};
+    // Held against the song, 0 for none. A Scene writes them on the audio thread.
+    std::atomic<std::int32_t> held_tempo_{0};
+    std::atomic<std::int32_t> held_signature_{0};
 
     // Audio thread to UI.
     std::atomic<bool> published_playing_{false};
@@ -315,6 +337,8 @@ private:
     Meter meter_;
     std::int32_t taken_signature_ = packed(TimeSignature{}); // the last one requested
     std::int32_t taken_tempo_ = Tempo{}.hundredths_of_bpm();
+    std::int32_t taken_held_tempo_ = 0;
+    std::int32_t taken_held_signature_ = 0;
     // The tempo to show, and whether it is the clock source's.
     Tempo tempo_;
     bool follows_ = false;

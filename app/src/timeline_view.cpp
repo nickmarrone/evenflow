@@ -147,6 +147,16 @@ public:
     void mouseDown(const juce::MouseEvent& event) override
     {
         grabKeyboardFocus();
+        if (event.mods.isPopupMenu()) {
+            held_ = Hold::none;
+            const auto at = std::max<Tick>(owner_.tick_at_x(event.x), 0);
+            juce::PopupMenu menu;
+            owner_.tempo_rows_->add_commands(
+                menu, event.mods.isAltDown() ? at : owner_.tempo_rows_->to_bar(at));
+            menu.showMenuAsync(
+                juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+            return;
+        }
         held_ = hold_at(event.getPosition());
         gesture_ = Gesture::start();
         from_ = owner_.model_.loop_range();
@@ -189,6 +199,13 @@ public:
 
     bool keyPressed(const juce::KeyPress& key) override
     {
+        if (is_menu_key(key)) {
+            // For the position, where the keys are.
+            const auto at = static_cast<int>(
+                owner_.look_.sight.x_of(static_cast<double>(owner_.now_.position)));
+            key_mouse::open_menu(*this, {std::clamp(at, 0, getWidth() - 1), getHeight() - 4});
+            return true;
+        }
         const auto way = arrow_of(key);
         if (!way) {
             return false;
@@ -1478,7 +1495,7 @@ public:
 // ---- The view ----------------------------------------------------------------------------
 
 TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                           ModulationModel& modulation, LanesModel& lanes,
+                           ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
                            std::function<std::vector<engine::CvOutput>()> cv_outputs)
     : model_(model), edits_(edits), grid_(grid), mixer_(mixer), modulation_(modulation),
       lanes_model_(lanes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
@@ -1487,6 +1504,24 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
       row_height_(row_height_control())
 {
     setOpaque(true);
+    tempo_rows_ = std::make_unique<TempoRows>(
+        tempo, TempoRows::Surroundings{
+                   .sight = [this] { return look_.sight; },
+                   .marks = [this] { return marks(); },
+                   .position_text =
+                       [this](Tick tick) {
+                           return clip_region::format_position(tick, model_.now().song);
+                       },
+                   .say = [this](const std::string& refused) { say(refused); }});
+    addChildComponent(*tempo_rows_);
+    tempo_.setTooltip("Shows how tempo and time signature change along the Timeline");
+    tempo_.onClick = [this] {
+        look_.tempo = !look_.tempo;
+        look_changed();
+        resized();
+        repaint();
+        show_state();
+    };
     loop_.setTooltip("Plays the loop range round and round");
     loop_.onClick = [this] {
         model_.set_loops(!model_.loops());
@@ -1549,7 +1584,7 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
         addAndMakeVisible(*bar);
     }
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
-             &loop_, &follow_, &all_, &counts_, ruler_.get(), &heads_clip_, clips_.get(),
+             &tempo_, &loop_, &follow_, &all_, &counts_, ruler_.get(), &heads_clip_, clips_.get(),
              &row_height_, &step_, &draw_}) {
         addAndMakeVisible(part);
     }
@@ -1567,6 +1602,11 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
 TimelineView::~TimelineView()
 {
     stopTimer();
+}
+
+int TimelineView::ruler_y() const
+{
+    return look_.tempo && !large() ? TempoRows::height : 0;
 }
 
 double TimelineView::time_width() const
@@ -1622,8 +1662,8 @@ void TimelineView::set_look(const TimelineLook& look)
     step_.follow(look_.step ? static_cast<int>(*look_.step) + 2 : 1);
     edits_.set_step(look_.step);
     lanes_model_.open_again(look_.lanes, look_.unfolded);
-    place_rows();
-    time_moved();
+    resized();
+    repaint();
     show_state();
 }
 
@@ -1638,7 +1678,7 @@ void TimelineView::paint(juce::Graphics& g)
 {
     g.fillAll(parts::to_juce(look::ground));
     g.setColour(parts::to_juce(look::panel));
-    g.fillRect(0, 0, sizes_.head_width, sizes_.rows_y() - 2);
+    g.fillRect(0, ruler_y(), sizes_.head_width, sizes_.rows_y() - 2);
     g.setColour(parts::to_juce(look::muted));
     g.setFont(parts::font(look::smallest_text));
     g.drawText("Row height", 10, getHeight() - bar_room, 62, bar_room,
@@ -1651,9 +1691,12 @@ void TimelineView::resized()
 {
     const int time_x = sizes_.head_width + gap;
     const int wide = std::max(0, getWidth() - time_x - bar_room);
-    const int top = sizes_.rows_y();
+    const int top = ruler_y() + sizes_.rows_y();
     const int bottom = std::max(top, getHeight() - bar_room);
-    ruler_->setBounds(time_x, 0, wide, top);
+    tempo_rows_->setVisible(ruler_y() > 0);
+    tempo_rows_->setBounds(0, 0, time_x + wide, TempoRows::height);
+    tempo_rows_->place(sizes_.head_width, time_x);
+    ruler_->setBounds(time_x, ruler_y(), wide, sizes_.rows_y());
     // Those without a row have as much as they need, up to half of it all; then they scroll.
     const int all_pinned = large() ? 0 : lanes_->room_without_row();
     const int pinned = std::min(all_pinned, (bottom - top) / 2);
@@ -1676,12 +1719,16 @@ void TimelineView::resized()
     draw_.setBounds(268, bottom + 1, 46, bar_room - 2);
     draw_.setVisible(!large()); // Perform has no lanes
 
-    auto switches = juce::Rectangle<int>(6, 11, sizes_.head_width - 12, 24);
-    for (const auto& [button, width] : {std::pair{&loop_, 48}, {&follow_, 56}, {&all_, 68}}) {
-        button->setBounds(switches.removeFromLeft(width));
-        switches.removeFromLeft(5);
+    auto switches = juce::Rectangle<int>(6, ruler_y() + 11, sizes_.head_width - 12, 24);
+    tempo_.setVisible(!large());
+    for (const auto& [button, width] :
+         {std::pair{&tempo_, 52}, {&loop_, 44}, {&follow_, 52}, {&all_, 62}}) {
+        if (button->isVisible()) {
+            button->setBounds(switches.removeFromLeft(width));
+            switches.removeFromLeft(5);
+        }
     }
-    counts_.setBounds(switches.removeFromLeft(80));
+    counts_.setBounds(switches.removeFromLeft(76));
     place_rows();
     time_moved();
 }
@@ -1927,6 +1974,7 @@ void TimelineView::time_moved()
     place_time_bar();
     place_line();
     ruler_->repaint();
+    tempo_rows_->repaint_times();
     clips_->repaint();
     lanes_->repaint_curves();
 }
@@ -1945,7 +1993,7 @@ void TimelineView::place_line()
     const bool shown = x >= 0.0 && x < time_width();
     line_->setVisible(shown);
     if (shown) {
-        const int top = sizes_.rows_y() - 6;
+        const int top = ruler_y() + sizes_.rows_y() - 6;
         line_->setBounds(clips_->getX() + static_cast<int>(std::lround(x)) - line_width / 2, top,
                          line_width, pinned_curves_clip_.getBottom() - top);
     }
@@ -2140,6 +2188,7 @@ void TimelineView::finish_rename(bool apply)
 
 void TimelineView::show_state()
 {
+    tempo_.setToggleState(look_.tempo, juce::dontSendNotification);
     loop_.setToggleState(model_.loops(), juce::dontSendNotification);
     follow_.setToggleState(look_.follow && !waits_, juce::dontSendNotification);
     row_height_.follow(look_.taller);
@@ -2175,6 +2224,7 @@ void TimelineView::timerCallback()
     }
     place_time_bar();
     show_state();
+    tempo_rows_->show_state();
     heads_->show_state();
     clips_->repaint_changed();
     if (lanes_->show_state()) {

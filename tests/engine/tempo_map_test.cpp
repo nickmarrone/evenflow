@@ -143,3 +143,41 @@ TEST_CASE("Changes that are out of order are refused", "[engine][TMP-1][TMP-8]")
         {}, {.tick = bar, .signature = {.numerator = 4, .denominator = 3}}};
     CHECK(changes_refusal(odd));
 }
+
+TEST_CASE("Inserted and removed time takes tempo and bars along", "[engine][TMP-4][TED-16]")
+{
+    constexpr Tick beat = ticks_per_quarter_note;
+    const TimeSignature three{.numerator = 3, .denominator = 4};
+    const TempoMap map({{.tick = 0, .tempo = Tempo::from_bpm(100)},
+                        {.tick = 8 * beat, .tempo = Tempo::from_bpm(100), .ramps = true},
+                        {.tick = 16 * beat, .tempo = Tempo::from_bpm(140)}},
+                       std::vector<SignatureChange>{{}, {.tick = 16 * beat, .signature = three}});
+    // Wherever it is put in, each tick keeps its tempo, and what is put in has one.
+    for (const Tick at : {Tick{0}, 4 * beat, 8 * beat, 11 * beat, 16 * beat, 20 * beat}) {
+        CAPTURE(at / beat);
+        const TempoMap longer = map.with_time_inserted(at, 6 * beat);
+        REQUIRE_FALSE(changes_refusal(longer.tempos()));
+        for (Tick tick = 0; tick < 24 * beat; tick += beat) {
+            const Tick now = tick < at ? tick : tick + 6 * beat;
+            // Within the rounding of a ramp that starts anew.
+            CHECK(std::abs(longer.tempo_at(now).bpm() - map.tempo_at(tick).bpm()) < 0.02);
+        }
+        CHECK(longer.tempo_at(at + 5 * beat) == longer.tempo_at(at + beat));
+        CHECK(longer.signatures().back().tick == (at <= 16 * beat ? 22 : 16) * beat);
+        // Taken out again, it is as before.
+        const TempoMap back = longer.with_time_removed(at, at + 6 * beat);
+        REQUIRE_FALSE(changes_refusal(back.tempos()));
+        CHECK(back.signatures() == map.signatures());
+        for (Tick tick = 0; tick < 24 * beat; tick += beat) {
+            CHECK(std::abs(back.tempo_at(tick).bpm() - map.tempo_at(tick).bpm()) < 0.02);
+        }
+    }
+    // With what begins in it: the song goes on as it was there.
+    const TempoMap shorter = map.with_time_removed(4 * beat, 18 * beat);
+    CHECK(shorter.tempo_at(4 * beat - 1) == Tempo::from_bpm(100));
+    CHECK(shorter.tempo_at(4 * beat) == Tempo::from_bpm(140));
+    CHECK(shorter.signatures()
+          == std::vector<SignatureChange>{{}, {.tick = 4 * beat, .signature = three}});
+    CHECK(map.with_time_removed(0, 17 * beat).tempos()
+          == std::vector<TempoChange>{{.tick = 0, .tempo = Tempo::from_bpm(140)}});
+}

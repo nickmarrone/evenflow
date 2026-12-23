@@ -44,10 +44,16 @@ public:
     [[nodiscard]] static constexpr Delivery mixer() noexcept { return {Reach::mixer, {}, false}; }
     // Only the tempo changed: the Transport takes it.
     [[nodiscard]] static constexpr Delivery tempo() noexcept { return {Reach::tempo, {}, false}; }
+    // The tempo changes of the Timeline (TMP-1): the Transport takes the first of them, and
+    // the whole Project is compiled.
+    [[nodiscard]] static constexpr Delivery tempo_changes() noexcept
+    {
+        return {Reach::tempo_changes, {}, false};
+    }
 
 private:
     friend class ProjectEditor;
-    enum class Reach { document, mixer, tempo };
+    enum class Reach { document, mixer, tempo, tempo_changes };
 
     constexpr Delivery(Reach reach, std::chrono::milliseconds interval, bool settle) noexcept
         : reach_(reach), interval_(interval), settle_(settle)

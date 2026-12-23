@@ -140,7 +140,9 @@ public:
           mixer_(mixer, grid, modulation_model_, scroll_),
           timeline_model_(session.editor(), engine, grid),
           timeline_editor_(session.editor(), grid, timeline_model_),
+          tempo_model_(session.editor(), engine),
           timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_, lanes_model_,
+                    tempo_model_,
                     [&audio] { return audio.settings().cv_outputs(); }),
           status_(engine, session, status),
           problems_(status),
@@ -985,6 +987,7 @@ private:
     MixerView mixer_;
     TimelineModel timeline_model_;
     TimelineEditor timeline_editor_;
+    TempoModel tempo_model_;
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;

@@ -4,6 +4,7 @@
 #include "carrying.hpp"
 #include "choice_box.hpp"
 #include "lane_rows.hpp"
+#include "tempo_rows.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
 #include "value_slider.hpp"
@@ -15,6 +16,7 @@
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
 #include <evenflow/app/timeline_model.hpp>
+#include <evenflow/app/tempo_model.hpp>
 #include <evenflow/app/timeline_views.hpp>
 #include <evenflow/app/window_frame.hpp>
 
@@ -32,7 +34,8 @@
 namespace evenflow::app {
 
 // The Timeline (UI-120 to UI-125): tracks as rows, with their name, level, Mute and Solo at
-// the left and their clips along the time. Over the rows are the loop range and the ruler.
+// the left and their clips along the time. Over the rows are the loop range and the ruler, and
+// over those, if they are shown, the changes of tempo and time signature (TempoRows).
 // It lies over the part of the Grid and its strips that has the tracks; Returns, Main and the
 // panel of the next change stay beside it.
 //
@@ -68,7 +71,7 @@ class TimelineView final : public juce::Component,
                            private juce::ScrollBar::Listener {
 public:
     TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                 ModulationModel& modulation, LanesModel& lanes,
+                 ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
 
@@ -155,6 +158,8 @@ private:
     void select(engine::TrackId track, juce::ModifierKeys with);
     [[nodiscard]] bool large() const { return sizes_ == timeline_layout::perform_sizes; }
     [[nodiscard]] double time_width() const;
+    // Where the loop range begins, under the rows of the tempo if they are shown.
+    [[nodiscard]] int ruler_y() const;
     [[nodiscard]] std::vector<timeline_layout::Mark> marks() const;
     [[nodiscard]] engine::Tick snapped(engine::Tick tick) const;
     [[nodiscard]] engine::Tick tick_at_x(int x) const;
@@ -192,6 +197,8 @@ private:
     juce::TextButton draw_{"Draw"};
     std::unique_ptr<LaneRows> lanes_; // in the components before
     std::unique_ptr<PositionLine> line_;
+    std::unique_ptr<TempoRows> tempo_rows_;
+    juce::TextButton tempo_{"Tempo"};
     juce::TextButton loop_{"Loop"};
     juce::TextButton follow_{"Follow"};
     juce::TextButton all_{"Show all"};

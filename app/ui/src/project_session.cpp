@@ -314,12 +314,20 @@ std::optional<engine::PluginParameterDestination> ProjectSession::touched() cons
 
 void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
 {
+    if (project_->tempo_map().changes_tempo()) {
+        engine_.transport().hold_tempo(tempo); // the song keeps its own (TMP-11)
+        return;
+    }
     editor_->edit(
         played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
 }
 
 void ProjectSession::set_time_signature(engine::TimeSignature signature)
 {
+    if (project_->tempo_map().changes_signature()) {
+        engine_.transport().hold_time_signature(signature);
+        return;
+    }
     editor_->edit(played("Change Time Signature"),
                   [&] { project_->set_time_signature(signature); });
 }
