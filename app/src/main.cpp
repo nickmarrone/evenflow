@@ -1026,13 +1026,16 @@ public:
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
-            menu.addCommandItem(&commands_, split_command);
-            menu.addCommandItem(&commands_, crossfade_command);
-            menu.addCommandItem(&commands_, reverse_command);
-            menu.addCommandItem(&commands_, crop_command);
-            menu.addCommandItem(&commands_, insert_time_command);
-            menu.addCommandItem(&commands_, remove_time_command);
             menu.addCommandItem(&commands_, delete_command);
+            // Of their own, so that the menu is not taller than the screen of a laptop.
+            juce::PopupMenu timeline;
+            timeline.addCommandItem(&commands_, split_command);
+            timeline.addCommandItem(&commands_, crossfade_command);
+            timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, crop_command);
+            timeline.addCommandItem(&commands_, insert_time_command);
+            timeline.addCommandItem(&commands_, remove_time_command);
+            menu.addSubMenu("Clips and Time", timeline);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();

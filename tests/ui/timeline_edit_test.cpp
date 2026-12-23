@@ -228,7 +228,7 @@ TEST_CASE("Clips are cropped, and time inserted and removed, from the Edit menu"
     app.press("ctrl+i");
     app.wait_value(clip("Wash"), "notes, at 10.1.1");
     app.wait_value(clip("Chords"), "notes, off, at 10.1.1");
-    app.pick_from_menu({"Edit", "Remove Time"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Remove Time"});
     app.wait_value(clip("Wash"), "notes, at 9.1.1");
     app.wait_value(clip("Chords"), "notes, off, at 9.1.1");
 }
@@ -362,14 +362,14 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     app.wait_gone(time_selected);
     const Point first{corner.x + a_bar / 2, corner.y + 14}; // of them
     app.click_at(clips, first);
-    app.pick_from_menu({"Edit", "Crossfade"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Crossfade"});
     app.wait_value(field("Crossfade"), "1 beat");
     app.choose({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
     app.wait_value({"component:Clip", "choice:Crossfade shape"}, "Equal gain");
     app.enter(field("Crossfade"), "2 beats");
     app.wait_value(field("Crossfade"), "2 beats");
     app.click_at(clips, first);
-    app.pick_from_menu({"Edit", "Crossfade"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Crossfade"});
     app.wait_value(field("Crossfade"), "0");
 }
 
@@ -380,7 +380,7 @@ TEST_CASE("A clip is reversed from the menu, and in its tab", "[ui][TED-10][UI-1
     write_tone(app.home() / "Tone.wav", 48.0);
     app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
     app.click(clip("Tone"));
-    app.pick_from_menu({"Edit", "Reverse"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Reverse"});
     app.wait_value(clip("Tone"), "audio, reversed, at 5.1.1");
     const Path reversed{"component:Clip", "Reversed"};
     app.wait_until(reversed, "is on", [](const Part& part) { return part.on; });
