@@ -49,6 +49,8 @@ public:
         bool in_sight = true;
         friend bool operator==(const SourceJack&, const SourceJack&) = default;
     };
+    // Large voltages in Perform (UI-102).
+    void show_large(bool large);
     void show_jacks(bool jacks);
     [[nodiscard]] std::vector<SourceJack> jacks() const;
     // The wheel over a jack.
@@ -91,6 +93,7 @@ private:
     std::unique_ptr<CvList> cv_;
     std::array<bool, 3> folded_{};
     bool open_ = false;
+    bool large_ = false;
     bool jacks_ = false;
 };
 

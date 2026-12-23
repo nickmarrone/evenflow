@@ -7,6 +7,7 @@
 #include "shared_scroll.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -94,6 +95,8 @@ public:
     std::function<void(bool)> on_all_rows;
 
     void paint(juce::Graphics& g) override;
+    // Its strips stand under the columns of the Grid, in both layouts (UI-51).
+    void show_layout(WindowLayout layout);
     void resized() override;
     void mouseWheelMove(const juce::MouseEvent& event,
                         const juce::MouseWheelDetails& wheel) override;
@@ -206,6 +209,8 @@ private:
     [[nodiscard]] juce::TextButton* hides_with(std::size_t row);
     [[nodiscard]] juce::String row_name(const StripRow& row) const;
     void apply_scroll();
+    [[nodiscard]] bool large() const { return sizes_ == grid_layout::perform_sizes; }
+    [[nodiscard]] std::vector<StripRow> rows_now() const;
     void rows_changed();
     [[nodiscard]] int view_width() const;
     void told(const std::string& message) const;
@@ -221,6 +226,7 @@ private:
     Pane pinned_; // the Returns'
     juce::Component names_clip_;
     std::unique_ptr<RowNames> names_;
+    grid_layout::GridSizes sizes_ = grid_layout::build_sizes;
     grid_layout::GridPlan plan_;
     grid_layout::TrackColumns columns_;
     StripPlan strip_plan_;

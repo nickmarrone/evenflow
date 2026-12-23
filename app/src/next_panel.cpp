@@ -8,6 +8,7 @@
 #include <evenflow/app/look.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -19,6 +20,7 @@ constexpr int title_height = 28;
 constexpr int row = 27;
 constexpr int field_height = 24;
 constexpr int button_height = 26;
+constexpr int large_button_height = 46;
 constexpr int names_width = 80;
 constexpr int rows = 2 + NextActionEditor::wide_rows;
 
@@ -83,9 +85,24 @@ void NextPanel::told(const std::string& message) const
     }
 }
 
+void NextPanel::show_large(bool large)
+{
+    if (std::exchange(large_, large) != large) {
+        resized();
+        repaint();
+    }
+}
+
+juce::Rectangle<int> NextPanel::change_bounds() const
+{
+    return large_ ? getLocalBounds().withTrimmedBottom(large_button_height + margin)
+                  : getLocalBounds().withHeight(change_height);
+}
+
 bool NextPanel::room_for_clip() const
 {
-    return getHeight() >= change_height + title_height + rows * row + button_height + 2 * margin;
+    return !large_
+           && getHeight() >= change_height + title_height + rows * row + button_height + 2 * margin;
 }
 
 void NextPanel::show_state()
@@ -93,7 +110,7 @@ void NextPanel::show_state()
     auto next = grid_.next_change();
     if (next != next_) {
         next_ = std::move(next);
-        repaint(getLocalBounds().withHeight(change_height));
+        repaint(change_bounds());
     }
     auto clip = clips_.view();
     if (const auto at = grid_.selection(); at.kind == GridModel::Selection::Kind::clip) {
@@ -130,7 +147,8 @@ void NextPanel::show_state()
 void NextPanel::resized()
 {
     auto area = getLocalBounds().reduced(margin, 0);
-    auto buttons = area.removeFromBottom(button_height + margin - 2).withHeight(button_height);
+    const int high = large_ ? large_button_height : button_height;
+    auto buttons = area.removeFromBottom(high + margin - 2).withHeight(high);
     const int wide = std::min(170, (buttons.getWidth() - 8) / 2);
     stop_all_.setBounds(buttons.removeFromLeft(wide));
     buttons.removeFromLeft(8);
@@ -151,6 +169,10 @@ void NextPanel::resized()
 void NextPanel::paint(juce::Graphics& g)
 {
     parts::paint_shape(g, getLocalBounds().toFloat(), {.fill = look::bar}, 4.0F);
+    if (large_) {
+        paint_large(g);
+        return;
+    }
     auto area = getLocalBounds().reduced(margin + 2, 0);
     auto change = area.removeFromTop(change_height);
     g.setFont(parts::font());
@@ -194,11 +216,40 @@ void NextPanel::paint(juce::Graphics& g)
     g.drawText("the selected clip", title, juce::Justification::centredLeft, true);
 }
 
+void NextPanel::paint_large(juce::Graphics& g) const
+{
+    auto area = change_bounds().reduced(margin + 2, 0);
+    const auto line = [&](const juce::String& text, int height, float size, parts::Weight weight,
+                          engine::Colour colour) {
+        if (area.getHeight() >= height) {
+            g.setFont(parts::font(size, weight));
+            g.setColour(parts::to_juce(colour));
+            g.drawText(text, area.removeFromTop(height), juce::Justification::centredLeft, true);
+        }
+    };
+    using enum parts::Weight;
+    line(next_ ? "Next" : "Nothing waits", 30, 16.0F, regular, look::muted);
+    if (!next_) {
+        return;
+    }
+    line(utf8(next_->left), 72, 72.0F, bold, look::ink);
+    const juce::String track =
+        next_->track < grid_.track_count() ? utf8(grid_.track_name(next_->track)) : juce::String();
+    line(track + (next_->others > 0
+                      ? " and " + juce::String(static_cast<int>(next_->others)) + " more"
+                      : juce::String()),
+         30, 22.0F, semi_bold, look::ink);
+    if (!next_->playing.empty()) {
+        line(utf8(next_->playing), 25, 18.0F, regular, look::muted);
+    }
+    line("then " + utf8(next_->coming), 25, 18.0F, regular, look::ink);
+}
+
 std::vector<PaintedPart> NextPanel::painted_parts() const
 {
     PaintedPart change;
     change.role = "next change";
-    change.bounds = getLocalBounds().withHeight(change_height);
+    change.bounds = change_bounds();
     if (!next_) {
         change.name = "Nothing waits";
         return {change};
@@ -206,7 +257,7 @@ std::vector<PaintedPart> NextPanel::painted_parts() const
     // The track may have gone since the last refresh.
     change.name = next_->track < grid_.track_count() ? utf8(grid_.track_name(next_->track)) + ": "
                                                      : juce::String();
-    change.name << utf8(next_->what);
+    change.name << utf8(large_ ? next_->coming : next_->what);
     if (next_->others > 0) {
         change.name << ", and " << static_cast<int>(next_->others) << " more";
     }

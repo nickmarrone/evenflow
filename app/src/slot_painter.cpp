@@ -93,7 +93,7 @@ void paint_play_sign(juce::Graphics& g, juce::Point<float> left, float size, juc
 }
 
 void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel::SlotView& slot,
-                bool group, bool selected)
+                bool group, bool selected, bool large)
 {
     const SlotState state = slot_state(slot, group);
     const engine::Colour own = slot.colour.value_or(look::muted);
@@ -158,24 +158,54 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
     }
 
     const auto ink = to_juce(writing);
-    const juce::Point<float> sign{area.getX() + 8.0F, middle};
+    const bool in_rows = large && !group; // the name, and the signs under it
+    const juce::Point<float> sign{area.getX() + (in_rows ? 10.0F : 8.0F),
+                                  in_rows ? area.getBottom() - 9.0F : middle};
     switch (state) {
     case SlotState::stops:
         g.setColour(ink);
-        g.fillRect(juce::Rectangle<float>(sign.x, middle - 4.5F, 9.0F, 9.0F));
+        g.fillRect(juce::Rectangle<float>(sign.x, sign.y - 4.5F, 9.0F, 9.0F));
         break;
     case SlotState::off:
         g.setColour(ink);
-        g.drawEllipse(juce::Rectangle<float>(sign.x, middle - 5.5F, 11.0F, 11.0F), 1.8F);
-        g.drawLine(sign.x + 2.2F, middle + 3.3F, sign.x + 8.8F, middle - 3.3F, 1.8F);
+        g.drawEllipse(juce::Rectangle<float>(sign.x, sign.y - 5.5F, 11.0F, 11.0F), 1.8F);
+        g.drawLine(sign.x + 2.2F, sign.y + 3.3F, sign.x + 8.8F, sign.y - 3.3F, 1.8F);
         break;
     case SlotState::missing:
-        paint_warning(g, {sign.x, middle - 5.0F, 10.0F, 10.0F}, look::warning);
+        paint_warning(g, {sign.x, sign.y - 5.0F, 10.0F, 10.0F}, look::warning);
         break;
     default:
         paint_play_sign(g, sign, 9.0F, ink,
                         state == SlotState::plays || state == SlotState::group_plays);
         break;
+    }
+
+    if (large) {
+        const juce::String soon =
+            text_of(!slot.stop_left.empty() ? slot.stop_left : slot.pending_left);
+        g.setColour(ink);
+        g.setFont(font(group ? 18.0F : 22.0F, bold ? Weight::semi_bold : Weight::regular));
+        g.drawText(text_of(slot.name),
+                   group ? area.withTrimmedLeft(28.0F).withTrimmedRight(4.0F)
+                         : area.withTrimmedLeft(9.0F).withTrimmedRight(4.0F).withHeight(29.0F),
+                   juce::Justification::centredLeft, true);
+        if (!group) {
+            const auto under = juce::Rectangle<float>(sign.x + 15.0F, sign.y - 8.0F,
+                                                      area.getRight() - sign.x - 20.0F, 16.0F);
+            if (soon.isNotEmpty()) {
+                g.setFont(font(15.0F, Weight::bold));
+                g.drawText(soon, under, juce::Justification::centredLeft, false);
+            } else if (slot.playing) {
+                const auto track = under.withSizeKeepingCentre(under.getWidth(), 4.0F);
+                g.drawRect(track, 1.0F);
+                g.fillRect(track.withWidth(track.getWidth() * static_cast<float>(slot.progress)));
+            }
+        }
+        if (selected) {
+            paint_selection(g, area, (state == SlotState::plays || state == SlotState::stops)
+                                         && writing == look::ink_on_light);
+        }
+        return;
     }
 
     // What waits says how long, at the right; then the small signs, and the name in between.
@@ -225,7 +255,8 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
     }
 }
 
-void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePicture& scene)
+void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePicture& scene,
+                 bool large)
 {
     paint_shape(g, area,
                 {.fill = scene.colour ? look::mix(look::ground, *scene.colour, 0.3) : look::panel},
@@ -238,13 +269,14 @@ void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePict
         g.fillRect(area.withWidth(5.0F));
     }
     const float middle = area.getCentreY();
-    paint_play_sign(g, {area.getX() + 11.0F, middle}, 10.0F,
+    paint_play_sign(g, {area.getX() + 11.0F, middle}, large ? 14.0F : 10.0F,
                     to_juce(scene.plays ? look::live : look::ink), true);
-    auto text = area.withTrimmedLeft(27.0F).withTrimmedRight(5.0F);
+    auto text = area.withTrimmedLeft(large ? 30.0F : 27.0F).withTrimmedRight(5.0F);
     const juce::String right = scene.waits && scene.left.isNotEmpty() ? scene.left : scene.time;
     const auto small =
-        font(look::smallest_text, scene.waits ? Weight::bold : Weight::regular);
-    const auto lettering = font(look::usual_text, scene.plays ? Weight::semi_bold : Weight::regular);
+        font(large ? 15.0F : look::smallest_text, scene.waits ? Weight::bold : Weight::regular);
+    const auto lettering = font(large ? 20.0F : look::usual_text,
+                                scene.plays ? Weight::semi_bold : Weight::regular);
     const float number = std::max(width_of("0", lettering), width_of(scene.number, lettering));
     g.setFont(lettering);
     g.setColour(to_juce(scene.plays ? look::ink : look::muted));
@@ -268,7 +300,7 @@ void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePict
     }
 }
 
-void paint_head(juce::Graphics& g, juce::Rectangle<float> area, const HeadPicture& head)
+void paint_head(juce::Graphics& g, juce::Rectangle<float> area, const HeadPicture& head, bool large)
 {
     paint_shape(g, area, {.fill = head.selected ? look::ink : look::panel}, 0.0F);
     // A line for each Group that it is in, on to the next column if that is in it too, and
@@ -283,7 +315,7 @@ void paint_head(juce::Graphics& g, juce::Rectangle<float> area, const HeadPictur
     g.setColour(to_juce(head.colour));
     g.fillRect(area.getX(), y, area.getWidth(), thick);
     g.setColour(to_juce(head.selected ? look::ink_on_light : look::ink));
-    g.setFont(font(14.0F, Weight::semi_bold));
+    g.setFont(font(large ? 18.0F : 14.0F, Weight::semi_bold));
     g.drawText(head.name,
                area.withTrimmedLeft(static_cast<float>(std::max(7, head.room_left)))
                    .withTrimmedRight(static_cast<float>(std::max(4, head.room_right)))

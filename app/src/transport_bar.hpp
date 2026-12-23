@@ -5,6 +5,7 @@
 #include "transport_buttons.hpp"
 #include "value_slider.hpp"
 
+#include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/project_session.hpp>
 
 #include <evenflow/app/grid_model.hpp>
@@ -51,6 +52,9 @@ public:
         friend bool operator==(const Patch&, const Patch&) = default;
     };
     void show_patch(const Patch& patch);
+    // Perform or Build (UI-51), at the right too.
+    void show_layout(WindowLayout layout);
+    std::function<void(WindowLayout)> on_layout;
     // The tag of the selected Source; empty if none is.
     void show_selected(const juce::String& tag);
     std::function<void(const Patch&)> on_patch;
@@ -89,6 +93,8 @@ private:
     ValueSlider metronome_volume_;
     juce::Label next_actions_caption_{{}, "Next Actions"};
     OnOffButton next_actions_{"Next Actions"};
+    juce::TextButton perform_{"Perform"};
+    juce::TextButton build_{"Build"};
     LockButton lock_;
     Patch patch_;
     PatchViewButton patch_view_;

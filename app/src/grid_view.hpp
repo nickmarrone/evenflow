@@ -9,6 +9,7 @@
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/window_frame.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -71,6 +72,9 @@ public:
     GridView& operator=(const GridView&) = delete;
     GridView(GridView&&) = delete;
     GridView& operator=(GridView&&) = delete;
+
+    // Large in Perform (UI-100), as the strips under it.
+    void show_layout(WindowLayout layout);
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -172,6 +176,7 @@ private:
     void go_to(std::size_t track);
     void centre(std::size_t track);
     void apply_scroll();
+    [[nodiscard]] bool large() const { return layout_ == WindowLayout::perform; }
     [[nodiscard]] int view_width() const;
     [[nodiscard]] int scroll_x() const { return shared_.x(); }
     void reveal_track(std::size_t track);
@@ -225,6 +230,8 @@ private:
     std::vector<engine::TrackId> tracks_; // those with a column
     std::vector<engine::SceneId> scenes_;
     std::size_t returns_ = 0; // how many
+    WindowLayout layout_ = WindowLayout::build;
+    grid_layout::GridSizes sizes_ = grid_layout::build_sizes;
     grid_layout::GridPlan plan_;
     grid_layout::TrackColumns columns_;
 

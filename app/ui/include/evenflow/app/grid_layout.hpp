@@ -13,17 +13,41 @@ namespace evenflow::app::grid_layout {
 inline constexpr int overview_y = 6; // the strip of all tracks
 inline constexpr int overview_height = 28;
 inline constexpr int head_y = 40; // the names of the tracks
-inline constexpr int head_height = 30;
 inline constexpr int gap = 2;
-inline constexpr int slot_height = 24;
 inline constexpr int scrollbar_width = 10;
 
-// Where a Scene's row starts under those, and how high all are.
-[[nodiscard]] constexpr int row_y(std::size_t scene) noexcept
+// What is larger in the one layout of the window than in the other (UI-51, UI-100).
+struct GridSizes {
+    int head_height = 0;
+    int waiting_height = 0; // the row that says what each track's Next Action does (UI-101)
+    int slot_height = 0;
+    int scenes_width = 0;
+    int column = 0;            // the least width of a track,
+    int returns_column = 0;    // and of a Return and Main
+    int next_change_width = 0; // the panel under the names of the Returns
+    [[nodiscard]] constexpr int slots_y() const { return head_y + head_height + waiting_height; }
+    friend bool operator==(const GridSizes&, const GridSizes&) = default;
+};
+inline constexpr GridSizes build_sizes{.head_height = 30,
+                                       .slot_height = 24,
+                                       .scenes_width = 124,
+                                       .column = 86,
+                                       .returns_column = 86,
+                                       .next_change_width = 262};
+inline constexpr GridSizes perform_sizes{.head_height = 38,
+                                         .waiting_height = 44,
+                                         .slot_height = 42,
+                                         .scenes_width = 146,
+                                         .column = 116,
+                                         .returns_column = 94,
+                                         .next_change_width = 290};
+
+// Where a Scene's row starts under those, and how high all are, with Slots this high.
+[[nodiscard]] constexpr int row_y(std::size_t scene, int slot_height) noexcept
 {
     return gap + static_cast<int>(scene) * (slot_height + gap);
 }
-[[nodiscard]] constexpr int content_height(std::size_t scenes) noexcept
+[[nodiscard]] constexpr int content_height(std::size_t scenes, int slot_height) noexcept
 {
     return gap + static_cast<int>(scenes) * (slot_height + gap);
 }
@@ -55,7 +79,8 @@ inline constexpr int scrollbar_width = 10;
 }
 
 // The row under `offset` (content pixels), if it is inside one and not in a gap.
-[[nodiscard]] constexpr std::optional<std::size_t> row_at(int offset, std::size_t count) noexcept
+[[nodiscard]] constexpr std::optional<std::size_t> row_at(int offset, std::size_t count,
+                                                          int slot_height) noexcept
 {
     const int from = offset - gap;
     if (from < 0) {
@@ -79,7 +104,8 @@ struct ColumnPoint {
 };
 // Where a Scene dragged to `offset` goes: the position of the row nearest it,
 // at the ends for an offset outside them. Zero when there are none.
-[[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count) noexcept
+[[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count,
+                                                 int slot_height) noexcept
 {
     if (count == 0 || offset < gap) {
         return 0;

@@ -19,6 +19,7 @@ says "None:" and why.
 | `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
+| `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
@@ -77,6 +78,7 @@ says "None:" and why.
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
 | `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
+| `Perform`, `Build` | Perform enlarges the Grid, and is there again after a restart |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
 | `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |

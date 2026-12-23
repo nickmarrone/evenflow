@@ -30,15 +30,11 @@ struct GridPlan {
     friend bool operator==(const GridPlan&, const GridPlan&) = default;
 };
 
-inline constexpr int scenes_column_width = 124;
 inline constexpr int track_gap = 2;
 inline constexpr int group_extra_width = 18; // for its triangle
-inline constexpr int next_change_width = 262; // the panel under the names of the Returns
-
-inline constexpr int column_as_drawn = 86;
 
 [[nodiscard]] GridPlan grid_plan(int width, std::size_t returns,
-                                 int least_column = column_as_drawn);
+                                 const GridSizes& sizes = build_sizes);
 
 // The columns of the tracks, a Group's wider than the others. As many as fit are widened a
 // little to fill the room, the same wherever the tracks are scrolled to. There is a gap

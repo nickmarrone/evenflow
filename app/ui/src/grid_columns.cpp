@@ -25,25 +25,26 @@ int GridPlan::pinned_column_x(std::size_t place) const
            + static_cast<int>(place) * (pinned_column + track_gap);
 }
 
-GridPlan grid_plan(int width, std::size_t returns, int least_column)
+GridPlan grid_plan(int width, std::size_t returns, const GridSizes& sizes)
 {
     GridPlan plan;
     plan.scenes_x = edge;
-    plan.scenes_width = scenes_column_width;
+    plan.scenes_width = sizes.scenes_width;
     plan.tracks_x = plan.scenes_x + plan.scenes_width + 4;
-    plan.column = least_column + (width >= wide_from ? wide_extra : 0);
+    plan.column = sizes.column + (width >= wide_from ? wide_extra : 0);
 
     // The Returns have at most a third, and the panel under their names its width.
-    const int pitch = plan.column + track_gap;
+    const int least = sizes.returns_column + (width >= wide_from ? wide_extra : 0);
+    const int pitch = least + track_gap;
     const int third = (width - edge) / 3;
     const int wanted = static_cast<int>(returns + 1) * pitch - track_gap;
-    const int room = std::max(next_change_width, std::min(third, wanted));
+    const int room = std::max(sizes.next_change_width, std::min(third, wanted));
     const int fit = std::max(0, (room + track_gap) / pitch - 1);
     plan.returns_seen = std::min(returns, static_cast<std::size_t>(fit));
     const int seen = static_cast<int>(plan.returns_seen) + 1;
-    plan.pinned_width = std::max(next_change_width, seen * pitch - track_gap);
+    plan.pinned_width = std::max(sizes.next_change_width, seen * pitch - track_gap);
     plan.pinned_column = std::min((plan.pinned_width - (seen - 1) * track_gap) / seen,
-                                  plan.column + main_widened_most);
+                                  least + main_widened_most);
     plan.pinned_x = width - edge - plan.pinned_width;
     plan.tracks_width = std::max(0, plan.pinned_x - bar_room - plan.tracks_x);
     plan.bar_x = plan.tracks_x + plan.tracks_width + 8;

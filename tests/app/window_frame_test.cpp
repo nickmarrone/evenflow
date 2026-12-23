@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/window_frame.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -75,6 +76,25 @@ TEST_CASE("In a lower window the strips shrink first, then the lower area, then 
         before = now;
     }
     CHECK(before.grid.height >= frame_grid_least);
+}
+
+TEST_CASE("Perform gives the Grid room for its large Scenes, and is remembered",
+          "[app][UI-51][UI-52][UI-100]")
+{
+    constexpr FrameNeeds strips{.strips_least = 112, .strips_whole = 134, .lower_least = 120,
+                                .lower_wanted = 130};
+    const FrameChoices perform{.layout = WindowLayout::perform};
+    const Frame frame = frame_of(1440, 800, perform, strips);
+    // Eight Scenes on a laptop, with one row of controls under them.
+    CHECK(frame.grid.height >= grid_layout::perform_sizes.slots_y()
+                                   + grid_layout::content_height(8, grid_layout::perform_sizes.slot_height));
+    CHECK(frame.left.width == frame_left_folded_in_perform);
+    CHECK(frame.lower.bottom() == frame.status.y);
+
+    CHECK(FrameChoices{}.layout == WindowLayout::build); // the first time
+    CHECK(frame_choices_from_text(to_text(perform)) == perform);
+    CHECK(frame_choices_from_text(to_text(FrameChoices{}) + "layout\tsideways\n")
+          == FrameChoices{});
 }
 
 TEST_CASE("The lower area takes the height it is dragged to, within the window", "[app][UI-54]")

@@ -328,6 +328,7 @@ if(EVENFLOW_WITH_JACK)
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
         ui/lock_test.cpp
+        ui/perform_test.cpp
         ui/modulation_view_test.cpp
         ui/patch_view_test.cpp
         ui/note_editor_test.cpp

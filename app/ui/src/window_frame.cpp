@@ -16,6 +16,8 @@ constexpr SettingsFormat file_format{"evenflow-window", 1, "window sizes"};
 Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNeeds& needs)
 {
     Frame frame;
+    const bool perform = choices.layout == WindowLayout::perform;
+    const int grid_wanted = perform ? frame_grid_wanted_in_perform : frame_grid_wanted;
     frame.left_open = choices.left_open.value_or(width >= frame_left_folds_below);
     frame.transport = {0, 0, width, frame_transport_height};
     frame.status = {0, height - frame_status_height, width, frame_status_height};
@@ -23,6 +25,7 @@ Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNe
     const int body = std::max(0, frame.status.y - top);
     frame.left = {0, top,
                   frame.left_open      ? frame_left_open
+                  : perform            ? frame_left_folded_in_perform
                   : choices.patch_view ? frame_left_folded_with_jacks
                                        : frame_left_folded,
                   body};
@@ -35,10 +38,10 @@ Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNe
                                               : needs.strips_least;
         const int most = std::max(needs.lower_least, body - kept - frame_grid_least);
         const int unasked = std::min(needs.lower_wanted,
-                                     body - needs.strips_least - frame_grid_wanted);
+                                     body - needs.strips_least - grid_wanted);
         lower = std::clamp(choices.lower_height.value_or(unasked), needs.lower_least, most);
         // The strips' other rows take only what the Grid does not want.
-        const int grid = choices.strips_whole ? frame_grid_least : frame_grid_wanted;
+        const int grid = choices.strips_whole ? frame_grid_least : grid_wanted;
         strips = std::clamp(body - lower - grid, needs.strips_least,
                             std::max(needs.strips_least, needs.strips_whole));
     }
@@ -59,6 +62,7 @@ std::string to_text(const FrameChoices& choices)
 {
     std::ostringstream out;
     out << settings_header(file_format);
+    out << "layout\t" << (choices.layout == WindowLayout::perform ? "perform" : "build") << '\n';
     if (choices.left_open) {
         out << "left_panel\t" << (*choices.left_open ? "open" : "folded") << '\n';
     }
@@ -89,7 +93,9 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
     for (const SettingsLine& fields : *lines) {
         const std::string_view key = fields[0];
         const std::string_view word = fields.size() == 2 ? fields[1] : std::string_view();
-        if (key == "left_panel" && (word == "open" || word == "folded")) {
+        if (key == "layout" && (word == "perform" || word == "build")) {
+            choices.layout = word == "perform" ? WindowLayout::perform : WindowLayout::build;
+        } else if (key == "left_panel" && (word == "open" || word == "folded")) {
             choices.left_open = word == "open";
         } else if (key == "lower_height") {
             int value = 0;

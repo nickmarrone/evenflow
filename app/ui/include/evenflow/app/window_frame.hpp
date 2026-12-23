@@ -21,6 +21,12 @@ inline constexpr int frame_left_folded_with_jacks = 64; // in Patch view (UI-94)
 inline constexpr int frame_left_folds_below = 1600; // the window's width
 inline constexpr int frame_grid_wanted = 330;       // the heads and ten Scenes
 inline constexpr int frame_grid_least = 180;
+// In Perform the folded panel has room for the voltages of the CV outputs (UI-102), and the
+// Grid wants its large heads and eight Scenes (UI-100).
+inline constexpr int frame_left_folded_in_perform = 76;
+inline constexpr int frame_grid_wanted_in_perform = 476;
+
+enum class WindowLayout { perform, build }; // UI-51
 
 struct FrameArea {
     int x = 0;
@@ -34,6 +40,7 @@ struct FrameArea {
 
 // What the user chose, remembered on the computer (UI-55).
 struct FrameChoices {
+    WindowLayout layout = WindowLayout::build;
     std::optional<bool> left_open = std::nullopt;   // none: by the window's width
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
     bool lower_fills = false;

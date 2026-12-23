@@ -3,6 +3,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/status_text.hpp>
 
+#include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/midi_file.hpp>
@@ -275,6 +276,66 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     return view;
 }
 
+namespace {
+
+[[nodiscard]] std::optional<std::size_t> position_of(const engine::Track& track,
+                                                     std::optional<engine::ClipId> clip)
+{
+    for (std::size_t scene = 0; clip && scene < track.slots.size(); ++scene) {
+        const engine::Slot& slot = track.slots[scene];
+        if ((slot.midi_clip && slot.midi_clip->id == *clip)
+            || (slot.clip && slot.clip->id == *clip)) {
+            return scene;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] std::string name_of(const engine::Slot& slot)
+{
+    return slot.midi_clip ? slot.midi_clip->name : slot.clip ? slot.clip->name : std::string();
+}
+[[nodiscard]] std::string name_of(const engine::Track& track, std::optional<engine::ClipId> clip)
+{
+    const auto scene = position_of(track, clip);
+    return scene ? name_of(track.slots[*scene]) : std::string();
+}
+
+} // namespace
+
+std::optional<GridModel::WaitingAction> GridModel::waiting_action(std::size_t track) const
+{
+    if (track >= project_.tracks().size()) {
+        return std::nullopt;
+    }
+    const engine::Track& column = project_.tracks()[track];
+    const engine::TrackPlayback playback = engine_.playback(column.id);
+    const auto scene = position_of(column, playback.clip);
+    const auto outcome = scene ? engine::next_outcome(project_, column, *scene) : std::nullopt;
+    if (!outcome || !playback.next_left) {
+        return std::nullopt;
+    }
+    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    WaitingAction waiting{time_left(*playback.next_left, signature), {}};
+    using Kind = engine::NextOutcome::Kind;
+    switch (outcome->kind) {
+    case Kind::play_on: waiting.coming = "Plays on"; break;
+    case Kind::stop: waiting.coming = "Stop"; break;
+    case Kind::launch: waiting.coming = name_of(column.slots[outcome->scene]); break;
+    case Kind::by_chance: {
+        // Drawn already, and told within the last bar (NEXT-7): then what waits comes at the
+        // same time, as a launch by hand need not.
+        const engine::Tick same = signature.ticks_per_beat() / 32;
+        const bool told = playback.pending_left
+                          && *playback.pending_left <= *playback.next_left + same
+                          && *playback.pending_left >= *playback.next_left - same;
+        waiting.coming = told ? name_of(column, playback.pending) : "By chance";
+        break;
+    }
+    }
+    return waiting;
+}
+
 std::optional<GridModel::NextChange> GridModel::next_change() const
 {
     std::optional<NextChange> next;
@@ -293,13 +354,7 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
         std::string what = "Stop";
         if (playback.pending_left) {
             left = playback.pending_left;
-            for (const engine::Slot& slot : column.slots) {
-                if (slot.midi_clip && slot.midi_clip->id == playback.pending) {
-                    what = slot.midi_clip->name;
-                } else if (slot.clip && slot.clip->id == playback.pending) {
-                    what = slot.clip->name;
-                }
-            }
+            what = name_of(column, playback.pending);
         } else if (!left && playback.next_left) {
             left = playback.next_left;
             what = "Next Action";
@@ -311,7 +366,11 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
             ++next->others;
         } else if (!next || *left < soonest) {
             soonest = *left;
-            next = NextChange{time_left(*left, signature), track, what, 0};
+            next = NextChange{time_left(*left, signature), track, what, 0,
+                              name_of(column, playback.clip), what};
+            if (const auto waiting = waiting_action(track); what == "Next Action" && waiting) {
+                next->coming = waiting->coming;
+            }
         }
     }
     return next;

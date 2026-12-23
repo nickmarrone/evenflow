@@ -12,9 +12,10 @@
 // well as in colour (UI-62).
 namespace evenflow::app::parts {
 
-// Solid only while it plays, dashed while it waits.
+// Solid only while it plays, dashed while it waits. Large in Perform (UI-100): the name 22
+// points high, and the signs under it.
 void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel::SlotView& slot,
-                bool group, bool selected);
+                bool group, bool selected, bool large = false);
 
 struct ScenePicture {
     juce::String number;
@@ -27,7 +28,8 @@ struct ScenePicture {
     bool selected = false;
     friend bool operator==(const ScenePicture&, const ScenePicture&) = default;
 };
-void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePicture& scene);
+void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePicture& scene,
+                 bool large = false);
 
 // The name of a track, Group, Return or Main over its column.
 struct HeadPicture {
@@ -44,7 +46,8 @@ struct HeadPicture {
     int room_right = 0; // for a stop button
     friend bool operator==(const HeadPicture&, const HeadPicture&) = default;
 };
-void paint_head(juce::Graphics& g, juce::Rectangle<float> area, const HeadPicture& head);
+void paint_head(juce::Graphics& g, juce::Rectangle<float> area, const HeadPicture& head,
+                bool large = false);
 
 // The sign for launch and for what plays: a triangle, only its outline while nothing does.
 void paint_play_sign(juce::Graphics& g, juce::Point<float> left, float size, juce::Colour colour,
