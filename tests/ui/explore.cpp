@@ -114,12 +114,14 @@ void work(AppWindow& app, const std::string& step)
         app.choose(path_of(path), text);
     } else if (verb == "drag") { // drag <path> to <path> [= <file>]
         const auto [from, there] = split(rest, " to ");
+        if (there.find(" = ") == std::string::npos) {
+            app.drag_to(path_of(from), path_of(there));
+            return;
+        }
         const auto [to, file] = split(there, " = ");
-        app.drag_to(path_of(from), path_of(to), {}, [&, picture = file] {
-            if (!picture.empty()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(200));
-                app.save_picture(picture);
-            }
+        app.drag_to(path_of(from), path_of(to), {}, [&app, picture = file] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            app.save_picture(picture);
         });
     } else if (verb == "move") { // move <path> by <dx>,<dy>
         const auto [path, by] = split(rest, " by ");
