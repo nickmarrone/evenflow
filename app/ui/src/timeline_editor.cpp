@@ -625,6 +625,21 @@ std::string TimelineEditor::change_by(Grip grip, int steps, const timeline_layou
     return finish_drag();
 }
 
+std::optional<engine::LoopRange> TimelineEditor::selected_range()
+{
+    if (const auto& over = time()) {
+        return engine::LoopRange{over->from, over->to};
+    }
+    std::optional<engine::LoopRange> range;
+    for (const ClipId id : clips()) {
+        const TimelineClip& clip = *find(id);
+        range = range ? engine::LoopRange{std::min(range->start, clip.position),
+                                          std::max(range->end, end_of(clip))}
+                      : engine::LoopRange{clip.position, end_of(clip)};
+    }
+    return range;
+}
+
 std::string TimelineEditor::split()
 {
     std::vector<std::pair<ClipId, Tick>> cuts;
@@ -998,6 +1013,7 @@ std::string TimelineEditor::import(const std::vector<std::filesystem::path>& fil
     if (!made.empty()) {
         time_.reset();
         clips_ = std::move(made);
+        show_selected();
     }
     return messages;
 }

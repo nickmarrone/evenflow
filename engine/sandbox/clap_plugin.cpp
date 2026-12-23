@@ -400,6 +400,15 @@ public:
 
     // ---- Main thread ----
 
+    void run_offline() override
+    {
+        const auto* const render = static_cast<const clap_plugin_render_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_RENDER));
+        if (render != nullptr && render->set != nullptr) {
+            (void)render->set(plugin_, CLAP_RENDER_OFFLINE);
+        }
+    }
+
     void activate(double sample_rate, std::uint32_t max_frames, bool) override
     {
         const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(

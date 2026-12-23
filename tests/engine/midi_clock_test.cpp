@@ -359,7 +359,7 @@ TEST_CASE("A locate while playing sends Stop, the new place and Continue, or Sta
 }
 
 TEST_CASE("Each return of the loop sends Stop, the place and Continue, and no clock is lost",
-          "[engine][SYNC-14][TR-19]")
+          "[engine][SYNC-14][TR-19][scenario-33]")
 {
     Rig rig;
     constexpr Tick quarter = ticks_per_quarter_note;

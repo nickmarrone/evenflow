@@ -462,3 +462,24 @@ TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
     app.answer_chooser("Open a Project folder", app.home() / "Song");
     app.wait_for({"Timeline", "lane:Pan"});
 }
+
+TEST_CASE("The keys show the lanes of the selected track, and release all",
+          "[ui][UI-137][UI-139][AUT-9][TEST-16]")
+{
+    AppWindow app(song_with([](auto& project) {
+        project.set_automation(evenflow::engine::TrackVolumeDestination{track_named(project, "Kick")},
+                               {{.tick = 0, .value = -20.0}});
+    }));
+    open_song(app);
+    app.click({"Timeline", "track:Kick"});
+    app.press("ctrl+shift+a");
+    const Path volume{"Timeline", "lane:Volume"};
+    app.wait_value(volume, "-20.0 dB");
+    app.set({"Timeline", "slider:Kick volume"}, "-6");
+    app.wait_value(volume, "-6.0 dB, Held");
+    app.click({"Timeline", "track:Kick"});
+    app.press("ctrl+shift+r");
+    app.wait_value(volume, "-20.0 dB");
+    app.press("ctrl+shift+a");
+    app.wait_gone(volume);
+}

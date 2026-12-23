@@ -35,6 +35,8 @@ add_executable(evenflow_tests
     app/grid_columns_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
+    app/export_model_test.cpp
+    app/consolidator_test.cpp
     app/history_model_test.cpp
     app/look_test.cpp
     app/window_frame_test.cpp
@@ -54,6 +56,7 @@ add_executable(evenflow_tests
     app/clip_modulation_model_test.cpp
     app/follower_model_test.cpp
     app/milestone_2_project_test.cpp
+    app/milestone_3_project_test.cpp
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
@@ -98,6 +101,7 @@ add_executable(evenflow_tests
     app/window_controls_test.cpp
     app/window_look_test.cpp
     engine/audio_file_test.cpp
+    engine/audio_file_writer_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp
@@ -162,6 +166,7 @@ add_executable(evenflow_tests
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
+    engine/milestone_3_scenarios_test.cpp
     engine/next_action_test.cpp
     engine/nudge_test.cpp
     engine/scene_tempo_test.cpp
@@ -235,6 +240,8 @@ add_executable(evenflow_tests
     engine/recording_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
+    engine/timeline_export_test.cpp
+    engine/consolidate_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
@@ -255,6 +262,7 @@ add_executable(evenflow_tests
     engine/worker_pool_test.cpp
     plugins/acceptance_test.cpp
     plugins/milestone_2_scenarios_test.cpp
+    plugins/milestone_3_scenarios_test.cpp
     plugins/chain_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp
@@ -279,6 +287,7 @@ add_executable(evenflow_tests
     plugins/plugin_sidechain_test.cpp
     plugins/plugin_state_test.cpp
     plugins/process_support.cpp
+    plugins/export_plugins_test.cpp
     plugins/sandbox_crash_test.cpp
     plugins/sandbox_modes_test.cpp
     plugins/sandbox_test.cpp
@@ -354,6 +363,7 @@ if(EVENFLOW_WITH_JACK)
         ui/clip_view_test.cpp
         ui/desktop.cpp
         ui/explore.cpp
+        ui/export_window_test.cpp
         ui/find_test.cpp
         ui/grid_view_test.cpp
         ui/left_panel_test.cpp
@@ -363,7 +373,9 @@ if(EVENFLOW_WITH_JACK)
         ui/lock_test.cpp
         ui/keyboard_test.cpp
         ui/perform_test.cpp
+        ui/performance_test.cpp
         ui/timeline_edit_test.cpp
+        ui/timeline_keys_test.cpp
         ui/lanes_test.cpp
     ui/record_test.cpp
     ui/tempo_rows_test.cpp

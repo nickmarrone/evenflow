@@ -32,4 +32,19 @@ namespace evenflow::engine {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
+// A name with what every system takes in that of a file; never empty.
+[[nodiscard]] inline std::string as_file_name(std::string_view name)
+{
+    std::string made;
+    for (const char each : name) {
+        const bool refused = static_cast<unsigned char>(each) < 0x20
+                             || std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos;
+        made.push_back(refused ? '_' : each);
+    }
+    while (!made.empty() && (made.back() == ' ' || made.back() == '.')) {
+        made.pop_back();
+    }
+    return made.empty() ? "_" : made;
+}
+
 } // namespace evenflow::engine

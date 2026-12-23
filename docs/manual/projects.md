@@ -9,6 +9,7 @@ Everything you make is kept in a Project. Evenflow has one Project open at a tim
 | Save | Ctrl+S | Saves into the Project's folder; the first time, it asks for one |
 | Save As... | Ctrl+Shift+S | Saves the Project into a new folder, and goes on working there |
 | Collect Files Into Project | | Copies files that are used from elsewhere into the folder |
+| Export... | | Writes the [Timeline](timeline.md#export) to audio files |
 | Settings... | Ctrl+, | Opens the [settings](settings.md) |
 | Quit | Ctrl+Q | Asks first if there are changes that are not saved |
 

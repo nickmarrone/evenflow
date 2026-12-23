@@ -3,6 +3,7 @@
 // Finding a track, Scene, clip or device by its name (UI-77).
 
 #include "material.hpp"
+#include "song.hpp"
 #include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -114,4 +115,24 @@ TEST_CASE("A Source on another track is found by its tag", "[ui][UI-77]")
     app.wait_gone(field);
     app.wait_until({"Grid", "track:Audio 1"}, "is selected", is_selected);
     app.wait_value({"Source name"}, "LFO 1");
+}
+
+TEST_CASE("A clip on the Timeline is found, and gone to there", "[ui][UI-134]")
+{
+    AppWindow app({.prepare = [](const AppWindow& starts) {
+        write_song(starts.home() / "Song");
+    }});
+    open_song(app);
+    for (int n = 0; n < 4; ++n) {
+        app.press("ctrl+equal"); // so that it is out of sight
+    }
+    app.press("ctrl+t");
+    app.wait_for({"Grid", "slot:Pad, 1"});
+    open_and_type(app, "wash");
+    app.click({"Find", "Wash, Clip, Pad, bar 9"});
+    app.wait_gone(field);
+    app.wait_until({"Timeline", "clip:Wash"}, "is selected", is_selected);
+    app.wait_until({"Timeline", "track:Pad"}, "is selected", is_selected);
+    app.press("delete"); // the keys are on it
+    app.wait_gone({"Timeline", "clip:Wash"});
 }

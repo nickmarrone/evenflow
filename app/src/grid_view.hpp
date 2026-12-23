@@ -145,6 +145,7 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     // Says something in the status bar (empty clears it).
     void show_message(const std::string& message);
+    void selected_back_to_timeline();
     std::function<void(const std::string&)> on_message;
     // Whether a track's level is over, for the strip of all tracks. The window sets it.
     std::function<bool(std::size_t)> is_over;
@@ -217,7 +218,6 @@ private:
 
     // Structure and layout.
     void sync_structure();
-    void selected_back_to_timeline();
     [[nodiscard]] std::unique_ptr<FoldButton> take_fold_button(engine::TrackId group);
     void toggle_fold(engine::TrackId group);
     void name_buttons();

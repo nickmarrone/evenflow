@@ -24,6 +24,8 @@ add_library(evenflow_app_ui
     ui/src/grid_columns.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
+    ui/src/export_model.cpp
+    ui/src/consolidator.cpp
     ui/src/look.cpp
     ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
@@ -195,6 +197,7 @@ if(EVENFLOW_WITH_JACK)
         src/next_panel.cpp
         src/slot_painter.cpp
         src/history_window.cpp
+        src/export_window.cpp
         src/find_panel.cpp
         src/look_and_feel.cpp
         src/main.cpp

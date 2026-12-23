@@ -168,6 +168,10 @@ Everything else has one value for all notes. The mapping then says *Mono*, and t
 
 A MIDI Track has three more Sources, under *Notes and voices*, to map like the rest: **Note velocity** (N1), **Note pitch** (N2), and **Note random** (N3), a new random value for each note.
 
+## Clip Modulation
+
+**Clip Modulation**, under **+ Add** too, is a Source whose curve is drawn in each clip of its track. See [Automation in a clip](timeline.md#automation-in-a-clip).
+
 ## CV voices as Sources
 
 The pitch, the gate and the velocity of each voice of a [pitch and gate device](cv-and-sync.md#play-notes-over-cv) are in the left panel as well. Map them in the same way, for example the velocity of a note to the volume of another track.

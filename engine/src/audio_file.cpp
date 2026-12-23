@@ -156,7 +156,7 @@ public:
     AudioData read()
     {
         std::array<std::uint8_t, 12> header{};
-        if (!read_exactly(header.data(), header.size()) || !tag_is(&header[0], "RIFF")
+        if (!read_exactly(header.data(), header.size()) || !(tag_is(&header[0], "RIFF") || tag_is(&header[0], "RF64"))
             || !tag_is(&header[8], "WAVE")) {
             fail(path_, "is not a WAV file.");
         }
@@ -164,6 +164,9 @@ public:
         std::vector<std::uint8_t> format_body;
         bool have_format = false;
         SampleFormat format;
+        // In an RF64 file (EBU Tech 3306) the sizes that 32 bits do not hold are in a chunk of
+        // their own, and the others are all ones.
+        std::uint64_t large_data = 0xFFFF'FFFF;
         for (;;) {
             std::array<std::uint8_t, 8> chunk{};
             if (!read_exactly(chunk.data(), chunk.size())) {
@@ -180,11 +183,19 @@ public:
                 skip(std::uint64_t{size} - format_body.size() + (size & 1u));
                 format = parse_format(path_, format_body);
                 have_format = true;
+            } else if (tag_is(&chunk[0], "ds64") && tag_is(&header[0], "RF64") && size >= 16) {
+                std::array<std::uint8_t, 16> sizes{};
+                if (!read_exactly(sizes.data(), sizes.size())) {
+                    fail(path_, "is damaged: its sizes are cut short.");
+                }
+                large_data = std::uint64_t{u32_at(&sizes[8])}
+                             | (std::uint64_t{u32_at(&sizes[12])} << 32);
+                skip(std::uint64_t{size} - sizes.size() + (size & 1u));
             } else if (tag_is(&chunk[0], "data")) {
                 if (!have_format) {
                     fail(path_, "is damaged: its samples come before their format.");
                 }
-                return read_samples(format, size);
+                return read_samples(format, size == 0xFFFF'FFFF ? large_data : size);
             } else {
                 skip(std::uint64_t{size} + (size & 1u));
             }
@@ -206,7 +217,7 @@ private:
         position_ += count;
     }
 
-    AudioData read_samples(const SampleFormat& format, std::uint32_t declared_size)
+    AudioData read_samples(const SampleFormat& format, std::uint64_t declared_size)
     {
         // A file cut short (an interrupted recording) keeps its whole frames.
         const std::uint64_t remaining = file_size_ > position_ ? file_size_ - position_ : 0;

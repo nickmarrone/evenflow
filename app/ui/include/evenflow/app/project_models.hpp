@@ -5,6 +5,7 @@
 #include <evenflow/app/clip_curves_model.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/clipboard.hpp>
+#include <evenflow/app/consolidator.hpp>
 #include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -42,6 +43,7 @@ struct OpenProjectModels {
     PerformModel perform;
     TimelineModel timeline;
     TimelineEditor timeline_editor;
+    Consolidator consolidator;
     TempoModel tempo;
 };
 

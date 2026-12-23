@@ -13,6 +13,7 @@
 #include "clip_view.hpp"
 #include "detail_area.hpp"
 #include "grid_view.hpp"
+#include "export_window.hpp"
 #include "find_panel.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
@@ -45,6 +46,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/crash_handler.hpp>
 #include <evenflow/app/crash_report.hpp>
+#include <evenflow/app/export_model.hpp>
 #include <evenflow/app/history_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -126,7 +128,9 @@ public:
         : choices_(choices), keep_choices_(std::move(keep_choices)),
           session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
-          perform_model_(open.perform), timeline_editor_(open.timeline_editor),
+          perform_model_(open.perform), timeline_model_(open.timeline),
+          timeline_editor_(open.timeline_editor),
+          consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
@@ -678,9 +682,41 @@ public:
     {
         timeline_editor_.set_automation_follows(session_.automation_follows());
     }
+    [[nodiscard]] std::optional<engine::LoopRange> selected_range()
+    {
+        return timeline_editor_.selected_range();
+    }
+    void loop_selection()
+    {
+        if (const auto range = selected_range()) {
+            grid_.show_message(timeline_model_.set_loop_range(*range));
+        }
+    }
+    void switch_loop() { timeline_model_.set_loops(!timeline_model_.loops()); }
+    void go_to_end() { timeline_model_.locate(timeline_model_.end()); }
+    void go_to_start() { timeline_model_.locate(0); }
+    void back_to_timeline() { grid_.selected_back_to_timeline(); }
+    [[nodiscard]] bool can_release() const { return modulation_model_.holds_any(); }
+    void release_all() { modulation_model_.release_all(); }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
+    void consolidate()
+    {
+        const std::string refusal = consolidator_.begin();
+        grid_.show_message(!refusal.empty()          ? refusal
+                           : consolidator_.running() ? "The clips are consolidated in the background."
+                                                     : "");
+    }
+    // Often, while the clips are rendered.
+    void poll_consolidating()
+    {
+        const bool ran = consolidator_.running();
+        const std::string failure = consolidator_.poll();
+        if (ran && !consolidator_.running()) {
+            grid_.show_message(failure.empty() ? "The clips are consolidated." : failure);
+        }
+    }
     // What a recording has come to (UI-130).
     void show_recorded(const RecordModel::Result& result)
     {
@@ -831,7 +867,17 @@ public:
         switch (to.kind) {
         case Found::Kind::track: grid_.go_to(to.track); break;
         case Found::Kind::scene: grid_.go_to(to.scene); break;
-        case Found::Kind::clip: grid_.go_to(to.track, to.clip); break;
+        case Found::Kind::clip:
+            if (to.position) {
+                if (!choices_.timeline) {
+                    show_timeline(true);
+                }
+                grid_.go_to(to.track); // which unfolds the Groups
+                timeline_.go_to(to.clip);
+            } else {
+                grid_.go_to(to.track, to.clip);
+            }
+            break;
         case Found::Kind::device:
             grid_.go_to(to.track);
             detail_.show_chain();
@@ -968,7 +1014,9 @@ private:
     ModulationModel& modulation_model_;
     LanesModel& lanes_model_;
     PerformModel& perform_model_;
+    TimelineModel& timeline_model_;
     TimelineEditor& timeline_editor_;
+    Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
     TransportBar transport_bar_;
@@ -994,8 +1042,17 @@ enum CommandId : juce::CommandID {
     open_command = 0x2001,
     save_command,
     save_as_command,
+    export_command,
     collect_command,
     play_stop_command,
+    record_command,
+    to_start_command,
+    to_end_command,
+    loop_command,
+    loop_selection_command,
+    back_command,
+    release_command,
+    lanes_command,
     launch_command,
     stop_all_command,
     all_back_command,
@@ -1010,6 +1067,7 @@ enum CommandId : juce::CommandID {
     split_command,
     crossfade_command,
     reverse_command,
+    consolidate_command,
     take_tempo_command,
     crop_command,
     insert_time_command,
@@ -1037,7 +1095,7 @@ enum CommandId : juce::CommandID {
     zoom_out_command,
 };
 
-// The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
+// The menu bar: File, with New, Open, Save, Save As, Export and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
 // the window supplies (they depend on the selection, so the menu is built
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
@@ -1080,6 +1138,7 @@ public:
             timeline.addCommandItem(&commands_, split_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, consolidate_command);
             timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
             timeline.addCommandItem(&commands_, insert_time_command);
@@ -1087,6 +1146,18 @@ public:
             timeline.addSeparator();
             timeline.addCommandItem(&commands_, automation_follows_command);
             menu.addSubMenu("Clips and Time", timeline);
+            juce::PopupMenu playing;
+            playing.addCommandItem(&commands_, record_command);
+            playing.addSeparator();
+            playing.addCommandItem(&commands_, to_start_command);
+            playing.addCommandItem(&commands_, to_end_command);
+            playing.addCommandItem(&commands_, loop_command);
+            playing.addCommandItem(&commands_, loop_selection_command);
+            playing.addSeparator();
+            playing.addCommandItem(&commands_, back_command);
+            playing.addCommandItem(&commands_, release_command);
+            playing.addCommandItem(&commands_, lanes_command);
+            menu.addSubMenu("Timeline", playing);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();
@@ -1115,6 +1186,8 @@ public:
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
         menu.addCommandItem(&commands_, collect_command);
+        menu.addSeparator();
+        menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, settings_command);
         menu.addCommandItem(&commands_, report_command);
@@ -1327,6 +1400,9 @@ public:
                 result && main_view() != nullptr) {
                 main_view()->show_recorded(*result);
             }
+            if (main_view() != nullptr) {
+                main_view()->poll_consolidating();
+            }
             follow_actions();
         });
         keep_crash_state();
@@ -1360,6 +1436,8 @@ public:
         chooser_.reset();
         save_chooser_.reset();
         report_window_.reset();
+        export_window_.reset();
+        export_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1387,6 +1465,10 @@ public:
     // answered.
     void systemRequestedQuit() override
     {
+        if (export_ && export_->running()) {
+            export_window_->bring_forward(); // it can be cancelled there
+            return;
+        }
         finish_typing();
         (void)guard_->request([this] {
             quit_confirmed_ = true;
@@ -1394,19 +1476,36 @@ public:
         });
     }
 
+    // The keys of the Timeline (UI-137).
+    static void on_timeline(juce::CommandID id, MainView& view)
+    {
+        switch (id) {
+        case to_start_command: view.go_to_start(); break;
+        case to_end_command: view.go_to_end(); break;
+        case loop_command: view.switch_loop(); break;
+        case loop_selection_command: view.loop_selection(); break;
+        case back_command: view.back_to_timeline(); break;
+        case release_command: view.release_all(); break;
+        case lanes_command: view.timeline().switch_lanes(); break;
+        default: break;
+        }
+    }
+
     // ---- The menus (ApplicationCommandTarget) -------------------------------
 
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
-                           play_stop_command,
+        commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
+                           play_stop_command, record_command, to_start_command, to_end_command,
+                           loop_command, loop_selection_command, back_command, release_command,
+                           lanes_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
                            split_command, crossfade_command, reverse_command,
-                           take_tempo_command, crop_command, insert_time_command,
+                           consolidate_command, take_tempo_command, crop_command, insert_time_command,
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -1443,6 +1542,9 @@ public:
         case save_as_command:
             info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
             info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        case export_command:
+            info.setInfo("Export...", "Renders the Timeline into audio files", "File", 0);
             break;
         case collect_command:
             info.setInfo("Collect Files Into Project", "Copies the files referenced in place into "
@@ -1566,7 +1668,58 @@ public:
         case all_back_command:
             info.setInfo("All Back to Timeline",
                          "Brings all tracks back from the Grid to their Timeline", "Edit", 0);
+            info.addDefaultKeypress('b', command | juce::ModifierKeys::shiftModifier);
             info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
+            break;
+        case record_command:
+            info.setInfo("Record", "Writes what the Grid plays, and moves of controls, into the Timeline",
+                         "Edit", 0);
+            info.addDefaultKeypress('r', command);
+            info.setTicked(session_ != nullptr
+                           && session_->recorder().state() != RecordModel::State::off);
+            info.setActive(session_ != nullptr);
+            break;
+        case to_start_command:
+            info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::homeKey, 0);
+            info.setActive(main_view() != nullptr);
+            break;
+        case to_end_command:
+            info.setInfo("Go to End", "Goes to the end of the last clip of the Timeline", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::endKey, 0);
+            info.setActive(main_view() != nullptr);
+            break;
+        case loop_command:
+            info.setInfo("Loop", "Plays the loop range round and round", "Edit", 0);
+            info.addDefaultKeypress('l', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(main_view() != nullptr && session_->project().loops());
+            info.setActive(main_view() != nullptr);
+            break;
+        case loop_selection_command:
+            info.setInfo("Loop Range to Selection",
+                         "Sets the loop range to the time or the clips selected", "Edit", 0);
+            info.addDefaultKeypress('l', command | juce::ModifierKeys::altModifier);
+            info.setActive(choices_.timeline && main_view() != nullptr
+                           && main_view()->selected_range().has_value());
+            break;
+        case back_command:
+            info.setInfo("Back to Timeline",
+                         "Brings the selected tracks back from the Grid to their Timeline", "Edit", 0);
+            info.addDefaultKeypress('b', command);
+            info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
+            break;
+        case release_command:
+            info.setInfo("Release All",
+                         "Gives every control taken over by hand back to its Range mapping or its "
+                         "automation",
+                         "Edit", 0);
+            info.addDefaultKeypress('r', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(main_view() != nullptr && main_view()->can_release());
+            break;
+        case lanes_command:
+            info.setInfo("Lanes", "Shows the lanes of the selected tracks, or hides them", "Edit", 0);
+            info.addDefaultKeypress('a', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
@@ -1617,7 +1770,7 @@ public:
                          "Cuts the selected clips of the Timeline at the position, or all in a "
                          "time selection at its ends",
                          "Edit", 0);
-            info.addDefaultKeypress('e', command);
+            info.addDefaultKeypress('k', command);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
         case crossfade_command:
@@ -1632,6 +1785,14 @@ public:
                          "Plays the selected audio clips of the Timeline backwards, or forwards "
                          "again",
                          "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
+        case consolidate_command:
+            info.setInfo("Consolidate",
+                         "Makes one clip that sounds the same of the selected clips of each "
+                         "track, or of what is in a time selection",
+                         "Edit", 0);
+            info.addDefaultKeypress('m', command);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
         case take_tempo_command:
@@ -1709,12 +1870,17 @@ public:
 
     bool perform(const InvocationInfo& info) override
     {
+        // Nothing is played or edited while an export runs (EXP-12); not even from its window.
+        if (export_ && export_->running()) {
+            return true;
+        }
         // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
         case new_command:
         case open_command:
         case save_command:
         case save_as_command:
+        case export_command:
         case collect_command:
             finish_typing();
             break;
@@ -1733,6 +1899,9 @@ public:
             return true;
         case save_as_command:
             choose_folder_to_save_as();
+            return true;
+        case export_command:
+            show_export();
             return true;
         case collect_command:
             collect_media();
@@ -1847,6 +2016,11 @@ public:
                 main_view()->reverse_clips();
             }
             return true;
+        case consolidate_command:
+            if (main_view() != nullptr) {
+                main_view()->consolidate();
+            }
+            return true;
         case take_tempo_command:
             if (main_view() != nullptr) {
                 main_view()->take_tempo();
@@ -1858,6 +2032,22 @@ public:
         case all_back_command:
             if (session_ != nullptr) {
                 session_->grid().all_back_to_timeline();
+            }
+            return true;
+        case record_command:
+            if (session_ != nullptr) {
+                session_->recorder().toggle();
+            }
+            return true;
+        case to_start_command:
+        case to_end_command:
+        case loop_command:
+        case loop_selection_command:
+        case back_command:
+        case release_command:
+        case lanes_command:
+            if (MainView* const view = main_view()) {
+                on_timeline(info.commandID, *view);
             }
             return true;
         case stop_all_command:
@@ -2122,6 +2312,32 @@ private:
                                                         *commands_.getKeyMappings(), heading,
                                                         std::move(report));
         report_window_->bring_forward();
+    }
+
+    void show_export()
+    {
+        if (!session_ || models_->opened() == nullptr) {
+            return;
+        }
+        if (!export_) {
+            export_ = std::make_unique<ExportModel>(*session_, engine_,
+                                                    path_of(settings_folder()) / "export.conf");
+        }
+        ExportModel::Selected selected;
+        if (const auto& time = models_->opened()->timeline_editor.time()) {
+            selected.time = std::pair{time->from, time->to};
+            selected.tracks = time->tracks;
+        } else {
+            selected.tracks = session_->grid().selected_track_ids();
+        }
+        export_->begin(std::move(selected));
+        if (!export_window_) {
+            export_window_ = std::make_unique<ExportWindow>("Export", *window_,
+                                                            *commands_.getKeyMappings(), *export_);
+            export_window_->may_close = [this] { return export_window_->page().may_close(); };
+        }
+        export_window_->page().begin();
+        export_window_->bring_forward();
     }
 
     void show_history()
@@ -2549,6 +2765,8 @@ private:
     // How many steps there were and where in them it stood, when last looked at.
     std::pair<std::size_t, std::size_t> actions_seen_{};
     std::unique_ptr<ReportWindow> report_window_;
+    std::unique_ptr<ExportModel> export_;
+    std::unique_ptr<ExportWindow> export_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
 #ifdef EVENFLOW_HAS_WINDOW_PROBE

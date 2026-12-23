@@ -266,7 +266,7 @@ TEST_CASE("Clip Automation follows the loop of its clip, or a length of its own,
 
 TEST_CASE("From clip to clip the automation changes on the launch's sample, and stops with the "
           "last",
-          "[engine][CLA-4][CV-5]")
+          "[engine][CLA-4][CV-5][scenario-37]")
 {
     const std::uint32_t block = GENERATE(64U, 441U, 4'096U);
     CAPTURE(block);
@@ -608,7 +608,7 @@ ClipId make_clip(Levels& rig, evenflow::test::TempFolder& sources, int kind, Tra
 } // namespace
 
 TEST_CASE("A clip with Clip Automation sounds the same after it is copied to the Timeline",
-          "[engine][CLA-5]")
+          "[engine][CLA-5][scenario-37]")
 {
     const int kind = GENERATE(0, 1, 2);
     const bool and_back = GENERATE(false, true);

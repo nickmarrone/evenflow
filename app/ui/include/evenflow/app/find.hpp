@@ -4,6 +4,7 @@
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,13 +17,15 @@ struct Found {
     Kind kind = Kind::track;
     std::string name;
     std::string what;  // "Audio Track", "Clip", "Device", "Source L1"...
-    std::string where{}; // the Groups it is in, its track and Scene, or its track and Stacks
+    std::string where{}; // the Groups it is in, its track and Scene or bar, or its track and Stacks
     // The track itself, or the one it is on: a Scene has none. main_track for Main.
     engine::TrackId track{};
     engine::ClipId clip{};
     engine::SceneId scene{};
     engine::DeviceId device{};
     engine::ModulatorId modulator{};
+    // Of a clip on the Timeline: where it starts.
+    std::optional<engine::Tick> position{};
     friend bool operator==(const Found&, const Found&) = default;
 };
 

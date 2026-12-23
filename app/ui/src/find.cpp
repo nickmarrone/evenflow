@@ -113,8 +113,15 @@ public:
                 add({.kind = Found::Kind::clip,
                      .name = placed.clip->name,
                      .what = "Clip",
-                     .where = track.name + ", Timeline",
-                     .track = track.id, .clip = placed.id()});
+                     .where = track.name + ", bar "
+                              + std::to_string(
+                                    engine::bar_beat_tick(
+                                        placed.position,
+                                        project_.tempo_map().meter_at(placed.position))
+                                        .bar),
+                     .track = track.id,
+                     .clip = placed.id(),
+                     .position = placed.position});
             }
         }
         for (const engine::Track& track : project_.tracks()) {

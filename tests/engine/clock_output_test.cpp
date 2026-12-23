@@ -654,7 +654,7 @@ TEST_CASE("A locate while playing sends a reset pulse, and the clock counts from
 }
 
 TEST_CASE("Each return of the loop sends a reset pulse, and the clock stays even",
-          "[engine][SYNC-14][CV-32]")
+          "[engine][SYNC-14][CV-32][scenario-33]")
 {
     Rig rig;
     use_reset_and_run(rig);

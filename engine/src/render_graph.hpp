@@ -412,6 +412,8 @@ struct TrackNode {
     MixPlace place;
     // How many frames late the sound is that it starts from: what it takes in (LAT-1).
     std::size_t input_latency = 0;
+    // How late its sound is where it goes, but for its own delay.
+    std::size_t output_latency = 0;
     // How much later than the others all it sends out leaves, in frames: earlier if
     // below 0 (TRK-30).
     std::int64_t own_delay = 0;
@@ -683,6 +685,12 @@ public:
     // after what is there (TRK-21).
     void add_hardware(std::span<float* const> outputs, std::size_t first,
                       std::size_t frames) const noexcept EVENFLOW_REALTIME;
+    // Audio thread, as add_hardware(): adds what the track sends on, after its strip, or
+    // what goes into that.
+    void add_track(TrackId track, float* left, float* right, std::size_t frames,
+                   bool before_strip = false) const noexcept EVENFLOW_REALTIME;
+    // How late that is where it goes, but for the track's own delay (TRK-30).
+    [[nodiscard]] std::size_t output_latency(TrackId track) const noexcept;
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }

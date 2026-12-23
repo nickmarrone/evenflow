@@ -24,6 +24,7 @@
 //     open          format, pid
 //     close
 //     activate      sample_rate, max_frames
+//     offline       told, before an activate, that it does not run in real time
 //     deactivate
 //     reset         the host had it forget what it heard: CLAP's reset(), or VST3's
 //                   setProcessing() off and on again while it stays active

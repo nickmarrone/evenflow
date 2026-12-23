@@ -279,7 +279,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | PERF-4 | The benchmark `grouped-mix` |
 | PERF-5 | The benchmark `voice-modulators` |
 | PERF-6 | The benchmark `effects` |
-| PERF-7 | `benchmarks/against_milestone_1.py`, which compares with milestone 1's engine |
+| PERF-7 | `benchmarks/against_milestone.py`, which compares with milestone 1's engine |
 
 ## Milestone 2 acceptance
 

@@ -99,6 +99,7 @@ public:
         engine::DestinationRange range{};
         double level = 0.0; // the control's own, in the Destination's units
         double now = 0.0;   // what it shows, in the same: the hand's, where one holds it
+        ControlModulation modulation{};
         friend bool operator==(const LaneView&, const LaneView&) = default;
     };
     // None if it is not there, or its range is not known, as while its plugin is not loaded.

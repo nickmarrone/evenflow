@@ -105,8 +105,11 @@ public:
 
     // Activates `plugin` and takes it into this slot. Throws std::runtime_error.
     void load(std::unique_ptr<sandbox::PluginInstance> plugin, double sample_rate,
-              std::uint32_t max_frames, bool sidechain)
+              std::uint32_t max_frames, bool sidechain, bool offline)
     {
+        if (offline) {
+            plugin->run_offline();
+        }
         plugin->activate(sample_rate, max_frames, sidechain);
         sidechain_ = sidechain;
         active_ = true;
@@ -786,10 +789,10 @@ private:
             edits_.begin_load(shared_.slot, shared_.load);
             if (shared_.format == protocol::format_clap) {
                 instance.load(clap_.create(file, id), shared_.sample_rate, frames_asked(),
-                              shared_.sidechain != 0);
+                              shared_.sidechain != 0, shared_.offline != 0);
             } else if (shared_.format == protocol::format_vst3) {
                 instance.load(vst3_.create(file, id), shared_.sample_rate, frames_asked(),
-                              shared_.sidechain != 0);
+                              shared_.sidechain != 0, shared_.offline != 0);
             } else {
                 throw std::runtime_error("unknown plugin format");
             }
@@ -903,6 +906,7 @@ private:
             float* const out[2] = {slot.output[0], slot.output[1]};
             const float* const sidechain[2] = {slot.sidechain[0], slot.sidechain[1]};
             const std::uint32_t events = std::min(slot.event_count, Sandbox::event_capacity);
+            shared_.running.store(entry.slot, std::memory_order_release);
             // Never outside the memory, whatever the engine says.
             const auto further = static_cast<std::uint32_t>(std::popcount(entry.outputs));
             const bool fits = further <= Sandbox::further_in_block
@@ -925,6 +929,7 @@ private:
             previous[0] = out[0];
             previous[1] = out[1];
         }
+        shared_.running.store(Sandbox::slot_capacity, std::memory_order_release);
     }
 
     Sandbox::Shared& shared_;

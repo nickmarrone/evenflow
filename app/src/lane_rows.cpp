@@ -6,6 +6,7 @@
 #include "lane_offers.hpp"
 #include "parts.hpp"
 #include "remove_button.hpp"
+#include "source_tags.hpp"
 #include "track_text.hpp"
 
 #include <algorithm>
@@ -47,6 +48,18 @@ public:
         keep_focus_away(release_);
         addChildComponent(release_);
         addAndMakeVisible(close_);
+        jack_.set_releases(false); // it has a button of its own for that
+        addChildComponent(jack_);
+    }
+
+    // In Patch view it has a jack (UI-133), else none: what moves it shows at its control.
+    void show_jack(ControlModulation modulation)
+    {
+        modulation.lane = false;
+        modulation.automated = false;
+        modulation.held = false;
+        (void)jack_.show(modulation);
+        jack_.setVisible(jack_.is_jack());
     }
 
     void show(const LanesModel::LaneView& view, juce::Colour colour, const juce::String& whose)
@@ -117,6 +130,7 @@ public:
     void resized() override
     {
         close_.setBounds(getWidth() - 28, 1, 22, 22);
+        jack_.setBounds(getWidth() - 30 - SourceTag::jack_width, 1, SourceTag::jack_width, 22);
         release_.setBounds(getWidth() - 62 - 64, 23, 64, std::min(getHeight() - 25, 22));
     }
 
@@ -187,6 +201,7 @@ private:
     int height_ = 0;
     juce::TextButton release_{"Release"};
     RemoveButton close_;
+    SourceTag jack_;
 };
 
 // ---- What opens more ---------------------------------------------------------------------
@@ -407,11 +422,13 @@ bool LaneRows::show_state()
         const auto colour = with_.colour_of(track);
         if (!view) {
             lane->head->show({.name = "?", .value = "not there now"}, colour, {});
+            lane->head->show_jack({});
             lane->curve->setVisible(false);
             continue;
         }
         const bool pinned = std::ranges::find(tracks_, track) == tracks_.end();
         lane->head->show(*view, colour, pinned ? with_.name_of(track) : juce::String());
+        lane->head->show_jack(view->modulation);
         using State = LanesModel::State;
         lane->curve->setVisible(true);
         lane->curve->setTitle("Points: " + utf8(view->name)

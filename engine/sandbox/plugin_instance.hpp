@@ -37,6 +37,9 @@ public:
 
     // ---- Main thread ----
 
+    // Before it is activated: it does not run in real time (EXP-14), which it is told if its
+    // format can say so.
+    virtual void run_offline() = 0;
     // Activates it for blocks of up to `max_frames` at `sample_rate`, with
     // processing stopped, and tells it whether it gets a `sidechain`, if it can take one.
     // Throws std::runtime_error.

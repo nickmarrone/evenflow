@@ -247,7 +247,7 @@ TEST_CASE("Without the Source its mappings and curves are gone", "[engine][CLM-5
 }
 
 TEST_CASE("Clip Modulation puts out the curve of the clip that is launched, and else 0",
-          "[engine][CLM-2][CLM-3][CLA-2]")
+          "[engine][CLM-2][CLM-3][CLA-2][scenario-37]")
 {
     const std::uint32_t block = GENERATE(64U, 441U, 4'096U);
     CAPTURE(block);
@@ -299,7 +299,7 @@ TEST_CASE("Clip Modulation puts out the curve of the clip that is launched, and 
 }
 
 TEST_CASE("On the Timeline each clip has its own curve, and cutting one is not heard",
-          "[engine][CLM-3][CLM-4][TLN-8]")
+          "[engine][CLM-3][CLM-4][TLN-8][scenario-37]")
 {
     const std::uint32_t block = GENERATE(64U, 441U, 4'096U);
     const bool cut = GENERATE(false, true);

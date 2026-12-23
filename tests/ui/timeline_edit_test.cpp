@@ -185,7 +185,7 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
     app.wait_for(clip("Stabs"));
 
     app.click(clip("Wash"));
-    app.press("ctrl+e");
+    app.press("ctrl+k");
     app.wait_until("there are two halves", [&] {
         const auto halves = app.look().find(clip("Wash"));
         return halves.size() == 2 && halves[0].width == 4 * a_bar - 1
@@ -296,7 +296,11 @@ TEST_CASE("Files are dropped on the Timeline, and a double-click makes a clip",
     write_midi(app.home() / "Tune.mid");
     app.drop_file(app.home() / "Tone.wav", clip("Stabs")); // a MIDI Track, and none for audio below
     app.wait_for({"Timeline", "track:Tone"});
-    app.wait_for(clip("Tone"));
+    app.wait_until(clip("Tone"), "is selected", is_selected);
+    app.press("delete"); // which is for it at once, and not for its track
+    app.wait_gone(clip("Tone"));
+    CHECK(app.shows({"Timeline", "track:Tone"}));
+    app.pick_from_menu({"Edit", "Undo Delete"});
     app.pick_from_menu({"Edit", "Undo Import File"});
     app.wait_gone({"Timeline", "track:Tone"});
     app.drop_file(app.home() / "Tune.mid", clip("Stabs"));
@@ -357,7 +361,7 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     const Point corner{tone.x - all.x, tone.y - all.y};
     app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
     app.wait_for(time_selected);
-    app.press("ctrl+e");
+    app.press("ctrl+k");
     app.press("escape");
     app.wait_gone(time_selected);
     const Point first{corner.x + a_bar / 2, corner.y + 14}; // of them
@@ -371,6 +375,23 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     app.click_at(clips, first);
     app.pick_from_menu({"Edit", "Clips and Time", "Crossfade"});
     app.wait_value(field("Crossfade"), "0");
+}
+
+TEST_CASE("Pieces of a clip become one with Ctrl+M, and are there again after Undo", "[ui][TED-9]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    write_tone(app.home() / "Tone.wav", 48.0);
+    app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
+    app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
+    app.wait_for(time_selected);
+    app.press("ctrl+m");
+    app.wait_for(clip("Tone consolidated"));
+    app.pick_from_menu({"Edit", "Undo Consolidate"});
+    app.wait_gone(clip("Tone consolidated"));
+    app.click_at(clip("Tone"), {4, 4});
+    app.pick_from_menu({"Edit", "Clips and Time", "Consolidate"});
+    app.wait_for(clip("Tone consolidated 2")); // the first file is there still, for Redo
 }
 
 TEST_CASE("A clip is reversed from the menu, and in its tab", "[ui][TED-10][UI-122]")

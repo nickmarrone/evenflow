@@ -82,6 +82,8 @@ struct PluginHosting {
     // quarter of the block is still left for the rest of the Project.
     std::optional<std::chrono::nanoseconds> wait;
     PluginLoading loading = PluginLoading::background;
+    // They are told that they do not run in real time (EXP-14).
+    bool offline = false;
     // How plugins are spread over Sandboxes, and the plugins set to run alone
     // on top of that (PLG-10). Plugins that load from now on go where this says;
     // an instance already loaded stays in the Sandbox it is in.
@@ -257,6 +259,9 @@ public:
     // that missed its deadline again and again (Sandbox::count_block()). Each plays
     // silence until it is reloaded or leaves the Project.
     [[nodiscard]] std::vector<DeviceId> crashed() const;
+    // Those in the middle of a block. If one is late, or its Sandbox has ended, they are what
+    // it waits for (EXP-14); before poll_plugins(), after which they are crashed().
+    [[nodiscard]] std::vector<DeviceId> running_now() const;
     // Those that loaded but whose state file could not be read, or that refused it
     // (PRJ-13): each is at its defaults. So until the device leaves the Project or
     // the Project is replaced.

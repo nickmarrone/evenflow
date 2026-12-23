@@ -6,16 +6,23 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/project_models.hpp>
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/timeline_layout.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include "plugin_test_support.hpp"
 
+#include "../engine/wav_writer.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -151,6 +158,199 @@ TEST_CASE("Under Lock nothing is added, moved, deleted, renamed, copied or mappe
     rig.told = 0;
     CHECK(rig.session.redo());
     CHECK(rig.told == 0);
+}
+
+namespace {
+
+// A song on the Timeline: two clips that touch, one of notes with a curve, a Lane and a change
+// of the tempo, with all models of the window.
+struct Song {
+    TempFolder scratch;
+    TempFolder settings;
+    engine::Engine engine;
+    ProjectSession session{engine, scratch.path() / "Untitled", {}, {},
+                           engine::LaunchQuantization::none()};
+    PluginCatalog catalog;
+    engine::TrackId sound{};
+    engine::TrackId keys{};
+    engine::ModulatorId curve{};
+    engine::ClipId first{};
+    engine::ClipId second{};
+    engine::ClipId phrase{};
+    engine::ModulationDestination volume;
+    std::optional<ProjectModels> models;
+    engine::OfflineRenderer renderer{
+        engine, {.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2}};
+    timeline_layout::Sight sight{};
+    int told = 0;
+
+    Song()
+    {
+        const auto file = scratch.write(
+            "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(96'000, 0.5F)}));
+        (void)session.editor().edit("Set up", [&] {
+            engine::Project& project = session.project();
+            sound = project.add_audio_track("Sound");
+            const auto tone =
+                project.read_audio_clip(file, true, engine::MediaStorage::copy);
+            first = project.place_clip(sound, tone, 0);
+            second = project.place_clip(sound, tone, tone.length);
+            keys = project.add_midi_track("Keys");
+            phrase = project.create_midi_clip_at(keys, 0, 4 * quarter);
+            curve = project.add_clip_modulation(keys);
+            project.set_clip_curve(phrase, curve, {{.tick = 0, .value = 0.5}});
+            volume = engine::TrackVolumeDestination{sound};
+            project.set_automation(volume, {{.tick = 0, .value = -3.0}});
+            project.set_tempo_changes({{.tick = 0, .tempo = engine::Tempo::from_bpm(120.0)},
+                                       {.tick = 16 * quarter,
+                                        .tempo = engine::Tempo::from_bpm(90.0)}});
+        });
+        models.emplace(session, engine, catalog, settings.path());
+        models->open();
+        session.edit_lock().on_held_back = [this] { ++told; };
+        run();
+    }
+    void run()
+    {
+        session.editor().poll();
+        (void)renderer.render(480);
+        session.recorder().poll();
+    }
+    static constexpr engine::Tick quarter = engine::ticks_per_quarter_note;
+    OpenProjectModels& open() { return *models->opened(); }
+    TimelineEditor& edits() { return open().timeline_editor; }
+    // As the user has it before an edit: a clip, or time over it.
+    TimelineEditor& with_clip()
+    {
+        edits().select(first);
+        return edits();
+    }
+    TimelineEditor& with_time()
+    {
+        edits().select_time(quarter, 2 * quarter, 0, 1);
+        return edits();
+    }
+    std::string document() { return engine::project_document(session.project()); }
+};
+
+using SongDeeds = std::vector<std::pair<const char*, std::function<void(Song&)>>>;
+
+} // namespace
+
+TEST_CASE("Under Lock nothing on the Timeline is edited, and it says so", "[app][UI-132]")
+{
+    using Grip = TimelineEditor::Grip;
+    using TempoRow = TempoModel::Row;
+    constexpr engine::Tick quarter = Song::quarter;
+    const SongDeeds held{
+        {"a clip moved by keys", [](Song& s) { (void)s.with_clip().move_by(1, 0, s.sight); }},
+        {"a clip dragged",
+         [](Song& s) {
+             s.with_clip().begin_drag(s.first, Grip::move, 0);
+             s.edits().drag(12 * quarter, 0, false, true, s.sight);
+             (void)s.edits().finish_drag();
+         }},
+        {"a clip trimmed",
+         [](Song& s) { (void)s.with_clip().change_by(Grip::end, -1, s.sight); }},
+        {"a clip slipped",
+         [](Song& s) { (void)s.with_clip().change_by(Grip::slip, 1, s.sight); }},
+        {"a clip split", [](Song& s) { (void)s.with_time().split(); }},
+        {"a fade",
+         [](Song& s) {
+             s.edits().begin_fade(s.first, false);
+             s.edits().drag_fade(quarter, true, s.sight);
+             (void)s.edits().finish_fade();
+         }},
+        {"a crossfade", [](Song& s) { (void)s.with_clip().crossfade(); }},
+        {"a clip reversed", [](Song& s) { (void)s.with_clip().reverse(); }},
+        {"the tempo of a clip", [](Song& s) { (void)s.with_clip().take_tempo(); }},
+        {"clips deleted", [](Song& s) { (void)s.with_clip().remove(); }},
+        {"clips duplicated", [](Song& s) { (void)s.with_clip().duplicate(); }},
+        {"clips cropped", [](Song& s) { (void)s.with_time().crop(); }},
+        {"time inserted", [](Song& s) { (void)s.with_time().insert_time(); }},
+        {"time removed", [](Song& s) { (void)s.with_time().remove_time(); }},
+        {"clips pasted",
+         [](Song& s) {
+             const auto copied = s.with_clip().copied();
+             (void)s.edits().paste(copied);
+         }},
+        {"a clip made",
+         [](Song& s) { (void)s.edits().add_clip(s.keys, 20 * quarter, std::nullopt, s.sight); }},
+        {"clips consolidated",
+         [](Song& s) {
+             (void)s.with_time();
+             CHECK(s.open().consolidator.begin() == EditLock::message);
+         }},
+        {"points", [](Song& s) { (void)s.open().lanes.set_points(s.volume, {}, "Points"); }},
+        {"a Lane's automation", [](Song& s) { (void)s.open().lanes.remove(s.volume); }},
+        {"the loop range",
+         [](Song& s) { (void)s.open().timeline.set_loop_range({quarter, 5 * quarter}); }},
+        {"a change of tempo",
+         [](Song& s) { (void)s.open().tempo.add(TempoRow::tempo, 8 * quarter); }},
+        {"a change of time signature",
+         [](Song& s) { (void)s.open().tempo.add(TempoRow::time_signature, 8 * quarter); }},
+        {"another tempo there",
+         [](Song& s) { (void)s.open().tempo.set_text(TempoRow::tempo, 16 * quarter, "100"); }},
+        {"a ramp", [](Song& s) { (void)s.open().tempo.set_ramps(0, true); }},
+        {"a change removed",
+         [](Song& s) { (void)s.open().tempo.remove(TempoRow::tempo, 16 * quarter); }},
+        {"a Source for clips", [](Song& s) {
+             s.session.grid().select_track(*s.session.grid().track_position(s.sound));
+             (void)s.with_clip();
+             (void)s.open().curves.add_source();
+         }},
+        {"recording",
+         [](Song& s) {
+             s.session.recorder().toggle();
+             CHECK(s.session.recorder().state() == RecordModel::State::off);
+         }},
+    };
+    Song song;
+    const std::string before = song.document();
+    for (const auto& [what, try_it] : held) {
+        CAPTURE(what);
+        song.session.edit_lock().set(true);
+        song.told = 0;
+        try_it(song);
+        CHECK(song.told > 0);
+        CHECK(song.document() == before);
+        // Without it the same does something, or there would be nothing to hold back.
+        if (std::string_view(what) != "recording" && std::string_view(what) != "clips consolidated") {
+            song.session.edit_lock().set(false);
+            try_it(song);
+            CHECK(song.document() != before);
+            REQUIRE(song.session.undo());
+            CHECK(song.document() == before);
+        }
+    }
+}
+
+TEST_CASE("Under Lock the Timeline is played, and a recording ends", "[app][UI-132]")
+{
+    Song song;
+    song.session.recorder().toggle();
+    song.session.edit_lock().set(true);
+    const std::string before = song.document();
+    song.open().timeline.locate(4 * Song::quarter);
+    song.open().timeline.set_loops(true);
+    song.session.grid().all_back_to_timeline();
+    REQUIRE(song.engine.transport().play());
+    song.run();
+    CHECK(song.session.recorder().state() == RecordModel::State::records);
+    REQUIRE(song.session.mixer().set_volume_db(0, -20.0).empty()); // taken over
+    song.run();
+    song.open().lanes.release(song.volume);
+    CHECK(song.told == 0);
+    song.session.recorder().toggle();
+    CHECK(song.session.recorder().state() == RecordModel::State::off);
+    for (int n = 0; n < 5; ++n) {
+        song.run();
+    }
+    const auto result = song.session.recorder().take_result();
+    REQUIRE(result);
+    CHECK(result->written);
+    CHECK(song.document() != before);
+    CHECK(song.told == 0);
 }
 
 TEST_CASE("Under Lock playing goes on", "[app][UI-111]")

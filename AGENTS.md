@@ -26,9 +26,10 @@ Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build
 
 ```sh
 cmake --build --preset release --target evenflow_benchmarks
-build/release/benchmarks/evenflow-benchmarks                    # all eight, about seven minutes
+build/release/benchmarks/evenflow-benchmarks                    # all of them, about ten minutes
 build/release/benchmarks/evenflow-benchmarks stretched-tracks   # one by name
-benchmarks/against_milestone_1.py                              # PERF-7: builds milestone 1's engine too, and compares
+benchmarks/against_milestone.py 1                               # PERF-7: builds milestone 1's engine too, and compares; 2 for PERF-12
+benchmarks/with_window.py                                      # TEST-12: plays two of them in the app, with its window open
 ```
 
 Each prints PASS or FAIL against its target, and the program returns 1 when one is missed. Run them from a Release build on an otherwise idle machine. For PERF-4, which loads the development machine to 90 %, that means without a browser or a coding agent open: a tenth of a second of their work makes late blocks. A run shows its progress in the job-progress pane (`~/.claude/progress/`) where there is one. CTest's `benchmarks.run` runs short versions that judge nothing.

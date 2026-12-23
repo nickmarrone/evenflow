@@ -26,6 +26,25 @@
 | Ctrl+Shift+E | Hide or show the plugins' windows |
 | Ctrl+Q | Quit |
 
+On the [Timeline](timeline.md):
+
+| Keys | |
+| --- | --- |
+| Ctrl+T | Show the Timeline or the Grid |
+| Ctrl+R | Record what the Grid plays, or stop recording |
+| Home, End | Go to the start, or to the end of the last clip |
+| Ctrl+Shift+L | Switch the loop range on or off |
+| Ctrl+Alt+L | Set the loop range to the selection |
+| Ctrl+B, Ctrl+Shift+B | Bring the selected tracks, or all, back from the Grid |
+| Ctrl+K | Split the selected clips at the position, or at the ends of the time selected |
+| Ctrl+M | Consolidate |
+| Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D, Delete | Cut, copy, paste, duplicate and delete clips or time |
+| Ctrl+Shift+X | Keep only the time selected |
+| Ctrl+I, Ctrl+Shift+I | Insert or remove time |
+| Ctrl+Shift+A | Show or hide the lanes of the selected tracks |
+| Ctrl+Shift+R | Release all controls taken over by hand |
+| Ctrl++, Ctrl+- | Zoom |
+
 Everything can also be done [with the keys alone](#with-the-keys-alone).
 
 In the note editor:
@@ -64,6 +83,14 @@ A yellow line is around what the keys go to. It is not the selection, which has 
 | The Grid | Arrows | Go from Slot to Slot, to the Scenes at the left and the names of the tracks at the top |
 | | Shift+Left, Shift+Right | On the names, select several tracks |
 | | Alt+arrows | Move the selected clip, Scene or track |
+| The clips of the Timeline | Arrows | Go from clip to clip, and from row to row. While clips are selected, move them |
+| | Return | Select the clip, or make a clip of the time selected, on a MIDI Track |
+| | Shift+arrows | Select time, from the position on; or move the end of the selected clips |
+| | Alt+Shift+Left, Alt+Shift+Right | Move the start of the selected clips |
+| | Alt+Left, Alt+Right | Slide what the selected clips play |
+| | Escape | Select nothing |
+| The ruler of the Timeline | Left, Right | Move the position or the loop range by a bar, with Shift by a beat |
+| | Up, Down | Choose which of them |
 | The strip of all tracks | Arrows, Return | Choose a track, and go to it |
 | The waveform | Left, Right | Choose a place, or the Anchor near it |
 | | Alt+Left, Alt+Right | Slide the sound under the Anchor |

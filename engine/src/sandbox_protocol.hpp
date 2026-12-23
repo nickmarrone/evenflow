@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 12;
+inline constexpr std::uint32_t version = 13;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -154,6 +154,7 @@ struct Sandbox::Shared {
     std::uint32_t magic;
     std::uint32_t version;
     std::uint64_t size; // sizeof(Shared), so a mismatched build is refused
+    std::uint32_t offline; // nonzero: its plugins are told that they do not run in real time
 
     ipc::SignalStorage control_request;
     ipc::SignalStorage control_reply;
@@ -210,6 +211,11 @@ struct Sandbox::Shared {
     // finite (SIG-5). Only grows, and wraps. The Sandbox's audio thread writes it
     // before it says the block is done; the engine reads it at any time.
     alignas(64) std::atomic<std::uint32_t> broken[Sandbox::slot_capacity];
+
+    // ---- What runs ----
+    // The slot whose plugin runs in the block now, or slot_capacity for none: it stays what
+    // it was if that hangs or ends the process. The Sandbox's audio thread writes it.
+    alignas(64) std::atomic<std::uint32_t> running;
 
     // ---- Editors ----
     // The editor of the plugin in each slot: editor_none or the others. The

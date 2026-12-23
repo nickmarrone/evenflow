@@ -162,6 +162,8 @@ struct SandboxOptions {
     // How long the UI thread waits for the Sandbox to start, or to answer a
     // request such as loading a plugin, before it gives up.
     std::chrono::milliseconds reply_timeout{10'000};
+    // Its plugins are told that they do not run in real time, as in an export (EXP-14).
+    bool offline = false;
 };
 
 // Where one plugin instance lives in its Sandbox.
@@ -301,6 +303,9 @@ public:
     // Whether it can be counted on no more: the process has ended, or it missed
     // its deadline again and again (count_block(), PLG-12). Never false again.
     [[nodiscard]] bool failed() noexcept;
+    // Whether the plugin in `slot` is in the middle of a block: where that does not end, or
+    // the process has ended, it is the one at fault. No round trip.
+    [[nodiscard]] bool runs_now(SandboxSlot slot) const noexcept;
     // Ends the process at once, without asking it: for one that has failed. A
     // request in flight then throws SandboxError, and later ones do too.
     void end() noexcept;

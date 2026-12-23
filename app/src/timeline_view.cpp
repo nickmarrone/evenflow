@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <ranges>
 
 namespace evenflow::app {
@@ -1041,6 +1042,7 @@ public:
                 }
             } else if (edits.anything_selected()) {
                 edits.clear_selection();
+                key_time_.reset();
             } else {
                 return false;
             }
@@ -1050,6 +1052,20 @@ public:
         const auto arrow = arrow_of(key);
         const auto mods = key.getModifiers();
         const bool alt = alt_held(key);
+        if (hold_ == Hold::none && edits.clips().empty() && !mods.isCommandDown() && !alt) {
+            if (key.isKeyCode(juce::KeyPress::returnKey) && edits.time()) {
+                make_clip_in_time();
+                return true;
+            }
+            if (arrow && mods.isShiftDown()) {
+                select_time_by(*arrow);
+                return true;
+            }
+            if (arrow && keys_.part()) {
+                go_to_next(*arrow);
+                return true;
+            }
+        }
         if (hold_ != Hold::none || !arrow || mods.isCommandDown() || edits.clips().empty()) {
             return hold_ != Hold::none || keys_.key_pressed(key);
         }
@@ -1076,7 +1092,23 @@ public:
     }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
-        return handler_for_parts(*this, [this] { return keys_.told(); });
+        return handler_for_parts(*this, [this] { return told(); });
+    }
+    // Puts the keys on the clip, if it is in sight.
+    void keys_to(engine::ClipId clip)
+    {
+        for (const SeenRow& row : in_sight()) {
+            for (const TimelineModel::ClipView& each : row.clips) {
+                if (each.id == clip) {
+                    PaintedPart part;
+                    part.role = "clip";
+                    part.name = utf8(each.name);
+                    part.bounds = seen_bounds(each, row);
+                    keys_.to(part);
+                    return;
+                }
+            }
+        }
     }
 
 private:
@@ -1321,6 +1353,7 @@ private:
     }
 
     struct SeenRow {
+        std::size_t row = 0; // of the view's
         juce::Rectangle<int> bounds;
         engine::Colour colour{};
         std::vector<TimelineModel::ClipView> clips{};
@@ -1346,6 +1379,7 @@ private:
             }
             const Row& row = owner_.rows_[n];
             SeenRow& now = seen.emplace_back();
+            now.row = n;
             now.bounds = bounds;
             now.colour = row.colour;
             now.clips = owner_.model_.clips(row.position, from, to);
@@ -1356,6 +1390,191 @@ private:
         }
         return seen;
     }
+
+    [[nodiscard]] juce::Rectangle<int> seen_bounds(const TimelineModel::ClipView& clip,
+                                                   const SeenRow& row) const
+    {
+        return bounds_of(clip, row.bounds.reduced(0, 2))
+            .getSmallestIntegerContainer()
+            .getIntersection(getLocalBounds());
+    }
+    // The clip that the keys are on, and its row.
+    struct AtKeys {
+        std::size_t row = 0;
+        TimelineModel::ClipView clip;
+    };
+    [[nodiscard]] std::optional<AtKeys> at_keys() const
+    {
+        const auto part = keys_.part();
+        if (!part) {
+            return std::nullopt;
+        }
+        for (const SeenRow& row : in_sight()) {
+            for (const TimelineModel::ClipView& clip : row.clips) {
+                if (utf8(clip.name) == part->name && seen_bounds(clip, row) == part->bounds) {
+                    return AtKeys{row.row, clip};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+    // What a screen reader says (UI-138): the time selection, or the clip with its track and
+    // how long it is.
+    [[nodiscard]] juce::String told() const
+    {
+        const engine::TempoMap& song = owner_.now_.song;
+        if (const auto& time = owner_.edits_.time()) {
+            juce::StringArray tracks;
+            for (const Row& row : owner_.rows_) {
+                if (std::ranges::find(time->tracks, row.track) != time->tracks.end()) {
+                    tracks.add(row.name);
+                }
+            }
+            return "Time selection, " + tracks.joinIntoString(", ") + ": "
+                   + text_of(time->from, song) + " to " + text_of(time->to, song);
+        }
+        const auto at = at_keys();
+        if (!at) {
+            return keys_.told();
+        }
+        return keys_.told() + ", on " + owner_.rows_[at->row].name + ", "
+               + utf8(clip_region::format_length(at->clip.end - at->clip.start,
+                                                 owner_.now_.signature))
+               + " long";
+    }
+    // To the next clip of the row, or to the nearest of the next row that has any, in sight or
+    // not (UI-138).
+    void go_to_next(juce::Point<int> way)
+    {
+        const auto from = at_keys();
+        if (!from) {
+            return;
+        }
+        const auto all = [this](std::size_t row) {
+            return owner_.model_.clips(owner_.rows_[row].position, 0, owner_.last_tick() + 1);
+        };
+        std::optional<TimelineModel::ClipView> to;
+        std::size_t row = from->row;
+        if (way.x != 0) {
+            const auto clips = all(row);
+            const auto now = std::ranges::find(clips, from->clip.id, &TimelineModel::ClipView::id);
+            if (now != clips.end() && (way.x > 0 ? now + 1 != clips.end() : now != clips.begin())) {
+                to = *(now + way.x);
+            }
+        } else {
+            while (!to && (way.y > 0 ? row + 1 < owner_.rows_.size() : row > 0)) {
+                row = way.y > 0 ? row + 1 : row - 1;
+                Tick least = std::numeric_limits<Tick>::max();
+                for (TimelineModel::ClipView& clip : all(row)) {
+                    const Tick away = clip.start > from->clip.start ? clip.start - from->clip.start
+                                      : clip.end > from->clip.start ? 0
+                                                                    : from->clip.start - clip.end;
+                    if (away < least) {
+                        least = away;
+                        to = std::move(clip);
+                    }
+                }
+            }
+        }
+        if (to) {
+            owner_.reveal(owner_.rows_[row].position);
+            const double left = owner_.look_.sight.x_of(static_cast<double>(to->start));
+            const double right = owner_.look_.sight.x_of(static_cast<double>(to->end));
+            if (right <= 0.0 || left >= getWidth() - 1.0) {
+                owner_.set_sight(layout::following(owner_.look_.sight, to->start,
+                                                   owner_.time_width()),
+                                 true);
+            }
+            keys_to(to->id);
+        }
+        repaint();
+    }
+    // The end of the time selection moves by a step, or to the next row: from the position on
+    // the selected track, where there is none yet.
+    void select_time_by(juce::Point<int> way)
+    {
+        const auto& time = owner_.edits_.time();
+        if (!time || !key_time_ || key_time_->seen != *time) {
+            const auto selected = std::ranges::find_if(owner_.rows_, [&time](const Row& row) {
+                return time && !time->tracks.empty() ? row.track == time->tracks.front()
+                                                     : row.selected;
+            });
+            if (owner_.rows_.empty()) {
+                return;
+            }
+            const auto row = selected != owner_.rows_.end()
+                                 ? static_cast<std::size_t>(selected - owner_.rows_.begin())
+                                 : 0;
+            const Tick at = owner_.edits_.to_line(owner_.now_.position, owner_.look_.sight);
+            key_time_ = KeyTime{.from = time ? time->from : at,
+                                .to = time ? time->to : at,
+                                .row = row,
+                                .other_row = row + (time && !time->tracks.empty()
+                                                        ? time->tracks.size() - 1
+                                                        : 0),
+                                .seen = {}};
+        }
+        KeyTime& keys = *key_time_;
+        const Tick step = owner_.edits_.step(owner_.look_.sight);
+        keys.to = std::max<Tick>(keys.to + way.x * step, 0);
+        if (keys.to == keys.from) { // over nothing: on to the other side, or a first step
+            keys.to = std::max<Tick>(keys.from + (way.x != 0 ? way.x : 1) * step, 0);
+        }
+        const auto last = static_cast<int>(owner_.rows_.size()) - 1;
+        keys.other_row = static_cast<std::size_t>(
+            std::clamp(static_cast<int>(keys.other_row) + way.y, 0, std::max(last, 0)));
+        owner_.edits_.select_time(keys.from, keys.to, keys.row, keys.other_row);
+        if (!time) {
+            key_time_.reset();
+            return;
+        }
+        keys.seen = *time;
+        owner_.reveal(owner_.rows_[keys.other_row].position);
+        const double x = owner_.look_.sight.x_of(static_cast<double>(keys.to));
+        if (x < 0.0 || x > owner_.time_width()) {
+            owner_.set_sight(layout::following(owner_.look_.sight, keys.to, owner_.time_width()),
+                             true);
+        }
+        tell();
+        repaint();
+    }
+    // An empty clip as long as the time selected, on the first MIDI Track in it.
+    void make_clip_in_time()
+    {
+        const auto time = owner_.edits_.time();
+        if (!time) {
+            return;
+        }
+        for (const engine::TrackId track : time->tracks) {
+            const auto at = owner_.grid_.track_position(track);
+            if (at && owner_.grid_.is_midi_track(*at)) {
+                owner_.say(owner_.edits_.add_clip(track, time->from, time, owner_.look_.sight));
+                keys_.to_selected();
+                key_time_.reset();
+                tell();
+                repaint();
+                return;
+            }
+        }
+        owner_.say("Only a MIDI Track can have an empty clip.");
+    }
+    void tell()
+    {
+        key_mouse::keys_went();
+        if (auto* const handler = getAccessibilityHandler()) {
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        }
+    }
+
+    // A time selection made with the keys: its end moves, and may come before its start.
+    struct KeyTime {
+        Tick from = 0;
+        Tick to = 0;
+        std::size_t row = 0;
+        std::size_t other_row = 0;
+        TimelineEditor::TimeSelection seen{}; // what came of it
+    };
+    std::optional<KeyTime> key_time_;
 
     [[nodiscard]] bool still_read(const SeenRow& row) const
     {
@@ -1900,6 +2119,16 @@ void TimelineView::reveal_lane(const engine::ModulationDestination& destination)
     lanes_->focus_on(destination);
 }
 
+void TimelineView::switch_lanes()
+{
+    for (const Row& row : rows_) {
+        if (row.selected) {
+            lanes_model_.switch_track(row.track);
+        }
+    }
+    place_rows();
+}
+
 void TimelineView::reveal(std::size_t track)
 {
     sync_rows();
@@ -1914,6 +2143,22 @@ void TimelineView::reveal(std::size_t track)
         set_scroll(top);
     } else if (bottom > scroll_y_ + clips_->getHeight()) {
         set_scroll(bottom - clips_->getHeight());
+    }
+}
+
+void TimelineView::go_to(engine::ClipId clip)
+{
+    for (const Row& row : rows_) {
+        for (const TimelineModel::ClipView& each : model_.clips(row.position, 0, last_tick() + 1)) {
+            if (each.id == clip) {
+                edits_.select(clip);
+                reveal(row.position);
+                set_sight(layout::following(look_.sight, each.start, time_width()), true);
+                clips_->grabKeyboardFocus();
+                clips_->keys_to(clip);
+                return;
+            }
+        }
     }
 }
 
@@ -2111,6 +2356,8 @@ void TimelineView::filesDropped(const juce::StringArray& files, int x, int y)
         paths.push_back(path_of(juce::File(file)));
     }
     say(edits_.import(paths, drop->track, drop->at));
+    // As after a click: Delete and the like are for the new clips, not for their track.
+    clips_->grabKeyboardFocus();
     clips_->repaint();
 }
 
