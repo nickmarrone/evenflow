@@ -473,7 +473,7 @@ CopiedClips TimelineEditor::copied()
     if (!anything_selected()) {
         return copied;
     }
-    std::optional<Tick> first = time_ ? std::optional(time_->from) : std::nullopt;
+    Tick first = time_ ? time_->from : std::numeric_limits<Tick>::max();
     for (const TrackId id : time_ ? time_->tracks : tracks()) {
         const engine::Track& track = project_.track(id);
         CopiedClips::Row row{.midi = track.kind == engine::TrackKind::midi};
@@ -489,7 +489,7 @@ CopiedClips TimelineEditor::copied()
                 }
             } else if (is_selected(clip.id())) {
                 row.clips.push_back(clip);
-                first = std::min(first.value_or(clip.position), clip.position);
+                first = std::min(first, clip.position);
             }
         }
         if (!row.clips.empty()) {
@@ -498,7 +498,7 @@ CopiedClips TimelineEditor::copied()
     }
     for (CopiedClips::Row& row : copied.rows) {
         for (TimelineClip& clip : row.clips) {
-            clip.position -= *first;
+            clip.position -= first;
         }
     }
     return copied;
