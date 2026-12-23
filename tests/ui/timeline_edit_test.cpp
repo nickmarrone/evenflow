@@ -16,9 +16,9 @@ namespace {
 // The song starts at a zoom where a bar is 24 points wide.
 constexpr int a_bar = 24;
 
-AppWindow::Options with_song()
+AppWindow::Options with_song(bool sound = false)
 {
-    return {.prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
+    return {.sound = sound, .prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
 }
 
 Path clip(const std::string& name)
@@ -63,14 +63,14 @@ TEST_CASE("Clips are dragged, copied, trimmed and slid, and Esc leaves all as it
     app.wait_value(wash, "notes, at 9.3.1");
     app.press("ctrl+z");
 
-    // Its end, but not past the end of its notes; and its start.
+    // Its end, and as it loops, past the end of its notes; and its start.
     const int wide = app.part(wash).width;
     app.drag_at(wash, {wide - 2, 10}, {wide - 2 - 2 * a_bar, 10});
     app.wait_until(wash, "is two bars shorter",
                    [&](const Part& part) { return part.width == wide - 2 * a_bar; });
-    app.drag_at(wash, {wide - 2 * a_bar - 2, 10}, {wide + 5 * a_bar, 10});
-    app.wait_until(wash, "is as long as its notes",
-                   [&](const Part& part) { return part.width == wide; });
+    app.drag_at(wash, {wide - 2 * a_bar - 2, 10}, {wide - 2 + a_bar, 10});
+    app.wait_until(wash, "is a bar longer than its notes",
+                   [&](const Part& part) { return part.width == wide + a_bar; });
     app.drag_at(wash, {2, 10}, {2 + a_bar, 10});
     app.wait_value(wash, "notes, at 10.1.1");
 
@@ -155,7 +155,7 @@ TEST_CASE("Clips and time are selected with the mouse, and clips moved with the 
 
 TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][TED-7][TED-15]")
 {
-    AppWindow app(with_song());
+    AppWindow app(with_song(true)); // the position moves only with sound
     open_song(app);
     const Path ruler{"Timeline", "component:Ruler", "ruler:Position"};
     const auto go_to_bar = [&](int bar) {
@@ -187,8 +187,11 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
 
     app.click(clip("Wash"));
     app.press("ctrl+e");
-    app.wait_until(clip("Wash"), "is in two",
-                   [](const Part& part) { return part.width == 4 * a_bar - 1; });
+    app.wait_until("there are two halves", [&] {
+        const auto halves = app.look().find(clip("Wash"));
+        return halves.size() == 2 && halves[0].width == 4 * a_bar - 1
+               && halves[1].width == halves[0].width;
+    });
     app.pick_from_menu({"Edit", "Undo Split Clip"});
     app.click(clip("Chords"));
     app.press("ctrl+d");
