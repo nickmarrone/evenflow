@@ -23,7 +23,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TR-15 | `engine/locate_test.cpp` |
 | TR-16 | `engine/timeline_playback_test.cpp`, `engine/locate_test.cpp` |
 | TR-17 | `engine/locate_test.cpp` |
-| TR-18 | `engine/loop_range_test.cpp` |
+| TR-18 | `engine/loop_range_test.cpp`, `app/timeline_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | TR-19 | `engine/loop_range_test.cpp` |
 | TR-20 | `engine/loop_range_test.cpp` |
 | TR-21 | `engine/timeline_playback_test.cpp` |
@@ -183,22 +183,22 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| UI-120 | Not built yet: #414 |
-| UI-121 | Not built yet: #414 |
-| UI-122 | Not built yet: #414 |
+| UI-120 | `ui/timeline_view_test.cpp` |
+| UI-121 | `app/timeline_model_test.cpp`, `app/timeline_layout_test.cpp`, `ui/timeline_view_test.cpp` |
+| UI-122 | `app/timeline_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-123 | Not built yet: #415 |
-| UI-124 | Not built yet: #414 |
-| UI-125 | Not built yet: #414 |
+| UI-124 | `app/timeline_layout_test.cpp`, `app/timeline_model_test.cpp`, `app/status_text_test.cpp`, `ui/timeline_view_test.cpp` |
+| UI-125 | `app/timeline_layout_test.cpp`, `app/timeline_views_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-126 | Not built yet: #424 |
 | UI-127 | Not built yet: #424 |
-| UI-128 | Not built yet: #414, #415 |
+| UI-128 | Not built yet: #415 |
 | UI-129 | Not built yet: #419, #428 |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |
 | UI-133 | Not built yet: #439 |
 | UI-134 | Not built yet: #439 |
-| UI-135 | Not built yet: #414 |
+| UI-135 | `ui/timeline_view_test.cpp` |
 | UI-136 | Not built yet: #437 |
 | UI-137 | Not built yet: #440 |
 | UI-138 | Not built yet: #440 |

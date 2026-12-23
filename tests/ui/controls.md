@@ -21,6 +21,8 @@ says "None:" and why.
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
+| `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
+| `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
 | `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
@@ -82,6 +84,7 @@ says "None:" and why.
 | `Launch quantization` | The global launch quantization is chosen, and undone |
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
 | `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
+| `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
 
 ## The Grid (`grid_view`)
 
@@ -106,6 +109,7 @@ says "None:" and why.
 | `Returns`, the scroll bar | The Returns scroll beside Main where there are more than fit |
 | `Link the missing file...` | A clip's menu links its missing file |
 | `Next`, the panel beside it | The next change is shown, with how the selected clip is launched |
+| `Grid` and `Timeline`, the switch (`Show Grid`, `Show Timeline`) | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 
 ## The next change (`next_panel`)
 
@@ -142,6 +146,30 @@ says "None:" and why.
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
 | A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
+
+## Volume, Mute and Solo of a track (`level_controls`)
+
+| Control | Test |
+| --- | --- |
+| `S`, `M` and the volume in a strip | Mute and Solo work from the strips; A strip's volume and pan are typed, dragged and reset |
+| The same in a row of the Timeline | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes; Rows select, rename, fold and mix, and are made higher |
+| `Map volume`, `Map mute` | An LFO is mapped to the mixer, and the mappings are set |
+
+## The Timeline (`timeline_view`)
+
+| Control | Test |
+| --- | --- |
+| `Tracks`, the heads of the rows: a click, a double-click for the `Name`, a right-click, the triangle of a Group, the lower edge | Rows select, rename, fold and mix, and are made higher |
+| `Row height` | Rows select, rename, fold and mix, and are made higher |
+| `Clips`, and a click in a row | The clips of the Timeline show what they are; Rows select, rename, fold and mix, and are made higher |
+| `Ruler`: a click, and the arrows | A click on the ruler and a typed position go there |
+| `What the ruler counts`: `Bars`, `Time` | A click on the ruler and a typed position go there |
+| `Loop range`, `Start of the loop`, `End of the loop`: dragged, and with the arrows; `Loop` | The loop range is dragged, switched and undone |
+| `Position`, as the ruler has it | A click on the ruler and a typed position go there |
+| `Follow` | Follow keeps the position in sight, and waits while the user looks elsewhere |
+| `Show all`; the wheel, with Ctrl and with Shift | The Timeline is zoomed and scrolled, and the Project's view is remembered |
+| `Rows`, the scroll bar, and the wheel | In the smallest window four rows are in sight, and any is brought there |
+| `Time`, the scroll bar | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 
 ## The detail area (`detail_area`)
 

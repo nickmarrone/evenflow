@@ -37,7 +37,7 @@ LevelControls::LevelControls(bool sideways)
     volume.setSliderStyle(sideways ? juce::Slider::LinearHorizontal : juce::Slider::LinearVertical);
     volume.setTextBoxStyle(juce::Slider::TextBoxAbove, false, sideways ? number_width() : 200,
                            number_height);
-    volume.set_text_points(sideways ? look::usual_text : 15.0F);
+    volume.set_text_points(sideways ? 14.0F : 15.0F);
     volume.set_tells_now(true);
     volume.setTooltip("Volume (double-click to reset to 0 dB)");
     // The wheel scrolls the tracks, and this comes under the pointer as it does.
@@ -114,7 +114,7 @@ void LevelControls::set_large(bool large)
 {
     if (large != large_) {
         large_ = large;
-        volume.set_text_points(large ? 18.0F : look::usual_text);
+        volume.set_text_points(large ? 18.0F : 14.0F);
     }
 }
 

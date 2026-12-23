@@ -101,11 +101,11 @@ TEST_CASE("Rows select, rename, fold and mix, and are made higher", "[ui][UI-121
     app.wait_until({"Timeline", "track:Keys"}, "is selected", selected);
 
     app.double_click({"Timeline", "track:Keys"});
-    app.enter({"Timeline", "field:Name"}, "Piano");
+    app.enter({"Timeline", "editor:Name"}, "Piano");
     app.wait_for({"Timeline", "track:Piano"});
     app.right_click({"Timeline", "track:Piano"});
     app.pick({"Rename..."});
-    app.enter({"Timeline", "field:Name"}, "Keys");
+    app.enter({"Timeline", "editor:Name"}, "Keys");
     app.wait_for({"Timeline", "track:Keys"});
 
     app.set({"Timeline", "slider:Bass volume"}, "-12");
@@ -160,11 +160,11 @@ TEST_CASE("A click on the ruler and a typed position go there", "[ui][UI-124]")
     app.click_at(ruler, at_bar(app, 9));
     app.wait_value(position, "9.1.1");
     app.double_click(position);
-    app.enter({"Transport", "field:Position"}, "5.3");
+    app.enter({"Transport", "editor:Position"}, "5.3");
     app.wait_value(position, "5.3.1");
     // What is no position changes nothing.
     app.double_click(position);
-    app.enter({"Transport", "field:Position"}, "soon");
+    app.enter({"Transport", "editor:Position"}, "soon");
     app.wait_value(position, "5.3.1");
 
     app.click(ruler);
@@ -209,8 +209,9 @@ TEST_CASE("The loop range is dragged, switched and undone", "[ui][UI-124][TR-18]
     app.click({"Transport", "button:Lock"});
     wait_on(app, {"Transport", "button:Lock"});
     app.press("right");
-    app.wait_until({"Status bar"}, "says why",
-                   [&app](const Part&) { return app.shows({"Status bar", "message:"}); });
+    app.wait_until({"Status bar", "Message"}, "says why", [](const Part& part) {
+        return part.value.find("Lock is on") != std::string::npos;
+    });
     CHECK(app.value(loop) == "6.1.1 to 14.1.1");
     app.click({"Timeline", "button:Loop"}); // is part of playing
     wait_off(app, loop);
@@ -236,7 +237,7 @@ TEST_CASE("The Timeline is zoomed and scrolled, and the Project's view is rememb
     app.wait_until(clip("Root"), "is all in sight", [&](const Part& part) {
         return part.x > clips.x && part.width > clips.width * 9 / 10;
     });
-    app.press("ctrl+equals");
+    app.press("ctrl+equal");
     app.wait_until(clip("Chords"), "is out of the middle", [&](const Part& part) {
         return part.width > clips.width / 4 + 10;
     });
@@ -265,7 +266,7 @@ TEST_CASE("Follow keeps the position in sight, and waits while the user looks el
     // Near the right edge, zoomed in: the position leaves the view soon.
     app.set({"Transport", "slider:Tempo"}, "300");
     for (int n = 0; n < 5; ++n) {
-        app.press("ctrl+equals");
+        app.press("ctrl+equal");
     }
     const auto first_bar = [&app] {
         for (const Part& part : app.look().find({"Timeline", "mark:"})) {
@@ -330,7 +331,7 @@ TEST_CASE("What only the Grid shows is not changed from the Timeline", "[ui][UI-
     // Find goes to a clip of the Grid there.
     app.press("ctrl+t");
     app.press("ctrl+f");
-    app.type("Scene 2");
+    app.type("Verse");
     app.press("return");
     app.wait_for({"Grid", "slot:Keys, 2"});
 }

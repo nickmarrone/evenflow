@@ -97,7 +97,7 @@ public:
     }
 };
 
-// A number shown large, with its unit small behind it.
+// A number shown large, with its unit small behind it, where there is room.
 class LargeNumberBox final : public SliderTextBox {
 public:
     void paint(juce::Graphics& g) override
@@ -113,7 +113,8 @@ public:
         g.drawText(number, area.removeFromLeft(juce::roundToInt(parts::width_of(number, getFont())) + 6),
                    juce::Justification::centredLeft, false);
         const auto unit = text.fromFirstOccurrenceOf(" ", false, false);
-        if (parts::width_of(unit, parts::font()) > static_cast<float>(area.getWidth())) {
+        const auto* const slider = dynamic_cast<const juce::Slider*>(getParentComponent());
+        if ((slider != nullptr && slider->getSliderStyle() == juce::Slider::LinearHorizontal) || parts::width_of(unit, parts::font()) > static_cast<float>(area.getWidth())) {
             return; // something beside the number needs the room
         }
         g.setColour(to_juce(look::muted));
@@ -384,6 +385,9 @@ juce::Slider::SliderLayout AppLookAndFeel::getSliderLayout(juce::Slider& slider)
         layout.textBoxBounds.setX(0);
         layout.sliderBounds.setX(0);
         layout.sliderBounds.setWidth(fader_width);
+    } else if (slider.getSliderStyle() == juce::Slider::LinearHorizontal
+               && slider.getTextBoxPosition() == juce::Slider::TextBoxAbove) {
+        layout.textBoxBounds.setX(0); // and the same for one that lies
     }
     return layout;
 }

@@ -9,7 +9,8 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
-#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -88,6 +89,7 @@ inline void write_song(const std::filesystem::path& folder, int more = 0)
     for (int n = 0; n < more; ++n) {
         (void)project.add_midi_track("More " + std::to_string(n + 1));
     }
+    project.rename_scene(1, "Verse");
     save_project(project);
 }
 
