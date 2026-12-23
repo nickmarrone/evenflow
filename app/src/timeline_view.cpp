@@ -1542,6 +1542,9 @@ private:
     void make_clip_in_time()
     {
         const auto time = owner_.edits_.time();
+        if (!time) {
+            return;
+        }
         for (const engine::TrackId track : time->tracks) {
             const auto at = owner_.grid_.track_position(track);
             if (at && owner_.grid_.is_midi_track(*at)) {

@@ -13,7 +13,7 @@ The tests measure the same through a loopback: scenarios [33, 37, 38 and 40](../
 ## Set up
 
 1. On a MIDI Track add **Pitch and gate device (CV)**, with the pitch and the gate to the voice.
-2. On another add **Clock device (CV)**, with the clock and the reset to the sequencer.
+2. On another add **Clock**, with the clock and the reset to the sequencer.
 3. On a third add **CV level**, with its output to the filter.
 4. On an Audio Track have a drum loop, so that you hear both against each other.
 
