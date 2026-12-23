@@ -2,6 +2,7 @@
 
 #include <evenflow/app/timeline_editor.hpp>
 
+#include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 
 #include <algorithm>
@@ -44,12 +45,24 @@ const std::vector<ClipId>& TimelineEditor::clips()
     return clips_;
 }
 
-bool TimelineEditor::anything_selected()
+const std::optional<TimelineEditor::TimeSelection>& TimelineEditor::time()
 {
-    return time_.has_value() || !clips().empty();
+    if (time_) {
+        std::erase_if(time_->tracks,
+                      [this](TrackId track) { return !grid_.track_position(track); });
+        if (time_->tracks.empty()) {
+            time_.reset();
+        }
+    }
+    return time_;
 }
 
-bool TimelineEditor::is_selected(ClipId clip)
+bool TimelineEditor::anything_selected()
+{
+    return time().has_value() || !clips().empty();
+}
+
+bool TimelineEditor::is_selected(ClipId clip) const
 {
     return std::ranges::find(clips_, clip) != clips_.end();
 }
@@ -147,7 +160,12 @@ std::vector<std::pair<Tick, std::string>> TimelineEditor::steps() const
 
 Tick TimelineEditor::step(const timeline_layout::Sight& sight) const
 {
-    return step_.value_or(timeline_layout::finest_step(sight, project_.time_signature()));
+    if (step_) {
+        if (const auto all = steps(); *step_ < all.size()) {
+            return all[*step_].first;
+        }
+    }
+    return timeline_layout::finest_step(sight, project_.time_signature());
 }
 
 std::optional<Tick> TimelineEditor::near(Tick tick, const std::vector<ClipId>& but,
@@ -177,10 +195,15 @@ std::optional<Tick> TimelineEditor::near(Tick tick, const std::vector<ClipId>& b
 
 Tick TimelineEditor::snapped(Tick tick, const timeline_layout::Sight& sight) const
 {
-    const Tick grid = step(sight);
-    const Tick line = std::max<Tick>(tick + grid / 2, 0) / grid * grid;
+    const Tick line = to_line(tick, sight);
     const auto edge = near(tick, {}, sight);
     return edge && std::abs(*edge - tick) < std::abs(line - tick) ? *edge : line;
+}
+
+Tick TimelineEditor::to_line(Tick tick, const timeline_layout::Sight& sight) const
+{
+    const Tick grid = step(sight);
+    return std::max<Tick>(tick + grid / 2, 0) / grid * grid;
 }
 
 Tick TimelineEditor::snapped_move(Tick by, const std::vector<Tick>& edges,
@@ -217,7 +240,7 @@ Tick TimelineEditor::snapped_move(Tick by, const std::vector<Tick>& edges,
 
 void TimelineEditor::begin_drag(ClipId clip, Grip grip, Tick at)
 {
-    if (find(clip) == nullptr) {
+    if (find(clip) == nullptr || grid_.held_back()) {
         return;
     }
     if (!is_selected(clip)) {
@@ -281,8 +304,13 @@ std::vector<TimelineEditor::Ghost> TimelineEditor::ghosts() const
     if (drag_->grip == Grip::move) {
         for (const auto& move : moves(drag_->clips, drag_->by, drag_->rows)) {
             const TimelineClip* const clip = find(move.clip);
-            ghosts.push_back({move.clip, move.track, move.position,
-                              move.position + end_of(*clip) - clip->position});
+            ghosts.push_back({.clip = move.clip,
+                              .track = move.track,
+                              .start = move.position,
+                              .end = move.position + end_of(*clip) - clip->position,
+                              .from = project_.find_clip(move.clip)->track,
+                              .from_start = clip->position,
+                              .slid = move.position - clip->position});
         }
         return ghosts;
     }
@@ -294,7 +322,10 @@ std::vector<TimelineEditor::Ghost> TimelineEditor::ghosts() const
         const TimelineClip& clip = *place->timeline;
         Tick start = clip.position;
         Tick end = end_of(clip);
-        if (drag_->grip != Grip::slip) {
+        Tick slid = 0;
+        if (drag_->grip == Grip::slip) {
+            slid = slides(clip, drag_->by);
+        } else {
             // As far as Project::trim_clip() would let it.
             const engine::ClipReach reach = engine::reach_of(clip, project_.tempo());
             const auto& timeline = project_.track(place->track).timeline;
@@ -311,7 +342,13 @@ std::vector<TimelineEditor::Ghost> TimelineEditor::ghosts() const
                 end = std::clamp(end + drag_->by, start + 1, std::max(after, start + 1));
             }
         }
-        ghosts.push_back({one, place->track, start, end});
+        ghosts.push_back({.clip = one,
+                          .track = place->track,
+                          .start = start,
+                          .end = end,
+                          .from = place->track,
+                          .from_start = clip.position,
+                          .slid = slid});
     }
     return ghosts;
 }
@@ -382,9 +419,22 @@ std::string TimelineEditor::move_by(int steps, int rows, const timeline_layout::
     return editor_.edit("Move Clip", [&] { (void)project_.move_clips(to); });
 }
 
+std::string TimelineEditor::change_by(Grip grip, int steps, const timeline_layout::Sight& sight)
+{
+    if (clips().empty() || dragging()) {
+        return {};
+    }
+    const TimelineClip& last = *find(clips_.back());
+    const Tick at = grip == Grip::end ? end_of(last) : last.position;
+    begin_drag(last.id(), grip, at);
+    drag(at + steps * step(sight), 0, false, false, sight);
+    return finish_drag();
+}
+
 std::string TimelineEditor::split()
 {
     std::vector<std::pair<ClipId, Tick>> cuts;
+    (void)time();
     const auto cut = [&](const TimelineClip& clip, Tick at) {
         if (clip.position < at && at < end_of(clip)) {
             cuts.emplace_back(clip.id(), at);
@@ -570,6 +620,25 @@ std::string TimelineEditor::paste(const CopiedClips& clips)
 }
 
 // ---- Where things are --------------------------------------------------------------------
+
+Tick TimelineEditor::slides(const TimelineClip& clip, Tick by) const
+{
+    const TimelineClip there = engine::slipped(clip, by, project_.tempo());
+    if (clip.midi_clip) {
+        return clip.midi_clip->loop ? by : clip.midi_clip->start - there.midi_clip->start;
+    }
+    const engine::AudioClip& audio = *clip.clip;
+    if (audio.stretch) {
+        return audio.loop ? by : audio.start_tick - there.clip->start_tick;
+    }
+    if (audio.offline()) {
+        return 0;
+    }
+    const auto frames =
+        static_cast<double>(audio.start) - static_cast<double>(there.clip->start);
+    return static_cast<Tick>(
+        frames / engine::frames_per_tick(audio.audio->sample_rate(), project_.tempo()));
+}
 
 const TimelineClip* TimelineEditor::find(ClipId clip) const
 {

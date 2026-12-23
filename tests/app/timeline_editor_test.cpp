@@ -152,7 +152,7 @@ TEST_CASE("A move keeps the offset from the grid, and is drawn to edges", "[app]
     const auto steps = edits.steps();
     CHECK(steps.front() == std::pair(8 * bar, std::string("8 bars")));
     CHECK(steps.back() == std::pair(quarter / 16 * 2 / 3, std::string("1/64 T")));
-    edits.set_step(bar);
+    edits.set_step(3); // a bar
     edits.begin_drag(a, Grip::move, 0);
     edits.drag(3 * quarter, 0, false, false, sight);
     CHECK(edits.ghosts()[0].start == 2 * bar + 100);
@@ -218,9 +218,16 @@ TEST_CASE("Edges are dragged to the lines, no further than there are notes", "[a
 
     edits.begin_drag(a, Grip::slip, bar);
     edits.drag(bar + eighth + 10, 0, false, false, sight);
+    CHECK(edits.ghosts()[0].slid == eighth);
     CHECK(edits.finish_drag().empty());
     CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 2 * bar}});
     CHECK(rig.project.find_clip(a)->midi->start == quarter - 100 - eighth);
+
+    // By steps, as the keys do.
+    CHECK(edits.change_by(Grip::end, -1, sight).empty());
+    CHECK(rig.on(rig.keys) == Spans{{bar + quarter, 2 * bar - eighth}});
+    CHECK(edits.change_by(Grip::slip, -1, sight).empty());
+    CHECK(rig.project.find_clip(a)->midi->start == quarter - 100);
 }
 
 TEST_CASE("Clips are split at the position, or at the ends of a time selection", "[app][TED-7]")

@@ -137,7 +137,8 @@ public:
           left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(mixer, grid, modulation_model_, scroll_),
           timeline_model_(session.editor(), engine, grid),
-          timeline_(timeline_model_, grid, mixer, modulation_model_,
+          timeline_editor_(session.editor(), grid, timeline_model_),
+          timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_,
                     [&audio] { return audio.settings().cv_outputs(); }),
           status_(engine, session, status),
           problems_(status),
@@ -552,8 +553,29 @@ public:
     // Copy and Duplicate take what is selected in the part of the window that was clicked
     // last: the Grid's tracks, the chain's devices, or a Modulator. Paste goes by what
     // was copied.
-    [[nodiscard]] bool can_copy() const
+    // While the clips of the Timeline were clicked last, these are for them, and a time
+    // selection (TED-15).
+    [[nodiscard]] bool on_clips() const { return on_clips_ && timeline_.isVisible(); }
+    [[nodiscard]] bool clips_selected()
     {
+        return on_clips() && timeline_editor_.anything_selected();
+    }
+    void delete_clips() { grid_.show_message(timeline_editor_.remove()); }
+    void cut_clips()
+    {
+        if (session_.edit_lock().holds_back()) {
+            return;
+        }
+        copy();
+        grid_.show_message(timeline_editor_.remove("Cut"));
+    }
+    void split_clips() { grid_.show_message(timeline_editor_.split()); }
+
+    [[nodiscard]] bool can_copy()
+    {
+        if (on_clips()) {
+            return clips_selected();
+        }
         switch (part()) {
         case Part::grid:
             return session_.grid().selection().kind == GridModel::Selection::Kind::track;
@@ -568,6 +590,15 @@ public:
     }
     void copy()
     {
+        if (on_clips()) {
+            if (CopiedClips clips = timeline_editor_.copied(); clips.count() > 0) {
+                clipboard_.copy_clips(std::move(clips));
+                grid_.show_message({});
+            } else {
+                grid_.show_message("No clip is selected.");
+            }
+            return;
+        }
         if (part() == Part::chain) {
             chain_.say(clipboard_.copy_devices());
         } else if (const auto modulator = modulation_.modulator_shown();
@@ -585,6 +616,11 @@ public:
             return;
         }
         std::string message;
+        if (const CopiedClips* const clips = clipboard_.clips();
+            clips != nullptr && timeline_.isVisible()) {
+            grid_.show_message(timeline_editor_.paste(*clips));
+            return;
+        }
         try {
             message = clipboard_.paste();
         } catch (const std::exception& problem) {
@@ -599,10 +635,14 @@ public:
     // Whether Duplicate is for something other than the Grid's selection.
     [[nodiscard]] bool duplicates_in_detail() const
     {
-        return part() == Part::chain || part() == Part::modulation;
+        return part() == Part::chain || part() == Part::modulation || on_clips();
     }
     void duplicate_in_detail()
     {
+        if (on_clips()) {
+            grid_.show_message(timeline_editor_.duplicate());
+            return;
+        }
         if (part() == Part::chain) {
             chain_.duplicate_selected();
         } else {
@@ -721,7 +761,10 @@ private:
 
     void globalFocusChanged(juce::Component* focused) override
     {
-        part_ = part_with(focused).value_or(part_);
+        if (const auto part = part_with(focused)) {
+            part_ = *part;
+            on_clips_ = timeline_.on_clips();
+        }
         if (focused == nullptr || !isParentOf(focused)) {
             return;
         }
@@ -778,6 +821,7 @@ private:
     }
 
     Part part_ = Part::grid;
+    bool on_clips_ = false; // the clips of the Timeline had the focus last
     // Where the keys were last in each area (next_area()).
     std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
@@ -804,6 +848,7 @@ private:
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
     TimelineModel timeline_model_;
+    TimelineEditor timeline_editor_;
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;
@@ -826,8 +871,10 @@ enum CommandId : juce::CommandID {
     nudge_back_command,
     nudge_forward_command,
     duplicate_command,
+    cut_command,
     copy_command,
     paste_command,
+    split_command,
     delete_command,
     group_command,
     ungroup_command,
@@ -883,9 +930,11 @@ public:
             menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, nudge_back_command);
             menu.addCommandItem(&commands_, nudge_forward_command);
+            menu.addCommandItem(&commands_, cut_command);
             menu.addCommandItem(&commands_, copy_command);
             menu.addCommandItem(&commands_, paste_command);
             menu.addCommandItem(&commands_, duplicate_command);
+            menu.addCommandItem(&commands_, split_command);
             menu.addCommandItem(&commands_, delete_command);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
@@ -1213,7 +1262,9 @@ public:
                            play_stop_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
-                           nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
+                           nudge_back_command, nudge_forward_command,
+                           cut_command, copy_command, paste_command, duplicate_command,
+                           split_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command, fill_command,
@@ -1411,8 +1462,22 @@ public:
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
                            || (main_view() != nullptr && main_view()->duplicates_in_detail()));
             break;
+        case cut_command:
+            info.setInfo("Cut", "Takes the selected clips off the Timeline, for Paste", "Edit", 0);
+            info.addDefaultKeypress('x', command);
+            info.setActive(typing_in() != nullptr
+                           || (main_view() != nullptr && main_view()->clips_selected()));
+            break;
+        case split_command:
+            info.setInfo("Split",
+                         "Cuts the selected clips of the Timeline at the position, or all in a "
+                         "time selection at its ends",
+                         "Edit", 0);
+            info.addDefaultKeypress('e', command);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
         case copy_command:
-            info.setInfo("Copy", "Copies the selected tracks, devices or Modulator", "Edit", 0);
+            info.setInfo("Copy", "Copies the selected clips, tracks, devices or Modulator", "Edit", 0);
             info.addDefaultKeypress('c', command);
             info.setActive(typing_in() != nullptr
                            || (main_view() != nullptr && main_view()->can_copy()));
@@ -1429,7 +1494,8 @@ public:
             info.setInfo("Delete", "Deletes the selected clip, tracks or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
-            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene);
+            info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
+                           || (main_view() != nullptr && main_view()->clips_selected()));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
@@ -1548,6 +1614,19 @@ public:
         case lock_command:
             session_->edit_lock().set(!session_->edit_lock().on());
             commands_.commandStatusChanged();
+            return true;
+        case cut_command:
+            if (juce::TextEditor* const editor = typing_in()) {
+                editor->cutToClipboard();
+            } else if (main_view() != nullptr) {
+                main_view()->cut_clips();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case split_command:
+            if (main_view() != nullptr) {
+                main_view()->split_clips();
+            }
             return true;
         case copy_command:
         case paste_command:
@@ -1915,6 +1994,11 @@ private:
         }
         if (info.commandID == duplicate_command && main_view()->duplicates_in_detail()) {
             main_view()->duplicate_in_detail();
+            return true;
+        }
+        // Never the track under them, when no clip is selected.
+        if (info.commandID == delete_command && main_view()->on_clips()) {
+            main_view()->delete_clips();
             return true;
         }
         if (info.commandID == launch_command && !info.isKeyDown

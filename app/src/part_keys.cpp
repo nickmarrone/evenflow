@@ -198,6 +198,25 @@ juce::String PartKeys::told() const
            + (now->selected ? ", selected" : "") + (now->on ? ", on" : "");
 }
 
+void PartKeys::to_selected()
+{
+    const auto parts = all();
+    const PaintedPart* nearest = nullptr;
+    for (const PaintedPart& each : parts) {
+        if (each.selected
+            && (nearest == nullptr
+                || each.bounds.getCentre().getDistanceSquaredFrom(place_)
+                       < nearest->bounds.getCentre().getDistanceSquaredFrom(place_))) {
+            nearest = &each;
+        }
+    }
+    if (nearest != nullptr) {
+        role_ = nearest->role;
+        name_ = nearest->name;
+        place_ = nearest->bounds.getCentre();
+    }
+}
+
 bool PartKeys::key_pressed(const juce::KeyPress& key)
 {
     const auto parts = all();

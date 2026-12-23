@@ -60,6 +60,8 @@ public:
              std::initializer_list<const char*> roles, int drag_step = 4);
 
     bool key_pressed(const juce::KeyPress& key);
+    // Puts the keys on what is selected, unless they are on something that is.
+    void to_selected();
     [[nodiscard]] std::optional<PaintedPart> part() const;
     [[nodiscard]] std::optional<juce::Rectangle<int>> bounds() const;
     [[nodiscard]] juce::String told() const;

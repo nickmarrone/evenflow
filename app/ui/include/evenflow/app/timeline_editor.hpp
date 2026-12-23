@@ -54,9 +54,9 @@ public:
         friend bool operator==(const TimeSelection&, const TimeSelection&) = default;
     };
     [[nodiscard]] const std::vector<engine::ClipId>& clips();
-    [[nodiscard]] const std::optional<TimeSelection>& time() const noexcept { return time_; }
+    [[nodiscard]] const std::optional<TimeSelection>& time();
     [[nodiscard]] bool anything_selected();
-    [[nodiscard]] bool is_selected(engine::ClipId clip);
+    [[nodiscard]] bool is_selected(engine::ClipId clip) const;
     // Alone; or, `toggled`, to those selected or away from them.
     void select(engine::ClipId clip, bool toggled = false);
     // With all from the one selected last up to it, on the rows between too.
@@ -71,13 +71,15 @@ public:
     // ---- Snapping (TED-2) ----------------------------------------------------------------
     // The steps on offer, the longest first, with their names: "8 bars" to "1/64 T".
     [[nodiscard]] std::vector<std::pair<Tick, std::string>> steps() const;
-    // One of those, or none for the finest lines that are in sight.
-    void set_step(std::optional<Tick> step) { step_ = step; }
-    [[nodiscard]] std::optional<Tick> chosen_step() const noexcept { return step_; }
+    // Which of those, or none for the finest lines that are in sight.
+    void set_step(std::optional<std::size_t> which) { step_ = which; }
+    [[nodiscard]] std::optional<std::size_t> chosen_step() const noexcept { return step_; }
     [[nodiscard]] Tick step(const timeline_layout::Sight& sight) const;
     // To the nearest line, or to the edge of a clip, the position or an end of the loop range
     // if one of these is about as near.
     [[nodiscard]] Tick snapped(Tick tick, const timeline_layout::Sight& sight) const;
+    // To the nearest line only.
+    [[nodiscard]] Tick to_line(Tick tick, const timeline_layout::Sight& sight) const;
 
     // ---- Dragging (TED-3 to TED-6) -------------------------------------------------------
     enum class Grip {
@@ -98,15 +100,21 @@ public:
         engine::TrackId track{};
         Tick start = 0;
         Tick end = 0;
+        engine::TrackId from{}; // where the clip still is
+        Tick from_start = 0;
+        Tick slid = 0; // so much later is what it plays than now, on the Timeline
         friend bool operator==(const Ghost&, const Ghost&) = default;
     };
     [[nodiscard]] std::vector<Ghost> ghosts() const;
+    [[nodiscard]] bool dragging_copies() const noexcept { return drag_ && drag_->copy; }
     std::string finish_drag();
     void cancel_drag() { drag_.reset(); }
 
     // ---- Keys and commands ---------------------------------------------------------------
     // By steps in time, and by tracks of the same kind.
     std::string move_by(int steps, int rows, const timeline_layout::Sight& sight);
+    // Trims or slides those selected by a step.
+    std::string change_by(Grip grip, int steps, const timeline_layout::Sight& sight);
     std::string split(); // at the position, or at both ends of the time selection (TED-7)
     [[nodiscard]] CopiedClips copied();
     std::string remove(const char* name = "Delete");
@@ -126,6 +134,8 @@ private:
     };
 
     [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
+    // By so much what the clip plays can slide, of `by`.
+    [[nodiscard]] Tick slides(const engine::TimelineClip& clip, Tick by) const;
     [[nodiscard]] Tick end_of(const engine::TimelineClip& clip) const;
     // All tracks that can have clips, whether they are folded away or not.
     [[nodiscard]] std::vector<engine::TrackId> tracks() const;
@@ -152,7 +162,7 @@ private:
     TimelineModel& timeline_;
     std::vector<engine::ClipId> clips_; // in the order they were selected
     std::optional<TimeSelection> time_;
-    std::optional<Tick> step_;
+    std::optional<std::size_t> step_;
     std::optional<Drag> drag_;
 };
 
