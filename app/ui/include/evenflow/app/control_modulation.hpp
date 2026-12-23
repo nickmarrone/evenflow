@@ -38,7 +38,7 @@ struct ControlModulation {
     std::optional<double> base = std::nullopt;
     double low = 0.0;
     double high = 0.0;
-    // Which it is, to release it by; none if nothing maps to it.
+    // Which it is, also with nothing mapped to it; none if it is not in the Project.
     std::optional<engine::ModulationDestination> destination = std::nullopt;
     // All its mappings: a Range first, as it sets the control, then the Offsets as they
     // were made.

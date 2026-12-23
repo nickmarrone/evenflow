@@ -598,6 +598,37 @@ public:
     // one value for all notes.
     [[nodiscard]] std::string
     mapped_voices(const engine::ModulationDestination& destination) const;
+    // The click on the control of any Destination while mapping, as those below. Ends the
+    // workflow either way.
+    std::string click(const engine::ModulationDestination& destination);
+    // Maps `source` to it at once (UI-96), and leaves the selected Source selected.
+    std::string map(const engine::ModulationSource& source,
+                    const engine::ModulationDestination& destination);
+    // Moves the mapping there, with its settings: a Range goes as far along the way of the
+    // other control (UI-96). Refused as a new one there would be.
+    std::string move_amount(engine::AmountId amount,
+                            const engine::ModulationDestination& destination);
+    // Why it cannot be moved there; empty if it can.
+    [[nodiscard]] std::string move_refusal(engine::AmountId amount,
+                                           const engine::ModulationDestination& destination) const;
+    // The Source selected, if it is still there.
+    [[nodiscard]] std::optional<engine::ModulationSource> selected() const;
+    // What the panel calls a Destination.
+    [[nodiscard]] std::string destination_name(
+        const engine::ModulationDestination& destination) const;
+    // Why `source` cannot be mapped there; empty if it can.
+    [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
+                                      const engine::ModulationDestination& destination) const;
+    // Every mapping, for the cables of Patch view (UI-94).
+    struct CableView {
+        engine::AmountId amount;
+        engine::ModulationSource source;
+        engine::ModulationDestination destination;
+        look::Source kind = look::Source::note;
+        std::string tag;
+        friend bool operator==(const CableView&, const CableView&) = default;
+    };
+    [[nodiscard]] std::vector<CableView> cables() const;
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
@@ -758,9 +789,6 @@ private:
     // Changes one end of a Range mapping.
     std::string set_end(engine::AmountId amount, double engine::ModulationAmount::*end,
                         double value, Gesture gesture);
-    // What the panel calls a Destination.
-    [[nodiscard]] std::string destination_name(
-        const engine::ModulationDestination& destination) const;
     // How far a Destination goes, its control, and where that is now. One that
     // is in the Project; nullopt for the parameter of a plugin that is not loaded,
     // which alone knows.

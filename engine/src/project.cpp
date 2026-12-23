@@ -1945,6 +1945,27 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
     target.maximum = maximum;
 }
 
+void Project::move_amount(AmountId amount, const ModulationDestination& destination, double minimum,
+                          double maximum)
+{
+    ModulationAmount& target = this->amount(amount);
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    const ModulationAmount before = target;
+    target.destination = destination;
+    if (target.mode == ModulationMode::range) {
+        target.mode = ModulationMode::offset; // for set_amount_range() to see the others there
+        try {
+            set_amount_range(amount, minimum, maximum);
+        } catch (...) {
+            target = before;
+            throw;
+        }
+        target.strength = before.strength;
+    }
+}
+
 void Project::set_amount_curve(AmountId amount, double curve)
 {
     ModulationAmount& target = this->amount(amount);
