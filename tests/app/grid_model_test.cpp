@@ -8,6 +8,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/undo_history.hpp>
+#include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -1476,4 +1477,56 @@ TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-7
     CHECK(grid.slot(bass, 0).active);
     app.project.set_midi_clip_active(second, 0, false);
     CHECK_FALSE(grid.slot(bass, 0).active);
+}
+
+TEST_CASE("What plays and what comes is told for the next change and for each Next Action",
+          "[app][UI-101][NEXT-7]")
+{
+    namespace engine = evenflow::engine;
+    App app;
+    const TrackId id = app.project.add_midi_track("Bass");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const std::size_t bass = grid.track_position(id).value();
+    for (const std::size_t scene : {0U, 1U}) {
+        REQUIRE(grid.create_midi_clip(bass, scene).empty());
+    }
+    grid.rename_clip(bass, 0, "Root");
+    grid.rename_clip(bass, 1, "Walk");
+    const auto set = [&](engine::NextAction action) {
+        app.project.set_midi_clip_next_action(id, 0, action);
+        app.engine.update(app.project);
+    };
+    grid.set_launch_quantization(engine::LaunchQuantization::none());
+    set({.on = true, .a = {.what = engine::NextChoice::next}, .fixed = true, .times = 1,
+         .length = 8 * 4 * engine::ticks_per_quarter_note});
+    CHECK_FALSE(grid.waiting_action(bass).has_value());
+    CHECK_FALSE(grid.waiting_action(99).has_value());
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch(bass, 0);
+    (void)renderer.render(24'000); // a beat
+    auto waiting = grid.waiting_action(bass);
+    REQUIRE(waiting.has_value());
+    CHECK(waiting->coming == "Walk");
+    CHECK(waiting->left == "7.3.0");
+    auto next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->playing == "Root");
+    CHECK(next->coming == "Walk");
+
+    // By chance until it is told, in the last bar.
+    set({.on = true, .a = {.what = engine::NextChoice::any}, .fixed = true, .times = 1,
+         .length = 8 * 4 * engine::ticks_per_quarter_note});
+    (void)renderer.render(24'000);
+    REQUIRE(grid.waiting_action(bass).has_value());
+    CHECK(grid.waiting_action(bass)->coming == "By chance");
+    (void)renderer.render(28 * 24'000 + 6'000); // into it
+    waiting = grid.waiting_action(bass);
+    REQUIRE(waiting.has_value());
+    CHECK((waiting->coming == "Root" || waiting->coming == "Walk"));
+
+    // With all of them off there is none.
+    grid.set_next_actions(false);
+    CHECK_FALSE(grid.waiting_action(bass).has_value());
 }

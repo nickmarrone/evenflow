@@ -27,6 +27,7 @@ constexpr int group_gap = 8;
 constexpr int fold_size = 26;
 constexpr int cv_title_height = 28;
 constexpr int cv_pitch = 26;
+constexpr int cv_pitch_in_perform = 40; // with the voltage and its bar (UI-102)
 constexpr int scroll_bar_width = 6;
 constexpr int jack_width = 26;
 constexpr float tag_width = 30.0F;
@@ -254,19 +255,20 @@ public:
     };
 
     // Whether there are more or fewer of them now.
-    bool show(std::vector<Output> outputs, bool open)
+    bool show(std::vector<Output> outputs, bool open, bool large)
     {
-        const bool other = outputs.size() != outputs_.size();
+        const bool other = outputs.size() != outputs_.size() || large != large_;
         if (other || open != open_ || outputs != outputs_) {
             outputs_ = std::move(outputs);
             open_ = open;
+            large_ = large;
             repaint();
         }
         return other;
     }
     [[nodiscard]] int wanted_height() const
     {
-        return static_cast<int>(outputs_.size()) * cv_pitch;
+        return static_cast<int>(outputs_.size()) * pitch();
     }
 
     void paint(juce::Graphics& g) override
@@ -277,6 +279,10 @@ public:
             const juce::String number(static_cast<int>(n) + 1);
             g.setColour(parts::to_juce(look::panel));
             g.fillRoundedRectangle(row, 2.0F);
+            if (large_) {
+                paint_large(g, row, number, output);
+                continue;
+            }
             if (open_) {
                 g.setColour(parts::to_juce(look::field));
                 const auto place = row.removeFromLeft(20.0F);
@@ -301,22 +307,8 @@ public:
                            true);
                 continue;
             }
-            const auto colour =
-                parts::to_juce(output.clipping ? look::warning : look::meter);
-            auto bar = row.removeFromBottom(7.0F).reduced(2.0F, 1.0F);
-            g.setColour(parts::to_juce(look::well));
-            g.fillRect(bar);
-            const float half = bar.getWidth() / 2.0F;
-            const double part =
-                output.span > 0.0 ? std::clamp(output.volts.value_or(0.0) / output.span, -1.0, 1.0)
-                                  : 0.0;
-            const float end = bar.getCentreX() + static_cast<float>(part) * half;
-            g.setColour(colour);
-            g.fillRect(juce::Rectangle<float>::leftTopRightBottom(
-                std::min(bar.getCentreX(), end), bar.getY(), std::max(bar.getCentreX(), end),
-                bar.getBottom()));
+            paint_bar(g, row.removeFromBottom(7.0F).reduced(2.0F, 1.0F), output);
             g.setColour(parts::to_juce(look::ink));
-            g.fillRect(bar.getCentreX() - 0.5F, bar.getY() - 1.0F, 1.0F, bar.getHeight() + 2.0F);
             g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
             if (output.clipping) {
                 parts::paint_warning(g, row.removeFromRight(12.0F).withSizeKeepingCentre(9.0F, 9.0F),
@@ -336,6 +328,13 @@ public:
                              .value = text_of(outputs_[n])
                                       + (outputs_[n].clipping ? ", clipping" : ""),
                              .bounds = bounds_of(n)});
+            if (large_) {
+                parts.push_back({.role = "text",
+                                 .name = "CV " + juce::String(static_cast<int>(n) + 1) + " place",
+                                 .value = juce::String(juce::roundToInt(100.0 * place_of(outputs_[n])))
+                                          + "% of the span",
+                                 .bounds = bounds_of(n).removeFromBottom(11)});
+            }
         }
         return parts;
     }
@@ -347,11 +346,69 @@ private:
     }
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t n) const
     {
-        return {0, static_cast<int>(n) * cv_pitch, getWidth(), cv_pitch};
+        return {0, static_cast<int>(n) * pitch(), getWidth(), pitch()};
+    }
+
+    [[nodiscard]] int pitch() const { return large_ ? cv_pitch_in_perform : cv_pitch; }
+
+    // Where the voltage is within the span set for it, from -1 to 1.
+    static double place_of(const Output& output)
+    {
+        return output.span > 0.0 ? std::clamp(output.volts.value_or(0.0) / output.span, -1.0, 1.0)
+                                 : 0.0;
+    }
+
+    // That place as a bar, with 0 V marked.
+    static void paint_bar(juce::Graphics& g, juce::Rectangle<float> bar, const Output& output)
+    {
+        g.setColour(parts::to_juce(look::well));
+        g.fillRect(bar);
+        const float end = bar.getCentreX()
+                          + static_cast<float>(place_of(output)) * bar.getWidth() / 2.0F;
+        g.setColour(parts::to_juce(output.clipping ? look::warning : look::meter));
+        g.fillRect(juce::Rectangle<float>::leftTopRightBottom(
+            std::min(bar.getCentreX(), end), bar.getY(), std::max(bar.getCentreX(), end),
+            bar.getBottom()));
+        g.setColour(parts::to_juce(look::ink));
+        g.fillRect(bar.getCentreX() - 0.5F, bar.getY() - 1.0F, 1.0F, bar.getHeight() + 2.0F);
+    }
+    void paint_large(juce::Graphics& g, juce::Rectangle<float> row, const juce::String& number,
+                     const Output& output) const
+    {
+        paint_bar(g, row.removeFromBottom(11.0F).reduced(5.0F, 3.0F), output);
+        row.reduce(5.0F, 1.0F);
+        g.setFont(parts::font(14.0F));
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(number, row.removeFromLeft(13.0F), juce::Justification::centredLeft, false);
+        const auto figure = parts::font(17.0F, parts::Weight::bold);
+        // The unit where there is room for it.
+        auto volts = text_of(output);
+        if (!open_ && output.volts) {
+            volts = volts.upToFirstOccurrenceOf(" ", false, false);
+        }
+        auto place = row.removeFromRight(std::min(row.getWidth(),
+                                                  parts::width_of(volts, figure)
+                                                      + (output.clipping ? 18.0F : 4.0F)));
+        if (output.clipping) {
+            g.setColour(parts::to_juce(look::warning));
+            g.fillRoundedRectangle(place, 2.0F);
+            parts::paint_warning(g, place.withWidth(13.0F).withSizeKeepingCentre(9.0F, 9.0F),
+                                 look::ink_on_light);
+        }
+        g.setColour(parts::to_juce(output.clipping ? look::ink_on_light : look::ink));
+        g.setFont(figure);
+        g.drawText(volts, place.withTrimmedRight(2.0F), juce::Justification::centredRight, false);
+        if (open_) {
+            g.setColour(parts::to_juce(look::ink));
+            g.setFont(parts::font(15.0F));
+            g.drawText(output.name, row.withTrimmedLeft(6.0F), juce::Justification::centredLeft,
+                       true);
+        }
     }
 
     std::vector<Output> outputs_;
     bool open_ = false;
+    bool large_ = false;
 };
 
 // ---- The panel --------------------------------------------------------------------------
@@ -394,6 +451,14 @@ void LeftPanel::show_open(bool open)
     sync();
     resized();
     repaint();
+}
+
+void LeftPanel::show_large(bool large)
+{
+    if (std::exchange(large_, large) != large) {
+        sync();
+        resized();
+    }
 }
 
 void LeftPanel::show_jacks(bool jacks)
@@ -463,7 +528,7 @@ void LeftPanel::sync()
                            .volts = engine_.cv_volts(output.channel),
                            .clipping = engine_.cv_clipping(output.channel)});
     }
-    if (cv_->show(std::move(outputs), open_)) {
+    if (cv_->show(std::move(outputs), open_, large_)) {
         resized();
         repaint();
     }

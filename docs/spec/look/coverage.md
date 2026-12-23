@@ -9,8 +9,8 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | Requirement | Checked by |
 |---|---|
 | UI-50 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
-| UI-51 | Not built yet: #374 |
-| UI-52 | Not built yet: #374 |
+| UI-51 | `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
+| UI-52 | `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
 | UI-53 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-54 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
 | UI-55 | `app/window_frame_test.cpp`, `ui/main_window_test.cpp` |
@@ -71,9 +71,9 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| UI-100 | Not built yet: #374 |
-| UI-101 | Not built yet: #374 |
-| UI-102 | Not built yet: #374 |
+| UI-100 | `app/grid_layout_test.cpp`, `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
+| UI-101 | `engine/next_action_test.cpp`, `app/grid_model_test.cpp`, `ui/perform_test.cpp` |
+| UI-102 | `ui/perform_test.cpp` |
 | UI-103 | Not built yet: #375 |
 | PRJ-43 | Not built yet: #375 |
 | UI-104 | Not built yet: #375 |
@@ -91,5 +91,5 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | 24 | Not built yet: #377 |
 | 25 | Not built yet: #377 |
 | 26 | `ui/status_bar_test.cpp` |
-| 27 | Not built yet: #374 |
+| 27 | `ui/perform_test.cpp`: that all goes on; no layout calls the engine, which is why the sound is the same |
 | 28 | `app/milestone_2_project_test.cpp` |

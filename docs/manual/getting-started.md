@@ -75,6 +75,17 @@ From top to bottom:
 
 Point at a control and wait: most of them say what they do.
 
+### Perform and Build
+
+The switch **Perform | Build** in the transport bar, also in **View**, changes between two layouts of the window. Changing it never interrupts the sound, a launch that waits or what is selected. Evenflow opens in the one you used last.
+
+**Build** reaches everything, for making tracks. **Perform** is for playing live:
+
+- Clips, Scenes and the names of the tracks are large. The strips have the level, **M** and **S**.
+- **Next Actions**, the row above the Scenes, says for each track how long it is until its [Next Action](grid.md#next-actions) and what comes then: a clip, "Stop", "Plays on", or "By chance" until the last bar, when the clip that was drawn is named.
+- The panel at the right counts down to the next change on any track, large, with what plays now and what follows.
+- The CV outputs in the left panel show their voltage, and a bar for where it is within the span set for the output, with a mark at 0 V. An output that clips has a warning sign.
+
 ## Play a first clip
 
 1. Click an empty Slot, one of the empty boxes under the track *Audio 1*, and choose your audio file. You can also drop the file on the Slot from a file manager.

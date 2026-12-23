@@ -268,12 +268,19 @@ void MixerView::show_all_rows(bool all)
 
 int MixerView::wanted_height() const
 {
-    return strip_height_for(rows_.size());
+    // Asked before the strips are told of the layout: what Perform wants is known.
+    return strip_height_for(strip_rows(content_, hidden_).size());
+}
+
+std::vector<StripRow> MixerView::rows_now() const
+{
+    // In Perform a strip is level, Mute and Solo (UI-100).
+    return large() ? std::vector<StripRow>{} : strip_rows(content_, hidden_);
 }
 
 void MixerView::rows_changed()
 {
-    rows_ = strip_rows(content_, hidden_);
+    rows_ = rows_now();
     if (on_height_changed) {
         on_height_changed();
     }
@@ -872,6 +879,18 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
     }
 }
 
+void MixerView::show_layout(WindowLayout wanted)
+{
+    const auto& sizes =
+        wanted == WindowLayout::perform ? layout::perform_sizes : layout::build_sizes;
+    if (sizes != sizes_) {
+        sizes_ = sizes;
+        rows_ = rows_now();
+        resized();
+        repaint();
+    }
+}
+
 void MixerView::resized()
 {
     std::vector<bool> groups;
@@ -884,7 +903,7 @@ void MixerView::resized()
         }
     }
     // The same as the Grid's, so that each strip stands under its column.
-    plan_ = layout::grid_plan(getWidth(), returns);
+    plan_ = layout::grid_plan(getWidth(), returns, sizes_);
     columns_ = layout::TrackColumns(groups, plan_);
     strip_plan_ = strip_plan(getHeight(), rows_.size());
     const int rows_y = strip_plan_.level_height + strip_buttons_height;
@@ -931,10 +950,11 @@ void MixerView::resized()
                     .reduced(6, 0);
     side.removeFromBottom(strip_buttons_height - number_height);
     all_rows_.setBounds(side.removeFromBottom(number_height));
-    all_rows_.setVisible(strip_plan_.rows_height < all_rows || all_rows_.getToggleState());
+    all_rows_.setVisible(!large()
+                         && (strip_plan_.rows_height < all_rows || all_rows_.getToggleState()));
     side.removeFromBottom(4);
     show_hidden_.setBounds(side.removeFromBottom(number_height));
-    show_hidden_.setVisible(!hidden_.empty());
+    show_hidden_.setVisible(!large() && !hidden_.empty());
 
     vbar_.setBounds(plan_.bar_x - 1, rows_y, layout::scrollbar_width, strip_plan_.rows_height);
     vbar_.setRangeLimits(0.0, all_rows);

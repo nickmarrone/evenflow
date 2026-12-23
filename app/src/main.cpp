@@ -184,6 +184,7 @@ public:
             choices_.cable_opacity = patch.opacity;
             changed();
         };
+        transport_bar_.on_layout = [this](WindowLayout layout) { show_layout(layout); };
         patch_.label_room = [this](int wanted) {
             return patch_.getLocalArea(&detail_, detail_.label_room(wanted));
         };
@@ -289,6 +290,12 @@ public:
     [[nodiscard]] bool shows_jacks(const juce::Component& part) const override
     {
         return choices_.patch_view && isParentOf(&part);
+    }
+    // Perform or Build (UI-51). Only what is seen changes (UI-52).
+    void show_layout(WindowLayout layout)
+    {
+        choices_.layout = layout;
+        changed();
     }
     // Patch view on or off (UI-94), as its button does.
     void switch_patch_view()
@@ -477,6 +484,10 @@ public:
         const auto place = [](juce::Component& area, const FrameArea& where) {
             area.setBounds(where.x, where.y, where.width, where.height);
         };
+        transport_bar_.show_layout(choices_.layout);
+        grid_.show_layout(choices_.layout);
+        mixer_.show_layout(choices_.layout);
+        left_.show_large(choices_.layout == WindowLayout::perform);
         left_.show_open(now.left_open);
         detail_.show_filled(choices_.lower_fills);
         grid_.setVisible(!choices_.lower_fills);
@@ -551,9 +562,10 @@ private:
 
     [[nodiscard]] Frame frame() const
     {
+        const bool perform = choices_.layout == WindowLayout::perform;
         return frame_of(getWidth(), getHeight(), choices_,
                         {.strips_least = MixerView::min_height,
-                         .strips_whole = mixer_.wanted_height(),
+                         .strips_whole = perform ? strip_height_in_perform : mixer_.wanted_height(),
                          .lower_least = DetailArea::min_height,
                          .lower_wanted = DetailArea::wanted_height});
     }
@@ -645,6 +657,8 @@ enum CommandId : juce::CommandID {
     history_command,
     plugin_windows_command,
     fill_command,
+    perform_command,
+    build_command,
     patch_view_command,
     lock_command,
     new_command,
@@ -696,6 +710,10 @@ public:
         }
         if (index == 2) {
             menu.addCommandItem(&commands_, fill_command);
+            menu.addSeparator();
+            menu.addCommandItem(&commands_, perform_command);
+            menu.addCommandItem(&commands_, build_command);
+            menu.addSeparator();
             menu.addCommandItem(&commands_, patch_view_command);
             menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
@@ -996,7 +1014,9 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command, patch_view_command, lock_command,
+                           history_command, plugin_windows_command, fill_command,
+                           perform_command, build_command,
+                           patch_view_command, lock_command,
                            report_command, find_command});
     }
 
@@ -1084,6 +1104,15 @@ public:
             info.addDefaultKeypress('l', command);
             info.setTicked(choices_.lower_fills);
             break;
+        case perform_command:
+        case build_command: {
+            const bool perform = id == perform_command;
+            info.setInfo(perform ? "Perform" : "Build",
+                         perform ? "Large, for playing live" : "Everything, for making tracks",
+                         "View", 0);
+            info.setTicked((choices_.layout == WindowLayout::perform) == perform);
+            break;
+        }
         case patch_view_command:
             info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
             info.setTicked(choices_.patch_view);
@@ -1244,6 +1273,15 @@ public:
         case fill_command:
             if (main_view() != nullptr) {
                 main_view()->fill_or_restore();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case perform_command:
+        case build_command:
+            if (main_view() != nullptr) {
+                main_view()->show_layout(info.commandID == perform_command
+                                             ? WindowLayout::perform
+                                             : WindowLayout::build);
                 commands_.commandStatusChanged();
             }
             return true;

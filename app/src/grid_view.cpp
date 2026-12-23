@@ -155,6 +155,7 @@ public:
         std::optional<std::size_t> track; // none: Main
         juce::Rectangle<int> bounds;
         parts::HeadPicture picture;
+        std::optional<GridModel::WaitingAction> waiting; // under it, in Perform (UI-101)
         friend bool operator==(const Place&, const Place&) = default;
     };
 
@@ -168,17 +169,19 @@ public:
             const auto bounds = [this](std::size_t place) {
                 return juce::Rectangle<int>(owner_.plan_.pinned_column_x(place)
                                                 - owner_.plan_.pinned_x,
-                                            0, owner_.plan_.pinned_column, layout::head_height);
+                                            0, owner_.plan_.pinned_column,
+                                             owner_.sizes_.head_height);
             };
             for (std::size_t n = 0; n < owner_.plan_.returns_seen && first + n < returns.size();
                  ++n) {
-                places.push_back({returns[first + n], bounds(n), picture_of(returns[first + n])});
+                const auto& track = returns[first + n];
+                places.push_back({track, bounds(n), picture_of(track), {}});
             }
             parts::HeadPicture main;
             main.name = "Main";
             main.colour = look::muted;
             main.selected = model.selection().kind == GridModel::Selection::Kind::main;
-            places.push_back({std::nullopt, bounds(owner_.plan_.returns_seen), main});
+            places.push_back({std::nullopt, bounds(owner_.plan_.returns_seen), main, {}});
             return places;
         }
         const auto columns = owner_.columns();
@@ -186,8 +189,10 @@ public:
             const std::size_t track = columns[column];
             Place place{track,
                         {owner_.columns_.x(column), 0, owner_.columns_.width(column),
-                         layout::head_height},
-                        picture_of(track)};
+                         owner_.sizes_.head_height},
+                        picture_of(track),
+                        owner_.sizes_.waiting_height > 0 ? model.waiting_action(track)
+                                                         : std::nullopt};
             const auto next = column + 1 < columns.size()
                                   ? model.groups_over(columns[column + 1])
                                   : std::vector<std::size_t>{};
@@ -219,7 +224,8 @@ public:
     {
         for (const Place& place : places()) {
             if (place.bounds.expanded(layout::track_gap, 0).intersects(g.getClipBounds())) {
-                parts::paint_head(g, place.bounds.toFloat(), place.picture);
+                parts::paint_head(g, place.bounds.toFloat(), place.picture, owner_.large());
+                paint_waiting(g, place);
             }
         }
     }
@@ -271,6 +277,13 @@ public:
             }
             part.selected = place.picture.selected;
             parts.push_back(part);
+            if (place.waiting) {
+                parts.push_back({.role = "next action",
+                                 .name = place.picture.name,
+                                 .value = text_of(place.waiting->left) + " "
+                                          + text_of(place.waiting->coming),
+                                 .bounds = waiting_bounds(place)});
+            }
         }
         return parts;
     }
@@ -351,6 +364,32 @@ public:
     }
 
 private:
+    [[nodiscard]] juce::Rectangle<int> waiting_bounds(const Place& place) const
+    {
+        return place.bounds.withY(place.bounds.getBottom())
+            .withHeight(std::max(0, owner_.sizes_.waiting_height - layout::gap));
+    }
+    void paint_waiting(juce::Graphics& g, const Place& place) const
+    {
+        if (pinned_ || owner_.sizes_.waiting_height == 0) {
+            return;
+        }
+        auto area = waiting_bounds(place);
+        parts::paint_shape(g, area.toFloat(), {.fill = look::bar}, 0.0F);
+        area = area.withTrimmedLeft(7).withTrimmedRight(4);
+        if (!place.waiting) {
+            g.setColour(parts::to_juce(look::muted));
+            g.fillRect(area.getX(), area.getCentreY() - 1, 10, 2);
+            return;
+        }
+        g.setColour(parts::to_juce(look::ink));
+        g.setFont(parts::font(20.0F, parts::Weight::bold));
+        g.drawText(text_of(place.waiting->left), area.removeFromTop(24),
+                   juce::Justification::centredLeft, false);
+        g.setFont(parts::font(15.0F));
+        g.drawText(text_of(place.waiting->coming), area, juce::Justification::centredLeft, true);
+    }
+
     [[nodiscard]] parts::HeadPicture picture_of(std::size_t track) const
     {
         parts::HeadPicture picture;
@@ -385,7 +424,8 @@ public:
     {
         for (const SeenSlot& one : owner_.visible_slots()) {
             if (one.bounds.expanded(layout::gap).intersects(g.getClipBounds())) {
-                parts::paint_slot(g, one.bounds.toFloat(), one.slot, one.group, one.selected);
+                parts::paint_slot(g, one.bounds.toFloat(), one.slot, one.group, one.selected,
+                                  owner_.large());
             }
         }
     }
@@ -412,7 +452,8 @@ public:
         }
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
-        const auto ghost = juce::Rectangle<int>(owner_.plan_.column, layout::slot_height).withCentre(point);
+        const auto ghost = juce::Rectangle<int>(owner_.plan_.column, owner_.sizes_.slot_height)
+                               .withCentre(point);
         g.setColour(colour_or(slot.colour, parts::to_juce(look::muted)).withAlpha(0.7f));
         g.fillRoundedRectangle(ghost.toFloat(), 3.0f);
         g.setColour(text_on(colour_or(slot.colour, parts::to_juce(look::muted))));
@@ -606,7 +647,8 @@ public:
 
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t scene) const
     {
-        return {0, layout::row_y(scene), getWidth(), layout::slot_height};
+        const int height = owner_.sizes_.slot_height;
+        return {0, layout::row_y(scene, height), getWidth(), height};
     }
 
     void repaint_changed(bool all)
@@ -629,7 +671,7 @@ public:
         const auto shown = pictures();
         for (std::size_t scene = 0; scene < shown.size(); ++scene) {
             if (bounds_of(scene).intersects(g.getClipBounds())) {
-                parts::paint_scene(g, bounds_of(scene).toFloat(), shown[scene]);
+                parts::paint_scene(g, bounds_of(scene).toFloat(), shown[scene], owner_.large());
             }
         }
     }
@@ -645,8 +687,10 @@ public:
             return;
         }
         const std::size_t to =
-            layout::row_drop_index(owner_.body_point(drag.pointer).y, owner_.scenes_.size());
-        const int y = to < *from ? layout::row_y(to) : layout::row_y(to) + layout::slot_height;
+            layout::row_drop_index(owner_.body_point(drag.pointer).y, owner_.scenes_.size(),
+                                   owner_.sizes_.slot_height);
+        const int slot = owner_.sizes_.slot_height;
+        const int y = layout::row_y(to, slot) + (to < *from ? 0 : slot);
         g.setColour(parts::to_juce(look::live));
         g.fillRect(0, y - 1, getWidth(), 3);
     }
@@ -803,8 +847,8 @@ juce::Colour GridView::colour_of(const engine::Colour& colour)
 
 juce::Rectangle<int> GridView::slot_bounds(std::size_t column, std::size_t scene) const
 {
-    return {columns_.x(column), layout::row_y(scene), columns_.width(column),
-            layout::slot_height};
+    return {columns_.x(column), layout::row_y(scene, sizes_.slot_height), columns_.width(column),
+            sizes_.slot_height};
 }
 
 std::optional<juce::Rectangle<int>> GridView::bounds_of(Cell cell) const
@@ -849,7 +893,7 @@ std::size_t GridView::scenes_shown() const
 std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 {
     const auto track = track_at(point.x);
-    const auto scene = layout::row_at(point.y, scenes_shown());
+    const auto scene = layout::row_at(point.y, scenes_shown(), sizes_.slot_height);
     if (!track || !scene) {
         return std::nullopt;
     }
@@ -891,7 +935,7 @@ std::optional<layout::ColumnPoint> GridView::track_point(juce::Point<int> point)
 
 std::optional<std::size_t> GridView::scene_at(int y) const
 {
-    return layout::row_at(y, scenes_shown());
+    return layout::row_at(y, scenes_shown(), sizes_.slot_height);
 }
 
 juce::Point<int> GridView::body_point(juce::Point<int> point) const
@@ -904,10 +948,19 @@ void GridView::paint(juce::Graphics& g)
 {
     g.fillAll(parts::to_juce(look::ground));
     const auto scenes = juce::Rectangle<int>(plan_.scenes_x, layout::head_y, plan_.scenes_width,
-                                             layout::head_height);
+                                             sizes_.head_height);
     parts::paint_shape(g, scenes.toFloat(), {.fill = look::panel}, 0.0f);
     g.setColour(parts::to_juce(look::muted));
     g.setFont(parts::font());
+    if (large()) {
+        g.setFont(parts::font(15.0F));
+        g.drawText("Next Actions",
+                   scenes.withY(scenes.getBottom())
+                       .withHeight(sizes_.waiting_height)
+                       .withTrimmedLeft(10),
+                   juce::Justification::centredLeft, false);
+        g.setFont(parts::font(16.0F));
+    }
     g.drawText("Scenes", scenes.withTrimmedLeft(10), juce::Justification::centredLeft, false);
     g.setColour(parts::to_juce(look::line));
     g.fillRect(plan_.pinned_x - 7, layout::head_y, 1, getHeight() - layout::head_y);
@@ -920,6 +973,23 @@ void GridView::paint(juce::Graphics& g)
     }
 }
 
+void GridView::show_layout(WindowLayout wanted)
+{
+    if (wanted == layout_) {
+        return;
+    }
+    // The Scene at the top stays there.
+    const int pitch = sizes_.slot_height + layout::gap;
+    const auto top = static_cast<std::size_t>(scroll_y_ / pitch);
+    layout_ = wanted;
+    sizes_ = large() ? layout::perform_sizes : layout::build_sizes;
+    scroll_y_ = layout::row_y(top, sizes_.slot_height) - layout::gap;
+    finish_rename(false);
+    next_.show_large(large());
+    update_layout();
+    repaint();
+}
+
 void GridView::resized()
 {
     update_layout();
@@ -927,7 +997,7 @@ void GridView::resized()
 
 void GridView::update_layout()
 {
-    plan_ = layout::grid_plan(getWidth(), returns_);
+    plan_ = layout::grid_plan(getWidth(), returns_, sizes_);
     std::vector<bool> groups;
     for (const std::size_t track : columns()) {
         groups.push_back(model_.is_group(track));
@@ -939,29 +1009,31 @@ void GridView::update_layout()
                         layout::overview_height);
     add_.setBounds(getWidth() - button_width - 6, layout::overview_y, button_width,
                    layout::overview_height);
-    add_scene_.setBounds(plan_.scenes_x + plan_.scenes_width - 30, layout::head_y + 3, 26, 24);
+    add_scene_.setBounds(plan_.scenes_x + plan_.scenes_width - 30,
+                         layout::head_y + sizes_.head_height / 2 - 12, 26, 24);
 
-    const int body_y = layout::head_y + layout::head_height;
+    const int body_y = sizes_.slots_y();
+    const int head_bottom = layout::head_y + sizes_.head_height;
     const int body_h = std::max(0, getHeight() - body_y);
     const int pane_x = plan_.tracks_x - layout::track_gap;
-    header_clip_.setBounds(pane_x, layout::head_y, view_width(), layout::head_height);
+    header_clip_.setBounds(pane_x, layout::head_y, view_width(), body_y - layout::head_y);
     body_clip_.setBounds(pane_x, body_y, view_width(), body_h);
     scene_clip_.setBounds(plan_.scenes_x, body_y, plan_.scenes_width, body_h);
-    pinned_->setBounds(plan_.pinned_x, layout::head_y, plan_.pinned_width, layout::head_height);
+    pinned_->setBounds(plan_.pinned_x, layout::head_y, plan_.pinned_width, sizes_.head_height);
     vbar_.setBounds(plan_.bar_x - 1, body_y + layout::gap, layout::scrollbar_width,
                     std::max(0, body_h - layout::gap));
     const bool more = plan_.returns_seen < returns_;
     returns_bar_.setVisible(more);
-    returns_bar_.setBounds(plan_.pinned_x + plan_.pinned_column_x(0) - plan_.pinned_x, body_y + 9,
+    returns_bar_.setBounds(plan_.pinned_x + plan_.pinned_column_x(0) - plan_.pinned_x, head_bottom + 9,
                            plan_.pinned_width - plan_.pinned_column - more_width,
                            layout::scrollbar_width);
-    const int next_y = body_y + 6 + (more ? returns_bar_height : 0);
+    const int next_y = head_bottom + 6 + (more ? returns_bar_height : 0);
     next_.setBounds(plan_.pinned_x, next_y, plan_.pinned_width,
                     std::max(0, getHeight() - next_y - 2));
 
     const int content_w = columns_.content_width();
-    const int content_h = layout::content_height(scenes_.size());
-    header_->setSize(content_w, layout::head_height);
+    const int content_h = layout::content_height(scenes_.size(), sizes_.slot_height);
+    header_->setSize(content_w, body_y - layout::head_y);
     body_->setSize(content_w, content_h);
     scenes_view_->setSize(plan_.scenes_width, content_h);
     const auto column_of_id = [this](engine::TrackId track) {
@@ -970,10 +1042,10 @@ void GridView::update_layout()
     for (const auto& [track, button] : stop_buttons_) {
         const std::size_t column = column_of_id(track);
         button->setBounds(columns_.x(column) + columns_.width(column) - stop_width, 0, stop_width,
-                          layout::head_height);
+                          sizes_.head_height);
     }
     for (const auto& [group, button] : fold_buttons_) {
-        button->setBounds(columns_.x(column_of_id(group)), 0, fold_width, layout::head_height);
+        button->setBounds(columns_.x(column_of_id(group)), 0, fold_width, sizes_.head_height);
     }
 
     scroll_y_ = layout::clamp_scroll(scroll_y_, content_h, body_h);
@@ -1116,7 +1188,7 @@ void GridView::scrollBarMoved(juce::ScrollBar* bar, double new_start)
                      returns_ - plan_.returns_seen));
     } else {
         scroll_y_ = layout::clamp_scroll(static_cast<int>(new_start),
-                                          layout::content_height(scenes_.size()),
+                                          layout::content_height(scenes_.size(), sizes_.slot_height),
                                           body_clip_.getHeight());
         apply_scroll();
     }
@@ -1132,7 +1204,8 @@ void GridView::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWh
         shared_.set_x(layout::clamp_scroll(scroll_x() + step, columns_.content_width(),
                                             view_width()));
     } else {
-        scroll_y_ = layout::clamp_scroll(scroll_y_ + step, layout::content_height(scenes_.size()),
+        scroll_y_ = layout::clamp_scroll(scroll_y_ + step,
+                                         layout::content_height(scenes_.size(), sizes_.slot_height),
                                           body_clip_.getHeight());
         apply_scroll();
     }
@@ -1166,9 +1239,10 @@ void GridView::reveal_track(std::size_t track)
 void GridView::reveal_scene(std::size_t scene)
 {
     scroll_y_ = layout::clamp_scroll(
-        layout::scroll_to_reveal(scroll_y_, body_clip_.getHeight(), layout::row_y(scene),
-                                 layout::row_y(scene) + layout::slot_height + layout::gap),
-        layout::content_height(scenes_.size()), body_clip_.getHeight());
+        layout::scroll_to_reveal(scroll_y_, body_clip_.getHeight(),
+                                 layout::row_y(scene, sizes_.slot_height),
+                                 layout::row_y(scene + 1, sizes_.slot_height)),
+        layout::content_height(scenes_.size(), sizes_.slot_height), body_clip_.getHeight());
     apply_scroll();
 }
 
@@ -1360,7 +1434,8 @@ void GridView::drag_scroll()
     if (drag_.kind == Drag::Kind::scene || drag_.kind == Drag::Kind::clip) {
         const int step = layout::edge_scroll_step(local.y, body_clip_.getHeight());
         if (step != 0) {
-            scroll_y_ = layout::clamp_scroll(scroll_y_ + step, layout::content_height(scenes_.size()),
+            scroll_y_ = layout::clamp_scroll(scroll_y_ + step,
+                                         layout::content_height(scenes_.size(), sizes_.slot_height),
                                               body_clip_.getHeight());
             apply_scroll();
         }
@@ -1393,7 +1468,7 @@ void GridView::finish_drag(juce::Point<int> point)
     }
     case Drag::Kind::scene: {
         const auto from = model_.scene_position(drag.scene);
-        const std::size_t to = layout::row_drop_index(point.y, scenes_shown());
+        const std::size_t to = layout::row_drop_index(point.y, scenes_shown(), sizes_.slot_height);
         if (from && *from != to) {
             model_.move_scene(*from, to);
             reveal_scene(to);

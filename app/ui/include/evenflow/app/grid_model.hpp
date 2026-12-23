@@ -91,6 +91,8 @@ public:
         std::size_t track = 0; // the first that it happens on
         std::string what;     // the clip that starts, "Stop", or "Next Action"
         std::size_t others = 0; // that something happens on at the same time
+        std::string playing;  // there until then, if anything is
+        std::string coming;   // then, as far as it is known (UI-101)
         friend bool operator==(const NextChange&, const NextChange&) = default;
     };
 
@@ -148,6 +150,14 @@ public:
     void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<NextChange> next_change() const;
+    // The Next Action of what a track plays (UI-101): how long until it is due, and what
+    // comes then.
+    struct WaitingAction {
+        std::string left;
+        std::string coming;
+        friend bool operator==(const WaitingAction&, const WaitingAction&) = default;
+    };
+    [[nodiscard]] std::optional<WaitingAction> waiting_action(std::size_t track) const;
     // For each track that has Slots of its own, in their order.
     [[nodiscard]] std::vector<SceneEffect> scene_effects(std::size_t scene) const;
     [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;

@@ -5,6 +5,7 @@
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -683,4 +684,51 @@ TEST_CASE("A Scene's choices at random come out the same from the start, and off
     song.project.set_next_actions(false);
     song.launch_scene(0);
     CHECK(song.play(3) == std::vector<int>{60, 60, 60});
+}
+
+TEST_CASE("What a Next Action does is known before, unless chance decides it",
+          "[engine][NEXT-3][NEXT-7][UI-101]")
+{
+    using evenflow::engine::next_outcome;
+    using evenflow::engine::NextOutcome;
+    using Kind = NextOutcome::Kind;
+    Song song({0, 1, 2, 4}); // a run of three and one of one
+    const auto outcome = [&](std::size_t scene) {
+        return next_outcome(song.project, song.project.track(song.track), scene);
+    };
+    const auto launches = [](std::size_t scene) { return NextOutcome{Kind::launch, scene}; };
+    CHECK_FALSE(outcome(0)); // off
+    CHECK_FALSE(outcome(3)); // no clip
+    CHECK_FALSE(outcome(99));
+
+    song.set(2, next_to(NextChoice::next));
+    CHECK(outcome(2) == launches(0));
+    song.set(2, next_to(NextChoice::previous));
+    CHECK(outcome(2) == launches(1));
+    song.project.set_midi_clip_active(song.track, 1, false); // passed over
+    CHECK(outcome(2) == launches(0));
+    song.set(4, next_to(NextChoice::next));
+    CHECK(outcome(4) == launches(4));
+    song.set(0, next_to(NextChoice::stop));
+    CHECK(outcome(0) == NextOutcome{Kind::stop});
+    song.set(0, next_to(NextChoice::play_on));
+    CHECK(outcome(0) == NextOutcome{Kind::play_on});
+    song.set(0, next_to(NextChoice::any));
+    CHECK(outcome(0) == NextOutcome{Kind::by_chance});
+    song.set(0, {.on = true,
+                 .a = {.what = NextChoice::jump, .scene = song.project.scenes()[4].id}});
+    CHECK(outcome(0) == launches(4));
+
+    // Two choices: only without a doubt.
+    NextAction two = next_to(NextChoice::last);
+    two.b = {.what = NextChoice::stop};
+    two.chance = 40;
+    song.set(0, two);
+    CHECK(outcome(0) == NextOutcome{Kind::by_chance});
+    two.chance = 0;
+    song.set(0, two);
+    CHECK(outcome(0) == NextOutcome{Kind::stop});
+
+    song.project.set_next_actions(false);
+    CHECK_FALSE(outcome(0));
 }

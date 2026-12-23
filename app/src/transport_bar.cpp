@@ -152,6 +152,19 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     next_actions_.onClick = [this] { grid_.set_next_actions(next_actions_.getToggleState()); };
     addAndMakeVisible(next_actions_);
 
+    perform_.setTooltip("Large, for playing live");
+    perform_.setConnectedEdges(juce::Button::ConnectedOnRight);
+    build_.setTooltip("Everything, for making tracks");
+    build_.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    for (const auto& [button, layout] :
+         {std::pair{&perform_, WindowLayout::perform}, {&build_, WindowLayout::build}}) {
+        button->onClick = [this, layout] {
+            if (on_layout) {
+                on_layout(layout);
+            }
+        };
+        addAndMakeVisible(button);
+    }
     lock_.setTooltip("Holds back edits by accident; playing goes on");
     lock_.onClick = [this] { session_.edit_lock().set(lock_.getToggleState()); };
     addAndMakeVisible(lock_);
@@ -203,6 +216,12 @@ void TransportBar::show_patch(const Patch& patch)
     }
 }
 
+void TransportBar::show_layout(WindowLayout layout)
+{
+    perform_.setToggleState(layout == WindowLayout::perform, juce::dontSendNotification);
+    build_.setToggleState(layout == WindowLayout::build, juce::dontSendNotification);
+}
+
 void TransportBar::show_selected(const juce::String& tag)
 {
     cables_of_selected_.setButtonText(tag.isEmpty() ? juce::String("-") : tag);
@@ -247,6 +266,8 @@ void TransportBar::resized()
     place(tempo_, 138, 12);
     clock_.setBounds(tempo_.getRight() - 48, tempo_.getY() + 2, 60, 14);
 
+    // Without the number of the metronome's volume, and closer, where there is no room.
+    const bool roomy = getWidth() >= 1400;
     // A setting under its caption.
     const auto settings = [&area](juce::Label& caption, int width) {
         auto place_of = area.removeFromLeft(width);
@@ -258,13 +279,11 @@ void TransportBar::resized()
     numerator_.setBounds(signature.removeFromLeft(30));
     over_.setBounds(signature.removeFromLeft(10));
     denominator_.setBounds(signature);
-    quantization_.setBounds(settings(quantization_caption_, 92));
-    // Without the number of its volume where there is no room for it.
-    const bool roomy = getWidth() >= 1400;
+    quantization_.setBounds(settings(quantization_caption_, roomy ? 92 : 76));
     metronome_volume_.setTextBoxStyle(
         roomy ? juce::Slider::TextBoxRight : juce::Slider::NoTextBox, false, roomy ? 42 : 0,
         roomy ? 24 : 0);
-    auto metronome = settings(metronome_caption_, roomy ? 128 : 92);
+    auto metronome = settings(metronome_caption_, roomy ? 128 : 84);
     metronome_.setBounds(metronome.removeFromLeft(36));
     metronome.removeFromLeft(4);
     metronome_volume_.setBounds(metronome);
@@ -276,12 +295,19 @@ void TransportBar::resized()
     right.removeFromRight(6);
     patch_view_.setBounds(right.removeFromRight(96).withSizeKeepingCentre(96, 32));
     right.removeFromRight(8);
-    auto cables = right.removeFromRight(122);
-    cables_caption_.setBounds(cables.removeFromTop(20).withTrimmedTop(5));
+    const int layouts_width = roomy ? 126 : 104;
+    auto layouts = right.removeFromRight(layouts_width).withSizeKeepingCentre(layouts_width, 32);
+    perform_.setBounds(layouts.removeFromLeft(roomy ? 70 : 59));
+    build_.setBounds(layouts);
+    right.removeFromRight(8);
+    // The opacity stands beside the choice, or over it in place of the caption.
+    auto cables = right.removeFromRight(roomy ? 122 : 62);
+    auto caption = cables.removeFromTop(20);
     cables = cables.withHeight(24);
     cables_of_selected_.setBounds(cables.removeFromLeft(30));
     cables_of_all_.setBounds(cables.removeFromLeft(32));
-    cable_opacity_.setBounds(cables.withTrimmedLeft(4));
+    cables_caption_.setBounds(roomy ? caption.withTrimmedTop(5) : juce::Rectangle<int>());
+    cable_opacity_.setBounds(roomy ? cables.withTrimmedLeft(4) : caption.withTrimmedTop(2));
 }
 
 void TransportBar::timerCallback()

@@ -39,6 +39,7 @@ struct StripContent {
 inline constexpr int strip_row_height = 26;
 inline constexpr int strip_buttons_height = 30; // Mute and Solo, with what is around them
 inline constexpr int strip_least_height = 112;  // level, Mute and Solo
+inline constexpr int strip_height_in_perform = 134; // the same, with a longer fader (UI-100)
 inline constexpr std::size_t strip_least_rows = 4;
 
 // How a strip of some height is divided. The rows' height is that of those in sight: where

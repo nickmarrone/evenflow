@@ -28,6 +28,8 @@ public:
 
     // Shows what the models have now: for the Grid's timer.
     void show_state();
+    // In Perform (UI-101): the change large, and nothing about the selected clip.
+    void show_large(bool large);
     // Told why an edit was refused, or nothing.
     std::function<void(const std::string&)> on_message;
 
@@ -39,6 +41,10 @@ private:
     [[nodiscard]] bool room_for_clip() const;
     void told(const std::string& message) const;
 
+    [[nodiscard]] juce::Rectangle<int> change_bounds() const;
+    void paint_large(juce::Graphics& g) const;
+
+    bool large_ = false;
     GridModel& grid_;
     ClipModel& clips_;
     std::optional<GridModel::NextChange> next_;
