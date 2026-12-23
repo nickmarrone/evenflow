@@ -347,6 +347,14 @@ says "None:" and why.
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 
+## The curves of a clip (`clip_curves`)
+
+| Control | Test |
+| --- | --- |
+| `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
+| `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
+| `+ Clip Modulation`, `Points: <Source>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
+
 ## A Next Action (`next_action_editor`)
 
 | Control | Test |

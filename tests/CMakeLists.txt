@@ -50,6 +50,7 @@ add_executable(evenflow_tests
     app/envelope_model_test.cpp
     app/random_model_test.cpp
     app/sequencer_model_test.cpp
+    app/clip_curves_model_test.cpp
     app/clip_modulation_model_test.cpp
     app/follower_model_test.cpp
     app/milestone_2_project_test.cpp

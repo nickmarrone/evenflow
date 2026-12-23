@@ -302,6 +302,56 @@ TEST_CASE("The Anchor chosen is worked on with the buttons over the waveform",
     CHECK_FALSE(app.part(in_clip("button:Set downbeat here")).enabled);
 }
 
+TEST_CASE("A clip's Clip Automation is chosen, drawn and given a length under the waveform",
+          "[ui][UI-129][CLA-1][CLA-2][CLA-3]")
+{
+    AppWindow app;
+    import_tone(app);
+    CHECK(app.value(in_clip("choice:Curve")) == "None");
+    app.click(in_clip("+ Clip Automation"));
+    app.pick({"Volume"});
+    app.wait_value(in_clip("choice:Curve"), "Volume");
+    const std::string curve = "Points: Volume";
+    const Part area = app.part(in_clip(curve));
+    app.double_click_at(in_clip(curve), {area.width / 2, area.height / 2});
+    const Path point{"component:Clip", curve, "point:2.1"};
+    app.wait_for(point); // under the second bar of the waveform
+    app.double_click_at(in_clip(curve), {area.width / 4, area.height - 6});
+    app.wait_for({"component:Clip", curve, "point:1.3"});
+
+    choose_for(app, "choice:Length of the curve", "1 bar");
+    app.press("ctrl+z");
+    app.wait_value(in_clip("choice:Length of the curve"), "The clip's");
+    app.click(in_clip("Draw in the clip's curve"));
+    app.drag_at(in_clip(curve), {area.width / 2 + 40, 20}, {area.width / 2 + 160, 30});
+    app.wait_for({"component:Clip", curve, "point:2.2"});
+    app.click(in_clip("Draw in the clip's curve"));
+
+    app.choose(in_clip("choice:Curve"), "None");
+    app.wait_gone(in_clip(curve));
+    app.choose(in_clip("choice:Curve"), "Volume");
+    app.wait_for(point);
+}
+
+TEST_CASE("A clip's curve for Clip Modulation is drawn under it, and in the Source tab",
+          "[ui][UI-129][CLM-1]")
+{
+    AppWindow app;
+    import_tone(app);
+    app.click(in_clip("+ Clip Modulation"));
+    app.wait_value(in_clip("choice:Curve"), "C1  Clip Modulation 1");
+    const std::string curve = "Points: Clip Modulation 1";
+    const Part area = app.part(in_clip(curve));
+    app.double_click_at(in_clip(curve), {area.width / 2, 8});
+    app.wait_for({"component:Clip", curve, "point:2.1"});
+
+    app.click(listed("Clip Modulation 1"));
+    const Path there{"component:Source", curve, "point:2.1"};
+    app.wait_for(there);
+    app.press("ctrl+z");
+    app.wait_gone(there);
+}
+
 TEST_CASE("The Scene tab sets a Scene, launches it and says what that does",
           "[ui][UI-86][GRID-10][serial]")
 {

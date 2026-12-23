@@ -549,22 +549,6 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
     return read;
 }
 
-namespace {
-
-// Of the Clip Automation of a clip that went to a track without so many of its parameters.
-std::string left_behind(std::size_t envelopes)
-{
-    if (envelopes == 0) {
-        return {};
-    }
-    return envelopes == 1
-               ? "One parameter's automation in the clip stayed behind: the track does not have it."
-               : "The automation of " + std::to_string(envelopes)
-                     + " parameters in the clip stayed behind: the track does not have them.";
-}
-
-} // namespace
-
 CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
 {
     CopiedClips copied;
@@ -574,11 +558,41 @@ CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
     try {
         engine::TimelineClip clip = project_.as_on_timeline(project_.clip_at(track_id(track), scene));
         const bool midi = clip.midi_clip.has_value();
-        copied.rows.push_back({.midi = midi, .clips = {std::move(clip)}});
+        copied.rows.push_back(
+            {.midi = midi, .clips = {std::move(clip)}, .automation = {}, .track = track_id(track)});
     } catch (const std::invalid_argument&) {
         // Its file is missing, and with it how long it is.
     }
     return copied;
+}
+
+std::size_t GridModel::take_automation(const CopiedClips::Row& row,
+                                       const engine::TimelineClip& clip, engine::ClipId put,
+                                       engine::TrackId track)
+{
+    const engine::DestinationSurroundings around =
+        around_ ? around_() : engine::DestinationSurroundings{};
+    const engine::Tick end = clip.end(project_.tempo());
+    std::size_t behind = 0;
+    for (const CopiedClips::Row::Automation& one : row.automation) {
+        if (one.from > clip.position || one.to < end) {
+            continue; // of another clip
+        }
+        for (const engine::LanePart& part : one.parts) {
+            const auto destination = row.track == track
+                                         ? std::optional(part.destination)
+                                         : engine::on_track(part.destination, track);
+            if (!destination || project_.track_of(*destination) != track) {
+                ++behind;
+                continue;
+            }
+            project_.set_clip_automation(
+                put, *destination,
+                engine::for_clip(project_, around, {*destination, part.points},
+                                 clip.position - one.from, clip));
+        }
+    }
+    return behind;
 }
 
 std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, std::size_t scene)
@@ -607,8 +621,8 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
                         (void)project_.add_scene();
                     }
                     const engine::ClipId put = project_.put_in_slot(onto[n], at++, clip);
-                    behind += (clip.clip ? clip.clip->automation : clip.midi_clip->automation).size()
-                              - project_.clip_automation(put).size();
+                    behind += automation_in(clip) - project_.clip_automation(put).size();
+                    behind += take_automation(clips.rows[n], clip, put, onto[n]);
                     ++placed;
                 }
             }

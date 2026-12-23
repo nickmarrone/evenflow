@@ -482,10 +482,13 @@ std::unique_ptr<juce::AccessibilityHandler> ClipView::Waveform::createAccessibil
 
 // ---- The view ----------------------------------------------------------------
 
-ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
+ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves)
     : model_(model),
+      notes_(notes),
+      curves_model_(curves),
       waveform_(*this),
-      editor_(notes)
+      editor_(notes),
+      curves_(curves, [this] { return scale(); })
 {
     const auto position = [this](ClipModel::Field field) {
         return [this, field](const ClipModel::Target& target, const std::string& text) {
@@ -680,6 +683,13 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     addChildComponent(next_action_);
     legato_.toFront(false); // it is in the first row of the Next Action's
     addChildComponent(editor_);
+    curves_.on_message = [this](std::string message) {
+        if (message != message_) {
+            done(std::move(message));
+        }
+    };
+    curves_.on_layout = [this] { resized(); };
+    addChildComponent(curves_);
 
     refresh();
     startTimerHz(refreshes_per_second);
@@ -824,6 +834,8 @@ void ClipView::refresh()
     }
     head_.show(shown ? juce::String(view_.name) : juce::String("No clip is selected"),
                !shown ? "" : placed ? "on the Timeline" : view_.midi ? "MIDI clip" : "Audio clip", view_.seen_colour);
+    curves_.setVisible(shown && !offline);
+    curves_.refresh();
     if (!shown) {
         return;
     }
@@ -894,6 +906,37 @@ void ClipView::refresh()
             component->setEnabled(!view_.anchors.empty());
         }
     }
+}
+
+std::optional<ClipCurves::Scale> ClipView::scale()
+{
+    if (!view_.shown) {
+        return std::nullopt;
+    }
+    if (view_.midi) {
+        const double first = static_cast<double>(notes_.tick_at(0));
+        const double each = std::max(notes_.ticks_per_pixel(), 1.0e-6);
+        return ClipCurves::Scale{
+            .x_of = [first, each](double tick) { return (tick - first) / each; },
+            .tick_at = [first, each](double x) { return first + x * each; },
+            .step = notes_.grid_step(),
+            .snaps = notes_.snap(),
+            .go_along =
+                [this](int by) {
+                    if (notes_.scroll_by(by, 0)) {
+                        editor_.repaint();
+                        curves_.refresh();
+                    }
+                }};
+    }
+    const auto waveform = curves_model_.waveform(view_.target);
+    if (!waveform) {
+        return std::nullopt;
+    }
+    const double width = std::max(1, waveform_.getWidth());
+    return ClipCurves::Scale{
+        .x_of = [map = *waveform, width](double tick) { return map.position_of(tick) * width; },
+        .tick_at = [map = *waveform, width](double x) { return map.tick_at(x / width); }};
 }
 
 bool ClipView::can_crop() const
@@ -1070,6 +1113,17 @@ void ClipView::resized()
     next_action_.setBounds(column.withHeight(row_height * NextActionEditor::narrow_rows));
 
     auto right = area.reduced(padding - 4, 6);
+    // The curve is under the picture and has less of the height than that.
+    const int curve = curves_.shows_curve()
+                          ? std::clamp(right.getHeight() * 3 / 10, ClipCurves::least_curve, 120)
+                          : 0;
+    curves_.setBounds(view_.shown && !view_.offline
+                          ? right.removeFromBottom(ClipCurves::row_height + curve)
+                          : juce::Rectangle<int>());
+    curves_.set_curve_left(midi ? NoteEditorView::keyboard_width : 0);
+    if (!curves_.getBounds().isEmpty()) {
+        right.removeFromBottom(4);
+    }
     editor_.setBounds(midi ? right : juce::Rectangle<int>());
     // Offline, what is wrong has the whole of it, and the buttons are in its middle.
     auto links = right.withTrimmedTop(right.getHeight() / 2 + 8)

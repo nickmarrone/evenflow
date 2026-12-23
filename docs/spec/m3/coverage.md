@@ -115,9 +115,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 |---|---|
 | CLA-1 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp`, `app/control_modulation_test.cpp` |
 | CLA-2 | `engine/clip_automation_test.cpp`, `engine/clip_modulation_test.cpp` |
-| CLA-3 | Not built yet: #428 |
+| CLA-3 | `ui/clip_view_test.cpp`, `app/clip_curves_model_test.cpp` |
 | CLA-4 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp` |
-| CLA-5 | Not built yet: #428 |
+| CLA-5 | `engine/clip_automation_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_curves_model_test.cpp` |
 | CLA-6 | `engine/clip_automation_test.cpp`, `app/grid_model_test.cpp` |
 | CLM-1 | `engine/clip_modulation_test.cpp`, `app/clip_modulation_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | CLM-2 | `engine/clip_modulation_test.cpp`, `ui/modulation_view_test.cpp` |
@@ -192,7 +192,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-126 | `app/lanes_model_test.cpp`, `app/timeline_layout_test.cpp`, `ui/lanes_test.cpp` |
 | UI-127 | `ui/lanes_test.cpp` |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-129 | `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp`; curves not built yet: #428 |
+| UI-129 | `app/clip_model_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |

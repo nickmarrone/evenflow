@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/reverse.hpp>
+#include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
@@ -2077,24 +2078,6 @@ double places_per_frame(const AudioClip& clip)
     return static_cast<double>(ClipAutomation::ticks_per_second) / static_cast<double>(rate);
 }
 
-// Puts each point at the place that `to` gives for its own. Those that would come before the
-// clip's first tick are at it, the last one's value counting.
-template <typename To>
-AutomationPoints moved_points(AutomationPoints moved, const To& to)
-{
-    for (AutomationPoint& point : moved) {
-        point.tick = std::max<Tick>(to(point.tick), 0);
-    }
-    AutomationPoints kept;
-    for (const AutomationPoint& point : moved) {
-        if (kept.size() > 1 && kept[kept.size() - 2].tick == point.tick) {
-            kept.erase(kept.end() - (point.tick == 0 ? 2 : 1));
-        }
-        kept.push_back(point);
-    }
-    return kept;
-}
-
 // Moves every point of what goes round with the clip. What has a length of its own begins where
 // the clip does, and only gets `slower` as many times.
 template <typename To>
@@ -2102,13 +2085,13 @@ void move_places(AudioClip& clip, const To& to, double slower = 1.0)
 {
     const auto move = [&](const AutomationPoints& points, std::optional<Tick>& length) {
         if (!length) {
-            return moved_points(points, to);
+            return with_ticks(points, to);
         }
         const auto scaled = [slower](Tick at) {
             return static_cast<Tick>(std::llround(static_cast<double>(at) * slower));
         };
         length = std::max<Tick>(scaled(*length), 1);
-        return moved_points(points, scaled);
+        return with_ticks(points, scaled);
     };
     for (ClipAutomation& automation : clip.automation) {
         automation.curve = AutomationLane(automation.curve.destination,

@@ -495,6 +495,40 @@ AutomationPoints converted(AutomationPoints points, const DestinationRange& from
     return points;
 }
 
+void append_part(AutomationPoints& points, const AutomationPoints& part, Tick at)
+{
+    if (part.empty()) {
+        return;
+    }
+    if (!points.empty()) {
+        AutomationPoint& last = points.back();
+        last.hold = last.hold || last.tick < at;
+        // One where the part begins gives way if it says the same, or if there is another.
+        if (last.tick == at && part.front().tick == 0
+            && (last.value == part.front().value
+                || (points.size() > 1 && points[points.size() - 2].tick == at))) {
+            points.pop_back();
+        }
+    }
+    for (AutomationPoint point : part) {
+        point.tick += at;
+        points.push_back(point);
+    }
+}
+
+AutomationPoints with_ticks(AutomationPoints points, const std::function<Tick(Tick)>& to)
+{
+    AutomationPoints kept;
+    for (AutomationPoint& point : points) {
+        point.tick = std::max<Tick>(to(point.tick), 0);
+        if (kept.size() > 1 && kept[kept.size() - 2].tick == point.tick) {
+            kept.erase(kept.end() - (point.tick == 0 ? 2 : 1));
+        }
+        kept.push_back(point);
+    }
+    return kept;
+}
+
 AutomationPoints turned_by(const AutomationPoints& points, const DestinationRange& range,
                            Tick length, Tick by)
 {
@@ -503,16 +537,7 @@ AutomationPoints turned_by(const AutomationPoints& points, const DestinationRang
         return points;
     }
     AutomationPoints turned = part_of(points, range, by, length);
-    // The last of them has nothing to go on to, and holds; one where the other part begins makes
-    // room for that.
-    turned.back().hold = turned.back().hold || turned.back().tick < length - by;
-    if (turned.size() > 1 && turned[turned.size() - 2].tick == length - by) {
-        turned.pop_back();
-    }
-    for (AutomationPoint point : part_of(points, range, 0, by)) {
-        point.tick += length - by;
-        turned.push_back(point);
-    }
+    append_part(turned, part_of(points, range, 0, by), length - by);
     return turned;
 }
 

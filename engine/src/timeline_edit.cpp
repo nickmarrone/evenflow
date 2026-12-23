@@ -229,6 +229,25 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
     return changed;
 }
 
+ClipPath path_of(const TimelineClip& clip, Tempo tempo)
+{
+    ClipPath path{.lasts = clip.end(tempo) - clip.position};
+    if (clip.by_ticks()) {
+        const Loop loop = loop_of(clip);
+        path.start = first_tick(clip, loop);
+        path.loops = loop.span > 0;
+        path.loop_begin = loop.begin;
+        path.loop_end = loop.begin + loop.span;
+        return path;
+    }
+    const std::uint32_t rate = clip.clip->audio ? clip.clip->audio->sample_rate() : 48000;
+    const double in_frame =
+        static_cast<double>(ClipAutomation::ticks_per_second) / static_cast<double>(rate);
+    path.start = std::llround(static_cast<double>(clip.clip->start) * in_frame);
+    path.per_tick = in_frame / rate_of(*clip.clip, tempo).ticks_per_sample();
+    return path;
+}
+
 TimelineClip slipped(const TimelineClip& clip, Tick by, Tempo tempo)
 {
     TimelineClip changed = clip;

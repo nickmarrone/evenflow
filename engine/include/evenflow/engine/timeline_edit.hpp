@@ -58,4 +58,16 @@ void cut_end(TimelineClip& clip) noexcept;
 [[nodiscard]] Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n,
                                    Tempo tempo);
 
+// What a clip plays over its length: from `start` up to its end, or round its loop. In the ticks
+// of ClipAutomation, but for the two below.
+struct ClipPath {
+    Tick start = 0;
+    bool loops = false;
+    Tick loop_begin = 0;
+    Tick loop_end = 0;
+    double per_tick = 1.0; // of those in a tick of the Timeline
+    Tick lasts = 0;        // ticks of the Timeline
+};
+[[nodiscard]] ClipPath path_of(const TimelineClip& clip, Tempo tempo);
+
 } // namespace evenflow::engine

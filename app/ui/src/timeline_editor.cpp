@@ -774,7 +774,11 @@ std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
         // The last first, so that a crossfade finds the clip that it is to.
         const std::size_t before = placed.size();
         for (auto clip = clips.rows[n].clips.rbegin(); clip != clips.rows[n].clips.rend(); ++clip) {
-            placed.push_back(project_.place_clip(tracks[n], *clip, at + clip->position));
+            const ClipId put = project_.place_clip(tracks[n], *clip, at + clip->position);
+            placed.push_back(put);
+            // What it had in its Slot is the Lanes' now (CLA-5).
+            put_parts(engine::automation_in(project_, around(), *clip), clips.rows[n].track,
+                      tracks[n], at + clip->position, end_of(*find(put)));
         }
         std::reverse(placed.begin() + static_cast<std::ptrdiff_t>(before), placed.end());
         for (const CopiedClips::Row::Automation& one : clips.rows[n].automation) {
@@ -909,11 +913,24 @@ std::string TimelineEditor::put(const CopiedClips& clips, TrackId from, Tick at)
         return refused;
     }
     const std::size_t left = clips.count() - made.size();
+    std::size_t behind = 0;
+    for (std::size_t n = 0; n < made.size() && left == 0;) {
+        for (const CopiedClips::Row& row : clips.rows) {
+            for (const TimelineClip& clip : row.clips) {
+                const TrackId track = project_.find_clip(made[n++])->track;
+                for (const engine::LanePart& part :
+                     engine::automation_in(project_, around(), clip)) {
+                    behind += track == row.track || engine::on_track(part.destination, track) ? 0U
+                                                                                             : 1U;
+                }
+            }
+        }
+    }
     if (!made.empty()) {
         time_.reset();
         clips_ = std::move(made);
     }
-    return left_out(left);
+    return left > 0 ? left_out(left) : left_behind(behind);
 }
 
 std::vector<TimelineEditor::Landing>
