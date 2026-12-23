@@ -312,3 +312,40 @@ Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place 
 [states 2]: states-2-dragging-a-cable-1440x800.png
 [states 3]: states-3-problems-1440x800.png
 [states 5]: states-5-every-state.png
+
+## The Timeline (milestone 3)
+
+Every control of [the window's file](../spec/m3/09-window.md). The drawings are proposed, not approved.
+
+| Control | Place |
+| --- | --- |
+| *Grid \| Timeline* | Above the Scenes, and above the heads of the rows. [timeline 1], [timeline 7] |
+| *All back to Timeline* | Beside that switch, while there is something to bring back. [timeline 1] |
+| *Back to Timeline* | At the right in the head of a row; in the Grid, under the track's name. [timeline 2], [timeline 7] |
+| Name, level, volume, Mute, Solo, voltages of a track | The head of its row. [timeline 1] |
+| Height of the rows | Slider under the heads for all; the lower edge of a head for one. [timeline 1] |
+| Position | A line through all rows; typed in the transport; a click on the ruler. [timeline 1] |
+| Bars and beats, or minutes and seconds | The menu left of the ruler. [timeline 1] |
+| Loop range, its ends and its switch | Above the ruler; *Loop* left of it. [timeline 5] |
+| Changes of tempo and time signature | Two rows above the loop range, shown with *Tempo*; *+* adds one. [timeline 5] |
+| Zoom, *Show all*, show the selection | Ctrl+wheel; the button left of the ruler; *View* menu |
+| *Follow* | Left of the ruler. [timeline 1] |
+| Lanes of a track | The bent line in the head of its row. [timeline 4] |
+| *+ Lane*, *Show all with automation* | Under the lanes of a track. [timeline 5] |
+| *Release* of a lane, of a control, of the tempo | In the lane's head, on the control, beside the tempo. [timeline 10] |
+| The sign of an automated control | Beside its name. [timeline 10] |
+| Position, length and fades of a clip | The Clip tab, in place of the part for launching. [timeline 6] |
+| Curves of Clip Automation and Clip Modulation | Under the waveform or the notes in the Clip tab. [timeline 6], [timeline 8] |
+| *Record* | Left of Play. [timeline 1], [timeline 10] |
+| *Export...* | *File* menu; a window of its own. [timeline 9] |
+| Split, Consolidate, Cut, Copy, Paste, Duplicate, Delete, the loop range to the selection | *Edit* menu, and the right-click menu of a clip or a time selection |
+
+[timeline 1]: timeline-1-build-1440x800.png
+[timeline 2]: timeline-2-perform-1440x800.png
+[timeline 4]: timeline-4-lanes-1440x800.png
+[timeline 5]: timeline-5-tempo-and-lanes-1920x1080.png
+[timeline 6]: timeline-6-clip-of-the-timeline-1440x800.png
+[timeline 7]: timeline-7-grid-1440x800.png
+[timeline 8]: timeline-8-clip-automation-1440x800.png
+[timeline 9]: timeline-9-export.png
+[timeline 10]: timeline-10-every-state.png

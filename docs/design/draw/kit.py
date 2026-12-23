@@ -87,6 +87,7 @@ class Canvas:
         self.targets, self.cut = [], []
         self.map = None  # (tag, kind) of the Source that waits for a Destination
         self.patch = None  # Patch view: a patch.Patch while it is on
+        self.scroll_end = None  # where a list that scrolls is cut: what is below is no fault
         self.held = ()  # the controls taken over by hand
         self.cells = {}  # on the sheet of states: group -> [(state, box)]
 
@@ -172,6 +173,8 @@ class Canvas:
     def target(self, x, y, w, h, name):
         """A place to click or drag."""
         c = self.stack[-1][3]
+        if c[3] == self.scroll_end and y + h > c[3]:
+            return
         self.targets.append((max(x, c[0]), max(y, c[1]), min(x + w, c[2]), min(y + h, c[3]), name))
 
     # ---- measuring
@@ -192,6 +195,8 @@ class Canvas:
         for i, e in enumerate(self.flat):
             x0, y0, x1, y1 = e['box']
             c = e['clip']
+            if c[3] == self.scroll_end and y1 > c[3]:
+                continue
             if e['kind'] == 'text':
                 r = min(contrast(COLOURS[e['colour']], self.under(i, x0 + (x1 - x0) * f, y0 + (y1 - y0) * g)) for f in (.02, .25, .5, .75, .98) for g in (.1, .5, .9))
                 out['text'].append((r, e['text'], e['size']))

@@ -9,12 +9,8 @@ from projects import Track
 W = 1690
 
 
-def sheet():
-    c = Canvas('states-5-every-state', W, 1424)
-    c.text(24, 28, 'Every state', 22, 700)
-    c.text(24, 54, 'The name in a row is the same everywhere, so that only the state makes the difference. Hatching means an Offset and nothing else.', 14, fill='muted')
-    y = [84]
-
+def rows(c, y):
+    """Draws rows of states at y[0], and moves it on."""
     def row(group, w, h, items, gap=14, x=24, title=None, down=True):
         c.text(x, y[0], title or group, 14, 600)
         cells = c.cells.setdefault(group, [])
@@ -34,6 +30,16 @@ def sheet():
         if down:
             y[0] += h + 72
         return x
+    return row
+
+
+def sheet():
+    c = Canvas('states-5-every-state', W, 1424)
+    c.text(24, 28, 'Every state', 22, 700)
+    c.text(24, 54, 'The name in a row is the same everywhere, so that only the state makes the difference. Hatching means an Offset and nothing else.', 14, fill='muted')
+    y = [84]
+
+    row = rows(c, y)
 
     def one(w, h, big, selected=False, foc=False, **k):
         def f(x, top):

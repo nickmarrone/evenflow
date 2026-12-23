@@ -33,7 +33,50 @@ def group(c, x, y, w, title, ps, top=20, row=32):
         param(c, x, y + top + i * row, w, q)
 
 
-def panel(c, x, y, H, audio, name, tint):
+def placed(c, x, y, w, audio):
+    """On the Timeline, in place of launching: where the clip is, and its fades."""
+    c.text(x, y + 11, 'On the Timeline', 14, 600)
+    half = (w - 12) / 2
+    param(c, x, y + 20, w, ('Position', '33.1.1', 'field'))
+    param(c, x, y + 52, w, ('Length', '4 bars', 'field'))
+    if not audio:
+        return
+    param(c, x, y + 84, half, ('Fade in', '0', 'field'))
+    param(c, x + half + 12, y + 84, half, ('out', '1 bar', 'field'))
+    param(c, x, y + 116, w, ('Shape', 'Equal power', 'menu'))
+    param(c, x, y + 148, half, ('Reversed', '', 'off'))
+
+
+def curve(c, x, y, w, h, what, kind, on_timeline):
+    """The curve under the waveform or the notes: which one, and its line."""
+    tag, name, colour, points = what
+    c.text(x, y + 13, 'Curve', 13, fill='muted')
+    field(c, x + 38, y + 1, 178, 24, f'{tag}  {name}' if tag else name, menu=True, name='Which curve')
+    bx = x + 222
+    for s in ([] if on_timeline else ['+ Clip Automation']) + ['+ Clip Modulation']:
+        bw = text_width(s, 13) + 18
+        button(c, bx, y + 1, bw, 24, s)
+        bx += bw + 6
+    if w - (bx - x) > 150:
+        c.text(bx + 6, y + 13, 'Length', 13, fill='muted')
+        field(c, bx + 48, y + 1, 92, 24, "The clip's", menu=True, name='Length of the curve')
+    wy, wh = y + 30, h - 30
+    c.box(x, wy, w, wh, 'well', name='Curve ground')
+    if tag:
+        c.box(x, wy + wh / 2, w, 1, 'line', name='Zero')
+    P = [(x + w * a, wy + 5 + (wh - 10) * (1 - v)) for a, v in points]
+    d = f'M0 {P[0][1] - wy:.1f}' + ''.join(f'L{a - x:.1f} {b - wy:.1f}' for a, b in P) + f'H{w:.1f}'
+    c.path(x, wy, d, stroke=colour, sw=2, name='Line')
+    for a, b in P:
+        c.dot(a - 4, b - 4, 8, colour, colour, 1.6, 'Point')
+        c.target(a - 12, b - 12, 24, 24, 'Point')
+
+
+MODULATION = ('C1', 'Breath', 'source Random', [(.05, .5), (.25, .85), (.5, .3), (.75, .7), (.95, .5)])
+AUTOMATION = ('', 'Filter: Frequency', 'ink', [(.0, .2), (.5, .75), (.52, .3), (1, .6)])
+
+
+def panel(c, x, y, H, audio, name, tint, on_timeline=False):
     """The settings at the left. Returns where the picture of the clip starts."""
     w = 140
     clip = [('Name', name, 'field'), ('Colour', "Track's", 'menu'), ('Signature', "Project's", 'menu'), ('Active', '', 'on')] + ([('Declick', '', 'on')] if audio else [])
@@ -62,7 +105,7 @@ def panel(c, x, y, H, audio, name, tint):
             for i, q in enumerate([('Transpose', '0 st', .5), ('Detune', '0 ct', .5), ('Gain', '-1.5 dB', .66)]):
                 param(c, X, y + 114 + i * 32, ww, q)
             X += ww + 16
-        launching(c, X, y + 6, w + 44)
+        (placed(c, X, y + 6, w + 44, audio) if on_timeline else launching(c, X, y + 6, w + 44))
     return x + full + 6
 
 
@@ -90,8 +133,12 @@ def sound(t):
     return v
 
 
-def audio(c, x, y, W, H, pr, t, room):
-    X = panel(c, x, y, H, True, 'Amen cut', 'Amber')
+def with_curve(kind, what, on_timeline):
+    return lambda *a: kind(*a, what=what, on_timeline=on_timeline)
+
+
+def audio(c, x, y, W, H, pr, t, room, what=None, on_timeline=False):
+    X = panel(c, x, y, H, True, 'Amen cut', 'Amber', on_timeline)
     w = x + W - X
     with c.area('Waveform', X, y, w, H, 'panel', r=4, clip=True):
         c.text(X + 12, y + 16, 'Anchor', 13, fill='muted')
@@ -103,7 +150,10 @@ def audio(c, x, y, W, H, pr, t, room):
             bx += bw + 5
         ox, ow = X + 8, w - 16
         ruler(c, ox, y + 30, ow, 2, (0, 1))
-        wy, wh = y + 74, H - 82
+        low = 116 if what else 0
+        wy, wh = y + 74, H - 82 - low
+        if what:
+            curve(c, ox, y + H - low - 2, ow, low - 6, what, 'audio', on_timeline)
         c.box(ox, wy, ow, wh, 'well', name='Waveform')
         mid = wy + wh / 2
         n = int(ow / 3)
