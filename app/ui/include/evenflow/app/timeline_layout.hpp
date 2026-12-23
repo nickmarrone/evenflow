@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -47,8 +48,12 @@ struct Mark {
 // Bars and beats, no closer together than there is room for their numbers.
 [[nodiscard]] std::vector<Mark> bar_marks(const Sight& sight, double width,
                                           const engine::TimeSignature& signature);
-// Minutes and seconds at `tempo`.
-[[nodiscard]] std::vector<Mark> time_marks(const Sight& sight, double width, engine::Tempo tempo);
+// The same for a song whose time signature can change (TMP-8).
+[[nodiscard]] std::vector<Mark> song_marks(const Sight& sight, double width,
+                                           const engine::TempoMap& song);
+// Minutes and seconds.
+[[nodiscard]] std::vector<Mark> time_marks(const Sight& sight, double width,
+                                           const engine::TempoMap& song);
 
 // How far apart the finest lines are that bar_marks() gives.
 [[nodiscard]] engine::Tick finest_step(const Sight& sight,
@@ -56,6 +61,10 @@ struct Mark {
 // `tick` moved to the nearest of the finest lines that bar_marks() gives (TED-2).
 [[nodiscard]] engine::Tick snapped(engine::Tick tick, const Sight& sight,
                                    const engine::TimeSignature& signature) noexcept;
+// The same in the song: to the line of the bar it is in, every `step` from its last change of
+// the time signature on, or to the next change.
+[[nodiscard]] engine::Tick to_line(engine::Tick tick, engine::Tick step,
+                                   const engine::TempoMap& song) noexcept;
 
 // "1:02.500": the time of a tick at `tempo`.
 [[nodiscard]] std::string time_text(engine::Tick tick, engine::Tempo tempo);

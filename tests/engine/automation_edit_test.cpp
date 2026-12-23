@@ -104,6 +104,21 @@ TEST_CASE("Any part of a lane is taken out as it is, and put elsewhere", "[engin
     CHECK(apart(travels(there), travels(other), at + to - from, 4'000) < near);
 }
 
+TEST_CASE("Points that go round are turned", "[engine][CLM-4]")
+{
+    std::mt19937 random(GENERATE(Catch::Generators::range(0U, 200U)));
+    const AutomationPoints points = random_lane(random);
+    const Tick length = std::uniform_int_distribution<Tick>(1, 2'500)(random);
+    const Tick by = std::uniform_int_distribution<Tick>(-3'000, 3'000)(random);
+    CAPTURE(length, by);
+    const AutomationPoints turned = turned_by(points, ten, length, by);
+    REQUIRE(in_order(turned));
+    for (Tick at = 0; at < length; ++at) {
+        const Tick was = (((at + by) % length) + length) % length;
+        REQUIRE(travel_at(turned, ten, at) == Approx(travel_at(points, ten, was)).margin(near));
+    }
+}
+
 TEST_CASE("Without what was in it a line goes across", "[engine][TED-17]")
 {
     const AutomationPoints points{{.tick = 0, .value = 0.0},

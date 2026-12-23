@@ -34,6 +34,17 @@ void put_automation(Project& project, const DestinationSurroundings& around,
                     const ModulationDestination& destination, Tick from, Tick to,
                     const AutomationPoints& points);
 
+// What the Clip Automation of a clip, as Project::as_on_timeline() gives it, does over the
+// clip's length on the Timeline, pass by pass (CLA-5).
+[[nodiscard]] std::vector<LanePart> automation_in(const Project& project,
+                                                  const DestinationSurroundings& around,
+                                                  const TimelineClip& clip);
+// What a Lane does over the length of a clip of the Timeline, which starts `at` ticks into the
+// part, as the points of its Clip Automation in a Slot: what comes in its first pass (CLA-5).
+[[nodiscard]] AutomationPoints for_clip(const Project& project,
+                                        const DestinationSurroundings& around,
+                                        const LanePart& lane, Tick at, const TimelineClip& clip);
+
 // Goes with Project::insert_time() and Project::remove_time() for all Lanes, Main's too.
 void insert_automation_time(Project& project, const DestinationSurroundings& around, Tick at,
                             Tick length);

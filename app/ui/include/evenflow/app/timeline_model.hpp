@@ -105,8 +105,9 @@ public:
     struct Now {
         bool playing = false;
         engine::Tick position = 0;
-        engine::Tempo tempo{};
-        engine::TimeSignature signature{};
+        // The tempos and time signatures, with that which plays where there is only one.
+        engine::TempoMap song{};
+        engine::TimeSignature signature{}; // at the position
         friend bool operator==(const Now&, const Now&) = default;
     };
     [[nodiscard]] Now now() const;
@@ -123,11 +124,11 @@ public:
 
 private:
     [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
-    // That which plays, or until then the Project's.
-    [[nodiscard]] engine::Tempo tempo() const;
+    [[nodiscard]] const engine::TempoMap& song() const;
 
     ProjectEditor& editor_;
     engine::Project& project_;
+    mutable engine::TempoMap played_; // at the tempo that plays
     engine::Engine& engine_;
     GridModel& grid_;
 };

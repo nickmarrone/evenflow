@@ -724,6 +724,46 @@ TEST_CASE("Copies, duplicates and pastes bring their automation, and deleting le
     CHECK(near(rig.at(rig.volume, 15 * bar), -10.0));
 }
 
+TEST_CASE("Clip Automation goes into the lanes, and back into a clip in a Slot", "[app][CLA-5]")
+{
+    Automated rig;
+    TimelineEditor& edits = rig.edits;
+    const std::size_t keys = *rig.grid.track_position(rig.keys);
+    const ClipId clip = rig.project.clip_at(rig.keys, 0);
+    REQUIRE(rig.editor.edit("Draw", [&] {
+        rig.project.set_clip_automation(clip, rig.volume, {{.tick = 0, .value = -30.0}});
+        rig.project.set_clip_automation(clip, rig.own, {{.tick = 0, .value = 0.5}});
+    }).empty());
+    const bool follows = GENERATE(true, false);
+    CAPTURE(follows);
+    edits.set_automation_follows(follows); // which is not about what clips have themselves
+    const CopiedClips phrase = rig.grid.copied(keys, 0);
+    REQUIRE(edits.put(phrase, rig.keys, 10 * bar).empty());
+    CHECK(near(rig.at(rig.volume, 9 * bar), -20.0));
+    CHECK(near(rig.at(rig.volume, 11 * bar), -30.0));
+    CHECK(near(rig.at(rig.own, 11 * bar), 0.5));
+    CHECK(near(rig.at(rig.volume, 13 * bar), -20.0));
+    CHECK(rig.project.clip_automation(edits.clips().front()).empty());
+
+    // On another track the rest stays behind.
+    CHECK(edits.put(phrase, rig.bass, 10 * bar).find("stayed behind") != std::string::npos);
+    CHECK(near(rig.at(TrackVolumeDestination{rig.bass}, 11 * bar), -30.0));
+
+    // Back, only with the switch on.
+    edits.select(rig.clip);
+    const CopiedClips copied = edits.copied();
+    REQUIRE(rig.grid.put_clips(copied, keys, 2).empty());
+    const auto& back = rig.project.clip_automation(rig.project.clip_at(rig.keys, 2));
+    REQUIRE(back.size() == (follows ? 2U : 0U));
+    if (follows) {
+        CHECK(back[0].curve.points().front().value == -10.0);
+        const std::string said =
+            rig.grid.put_clips(copied, *rig.grid.track_position(rig.bass), 2);
+        CHECK(said.find("stayed behind") != std::string::npos);
+        CHECK(rig.project.clip_automation(rig.project.clip_at(rig.bass, 2)).size() == 1);
+    }
+}
+
 TEST_CASE("A time selection has the open lanes of its tracks", "[app][TED-15]")
 {
     Automated rig;

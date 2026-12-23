@@ -347,6 +347,14 @@ says "None:" and why.
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 
+## The curves of a clip (`clip_curves`)
+
+| Control | Test |
+| --- | --- |
+| `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
+| `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
+| `+ Clip Modulation`, `Points: <Source>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
+
 ## A Next Action (`next_action_editor`)
 
 | Control | Test |
@@ -386,6 +394,7 @@ says "None:" and why.
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
 | `About this Source` | None: only a line of text |
+| `Clip Modulation` in the menu of `+ Source` | Clip Modulation is added to a track, set and mapped |
 
 ## The settings of a Source (`source_settings`)
 
@@ -396,6 +405,7 @@ says "None:" and why.
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
 | A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
+| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ Source` and `+ Add` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
 
 ## The pictures of a Source (`source_displays`)

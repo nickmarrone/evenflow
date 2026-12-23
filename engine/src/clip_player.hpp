@@ -9,6 +9,7 @@
 #include "clip_places.hpp"
 #include "midi_player.hpp"
 #include "next_action_node.hpp"
+#include "pace.hpp"
 #include "track_notes.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
@@ -28,6 +29,14 @@
 namespace evenflow::engine {
 
 // A clip a Track can play. Immutable once compiled.
+// One of the clips that a run of the Timeline is made of (TimelineRun), for the curves of each.
+// In the ticks of ClipCurve, counted from where the run starts.
+struct ClipPiece {
+    ClipId clip{};
+    double from = 0.0; // the first of them, 0
+    double start = 0.0; // where the clip itself does, which a crossfade may come before
+};
+
 struct ClipNode {
     ClipId id{};
     // An inactive clip does not play when launched (AUD-46).
@@ -40,6 +49,8 @@ struct ClipNode {
     std::variant<AudioClipNode, MidiClipNode> content;
     // Set once all of the track's clips are there (compile_next_actions()).
     NextActionNode next{};
+    // On the Timeline only, if any of them has a curve.
+    std::vector<ClipPiece> pieces{};
 };
 
 class TimelineRuns;
@@ -121,7 +132,8 @@ public:
     struct Ahead {
         ClipId clip{};
         std::size_t lead = 0;  // frames from the end of the block until then
-        double rate = 0.0;     // ticks per frame there, or 0 for the same as now
+        // How the song goes there, if that is not as after the block and `lead`.
+        std::optional<Pace> pace{};
         Into into{};           // how far in it starts
     };
     // Clips can be got ready side by side, each in a place of its own: what is next in the
@@ -168,7 +180,7 @@ public:
     // `right` (see AudioPlayer::render()).
     void render_audio(const TrackClips& clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+                      const Pace& pace) noexcept EVENFLOW_REALTIME;
     // What that left to do before the next call (see AudioPlayer::steps_left()).
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
     {
@@ -209,7 +221,7 @@ public:
     [[nodiscard]] const std::optional<Reached>& reached() const noexcept { return reached_; }
     // Where it is in its clip in the `frames` frames from `first`: see ClipPlaces::parts().
     [[nodiscard]] std::span<const ClipPart>
-    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+    parts(const TransportBlock& block, const TrackClips& clips, std::size_t first,
           std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
         EVENFLOW_REALTIME
     {

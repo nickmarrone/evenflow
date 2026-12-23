@@ -44,7 +44,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
     if (row.timeline.empty()) {
         return views;
     }
-    const engine::Tempo tempo = this->tempo();
+    const engine::TempoMap& song = this->song();
     const engine::TrackPlayback playback = engine_.playback(row.id);
     // The one before may reach into it.
     auto placed = std::ranges::upper_bound(row.timeline, from, {}, &engine::TimelineClip::position);
@@ -56,7 +56,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
         ClipView view;
         view.id = placed->id();
         view.start = placed->position;
-        view.end = placed->end(tempo);
+        view.end = placed->end(song);
         view.midi = placed->midi_clip.has_value();
         view.with_grid = playback.with_grid;
         if (next != row.timeline.end()) {
@@ -83,7 +83,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
                     ? 1.0
                     : engine::frames_per_tick(view.offline ? 48'000
                                                            : placed->clip->audio->sample_rate(),
-                                              tempo);
+                                              song.tempo_at(placed->position));
             const auto shown = [per_tick](const engine::Fade& fade) {
                 return ClipView::Fade{.ticks = static_cast<double>(fade.length) / per_tick,
                                       .curve = fade.curve};
@@ -92,7 +92,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
             view.fade_out = shown(placed->fade_out);
             const auto n = static_cast<std::size_t>(placed - row.timeline.begin());
             const auto crossfade = [&](std::size_t before) -> std::optional<ClipView::Crossfade> {
-                const Tick reach = engine::crossfade_reach(row.timeline, before, tempo);
+                const Tick reach = engine::crossfade_reach(row.timeline, before, song);
                 if (reach <= 0) {
                     return std::nullopt;
                 }
@@ -189,17 +189,22 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
     const engine::WaveformOverview& overview = *audio.overview;
     std::vector<engine::Peak> peaks(columns);
     const TimelineLoop loop = TimelineLoop::of(*placed);
-    const engine::Tempo tempo = this->tempo();
+    const engine::TempoMap& song = this->song();
     const std::uint32_t rate = audio.audio->sample_rate();
     std::optional<engine::AnchorMap> map;
     if (audio.stretch && !audio.anchors.empty()) {
         map.emplace(audio.anchors, 1.0, engine::frames_per_tick(rate, audio.source_tempo));
     }
-    const double per_tick = engine::frames_per_tick(rate, tempo);
+    const double per_tick = engine::frames_per_tick(rate, song.tempo_at(placed->position));
+    const double begins = song.seconds_at(static_cast<double>(placed->position));
     const auto last_frame = static_cast<double>(audio.region_end());
     std::size_t hint = 0;
     const auto frame_at = [&](double into) {
         return map ? map->frame_at(loop.place(into), hint)
+               : song.changes_tempo()
+                   ? static_cast<double>(audio.start)
+                         + (song.seconds_at(static_cast<double>(placed->position) + into) - begins)
+                               * static_cast<double>(rate)
                    : static_cast<double>(audio.start) + into * per_tick;
     };
     const std::size_t ready = overview.ready();
@@ -248,10 +253,18 @@ bool TimelineModel::sound_complete(engine::ClipId clip) const
            || placed->clip->overview->complete();
 }
 
-engine::Tempo TimelineModel::tempo() const
+const engine::TempoMap& TimelineModel::song() const
 {
+    const engine::TempoMap& song = project_.tempo_map();
     const engine::TransportState state = engine_.transport().state();
-    return state.playing ? state.tempo : project_.tempo();
+    if (song.changes_tempo() || !state.playing || state.tempo == project_.tempo()) {
+        return song;
+    }
+    // A clock that is followed, or a Scene, has another.
+    if (played_.tempos().front().tempo != state.tempo || played_.signatures() != song.signatures()) {
+        played_ = engine::TempoMap({{.tick = 0, .tempo = state.tempo}}, song.signatures());
+    }
+    return played_;
 }
 
 std::vector<TimelineModel::Voltage>
@@ -284,11 +297,11 @@ TimelineModel::voltages(std::size_t track, const std::vector<engine::CvOutput>& 
 
 Tick TimelineModel::end() const
 {
-    const engine::Tempo tempo = this->tempo();
+    const engine::TempoMap& song = this->song();
     Tick end = 0;
     for (const engine::Track& track : project_.tracks()) {
         if (!track.timeline.empty()) {
-            end = std::max(end, track.timeline.back().end(tempo));
+            end = std::max(end, track.timeline.back().end(song));
         }
     }
     return end;
@@ -299,8 +312,8 @@ TimelineModel::Now TimelineModel::now() const
     const engine::TransportState state = engine_.transport().state();
     return {.playing = state.playing,
             .position = state.tick,
-            .tempo = tempo(),
-            .signature = project_.time_signature()};
+            .song = song(),
+            .signature = project_.tempo_map().meter_at(state.tick).signature};
 }
 
 void TimelineModel::locate(Tick tick)

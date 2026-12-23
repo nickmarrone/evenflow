@@ -31,7 +31,7 @@ double inside_loop(double place, bool loop, double begin, double end) noexcept E
 // How far in `run` is at `at`, which `tick` is the first tick to sound from: as many frames
 // as if it had played from its start at this tempo.
 Into into_run(const TimelineRun& run, const TickPosition& at, Tick tick,
-              const TickRate& rate) noexcept EVENFLOW_REALTIME
+              const SongRate& rate) noexcept EVENFLOW_REALTIME
 {
     const std::int64_t since = rate.samples_since(run.start, at);
     if (by_frames(run) != nullptr) {
@@ -40,7 +40,7 @@ Into into_run(const TimelineRun& run, const TickPosition& at, Tick tick,
     if (std::holds_alternative<MidiClipNode>(run.clip.content)) {
         return {.ticks = static_cast<double>(tick - run.start), .resumes = true};
     }
-    return {.ticks = static_cast<double>(since) * rate.ticks_per_sample(), .resumes = true};
+    return {.ticks = rate.ticks_since(run.start, at), .resumes = true};
 }
 
 // How long before a clip starts it is got ready, as TrackLaunches has it.
@@ -49,7 +49,7 @@ constexpr std::int64_t preparation_frames = 24'000;
 } // namespace
 
 void TimelineFollower::start(const TimelineRun& run, std::size_t frame, Tick tick,
-                             const Into& into, const TickRate& rate, std::size_t since,
+                             const Into& into, const SongRate& rate, std::size_t since,
                              ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
     TakeOver over;
@@ -83,7 +83,7 @@ void TimelineFollower::stop(std::size_t frame, Tick tick, ClipPlayer& sound) noe
     plays_ = false;
 }
 
-bool TimelineFollower::is_right(const TimelineRun& run, const Into& into, const TickRate& rate,
+bool TimelineFollower::is_right(const TimelineRun& run, const Into& into, const SongRate& rate,
                                 const ClipPlayer& sound) const noexcept EVENFLOW_REALTIME
 {
     if (!plays_ || sound.playing() != run.clip.id || clip_ != run.clip.id) {
@@ -111,7 +111,7 @@ bool TimelineFollower::is_right(const TimelineRun& run, const Into& into, const 
         return inside_loop(at, plan.loop, plan.loop_start_tick, plan.loop_end_tick);
     };
     // It began up to a sample after its tick, and was placed there as if on it.
-    const double close = 2.0 * rate.ticks_per_sample() + 1.0;
+    const double close = 2.0 * rate.at(run.start).ticks_per_sample() + 1.0;
     const double apart = std::abs(fold(plan.start_tick + into.ticks) - fold(sound.place()));
     return apart <= close
            || (plan.loop && plan.loop_end_tick - plan.loop_start_tick - apart <= close);
@@ -125,10 +125,10 @@ void TimelineFollower::look_up(const TransportBlock& block, Tick now, std::size_
     const TimelineRun* const run = next > 0 ? &runs.all()[next - 1] : nullptr;
     if (run != nullptr && now < run->end) {
         const Into into =
-            into_run(*run, block.rate().advance(block.start(), static_cast<std::int64_t>(frame)),
-                     now, block.rate());
+            into_run(*run, block.along().advance(block.start(), static_cast<std::int64_t>(frame)),
+                     now, block.along());
         const AudioClipNode* const audio = by_frames(*run);
-        if (!block.starts() && is_right(*run, into, block.rate(), sound)) {
+        if (!block.starts() && is_right(*run, into, block.along(), sound)) {
             ends_at_ = run->end;
             sound.set_since(into.ticks);
             if (audio != nullptr) {
@@ -141,20 +141,20 @@ void TimelineFollower::look_up(const TransportBlock& block, Tick now, std::size_
         if (audio == nullptr
             || static_cast<std::int64_t>(into.frames) < length_in_frames(*audio)) {
             const TickPosition at =
-                block.rate().advance(block.start(), static_cast<std::int64_t>(frame));
+                block.along().advance(block.start(), static_cast<std::int64_t>(frame));
             // In the middle of a crossfade the one before is heard too.
             if (now < run->start + run->crossfade && next > 1 && sound.has_room(2)) {
                 const TimelineRun& before = runs.all()[next - 2];
-                const Into there = into_run(before, at, now, block.rate());
+                const Into there = into_run(before, at, now, block.along());
                 const AudioClipNode* const frames = by_frames(before);
-                if ((block.starts() || !is_right(before, there, block.rate(), sound))
+                if ((block.starts() || !is_right(before, there, block.along(), sound))
                     && (frames == nullptr
                         || static_cast<std::int64_t>(there.frames) < length_in_frames(*frames))) {
-                    start(before, frame, now, there, block.rate(), 0, sound);
+                    start(before, frame, now, there, block.along(), 0, sound);
                 }
             }
-            start(*run, frame, now, into, block.rate(),
-                  static_cast<std::size_t>(block.rate().samples_since(run->start, at)), sound);
+            start(*run, frame, now, into, block.along(),
+                  static_cast<std::size_t>(block.along().samples_since(run->start, at)), sound);
             return;
         }
     }
@@ -213,7 +213,7 @@ void TimelineFollower::go_on(const TransportBlock& block, Tick from, const Timel
             }
         } else if (plays_ && frames_left_ < block.frames()) {
             ends = static_cast<std::size_t>(std::max<std::int64_t>(frames_left_, 0));
-            end = std::clamp(block.rate().advance(block.start(), static_cast<std::int64_t>(ends)).tick,
+            end = std::clamp(block.along().advance(block.start(), static_cast<std::int64_t>(ends)).tick,
                              block.first_tick(), block.end_tick());
         }
         if (starts == never && ends == never) {
@@ -224,7 +224,7 @@ void TimelineFollower::go_on(const TransportBlock& block, Tick from, const Timel
             break;
         }
         if (starts <= ends) {
-            start(*run, starts, run->start, {}, block.rate(), 0, sound); // in place of the one before
+            start(*run, starts, run->start, {}, block.along(), 0, sound); // in place of the one before
             ++next;
         } else {
             stop(ends, end, sound);
@@ -241,7 +241,8 @@ bool TimelineFollower::takes_time(const TimelineRuns& runs, Tick at) noexcept EV
     return audio != nullptr && audio->plan != nullptr && audio->plan->stretchers != nullptr;
 }
 
-void TimelineFollower::look_to(const TickPosition& at, const TickRate& rate, std::size_t lead,
+void TimelineFollower::look_to(const TickPosition& at, const SongRate& rate,
+                        const std::optional<LoopRange>& loop, std::size_t lead,
                                const TimelineRuns& runs, ClipPlayer& sound) noexcept
     EVENFLOW_REALTIME
 {
@@ -251,7 +252,7 @@ void TimelineFollower::look_to(const TickPosition& at, const TickRate& rate, std
         const TimelineRun& run = *runs.at(tick);
         ahead = {.clip = run.clip.id,
                  .lead = lead,
-                 .rate = rate.ticks_per_sample(),
+                 .pace = Pace(rate.at(at.tick), rate.song(), at, loop),
                  .into = into_run(run, at, tick, rate)};
     }
     sound.get_ready(ahead, ClipPlayer::jump_place);
@@ -273,7 +274,7 @@ void TimelineFollower::look_ahead(const TransportBlock& block, const TimelineRun
         && (before == 0 || runs.all()[next].start < loop->end)) {
         const TimelineRun& run = runs.all()[next];
         const std::int64_t left = std::max<std::int64_t>(
-            block.rate().samples_until(block.start(), run.start + before) - block.frames(), 0);
+            block.along().samples_until(block.start(), run.start + before) - block.frames(), 0);
         if (left < preparation_frames) {
             ahead = ClipPlayer::Ahead{.clip = run.clip.id, .lead = static_cast<std::size_t>(left)};
         }

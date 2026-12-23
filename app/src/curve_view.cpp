@@ -65,12 +65,19 @@ void CurveView::show(const Shown& shown)
 
 double CurveView::x_of(Tick tick) const
 {
-    return std::clamp(with_.sight().x_of(static_cast<double>(tick)), -1.0e6, 1.0e6);
+    const auto at = static_cast<double>(tick);
+    return std::clamp(with_.x_of ? with_.x_of(at) : with_.sight().x_of(at), -1.0e6, 1.0e6);
 }
 
 CurveView::Tick CurveView::tick_at(int x) const
 {
-    return static_cast<Tick>(std::llround(with_.sight().tick_at(x)));
+    return nearest_tick(x);
+}
+
+CurveView::Tick CurveView::nearest_tick(double x) const
+{
+    return static_cast<Tick>(
+        std::llround(with_.tick_at ? with_.tick_at(x) : with_.sight().tick_at(x)));
 }
 
 float CurveView::y_of(double travel) const
@@ -200,8 +207,7 @@ juce::Path CurveView::line(int from_x, int to_x) const
             path.lineTo(shown_x, path.getCurrentPosition().y);
         } else if (points[next - 1].curve != 0.0) {
             for (float at = path.getCurrentPosition().x + 2.0F; at < shown_x; at += 2.0F) {
-                path.lineTo(at, y_of(editor_.travel_at(static_cast<Tick>(
-                                    std::llround(with_.sight().tick_at(static_cast<double>(at)))))));
+                path.lineTo(at, y_of(editor_.travel_at(nearest_tick(static_cast<double>(at)))));
             }
         }
         if (x > end) {
@@ -224,11 +230,15 @@ void CurveView::paint(juce::Graphics& g)
     for (const layout::Mark& mark : with_.marks()) {
         g.fillRect(static_cast<float>(mark.x), 0.0F, 1.0F, static_cast<float>(getHeight()));
     }
+    if (shown_.middle) {
+        g.fillRect(0.0F, y_of(0.5) - 0.5F, static_cast<float>(getWidth()), 1.0F);
+    }
     const auto shown = g.getClipBounds();
+    const look::Colour own = shown_.colour.value_or(look::ink);
     const bool full = shown_.counts && !shown_.waits;
     const juce::Path path = line(shown.getX() - 4, shown.getRight() + 4);
     const bool held = shown_.hand.has_value();
-    g.setColour(parts::to_juce(full || held ? look::ink : look::muted));
+    g.setColour(parts::to_juce(full || held ? own : look::muted));
     if (shown_.waits || editor_.points().empty()) {
         constexpr std::array<float, 2> dashes{5.0F, 4.0F};
         juce::Path dashed;
@@ -248,7 +258,7 @@ void CurveView::paint(juce::Graphics& g)
         if (!area.expanded(4.0F).intersects(shown.toFloat())) {
             continue;
         }
-        const auto ink = parts::to_juce(full || held ? look::ink : look::muted);
+        const auto ink = parts::to_juce(full || held ? own : look::muted);
         g.setColour(parts::to_juce(look::well));
         g.fillEllipse(area);
         g.setColour(ink);

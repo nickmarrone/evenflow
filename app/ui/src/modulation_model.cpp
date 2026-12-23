@@ -24,6 +24,9 @@ namespace evenflow::app {
 namespace {
 
 const char* const track_gone = "That track is no longer in the Project.";
+const char* const only_with_clips =
+    "Only an Audio or MIDI Track has Clip Modulation, as its clips have the curves.";
+const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation Sources.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That Modulator is no longer in the Project.";
 const char* const not_lfo = "That Modulator is not an LFO.";
@@ -1011,6 +1014,7 @@ std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const V
     add(view.sequencers);
     add(view.followers);
     add(view.randoms);
+    add(view.clip_modulations);
     for (const MacroView& macro : view.macros) {
         track.items.push_back(item(macro.id, macro.name));
         track.items.back().colour = macro.colour;
@@ -1100,6 +1104,22 @@ ModulationModel::View ModulationModel::view() const
                 }
                 view.followers.push_back(std::move(shown));
                 list(modulator.id, view.followers.back().name);
+                continue;
+            }
+            if (modulator.of_clips()) {
+                ClipModulationView shown{.id = modulator.id,
+                                         .target = target,
+                                         .name = prefix + modulator.name,
+                                         .modulator = modulator,
+                                         .output = engine_.modulator_output(modulator.id)};
+                for (std::size_t n = 0; n < clip_modulation_controls.size(); ++n) {
+                    shown.modulation[n] = control_modulation(
+                        project, engine_,
+                        engine::ModulatorSettingDestination{modulator.id,
+                                                            clip_modulation_controls[n]});
+                }
+                view.clip_modulations.push_back(std::move(shown));
+                list(modulator.id, view.clip_modulations.back().name);
                 continue;
             }
             if (modulator.step_sequencer() != nullptr) {
@@ -2021,6 +2041,47 @@ double ModulationModel::random_control_from_setting(RandomSetting setting, doubl
     return value * random_units_of(setting);
 }
 
+// ---- Clip Modulation -------------------------------------------------------------
+
+bool ModulationModel::takes_clip_modulation(const Target& target) const
+{
+    if (find(target) == nullptr || !target.track || target.stack
+        || *target.track == engine::main_track) {
+        return false;
+    }
+    return !engine::sums_tracks(session_.project().track(*target.track).kind);
+}
+
+bool ModulationModel::can_add_clip_modulation(const Target& target) const
+{
+    return takes_clip_modulation(target)
+           && session_.project().can_add_clip_modulation(*target.track);
+}
+
+std::string ModulationModel::add_clip_modulation(const Target& target)
+{
+    if (find(target) == nullptr) {
+        return track_gone;
+    }
+    if (!takes_clip_modulation(target)) {
+        return only_with_clips;
+    }
+    if (!can_add_clip_modulation(target)) {
+        return enough_clip_modulation;
+    }
+    return edit("Add Clip Modulation", [&]() -> std::string {
+        engine::Project& project = session_.project();
+        select(with_default(project.add_clip_modulation(*target.track)));
+        return {};
+    });
+}
+
+std::string ModulationModel::click_clip_modulation_setting(engine::ModulatorId modulator,
+                                                           std::size_t setting)
+{
+    return click(engine::ModulatorSettingDestination{modulator, setting});
+}
+
 // ---- Followers -------------------------------------------------------------------
 
 std::string ModulationModel::add_follower(const Target& target)
@@ -2269,6 +2330,9 @@ std::string ModulationModel::duplicate_modulator(const Target& target, engine::M
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
+    if (session_.project().modulator(id).of_clips() && !can_add_clip_modulation(target)) {
+        return enough_clip_modulation;
+    }
     return edit("Duplicate " + kind_name(id) + (with_amounts ? " with Mappings" : ""),
                 [&]() -> std::string {
                     select(session_.project().duplicate_modulator(id, with_amounts));
@@ -2287,6 +2351,9 @@ std::string ModulationModel::move_modulator(const Target& target, engine::Modula
     }
     if (to == target) {
         return {};
+    }
+    if (session_.project().modulator(id).of_clips()) {
+        return "Clip Modulation stays on its track, whose clips have its curves.";
     }
     return edit("Move " + kind_name(id), [&]() -> std::string {
         session_.project().move_modulator(id, to.owner());
@@ -2694,6 +2761,7 @@ std::string ModulationModel::refusal(const engine::ModulationSource& source,
                                  : own->step_sequencer() != nullptr   ? "A step sequencer"
                                  : own->follower() != nullptr         ? "A follower"
                                  : own->random() != nullptr           ? "A random Modulator"
+                                 : own->of_clips()                    ? "Clip Modulation"
                                                                       : "An LFO";
         return kind + " cannot modulate its own settings.";
     }

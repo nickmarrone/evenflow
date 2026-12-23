@@ -13,8 +13,8 @@
 
 namespace evenflow::engine {
 
-struct ClipNode;
 struct Into;
+struct TrackClips;
 class ClipPlayer;
 
 // Goes by what is decided for a block before any of it is rendered, and is set right by what the
@@ -29,10 +29,10 @@ public:
     // The clip playing goes on from there on the block's first frame, which is `by` further, or
     // with a minus less far, by the same measure.
     void nudge(const Into& into, double by) noexcept EVENFLOW_REALTIME;
-    // The `frames` frames from `first` of the block, which come one after the other. `clips` are
-    // those in the Track's Slots: any other counts as none.
+    // The `frames` frames from `first` of the block, which come one after the other. Of a run of
+    // the Timeline each part is of the clip that is there.
     [[nodiscard]] std::span<const ClipPart>
-    parts(const ClipPlayer& player, const TransportBlock& block, std::span<const ClipNode> clips,
+    parts(const ClipPlayer& player, const TransportBlock& block, const TrackClips& clips,
           std::size_t first, std::size_t frames, double seconds_per_frame,
           std::span<ClipPart> into) noexcept EVENFLOW_REALTIME;
 
@@ -47,6 +47,7 @@ private:
     double place_ = 0.0;
     double since_ = 0.0;
     bool over_ = false; // it has come to its end
+    bool starts_ = false; // it is not where the frame before was on its way to
     std::optional<Nudge> nudged_{};
     std::size_t next_change_ = 0;
 };

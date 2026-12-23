@@ -11,6 +11,10 @@ void RecentTransport::add(const TransportBlock& block) noexcept EVENFLOW_REALTIM
     const TickPosition start = block.start();
     const TickPosition end =
         block.playing() ? block.rate().advance(start, block.frames()) : start;
+    const std::optional<double> seconds =
+        block.song() != nullptr
+            ? std::optional(block.song()->seconds_at(static_cast<double>(start.tick)))
+            : std::nullopt;
     if (count_ == 0) {
         // Until now it stood there.
         stretches_[next_] = {.start = start,
@@ -19,7 +23,8 @@ void RecentTransport::add(const TransportBlock& block) noexcept EVENFLOW_REALTIM
                              .end = start,
                              .playing = false,
                              .meter = block.meter(),
-                             .loop = block.loop()};
+                             .loop = block.loop(),
+                             .seconds = seconds};
         next_ = (next_ + 1) % capacity;
         count_ = 1;
     } else {
@@ -27,7 +32,8 @@ void RecentTransport::add(const TransportBlock& block) noexcept EVENFLOW_REALTIM
         if (last.playing == block.playing() && last.end.tick == start.tick
             && last.end.fraction == start.fraction && last.meter == block.meter()
             && last.loop == block.loop() && last.rate.tempo() == block.rate().tempo()
-            && last.rate.sample_rate() == block.rate().sample_rate() && last.frames < longest) {
+            && last.rate.sample_rate() == block.rate().sample_rate()
+            && last.seconds.has_value() == seconds.has_value() && last.frames < longest) {
             last.frames += block.frames();
             last.end = end;
             return;
@@ -39,7 +45,8 @@ void RecentTransport::add(const TransportBlock& block) noexcept EVENFLOW_REALTIM
                          .end = end,
                          .playing = block.playing(),
                          .meter = block.meter(),
-                         .loop = block.loop()};
+                         .loop = block.loop(),
+                         .seconds = seconds};
     next_ = (next_ + 1) % capacity;
     count_ = std::min(count_ + 1, capacity);
 }
@@ -110,7 +117,11 @@ PluginTransport RecentTransport::told(const Stretch& stretch, std::int64_t at,
             .bar = static_cast<std::int32_t>(meter.bars_before + into),
             .bpm = bpm,
             .quarters = beats,
-            .seconds = beats * 60.0 / bpm,
+            .seconds = stretch.seconds
+                           ? *stretch.seconds
+                                 + (stretch.playing ? static_cast<double>(at) : 0.0)
+                                       / static_cast<double>(stretch.rate.sample_rate())
+                           : beats * 60.0 / bpm,
             .bar_start = quarters(static_cast<double>(meter.origin + into * bar)),
             .loop_start = stretch.loop ? quarters(static_cast<double>(stretch.loop->start)) : 0.0,
             .loop_end = stretch.loop ? quarters(static_cast<double>(stretch.loop->end)) : 0.0};

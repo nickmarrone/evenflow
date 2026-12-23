@@ -4,6 +4,7 @@
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
 
+#include <evenflow/app/look.hpp>
 #include <evenflow/app/point_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
 
@@ -42,6 +43,10 @@ public:
     // The time it lies in, and the words for what is in it.
     struct Surroundings {
         std::function<timeline_layout::Sight()> sight;
+        // In place of that where time does not go evenly: between a tick and points from the
+        // left edge, both ways.
+        std::function<double(double)> x_of{};
+        std::function<double(double)> tick_at{};
         std::function<std::vector<timeline_layout::Mark>()> marks;
         std::function<Tick(Tick)> snapped;
         std::function<Tick()> step; // of the arrows
@@ -74,6 +79,8 @@ public:
         bool counts = true;           // or it is faint
         bool waits = false;           // for something else sets the value: dashed
         std::optional<double> hand{}; // where that is, if it is a hand
+        std::optional<look::Colour> colour{}; // of the line, if it has its own
+        bool middle = false; // there is a line where the value is 0, halfway up
         friend bool operator==(const Shown&, const Shown&) = default;
     };
     void show(const Shown& shown);
@@ -98,6 +105,7 @@ private:
 
     [[nodiscard]] double x_of(Tick tick) const;
     [[nodiscard]] Tick tick_at(int x) const;
+    [[nodiscard]] Tick nearest_tick(double x) const;
     [[nodiscard]] float y_of(double travel) const;
     [[nodiscard]] double travel_at(int y) const;
     [[nodiscard]] double travel_in(double points) const; // of the height

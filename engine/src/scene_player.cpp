@@ -65,9 +65,9 @@ std::optional<Tick> ScenePlayer::due_at(const TransportBlock& block) const noexc
         }
         due = started_ + through_.ticks;
         if (const std::int64_t left = through_.frames - played_; left > 0) {
-            const TickPosition end = block.rate().advance(block.start(), left);
+            const TickPosition end = block.along().advance(block.start(), left);
             // The tick that frame plays, unless ticks are longer than frames.
-            const bool plays_it = block.rate().samples_until(block.start(), end.tick) == left;
+            const bool plays_it = block.along().samples_until(block.start(), end.tick) == left;
             due = std::max(due, end.tick + (plays_it ? 0 : 1));
         }
     }

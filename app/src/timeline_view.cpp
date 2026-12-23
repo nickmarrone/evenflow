@@ -41,9 +41,9 @@ ControlSpec row_height_control()
     return {.min = 0.0, .max = most_taller, .default_value = 0.0, .unit = "pt", .decimals = 0};
 }
 
-juce::String text_of(Tick tick, const engine::TimeSignature& signature)
+juce::String text_of(Tick tick, const engine::TempoMap& song)
 {
-    return position_text(tick, engine::Meter{.signature = signature});
+    return position_text(tick, song.meter_at(tick));
 }
 
 } // namespace
@@ -110,20 +110,20 @@ public:
 
     std::vector<PaintedPart> painted_parts() const override
     {
-        const auto signature = owner_.now_.signature;
+        const engine::TempoMap& song = owner_.now_.song;
         const engine::LoopRange loop = owner_.model_.loop_range();
         const auto range = loop_bounds();
         std::vector<PaintedPart> parts{
             {.role = "ruler", .name = "Position",
-             .value = text_of(owner_.now_.position, signature),
+             .value = text_of(owner_.now_.position, song),
              .bounds = getLocalBounds().withTrimmedTop(owner_.sizes_.loop_height)},
             {.role = "loop", .name = "Loop range",
-             .value = text_of(loop.start, signature) + " to " + text_of(loop.end, signature),
+             .value = text_of(loop.start, song) + " to " + text_of(loop.end, song),
              .bounds = range, .on = owner_.model_.loops()},
             {.role = "loop start", .name = "Start of the loop",
-             .value = text_of(loop.start, signature), .bounds = range.withWidth(5)},
+             .value = text_of(loop.start, song), .bounds = range.withWidth(5)},
             {.role = "loop end", .name = "End of the loop",
-             .value = text_of(loop.end, signature),
+             .value = text_of(loop.end, song),
              .bounds = range.withLeft(range.getRight() - 5)}};
         for (const layout::Mark& mark : owner_.marks()) {
             if (!mark.label.empty()) {
@@ -766,7 +766,7 @@ public:
                 if (clip.with_grid) {
                     says.add("waits, as its track is with the Grid");
                 }
-                says.add("at " + text_of(clip.start, owner_.now_.signature));
+                says.add("at " + text_of(clip.start, owner_.now_.song));
                 const auto lasts = [&](double ticks) {
                     return utf8(clip_region::format_length(static_cast<Tick>(std::llround(ticks)),
                                                            owner_.now_.signature));
@@ -800,18 +800,18 @@ public:
             }
         }
         if (const auto time = time_bounds()) {
-            const auto& signature = owner_.now_.signature;
+            const engine::TempoMap& song = owner_.now_.song;
             const auto& span = *owner_.edits_.time();
             parts.push_back({.role = "time selection", .name = "Time selection",
-                             .value = text_of(span.from, signature) + " to "
-                                      + text_of(span.to, signature),
+                             .value = text_of(span.from, song) + " to "
+                                      + text_of(span.to, song),
                              .bounds = *time});
         }
         for (const TimelineEditor::Landing& landing : landings_) {
             if (const auto row = row_of(landing.track)) {
                 parts.push_back({.role = "landing", .name = owner_.rows_[*row].name,
-                                 .value = text_of(landing.start, owner_.now_.signature) + " to "
-                                          + text_of(landing.end, owner_.now_.signature),
+                                 .value = text_of(landing.start, owner_.now_.song) + " to "
+                                          + text_of(landing.end, owner_.now_.song),
                                  .bounds = span_of(landing.start, landing.end, bounds_of_row(*row))
                                                .getSmallestIntegerContainer()});
             }
@@ -819,8 +819,8 @@ public:
         for (const TimelineEditor::Ghost& ghost : owner_.edits_.ghosts()) {
             if (const auto row = row_of(ghost.track)) {
                 parts.push_back({.role = "landing", .name = owner_.rows_[*row].name,
-                                 .value = text_of(ghost.start, owner_.now_.signature) + " to "
-                                          + text_of(ghost.end, owner_.now_.signature),
+                                 .value = text_of(ghost.start, owner_.now_.song) + " to "
+                                          + text_of(ghost.end, owner_.now_.song),
                                  .bounds = span_of(ghost.start, ghost.end, bounds_of_row(*row))
                                                .getSmallestIntegerContainer()});
             }
@@ -1576,8 +1576,8 @@ double TimelineView::time_width() const
 
 std::vector<layout::Mark> TimelineView::marks() const
 {
-    return look_.in_time ? layout::time_marks(look_.sight, time_width(), now_.tempo)
-                         : layout::bar_marks(look_.sight, time_width(), now_.signature);
+    return look_.in_time ? layout::time_marks(look_.sight, time_width(), now_.song)
+                         : layout::song_marks(look_.sight, time_width(), now_.song);
 }
 
 Tick TimelineView::snapped(Tick tick) const
@@ -1783,11 +1783,11 @@ LaneRows::Surroundings TimelineView::lane_surroundings()
                      .step = [this] { return edits_.step(look_.sight); },
                      .position_text =
                          [this](Tick tick) {
-                             return clip_region::format_position(tick, now_.signature);
+                             return clip_region::format_position(tick, now_.song);
                          },
                      .position_of =
                          [this](const std::string& text) {
-                             return clip_region::parse_position(text, now_.signature);
+                             return clip_region::parse_position(text, now_.song);
                          },
                      .value_text = {},
                      .value_of = {},
@@ -2164,7 +2164,7 @@ void TimelineView::timerCallback()
         moved_by_hand_ = 0.0;
     }
     follow();
-    if (now_.tempo != before.tempo || now_.signature != before.signature) {
+    if (!(now_.song == before.song)) {
         time_moved();
     } else if (now_.position != before.position) {
         place_line();

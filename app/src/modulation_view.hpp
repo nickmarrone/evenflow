@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "clip_curves.hpp"
 #include "control_cell.hpp"
 #include "modulated_control.hpp"
 #include "painted_parts.hpp"
@@ -47,7 +48,7 @@ class ModulationView final : public juce::Component,
                              private juce::Timer,
                              private juce::AsyncUpdater {
 public:
-    ModulationView(ModulationModel& model, PresetsModel& presets);
+    ModulationView(ModulationModel& model, PresetsModel& presets, ClipCurvesModel& curves);
     ~ModulationView() override;
 
     ModulationView(const ModulationView&) = delete;
@@ -169,6 +170,8 @@ private:
     OutputTrace trace_{model_};
     EnvelopeShape envelope_;
     WaveformPicker waveforms_;
+    // What the selected clip has for Clip Modulation (UI-129).
+    ClipCurves clip_curve_;
     StepDisplay step_display_;
     ControlCell step_value_{"Step", ModulationModel::step_control()};
     ControlCell step_count_{"Count",

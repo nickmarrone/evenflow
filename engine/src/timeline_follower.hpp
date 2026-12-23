@@ -39,7 +39,8 @@ public:
     void join(const TransportBlock& block, Tick tick, std::size_t frame, const TimelineRuns& runs,
               ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Gets ready what the Timeline has at `at`, to start there in `lead` frames.
-    static void look_to(const TickPosition& at, const TickRate& rate, std::size_t lead,
+    static void look_to(const TickPosition& at, const SongRate& rate,
+                        const std::optional<LoopRange>& loop, std::size_t lead,
                         const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Whether there is something to get ready for that.
     [[nodiscard]] static bool takes_time(const TimelineRuns& runs, Tick at) noexcept
@@ -53,10 +54,10 @@ private:
     void go_on(const TransportBlock& block, Tick from, const TimelineRuns& runs,
                ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Whether what sounds is `run` where it is to be, `into` it.
-    [[nodiscard]] bool is_right(const TimelineRun& run, const Into& into, const TickRate& rate,
+    [[nodiscard]] bool is_right(const TimelineRun& run, const Into& into, const SongRate& rate,
                                 const ClipPlayer& sound) const noexcept EVENFLOW_REALTIME;
     void start(const TimelineRun& run, std::size_t frame, Tick tick, const Into& into,
-               const TickRate& rate, std::size_t since,
+               const SongRate& rate, std::size_t since,
                ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     void stop(std::size_t frame, Tick tick, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
 

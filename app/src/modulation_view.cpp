@@ -168,9 +168,11 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
 
 // ---- The tab --------------------------------------------------------------------------
 
-ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
-    : model_(model), presets_(presets)
+ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
+                               ClipCurvesModel& curves)
+    : model_(model), presets_(presets), clip_curve_(curves, {}, engine::ModulatorId{})
 {
+    clip_curve_.on_message = [this](std::string message) { done(std::move(message)); };
     setWantsKeyboardFocus(true); // for the keys of Copy and Duplicate
     make_head();
     make_steps();
@@ -212,7 +214,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets)
     }
     for (juce::Component* const picture : std::initializer_list<juce::Component*>{
              &trace_, &envelope_, &waveforms_, &step_display_, &shift_left_, &shift_right_,
-             &step_value_, &step_count_}) {
+             &step_value_, &step_count_, &clip_curve_}) {
         settings_.addChildComponent(picture);
     }
 
@@ -586,6 +588,7 @@ std::optional<ModulationView::SelectedModulator> ModulationView::selected_modula
     look_in(view_.sequencers);
     look_in(view_.followers);
     look_in(view_.randoms);
+    look_in(view_.clip_modulations);
     return found;
 }
 
@@ -743,6 +746,10 @@ void ModulationView::show_pictures()
     const auto kind = model_.kind_of(engine::ModulationSource{shown->id});
     const auto colour = parts::to_juce(look::source_colour(kind));
     trace_.follow(shown->id, shown->modulator->on ? colour : parts::to_juce(look::muted));
+    if (shown->modulator->of_clips()) {
+        clip_curve_.set_source(shown->id);
+        clip_curve_.refresh();
+    }
     if (const auto* const lfo = selected_in(view_.lfos, view_)) {
         waveforms_.show(lfo->settings().waveform);
     }
@@ -918,8 +925,13 @@ void ModulationView::show_move_menu()
     }
     juce::Component::SafePointer<ModulationView> self(this);
     juce::PopupMenu menu;
+    if (shown->modulator->of_clips()) {
+        menu.addSectionHeader("Its curves are in this track's clips");
+    }
     for (const auto& owner : view_.owners) {
-        menu.addItem(utf8(owner.name), owner.target != shown->target, owner.target == shown->target,
+        menu.addItem(utf8(owner.name),
+                     owner.target != shown->target && !shown->modulator->of_clips(),
+                     owner.target == shown->target,
                      [self, target = shown->target, id = shown->id, to = owner.target] {
                          if (self != nullptr) {
                              self->done(self->model_.move_modulator(target, id, to));
@@ -983,6 +995,14 @@ void add_modulator_items(juce::PopupMenu& menu, juce::Component& owner, Modulati
                 done((model.*what)(target));
             }
         });
+    }
+    if (model.takes_clip_modulation(target)) {
+        menu.addItem("Clip Modulation", model.can_add_clip_modulation(target), false,
+                     [self, &model, target, done] {
+                         if (self != nullptr) {
+                             done(model.add_clip_modulation(target));
+                         }
+                     });
     }
 }
 
@@ -1102,6 +1122,7 @@ void ModulationView::layout_settings()
     see(waveforms_, lfo);
     see(envelope_, envelope);
     see(trace_, modulator != nullptr && !envelope && !steps);
+    see(clip_curve_, modulator != nullptr && modulator->of_clips());
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
              &step_display_, &step_value_, &step_count_, &shift_left_, &shift_right_}) {
         see(*part, steps);
@@ -1177,6 +1198,13 @@ void ModulationView::layout_settings()
     }
     if (envelope) {
         bottom = std::max(bottom, envelope_.getBottom());
+    }
+    if (clip_curve_.isVisible()) {
+        const int height = std::clamp(settings_view_.getHeight() - bottom - 10,
+                                      ClipCurves::row_height + ClipCurves::least_curve,
+                                      ClipCurves::row_height + 140);
+        clip_curve_.setBounds(area.getX(), bottom + 6, area.getWidth(), height);
+        bottom += height + 10;
     }
     about_.setBounds(area.getX(), bottom + 2, area.getWidth(), 40);
     if (modulator == nullptr) {

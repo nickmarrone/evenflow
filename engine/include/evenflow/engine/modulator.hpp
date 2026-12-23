@@ -31,8 +31,24 @@ struct EffectSetting;
 enum class ModulatorId : std::uint64_t {};
 enum class TrackId : std::uint64_t; // project.hpp
 
+// Clip Modulation (CLM-1): it puts out what the clip that its track plays has for it
+// (ClipCurve), and 0 without one. Only among an Audio or MIDI Track's own Modulators.
+struct ClipModulation {
+    // How many a track may have.
+    static constexpr std::size_t most = 8;
+
+    template <typename Self, typename Settings>
+    static void describe(Self&, Settings&)
+    {
+    }
+
+    friend bool operator==(const ClipModulation&, const ClipModulation&) = default;
+};
+inline void check_settings(const ClipModulation&) noexcept {}
+
 // What a Modulator is.
-using ModulatorKind = std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator>;
+using ModulatorKind =
+    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation>;
 
 // MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
 // synced or held, which nothing starts, has one all the same.
@@ -121,6 +137,11 @@ struct Modulator {
         return std::get_if<RandomModulator>(&kind);
     }
 
+    [[nodiscard]] bool of_clips() const noexcept
+    {
+        return std::holds_alternative<ClipModulation>(kind);
+    }
+
     // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20): an
     // envelope's is (ENV-1), and a follower's (FOL-1).
     [[nodiscard]] constexpr bool unipolar() const noexcept
@@ -133,10 +154,11 @@ struct Modulator {
 
 // The word for its kind in the file, and the name a new one is given a number
 // after: "lfo" and "LFO", "envelope" and "Envelope", "step_sequencer" and
-// "Sequencer", "follower" and "Follower", "random" and "Random".
+// "Sequencer", "follower" and "Follower", "random" and "Random", "clip_modulation" and "Clip
+// Modulation".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
-// What its tag starts with (MOD-23): L, E, Q, F or R.
+// What its tag starts with (MOD-23): L, E, Q, F, R or C.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.

@@ -5,6 +5,7 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -35,10 +36,11 @@ public:
     constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
                              std::uint32_t frames, Tick first_tick, Tick end_tick,
                              const Events& events, const Meter& meter = {},
-                             const std::optional<LoopRange>& loop = {}) noexcept
+                             const std::optional<LoopRange>& loop = {},
+                             const TempoMap* song = nullptr) noexcept
         : playing_(playing), start_(start), rate_(rate), frames_(frames),
           first_tick_(first_tick), end_tick_(end_tick), events_(events),
-          meter_(meter), loop_(loop)
+          meter_(meter), loop_(loop), song_(song)
     {
     }
 
@@ -64,6 +66,10 @@ public:
     [[nodiscard]] constexpr TickPosition start() const noexcept { return start_; }
     // The sample rate and tempo for the whole block.
     [[nodiscard]] constexpr TickRate rate() const noexcept { return rate_; }
+    // The same, and as it goes on from there: along the song where that changes its tempo
+    // (TMP-1), if it is the song's tempo that counts.
+    [[nodiscard]] constexpr SongRate along() const noexcept { return {rate_, song_}; }
+    [[nodiscard]] constexpr const TempoMap* song() const noexcept { return song_; }
     [[nodiscard]] constexpr std::uint32_t frames() const noexcept { return frames_; }
     // The bars, for the whole block (TR-13).
     [[nodiscard]] constexpr const Meter& meter() const noexcept { return meter_; }
@@ -97,6 +103,7 @@ private:
     Events events_;
     Meter meter_;
     std::optional<LoopRange> loop_;
+    const TempoMap* song_;
 };
 
 // The transport as last reported by the audio thread, for display. The
@@ -197,6 +204,16 @@ public:
     }
     void go_round() noexcept EVENFLOW_REALTIME;
 
+    // Before process(): the tempos and time signatures of the song (TMP-1, TMP-8), which must
+    // stay until the next call. Where there is more than the first of a kind, it is as the
+    // song has it at each place, and what is set or changed is not heard.
+    void set_song(const TempoMap* song) noexcept EVENFLOW_REALTIME { song_ = song; }
+    // Where in `block`, which it has just returned, the song has another tempo or time
+    // signature than where it starts: there the block is to end (TMP-3), with end_before()
+    // and process_rest().
+    [[nodiscard]] std::optional<Tick> next_change(const TransportBlock& block) const noexcept
+        EVENFLOW_REALTIME;
+
     // Where it is to go while it plays, until jump_now().
     [[nodiscard]] std::optional<Tick> jump_waits() const noexcept { return jump_to_; }
     // Before process(): the block it starts plays from there, its first sample on that tick.
@@ -235,6 +252,12 @@ private:
     [[nodiscard]] double behind(const IncomingClock::Position& source) const noexcept
         EVENFLOW_REALTIME;
     void publish(Tempo tempo) noexcept EVENFLOW_REALTIME;
+    // Takes tempo and bars from the song, where that has changes.
+    void follow_song() noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool tempo_of_song() const noexcept EVENFLOW_REALTIME
+    {
+        return song_ != nullptr && song_->changes_tempo() && !follows_;
+    }
     // Plays from the position, at `rate_`.
     [[nodiscard]] TransportBlock advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
     // The range that will bring it back, from `first_tick` on.
@@ -286,6 +309,7 @@ private:
     std::optional<Tick> jump_to_{};
     bool jumps_now_ = false;
     std::optional<LoopRange> loop_{};
+    const TempoMap* song_ = nullptr;
     // The tick it has played on from since it was last somewhere else.
     Tick came_from_ = 0;
     Meter meter_;

@@ -31,6 +31,11 @@ struct CopiedClips {
     [[nodiscard]] std::size_t count() const noexcept;
 };
 
+// How many parameters the clip has Clip Automation for (CLA-1).
+[[nodiscard]] std::size_t automation_in(const engine::TimelineClip& clip) noexcept;
+// What to say when so many of these are not on the track that it went to (CLA-6); nothing for
+// none.
+[[nodiscard]] std::string left_behind(std::size_t parameters);
 // What to say when so many of them found no track of their kind; nothing for none.
 [[nodiscard]] std::string left_out(std::size_t clips);
 

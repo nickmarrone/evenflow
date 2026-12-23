@@ -807,6 +807,23 @@ TEST_CASE("Followers are added and set from their panel",
     app.wait_for(listed("Follower 1"));
 }
 
+TEST_CASE("Clip Modulation is added to a track, set and mapped", "[ui][CLM-1][CLM-2][UI-90]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_source(app, "Clip Modulation", "Clip Modulation 1");
+    app.wait_value(in_view("Clip Modulation name"), "Clip Modulation 1");
+    app.set(in_view("slider:Level"), "80");
+    app.wait_value(in_view("slider:Level"), "80%");
+    app.set(in_view("slider:Bias"), "-20");
+    app.wait_value(in_view("slider:Bias"), "-20%");
+    map(app, "Clip Modulation 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    app.click(in_view("Remove Clip Modulation 1"));
+    app.wait_gone(listed("Clip Modulation 1"));
+    app.press("ctrl+z");
+    app.wait_for(listed("Clip Modulation 1"));
+}
+
 TEST_CASE("A mapping that cannot be in time with its follower says how late it is",
           "[ui][FOL-8][UI-37]")
 {

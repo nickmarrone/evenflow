@@ -143,7 +143,9 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                      .performance = performance_,
                      .meter_slot_frames = meter_slot_frames_};
     // How far stretched clips move on in their clips with each frame (AUD-10).
-    const double ticks_per_frame = transport.rate().ticks_per_sample();
+    const Pace pace = Pace(transport.rate(), transport.song(), transport.start(),
+                           transport.loop())
+                          .further(first);
     // What modulates, and every value it moves, before anything uses one.
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
@@ -195,7 +197,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         });
         const auto pass = [&](MixPass from, MixPass to) noexcept EVENFLOW_REALTIME {
             graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-                graph.mix_tracks(stage, bus, first, frames, fade_frames_, ticks_per_frame, from,
+                graph.mix_tracks(stage, bus, first, frames, fade_frames_, pace, from,
                                  to);
             });
             graphs.for_each(
@@ -207,7 +209,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         // The tracks with a chain that needs rounds go through those first.
         bool any = false;
         graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
-            any = graph.begin_chains(stage, bus, first, frames, fade_frames_, ticks_per_frame)
+            any = graph.begin_chains(stage, bus, first, frames, fade_frames_, pace)
                   || any;
         });
         if (any) {

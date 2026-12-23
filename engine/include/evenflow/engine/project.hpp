@@ -17,6 +17,7 @@
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -179,6 +180,8 @@ struct AudioClip {
 
     // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
     std::vector<ClipAutomation> automation{};
+    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
+    std::vector<ClipCurve> curves{};
 
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
@@ -250,6 +253,8 @@ struct MidiClip {
     std::optional<TimeSignature> time_signature{};
     // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
     std::vector<ClipAutomation> automation{};
+    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
+    std::vector<ClipCurve> curves{};
 
     // Where the region ends: `end`, or the clip's length.
     [[nodiscard]] Tick region_end() const noexcept { return end.value_or(length); }
@@ -349,9 +354,9 @@ struct TimelineClip {
     [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
     // How long it plays: in ticks if by_ticks(), else in frames of its file.
     [[nodiscard]] std::int64_t plays_for() const noexcept;
-    // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
+    // The first tick after it in `song`, without regard to what comes next (TLN-5). A file
     // that is missing and not stretched counts as one of 48 kHz.
-    [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+    [[nodiscard]] Tick end(const TempoMap& song) const noexcept;
     // Makes the fades no longer than it is: the fade in goes first.
     void limit_fades() noexcept;
 
@@ -702,8 +707,11 @@ public:
     // Counts the tracks, Slots, clips, notes and names, not the audio.
     [[nodiscard]] std::size_t bytes_beyond(const ProjectSnapshot& other) const;
 
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
-    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    [[nodiscard]] TimeSignature time_signature() const noexcept
+    {
+        return tempo_map_.signatures().front().signature;
+    }
     // The same document but for these, which a Scene that starts sets without an edit
     // (GRID-46).
     [[nodiscard]] ProjectSnapshot with_tempo(Tempo tempo) const;
@@ -724,8 +732,7 @@ private:
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
     std::vector<AutomationLane> lanes_;
-    Tempo tempo_;
-    TimeSignature time_signature_;
+    TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;
@@ -771,12 +778,23 @@ public:
     // The Project's tempo (TR-4), 120 BPM until set. The Transport plays the
     // tempo it is given; this is the value saved with the Project, which the
     // app hands to the Transport when the Project opens.
-    [[nodiscard]] Tempo tempo() const noexcept { return tempo_; }
-    void set_tempo(Tempo tempo) noexcept { tempo_ = tempo; }
+    // It is the first of the tempo changes (TMP-1).
+    [[nodiscard]] Tempo tempo() const noexcept { return tempo_map_.tempos().front().tempo; }
+    void set_tempo(Tempo tempo);
 
-    // The Project's one time signature (TR-5), 4/4 until set. The engine plays
+    // The tempo and the time signature all through the Timeline (TMP-1, TMP-8).
+    [[nodiscard]] const TempoMap& tempo_map() const noexcept { return tempo_map_; }
+    // Throw std::invalid_argument for those that changes_refusal() refuses. Everything stays
+    // at its tick (TMP-4).
+    void set_tempo_changes(std::vector<TempoChange> changes);
+    void set_signature_changes(std::vector<SignatureChange> changes);
+
+    // The Project's time signature (TR-5), 4/4 until set: the first of its changes. The engine plays
     // it once handed the Project with Engine::update().
-    [[nodiscard]] TimeSignature time_signature() const noexcept { return time_signature_; }
+    [[nodiscard]] TimeSignature time_signature() const noexcept
+    {
+        return tempo_map_.signatures().front().signature;
+    }
     // Throws std::invalid_argument unless the signature is valid
     // (TimeSignature::valid()); the Project is then unchanged.
     void set_time_signature(TimeSignature signature);
@@ -1583,7 +1601,19 @@ public:
                              AutomationPoints points,
                              std::optional<Tick> length = std::nullopt);
     [[nodiscard]] const std::vector<ClipAutomation>& clip_automation(ClipId clip) const;
-    // Whether any clip has some for the Destination.
+    // Gives the clip, in a Slot or on the Timeline, these points for a Clip Modulation Source of
+    // its own Track (CLM-1) in place of what it had; none takes them away. Their values are from
+    // -1 to 1. The `length` is as in set_clip_automation().
+    void set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints points,
+                        std::optional<Tick> length = std::nullopt);
+    [[nodiscard]] const std::vector<ClipCurve>& clip_curves(ClipId clip) const;
+    // The Track's Sources of that kind, in their order.
+    [[nodiscard]] std::vector<ModulatorId> clip_modulation(TrackId track) const;
+    // Whether one can still be added there: to an Audio or MIDI Track with fewer than
+    // ClipModulation::most.
+    [[nodiscard]] bool can_add_clip_modulation(TrackId track) const noexcept;
+    ModulatorId add_clip_modulation(TrackId track);
+    // Whether any clip has Clip Automation for the Destination.
     [[nodiscard]] bool has_clip_automation(const ModulationDestination& destination) const noexcept;
 
     // ---- Controls in Perform (PRJ-43) ---------------------------------------
@@ -1687,9 +1717,14 @@ private:
     // The clip in the Slot has come from another Track: its Clip Automation is of the same
     // settings here, without that of what this Track does not have (CLA-6).
     void settle_clip_automation(Slot& slot, TrackId track);
-    // The clip's Clip Automation, with what is not in the document any more or no longer on the
-    // Track left out.
+    // Leaves out of all clips the Clip Automation and the curves of what is not in the document
+    // any more, or no longer on their Track.
     void drop_loose_clip_automation();
+    // Clip Modulation stays on an Audio or MIDI Track with room for it: throws otherwise.
+    void require_room(const ModulatorKind& kind, const ModulatorOwner& owner) const;
+    // The curves are of the Track's own Sources, as those of a clip that has come to it: in
+    // their order, with those that are missing added (CLM-4).
+    void settle_clip_curves(std::vector<ClipCurve>& curves, TrackId track);
     // Copies the Lanes that `copy_of` gives another Destination, which has none yet.
     void copy_lanes(const std::vector<AutomationLane>& originals,
                     const std::function<std::optional<ModulationDestination>(
@@ -1763,8 +1798,7 @@ private:
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
     std::vector<AutomationLane> lanes_;
-    Tempo tempo_;
-    TimeSignature time_signature_;
+    TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;

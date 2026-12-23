@@ -118,11 +118,40 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     } else if (launch_waits_ && clock->running()) {
         start_playing(clock);
     }
+    follow_song();
     rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo_, frames));
 
     events_.starts = playing_ && starts_;
     events_.launches_wait = launch_waits_;
     return advance(frames);
+}
+
+void Transport::follow_song() noexcept EVENFLOW_REALTIME
+{
+    if (tempo_of_song()) {
+        tempo_ = song_->tempo_at(position_.tick);
+        rate_ = TickRate(rate_.sample_rate(), tempo_);
+    }
+    if (song_ != nullptr && song_->changes_signature()) {
+        meter_ = song_->meter_at(next_tick_);
+    }
+}
+
+std::optional<Tick> Transport::next_change(const TransportBlock& block) const noexcept
+    EVENFLOW_REALTIME
+{
+    if (!block.playing() || song_ == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<Tick> next;
+    if (tempo_of_song()) {
+        next = song_->next_step(block.start().tick);
+    }
+    if (song_->changes_signature()) {
+        const std::optional<Tick> bar = song_->next_signature(block.first_tick());
+        next = next && bar ? std::min(next, bar) : next ? next : bar;
+    }
+    return next && *next < block.end_tick() ? next : std::nullopt;
 }
 
 TransportBlock Transport::advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME
@@ -137,7 +166,7 @@ TransportBlock Transport::advance(std::uint32_t frames) noexcept EVENFLOW_REALTI
     }
     publish(tempo_);
     return TransportBlock(playing_, start, rate_, frames, first_tick, next_tick_, events_, meter_,
-                          loop_from(first_tick));
+                          loop_from(first_tick), tempo_of_song() ? song_ : nullptr);
 }
 
 std::optional<LoopRange> Transport::loop_from(Tick first_tick) const noexcept EVENFLOW_REALTIME
@@ -170,7 +199,7 @@ TransportBlock Transport::end_before(const TransportBlock& block, Tick tick) noe
     position_ = rate_.advance(block.start(), frames);
     next_tick_ = tick;
     TransportBlock first(playing_, block.start(), rate_, frames, block.first_tick(), tick, events_,
-                         meter_, block.loop());
+                         meter_, block.loop(), block.song());
     if (frames > 0) {
         events_ = {}; // told
     }
@@ -180,7 +209,7 @@ TransportBlock Transport::end_before(const TransportBlock& block, Tick tick) noe
 bool Transport::change(std::optional<Tempo> tempo,
                        const std::optional<TimeSignature>& signature) noexcept EVENFLOW_REALTIME
 {
-    if (signature) {
+    if (signature && (song_ == nullptr || !song_->changes_signature())) {
         // Unless the user has just set another, which comes with the next block.
         std::int32_t taken = taken_signature_;
         if (requested_signature_.compare_exchange_strong(taken, packed(*signature),
@@ -189,7 +218,7 @@ bool Transport::change(std::optional<Tempo> tempo,
         }
         change_time_signature(*signature);
     }
-    if (!tempo || follows_) {
+    if (!tempo || follows_ || tempo_of_song()) {
         return false;
     }
     std::int32_t taken = taken_tempo_;
@@ -204,6 +233,7 @@ bool Transport::change(std::optional<Tempo> tempo,
 
 TransportBlock Transport::process_rest(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
+    follow_song();
     return advance(frames);
 }
 

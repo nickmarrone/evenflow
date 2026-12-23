@@ -2,6 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
+#include "clip_curves.hpp"
 #include "control_cell.hpp"
 #include "named_row.hpp"
 #include "next_action_editor.hpp"
@@ -41,7 +42,7 @@ public:
     // The least height that shows every setting.
     static constexpr int preferred_height = 224;
 
-    ClipView(ClipModel& model, NoteEditorModel& notes);
+    ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& curves);
     ~ClipView() override;
 
     ClipView(const ClipView&) = delete;
@@ -150,6 +151,8 @@ private:
         friend bool operator==(const Part&, const Part&) = default;
     };
     void select_part(std::optional<Part> part);
+    // How time lies in the picture of the clip, for the curve under it.
+    [[nodiscard]] std::optional<ClipCurves::Scale> scale();
 
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
@@ -196,6 +199,8 @@ private:
     void show_menu(juce::PopupMenu& menu, juce::Component& under);
 
     ClipModel& model_;
+    NoteEditorModel& notes_;
+    ClipCurvesModel& curves_model_;
     ClipModel::View view_;
     std::string message_;
 
@@ -257,6 +262,8 @@ private:
     juce::TextButton link_file_{"Link file..."};
     juce::TextButton search_folder_{"Search a folder..."};
     NoteEditorView editor_;
+    // Under the waveform or the notes (UI-129).
+    ClipCurves curves_;
 };
 
 } // namespace evenflow::app

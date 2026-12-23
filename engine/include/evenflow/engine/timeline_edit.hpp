@@ -9,6 +9,7 @@
 
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 
 #include <cstddef>
 #include <functional>
@@ -25,37 +26,56 @@ struct ClipReach {
     Tick last = 0;
     friend bool operator==(const ClipReach&, const ClipReach&) = default;
 };
-[[nodiscard]] ClipReach reach_of(const TimelineClip& clip, Tempo tempo);
+[[nodiscard]] ClipReach reach_of(const TimelineClip& clip, const TempoMap& song);
 
 // The clip from `start` to `end`, which are held to its reach; none if nothing would be left.
 // An edge given as it is stays exactly where it is, also one between two ticks (TLN-3).
 [[nodiscard]] std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start,
-                                                     Tick end, Tempo tempo);
+                                                     Tick end, const TempoMap& song);
 
 // The clip where it is, with what it plays moved on by `by` ticks, or back (TED-6), as far as
 // there is something to play.
-[[nodiscard]] TimelineClip slipped(const TimelineClip& clip, Tick by, Tempo tempo);
+[[nodiscard]] TimelineClip slipped(const TimelineClip& clip, Tick by, const TempoMap& song);
 
 // Takes what is from `from` up to `to` out of a Timeline (TED-4): a clip that is all in there
 // goes, one that is partly in there is trimmed, and one that reaches past both ends becomes
 // two, of which the second gets its id from `new_id`.
-void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, Tempo tempo,
+void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, const TempoMap& song,
                 const std::function<ClipId()>& new_id);
 
 // Whether `next` goes on exactly where `clip` leaves off, so that they play as one (TLN-8).
-[[nodiscard]] bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, Tempo tempo);
+[[nodiscard]] bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song);
 
 // What an edge that was cut does without: its fade, and at the end the crossfade.
 void cut_start(TimelineClip& clip) noexcept;
 void cut_end(TimelineClip& clip) noexcept;
 
 // Whether `next` begins where `clip` ends, to the sample.
-[[nodiscard]] bool clips_touch(const TimelineClip& clip, const TimelineClip& next, Tempo tempo);
+[[nodiscard]] bool clips_touch(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song);
 
 // How far the crossfade from `clips[n]` into the one after it goes to either side of the cut
 // (TED-13): half its length, or less where there is no more audio or another clip would be
 // reached. 0 for none.
 [[nodiscard]] Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n,
-                                   Tempo tempo);
+                                   const TempoMap& song);
+
+// What a clip plays over its length: from `start` up to its end, or round its loop. In the ticks
+// of ClipAutomation, but for the two below.
+struct ClipPath {
+    Tick start = 0;
+    bool loops = false;
+    Tick loop_begin = 0;
+    Tick loop_end = 0;
+    double per_tick = 1.0; // of those in a tick of the Timeline, where the tempo stays
+    Tick lasts = 0;        // ticks of the Timeline
+    // Those of the curves at so many ticks of the Timeline from its position, and back.
+    [[nodiscard]] double curve_at(double on) const;
+    [[nodiscard]] double on_at(double curve) const;
+
+    // For a clip that plays at its own speed while the tempo changes.
+    std::optional<TempoMap> song{};
+    Tick position = 0;
+};
+[[nodiscard]] ClipPath path_of(const TimelineClip& clip, const TempoMap& song);
 
 } // namespace evenflow::engine

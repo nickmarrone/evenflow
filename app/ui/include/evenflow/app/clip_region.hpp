@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/tempo_map.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -75,6 +76,10 @@ struct Outcome {
 // the start, "3.2" the second beat of the third bar). Ticks into the beat
 // follow when there are any ("3.2.20160").
 [[nodiscard]] std::string format_position(engine::Tick tick, const engine::TimeSignature& signature);
+// The same of a place in the song, whose bars can change (TMP-8).
+[[nodiscard]] std::string format_position(engine::Tick tick, const engine::TempoMap& song);
+[[nodiscard]] std::optional<engine::Tick> parse_position(std::string_view text,
+                                                         const engine::TempoMap& song);
 // Accepts what format_position() writes, "3" for a bar, and a beat past the
 // bar's last ("1.5" in 4/4 is "2.1"). Nothing for anything else, or for a
 // position before the start of the clip (a bar or beat of 0).

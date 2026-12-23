@@ -365,9 +365,13 @@ void TransportBar::show_state()
     clock_.setText(lost ? "Clock lost" : "Clock", juce::dontSendNotification);
     clock_.setColour(juce::Label::textColourId, parts::to_juce(lost ? look::warning : look::ink));
     // The clock's tempo is not the Project's (SYNC-10).
-    const double bpm = (follows_clock_ ? state.tempo : project_.tempo()).bpm();
+    const double bpm = (follows_clock_ || project_.tempo_map().changes_tempo() ? state.tempo
+                                                                                 : project_.tempo())
+                           .bpm();
     tempo_.follow(bpm);
-    const engine::TimeSignature signature = project_.time_signature();
+    const engine::TimeSignature signature = project_.tempo_map().changes_signature()
+                                                ? state.meter.signature
+                                                : project_.time_signature();
     numerator_.follow(signature.numerator);
     denominator_.follow(signature.denominator);
     const auto chosen = std::ranges::find(quantizations_, grid_.launch_quantization());

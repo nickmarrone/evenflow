@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -348,4 +349,36 @@ TEST_CASE("Notes are heard as they are worked on, once preview is on", "[ui][MID
     app.click({"Chain", "Instrument head", "Fold " + test_instrument});
     app.wait_until({"Chain", "component:Instrument", "meter:Level"}, "shows the note",
                    [](const Part& part) { return part.value != "silent"; });
+}
+
+TEST_CASE("A clip's curve is under its notes, and stays there as they are zoomed",
+          "[ui][UI-129][CLA-3]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 1.1);
+    const Path note = in_editor("note:C4 at 1.00");
+    app.wait_for(note);
+    app.click({"component:Clip", "+ Clip Automation"});
+    app.pick({"Pan"});
+    const Path curve{"component:Clip", "Points: Pan"};
+    app.wait_for(curve);
+    const auto over = [&] {
+        return app.part(note).x - app.part(curve).x;
+    };
+    app.double_click_at(curve, {over(), 10});
+    const Path point{"component:Clip", "Points: Pan", "point:1.2"};
+    app.wait_for(point);
+    const auto together = [&] {
+        const Look now = app.look();
+        const auto notes_there = now.find(note);
+        const auto points_there = now.find(point);
+        return !notes_there.empty() && !points_there.empty()
+               && std::abs(notes_there[0].x - points_there[0].centre().x) <= 1;
+    };
+    app.wait_until("the point is under the note", together);
+    const int before = over();
+    app.scroll(notes, 1, "ctrl");
+    app.wait_until(note, "is elsewhere", [&](const Part&) { return over() != before; });
+    app.wait_until("the point is still under the note", together);
 }

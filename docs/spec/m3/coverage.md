@@ -114,29 +114,29 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | CLA-1 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp`, `app/control_modulation_test.cpp` |
-| CLA-2 | `engine/clip_automation_test.cpp`; Clip Modulation not built yet: #427 |
-| CLA-3 | Not built yet: #428 |
+| CLA-2 | `engine/clip_automation_test.cpp`, `engine/clip_modulation_test.cpp` |
+| CLA-3 | `ui/clip_view_test.cpp`, `app/clip_curves_model_test.cpp` |
 | CLA-4 | `engine/clip_automation_test.cpp`, `plugins/parameter_modulation_test.cpp` |
-| CLA-5 | Not built yet: #428 |
+| CLA-5 | `engine/clip_automation_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_curves_model_test.cpp` |
 | CLA-6 | `engine/clip_automation_test.cpp`, `app/grid_model_test.cpp` |
-| CLM-1 | Not built yet: #427 |
-| CLM-2 | Not built yet: #427 |
-| CLM-3 | Not built yet: #427 |
-| CLM-4 | Not built yet: #427 |
-| CLM-5 | Not built yet: #427 |
+| CLM-1 | `engine/clip_modulation_test.cpp`, `app/clip_modulation_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| CLM-2 | `engine/clip_modulation_test.cpp`, `ui/modulation_view_test.cpp` |
+| CLM-3 | `engine/clip_modulation_test.cpp` |
+| CLM-4 | `engine/clip_modulation_test.cpp` |
+| CLM-5 | `engine/clip_modulation_test.cpp`, `app/clip_modulation_model_test.cpp` |
 
 ## Tempo and time signature over time
 
 | Requirement | Checked by |
 |---|---|
-| TMP-1 | Not built yet: #429 |
-| TMP-2 | Not built yet: #429 |
-| TMP-3 | Not built yet: #429 |
-| TMP-4 | Not built yet: #429 |
-| TMP-5 | Not built yet: #429 |
-| TMP-6 | Not built yet: #429 |
-| TMP-7 | Not built yet: #429 |
-| TMP-8 | Not built yet: #429 |
+| TMP-1 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-2 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-3 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp` |
+| TMP-4 | `engine/tempo_changes_test.cpp` |
+| TMP-5 | `engine/tempo_changes_test.cpp` |
+| TMP-6 | `engine/tempo_changes_test.cpp` |
+| TMP-7 | `engine/tempo_changes_test.cpp` |
+| TMP-8 | `engine/tempo_map_test.cpp`, `engine/tempo_changes_test.cpp`, `app/timeline_layout_test.cpp`, `app/clip_region_test.cpp` |
 | TMP-9 | Not built yet: #430 |
 | TMP-10 | Not built yet: #430 |
 | TMP-11 | Not built yet: #430 |
@@ -192,7 +192,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-126 | `app/lanes_model_test.cpp`, `app/timeline_layout_test.cpp`, `ui/lanes_test.cpp` |
 | UI-127 | `ui/lanes_test.cpp` |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-129 | `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp`; curves not built yet: #428 |
+| UI-129 | `app/clip_model_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |

@@ -80,6 +80,24 @@ struct ClipAutomation {
     friend bool operator==(const ClipAutomation&, const ClipAutomation&) = default;
 };
 
+// The curve that a clip, in a Slot or on the Timeline, has for a Clip Modulation Source of its
+// Track (CLM-1): what that puts out while the clip plays.
+struct ClipCurve {
+    // What a point's value may be, and how it is on the travel.
+    static constexpr DestinationRange range{.min = -1.0, .max = 1.0, .smoothed = false};
+
+    ModulatorId source{};
+    // As those of ClipAutomation, at least one.
+    std::shared_ptr<const AutomationPoints> points;
+    std::optional<Tick> length{};
+
+    friend bool operator==(const ClipCurve& a, const ClipCurve& b)
+    {
+        return a.source == b.source && a.length == b.length
+               && (a.points == b.points || *a.points == *b.points);
+    }
+};
+
 // Whether a Destination of this kind can have a Lane (AUT-2): not a voice's pitch, which has no
 // value of its own.
 [[nodiscard]] bool can_be_automated(const ModulationDestination& destination) noexcept;
@@ -93,6 +111,8 @@ struct ClipAutomation {
 [[nodiscard]] double travel_at(const AutomationPoints& points, const DestinationRange& range,
                                Tick tick) noexcept;
 
+// Why these cannot be the points of a curve whatever it is of: their order, and how they bend.
+[[nodiscard]] std::optional<std::string> order_refusal(const AutomationPoints& points);
 // Why these cannot be the points of its Lane; none where they can. The Destination is in the
 // Project.
 [[nodiscard]] std::optional<std::string> points_refusal(const Project& project,

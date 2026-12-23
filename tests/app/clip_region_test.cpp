@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace region = evenflow::app::clip_region;
 using evenflow::engine::TimeSignature;
@@ -273,4 +274,20 @@ TEST_CASE("Positions in an unstretched clip are seconds into the file", "[app][A
     for (const std::int64_t frames : {std::int64_t{0}, std::int64_t{48000}, std::int64_t{123 * 48}}) {
         CHECK(region::parse_seconds(region::format_seconds(frames, 48000), 48000) == frames);
     }
+}
+
+TEST_CASE("A place in the song is written and read by the bars that it has there", "[app][TMP-8]")
+{
+    constexpr evenflow::engine::Tick quarter = evenflow::engine::ticks_per_quarter_note;
+    const evenflow::engine::TempoMap song(
+        std::vector<evenflow::engine::TempoChange>{{}},
+        std::vector<evenflow::engine::SignatureChange>{
+            {}, {.tick = 9 * quarter, .signature = {.numerator = 3, .denominator = 4}}});
+    CHECK(region::format_position(8 * quarter, song) == "3.1");
+    CHECK(region::format_position(9 * quarter, song) == "4.1");
+    CHECK(region::format_position(13 * quarter + 5, song) == "5.2.5");
+    for (const evenflow::engine::Tick tick : {evenflow::engine::Tick{0}, 8 * quarter, 9 * quarter, 13 * quarter + 5}) {
+        CHECK(region::parse_position(region::format_position(tick, song), song) == tick);
+    }
+    CHECK_FALSE(region::parse_position("0.1", song));
 }

@@ -13,6 +13,22 @@ std::size_t CopiedClips::count() const noexcept
     return all;
 }
 
+std::size_t automation_in(const engine::TimelineClip& clip) noexcept
+{
+    return (clip.clip ? clip.clip->automation : clip.midi_clip->automation).size();
+}
+
+std::string left_behind(std::size_t parameters)
+{
+    if (parameters == 0) {
+        return {};
+    }
+    return parameters == 1
+               ? "One parameter's automation in the clip stayed behind: the track does not have it."
+               : "The automation of " + std::to_string(parameters)
+                     + " parameters in the clip stayed behind: the track does not have them.";
+}
+
 std::string left_out(std::size_t clips)
 {
     if (clips == 0) {

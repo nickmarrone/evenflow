@@ -210,6 +210,19 @@ public:
         [[nodiscard]] const engine::Follower& settings() const { return *modulator.follower(); }
     };
 
+    // Clip Modulation (CLM-1), of which only these are set here: its curves are the clips'.
+    static constexpr std::array clip_modulation_controls{engine::ModulatorSetting::level,
+                                                         engine::ModulatorSetting::bias};
+    struct ClipModulationView {
+        engine::ModulatorId id{};
+        Target target;
+        std::string name; // "Clip Modulation 1", ... unless renamed
+        engine::Modulator modulator;
+        // Its output now, -1 to 1, after Level and Bias; none until it is heard.
+        std::optional<double> output;
+        std::array<ControlModulation, clip_modulation_controls.size()> modulation{};
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -298,6 +311,7 @@ public:
         std::vector<SequencerView> sequencers;
         std::vector<FollowerView> followers;
         std::vector<RandomView> randoms;
+        std::vector<ClipModulationView> clip_modulations;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -432,6 +446,16 @@ public:
     std::string shift_steps(const Target& target, engine::ModulatorId sequencer, int by);
     // The click on one of its settings while mapping (MOD-19).
     std::string click_sequencer_setting(engine::ModulatorId sequencer, SequencerSetting setting);
+
+    // ---- Clip Modulation (CLM-1 to CLM-5) -------------------------------------
+
+    // Whether the target is an Audio or MIDI Track, and whether that has room for one more.
+    [[nodiscard]] bool takes_clip_modulation(const Target& target) const;
+    [[nodiscard]] bool can_add_clip_modulation(const Target& target) const;
+    // Adds one after the target's others, and selects it.
+    std::string add_clip_modulation(const Target& target);
+    // The click on its Level or Bias while mapping (MOD-19).
+    std::string click_clip_modulation_setting(engine::ModulatorId modulator, std::size_t setting);
 
     // ---- Followers (FOL-1 to FOL-8) -------------------------------------------
 

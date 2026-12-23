@@ -256,3 +256,31 @@ TEST_CASE("Looking at the Timeline changes no sample of the sound", "[app][UI-12
     CHECK(*std::ranges::max_element(alone) > 0.1F);
     CHECK(played(true) == alone);
 }
+
+TEST_CASE("Clips and the position are shown by the tempos and bars of their place",
+          "[app][UI-122][TMP-4][TMP-8]")
+{
+    Rig rig;
+    const auto file = rig.sources.write(
+        "second.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(48'000, 0.5F)}));
+    const ClipId clip = rig.project.import_audio_clip(rig.audio, 0, file).id;
+    rig.project.set_clip_stretch(clip, false);
+    rig.project.copy_to_timeline(clip, rig.audio, 0);
+    rig.project.copy_to_timeline(clip, rig.audio, 4 * bar);
+    // 120 BPM, and 240 from the fifth bar on, which are bars of 3/4.
+    rig.project.set_tempo_changes({{.tick = 0, .tempo = Tempo::from_bpm(120.0)},
+                                   {.tick = 4 * bar, .tempo = Tempo::from_bpm(240.0)}});
+    rig.project.set_signature_changes(
+        {{}, {.tick = 4 * bar, .signature = {.numerator = 3, .denominator = 4}}});
+    rig.hand_over();
+    rig.run(480);
+    const auto clips = rig.timeline.clips(*rig.grid.track_position(rig.audio), 0, 20 * bar);
+    REQUIRE(clips.size() == 2);
+    CHECK(std::abs(clips[0].end - 2 * quarter) <= 2);
+    CHECK(std::abs(clips[1].end - (4 * bar + 4 * quarter)) <= 2);
+    CHECK(rig.timeline.now().signature == TimeSignature{});
+    rig.timeline.locate(5 * bar);
+    rig.run(480);
+    CHECK(rig.timeline.now().signature == TimeSignature{.numerator = 3, .denominator = 4});
+    CHECK(rig.timeline.now().song == rig.project.tempo_map());
+}

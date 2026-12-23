@@ -29,7 +29,7 @@ FindPanel::FindPanel()
     field_.setFont(parts::font(16.0F));
     dress_field(field_, true);
     field_.setTextToShowWhenEmpty("A track, Scene, clip or device", parts::to_juce(look::muted));
-    field_.onTextChange = [this] { search(); };
+    field_.onTextChange = [this] { catch_up(); };
     field_.addKeyListener(this);
     addAndMakeVisible(field_);
     keep_focus_away(list_);
@@ -85,9 +85,17 @@ void FindPanel::resized()
     list_.setBounds(area);
 }
 
+void FindPanel::catch_up()
+{
+    if (field_.getText() != searched_) {
+        search();
+    }
+}
+
 void FindPanel::search()
 {
-    found_ = on_search ? on_search(field_.getText().toStdString()) : std::vector<Found>{};
+    searched_ = field_.getText();
+    found_ = on_search ? on_search(searched_.toStdString()) : std::vector<Found>{};
     list_.updateContent();
     list_.repaint();
     if (found_.empty()) {
@@ -102,6 +110,7 @@ void FindPanel::search()
 
 bool FindPanel::keyPressed(const juce::KeyPress& key, juce::Component*)
 {
+    catch_up(); // the field tells of what was typed only after the next key, if that is fast
     const int row = list_.getSelectedRow();
     if (key == juce::KeyPress::escapeKey) {
         close();

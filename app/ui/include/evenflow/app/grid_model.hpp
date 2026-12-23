@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -222,6 +223,11 @@ public:
     // Puts clips into the Slots from that one on: those of one track below each other, and
     // the next track's on the next track of their kind. Selects the first. Returns why not.
     std::string put_clips(const CopiedClips& clips, std::size_t track, std::size_t scene);
+    // What ranges its automation has is asked of plugins and CV outputs; without it, of none.
+    void set_surroundings(std::function<engine::DestinationSurroundings()> around)
+    {
+        around_ = std::move(around);
+    }
     // The same from the Slot that is selected.
     std::string paste_clips(const CopiedClips& clips);
     // The Stretch mode an imported audio clip starts in (AUD-31): High quality
@@ -557,6 +563,11 @@ private:
     std::string remark_; // take_remark()
     engine::Project& project_;
     engine::Engine& engine_;
+    std::function<engine::DestinationSurroundings()> around_;
+    // The automation that came along with a clip of the Timeline is its Clip Automation now
+    // (CLA-5). Returns how much of it the track does not have.
+    std::size_t take_automation(const CopiedClips::Row& row, const engine::TimelineClip& clip,
+                                engine::ClipId put, engine::TrackId track);
 };
 
 } // namespace evenflow::app

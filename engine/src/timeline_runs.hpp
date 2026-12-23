@@ -24,7 +24,7 @@ namespace evenflow::engine {
 // that is not active or has no file is left out (TLN-9). Whether clips that are not
 // stretched touch is up to the tempo.
 [[nodiscard]] std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips,
-                                                     Tempo tempo);
+                                                     const TempoMap& song);
 
 // Those, with what is heard of them in their crossfades (TED-13): each begins where the
 // crossfade into it does, and the one before goes on to where that ends.
@@ -35,7 +35,13 @@ struct CrossfadedClip {
     bool gives_way = false; // there is one out of it
 };
 [[nodiscard]] std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips,
-                                                          Tempo tempo);
+                                                          const TempoMap& song);
+
+// The clips of `timeline` that `joined` is made of, of which `placed` is what is heard, with
+// crossfades. None if they have no curve (CLM-1).
+[[nodiscard]] std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
+                                               const TimelineClip& joined,
+                                               const TimelineClip& placed, const TempoMap& song);
 
 // One of those, to be played from `start`.
 struct TimelineRun {

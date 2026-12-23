@@ -579,6 +579,32 @@ void add_follower(Table& table, const ModulationModel::FollowerView& follower)
     number(engine::ModulatorSetting::bias);
 }
 
+void add_clip_modulation(Table& table, const ModulationModel::ClipModulationView& shown)
+{
+    ModulationModel& model = table.model;
+    const auto id = shown.id;
+    for (std::size_t n = 0; n < shown.modulation.size(); ++n) {
+        const std::size_t setting = ModulationModel::clip_modulation_controls[n];
+        const bool level = setting == engine::ModulatorSetting::level;
+        const auto units = [setting](double value) {
+            return ModulationModel::follower_control_from_setting(setting, value);
+        };
+        table.number(
+            level ? "Level" : "Bias", ModulationModel::follower_control(setting),
+            units(level ? shown.modulator.level : shown.modulator.bias),
+            level ? "Level: how far the clips' curves go, for all its mappings (double-click to "
+                    "reset)"
+                  : "Bias: moves the clips' curves up or down (double-click to reset)",
+            [&model, id, setting](double value, Gesture gesture) {
+                return model.set_setting(id, setting, value / 100.0, gesture);
+            });
+        table.moved(shown.modulation[n], units, [&model, id, setting] {
+            return model.click_clip_modulation_setting(id, setting);
+        });
+        table.column();
+    }
+}
+
 template <class Views>
 auto selected(const Views& views, const ModulationModel::View& view)
 {
@@ -609,6 +635,9 @@ std::vector<SourceSetting> source_settings(ModulationModel& model,
         add_follower(table, *follower);
     } else if (const auto random = selected(view.randoms, view); random != view.randoms.end()) {
         add_random(table, *random, view.per_voice);
+    } else if (const auto of_clips = selected(view.clip_modulations, view);
+               of_clips != view.clip_modulations.end()) {
+        add_clip_modulation(table, *of_clips);
     } else if (const auto macro = selected(view.macros, view); macro != view.macros.end()) {
         const auto id = macro->id;
         table.number("Value", ModulationModel::macro_control(macro->default_value), macro->value,

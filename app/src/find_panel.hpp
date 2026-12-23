@@ -50,8 +50,10 @@ private:
     juce::String getNameForRow(int row) override;
     void listBoxItemClicked(int row, const juce::MouseEvent& event) override;
     void search();
+    void catch_up(); // unless what is typed has been searched for
     void go(int row);
 
+    juce::String searched_;
     juce::TextEditor field_;
     juce::ListBox list_{"Found", this};
     std::vector<Found> found_;

@@ -14,6 +14,7 @@
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
+#include <functional>
 #include <cstdint>
 
 namespace evenflow::engine {
@@ -65,5 +66,16 @@ enum class AutomationShape : std::uint8_t {
 // the same, else the same places on the travel.
 [[nodiscard]] AutomationPoints converted(AutomationPoints points, const DestinationRange& from,
                                          const DestinationRange& to);
+
+// Puts such a part after what `points` have before `at`, whose last value holds up to there.
+void append_part(AutomationPoints& points, const AutomationPoints& part, Tick at);
+// With each point at `to` of its tick, which keeps their order. Of several that come to one tick
+// the first and the last stay; what comes before tick 0 is at 0.
+[[nodiscard]] AutomationPoints with_ticks(AutomationPoints points,
+                                          const std::function<Tick(Tick)>& to);
+// Points that go round in `length` ticks, as they are from `by` ticks on: what was at `by` is
+// at 0.
+[[nodiscard]] AutomationPoints turned_by(const AutomationPoints& points,
+                                         const DestinationRange& range, Tick length, Tick by);
 
 } // namespace evenflow::engine

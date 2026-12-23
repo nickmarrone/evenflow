@@ -3,11 +3,11 @@
 // Clip Automation (CLA-1 to CLA-6): in the document, and as it is heard against values worked
 // out by a plain, slow reference from the points.
 
-#include "output_tap.hpp"
-#include "timeline_rig.hpp"
+#include "clip_curves.hpp"
 
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/automation_player.hpp>
+#include <evenflow/engine/automation_span.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -26,115 +26,10 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace evenflow::test::timeline;
+using namespace evenflow::test::clips;
 using Catch::Approx;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
-
-namespace {
-
-const AutomationPoints rise{{.tick = 0, .value = -20.0}, {.tick = bar, .value = 0.0}};
-
-// An Audio Track and a MIDI Track, each with a clip in its first Slot.
-struct Song {
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path()};
-    TrackId audio = project.add_audio_track("Audio");
-    TrackId notes = project.add_midi_track("Notes");
-    ClipId sound{};
-    ClipId clip = project.create_midi_clip(notes, 0).id;
-
-    Song()
-    {
-        const auto file = sources.write(
-            "one.wav", float_wav_file(static_cast<std::uint32_t>(rate),
-                                      {std::vector<float>(4 * static_cast<std::size_t>(rate), 0.1F)}));
-        sound = project.import_audio_clip(audio, 0, file, true).id;
-        project.set_clip_anchors(
-            sound, {{.sample = 0, .tick = 0},
-                    {.sample = 4 * static_cast<std::size_t>(rate), .tick = 2 * bar}});
-        project.set_clip_source_tempo(sound, Tempo::from_bpm(120.0));
-        project.set_clip_tick_region(sound, 0, 2 * bar);
-    }
-};
-
-// The value at a place in a clip that plays `per_frame` ticks in a frame: a point's own on the
-// first frame at or after it.
-double value_at(const AutomationPoints& points, double place, double per_frame)
-{
-    const double early = 1.0e-5;
-    std::size_t passed = 0;
-    while (passed < points.size() && static_cast<double>(points[passed].tick) <= place + early) {
-        ++passed;
-    }
-    if (passed == 0) {
-        return points.front().value;
-    }
-    const AutomationPoint& a = points[passed - 1];
-    const double after = place - static_cast<double>(a.tick);
-    if (passed == points.size() || a.hold || after < per_frame - early) {
-        return a.value;
-    }
-    const AutomationPoint& b = points[passed];
-    return a.value
-           + bent(after / static_cast<double>(b.tick - a.tick), a.curve) * (b.value - a.value);
-}
-
-double round_loop(double place, double begin, double end)
-{
-    while (place >= end - 1.0e-5) {
-        place -= end - begin;
-    }
-    return place;
-}
-
-// Two CV levels on a Track, which show what becomes of their values on every sample.
-struct Levels {
-    static constexpr double span = 10.0;
-
-    TempFolder folder;
-    Project project{folder.path()};
-    Engine engine;
-    evenflow::test::Tap tap{engine};
-    std::size_t block = 0;
-    LoopbackDevice device;
-    std::array<DeviceId, 2> levels{};
-
-    explicit Levels(std::uint32_t frames)
-        : block(frames), device(tap, {.sample_rate = static_cast<double>(rate),
-                       .max_block_frames = frames,
-                       .input_channels = 4,
-                       .output_channels = 4,
-                       .midi_output_ports = 1})
-    {
-        engine.set_cv_outputs({{"One", 2, span}, {"Two", 3, span}});
-    }
-    ~Levels() { device.stop(); }
-
-    void put_on(TrackId track)
-    {
-        levels = {project.add_device(track, CvLevelDevice{.output = "One", .level_volts = 1.0}),
-                  project.add_device(track, CvLevelDevice{.output = "Two", .level_volts = -1.0})};
-    }
-    void update() { engine.update(project); }
-    void run(std::size_t frames)
-    {
-        for (std::size_t done = 0; done < frames; done += block) {
-            device.step(block);
-        }
-    }
-    [[nodiscard]] double volts(std::size_t level, std::size_t frame) const
-    {
-        return static_cast<double>(tap.output(2 + level, frame)) * span;
-    }
-    [[nodiscard]] ModulationDestination level(std::size_t n) const
-    {
-        return CvLevelDestination{levels[n]};
-    }
-};
-
-} // namespace
 
 TEST_CASE("A clip in a Slot has Clip Automation for what is on its own track", "[engine][CLA-1]")
 {
@@ -664,4 +559,125 @@ TEST_CASE("From clip to clip a value goes over in a few milliseconds, but not in
         INFO("frame " << n);
         REQUIRE(jumped[n] == Approx(wanted));
     }
+}
+
+namespace {
+
+// A clip in the first Slot of its track, with automation of both levels.
+ClipId make_clip(Levels& rig, evenflow::test::TempFolder& sources, int kind, TrackId& track)
+{
+    Project& project = rig.project;
+    ClipId clip{};
+    if (kind == 0) {
+        track = project.add_midi_track("Notes");
+        clip = project.create_midi_clip(track, 0).id;
+        project.set_midi_clip_length(clip, 2 * bar);
+        // It begins inside its loop.
+        project.set_midi_clip_region(clip, quarter, 2 * bar);
+        project.set_midi_clip_loop(clip, true, quarter / 3, 3 * quarter + 77);
+    } else {
+        track = project.add_audio_track("Audio");
+        const auto file = sources.write(
+            "one.wav",
+            float_wav_file(static_cast<std::uint32_t>(rate),
+                           {std::vector<float>(4 * static_cast<std::size_t>(rate), 0.1F)}));
+        clip = project.import_audio_clip(track, 0, file, true).id;
+        project.set_clip_stretch(clip, kind == 1);
+        if (kind == 1) {
+            project.set_clip_tick_region(clip, quarter, 5 * quarter);
+        } else {
+            project.set_clip_region(clip, 10'000, 130'000);
+        }
+    }
+    rig.put_on(track);
+    project.set_launch_quantization(LaunchQuantization{});
+    project.set_clip_automation(clip, rig.level(0),
+                                {{.tick = 0, .value = -5.0, .curve = 0.6},
+                                 {.tick = 2 * quarter, .value = 4.0},
+                                 {.tick = 2 * quarter, .value = 1.0, .hold = true},
+                                 {.tick = 3 * quarter, .value = -2.0},
+                                 {.tick = 6 * quarter, .value = 9.0}});
+    project.set_clip_automation(clip, rig.level(1),
+                                {{.tick = 0, .value = 0.0}, {.tick = quarter, .value = 5.0}},
+                                quarter + 131);
+    return clip;
+}
+
+} // namespace
+
+TEST_CASE("A clip with Clip Automation sounds the same after it is copied to the Timeline",
+          "[engine][CLA-5]")
+{
+    const int kind = GENERATE(0, 1, 2);
+    const bool and_back = GENERATE(false, true);
+    CAPTURE(kind, and_back);
+    const Tempo tempo = Tempo::from_bpm(97.3);
+    evenflow::test::TempFolder sources;
+    const auto play = [&](Levels& rig, TrackId track, std::optional<ClipId> launched) {
+        rig.project.set_tempo(tempo);
+        rig.engine.transport().set_tempo(tempo);
+        rig.update();
+        REQUIRE(rig.engine.transport().play());
+        rig.run(1'000);
+        if (launched) {
+            REQUIRE(rig.engine.launch_clip(track, *launched));
+        }
+        rig.run(300'000);
+    };
+
+    Levels grid(441);
+    TrackId track{};
+    const ClipId launched = make_clip(grid, sources, kind, track);
+    play(grid, track, launched);
+
+    Levels other(441);
+    const ClipId clip = make_clip(other, sources, kind, track);
+    other.project.set_tempo(tempo);
+    Project& project = other.project;
+    TimelineClip copy = project.as_on_timeline(clip);
+    const auto parts = automation_in(project, {}, copy);
+    REQUIRE(parts.size() == 2);
+    const ClipId placed = project.place_clip(track, copy, bar);
+    const Tick end = project.track(track).timeline.front().end(tempo);
+    for (const LanePart& part : parts) {
+        put_automation(project, {}, part.destination, bar, end, part.points);
+    }
+    std::int64_t lasts = frame_of(end, 0, tempo) - frame_of(bar, 0, tempo);
+    if (and_back) {
+        // What the Lanes have goes back into a Slot.
+        const TimelineClip there = project.as_on_timeline(placed);
+        const auto lanes = automation_of(project, {}, track, bar, end);
+        const ClipId back = project.put_in_slot(track, 1, there);
+        for (const LanePart& lane : lanes) {
+            project.set_clip_automation(back, lane.destination,
+                                        for_clip(project, {}, lane, 0, there));
+        }
+        project.remove_clip(placed);
+        for (const LanePart& lane : lanes) {
+            project.set_automation(lane.destination, {});
+        }
+        play(other, track, back);
+    } else {
+        play(other, track, std::nullopt);
+    }
+
+    const std::int64_t starts = frame_of(bar, 0, tempo);
+    CAPTURE(starts, lasts);
+    REQUIRE(lasts > 50'000);
+    // Places on the Timeline are whole ticks, and there are more than three of them in a frame;
+    // where a level jumps the frame may be the next.
+    std::int64_t apart = 0;
+    for (std::int64_t n = starts; n < starts + lasts - 2; ++n) {
+        const auto frame = static_cast<std::size_t>(n);
+        INFO("frame " << n - starts);
+        for (const std::size_t level : {0U, 1U}) {
+            if (std::abs(grid.volts(level, frame) - other.volts(level, frame)) > 2.0e-3) {
+                ++apart;
+                REQUIRE(std::min(std::abs(grid.volts(level, frame + 1) - other.volts(level, frame)),
+                                 std::abs(grid.volts(level, frame) - other.volts(level, frame + 1)))
+                        < 2.0e-3);
+            }
+        }
+    }
+    CHECK(apart < 8);
 }

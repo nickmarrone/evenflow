@@ -193,11 +193,16 @@ void TrackLaunches::Since::advance(std::size_t by, double ticks_per_frame) noexc
     frames += by;
 }
 
-Into TrackLaunches::Since::in(std::size_t ahead, double ticks_per_frame) const noexcept
+Into TrackLaunches::Since::in(std::size_t ahead, const Pace& pace) const noexcept
     EVENFLOW_REALTIME
 {
     Since then = *this;
-    then.advance(ahead, ticks_per_frame);
+    if (pace.changes()) {
+        then.ticks += pace.after(static_cast<double>(ahead)).ticks;
+        then.frames += ahead;
+    } else {
+        then.advance(ahead, pace.now());
+    }
     return {.ticks = then.ticks + static_cast<double>(then.elapsed) * then.rate,
             .frames = then.frames};
 }
@@ -351,7 +356,7 @@ void TrackLaunches::nudge_clip(const ClipNode& clip, const TransportBlock& block
         const double into =
             inside(sound.place() + static_cast<double>(nudge_) - plan->start_tick, *plan);
         sound.nudge(Into{.ticks = into}, static_cast<double>(nudge_));
-        Into since = since_.in(0, rate);
+        Into since = since_.in(0, Pace(rate));
         since.ticks += static_cast<double>(nudge_);
         since_ = {.ticks = since.ticks < 0.0 ? into : since.ticks, .frames = since.frames};
         find_end(at, plan->start_tick + into);
@@ -430,7 +435,7 @@ std::optional<TrackLaunches::Due> TrackLaunches::next_due(const TransportBlock& 
     }
     if (playing_.by_frames) {
         const std::int64_t left = std::max<std::int64_t>(playing_.frames_left, 0);
-        TickPosition then = block.rate().advance(block.start(), left);
+        TickPosition then = block.along().advance(block.start(), left);
         return Due{.tick = then.tick + (then.fraction > 0 ? 1 : 0),
                    .frame = left < block.frames() ? static_cast<std::size_t>(left) : not_due};
     }
@@ -455,7 +460,7 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
     } else if (takes_over(clip, at)) {
         into = std::holds_alternative<MidiClipNode>(clip.content)
                    ? Into{.ticks = static_cast<double>(at.tick - since_.tick)}
-                   : since_.in(0, rate);
+                   : since_.in(0, Pace(rate));
     } else {
         since_ = {.rate = rate, .tick = at.tick};
     }
@@ -657,15 +662,21 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
         waits_left_ = std::max<Tick>(waiting_.tick - block.end_tick(), 0);
     }
     const auto frames_to = [&](Tick tick) noexcept EVENFLOW_REALTIME {
-        // At this tempo.
         return std::max<std::int64_t>(
-            block.rate().samples_until(block.start(), tick) - block.frames(), 0);
+            block.along().samples_until(block.start(), tick) - block.frames(), 0);
+    };
+    // A Scene's own tempo counts where the song has no changes.
+    const auto pace_at = [&](const std::optional<Tempo>& tempo) noexcept EVENFLOW_REALTIME {
+        return tempo && block.song() == nullptr
+                   ? std::optional<Pace>(
+                         TickRate(block.rate().sample_rate(), *tempo).ticks_per_sample())
+                   : std::nullopt;
     };
     const ClipNode* ahead = nullptr;
     std::optional<double> place;
     Due due;
     std::int64_t lead = preparation_frames;
-    double rate = 0.0; // the same as now
+    std::optional<Pace> pace; // or as the song goes on
     if (const std::optional<Due> next = next_due(block)) {
         next_left_ = std::max<Tick>(next->tick - block.end_tick(), 0);
         const ClipNode* const clip = playing_.drawn.kind == NextActionNode::Choice::Kind::launch
@@ -699,9 +710,7 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
             lead = left;
             ahead = clip;
             due.tick = coming_.tick;
-            rate = coming_.tempo ? TickRate(block.rate().sample_rate(), *coming_.tempo)
-                                             .ticks_per_sample()
-                                       : 0.0;
+            pace = pace_at(coming_.tempo);
         }
     }
     if (waiting_.kind == Action::Kind::launch && !waiting_.held) {
@@ -711,9 +720,7 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
             ahead = find_clip(clips, waiting_.clip);
             place = waiting_.place;
             due.tick = waiting_.tick;
-            rate = waiting_.tempo ? TickRate(block.rate().sample_rate(), *waiting_.tempo)
-                                              .ticks_per_sample()
-                                        : 0.0;
+            pace = pace_at(waiting_.tempo);
         }
     }
     if (ahead == nullptr) {
@@ -721,12 +728,14 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
         return;
     }
     due.frame = block.frames() + static_cast<std::size_t>(lead);
+    const Pace after_block =
+        Pace(block.rate(), block.song(), block.start(), block.loop()).later(block.frames());
     sound.get_ready(ClipPlayer::Ahead{
         .clip = ahead->id,
         .lead = static_cast<std::size_t>(lead),
-        .rate = rate,
+        .pace = pace,
         .into = place                     ? into_place(*ahead, *place)
-                : takes_over(*ahead, due) ? since_.in(static_cast<std::size_t>(lead), since_.rate)
+                : takes_over(*ahead, due) ? since_.in(static_cast<std::size_t>(lead), after_block)
                                           : Into{}});
 }
 

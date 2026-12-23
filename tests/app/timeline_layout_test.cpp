@@ -6,7 +6,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::app::timeline_layout;
@@ -125,4 +127,43 @@ TEST_CASE("Rows have room under them for their lanes", "[app][UI-121][UI-126]")
     CHECK(rows.content_height() == without.content_height() + 90);
     CHECK(rows.at(rows.y(2) - 10) == 1U); // the room belongs to the row before
     CHECK(Rows({48, 100, 60}, {0, 0, 0}) == without);
+}
+
+TEST_CASE("The ruler counts bars and seconds along a song that changes", "[app][TMP-8][UI-122]")
+{
+    constexpr evenflow::engine::Tick four_four = 4 * evenflow::engine::ticks_per_quarter_note;
+    const evenflow::engine::TimeSignature three{.numerator = 3, .denominator = 4};
+    // Bars of 4/4 up to the second beat of the third, then 3/4; from there on twice as fast.
+    const evenflow::engine::Tick turn = 2 * four_four + evenflow::engine::ticks_per_quarter_note;
+    const evenflow::engine::TempoMap song(
+        std::vector<evenflow::engine::TempoChange>{
+            {}, {.tick = turn, .tempo = evenflow::engine::Tempo::from_bpm(240)}},
+        std::vector<evenflow::engine::SignatureChange>{{}, {.tick = turn, .signature = three}});
+    const Sight sight{.first = 0.0, .zoom = 24.0};
+    std::vector<std::pair<double, std::string>> numbers;
+    for (const Mark& mark : song_marks(sight, 700.0, song)) {
+        if (!mark.label.empty() && mark.label.find('.') == std::string::npos) {
+            numbers.emplace_back(mark.x, mark.label);
+        }
+    }
+    // A bar of 4/4 has 96 points. The third is too short for its number and that of the next.
+    const std::vector<std::pair<double, std::string>> expected{
+        {0.0, "1"}, {96.0, "2"}, {216.0, "4"}, {288.0, "5"}, {360.0, "6"},
+        {432.0, "7"}, {504.0, "8"}, {576.0, "9"}, {648.0, "10"}};
+    std::erase_if(numbers, [](const auto& each) { return each.second == "3"; });
+    CHECK(numbers == expected);
+
+    // The seconds are half as close before the change as after it.
+    const auto times = time_marks(sight, 700.0, song);
+    const auto at = [&](const std::string& label) {
+        return std::ranges::find(times, label, &Mark::label)->x;
+    };
+    CHECK(at("0:02") - at("0:00") == Catch::Approx(96.0));
+    CHECK(at("0:08") - at("0:06") == Catch::Approx(192.0));
+
+    CHECK(to_line(turn + 10, four_four, song) == turn);
+    CHECK(to_line(turn - 10, four_four, song) == turn);
+    CHECK(to_line(turn + 3 * evenflow::engine::ticks_per_quarter_note + 9, three.ticks_per_bar(), song)
+          == turn + three.ticks_per_bar());
+    CHECK(to_line(four_four + 9, four_four, song) == four_four);
 }

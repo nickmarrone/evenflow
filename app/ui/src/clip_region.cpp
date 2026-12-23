@@ -169,9 +169,10 @@ Region whole(Region region) noexcept
 
 // ---- Text -------------------------------------------------------------------
 
-std::string format_position(Tick tick, const engine::TimeSignature& signature)
+namespace {
+
+std::string position_text(const engine::BarBeatTick& at)
 {
-    const engine::BarBeatTick at = engine::bar_beat_tick(std::max<Tick>(tick, 0), signature);
     std::string text = std::to_string(at.bar) + "." + std::to_string(at.beat);
     if (at.tick != 0) {
         text += "." + std::to_string(at.tick);
@@ -179,7 +180,8 @@ std::string format_position(Tick tick, const engine::TimeSignature& signature)
     return text;
 }
 
-std::optional<Tick> parse_position(std::string_view text, const engine::TimeSignature& signature)
+// The bar and the beat, from 1 on, and the ticks after that.
+std::optional<engine::BarBeatTick> parse_place(std::string_view text)
 {
     text = trimmed(text);
     std::vector<std::string_view> parts;
@@ -206,14 +208,53 @@ std::optional<Tick> parse_position(std::string_view text, const engine::TimeSign
     if (numbers[0] < 1 || (numbers.size() > 1 && numbers[1] < 1)) {
         return std::nullopt;
     }
-    Tick tick = (numbers[0] - 1) * signature.ticks_per_bar();
-    if (numbers.size() > 1) {
-        tick += (numbers[1] - 1) * signature.ticks_per_beat();
+    return engine::BarBeatTick{
+        .bar = numbers[0],
+        .beat = numbers.size() > 1
+                    ? static_cast<std::int32_t>(std::min<std::int64_t>(numbers[1], 1'000'000))
+                    : 1,
+        .tick = numbers.size() > 2 ? numbers[2] : 0};
+}
+
+Tick tick_of(const engine::BarBeatTick& at, const engine::Meter& meter)
+{
+    return meter.origin + (at.bar - 1 - meter.bars_before) * meter.signature.ticks_per_bar()
+           + (at.beat - 1) * meter.signature.ticks_per_beat() + at.tick;
+}
+
+} // namespace
+
+std::string format_position(Tick tick, const engine::TimeSignature& signature)
+{
+    return position_text(engine::bar_beat_tick(std::max<Tick>(tick, 0), signature));
+}
+
+std::string format_position(Tick tick, const engine::TempoMap& song)
+{
+    tick = std::max<Tick>(tick, 0);
+    return position_text(engine::bar_beat_tick(tick, song.meter_at(tick)));
+}
+
+std::optional<Tick> parse_position(std::string_view text, const engine::TimeSignature& signature)
+{
+    const auto at = parse_place(text);
+    return at ? std::optional(tick_of(*at, engine::Meter{.signature = signature})) : std::nullopt;
+}
+
+std::optional<Tick> parse_position(std::string_view text, const engine::TempoMap& song)
+{
+    const auto at = parse_place(text);
+    if (!at) {
+        return std::nullopt;
     }
-    if (numbers.size() > 2) {
-        tick += numbers[2];
+    // The bar is one of those that the last change before it counts.
+    engine::Meter meter = song.meter_at(0);
+    for (const engine::SignatureChange& change : song.signatures()) {
+        if (const engine::Meter& next = song.meter_at(change.tick); next.bars_before < at->bar) {
+            meter = next;
+        }
     }
-    return tick;
+    return tick_of(*at, meter);
 }
 
 std::string format_length(Tick ticks, const engine::TimeSignature& signature)

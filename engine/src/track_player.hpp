@@ -5,6 +5,7 @@
 // TrackLaunches while it is with the Grid (GRID-60), and ClipPlayer plays.
 
 #include "clip_player.hpp"
+#include "pace.hpp"
 #include "timeline_follower.hpp"
 #include "timeline_runs.hpp"
 #include "track_launches.hpp"
@@ -130,14 +131,14 @@ public:
     }
     // Then gets ready what the Timeline has at `at`, to which the transport goes in `lead`
     // frames, or where it stands (TR-15); nothing without. `anew` if that has changed.
-    void prepare_at(const std::optional<TickPosition>& at, const TickRate& rate, std::size_t lead,
-                    bool anew, const TrackClips& clips) noexcept EVENFLOW_REALTIME
+    void prepare_at(const std::optional<TickPosition>& at, const SongRate& rate, const std::optional<LoopRange>& loop,
+                    std::size_t lead, bool anew, const TrackClips& clips) noexcept EVENFLOW_REALTIME
     {
         if (anew) {
             sound_.drop_ready(ClipPlayer::jump_place);
         }
         if (at && clips.timeline != nullptr && !launches_.has_track()) {
-            TimelineFollower::look_to(*at, rate, lead, *clips.timeline, sound_);
+            TimelineFollower::look_to(*at, rate, loop, lead, *clips.timeline, sound_);
         } else {
             sound_.get_ready(std::nullopt, ClipPlayer::jump_place);
         }
@@ -153,7 +154,7 @@ public:
             return false;
         }
         const std::int64_t frames =
-            std::max<std::int64_t>(block.rate().samples_until(block.start(), *tick), 0);
+            std::max<std::int64_t>(block.along().samples_until(block.start(), *tick), 0);
         const std::int64_t left = std::max<std::int64_t>(frames - block.frames(), 0);
         if (left >= preparation_frames) {
             return false;
@@ -162,8 +163,8 @@ public:
             goes_back_ = tick;
             sound_.drop_ready(ClipPlayer::jump_place);
         }
-        TimelineFollower::look_to(block.rate().advance(block.start(), frames), block.rate(),
-                                  static_cast<std::size_t>(left), *clips.timeline, sound_);
+        TimelineFollower::look_to(block.along().advance(block.start(), frames), block.along(),
+                                  block.loop(), static_cast<std::size_t>(left), *clips.timeline, sound_);
         return true;
     }
     // Whether that takes some time, and whether it is done.
@@ -185,9 +186,9 @@ public:
     }
     void render_audio(const TrackClips& clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
-                      double ticks_per_frame) noexcept EVENFLOW_REALTIME
+                      const Pace& pace) noexcept EVENFLOW_REALTIME
     {
-        sound_.render_audio(clips, left, right, frames, fade_frames, ticks_per_frame);
+        sound_.render_audio(clips, left, right, frames, fade_frames, pace);
     }
     std::size_t steps_left(std::span<Stretcher*> into) const noexcept EVENFLOW_REALTIME
     {
@@ -200,7 +201,7 @@ public:
 
     // See ClipPlayer.
     [[nodiscard]] std::span<const ClipPart>
-    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+    parts(const TransportBlock& block, const TrackClips& clips, std::size_t first,
           std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
         EVENFLOW_REALTIME
     {

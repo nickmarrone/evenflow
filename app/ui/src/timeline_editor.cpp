@@ -171,7 +171,8 @@ Tick TimelineEditor::step(const timeline_layout::Sight& sight) const
             return all[*step_].first;
         }
     }
-    return timeline_layout::finest_step(sight, project_.time_signature());
+    return timeline_layout::finest_step(
+        sight, project_.tempo_map().meter_at(static_cast<Tick>(sight.first)).signature);
 }
 
 std::optional<Tick> TimelineEditor::near(Tick tick, const std::vector<ClipId>& but,
@@ -208,8 +209,7 @@ Tick TimelineEditor::snapped(Tick tick, const timeline_layout::Sight& sight) con
 
 Tick TimelineEditor::to_line(Tick tick, const timeline_layout::Sight& sight) const
 {
-    const Tick grid = step(sight);
-    return std::max<Tick>(tick + grid / 2, 0) / grid * grid;
+    return timeline_layout::to_line(tick, step(sight), project_.tempo_map());
 }
 
 Tick TimelineEditor::snapped_move(Tick by, const std::vector<Tick>& edges,
@@ -230,7 +230,8 @@ Tick TimelineEditor::snapped_move(Tick by, const std::vector<Tick>& edges,
         return (tick + half) / grid * grid;
     };
     if (to_lines) {
-        offer(rounded(edges.front() + by) - edges.front());
+        offer(timeline_layout::to_line(edges.front() + by, grid, project_.tempo_map())
+              - edges.front());
     } else {
         offer(rounded(by)); // each keeps its offset from the lines
     }
@@ -333,7 +334,7 @@ std::vector<TimelineEditor::Ghost> TimelineEditor::ghosts() const
             slid = slides(clip, drag_->by);
         } else {
             // As far as Project::trim_clip() would let it.
-            const engine::ClipReach reach = engine::reach_of(clip, project_.tempo());
+            const engine::ClipReach reach = engine::reach_of(clip, project_.tempo_map());
             const auto& timeline = project_.track(place->track).timeline;
             const auto at = std::ranges::find(timeline, one, &TimelineClip::id);
             if (drag_->grip == Grip::start) {
@@ -481,7 +482,7 @@ double TimelineEditor::fade_units_per_tick(const TimelineClip& clip) const
         return 1.0;
     }
     return engine::frames_per_tick(clip.clip->offline() ? 48'000 : clip.clip->audio->sample_rate(),
-                                   project_.tempo());
+                                   project_.tempo_map().tempo_at(clip.position));
 }
 
 void TimelineEditor::drag_fade(Tick to, bool free, const timeline_layout::Sight& sight)
@@ -531,7 +532,7 @@ std::string TimelineEditor::crossfade()
             const TimelineClip& clip = timeline[n];
             const TimelineClip& next = timeline[n + 1];
             if (clip.clip && is_selected(clip.id()) && (one || is_selected(next.id()))
-                && engine::clips_touch(clip, next, project_.tempo())) {
+                && engine::clips_touch(clip, next, project_.tempo_map())) {
                 cuts.push_back(clip.id());
                 all = all && clip.crossfade.has_value();
             }
@@ -673,7 +674,7 @@ CopiedClips TimelineEditor::copied()
                 }
                 if (auto part = engine::with_edges(clip, std::max(clip.position, time_->from),
                                                    std::min(end_of(clip), time_->to),
-                                                   project_.tempo())) {
+                                                   project_.tempo_map())) {
                     if (clip.position < time_->from) {
                         engine::cut_start(*part);
                     }
@@ -693,7 +694,7 @@ CopiedClips TimelineEditor::copied()
         for (std::size_t n = 0; n < row.clips.size(); ++n) {
             // A crossfade comes along with both of its clips (TED-14).
             if (n + 1 == row.clips.size()
-                || !engine::clips_touch(row.clips[n], row.clips[n + 1], project_.tempo())) {
+                || !engine::clips_touch(row.clips[n], row.clips[n + 1], project_.tempo_map())) {
                 row.clips[n].crossfade.reset();
             }
         }
@@ -774,7 +775,11 @@ std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
         // The last first, so that a crossfade finds the clip that it is to.
         const std::size_t before = placed.size();
         for (auto clip = clips.rows[n].clips.rbegin(); clip != clips.rows[n].clips.rend(); ++clip) {
-            placed.push_back(project_.place_clip(tracks[n], *clip, at + clip->position));
+            const ClipId put = project_.place_clip(tracks[n], *clip, at + clip->position);
+            placed.push_back(put);
+            // What it had in its Slot is the Lanes' now (CLA-5).
+            put_parts(engine::automation_in(project_, around(), *clip), clips.rows[n].track,
+                      tracks[n], at + clip->position, end_of(*find(put)));
         }
         std::reverse(placed.begin() + static_cast<std::ptrdiff_t>(before), placed.end());
         for (const CopiedClips::Row::Automation& one : clips.rows[n].automation) {
@@ -909,11 +914,24 @@ std::string TimelineEditor::put(const CopiedClips& clips, TrackId from, Tick at)
         return refused;
     }
     const std::size_t left = clips.count() - made.size();
+    std::size_t behind = 0;
+    for (std::size_t n = 0; n < made.size() && left == 0;) {
+        for (const CopiedClips::Row& row : clips.rows) {
+            for (const TimelineClip& clip : row.clips) {
+                const TrackId track = project_.find_clip(made[n++])->track;
+                for (const engine::LanePart& part :
+                     engine::automation_in(project_, around(), clip)) {
+                    behind += track == row.track || engine::on_track(part.destination, track) ? 0U
+                                                                                             : 1U;
+                }
+            }
+        }
+    }
     if (!made.empty()) {
         time_.reset();
         clips_ = std::move(made);
     }
-    return left_out(left);
+    return left > 0 ? left_out(left) : left_behind(behind);
 }
 
 std::vector<TimelineEditor::Landing>
@@ -978,7 +996,7 @@ std::string TimelineEditor::add_clip(TrackId id, Tick at, const std::optional<Ti
     }
     const Tick grid = step(sight);
     Tick from = span ? span->from : std::max<Tick>(at, 0) / grid * grid;
-    Tick to = span ? span->to : from + project_.time_signature().ticks_per_bar();
+    Tick to = span ? span->to : from + project_.tempo_map().meter_at(from).signature.ticks_per_bar();
     if (!span) {
         for (const TimelineClip& clip : track.timeline) {
             if (clip.position > at) {
@@ -1004,7 +1022,7 @@ std::string TimelineEditor::add_clip(TrackId id, Tick at, const std::optional<Ti
 
 Tick TimelineEditor::slides(const TimelineClip& clip, Tick by) const
 {
-    const TimelineClip there = engine::slipped(clip, by, project_.tempo());
+    const TimelineClip there = engine::slipped(clip, by, project_.tempo_map());
     if (clip.midi_clip) {
         return clip.midi_clip->loop ? by : clip.midi_clip->start - there.midi_clip->start;
     }
@@ -1018,7 +1036,8 @@ Tick TimelineEditor::slides(const TimelineClip& clip, Tick by) const
     const auto frames =
         static_cast<double>(audio.start) - static_cast<double>(there.clip->start);
     return static_cast<Tick>(
-        frames / engine::frames_per_tick(audio.audio->sample_rate(), project_.tempo()));
+        frames / engine::frames_per_tick(audio.audio->sample_rate(),
+                                           project_.tempo_map().tempo_at(there.position)));
 }
 
 const TimelineClip* TimelineEditor::find(ClipId clip) const
@@ -1029,7 +1048,7 @@ const TimelineClip* TimelineEditor::find(ClipId clip) const
 
 Tick TimelineEditor::end_of(const TimelineClip& clip) const
 {
-    return clip.end(project_.tempo());
+    return clip.end(project_.tempo_map());
 }
 
 std::vector<TrackId> TimelineEditor::tracks() const

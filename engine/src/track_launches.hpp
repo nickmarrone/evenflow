@@ -221,7 +221,7 @@ private:
 
         void advance(std::size_t by, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
         // In `ahead` more frames.
-        [[nodiscard]] Into in(std::size_t ahead, double ticks_per_frame) const noexcept
+        [[nodiscard]] Into in(std::size_t ahead, const Pace& pace) const noexcept
             EVENFLOW_REALTIME;
     };
     // Whether `clip`, started then, takes over the time of the one playing.

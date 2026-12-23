@@ -130,16 +130,16 @@ public:
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
                             }),
+          lanes_model_(session, engine, modulation_model_), curves_model_(session, lanes_model_),
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
-          modulation_(modulation_model_, presets),
-          clip_(clips, notes), scene_(session.grid()),
+          modulation_(modulation_model_, presets, curves_model_),
+          clip_(clips, notes, curves_model_), scene_(session.grid()),
           perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
           detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
           left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(mixer, grid, modulation_model_, scroll_),
           timeline_model_(session.editor(), engine, grid),
           timeline_editor_(session.editor(), grid, timeline_model_),
-          lanes_model_(session, engine, modulation_model_),
           timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_, lanes_model_,
                     [&audio] { return audio.settings().cv_outputs(); }),
           status_(engine, session, status),
@@ -148,6 +148,7 @@ public:
                  [this] { repaint(); })
     {
         timeline_editor_.set_surroundings([this] { return modulation_model_.surroundings(); });
+        session_.grid().set_surroundings([this] { return modulation_model_.surroundings(); });
         timeline_editor_.set_open_lanes([this](const engine::ModulationDestination& lane) {
             return lanes_model_.is_open(lane);
         });
@@ -970,6 +971,8 @@ private:
     // The track's LFOs and their mappings (UI-5); the mixer maps to
     // volumes, the chain to CV levels.
     ModulationModel modulation_model_;
+    LanesModel lanes_model_;
+    ClipCurvesModel curves_model_;
     ChainView chain_;
     ModulationView modulation_;
     ClipView clip_;
@@ -982,7 +985,6 @@ private:
     MixerView mixer_;
     TimelineModel timeline_model_;
     TimelineEditor timeline_editor_;
-    LanesModel lanes_model_;
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;

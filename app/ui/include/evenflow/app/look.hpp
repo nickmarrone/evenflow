@@ -44,7 +44,16 @@ inline constexpr Colour warning = rgb(0xffb9a3);
 inline constexpr Colour stop_all = rgb(0xd0392e);
 
 // What moves a control, each kind with a colour of its own (UI-90).
-enum class Source : std::uint8_t { lfo, envelope, sequencer, follower, random, macro, note };
+enum class Source : std::uint8_t {
+    lfo,
+    envelope,
+    sequencer,
+    follower,
+    random,
+    clip_modulation,
+    macro,
+    note
+};
 [[nodiscard]] Colour source_colour(Source source) noexcept;
 
 // ---- Contrast ------------------------------------------------------------------

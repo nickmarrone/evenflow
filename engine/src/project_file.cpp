@@ -667,13 +667,12 @@ void add_destination(Value& amount, const Project& project,
     std::visit([&](const auto& kind) { add_fields(value, project, kind); }, destination);
 }
 
-// Adds a Destination and its points, each on a line of its own (PRJ-45).
-void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
+// Adds the points of a curve, each on a line of its own (PRJ-45): their values in decibels, or
+// as they are.
+void add_points(Value& entry, const AutomationPoints& all, bool level)
 {
-    add_destination(entry, project, lane.destination);
-    const bool level = in_decibels(project, lane.destination);
     Value& points = entry.add("points", Value::array());
-    for (const AutomationPoint& point : lane.points()) {
+    for (const AutomationPoint& point : all) {
         Value& line = points.push(Value::object(true));
         line.add("tick", Value::integer(static_cast<std::uint64_t>(point.tick)));
         line.add("value", level ? decibels_value(point.value) : Value::number(point.value));
@@ -685,6 +684,12 @@ void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
             line.add("hold", Value::boolean(true));
         }
     }
+}
+
+void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
+{
+    add_destination(entry, project, lane.destination);
+    add_points(entry, lane.points(), in_decibels(project, lane.destination));
 }
 
 // Adds an Amount's Source: a Modulator's id, a Macro (MAC-1), what a voice puts out
@@ -1542,11 +1547,43 @@ struct ProjectFileAccess {
               bpm <= Tempo::max_hundredths_of_bpm / 100.0)) {
             invalid(member(root, "tempo"), "the tempo must be from 20 to 999 BPM");
         }
-        project.tempo_ = Tempo::from_bpm(bpm);
+        std::vector<TempoChange> tempos{{.tick = 0,
+                                         .tempo = Tempo::from_bpm(bpm),
+                                         .ramps = root.find("tempo_ramps") != nullptr
+                                                  && boolean(root, "tempo_ramps")}};
+        if (root.find("tempo_changes") != nullptr) {
+            for (const Value& change : array(root, "tempo_changes")) {
+                const double to = number(change, "tempo");
+                if (!(to >= Tempo::min_hundredths_of_bpm / 100.0
+                      && to <= Tempo::max_hundredths_of_bpm / 100.0)) {
+                    invalid(member(change, "tempo"), "the tempo must be from 20 to 999 BPM");
+                }
+                tempos.push_back({.tick = tick(change, "tick"),
+                                  .tempo = Tempo::from_bpm(to),
+                                  .ramps = boolean(change, "ramps")});
+            }
+            if (const auto refused = changes_refusal(tempos)) {
+                invalid(member(root, "tempo_changes"), *refused);
+            }
+        }
         if (member(root, "time_signature").is_null()) {
             invalid(member(root, "time_signature"), "\"time_signature\" must be given");
         }
-        project.time_signature_ = *time_signature(root, "time_signature");
+        std::vector<SignatureChange> signatures{
+            {.tick = 0, .signature = *time_signature(root, "time_signature")}};
+        if (root.find("time_signature_changes") != nullptr) {
+            for (const Value& change : array(root, "time_signature_changes")) {
+                const auto to = time_signature(change, "time_signature");
+                if (!to) {
+                    invalid(change, "\"time_signature\" must be given");
+                }
+                signatures.push_back({.tick = tick(change, "tick"), .signature = *to});
+            }
+            if (const auto refused = changes_refusal(signatures)) {
+                invalid(member(root, "time_signature_changes"), *refused);
+            }
+        }
+        project.tempo_map_ = TempoMap(std::move(tempos), std::move(signatures));
         if (member(root, "launch_quantization").is_null()) {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
@@ -1616,6 +1653,11 @@ struct ProjectFileAccess {
         if (root.find("automation") != nullptr) {
             for (const Value& lane : array(root, "automation")) {
                 read_lane(lane, project);
+            }
+        }
+        if (root.find("clip_modulation") != nullptr) {
+            for (const Value& entry : array(root, "clip_modulation")) {
+                read_clip_curve(entry, project);
             }
         }
         if (root.find("clip_automation") != nullptr) {
@@ -1740,9 +1782,19 @@ private:
                 }
             }
         }
-        // The tracks the Modulators' triggers name (MOD-21), and followers listen to.
+        // The tracks the Modulators' triggers name (MOD-21), and followers listen to. And
+        // Clip Modulation is where it can be (CLM-1).
         const auto check_triggers = [&](const Value& owner,
                                         const std::vector<Modulator>& modulators) {
+            const auto on = std::ranges::find_if(project.tracks_, [&](const Track& track) {
+                return &track.modulators == &modulators && !sums_tracks(track.kind);
+            });
+            if (std::ranges::count_if(modulators, &Modulator::of_clips)
+                > static_cast<std::ptrdiff_t>(
+                    on != project.tracks_.end() ? ClipModulation::most : 0)) {
+                invalid(member(owner, "modulators"),
+                        "at most 8 of an Audio or MIDI Track's Modulators are Clip Modulation");
+            }
             for (std::size_t n = 0; n < modulators.size(); ++n) {
                 const std::optional<TrackId> track = modulators[n].trigger.track;
                 if (track && *track != main_track) {
@@ -2259,9 +2311,12 @@ private:
             modulator.kind = Follower{};
         } else if (kind == modulator_kind_word(RandomModulator{})) {
             modulator.kind = RandomModulator{};
+        } else if (kind == modulator_kind_word(ClipModulation{})) {
+            modulator.kind = ClipModulation{};
         } else if (kind != modulator_kind_word(Lfo{})) {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
-                                           "\"step_sequencer\", \"follower\" or \"random\"");
+                                           "\"step_sequencer\", \"follower\", \"random\" "
+                                           "or \"clip_modulation\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
@@ -2509,10 +2564,8 @@ private:
         }
     }
 
-    static AutomationPoints read_points(const Value& value, const Project& project,
-                                        const ModulationDestination& destination)
+    static AutomationPoints read_all_points(const Value& value, bool level)
     {
-        const bool level = in_decibels(project, destination);
         AutomationPoints points;
         for (const Value& entry : array(value, "points")) {
             AutomationPoint point{.tick = tick(entry, "tick"),
@@ -2527,6 +2580,25 @@ private:
             }
             points.push_back(point);
         }
+        return points;
+    }
+
+    static std::optional<Tick> read_own_length(const Value& value)
+    {
+        if (value.find("length") == nullptr) {
+            return std::nullopt;
+        }
+        const Tick length = tick(value, "length");
+        if (length <= 0) {
+            invalid(member(value, "length"), "\"length\" must be above 0");
+        }
+        return length;
+    }
+
+    static AutomationPoints read_points(const Value& value, const Project& project,
+                                        const ModulationDestination& destination)
+    {
+        AutomationPoints points = read_all_points(value, in_decibels(project, destination));
         if (const auto refused = points_refusal(project, destination, points)) {
             invalid(member(value, "points"), *refused);
         }
@@ -2571,18 +2643,39 @@ private:
                                 })) {
             invalid(member(value, "destination"), "a clip has each Destination once");
         }
-        std::optional<Tick> length;
-        if (value.find("length") != nullptr) {
-            length = tick(value, "length");
-            if (*length <= 0) {
-                invalid(member(value, "length"), "\"length\" must be above 0");
-            }
-        }
+        const std::optional<Tick> length = read_own_length(value);
         AutomationPoints points = read_points(value, project, destination);
         if (points.empty()) {
             invalid(member(value, "points"), "Clip Automation has at least one point");
         }
         project.set_clip_automation(clip, destination, std::move(points), length);
+    }
+
+    // The curve of a clip for a Clip Modulation Source (CLM-1).
+    static void read_clip_curve(const Value& value, Project& project)
+    {
+        const ClipId clip{whole_number(value, "clip")};
+        const std::optional<ClipPlace> place = project.find_clip(clip);
+        if (!place) {
+            invalid(member(value, "clip"), "there is no such clip");
+        }
+        const ModulatorId source{whole_number(value, "source")};
+        if (std::ranges::count(project.clip_modulation(place->track), source) == 0) {
+            invalid(member(value, "source"), "there is no such Clip Modulation on its track");
+        }
+        if (std::ranges::count(project.clip_curves(clip), source, &ClipCurve::source) > 0) {
+            invalid(member(value, "source"), "a clip has one curve for a Source");
+        }
+        AutomationPoints points = read_all_points(value, false);
+        if (points.empty()) {
+            invalid(member(value, "points"), "a curve has at least one point");
+        }
+        const std::optional<Tick> length = read_own_length(value);
+        try {
+            project.set_clip_curve(clip, source, std::move(points), length);
+        } catch (const std::invalid_argument& error) {
+            invalid(member(value, "points"), error.what());
+        }
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
@@ -2845,6 +2938,29 @@ std::string project_document(const Project& project)
     root.add("next_id", Value::integer(detail::ProjectFileAccess::next_id(project)));
     root.add("tempo", tempo_value(project.tempo()));
     root.add("time_signature", time_signature_value(project.time_signature()));
+    const auto tick_of = [](Tick tick) {
+        return Value::integer(static_cast<std::uint64_t>(tick));
+    };
+    if (const auto& changes = project.tempo_map().tempos(); changes.size() > 1) {
+        if (changes.front().ramps) {
+            root.add("tempo_ramps", Value::boolean(true));
+        }
+        Value& list = root.add("tempo_changes", Value::array());
+        for (const TempoChange& change : std::span(changes).subspan(1)) {
+            Value& one = list.push(Value::object(true));
+            one.add("tick", tick_of(change.tick));
+            one.add("tempo", tempo_value(change.tempo));
+            one.add("ramps", Value::boolean(change.ramps));
+        }
+    }
+    if (const auto& changes = project.tempo_map().signatures(); changes.size() > 1) {
+        Value& list = root.add("time_signature_changes", Value::array());
+        for (const SignatureChange& change : std::span(changes).subspan(1)) {
+            Value& one = list.push(Value::object(true));
+            one.add("tick", tick_of(change.tick));
+            one.add("time_signature", time_signature_value(change.signature));
+        }
+    }
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
     if (!project.next_actions()) {
         root.add("next_actions", Value::boolean(false));
@@ -2938,6 +3054,29 @@ std::string project_document(const Project& project)
     }
     if (!of_clips.items().empty()) {
         root.add("clip_automation", std::move(of_clips));
+    }
+    // And the curves for Clip Modulation (CLM-1), of the clips on the Timeline too.
+    Value curves = Value::array();
+    const auto add_curves = [&](const auto& holder) {
+        if (!holder.clip && !holder.midi_clip) {
+            return;
+        }
+        for (const ClipCurve& curve : holder.clip ? holder.clip->curves : holder.midi_clip->curves) {
+            Value& entry = curves.push(Value::object());
+            entry.add("clip", id_value(holder.clip ? holder.clip->id : holder.midi_clip->id));
+            entry.add("source", id_value(curve.source));
+            if (curve.length) {
+                entry.add("length", tick_value(curve.length));
+            }
+            add_points(entry, *curve.points, false);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        std::ranges::for_each(track.slots, add_curves);
+        std::ranges::for_each(track.timeline, add_curves);
+    }
+    if (!curves.items().empty()) {
+        root.add("clip_modulation", std::move(curves));
     }
     // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's
     // name no track.

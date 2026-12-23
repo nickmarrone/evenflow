@@ -23,7 +23,8 @@ enum class ClipId : std::uint64_t; // project.hpp
 // Where in its clip a Track is over some frames (CLA-2), in the ticks of ClipAutomation.
 struct ClipPart {
     std::size_t frames = 0;
-    ClipId clip{}; // none for no clip of a Slot
+    ClipId clip{}; // none for none
+    bool starts = false; // it does not go on from the part before
     // At the first frame. It is as far in as this since the clip started, which does not go
     // round with the loop.
     double place = 0.0;
@@ -79,6 +80,11 @@ public:
         // where it starts to count or stops, if the value is not smoothed.
         bool jumps = false;
     };
+    // Of clips: whether what is being played goes on from before, as nothing was edited.
+    [[nodiscard]] bool goes_on() const noexcept EVENFLOW_REALTIME
+    {
+        return !counts_ || tick_.has_value();
+    }
     // `frames` frames before the next one to run. Before the first known, it is at that one.
     [[nodiscard]] Moment ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
     {

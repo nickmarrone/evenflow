@@ -26,8 +26,8 @@ namespace {
 constexpr Colour behind[] = {look::ground, look::bar, look::panel};
 constexpr look::Source sources[] = {look::Source::lfo,      look::Source::envelope,
                                     look::Source::sequencer, look::Source::follower,
-                                    look::Source::random,   look::Source::macro,
-                                    look::Source::note};
+                                    look::Source::random,   look::Source::clip_modulation,
+                                    look::Source::macro,    look::Source::note};
 
 struct State {
     std::string name;

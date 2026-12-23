@@ -3,6 +3,7 @@
 #include "lane_rows.hpp"
 
 #include "keyboard_focus.hpp"
+#include "lane_offers.hpp"
 #include "parts.hpp"
 #include "remove_button.hpp"
 #include "track_text.hpp"
@@ -236,51 +237,21 @@ private:
     void offer()
     {
         juce::PopupMenu menu;
-        std::vector<std::pair<std::string, juce::PopupMenu>> parts;
         const juce::Component::SafePointer<More> self(this);
-        bool automated = false;
-        bool line = false;
-        for (const LanesModel::Offer& each : owner_.model_.offers(track_)) {
-            const auto open = [self, destination = each.destination] {
-                if (self == nullptr) {
-                    return;
-                }
-                LaneRows& owner = self->owner_;
-                const std::string refused = owner.model_.show(destination);
-                owner.with_.changed(); // `self` can be gone after this
-                if (refused.empty()) {
-                    owner.focus_on(destination);
-                } else {
-                    owner.with_.say(refused);
-                }
-            };
-            const juce::String name = utf8(each.name);
-            if (each.automated) {
-                menu.addItem(each.of.empty() ? name : name + " (" + utf8(each.of) + ")", true,
-                             each.open, open);
-                automated = true;
-                continue;
-            }
-            if (automated && !std::exchange(line, true)) {
-                menu.addSeparator();
-            }
-            if (each.of.empty()) {
-                menu.addItem(name, true, each.open, open);
-                continue;
-            }
-            // In the order they come; two Devices of one name share theirs.
-            auto part = std::ranges::find(parts, each.of, [](const auto& p) { return p.first; });
-            if (part == parts.end()) {
-                part = parts.insert(parts.end(), {each.of, juce::PopupMenu()});
-            }
-            part->second.addItem(name, true, each.open, open);
-        }
-        if (!parts.empty()) {
-            menu.addSeparator();
-        }
-        for (auto& [name, items] : parts) {
-            menu.addSubMenu(utf8(name), items);
-        }
+        add_offers(menu, owner_.model_.offers(track_),
+                   [self](const ModulationDestination& destination) {
+                       if (self == nullptr) {
+                           return;
+                       }
+                       LaneRows& owner = self->owner_;
+                       const std::string refused = owner.model_.show(destination);
+                       owner.with_.changed(); // `self` can be gone after this
+                       if (refused.empty()) {
+                           owner.focus_on(destination);
+                       } else {
+                           owner.with_.say(refused);
+                       }
+                   });
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&add_));
     }
 
