@@ -659,6 +659,11 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held,
     if (meanwhile) {
         meanwhile();
     }
+    // JUCE can ask X whether the button is still down as it takes a move: were it up already,
+    // the drag of a slow app would end before the moves that still wait. An app that has
+    // answered has taken them.
+    (void)look();
+    (void)look();
     desktop_->release(Button::left);
     std::this_thread::sleep_for(20ms);
     hold(held, false);
