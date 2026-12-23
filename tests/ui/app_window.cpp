@@ -221,7 +221,11 @@ std::vector<Part> Look::find(const Path& path) const
 {
     std::vector<Part> found;
     for (std::size_t n = 0; n < parts_.size(); ++n) {
-        if (fits(n, path)) {
+        // A label that is typed in holds a field with its name: they are one thing.
+        const auto within = parts_[n].inside;
+        const bool same = within && parts_[*within].role == parts_[n].role
+                          && parts_[*within].name == parts_[n].name && fits(*within, path);
+        if (fits(n, path) && !same) {
             found.push_back(parts_[n]);
         }
     }
