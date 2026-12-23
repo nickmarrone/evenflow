@@ -477,6 +477,8 @@ TEST_CASE("A fader follows its Lane, is taken over from it by hand, and given ba
                        project.set_automation(volume, {{.tick = 0, .value = -20.0}});
                        evenflow::engine::save_project(project);
                    }});
+    open_song(app);
+    app.press("ctrl+t"); // the Grid, with the mixer
     const Path volume{"Mixer", "slider:Kick volume"};
     app.wait_value(volume, "-20.0 dB");
     app.set(volume, "-6");
