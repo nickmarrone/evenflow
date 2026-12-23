@@ -22,6 +22,8 @@ namespace {
 constexpr int refreshes_per_second = 30;
 constexpr float pixels_per_wheel_unit = 120.0F;
 constexpr double zoom_per_wheel_unit = 2.0;
+// So long after the user moved the view, Follow does not pull it back.
+constexpr double looking_ms = 1'000.0;
 constexpr int gap = 4;          // between the heads and the clips
 constexpr int bar_room = 24;    // for a scroll bar
 constexpr int bar_width = 12;
@@ -850,6 +852,7 @@ TimelineView::TimelineView(TimelineModel& model, GridModel& grid, MixerModel& mi
             look_.follow = !look_.follow;
         }
         waits_ = false;
+        moved_by_hand_ = 0.0;
         look_changed();
         show_state();
     };
@@ -1102,6 +1105,7 @@ void TimelineView::set_sight(const layout::Sight& sight, bool by_hand)
     }
     look_.sight = held;
     if (by_hand && now_.playing) {
+        moved_by_hand_ = juce::Time::getMillisecondCounterHiRes();
         const double x = held.x_of(static_cast<double>(now_.position));
         waits_ = x < 0.0 || x >= time_width();
         show_state();
@@ -1156,7 +1160,15 @@ void TimelineView::zoom(double factor)
 void TimelineView::follow()
 {
     if (look_.follow && !waits_ && now_.playing) {
-        set_sight(layout::following(look_.sight, now_.position, time_width()), false);
+        const layout::Sight next = layout::following(look_.sight, now_.position, time_width());
+        if (next != look_.sight
+            && juce::Time::getMillisecondCounterHiRes() - moved_by_hand_ < looking_ms) {
+            // The position ran out of sight between two turns of the wheel.
+            waits_ = true;
+            show_state();
+            return;
+        }
+        set_sight(next, false);
     }
 }
 
@@ -1279,6 +1291,7 @@ void TimelineView::timerCallback()
     }
     if (now_.playing && !before.playing) {
         waits_ = false;
+        moved_by_hand_ = 0.0;
     }
     follow();
     if (now_.tempo != before.tempo || now_.signature != before.signature) {

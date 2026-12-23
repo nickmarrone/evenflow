@@ -137,6 +137,7 @@ private:
     int scroll_y_ = 0;
     TimelineModel::Now now_;
     bool waits_ = false; // Follow does, for the user looks elsewhere
+    double moved_by_hand_ = 0.0; // when the view last was, in ms
     std::uint64_t selections_ = 0;
     std::pair<engine::LoopRange, bool> seen_loop_{};
 

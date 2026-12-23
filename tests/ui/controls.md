@@ -153,7 +153,7 @@ says "None:" and why.
 | --- | --- |
 | `S`, `M` and the volume in a strip | Mute and Solo work from the strips; A strip's volume and pan are typed, dragged and reset |
 | The same in a row of the Timeline | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes; Rows select, rename, fold and mix, and are made higher |
-| `Map volume`, `Map mute` | An LFO is mapped to the mixer, and the mappings are set |
+| `Map volume`, `Map mute` (`Map <track> volume`) | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The Timeline (`timeline_view`)
 
