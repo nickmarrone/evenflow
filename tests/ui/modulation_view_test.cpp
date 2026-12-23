@@ -285,6 +285,25 @@ TEST_CASE("What a Range sets is taken over by hand and released",
     app.wait_gone({"Mixer", "Release L1"});
 }
 
+TEST_CASE("A value is typed into a control while a Range moves it", "[ui][MOD-24]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    add_track_lfo(app);
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    const Path range = in_view("Audio 1: Volume as a Range");
+    app.click(range);
+    wait_on(app, range);
+    const Path volume{"Mixer", "slider:Audio 1 volume"};
+    const std::string before = app.value(volume);
+    app.click({"Transport", "button:Play"});
+    app.wait_until(volume, "moves",
+                   [&before](const Part& part) { return part.value != before; });
+    app.set(volume, "-12");
+    app.wait_for({"Mixer", "Release L1"});
+    app.wait_value(volume, "-12.0 dB");
+}
+
 TEST_CASE("A mapping's strength is mapped to another LFO", "[ui][MOD-7]")
 {
     AppWindow app;
