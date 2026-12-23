@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -161,7 +162,8 @@ private:
 
     engine::Project& project_;
     engine::ProjectSnapshot start_;
-    std::vector<Step> steps_;
+    // A deque, whose room does not double: a step costs what it holds.
+    std::deque<Step> steps_;
     std::size_t position_ = 0;
     // Whether the last step may take more of its gesture's edits.
     bool open_ = false;
