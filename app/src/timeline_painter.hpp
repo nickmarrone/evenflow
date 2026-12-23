@@ -17,6 +17,7 @@ struct TimelineClipPicture {
     engine::Colour colour{};     // its own, or its track's
     std::vector<float> rounds{}; // where its loop comes round
     bool large = false;          // in Perform
+    double per_tick = 0.0;       // so many points, for its fades
 };
 
 // Solid only while it plays, as in the Grid; an outline while its track is with the Grid.

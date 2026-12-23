@@ -79,17 +79,23 @@ public:
         Tick tick = 0;       // which that frame plays
         ClipId clip{};       // the one that starts,
         Into into{};         // and how far in
+        TakeOver over{};     // from the one before it
     };
 
     void begin_block() noexcept EVENFLOW_REALTIME;
     // Whether the block has room for one more change; what is beyond that is late.
-    [[nodiscard]] bool has_room() const noexcept { return change_count_ < max_changes; }
+    [[nodiscard]] bool has_room(std::size_t changes = 1) const noexcept
+    {
+        return change_count_ + changes <= max_changes;
+    }
     // No earlier in the block than the change before it, and only while has_room() or as
     // the first.
     void change(const Change& change) noexcept EVENFLOW_REALTIME
     {
         changes_[change_count_++] = change;
     }
+    // The clip playing is so many ticks after its start on the Timeline, as the block starts.
+    void set_since(double ticks) noexcept EVENFLOW_REALTIME { since_ = ticks; }
     // Drops the changes from `frame` on, for others to come in their place.
     void drop_from(std::size_t frame) noexcept EVENFLOW_REALTIME
     {
@@ -203,6 +209,7 @@ private:
     AudioPlayer audio_; // idle on a MIDI Track
     MidiPlayer midi_;   // idle on an Audio Track
     std::optional<Into> nudged_{};
+    std::optional<double> since_{};
     std::size_t rendered_ = 0; // frames of the block
     std::array<std::optional<Ahead>, AudioPlayer::most_prepared> ahead_{};
     std::array<Change, max_changes> changes_{};

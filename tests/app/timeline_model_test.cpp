@@ -148,6 +148,13 @@ TEST_CASE("A clip on the Timeline shows its waveform where it plays", "[app][UI-
     CHECK(peaks[7].max == 0.5F);
     // Nothing is there before its start.
     CHECK(rig.timeline.sound(clip, 0.0, quarter / 2.0, 6)[5].max == 0.0F);
+
+    rig.project.reverse_clip(clip); // loud, then silent (TED-10)
+    const auto turned = rig.timeline.sound(clip, static_cast<double>(bar), quarter / 2.0, 8);
+    CHECK(turned[0].max == 0.5F);
+    CHECK(turned[2].max == 0.5F);
+    CHECK(turned[5].max == 0.0F);
+    CHECK(turned[7].max == 0.0F);
 }
 
 TEST_CASE("The loop range is set in steps to undo, its switch is not one", "[app][TR-18][UI-124]")

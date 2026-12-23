@@ -93,6 +93,7 @@ Preset make_preset(const Project& project, DeviceId device,
     const DeviceId copy =
         preset.content.paste_devices(project, {device}, track, std::nullopt, std::nullopt).front();
     preset.what = copy;
+    preset.content.clear_automation(); // which is the song's, not the device's
 
     // In the same order as the originals.
     std::vector<DeviceId> plugins;
@@ -140,6 +141,7 @@ Preset make_preset(const Project& project, ModulatorId modulator)
     const TrackId track = notes ? preset.content.add_midi_track("Preset")
                                 : preset.content.add_audio_track("Preset");
     preset.what = preset.content.paste_modulator(project, modulator, track);
+    preset.content.clear_automation();
     return preset;
 }
 

@@ -338,7 +338,7 @@ TEST_CASE("A Send at -inf that nothing modulates adds nothing to the render grap
     const TrackId first = project.add_return("First");
     const TrackId second = project.add_return("Second");
     const auto sends = [&] {
-        RenderGraph graph(project, [](const auto& audio) { return audio; });
+        RenderGraph graph(project, [](const auto& clip) { return evenflow::engine::SelectedAudio{.audio = clip.audio}; });
         CHECK(graph.has_sends_of(project));
         std::vector<TrackId> found;
         for (const SendNode& send : graph.find(track)->sends) {

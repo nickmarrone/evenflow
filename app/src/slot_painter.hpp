@@ -31,6 +31,10 @@ struct ScenePicture {
 void paint_scene(juce::Graphics& g, juce::Rectangle<float> area, const ScenePicture& scene,
                  bool large = false);
 
+// The sign of a clip that plays backwards, a double arrow 11 points wide, from its left edge's
+// middle.
+void paint_reversed_sign(juce::Graphics& g, juce::Point<float> left);
+
 // The name of a track, Group, Return or Main over its column.
 struct HeadPicture {
     juce::String name;

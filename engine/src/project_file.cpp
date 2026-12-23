@@ -190,6 +190,34 @@ void add_place(Value& value, const Placed& placed)
     if (on.loops()) {
         value.add("plays_for", Value::integer(static_cast<std::uint64_t>(on.length)));
     }
+    const auto add_fade = [&value](const char* name, const Fade& fade) {
+        if (fade != Fade{}) {
+            Value& to = value.add(name, Value::object());
+            to.add("length", Value::integer(static_cast<std::uint64_t>(fade.length)));
+            to.add("curve", Value::number(fade.curve));
+        }
+    };
+    add_fade("fade_in", on.fade_in);
+    add_fade("fade_out", on.fade_out);
+    if (on.crossfade) {
+        Value& to = value.add("crossfade", Value::object());
+        to.add("length", tick_value(on.crossfade->length));
+        to.add("shape", Value::string(on.crossfade->shape == Crossfade::Shape::equal_gain
+                                          ? "equal_gain"
+                                          : "equal_power"));
+    }
+}
+
+void add_anchors(Value& value, const std::vector<Anchor>& all)
+{
+    // One Anchor to a line (PRJ-3).
+    Value& anchors = value.add("anchors", Value::array());
+    for (const Anchor& anchor : all) {
+        Value item = Value::object(true);
+        item.add("sample", Value::integer(anchor.sample));
+        item.add("tick", Value::integer(static_cast<std::uint64_t>(anchor.tick)));
+        anchors.push(std::move(item));
+    }
 }
 
 Value clip_value(const AudioClip& clip, const Placed& placed)
@@ -222,19 +250,24 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
-    // One Anchor to a line (PRJ-3).
-    Value& anchors = value.add("anchors", Value::array());
-    for (const Anchor& anchor : clip.anchors) {
-        Value item = Value::object(true);
-        item.add("sample", Value::integer(anchor.sample));
-        item.add("tick", Value::integer(static_cast<std::uint64_t>(anchor.tick)));
-        anchors.push(std::move(item));
-    }
+    add_anchors(value, clip.anchors);
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
     value.add("end_tick", tick_value(clip.end_tick));
     value.add("loop", Value::boolean(clip.loop));
     value.add("loop_start", tick_value(clip.loop_start));
     value.add("loop_length", tick_value(clip.loop_length));
+    if (clip.reversed) {
+        // Where all is before it is turned round (TED-10).
+        const ClipPositions& before = *clip.reversed;
+        Value& turned = value.add("reversed", Value::object());
+        turned.add("start", Value::integer(before.start));
+        turned.add("end", before.end ? Value::integer(*before.end) : Value{});
+        add_anchors(turned, before.anchors);
+        turned.add("start_tick", Value::integer(static_cast<std::uint64_t>(before.start_tick)));
+        turned.add("end_tick", tick_value(before.end_tick));
+        turned.add("loop_start", tick_value(before.loop_start));
+        turned.add("loop_length", tick_value(before.loop_length));
+    }
     return value;
 }
 
@@ -550,6 +583,7 @@ void add_voice(Value& value, DeviceId device, std::size_t voice)
 
 // What says which one of its kind a Destination is, beside its kind: one of
 // these for each kind.
+void add_fields(Value&, const Project&, const MainVolumeDestination&) {} // there is one
 void add_fields(Value& value, const Project&, const TrackVolumeDestination& volume)
 {
     value.add("track", id_value(volume.track));
@@ -1559,6 +1593,11 @@ struct ProjectFileAccess {
                 }
             }
         }
+        if (root.find("automation") != nullptr) {
+            for (const Value& lane : array(root, "automation")) {
+                read_lane(lane, project);
+            }
+        }
         if (root.find("perform_controls") != nullptr) {
             for (const Value& entry : array(root, "perform_controls")) {
                 read_shown(entry, project);
@@ -1920,6 +1959,41 @@ private:
         return track;
     }
 
+    static void read_fades(const Value& entry, TimelineClip& placed)
+    {
+        const auto read = [&entry](const char* name) {
+            Fade fade;
+            if (entry.find(name) != nullptr) {
+                const Value& from = member(entry, name);
+                fade = {.length = tick(from, "length"), .curve = number(from, "curve")};
+                if (!(fade.curve >= -1.0 && fade.curve <= 1.0)) {
+                    invalid(member(from, "curve"), "a fade's curve goes from -1 to 1");
+                }
+            }
+            return fade;
+        };
+        placed.fade_in = read("fade_in");
+        placed.fade_out = read("fade_out");
+        const std::int64_t whole = placed.plays_for();
+        if (placed.fade_in.length > whole || placed.fade_out.length > whole - placed.fade_in.length) {
+            invalid(entry, "the fades of a clip are longer than it");
+        }
+        if (entry.find("crossfade") != nullptr) {
+            const Value& from = member(entry, "crossfade");
+            const std::string& shape = text(from, "shape");
+            if (shape != "equal_power" && shape != "equal_gain") {
+                invalid(member(from, "shape"), "no such shape of a crossfade");
+            }
+            placed.crossfade = Crossfade{.length = tick(from, "length"),
+                                         .shape = shape == "equal_gain"
+                                                      ? Crossfade::Shape::equal_gain
+                                                      : Crossfade::Shape::equal_power};
+            if (placed.crossfade->length <= 0) {
+                invalid(member(from, "length"), "a crossfade is longer than nothing");
+            }
+        }
+    }
+
     // A clip on the Timeline (PRJ-45), which goes after those of the track read before it.
     static void read_placed(const Value& entry, Track& track, Ids& ids)
     {
@@ -1941,6 +2015,9 @@ private:
         }
         if (placed.plays_for() <= 0) {
             invalid(entry, "a clip on the Timeline lasts longer than nothing");
+        }
+        if (placed.clip) {
+            read_fades(entry, placed);
         }
         track.timeline.push_back(std::move(placed));
     }
@@ -2239,6 +2316,11 @@ private:
 
     // What says which one of its kind a Destination is, read from beside its
     // kind: one of these for each kind.
+    static MainVolumeDestination read_fields(const Value&, const Project&,
+                                             std::type_identity<MainVolumeDestination>)
+    {
+        return {};
+    }
     static TrackVolumeDestination read_fields(const Value& value, const Project&,
                                               std::type_identity<TrackVolumeDestination>)
     {
@@ -2402,6 +2484,41 @@ private:
         }
     }
 
+    static void read_lane(const Value& value, Project& project)
+    {
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        if (!project.has(destination)) {
+            invalid(member(value, "destination"), "there is no such Destination");
+        }
+        if (project.lane(destination) != nullptr) {
+            invalid(member(value, "destination"), "a Destination has at most one Lane");
+        }
+        const bool level = in_decibels(project, destination);
+        AutomationPoints points;
+        for (const Value& entry : array(value, "points")) {
+            AutomationPoint point{.tick = tick(entry, "tick"),
+                                  .value = level ? decibels(entry, "value",
+                                                            std::numeric_limits<double>::infinity())
+                                                 : number(entry, "value")};
+            if (entry.find("curve") != nullptr) {
+                point.curve = number(entry, "curve");
+            }
+            if (entry.find("hold") != nullptr) {
+                point.hold = boolean(entry, "hold");
+            }
+            points.push_back(point);
+        }
+        if (points.empty()) {
+            invalid(member(value, "points"), "a Lane has at least one point");
+        }
+        if (const auto refused = points_refusal(project, destination, points)) {
+            invalid(member(value, "points"), *refused);
+        }
+        project.set_automation(destination, std::move(points));
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
@@ -2562,15 +2679,7 @@ private:
             invalid(member(value, "source_tempo"), "the source tempo must be from 20 to 999 BPM");
         }
         clip.source_tempo = Tempo::from_bpm(bpm);
-        for (const Value& anchor : array(value, "anchors")) {
-            const Anchor read{.sample = static_cast<std::size_t>(whole_number(anchor, "sample")),
-                              .tick = tick(anchor, "tick")};
-            if (!clip.anchors.empty() && (read.sample <= clip.anchors.back().sample ||
-                                          read.tick <= clip.anchors.back().tick)) {
-                invalid(anchor, "Anchors must follow each other in the file and in the clip");
-            }
-            clip.anchors.push_back(read);
-        }
+        clip.anchors = anchors(value);
         clip.start_tick = tick(value, "start_tick");
         clip.end_tick = optional_tick(value, "end_tick");
         clip.loop = boolean(value, "loop");
@@ -2582,7 +2691,34 @@ private:
         if (clip.loop && !clip.stretch) {
             invalid(member(value, "loop"), "only a stretched clip can loop");
         }
+        if (const Value* const turned = value.find("reversed")) {
+            clip.reversed = ClipPositions{
+                .start = static_cast<std::size_t>(whole_number(*turned, "start")),
+                .end = member(*turned, "end").is_null()
+                           ? std::nullopt
+                           : std::optional(static_cast<std::size_t>(whole_number(*turned, "end"))),
+                .anchors = anchors(*turned),
+                .start_tick = tick(*turned, "start_tick"),
+                .end_tick = optional_tick(*turned, "end_tick"),
+                .loop_start = optional_tick(*turned, "loop_start"),
+                .loop_length = optional_tick(*turned, "loop_length")};
+        }
         return clip;
+    }
+
+    static std::vector<Anchor> anchors(const Value& value)
+    {
+        std::vector<Anchor> all;
+        for (const Value& anchor : array(value, "anchors")) {
+            const Anchor read{.sample = static_cast<std::size_t>(whole_number(anchor, "sample")),
+                              .tick = tick(anchor, "tick")};
+            if (!all.empty()
+                && (read.sample <= all.back().sample || read.tick <= all.back().tick)) {
+                invalid(anchor, "Anchors must follow each other in the file and in the clip");
+            }
+            all.push_back(read);
+        }
+        return all;
     }
 
     // Gives the clip its audio, or, if its file cannot be used, leaves it
@@ -2707,6 +2843,28 @@ std::string project_document(const Project& project)
             entry.add("mode", Value::string("range"));
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
+        }
+    }
+    // The Lanes (AUT-1), each point on a line of its own (PRJ-45), only when there are some.
+    if (!project.lanes().empty()) {
+        Value& automation = root.add("automation", Value::array());
+        for (const AutomationLane& lane : project.lanes()) {
+            Value& entry = automation.push(Value::object());
+            add_destination(entry, project, lane.destination);
+            const bool level = in_decibels(project, lane.destination);
+            Value& points = entry.add("points", Value::array());
+            for (const AutomationPoint& point : lane.points()) {
+                Value& line = points.push(Value::object(true));
+                line.add("tick", Value::integer(static_cast<std::uint64_t>(point.tick)));
+                line.add("value", level ? decibels_value(point.value) : Value::number(point.value));
+                // Only where they are not as a point starts.
+                if (point.curve != 0.0) {
+                    line.add("curve", Value::number(point.curve));
+                }
+                if (point.hold) {
+                    line.add("hold", Value::boolean(true));
+                }
+            }
         }
     }
     // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's

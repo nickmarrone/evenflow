@@ -5,9 +5,13 @@
 #include "slot_painter.hpp"
 #include "track_text.hpp"
 
+#include <evenflow/engine/lfo.hpp>
+
 #include <evenflow/app/look.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace evenflow::app::parts {
 
@@ -16,6 +20,62 @@ namespace {
 constexpr float band = 17.0F; // of the name
 constexpr float band_large = 28.0F;
 constexpr float least_contents = 10.0F;
+
+} // namespace
+
+namespace {
+
+// A line along `level`, from 0 to 1 over `from` to `to` points, in `area`.
+void paint_level(juce::Graphics& g, juce::Rectangle<float> area, float from, float to,
+                 const std::function<double(double)>& level)
+{
+    if (to - from < 1.0F) {
+        return;
+    }
+    juce::Path line;
+    constexpr int steps = 24;
+    for (int n = 0; n <= steps; ++n) {
+        const float along = static_cast<float>(n) / steps;
+        const juce::Point<float> at(from + along * (to - from),
+                                    area.getBottom()
+                                        - static_cast<float>(level(static_cast<double>(along))) * area.getHeight());
+        n == 0 ? line.startNewSubPath(at) : line.lineTo(at);
+    }
+    g.strokePath(line, juce::PathStrokeType(1.5F));
+}
+
+// The fades of a clip (TED-11), and where it gives way to the one beside it (TED-13): there
+// both are drawn, each clip having its half.
+void paint_fades(juce::Graphics& g, juce::Rectangle<float> area, const TimelineClipPicture& picture)
+{
+    const TimelineModel::ClipView& clip = picture.clip;
+    const auto wide = [&](double ticks) { return static_cast<float>(ticks * picture.per_tick); };
+    const auto cross = [&](float cut, const TimelineModel::ClipView::Crossfade& crossfade) {
+        const float reach = wide(static_cast<double>(crossfade.reach));
+        const auto rise = [&crossfade](double along) {
+            return crossfade.equal_power ? std::sin(along * std::numbers::pi / 2.0) : along;
+        };
+        paint_level(g, area, cut - reach, cut + reach, rise);
+        paint_level(g, area, cut - reach, cut + reach,
+                    [&rise](double along) { return rise(1.0 - along); });
+    };
+    if (clip.crossfade_in) {
+        cross(area.getX(), *clip.crossfade_in);
+    } else if (clip.fade_in.ticks > 0.0) {
+        paint_level(g, area, area.getX(), area.getX() + wide(clip.fade_in.ticks),
+                    [bend = engine::Bend(clip.fade_in.curve)](double along) {
+                        return bend.of(along);
+                    });
+    }
+    if (clip.crossfade_out) {
+        cross(area.getRight(), *clip.crossfade_out);
+    } else if (clip.fade_out.ticks > 0.0) {
+        paint_level(g, area, area.getRight() - wide(clip.fade_out.ticks), area.getRight(),
+                    [bend = engine::Bend(clip.fade_out.curve)](double along) {
+                        return bend.of(1.0 - along);
+                    });
+    }
+}
 
 } // namespace
 
@@ -54,6 +114,9 @@ void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
         contents(area.withTrimmedTop(named).withTrimmedBottom(3.0F).reduced(1.0F, 0.0F));
     }
     g.setColour(to_juce(ink));
+    paint_fades(g, area.withTrimmedTop(area.getHeight() >= named + least_contents ? named : 1.0F)
+                       .withTrimmedBottom(1.0F),
+                picture);
     for (const float x : picture.rounds) {
         juce::Path sign;
         const float foot = area.getBottom() - 1.0F;
@@ -79,6 +142,11 @@ void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
         g.drawEllipse(ring, 1.8F);
         g.drawLine(ring.getX() + 2.2F, ring.getBottom() - 2.2F, ring.getRight() - 2.2F,
                    ring.getY() + 2.2F, 1.8F);
+        text.removeFromLeft(15.0F);
+    }
+    if (clip.reversed && text.getWidth() > 14.0F) {
+        g.setColour(to_juce(ink));
+        paint_reversed_sign(g, {text.getX(), middle});
         text.removeFromLeft(15.0F);
     }
     if (text.getWidth() > 14.0F) {

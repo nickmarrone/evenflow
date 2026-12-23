@@ -178,6 +178,7 @@ private:
                     const juce::String& track);
     void layout(Strip& strip, int x, int width);
     [[nodiscard]] juce::Rectangle<int> main_frame() const;
+    void layout_main();
     static void layout_level(Strip& strip, juce::Rectangle<int> area);
     void show_output(Strip& strip, const MixerModel::OutputView& view);
     void show_input(Strip& strip, const std::optional<MixerModel::InputView>& view);

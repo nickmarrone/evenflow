@@ -406,10 +406,14 @@ TEST_CASE("Random edits keep the Timeline in order, and change only what they ar
             break;
         }
         case 3: {
-            project.trim_clip(clip, pick(0, was.position), end + pick(0, 2 * bar));
+            // One after the other, so that every compiler makes the same edits.
+            const Tick earlier = pick(0, was.position);
+            const Tick later = end + pick(0, 2 * bar);
+            project.trim_clip(clip, earlier, later);
             const TimelineClip now = *project.find_clip(clip)->timeline;
             CHECK(now.position <= was.position);
-            CHECK(now.end(tempo) >= end);
+            // Whole frames counted from another tick can end just before a tick, not after it.
+            CHECK(now.end(tempo) >= end - (now.by_ticks() ? 0 : 1));
             from = 0;
             to = all;
             const auto after = heard(project.track(track), all, tempo);

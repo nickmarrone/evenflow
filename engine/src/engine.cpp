@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/engine.hpp>
 
+#include <evenflow/engine/reverse.hpp>
+
 #include <evenflow/engine/resample.hpp>
 
 #include "block_renderer.hpp"
@@ -576,7 +578,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             // Main's volume (MIX-7) scales what Main carries, the metronome
             // included when it goes there.
             if (current != nullptr) {
-                current->apply_main_volume(left_.data(), right_.data(), count, ramp_frames_);
+                current->apply_main_volume(left_.data(), right_.data(), count);
             }
             // What modulation waited for Main's sound, and the CV levels, below.
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
@@ -909,17 +911,39 @@ Engine::at_device_rate(const std::shared_ptr<const AudioData>& audio)
     if (!audio || device_rate_ == 0 || audio->sample_rate() == device_rate_) {
         return audio;
     }
-    for (Converted& entry : converted_) {
-        if (entry.source == audio) {
-            entry.used = true;
-            return entry.audio;
-        }
+    if (Converted* const there = converted(audio, false)) {
+        there->used = true;
+        return there->audio;
     }
     converted_.push_back(Converted{
         .source = audio,
         .audio = std::make_shared<const AudioData>(resample(*audio, device_rate_)),
         .used = true});
     return converted_.back().audio;
+}
+
+Engine::Converted* Engine::converted(const std::shared_ptr<const AudioData>& audio, bool reversed)
+{
+    const auto found = std::ranges::find_if(converted_, [&](const Converted& entry) {
+        return entry.source == audio && entry.reversed == reversed;
+    });
+    return found != converted_.end() ? &*found : nullptr;
+}
+
+std::shared_ptr<const AudioData>
+Engine::backwards(const std::shared_ptr<const AudioData>& audio)
+{
+    Converted* there = converted(audio, true);
+    if (there == nullptr || (device_rate_ != 0 && there->audio->sample_rate() != device_rate_)) {
+        auto turned = std::make_shared<const AudioData>(reversed(*at_device_rate(audio)));
+        there = converted(audio, true);
+        if (there == nullptr) {
+            there = &converted_.emplace_back(Converted{.source = audio, .audio = {}, .reversed = true});
+        }
+        there->audio = std::move(turned);
+    }
+    there->used = true;
+    return there->audio;
 }
 
 void Engine::convert_clips(const Project& project)
@@ -931,7 +955,8 @@ void Engine::convert_clips(const Project& project)
     for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
         const std::shared_ptr<const AudioData>& audio = clip.audio;
         if (audio && audio->sample_rate() != device_rate_
-            && std::ranges::find(converted_, audio, &Converted::source) == converted_.end()
+            && converted(audio, false) == nullptr
+            && !(clip.reversed && converted(audio, true) != nullptr)
             && std::ranges::find(sources, audio) == sources.end()) {
             sources.push_back(audio);
         }
@@ -980,7 +1005,18 @@ void Engine::compile(const Project& project)
                            static_cast<std::uint32_t>(left_.size()));
     auto graph = std::make_unique<RenderGraph>(
         project,
-        [this](const std::shared_ptr<const AudioData>& audio) { return at_device_rate(audio); },
+        [this](const AudioClip& clip) {
+            // What it played before may be there still, from the graph before.
+            Converted* const other = converted(clip.audio, !clip.reversed);
+            const AudioData* turned = other != nullptr ? other->audio.get() : nullptr;
+            if (clip.reversed && turned == nullptr
+                && clip.audio->sample_rate() == device_rate_) {
+                turned = clip.audio.get(); // which is played as it is
+            }
+            return SelectedAudio{
+                .audio = clip.reversed ? backwards(clip.audio) : at_device_rate(clip.audio),
+                .turned = turned};
+        },
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },

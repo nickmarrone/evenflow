@@ -122,6 +122,7 @@ private:
         std::optional<double> selects_from_; // while the mouse selects
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
+        bool reversed_ = false; // the overview is the file's, from its start
         // Why the clip's file is offline, or empty (AUD-50): there is no
         // waveform to draw then.
         std::string offline_;
@@ -206,6 +207,7 @@ private:
     NamedRow signature_row_{"Signature", signature_};
     juce::ToggleButton active_{"Active"};
     juce::ToggleButton declick_{"Declick"};
+    juce::ToggleButton reversed_{"Reversed"};
 
     TextField start_{"Start"};
     TextField end_{"End"};
@@ -224,6 +226,18 @@ private:
     ControlCell transpose_{"Transpose", ClipModel::transpose_control()};
     ControlCell detune_{"Detune", ClipModel::detune_control()};
     ControlCell gain_{"Gain", ClipModel::gain_control()};
+
+    // Of a clip on the Timeline, in place of what is for launching (UI-129). The curve of a
+    // fade is in the row of its length.
+    TextField place_{"Position"};
+    TextField length_{"Length"};
+    TextField fade_in_{"Fade in"};
+    TextField fade_out_{"Fade out"};
+    TextField curve_in_{""};
+    TextField curve_out_{""};
+    TextField crossfade_{"Crossfade"};
+    ChoiceBox shape_;
+    NamedRow shape_row_{"Shape", shape_};
 
     ChoiceBox launch_mode_;
     NamedRow launch_mode_row_{"Mode", launch_mode_};

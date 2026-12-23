@@ -120,20 +120,16 @@ std::optional<TimelineClip> frames_with_edges(const TimelineClip& placed, Tick s
     TimelineClip changed = placed;
     AudioClip& clip = *changed.clip;
     const TickRate rate = rate_of(clip, tempo);
-    auto first = static_cast<std::int64_t>(clip.start);
-    if (start > placed.position) {
-        first += rate.samples_until({.tick = placed.position}, start);
-    } else {
-        first -= rate.samples_until({.tick = start}, placed.position);
-    }
+    // From the start of the Timeline, so that the pieces of a clip that is cut, however often,
+    // are where they were in it when it plays from there.
+    const auto sample = [&rate](Tick tick) { return rate.samples_until({}, tick); };
+    const std::int64_t first = std::max<std::int64_t>(
+        static_cast<std::int64_t>(clip.start) + sample(start) - sample(placed.position), 0);
     auto last = static_cast<std::int64_t>(clip.region_end());
     if (end != placed.end(tempo)) {
-        // Counted from where the clip was, so that a piece ends where the next begins.
-        last = static_cast<std::int64_t>(clip.start)
-               + rate.samples_until({.tick = placed.position}, end);
+        last = static_cast<std::int64_t>(clip.start) + sample(end) - sample(placed.position);
     }
     const auto most = clip.audio ? static_cast<std::int64_t>(clip.audio->frames()) : last;
-    first = std::max<std::int64_t>(first, 0);
     last = std::min(last, most);
     if (first >= last) {
         return std::nullopt;
@@ -237,6 +233,58 @@ TimelineClip slipped(const TimelineClip& clip, Tick by, Tempo tempo)
     return changed;
 }
 
+void cut_start(TimelineClip& clip) noexcept
+{
+    clip.fade_in = {};
+    clip.limit_fades();
+}
+
+void cut_end(TimelineClip& clip) noexcept
+{
+    clip.fade_out = {};
+    clip.crossfade.reset();
+    clip.limit_fades();
+}
+
+bool clips_touch(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
+{
+    if (clip.by_ticks()) {
+        return clip.position + clip.plays_for() == next.position;
+    }
+    // Each starts on a sample, somewhat after its tick, so the pieces of a clip that was cut
+    // can be one sample off, counted from the start of the one or the other. As they are one
+    // again when they are played, that is not heard.
+    return next.position > clip.position
+           && std::abs(rate_of(*clip.clip, tempo)
+                           .samples_until({.tick = clip.position}, next.position)
+                       - clip.plays_for())
+                  <= 1;
+}
+
+Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n, Tempo tempo)
+{
+    const auto fades = [&](std::size_t at) {
+        return at + 1 < clips.size() && clips[at].crossfade && clips[at].clip
+               && clips[at + 1].clip && clips_touch(clips[at], clips[at + 1], tempo);
+    };
+    if (!fades(n)) {
+        return 0;
+    }
+    const TimelineClip& clip = clips[n];
+    const TimelineClip& next = clips[n + 1];
+    const Tick cut = next.position;
+    // One that has a crossfade at either end gives half of itself to each.
+    const auto share = [](Tick lasts, bool with_another) {
+        return with_another ? lasts / 2 : lasts - 1;
+    };
+    const Tick before = share(cut - clip.position, n > 0 && fades(n - 1));
+    const Tick after = share(next.end(tempo) - cut, fades(n + 1));
+    return std::max<Tick>(std::min({clip.crossfade->length / 2, before, after,
+                                    reach_of(clip, tempo).last - cut,
+                                    cut - reach_of(next, tempo).first}),
+                          0);
+}
+
 void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, Tempo tempo,
                 const std::function<ClipId()>& new_id)
 {
@@ -257,11 +305,13 @@ void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, Tempo t
         const bool begins_before = clip.position < from;
         if (begins_before) {
             if (auto before = with_edges(clip, clip.position, from, tempo)) {
+                cut_end(*before);
                 left.push_back(std::move(*before));
             }
         }
         if (heard > to) {
             if (auto after = with_edges(clip, to, end, tempo)) {
+                cut_start(*after);
                 if (begins_before) {
                     (after->midi_clip ? after->midi_clip->id : after->clip->id) = new_id();
                 }

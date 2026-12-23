@@ -106,6 +106,7 @@ public:
         // Audio clips only.
         double gain_db = 0.0;
         bool declick = true;
+        bool reversed = false; // it plays backwards (TED-10)
         bool stretch = false;
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
         // Pitch (AUD-43): semitones and cents, whether the formants are kept,
@@ -141,15 +142,45 @@ public:
         bool offline = false;
         std::string file;
         std::string offline_reason;
+
+        // Of a clip on the Timeline, in place of what is for launching (UI-129).
+        struct OnTimeline {
+            std::string position;
+            std::string length;
+            // Audio clips only (TED-11): how long, "0" for none, and the curves from -1 to +1.
+            std::string fade_in;
+            std::string fade_out;
+            double curve_in = 0.0;
+            double curve_out = 0.0;
+            // Into the next clip (TED-13), if there is one that it touches.
+            bool can_crossfade = false;
+            std::string crossfade; // "0" for none
+            std::optional<engine::Crossfade::Shape> shape; // of one that there is
+        };
+        std::optional<OnTimeline> on_timeline;
     };
 
-    // The selected clip.
+    // The selected clip, of the Grid or of the Timeline.
     [[nodiscard]] View view() const;
 
     // Puts what was typed in a field. Text that is not a position changes
     // nothing.
     std::string set_position(const Target& target, Field field, const std::string& text);
     std::string set_loop(const Target& target, bool loop);
+
+    // Clips on the Timeline only. A length goes as far as there is something to play and room;
+    // the fades of a clip are together at most as long as it (TED-11). What is held to less
+    // than was typed says so.
+    enum class Edge { start, end };
+    std::string set_place(const Target& target, const std::string& text);
+    std::string set_length(const Target& target, const std::string& text);
+    std::string set_fade(const Target& target, Edge edge, const std::string& text);
+    // `text` in percent, from -100 to +100.
+    std::string set_fade_curve(const Target& target, Edge edge, const std::string& text);
+    // Into the clip that this one touches with its end (TED-13); 0 takes it away.
+    std::string set_crossfade(const Target& target, const std::string& text);
+    std::string set_crossfade_shape(const Target& target, engine::Crossfade::Shape shape);
+    [[nodiscard]] static std::string curve_text(double curve); // "-35 %"
     // Sets start and end of an audio clip to two places on its waveform, from 0 to 1 (TED-8).
     std::string crop(const Target& target, double from, double to);
     // The beat nearest to such a place, for a clip that has beats.
@@ -173,6 +204,7 @@ public:
 
     // Audio clips only.
     std::string set_declick(const Target& target, bool declick);
+    std::string set_reversed(const Target& target, bool reversed);
     std::string set_stretch(const Target& target, bool stretch);
     std::string set_stretch_mode(const Target& target, engine::StretchMode mode);
     // Gain, as its slider moves. The Project has it at once; the engine is
@@ -263,6 +295,14 @@ private:
     [[nodiscard]] engine::TimeSignature signature_of(const Place& place) const;
     [[nodiscard]] static bool musical(const Place& place);
     [[nodiscard]] clip_region::Region region_of(const Place& place) const;
+    [[nodiscard]] View::OnTimeline on_timeline(const Place& place) const;
+    // How long a part of a clip of the Timeline is, in what TimelineClip::plays_for() counts.
+    [[nodiscard]] std::string span_text(const engine::TimelineClip& clip, std::int64_t span) const;
+    [[nodiscard]] std::optional<std::int64_t> span_of(const engine::TimelineClip& clip,
+                                                      const std::string& text) const;
+    // edit() of a clip that is still on the Timeline.
+    template <class Make>
+    std::string edit_placed(const Target& target, EditName name, Make&& make);
     // Throws as the Project's setters do.
     void apply(const Place& place, const clip_region::Region& region);
 

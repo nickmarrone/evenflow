@@ -92,6 +92,17 @@ void paint_play_sign(juce::Graphics& g, juce::Point<float> left, float size, juc
     }
 }
 
+void paint_reversed_sign(juce::Graphics& g, juce::Point<float> left)
+{
+    juce::Path sign;
+    for (const float x : {left.x, left.x + 6.0F}) {
+        sign.startNewSubPath(x + 5.0F, left.y - 5.0F);
+        sign.lineTo(x, left.y);
+        sign.lineTo(x + 5.0F, left.y + 5.0F);
+    }
+    stroke(g, sign, 1.8F);
+}
+
 void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel::SlotView& slot,
                 bool group, bool selected, bool large)
 {
@@ -218,6 +229,10 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
         g.drawText(left, text.removeFromRight(width_of(left, small) + 1.0F),
                    juce::Justification::centredRight, false);
         text.removeFromRight(4.0F);
+    }
+    if (slot.reversed && text.getWidth() > 28.0F) {
+        paint_reversed_sign(g, {text.getX(), middle});
+        text.removeFromLeft(15.0F);
     }
     const auto name = text_of(slot.name);
     const auto lettering = font(look::usual_text, bold ? Weight::semi_bold : Weight::regular);

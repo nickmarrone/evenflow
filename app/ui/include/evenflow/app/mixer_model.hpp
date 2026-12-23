@@ -99,6 +99,8 @@ public:
     // view's refresh rate to see a modulated volume move.
     [[nodiscard]] StripView strip(std::size_t track) const;
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
+    // What modulation does to it (MIX-14); as strip(), at the view's refresh rate.
+    [[nodiscard]] ControlModulation main_volume_modulation() const;
 
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Each of
     // these takes the control over while a Range mapping sets it (MOD-24), which is no

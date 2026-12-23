@@ -4,6 +4,7 @@
 
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/stretch.hpp>
+#include <evenflow/engine/timeline_edit.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -292,20 +293,13 @@ void ClipModel::apply(const Place& place, const Region& region)
 ClipModel::View ClipModel::view() const
 {
     View view;
-    const GridModel::Selection selection = session_.grid().selection();
-    if (selection.kind != GridModel::Selection::Kind::clip) {
+    const auto selected = session_.grid().selected_clip();
+    const auto found = selected ? session_.project().find_clip(*selected) : std::nullopt;
+    if (!found) {
         return view;
     }
-    const engine::Track& track = session_.project().tracks().at(selection.track);
-    const engine::Slot& slot = track.slots.at(selection.scene);
-    Place place{.track = track.id, .scene = selection.scene};
-    if (slot.midi_clip) {
-        place.midi = &*slot.midi_clip;
-    } else if (slot.clip) {
-        place.audio = &*slot.clip;
-    } else {
-        return view;
-    }
+    const Place& place = *found;
+    const engine::Track& track = session_.project().track(place.track);
 
     const auto common = [&view](const auto& clip) {
         view.name = clip.name;
@@ -330,6 +324,9 @@ ClipModel::View ClipModel::view() const
 
     view.seen_colour = view.colour ? view.colour : track.colour;
     view.signature = signature_of(place);
+    if (place.timeline != nullptr) {
+        view.on_timeline = on_timeline(place);
+    }
 
     if (place.audio != nullptr && place.audio->offline()) {
         // Nothing of the file is known, so no position is shown (AUD-50).
@@ -368,6 +365,7 @@ ClipModel::View ClipModel::view() const
     const engine::AudioClip& clip = *place.audio;
     view.gain_db = clip.gain_db;
     view.declick = clip.declick;
+    view.reversed = clip.reversed.has_value();
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
     view.transpose = clip.transpose;
@@ -401,17 +399,10 @@ ClipModel::View ClipModel::view() const
             view.markers.start = static_cast<double>(region.start) / frames;
             view.markers.end = static_cast<double>(region.end_or_limit()) / frames;
         }
-        const GridModel::SlotView playing = session_.grid().slot(selection.track, selection.scene);
-        if (playing.playing) {
-            // Its progress is through what plays: to the loop's end, if it loops.
-            const bool loops = view.loop && by_ticks(clip);
-            const auto from = static_cast<double>(region.start);
-            const auto to = static_cast<double>(loops ? region.loop_begin() + region.loop_span()
-                                                      : region.end_or_limit());
-            const double at = from + playing.progress * (to - from);
+        if (const auto at = session_.grid().place_playing(clip.id)) {
             std::size_t hint = 0;
             view.playing = std::clamp(
-                (by_ticks(clip) ? anchor_map(clip).frame_at(at, hint) : at) / frames, 0.0, 1.0);
+                (by_ticks(clip) ? anchor_map(clip).frame_at(*at, hint) : *at) / frames, 0.0, 1.0);
         }
     }
     return view;
@@ -490,6 +481,216 @@ std::string ClipModel::set_position(const Target& target, Field field, const std
         }
         return outcome.message;
     });
+}
+
+// ---- On the Timeline ---------------------------------------------------------------------
+
+namespace {
+
+std::uint32_t rate_of(const engine::TimelineClip& clip)
+{
+    // One that is missing counts as TimelineClip::end() does.
+    return clip.clip && !clip.clip->offline() ? clip.clip->audio->sample_rate() : 48'000;
+}
+
+// The clip after this one, if an audio clip touches its end.
+const engine::TimelineClip* touched(const engine::Project& project, const engine::ClipPlace& place)
+{
+    const auto& timeline = project.track(place.track).timeline;
+    const auto next = std::ranges::find(timeline, place.id(), &engine::TimelineClip::id) + 1;
+    return next != timeline.end() && place.timeline->clip
+                   && engine::clips_touch(*place.timeline, *next, project.tempo())
+               ? &*next
+               : nullptr;
+}
+
+const char* const type_a_length = "Type a length as bars and beats, such as \"1 bar 2 beats\".";
+const char* const type_a_time = "Type a time in seconds, such as \"1.5\".";
+
+} // namespace
+
+std::string ClipModel::span_text(const engine::TimelineClip& clip, std::int64_t span) const
+{
+    if (span <= 0) {
+        return "0";
+    }
+    return clip.by_ticks()
+               ? clip_region::format_length(span, session_.project().time_signature())
+               : clip_region::format_seconds(span, rate_of(clip));
+}
+
+std::optional<std::int64_t> ClipModel::span_of(const engine::TimelineClip& clip,
+                                               const std::string& text) const
+{
+    return clip.by_ticks()
+               ? clip_region::parse_length(text, session_.project().time_signature())
+               : clip_region::parse_seconds(text, rate_of(clip));
+}
+
+std::string ClipModel::curve_text(double curve)
+{
+    const auto percent = std::lround(curve * 100.0);
+    return (percent > 0 ? "+" : "") + std::to_string(percent) + " %";
+}
+
+ClipModel::View::OnTimeline ClipModel::on_timeline(const Place& place) const
+{
+    const engine::Project& project = session_.project();
+    const engine::TimelineClip& clip = *place.timeline;
+    View::OnTimeline shown;
+    shown.position = clip_region::format_position(clip.position, project.time_signature());
+    shown.length = span_text(clip, clip.plays_for());
+    if (clip.clip) {
+        shown.fade_in = span_text(clip, clip.fade_in.length);
+        shown.fade_out = span_text(clip, clip.fade_out.length);
+        shown.curve_in = clip.fade_in.curve;
+        shown.curve_out = clip.fade_out.curve;
+        shown.can_crossfade = touched(project, place) != nullptr;
+        shown.crossfade = "0";
+        if (clip.crossfade && shown.can_crossfade) {
+            shown.crossfade =
+                clip_region::format_length(clip.crossfade->length, project.time_signature());
+            shown.shape = clip.crossfade->shape;
+        }
+    }
+    return shown;
+}
+
+template <class Make>
+std::string ClipModel::edit_placed(const Target& target, EditName name, Make&& make)
+{
+    return edit(target, std::move(name), [&](const Place& place) -> std::string {
+        if (place.timeline == nullptr) {
+            return "That clip is not on the Timeline.";
+        }
+        return make(place, *place.timeline);
+    });
+}
+
+std::string ClipModel::set_place(const Target& target, const std::string& text)
+{
+    return edit_placed(
+        target, "Move Clip", [&](const Place& place, const engine::TimelineClip&) -> std::string {
+            engine::Project& project = session_.project();
+            const auto at = clip_region::parse_position(text, project.time_signature());
+            if (!at) {
+                return "Type a position as bar.beat, such as \"33.1\".";
+            }
+            (void)project.move_clips({{.clip = target.clip, .track = place.track, .position = *at}});
+            return {};
+        });
+}
+
+std::string ClipModel::set_length(const Target& target, const std::string& text)
+{
+    return edit_placed(
+        target, "Trim Clip", [&](const Place&, const engine::TimelineClip& clip) -> std::string {
+            engine::Project& project = session_.project();
+            const auto span = span_of(clip, text);
+            if (!span) {
+                return clip.by_ticks() ? type_a_length : type_a_time;
+            }
+            if (*span <= 0) {
+                return "A clip is longer than nothing.";
+            }
+            const Tick from = clip.position;
+            const Tick end =
+                from + (clip.by_ticks()
+                            ? *span
+                            : static_cast<Tick>(std::llround(
+                                  static_cast<double>(*span)
+                                  / engine::frames_per_tick(rate_of(clip), project.tempo()))));
+            project.trim_clip(target.clip, from, std::max(end, from + 1));
+            return project.find_clip(target.clip)->timeline->end(project.tempo()) + 1 < end
+                       ? "It goes no further: there is no more to play, or the next clip is there."
+                       : "";
+        });
+}
+
+std::string ClipModel::set_fade(const Target& target, Edge edge, const std::string& text)
+{
+    return edit_placed(
+        target, edge == Edge::start ? "Change Fade In" : "Change Fade Out",
+        [&](const Place&, const engine::TimelineClip& clip) -> std::string {
+            const auto span = span_of(clip, text);
+            if (!span) {
+                return clip.by_ticks() ? type_a_length : type_a_time;
+            }
+            engine::Project& project = session_.project();
+            engine::Fade fade = edge == Edge::start ? clip.fade_in : clip.fade_out;
+            fade.length = *span;
+            const std::int64_t other = edge == Edge::start ? clip.fade_out.length
+                                                           : clip.fade_in.length;
+            const bool held = *span > clip.plays_for() - other;
+            edge == Edge::start ? project.set_clip_fade_in(target.clip, fade)
+                                : project.set_clip_fade_out(target.clip, fade);
+            return held ? "Together the fades are at most as long as the clip." : "";
+        });
+}
+
+std::string ClipModel::set_fade_curve(const Target& target, Edge edge, const std::string& text)
+{
+    return edit_placed(
+        target, "Change Fade Curve",
+        [&](const Place&, const engine::TimelineClip& clip) -> std::string {
+            std::istringstream typed(text);
+            typed.imbue(std::locale::classic());
+            double percent = 0.0;
+            if (!(typed >> percent) || !(std::abs(percent) <= 100.0)) {
+                return "Type a curve from -100 to 100 %.";
+            }
+            engine::Fade fade = edge == Edge::start ? clip.fade_in : clip.fade_out;
+            fade.curve = percent / 100.0;
+            edge == Edge::start ? session_.project().set_clip_fade_in(target.clip, fade)
+                                : session_.project().set_clip_fade_out(target.clip, fade);
+            return {};
+        });
+}
+
+std::string ClipModel::set_crossfade(const Target& target, const std::string& text)
+{
+    return edit_placed(
+        target, "Change Crossfade",
+        [&](const Place& place, const engine::TimelineClip& clip) -> std::string {
+            engine::Project& project = session_.project();
+            if (touched(project, place) == nullptr) {
+                return "A crossfade needs an audio clip that begins where this one ends.";
+            }
+            const auto length = clip_region::parse_length(text, project.time_signature());
+            if (!length) {
+                return type_a_length;
+            }
+            if (*length <= 0) {
+                project.set_crossfade(target.clip, std::nullopt);
+                return {};
+            }
+            auto crossfade = clip.crossfade.value_or(engine::Crossfade{});
+            crossfade.length = *length;
+            project.set_crossfade(target.clip, crossfade);
+            const auto& timeline = project.track(place.track).timeline;
+            const auto n = std::ranges::find(timeline, target.clip, &engine::TimelineClip::id)
+                           - timeline.begin();
+            const Tick heard = 2 * engine::crossfade_reach(timeline, static_cast<std::size_t>(n),
+                                                           project.tempo());
+            return heard + 1 < *length
+                       ? "There is audio for "
+                             + clip_region::format_length(heard, project.time_signature()) + " of it."
+                       : "";
+        });
+}
+
+std::string ClipModel::set_crossfade_shape(const Target& target, engine::Crossfade::Shape shape)
+{
+    return edit_placed(target, "Change Crossfade",
+                       [&](const Place&, const engine::TimelineClip& clip) -> std::string {
+                           if (!clip.crossfade) {
+                               return "There is no crossfade at the end of this clip.";
+                           }
+                           engine::Crossfade crossfade = *clip.crossfade;
+                           crossfade.shape = shape;
+                           session_.project().set_crossfade(target.clip, crossfade);
+                           return {};
+                       });
 }
 
 std::string ClipModel::set_loop(const Target& target, bool loop)
@@ -632,6 +833,22 @@ std::string ClipModel::set_declick(const Target& target, bool declick)
             return not_audio;
         }
         session_.project().set_clip_declick(place.id(), declick);
+        return {};
+    });
+}
+
+std::string ClipModel::set_reversed(const Target& target, bool reversed)
+{
+    return edit(target, "Reverse Clip", [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        if (place.audio->offline()) {
+            return "A clip whose file is missing cannot be reversed.";
+        }
+        if (place.audio->reversed.has_value() != reversed) {
+            session_.project().reverse_clip(place.id());
+        }
         return {};
     });
 }

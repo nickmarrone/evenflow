@@ -8,6 +8,7 @@
 #include "timeline_painter.hpp"
 #include "track_text.hpp"
 
+#include <evenflow/app/clip_region.hpp>
 #include <evenflow/app/look.hpp>
 #include <evenflow/app/status_text.hpp>
 
@@ -670,11 +671,12 @@ public:
                 g.fillRect(static_cast<float>(mark.x), static_cast<float>(row.bounds.getY()),
                            1.0F, static_cast<float>(row.bounds.getHeight()));
             }
-            for (const TimelineModel::ClipView& clip : row.clips) {
+            for (TimelineModel::ClipView clip : row.clips) {
                 const auto area = bounds_of(clip, row.bounds.reduced(0, 2));
                 if (!area.expanded(3, 0).intersects(g.getClipBounds().toFloat())) {
                     continue;
                 }
+                as_held(clip);
                 const bool faint = leaves(clip.id);
                 if (faint) {
                     g.beginTransparencyLayer(0.35F);
@@ -684,6 +686,9 @@ public:
                     g.endTransparencyLayer();
                 } else if (owner_.edits_.is_selected(clip.id)) {
                     paint_selected(g, area);
+                }
+                if (!faint && (over_ == clip.id || owner_.edits_.is_selected(clip.id))) {
+                    paint_handles(g, clip, area);
                 }
             }
             for (std::size_t n = 0; n < row.members.size(); ++n) {
@@ -724,7 +729,8 @@ public:
     {
         std::vector<PaintedPart> parts;
         for (const SeenRow& row : in_sight()) {
-            for (const TimelineModel::ClipView& clip : row.clips) {
+            for (TimelineModel::ClipView clip : row.clips) {
+                as_held(clip);
                 juce::StringArray says{clip.midi ? "notes" : "audio"};
                 if (!clip.active) {
                     says.add("off");
@@ -732,10 +738,35 @@ public:
                 if (clip.offline) {
                     says.add("missing");
                 }
+                if (clip.reversed) {
+                    says.add("reversed");
+                }
                 if (clip.with_grid) {
                     says.add("waits, as its track is with the Grid");
                 }
                 says.add("at " + text_of(clip.start, owner_.now_.signature));
+                const auto lasts = [&](double ticks) {
+                    return utf8(clip_region::format_length(static_cast<Tick>(std::llround(ticks)),
+                                                           owner_.now_.signature));
+                };
+                if (clip.crossfade_out) {
+                    says.add("crossfades into the next over "
+                             + lasts(2.0 * static_cast<double>(clip.crossfade_out->reach)));
+                }
+                if (const auto handles = handles_of(clip, bounds_of(clip, row.bounds.reduced(0, 2)))) {
+                    for (const bool at_end : {false, true}) {
+                        const double ticks = (at_end ? clip.fade_out : clip.fade_in).ticks;
+                        if (ticks > 0.0) {
+                            says.add((at_end ? "fades out over " : "fades in over ") + lasts(ticks));
+                        }
+                        parts.push_back(
+                            {.role = "fade",
+                             .name = utf8(clip.name) + (at_end ? ", fade out" : ", fade in"),
+                             .value = ticks > 0.0 ? lasts(ticks) : juce::String("none"),
+                             .bounds = (at_end ? handles->second : handles->first)
+                                           .getSmallestIntegerContainer()});
+                    }
+                }
                 parts.push_back({.role = "clip", .name = utf8(clip.name),
                                  .value = says.joinIntoString(", "),
                                  .bounds = bounds_of(clip, row.bounds.reduced(0, 2))
@@ -816,12 +847,25 @@ public:
     void mouseMove(const juce::MouseEvent& event) override
     {
         const Place place = place_at(event.getPosition());
+        if (place.clip != over_) {
+            over_ = place.clip; // which shows its handles
+            repaint();
+        }
         setMouseCursor(!place.row          ? juce::MouseCursor::NormalCursor
+                       : place.fade        ? juce::MouseCursor::PointingHandCursor
                        : !place.upper      ? juce::MouseCursor::IBeamCursor
                        : !place.clip       ? juce::MouseCursor::NormalCursor
                        : place.grip == TimelineEditor::Grip::move
                            ? juce::MouseCursor::DraggingHandCursor
                            : juce::MouseCursor::LeftRightResizeCursor);
+    }
+
+    void mouseExit(const juce::MouseEvent&) override
+    {
+        if (over_) {
+            over_.reset();
+            repaint();
+        }
     }
 
     void mouseDrag(const juce::MouseEvent& event) override
@@ -855,6 +899,12 @@ public:
                 hold_ = Hold::none; // the clip has gone
             }
             break;
+        case Hold::fade:
+            owner_.edits_.drag_fade(to, free, sight);
+            if (!owner_.edits_.held_fade()) {
+                hold_ = Hold::none;
+            }
+            break;
         case Hold::time: {
             const auto edge = [&](Tick tick) {
                 return free ? tick : owner_.edits_.snapped(tick, sight);
@@ -883,6 +933,8 @@ public:
             } else {
                 owner_.say(owner_.edits_.finish_drag());
             }
+        } else if (held == Hold::fade) {
+            owner_.say(owner_.edits_.finish_fade());
         } else if (held == Hold::rectangle) {
             owner_.edits_.select_within(std::min(pressed_.tick, to_.x), std::max(pressed_.tick, to_.x),
                                         row_near(pressed_.y - owner_.scroll_y_),
@@ -944,6 +996,7 @@ public:
             if (hold_ != Hold::none) {
                 hold_ = Hold::none;
                 edits.cancel_drag();
+                edits.cancel_fade();
                 if (owner_.on_carry) {
                     (void)owner_.on_carry(Carry::leave, {}, carried_, false);
                 }
@@ -992,6 +1045,7 @@ private:
         none,
         pressed, // and not moved yet
         clips,
+        fade,
         rectangle,
         time,
     };
@@ -1000,6 +1054,7 @@ private:
         std::optional<std::size_t> row{};
         std::optional<engine::ClipId> clip{};
         TimelineEditor::Grip grip = TimelineEditor::Grip::move;
+        std::optional<bool> fade{}; // on a handle, and whether that at the end
         bool upper = true; // of the row
         Tick tick = 0;
         int y = 0; // from the top of all rows
@@ -1029,8 +1084,59 @@ private:
             place.grip = x < area.getX() + reach        ? TimelineEditor::Grip::start
                          : x >= area.getRight() - reach ? TimelineEditor::Grip::end
                                                         : TimelineEditor::Grip::move;
+            place.fade.reset();
+            if (const auto handles = handles_of(clip, bounds_of(clip, bounds.reduced(0, 2)))) {
+                const auto from_start = std::abs(handles->first.getCentreX() - x);
+                const auto from_end = std::abs(handles->second.getCentreX() - x);
+                const bool at_end = from_end < from_start;
+                const auto& handle = at_end ? handles->second : handles->first;
+                if (handle.expanded(2.0F).contains(at.toFloat())) {
+                    place.fade = at_end;
+                }
+            }
         }
         return place;
+    }
+    // The handles of the fades of an audio clip, at its upper corners or where the fades end;
+    // none on a narrow one.
+    [[nodiscard]] std::optional<std::pair<juce::Rectangle<float>, juce::Rectangle<float>>>
+    handles_of(const TimelineModel::ClipView& clip, juce::Rectangle<float> area) const
+    {
+        constexpr float size = 8.0F;
+        if (clip.midi || area.getWidth() < 5.0F * size) {
+            return std::nullopt;
+        }
+        const double per_tick = 1.0 / owner_.look_.sight.ticks_in(1.0);
+        const auto at = [&](double ticks) {
+            return std::max(static_cast<float>(ticks * per_tick) - size / 2.0F, 0.0F);
+        };
+        const juce::Rectangle<float> corner(area.getX(), area.getY(), size, size);
+        return std::pair{corner.translated(at(clip.fade_in.ticks), 0.0F),
+                         corner.withRightX(area.getRight())
+                             .translated(-at(clip.fade_out.ticks), 0.0F)};
+    }
+    // As it would be when what is dragged is let go of.
+    void as_held(TimelineModel::ClipView& clip) const
+    {
+        const auto& held = owner_.edits_.held_fade();
+        if (held && held->clip == clip.id) {
+            (held->at_end ? clip.fade_out : clip.fade_in).ticks = held->ticks;
+            if (held->ticks > 0.0) {
+                (held->at_end ? clip.crossfade_out : clip.crossfade_in).reset();
+            }
+        }
+    }
+    void paint_handles(juce::Graphics& g, const TimelineModel::ClipView& clip,
+                       juce::Rectangle<float> area) const
+    {
+        if (const auto handles = handles_of(clip, area)) {
+            for (const auto& handle : {handles->first, handles->second}) {
+                g.setColour(parts::to_juce(look::ground));
+                g.fillEllipse(handle);
+                g.setColour(parts::to_juce(look::ink));
+                g.fillEllipse(handle.reduced(1.0F));
+            }
+        }
     }
     [[nodiscard]] juce::Rectangle<int> bounds_of_row(std::size_t row) const
     {
@@ -1062,6 +1168,11 @@ private:
         if (!pressed_.clip) {
             to_ = {pressed_.tick, pressed_.y};
             hold_ = Hold::rectangle;
+            return;
+        }
+        if (pressed_.fade) {
+            owner_.edits_.begin_fade(*pressed_.clip, *pressed_.fade);
+            hold_ = owner_.edits_.held_fade() ? Hold::fade : Hold::none;
             return;
         }
         const bool slides =
@@ -1235,7 +1346,8 @@ private:
                     Tick slid = 0) const
     {
         parts::TimelineClipPicture picture{.clip = clip, .colour = clip.colour.value_or(colour),
-                                           .large = owner_.large()};
+                                           .large = owner_.large(),
+                                           .per_tick = 1.0 / owner_.look_.sight.ticks_in(1.0)};
         const auto& sight = owner_.look_.sight;
         double last = -1.0e9;
         for (const Tick round : clip.comes_round) {
@@ -1317,6 +1429,7 @@ private:
     std::pair<std::vector<engine::ClipId>, std::optional<TimelineEditor::TimeSelection>> selected_;
     Hold hold_ = Hold::none;
     Place pressed_;
+    std::optional<engine::ClipId> over_; // that the mouse is over
     CopiedClips carried_; // what is dragged, for the Grid
     std::optional<TimelineEditor::TimeSelection> time_before_; // a double-click
     std::vector<TimelineEditor::Landing> landings_; // of what comes from elsewhere
@@ -1810,6 +1923,8 @@ void TimelineView::select(engine::TrackId id, juce::ModifierKeys with)
     if (!track) {
         return;
     }
+    // Those of the Timeline stay selected with it, where the caller does not let go of them.
+    auto clips = grid_.timeline_clips();
     if (with.isPopupMenu()) {
         grid_.pick_track(*track);
     } else if (with.isCommandDown()) {
@@ -1819,6 +1934,7 @@ void TimelineView::select(engine::TrackId id, juce::ModifierKeys with)
     } else {
         grid_.select_track(*track);
     }
+    grid_.timeline_clips() = std::move(clips);
     sync_rows();
     if (with.isPopupMenu() && on_track_menu) {
         on_track_menu();

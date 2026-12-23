@@ -171,12 +171,16 @@ struct MacroDestination {
 
     friend bool operator==(const MacroDestination&, const MacroDestination&) = default;
 };
+// Main's volume (MIX-14), with the range of a track's.
+struct MainVolumeDestination {
+    friend bool operator==(const MainVolumeDestination&, const MainVolumeDestination&) = default;
+};
 using ModulationDestination =
     std::variant<TrackVolumeDestination, CvLevelDestination, AmountDestination,
                  PluginParameterDestination, VoicePitchDestination, TrackPanDestination,
                  TrackMuteDestination, SendLevelDestination, EffectSettingDestination,
                  ModulatorSettingDestination, LayerSettingDestination,
-                 LayerSelectorDestination, MacroDestination>;
+                 LayerSelectorDestination, MacroDestination, MainVolumeDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control.

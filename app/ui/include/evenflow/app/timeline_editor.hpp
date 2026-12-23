@@ -100,6 +100,26 @@ public:
     std::string finish_drag();
     void cancel_drag() { drag_.reset(); }
 
+    // ---- Fades (TED-11, TED-13) ----------------------------------------------------------
+    // The handle of the fade at the start or the end of an audio clip, dragged to `to`.
+    void begin_fade(engine::ClipId clip, bool at_end);
+    void drag_fade(Tick to, bool free, const timeline_layout::Sight& sight);
+    // While it is: how long the fade would be.
+    struct HeldFade {
+        engine::ClipId clip{};
+        bool at_end = false;
+        double ticks = 0.0;
+        friend bool operator==(const HeldFade&, const HeldFade&) = default;
+    };
+    [[nodiscard]] const std::optional<HeldFade>& held_fade() const noexcept { return fade_; }
+    std::string finish_fade();
+    void cancel_fade() { fade_.reset(); }
+    // Gives each two selected audio clips that touch a crossfade, a beat long; takes them all
+    // away if all have one. Of a single clip, with the one that touches its end.
+    std::string crossfade();
+    // Turns each selected audio clip round, to play backwards or forwards again (TED-10).
+    std::string reverse();
+
     // ---- Keys and commands ---------------------------------------------------------------
     // By steps in time, and by tracks of the same kind.
     std::string move_by(int steps, int rows, const timeline_layout::Sight& sight);
@@ -183,10 +203,14 @@ private:
     engine::Project& project_;
     GridModel& grid_;
     TimelineModel& timeline_;
-    std::vector<engine::ClipId> clips_; // in the order they were selected
+    std::vector<engine::ClipId>& clips_; // GridModel::timeline_clips()
     std::optional<TimeSelection> time_;
     std::optional<std::size_t> step_;
     std::optional<Drag> drag_;
+    std::optional<HeldFade> fade_;
+    // A clip was selected: it is what is worked on, whatever was selected in the Grid.
+    void show_selected();
+    [[nodiscard]] double fade_units_per_tick(const engine::TimelineClip& clip) const;
 };
 
 } // namespace evenflow::app

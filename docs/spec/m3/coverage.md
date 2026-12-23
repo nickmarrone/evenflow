@@ -70,11 +70,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-7 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-8 | `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `app/note_editor_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | TED-9 | Not built yet: #438 |
-| TED-10 | Not built yet: #420 |
-| TED-11 | Not built yet: #419 |
-| TED-12 | Not built yet: #419 |
-| TED-13 | Not built yet: #419 |
-| TED-14 | Not built yet: #419 |
+| TED-10 | `engine/reverse_test.cpp`; in the window `app/clip_model_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-11 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-12 | `engine/timeline_fade_test.cpp` |
+| TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-14 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp` |
 | TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation not built yet: #425 |
 | TED-16 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation and tempo changes not built yet: #425 |
 | TED-17 | Not built yet: #425 |
@@ -85,11 +85,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| AUT-1 | Not built yet: #421 |
-| AUT-2 | Not built yet: #421 |
-| MIX-14 | Not built yet: #421 |
+| AUT-1 | `engine/destination_kinds_test.cpp` |
+| AUT-2 | `engine/destination_kinds_test.cpp`, a Lane for every kind. Not built yet: #422 |
+| MIX-14 | `engine/modulation_playback_test.cpp`, `engine/destination_kinds_test.cpp`; in the window `app/mixer_model_test.cpp`, `ui/left_panel_test.cpp` |
 | AUT-3 | Not built yet: #422 |
-| AUT-4 | Not built yet: #421 |
+| AUT-4 | `engine/destination_kinds_test.cpp`, two points at a tick. Not built yet: #422 |
 | AUT-5 | Not built yet: #422 |
 | AUT-6 | Not built yet: #422 |
 | AUT-7 | Not built yet: #422 |
@@ -107,7 +107,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | AUT-17 | Not built yet: #425 |
 | AUT-18 | Not built yet: #425 |
 | AUT-19 | Not built yet: #424 |
-| AUT-20 | Not built yet: #421 |
+| AUT-20 | `engine/destination_kinds_test.cpp` |
 
 ## Clip Automation and Clip Modulation
 
@@ -169,9 +169,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`. Not built yet: #442 |
-| PRJ-45 | `engine/timeline_project_test.cpp`. Not built yet: #421 |
+| PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
-| PRJ-47 | `engine/timeline_project_test.cpp` |
+| PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PERF-8 | Not built yet: #441 |
 | PERF-9 | Not built yet: #441 |
 | PERF-10 | Not built yet: #441 |
@@ -192,7 +192,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-126 | Not built yet: #424 |
 | UI-127 | Not built yet: #424 |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-129 | Not built yet: #419, #428 |
+| UI-129 | `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp`; curves not built yet: #428 |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |

@@ -4,6 +4,8 @@
 
 #include "high_quality_voice.hpp"
 
+#include <evenflow/engine/lfo.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -33,7 +35,6 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
     const float* source_right = audio.channel(audio.channel_count() - 1).data();
     const auto size = static_cast<std::ptrdiff_t>(audio.frames());
     const std::size_t count = voice.fade_length != 0 ? std::min(frames, voice.fade_left) : frames;
-    const auto length = static_cast<double>(voice.fade_length);
 
     // The position is `tick` plus `elapsed` frames at `rate`, one product
     // rather than a sum of many, so it stays exact however long the clip
@@ -75,17 +76,7 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
         const double direct = voice.follow_speed(
             at_own_speed(voice.rate, plan.map.frames_per_tick_at(tick, voice.anchor_hint)), frame,
             fade_frames, read);
-        if (voice.gain_left != 0) {
-            voice.gain += voice.gain_step;
-            if (--voice.gain_left == 0) {
-                voice.gain = voice.gain_target;
-            }
-        }
-        double gain = voice.gain;
-        if (voice.fade_length != 0) {
-            --voice.fade_left;
-            gain *= static_cast<double>(voice.fade_left) / length;
-        }
+        const double gain = voice.next_gain(voice.rate);
         if (direct == 0.0 || direct == 1.0) {
             const double at = direct == 0.0 ? frame : read;
             left[n] += gain * interpolate(source_left, size, at);
@@ -135,23 +126,10 @@ void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
     if (voice.fade_length != 0) {
         count = std::min(count, voice.fade_left);
     }
-    const auto length = static_cast<double>(voice.fade_length);
 
     for (std::size_t n = 0; n < count; ++n) {
         const std::size_t frame = voice.position + n;
-        if (voice.gain_left != 0) {
-            voice.gain += voice.gain_step;
-            if (--voice.gain_left == 0) {
-                voice.gain = voice.gain_target;
-            }
-        }
-        double gain = voice.gain * voice.edge_gain(frame);
-        if (voice.fade_length != 0) {
-            // A straight line from full level down to silence: the gain steps
-            // down by 1 / fade_length a frame, and the last frame is silent.
-            --voice.fade_left;
-            gain *= static_cast<double>(voice.fade_left) / length;
-        }
+        const double gain = voice.edge_gain(frame) * voice.next_gain(1.0);
         left[n] += gain * static_cast<double>(source_left[frame]);
         right[n] += gain * static_cast<double>(source_right[frame]);
     }
@@ -201,6 +179,66 @@ double Voice::edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME
         edges *= static_cast<double>(end - 1 - frame) / static_cast<double>(fade_out);
     }
     return edges;
+}
+
+double EdgeFades::gain_at(double since) const noexcept EVENFLOW_REALTIME
+{
+    double gain = 1.0;
+    if (in > 0.0 && since < in) {
+        gain = Bend(in_curve).of(std::max(since, 0.0) / in);
+    }
+    if (const double left = total - since; out > 0.0 && left < out) {
+        gain *= Bend(out_curve).of(std::max(left, 0.0) / out);
+    }
+    return gain;
+}
+
+double Voice::next_gain(double by) noexcept EVENFLOW_REALTIME
+{
+    if (gain_left != 0) {
+        gain += gain_step;
+        if (--gain_left == 0) {
+            gain = gain_target;
+        }
+    }
+    double now = gain;
+    if (fades.in > 0.0 || fades.out > 0.0) {
+        now *= fades.gain_at(since);
+    }
+    since += by;
+    const auto part = [](std::size_t left, std::size_t length) noexcept EVENFLOW_REALTIME {
+        return static_cast<double>(left) / static_cast<double>(length);
+    };
+    if (fade_length != 0) {
+        // A straight line from full level down to silence: the gain steps
+        // down by 1 / fade_length a frame, and the last frame is silent.
+        --fade_left;
+        const double left = part(fade_left, fade_length);
+        now *= goes_at_equal_power ? std::sin(0.5 * std::numbers::pi * left) : left;
+    }
+    if (come_left != 0) {
+        --come_left;
+        const double left = part(come_left, come_length);
+        now *= comes_at_equal_power ? std::cos(0.5 * std::numbers::pi * left) : 1.0 - left;
+    }
+    return now;
+}
+
+void Voice::take_fades(const EdgeFades& now, double at, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    const double before = fades.gain_at(since);
+    fades = now;
+    since = at;
+    const double after = fades.gain_at(since);
+    if (after > 0.0 && after != before) {
+        // The change goes into the clip's gain, which then goes back.
+        const double target = gain_target;
+        gain *= before / after;
+        gain_target = gain;
+        gain_left = 0;
+        set_gain_target(target, frames);
+    }
 }
 
 void Voice::start_direct(bool own_speed, double frame, std::size_t fade_frames) noexcept
@@ -255,7 +293,7 @@ void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW
 }
 
 void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_frames,
-                        Into into) noexcept EVENFLOW_REALTIME
+                        Into into, const TakeOver& over) noexcept EVENFLOW_REALTIME
 {
     // Far less than a frame, and far more than the rounding in the two; or about a frame,
     // which a clock source's tempo can make it differ by from one block to the next.
@@ -263,6 +301,14 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     const bool part_way = into.part_way();
     // Part way in it is in the middle of its sound, which must not step.
     const auto fade_in = [&]() noexcept EVENFLOW_REALTIME {
+        playing_.fades = node.settings.fades;
+        playing_.since =
+            node.settings.stretch != nullptr ? into.ticks : static_cast<double>(into.frames);
+        if (over.done < over.frames) {
+            playing_.come_length = over.frames;
+            playing_.come_left = over.frames - over.done;
+            playing_.comes_at_equal_power = over.equal_power;
+        }
         if (part_way) {
             const double gain = playing_.gain_target;
             playing_.gain = 0.0;
@@ -272,7 +318,7 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     };
     const AudioData* const audio = node.audio.get();
     const ClipSettings& settings = node.settings;
-    stop(fade_frames);
+    stop(fade_frames, over);
     const auto ready = std::ranges::find_if(prepared_, [&](const Prepared& prepared) noexcept {
         return prepared.voice.audio != nullptr && prepared.voice.clip == id
                && prepared.voice.audio == audio && prepared.voice.plan == settings.stretch
@@ -322,8 +368,8 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
                      .position = first + into.frames,
                      .start = first,
                      .end = end,
-                     .fade_in = settings.declick && first > 0 ? fade_frames : 0,
-                     .fade_out = settings.declick && end < frames ? fade_frames : 0,
+                     .fade_in = settings.declick_in && first > 0 ? fade_frames : 0,
+                     .fade_out = settings.declick_out && end < frames ? fade_frames : 0,
                      .gain = settings.gain,
                      .gain_target = settings.gain};
     fade_in();
@@ -411,6 +457,11 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
 {
     Voice& voice = playing_;
     const ClipSettings& settings = clip.settings;
+    if (voice.audio != nullptr && voice.audio == clip.turned
+        && (voice.plan != nullptr) == (settings.stretch != nullptr)) {
+        turn_round(clip, fade_frames);
+        return;
+    }
     // A clip with other audio than when it started stops, and fades out; so does
     // one that has become stretched, or no longer is.
     if (voice.audio != clip.audio.get()
@@ -426,18 +477,19 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;
         if (has != settings.stretch->stretchers.get()
             || (voice.stretcher != nullptr && !voice.plan->plays_as(*settings.stretch))) {
-            crossfade_playing(settings, fade_frames);
+            crossfade_playing(clip, stretched_tick(voice), fade_frames);
             return;
         }
         // Moves on through the clip with its new Anchors, region and loop; the
         // plan belongs to the graph now in play.
         voice.plan = settings.stretch;
         voice.set_gain_target(settings.gain, fade_frames);
+        voice.take_fades(settings.fades, voice.since, fade_frames);
         return;
     }
     const std::size_t frames = voice.audio->frames();
     const std::size_t new_end = std::min(settings.end, frames);
-    const std::size_t new_fade_out = settings.declick && new_end < frames ? fade_frames : 0;
+    const std::size_t new_fade_out = settings.declick_out && new_end < frames ? fade_frames : 0;
     if (new_end != voice.end || new_fade_out != voice.fade_out) {
         if (new_end <= voice.position + 1) {
             // The end is now behind the clip (or on its next frame): fade
@@ -464,9 +516,20 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         voice.gain_left = 0;
     }
     voice.set_gain_target(settings.gain, fade_frames);
+    voice.take_fades(settings.fades,
+                     static_cast<double>(voice.position)
+                         - static_cast<double>(std::min(settings.start, voice.position)),
+                     fade_frames);
 }
 
-void AudioPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void AudioPlayer::set_since(double ticks, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    if (playing_.plan != nullptr) {
+        playing_.take_fades(playing_.fades, ticks, fade_frames);
+    }
+}
+
+void AudioPlayer::stop(std::size_t fade_frames, const TakeOver& over) noexcept EVENFLOW_REALTIME
 {
     if (playing_.audio == nullptr) {
         return;
@@ -487,21 +550,68 @@ void AudioPlayer::stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     *slot = playing_;
     slot->fade_length = fade_frames;
     slot->fade_left = fade_frames;
+    slot->goes_at_equal_power = false;
+    if (over.done < over.frames) {
+        slot->fade_length = over.frames;
+        slot->fade_left = over.frames - over.done;
+        slot->goes_at_equal_power = over.equal_power;
+    }
     playing_ = Voice{};
 }
 
-void AudioPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+void AudioPlayer::turn_round(const AudioClipNode& clip, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
     const Voice old = playing_;
-    const double tick = stretched_tick(old);
+    const ClipSettings& settings = clip.settings;
+    if (const StretchPlan* const plan = settings.stretch) {
+        // As far in as it is. Of a loop this knows how far into a pass, which is enough.
+        double into = stretched_tick(old) - old.plan->start_tick;
+        if (into < 0.0 && plan->loop) {
+            const double pass = plan->loop_end_tick - plan->loop_start_tick;
+            into += std::ceil(-into / pass) * pass;
+        }
+        crossfade_playing(clip, plan->start_tick + into, fade_frames);
+        return;
+    }
     stop(fade_frames);
-    playing_ = Voice{.audio = old.audio,
+    const std::size_t frames = clip.audio->frames();
+    const std::size_t end = std::min(settings.end, frames);
+    const std::size_t start = std::min(settings.start, end);
+    const std::size_t position = start + (old.position - std::min(old.position, old.start));
+    if (position >= end) {
+        return;
+    }
+    playing_ = Voice{.audio = clip.audio.get(),
+                     .clip = old.clip,
+                     .position = position,
+                     .start = start,
+                     .end = end,
+                     .fade_out = settings.declick_out && end < frames ? fade_frames : 0,
+                     .gain = 0.0,
+                     .gain_target = 0.0};
+    playing_.fades = settings.fades;
+    playing_.since = old.since;
+    playing_.set_gain_target(settings.gain, fade_frames);
+}
+
+void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
+                                    std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    const Voice old = playing_;
+    const ClipSettings& settings = clip.settings;
+    stop(fade_frames);
+    playing_ = Voice{.audio = clip.audio.get(),
                      .clip = old.clip,
                      .gain = 0.0,
                      .gain_target = 0.0,
                      .plan = settings.stretch,
                      .tick = tick};
+    playing_.fades = settings.fades;
+    playing_.since = old.since;
+    playing_.come_length = old.come_length;
+    playing_.come_left = old.come_left;
+    playing_.comes_at_equal_power = old.comes_at_equal_power;
     playing_.set_gain_target(settings.gain, fade_frames);
     if (settings.stretch->stretchers != nullptr) {
         Stretcher* stretcher = settings.stretch->stretchers->take();

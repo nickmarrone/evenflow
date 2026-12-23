@@ -119,6 +119,17 @@ TEST_CASE("The tag at a control lists what moves it, and leads to each",
     CHECK(app.part({"Grid", "track:Audio 1"}).selected);
 }
 
+TEST_CASE("Main's volume is mapped, and shows what moves it", "[ui][MIX-14][UI-92]")
+{
+    AppWindow app;
+    heighten(app);
+    app.click({"Grid", "track:Audio 1"});
+    add_source(app, "LFO", "LFO 1");
+    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"Mixer", "Map Main volume"});
+    app.wait_for({"Mixer", "Moved by L1"});
+}
+
 TEST_CASE("The left panel shows the voltage at each CV output", "[ui][UI-59]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};

@@ -10,8 +10,10 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace evenflow::engine {
@@ -42,5 +44,18 @@ void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, Tempo t
 
 // Whether `next` goes on exactly where `clip` leaves off, so that they play as one (TLN-8).
 [[nodiscard]] bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, Tempo tempo);
+
+// What an edge that was cut does without: its fade, and at the end the crossfade.
+void cut_start(TimelineClip& clip) noexcept;
+void cut_end(TimelineClip& clip) noexcept;
+
+// Whether `next` begins where `clip` ends, to the sample.
+[[nodiscard]] bool clips_touch(const TimelineClip& clip, const TimelineClip& next, Tempo tempo);
+
+// How far the crossfade from `clips[n]` into the one after it goes to either side of the cut
+// (TED-13): half its length, or less where there is no more audio or another clip would be
+// reached. 0 for none.
+[[nodiscard]] Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n,
+                                   Tempo tempo);
 
 } // namespace evenflow::engine

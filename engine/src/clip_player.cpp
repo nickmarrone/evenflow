@@ -37,6 +37,7 @@ void ClipPlayer::begin_block() noexcept EVENFLOW_REALTIME
     next_change_ = 0;
     rendered_ = 0;
     nudged_.reset();
+    since_.reset();
 }
 
 void ClipPlayer::get_ready(const std::optional<Ahead>& ahead, std::size_t place) noexcept
@@ -154,6 +155,10 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
         }
         nudged_.reset();
     }
+    if (since_) {
+        audio_.set_since(*since_, fade_frames);
+        since_.reset();
+    }
     std::size_t done = 0;
     for (; next_change_ < change_count_ && changes_[next_change_].frame < rendered_ + frames;
          ++next_change_) {
@@ -165,7 +170,7 @@ void ClipPlayer::render_audio(const TrackClips& clips, double* left, double* rig
         if (!change.starts) {
             audio_.stop(fade_frames);
         } else if (const AudioClipNode* const audio = audio_of(change.clip)) {
-            audio_.start(change.clip, *audio, fade_frames, change.into);
+            audio_.start(change.clip, *audio, fade_frames, change.into, change.over);
         }
     }
     audio_.render(left + done, right + done, frames - done, fade_frames, ticks_per_frame);

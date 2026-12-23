@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/colour.hpp>
@@ -23,6 +24,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -66,6 +68,19 @@ struct MediaFault {
     std::string message;
 
     friend bool operator==(const MediaFault&, const MediaFault&) = default;
+};
+
+// Where the parts of an audio clip are in its file and in time; each as in AudioClip.
+struct ClipPositions {
+    std::size_t start = 0;
+    std::optional<std::size_t> end{};
+    std::vector<Anchor> anchors{};
+    Tick start_tick = 0;
+    std::optional<Tick> end_tick{};
+    std::optional<Tick> loop_start{};
+    std::optional<Tick> loop_length{};
+
+    friend bool operator==(const ClipPositions&, const ClipPositions&) = default;
 };
 
 // A clip of audio in a Slot.
@@ -157,6 +172,10 @@ struct AudioClip {
     int transpose = 0;
     double detune_cents = 0.0;
     bool preserve_formants = false;
+
+    // It plays backwards (TED-10, reverse.hpp): every frame above counts from the end of the
+    // file. This is where all was before, for when it is turned round again.
+    std::optional<ClipPositions> reversed{};
 
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
@@ -283,6 +302,24 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
+// A fade at an edge of an audio clip on the Timeline (TED-11): how long it is, in what
+// TimelineClip::plays_for() counts, and how it bends, from -1 to +1, as an Amount does (MOD-4).
+struct Fade {
+    std::int64_t length = 0;
+    double curve = 0.0;
+
+    friend bool operator==(const Fade&, const Fade&) = default;
+};
+
+// Over how long a clip gives way to the one it touches (TED-13), with the cut in the middle.
+struct Crossfade {
+    enum class Shape : std::uint8_t { equal_power, equal_gain };
+    Tick length = 0;
+    Shape shape = Shape::equal_power;
+
+    friend bool operator==(const Crossfade&, const Crossfade&) = default;
+};
+
 // A clip on a track's Timeline (TLN-1, TLN-2): an audio clip or a MIDI clip, as in a Slot, and
 // where it is. It starts at `position`. Without a loop it plays the part of it that plays,
 // once; with one it goes on for `length` ticks, whatever that is of a pass (TLN-4).
@@ -293,6 +330,11 @@ struct Slot {
 struct TimelineClip {
     Tick position = 0;
     Tick length = 0; // counts while the loop is on; above 0
+    // Of an audio clip. Together they are at most as long as it.
+    Fade fade_in{};
+    Fade fade_out{};
+    // Into the clip after it, while the two touch; in place of the fades there.
+    std::optional<Crossfade> crossfade{};
     std::optional<AudioClip> clip{};
     std::optional<MidiClip> midi_clip{};
 
@@ -305,6 +347,8 @@ struct TimelineClip {
     // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
     // that is missing and not stretched counts as one of 48 kHz.
     [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+    // Makes the fades no longer than it is: the fade in goes first.
+    void limit_fades() noexcept;
 
     friend bool operator==(const TimelineClip&, const TimelineClip&) = default;
 };
@@ -674,6 +718,7 @@ private:
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
+    std::vector<AutomationLane> lanes_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LoopRange loop_range_;
@@ -822,6 +867,15 @@ public:
     // Moves the edges of a clip, as far as there is something to play and up to the clips
     // beside it. What it plays stays where it is in time. Does nothing if none would be left.
     void trim_clip(ClipId clip, Tick start, Tick end);
+    // Sets a fade of an audio clip on the Timeline (TED-11), as long as the clip and its other
+    // fade let it be. It takes the place of a crossfade there. Throws std::out_of_range for
+    // another clip, and std::invalid_argument for a length below 0 or a curve out of range.
+    void set_clip_fade_in(ClipId clip, const Fade& fade);
+    void set_clip_fade_out(ClipId clip, const Fade& fade);
+    // Sets the crossfade from this clip to the next one, or takes it away; the fades there go
+    // (TED-13). Throws std::invalid_argument where no audio clip touches its end, or for a
+    // length of 0 or less.
+    void set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfade);
     // Moves what a clip plays under its edges, `by` ticks later.
     void slip_clip(ClipId clip, Tick by);
 
@@ -884,6 +938,9 @@ public:
     // -infinity up to AudioClip::max_gain_db (AUD-42).
     void set_clip_gain_db(ClipId id, double gain_db);
     void set_clip_declick(ClipId id, bool declick);
+    // Turns an audio clip round (TED-10): see reverse(). Throws std::invalid_argument if it is
+    // offline.
+    void reverse_clip(ClipId id);
     // This and the three after it are for a clip of either kind.
     void set_clip_active(ClipId id, bool active);
     // Never renames the file (AUD-45).
@@ -1498,6 +1555,22 @@ public:
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
 
+    // ---- Automation (AUT-1) -------------------------------------------------
+
+    // Every Lane, in the order they were made. A Lane goes with its Destination: it is copied
+    // with it, and removed with it (AUT-20).
+    [[nodiscard]] const std::vector<AutomationLane>& lanes() const noexcept { return lanes_; }
+    // The Destination's; null if it has none.
+    [[nodiscard]] const AutomationLane*
+    lane(const ModulationDestination& destination) const noexcept;
+    // Gives the Destination these points in place of what it had; none takes its Lane away. A
+    // volume above +6 dB is taken as +6 dB, and a Send's level above 0 dB as 0 dB. Throws
+    // std::out_of_range if the Destination is not there, and std::invalid_argument if
+    // points_refusal() has something to say.
+    void set_automation(const ModulationDestination& destination, AutomationPoints points);
+    // Takes away every Lane.
+    void clear_automation() noexcept { lanes_.clear(); }
+
     // ---- Controls in Perform (PRJ-43) ---------------------------------------
 
     static constexpr std::size_t max_perform_controls = 16;
@@ -1592,10 +1665,14 @@ private:
     // Source where that was copied too, and otherwise from the same Source. What the
     // originals' Sources do to anything else is not copied, so that a copy never moves
     // something else's controls (STK-31, MOD-11).
-    // `amounts` are those of the Project that the originals are in.
+    // `from` is the Project that the originals are in. Their Lanes are copied too (AUT-20).
     // What the `copies` show in Perform goes to their own controls.
-    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts,
+    void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
+    // Copies the Lanes that `copy_of` gives another Destination, which has none yet.
+    void copy_lanes(const std::vector<AutomationLane>& originals,
+                    const std::function<std::optional<ModulationDestination>(
+                        const ModulationDestination&)>& copy_of);
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
@@ -1605,7 +1682,7 @@ private:
     // the lowest number that its kind has free (MOD-23).
     void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
-    // then those that moved these.
+    // then those that moved these; and the Lanes whose Destination has gone.
     void drop_loose_amounts();
     // The same for what is shown in Perform; what has moved to another track goes there.
     void settle_perform_controls();
@@ -1622,6 +1699,14 @@ private:
     MidiClip copy_of(const MidiClip& clip);
     TimelineClip copy_of(const TimelineClip& placed);
     void put_on_timeline(Track& track, TimelineClip clip);
+    // Crossfades go once their clips no longer touch (TED-14).
+    void drop_loose_crossfades(Track& track);
+    // Where a clip of the Timeline ends, before an edit of what it plays; and after it: one
+    // that is longer now is held to the next clip (TLN-5), and its fades to it.
+    [[nodiscard]] Tick placed_end(ClipId id);
+    void settle(ClipId id, Tick end_before);
+    // The clip and where it is on its track's Timeline: throws unless it is of audio there.
+    std::pair<std::vector<TimelineClip>*, std::size_t> audio_on_timeline(ClipId clip);
     AudioClip read_audio(const std::filesystem::path& file, bool fit_to_tempo,
                          MediaStorage storage);
     std::vector<MidiClip> read_notes(const std::filesystem::path& file);
@@ -1656,6 +1741,7 @@ private:
     std::vector<Track> tracks_;
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
+    std::vector<AutomationLane> lanes_;
     Tempo tempo_;
     TimeSignature time_signature_;
     LoopRange loop_range_;

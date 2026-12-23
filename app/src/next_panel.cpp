@@ -135,6 +135,8 @@ void NextPanel::show_state()
     auto clip = clips_.view();
     if (const auto at = grid_.selection(); at.kind == GridModel::Selection::Kind::clip) {
         clip.colour = grid_.slot(at.track, at.scene).colour; // the track's, if it has none
+    } else {
+        clip.shown = false; // one of the Timeline is not launched
     }
     if (clip.shown != clip_.shown || clip.name != clip_.name || clip.colour != clip_.colour) {
         repaint();

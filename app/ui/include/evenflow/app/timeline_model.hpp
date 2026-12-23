@@ -39,10 +39,26 @@ public:
         bool midi = false;
         bool active = true;
         bool offline = false; // its file is missing
+        bool reversed = false; // it plays backwards (TED-10)
         bool plays = false;
         bool with_grid = false; // its track is, so that it waits for that to come back
         std::optional<engine::Colour> colour{}; // else its track's
         std::vector<engine::Tick> comes_round{}; // where its loop starts again
+        struct Fade {
+            double ticks = 0.0; // how long it is
+            double curve = 0.0;
+            friend bool operator==(const Fade&, const Fade&) = default;
+        };
+        Fade fade_in{}; // of an audio clip (TED-11)
+        Fade fade_out{};
+        // With the clip it touches there (TED-13): so far to either side of the cut.
+        struct Crossfade {
+            engine::Tick reach = 0;
+            bool equal_power = true;
+            friend bool operator==(const Crossfade&, const Crossfade&) = default;
+        };
+        std::optional<Crossfade> crossfade_in{};
+        std::optional<Crossfade> crossfade_out{};
         friend bool operator==(const ClipView&, const ClipView&) = default;
     };
     // Those of the track that are at least in part from `from` up to `to`, in order. A Group
