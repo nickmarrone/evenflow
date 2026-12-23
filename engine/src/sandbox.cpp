@@ -49,6 +49,8 @@ Sandbox::Sandbox(const SandboxOptions& options) : options_(options)
     shared_->magic = sandbox_protocol::magic;
     shared_->version = sandbox_protocol::version;
     shared_->size = sizeof(Shared);
+    shared_->offline = options_.offline ? 1U : 0U;
+    shared_->running.store(slot_capacity, std::memory_order_relaxed);
     const std::string& name = memory_.name();
     control_request_ = ipc::CrossProcessSignal::create(shared_->control_request,
                                                        signal_name(name, "control-request"));
@@ -558,6 +560,11 @@ void Sandbox::end() noexcept
 {
     const std::lock_guard lock(process_mutex_);
     process_.kill();
+}
+
+bool Sandbox::runs_now(SandboxSlot slot) const noexcept
+{
+    return shared_->running.load(std::memory_order_acquire) == static_cast<std::uint32_t>(slot);
 }
 
 void Sandbox::count_block(bool late, double seconds) noexcept EVENFLOW_REALTIME

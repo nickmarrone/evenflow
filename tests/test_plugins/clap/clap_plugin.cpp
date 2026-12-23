@@ -766,8 +766,19 @@ private:
         static const clap_plugin_state_t state = {state_save, state_load};
         static const clap_plugin_latency_t latency = {
             [](const clap_plugin_t* plugin) { return self(plugin)->core_.latency(); }};
+        static const clap_plugin_render_t render = {
+            [](const clap_plugin_t*) { return false; },
+            [](const clap_plugin_t* plugin, clap_plugin_render_mode mode) {
+                if (mode == CLAP_RENDER_OFFLINE) {
+                    self(plugin)->core_.log().event("offline", {});
+                }
+                return true;
+            }};
         if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) {
             return &params;
+        }
+        if (std::strcmp(id, CLAP_EXT_RENDER) == 0) {
+            return &render;
         }
         if ((plugin_kind == Kind::latent_effect || plugin_kind == Kind::sidechain)
             && std::strcmp(id, CLAP_EXT_LATENCY) == 0) {

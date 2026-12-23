@@ -148,8 +148,8 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | EXP-1 | Not built yet: #435 |
-| EXP-2 | Not built yet: #434 |
-| EXP-3 | Not built yet: #434 |
+| EXP-2 | `engine/timeline_export_test.cpp` |
+| EXP-3 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
 | EXP-4 | Not built yet: #435 |
 | EXP-5 | Not built yet: #435 |
 | EXP-6 | Not built yet: #436 |
@@ -157,10 +157,10 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | EXP-8 | Not built yet: #436 |
 | EXP-9 | Not built yet: #435 |
 | EXP-10 | Not built yet: #435 |
-| EXP-11 | Not built yet: #434 |
-| EXP-12 | Not built yet: #434 |
-| EXP-13 | Not built yet: #434 |
-| EXP-14 | Not built yet: #434 |
+| EXP-11 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
+| EXP-12 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp`. Not built yet: #437 |
+| EXP-13 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
+| EXP-14 | `plugins/export_plugins_test.cpp` |
 | EXP-15 | Not built yet: #437 |
 | EXP-16 | Not built yet: #437 |
 

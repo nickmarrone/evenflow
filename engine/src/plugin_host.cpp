@@ -366,6 +366,17 @@ std::vector<DeviceId> PluginHost::crashed() const
     return devices;
 }
 
+std::vector<DeviceId> PluginHost::running_now() const
+{
+    std::vector<DeviceId> devices;
+    for (const Entry& entry : entries_) {
+        if (entry.plugin != nullptr && entry.plugin->sandbox().runs_now(entry.plugin->slot())) {
+            devices.push_back(entry.id);
+        }
+    }
+    return devices;
+}
+
 bool PluginHost::reload(std::vector<PluginReload> plugins)
 {
     bool any = false;
@@ -869,7 +880,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
     const HeldStates* const held = held_states(device.id);
     std::optional<std::string> start =
         held != nullptr ? held->states[device.in_b ? 1 : 0] : std::nullopt;
-    loader_->post([job, cell = entry.cell, executable = hosting_.sandbox, file = installed->file,
+    loader_->post([job, cell = entry.cell, executable = hosting_.sandbox,
+                   offline = hosting_.offline, file = installed->file,
                    format = installed->format, id = installed->id, rate = sample_rate_, frames = max_frames_,
                    folders = std::move(folders), device_id = device.id, in_b = device.in_b,
                    start = std::move(start),
@@ -881,7 +893,8 @@ std::shared_ptr<PluginHost::LoadJob> PluginHost::start_load(Entry& entry, const 
                 if (cell->sandbox == nullptr && !cell->failed) {
                     try {
                         cell->sandbox =
-                            std::make_shared<Sandbox>(SandboxOptions{.executable = executable});
+                            std::make_shared<Sandbox>(
+                                SandboxOptions{.executable = executable, .offline = offline});
                     } catch (const SandboxError&) {
                         cell->failed = true;
                     } catch (const ipc::IpcError&) {

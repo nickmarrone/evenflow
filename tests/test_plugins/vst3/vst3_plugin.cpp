@@ -126,6 +126,9 @@ public:
     {
         sample_rate_ = setup.sampleRate;
         max_frames_ = static_cast<std::uint32_t>(std::max(setup.maxSamplesPerBlock, 0));
+        if (setup.processMode == vst::kOffline) {
+            core_.log().event("offline", {});
+        }
         return AudioEffect::setupProcessing(setup);
     }
 

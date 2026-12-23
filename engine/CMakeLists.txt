@@ -99,6 +99,8 @@ add_library(evenflow_engine
     src/next_action_node.cpp
     src/reverse.cpp
     src/recording.cpp
+    src/audio_file_writer.cpp
+    src/timeline_export.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp

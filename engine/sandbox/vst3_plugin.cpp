@@ -564,13 +564,15 @@ public:
 
     // ---- Main thread ----
 
+    void run_offline() override { mode_ = vst::kOffline; }
+
     void activate(double sample_rate, std::uint32_t max_frames, bool sidechain) override
     {
         if (processor_->canProcessSampleSize(vst::kSample32) != kResultTrue) {
             throw std::runtime_error("the plugin does not process 32-bit samples");
         }
         vst::ProcessSetup setup{};
-        setup.processMode = vst::kRealtime;
+        setup.processMode = mode_;
         setup.symbolicSampleSize = vst::kSample32;
         setup.maxSamplesPerBlock = static_cast<int32>(max_frames);
         setup.sampleRate = sample_rate;
@@ -727,7 +729,7 @@ public:
         fill_events(frames, events, count);
 
         vst::ProcessData data{};
-        data.processMode = vst::kRealtime;
+        data.processMode = mode_;
         data.symbolicSampleSize = vst::kSample32;
         data.numSamples = static_cast<int32>(frames);
         data.numInputs = static_cast<int32>(input_buffers_.size());
@@ -1155,6 +1157,7 @@ private:
 
     std::vector<Bus> inputs_;
     int32 sidechain_ = -1; // the input that takes one
+    int32 mode_ = vst::kRealtime;
     std::vector<Bus> outputs_;
     std::vector<vst::AudioBusBuffers> input_buffers_;
     std::vector<vst::AudioBusBuffers> output_buffers_;

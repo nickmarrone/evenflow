@@ -235,6 +235,7 @@ add_executable(evenflow_tests
     engine/recording_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
+    engine/timeline_export_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp
@@ -279,6 +280,7 @@ add_executable(evenflow_tests
     plugins/plugin_sidechain_test.cpp
     plugins/plugin_state_test.cpp
     plugins/process_support.cpp
+    plugins/export_plugins_test.cpp
     plugins/sandbox_crash_test.cpp
     plugins/sandbox_modes_test.cpp
     plugins/sandbox_test.cpp
