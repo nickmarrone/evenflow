@@ -80,12 +80,16 @@ TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
     app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
     app.wait_value({"Chain", "component:Instrument", "State"}, "Off");
     app.click(power);
-    app.wait_value(text, test_instrument);
+    app.wait_until(power, "is on", [](const Part& part) { return part.on; });
 
+    // Off, so that it is told from the one that takes its place, which has the same name.
+    app.click(power);
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
     choose_instrument(app, test_instrument + " (VST3)");
+    app.wait_until(power, "is on", [](const Part& part) { return part.on; });
     app.wait_value(text, test_instrument);
     app.press("ctrl+z");
-    app.wait_value(text, test_instrument);
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
 
     pick_from_card(app, "Instrument", "Remove");
     app.wait_gone({"Chain", "component:Instrument"});
