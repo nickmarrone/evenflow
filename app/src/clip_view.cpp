@@ -355,6 +355,72 @@ void ClipView::Waveform::mouseDoubleClick(const juce::MouseEvent& event)
     }
 }
 
+bool ClipView::Waveform::keyPressed(const juce::KeyPress& key)
+{
+    const auto way = arrow_of(key);
+    const auto mods = key.getModifiers();
+    const auto& chosen = owner_.chosen_;
+    const juce::Point<int> here{chosen ? x_of(chosen->position) : 0, wave_area().getCentreY()};
+    if (way && way->x != 0 && !mods.isCommandDown()) {
+        key_mouse::keys_went();
+        if (mods.isAltDown()) {
+            if (chosen && chosen->anchor) {
+                key_mouse::drag(*this, here, here.translated(4 * way->x, 0));
+            }
+        } else {
+            // Far enough to leave an Anchor behind.
+            const int far = std::max(getWidth() / 100, anchor_grab + 1);
+            const int x = std::clamp(chosen ? here.x + way->x * far : 0, 0,
+                                     std::max(0, getWidth() - 1));
+            if (const auto anchor = anchor_at(x)) {
+                owner_.choose_anchor(*anchor);
+            } else {
+                owner_.choose_place(position_of(x));
+            }
+        }
+        if (auto* const handler = getAccessibilityHandler()) {
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+        }
+        return true;
+    }
+    if (!chosen) {
+        return false;
+    }
+    if (key == juce::KeyPress::returnKey) {
+        owner_.done(owner_.model_.play_from(owner_.view_.target, chosen->position));
+        return true;
+    }
+    if (is_menu_key(key)) {
+        key_mouse::open_menu(*this, here);
+        return true;
+    }
+    return false;
+}
+
+std::optional<juce::Rectangle<int>> ClipView::Waveform::focus_within() const
+{
+    if (!owner_.chosen_) {
+        return std::nullopt;
+    }
+    return wave_area()
+        .withX(x_of(owner_.chosen_->position) - 2)
+        .withWidth(5)
+        .getIntersection(getLocalBounds());
+}
+
+std::unique_ptr<juce::AccessibilityHandler> ClipView::Waveform::createAccessibilityHandler()
+{
+    return handler_for_parts(*this, [this]() -> juce::String {
+        const auto& chosen = owner_.chosen_;
+        if (!chosen) {
+            return {};
+        }
+        return (chosen->anchor ? "Anchor " + juce::String(*chosen->anchor + 1) + " at "
+                               : juce::String("Place "))
+               + juce::String(100.0 * chosen->position, 1) + " %";
+    });
+}
+
 // ---- The view ----------------------------------------------------------------
 
 ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)

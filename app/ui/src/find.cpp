@@ -70,26 +70,6 @@ std::string joined(const std::string& before, const std::string& name)
     return before.empty() ? name : before + " > " + name;
 }
 
-std::string device_name(const engine::Device& device)
-{
-    return std::visit(
-        [](const auto& each) -> std::string {
-            using Kind = std::decay_t<decltype(each)>;
-            if constexpr (std::is_same_v<Kind, engine::EffectDevice>) {
-                return std::string(engine::effect_type(each.effect).name);
-            } else if constexpr (std::is_same_v<Kind, engine::PitchGateDevice>) {
-                return "Pitch and gate";
-            } else if constexpr (std::is_same_v<Kind, engine::CvLevelDevice>) {
-                return "CV level";
-            } else if constexpr (std::is_same_v<Kind, engine::ClockDevice>) {
-                return "Clock";
-            } else {
-                return each.name;
-            }
-        },
-        device);
-}
-
 const char* kind_of(const engine::Track& track)
 {
     switch (track.kind) {
@@ -195,6 +175,26 @@ private:
 };
 
 } // namespace
+
+std::string device_name(const engine::Device& device)
+{
+    return std::visit(
+        [](const auto& each) -> std::string {
+            using Kind = std::decay_t<decltype(each)>;
+            if constexpr (std::is_same_v<Kind, engine::EffectDevice>) {
+                return std::string(engine::effect_type(each.effect).name);
+            } else if constexpr (std::is_same_v<Kind, engine::PitchGateDevice>) {
+                return "Pitch and gate";
+            } else if constexpr (std::is_same_v<Kind, engine::CvLevelDevice>) {
+                return "CV level";
+            } else if constexpr (std::is_same_v<Kind, engine::ClockDevice>) {
+                return "Clock";
+            } else {
+                return each.name;
+            }
+        },
+        device);
+}
 
 std::vector<Found> find_in(const engine::Project& project, std::string_view text)
 {

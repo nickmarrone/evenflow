@@ -778,6 +778,7 @@ bool MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
                                              : strip.mute.getLookAndFeel().findColour(
                                                    juce::TextButton::buttonColourId);
     strip.mute.setColour(juce::TextButton::buttonColourId, tint);
+    strip.mute.set_destination(modulation.destination);
     return strip.mute_tag.show(modulation);
 }
 

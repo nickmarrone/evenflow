@@ -33,6 +33,8 @@ ControlCell::ControlCell(const juce::String& name, ControlSpec spec)
     value_.setJustificationType(juce::Justification::centredRight);
     value_.setBorderSize({0, 0, 0, 0});
     value_.setEditable(true);
+    // Tab goes to the slider alone, where Return types a value.
+    value_.setWantsKeyboardFocus(false);
     value_.onTextChange = [this] {
         slider_.setValue(slider_.getValueFromText(value_.getText()), juce::sendNotificationSync);
         show_value();
@@ -105,6 +107,7 @@ void ControlCell::show(const Moved& moved)
 void ControlCell::show_sources(const ControlModulation& modulation)
 {
     destination_ = modulation.destination;
+    slider_.set_destination(destination_);
     if (tag_.show(modulation) || held_ != modulation.held) {
         held_ = modulation.held;
         release_.setVisible(held_);

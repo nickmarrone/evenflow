@@ -13,7 +13,7 @@ namespace evenflow::app {
 // what the model has. A ComboBox tells of a choice a moment after the user made
 // it. A view that refreshed itself in that moment would put the old choice back,
 // and the user's would be lost; follow() leaves such a choice alone.
-class ChoiceBox final : public juce::ComboBox {
+class ChoiceBox : public juce::ComboBox {
 public:
     ChoiceBox()
     {

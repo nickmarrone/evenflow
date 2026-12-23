@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "control_menu.hpp"
 #include "source_tags.hpp"
 #include "value_slider.hpp"
 
@@ -42,6 +43,7 @@ struct ModulatedControl {
               bool mappable, const std::string& voices = {})
     {
         map.offer(mappable, voices);
+        HasControlMenu::tell(control, modulation);
         const bool tagged = tag.show(modulation);
         if constexpr (std::is_base_of_v<ValueSlider, Control>) {
             return show_modulation(control, now, modulation, text) || tagged;

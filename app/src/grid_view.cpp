@@ -1590,7 +1590,13 @@ void GridView::show_selection_menu()
 {
     juce::PopupMenu menu;
     populate_menu(menu);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+    auto options = juce::PopupMenu::Options().withTargetComponent(this);
+    if (isMouseButtonDown(true)) {
+        options = options.withMousePosition();
+    } else if (const auto part = selected_part()) { // a key opened it
+        options = options.withTargetScreenArea(localAreaToGlobal(part->bounds));
+    }
+    menu.showMenuAsync(options);
 }
 
 void GridView::populate_menu(juce::PopupMenu& menu)
@@ -1972,6 +1978,194 @@ void GridView::focusLost(FocusChangeType)
     if (!isMouseButtonDown(true)) {
         model_.release_launch();
     }
+}
+
+// ---- The keys ------------------------------------------------------------------
+
+std::optional<PaintedPart> GridView::selected_part() const
+{
+    const auto selection = model_.selection();
+    // Of several tracks it is the one whose chain is shown.
+    const juce::String track = selection.kind == GridModel::Selection::Kind::track
+                                   ? text_of(model_.track_name(selection.track))
+                                   : juce::String();
+    std::optional<PaintedPart> found;
+    const auto look_in = [&](const juce::Component& in, const PaintsParts& painter) {
+        for (PaintedPart part : painter.painted_parts()) {
+            if (!part.selected || (found && (track.isEmpty() || part.name != track))) {
+                continue;
+            }
+            part.bounds = getLocalArea(&in, part.bounds)
+                              .getIntersection(getLocalArea(in.getParentComponent(),
+                                                            in.getParentComponent()->getLocalBounds()));
+            found = std::move(part);
+        }
+    };
+    look_in(*header_, *header_);
+    look_in(*pinned_, *pinned_);
+    look_in(*scenes_view_, *scenes_view_);
+    look_in(*body_, *body_);
+    return found;
+}
+
+std::optional<juce::Rectangle<int>> GridView::focus_within() const
+{
+    const auto part = selected_part();
+    return part && !part->bounds.isEmpty() ? std::optional(part->bounds) : std::nullopt;
+}
+
+juce::String GridView::told() const
+{
+    const auto part = selected_part();
+    if (!part) {
+        return {};
+    }
+    return part->role + " " + part->name + (part->value.isEmpty() ? juce::String() : ": " + part->value)
+           + (part->on ? ", plays" : "") + (part->pending ? ", waits" : "");
+}
+
+std::unique_ptr<juce::AccessibilityHandler> GridView::createAccessibilityHandler()
+{
+    return handler_for_parts(*this, [this] { return told(); });
+}
+
+void GridView::go_by(juce::Point<int> way, bool extend)
+{
+    using Kind = GridModel::Selection::Kind;
+    const auto now = model_.selection();
+    // Where a track stands: those with Slots, the Returns, and Main.
+    const auto slots = columns();
+    auto heads = slots;
+    std::ranges::copy(returns(), std::back_inserter(heads));
+    const std::size_t scenes = scenes_shown();
+    const auto place_of = [](const std::vector<std::size_t>& all, std::size_t track) {
+        return static_cast<int>(std::ranges::find(all, track) - all.begin());
+    };
+    const auto to_head = [&](int column) {
+        if (column >= static_cast<int>(heads.size())) {
+            model_.select_main();
+        } else if (column >= 0) {
+            const std::size_t track = heads[static_cast<std::size_t>(column)];
+            extend ? model_.select_tracks_to(track) : model_.select_track(track);
+            reveal_track(track);
+        }
+    };
+    const auto to_slot = [&](int column, int scene) {
+        if (scene < 0) {
+            to_head(column);
+            return;
+        }
+        const auto row = std::min(static_cast<std::size_t>(scene), scenes - 1);
+        if (column < 0) {
+            model_.select_scene(row);
+        } else {
+            const auto at = std::min(static_cast<std::size_t>(column), slots.size() - 1);
+            model_.select_slot(slots[at], row);
+            reveal_track(slots[at]);
+        }
+        reveal_scene(row);
+    };
+    switch (now.kind) {
+    case Kind::none:
+        if (slots.empty()) {
+            model_.select_main();
+        } else {
+            to_slot(0, scenes > 0 ? 0 : -1);
+        }
+        break;
+    case Kind::main:
+        if (way.x < 0) {
+            to_head(static_cast<int>(heads.size()) - 1);
+        }
+        break;
+    case Kind::track: {
+        // Of several it goes on from the end that Shift moves.
+        const auto several = model_.selected_tracks();
+        const std::size_t end = several.size() < 2              ? now.track
+                                : several.front() == now.track ? several.back()
+                                                               : several.front();
+        const int column = place_of(heads, end);
+        if (way.x != 0) {
+            to_head(column + way.x);
+        } else if (way.y > 0 && scenes > 0 && column < static_cast<int>(slots.size())) {
+            to_slot(column, 0);
+        }
+        break;
+    }
+    case Kind::scene:
+        if (way.y != 0) {
+            to_slot(-1, std::max(0, static_cast<int>(now.scene) + way.y));
+        } else if (way.x > 0 && !slots.empty()) {
+            to_slot(0, static_cast<int>(now.scene));
+        }
+        break;
+    case Kind::clip:
+    case Kind::empty_slot:
+        to_slot(place_of(slots, now.track) + way.x, static_cast<int>(now.scene) + way.y);
+        break;
+    }
+}
+
+void GridView::move_by(juce::Point<int> way)
+{
+    using Kind = GridModel::Selection::Kind;
+    const auto now = model_.selection();
+    if (now.kind == Kind::track && way.x != 0) {
+        reveal_track(way.x < 0 ? model_.move_track_left(now.track)
+                               : model_.move_track_right(now.track));
+    } else if (now.kind == Kind::scene && way.y != 0) {
+        const int to = static_cast<int>(now.scene) + way.y;
+        if (to >= 0 && to < static_cast<int>(scenes_shown())) {
+            model_.move_scene(now.scene, static_cast<std::size_t>(to));
+            reveal_scene(static_cast<std::size_t>(to));
+        }
+    } else if (now.kind == Kind::clip) {
+        const auto all = columns();
+        const int column =
+            static_cast<int>(std::ranges::find(all, now.track) - all.begin()) + way.x;
+        const int scene = static_cast<int>(now.scene) + way.y;
+        if (column < 0 || column >= static_cast<int>(all.size()) || scene < 0
+            || scene >= static_cast<int>(scenes_shown())) {
+            return;
+        }
+        const std::size_t track = all[static_cast<std::size_t>(column)];
+        const std::string problem = model_.move_clip(now.track, now.scene, track,
+                                                     static_cast<std::size_t>(scene));
+        show_message(problem);
+        if (problem.empty()) {
+            model_.select_slot(track, static_cast<std::size_t>(scene));
+            reveal_track(track);
+            reveal_scene(static_cast<std::size_t>(scene));
+        }
+    }
+    edited();
+}
+
+bool GridView::keyPressed(const juce::KeyPress& key)
+{
+    if (is_menu_key(key)) {
+        if (model_.selection().kind != GridModel::Selection::Kind::none) {
+            show_selection_menu();
+        }
+        return true;
+    }
+    const auto way = arrow_of(key);
+    if (!way || key.getModifiers().isCommandDown()) {
+        return false;
+    }
+    end_drag();
+    show_message({}); // what the last action said is old now
+    if (key.getModifiers().isAltDown()) {
+        move_by(*way);
+    } else {
+        go_by(*way, key.getModifiers().isShiftDown());
+    }
+    key_mouse::keys_went();
+    repaint();
+    if (auto* const handler = getAccessibilityHandler()) {
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+    return true;
 }
 
 void GridView::show_message(const std::string& message)

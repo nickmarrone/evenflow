@@ -138,6 +138,7 @@ TEST_CASE("A clip's region and loop are typed", "[ui][AUD-11][AUD-12][AUD-41][AU
     // Escape leaves the field as it was.
     app.click(in_clip("editor:End"));
     app.type("9");
+    CHECK(app.shows(in_clip("editor:End"))); // and has its name while it is typed in (UI-65)
     app.press("escape");
     app.wait_value(in_clip("editor:End"), "2.1");
 

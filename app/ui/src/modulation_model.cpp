@@ -848,6 +848,59 @@ std::string ModulationModel::destination_name(
     return app::destination_name(Seen{session_.project(), engine_.plugins()}, destination);
 }
 
+std::optional<ModulationModel::ControlView>
+ModulationModel::control(const engine::ModulationDestination& destination) const
+{
+    const engine::Project& project = session_.project();
+    const auto reach = project.has(destination) ? reach_of(destination) : std::nullopt;
+    if (!reach) {
+        return std::nullopt;
+    }
+    const auto on_control = [&](double value) {
+        return control_from_setting(project, destination, value);
+    };
+    ControlView view{.name = destination_name(destination),
+                     .control = reach->control,
+                     .value = on_control(reach->setting),
+                     .modulation = control_modulation(project, engine_, destination)
+                                       .in_units(on_control)};
+    view.value = view.modulation.shown(view.value);
+    // "Bass: Feedback (Delay)": its place says the rest.
+    if (const auto on = project.track_of(destination);
+        on && !std::holds_alternative<engine::AmountDestination>(destination)) {
+        const engine::Track* const track =
+            *on == engine::main_track ? &project.main() : track_of(project, *on);
+        const std::string before = (*on == engine::main_track ? "Main" : track->name) + ": ";
+        if (view.name.starts_with(before)) {
+            view.name.erase(0, before.size());
+        }
+    }
+    if (const auto* const effect = std::get_if<engine::EffectSettingDestination>(&destination)) {
+        view.setting = project.effect_setting(*effect);
+        view.name = view.setting->name;
+    } else if (const auto* const parameter =
+                   std::get_if<engine::PluginParameterDestination>(&destination)) {
+        if (const auto known =
+                engine_.plugins().parameter(parameter->device, parameter->parameter)) {
+            view.name = known->name;
+        }
+    } else if (const auto* const of =
+                   std::get_if<engine::ModulatorSettingDestination>(&destination)) {
+        view.setting = Shown<engine::ModulatorSettingDestination>::setting_of(project, *of);
+    } else if (const auto* const macro = std::get_if<engine::MacroDestination>(&destination)) {
+        const engine::Track& track = *project.track_with(macro->macro);
+        const auto [stack, place] = stack_with(track, macro->macro);
+        view.name = macro_view(track, *stack, place).name; // as its Stack has it
+    }
+    return view;
+}
+
+double ModulationModel::own_value(const engine::ModulationDestination& destination,
+                                  double value) const
+{
+    return setting_from_control(session_.project(), destination, value);
+}
+
 std::optional<ModulationModel::Reach> ModulationModel::reach_of(
     const engine::ModulationDestination& destination) const
 {
@@ -1301,6 +1354,62 @@ std::string ModulationModel::change_modulator(const Target& target, engine::Modu
             return {};
         },
         gesture, Delivery::every(drag_interval));
+}
+
+namespace {
+// A rate that is set is the one it goes by, and so is a length in notes.
+void go_by(engine::Modulator& modulator, std::size_t setting)
+{
+    if (engine::Lfo* const lfo = modulator.lfo()) {
+        lfo->synced = setting == engine::LfoSetting::cycle
+                      || (lfo->synced && setting != engine::LfoSetting::rate);
+    } else if (engine::StepSequencer* const sequencer = modulator.step_sequencer()) {
+        sequencer->synced = setting == engine::StepSequencerSetting::length
+                            || (sequencer->synced && setting != engine::StepSequencerSetting::rate);
+    } else if (engine::RandomModulator* const random = modulator.random()) {
+        random->synced = setting == engine::RandomSetting::length
+                         || (random->synced && setting != engine::RandomSetting::rate);
+    }
+}
+} // namespace
+
+std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t setting, double value,
+                                         Gesture gesture)
+{
+    const engine::Project& project = session_.project();
+    const engine::Modulator* const now = project.find_modulator(id);
+    if (now == nullptr) {
+        return lfo_gone;
+    }
+    const auto settings = engine::modulator_settings(now->kind);
+    if (setting >= settings.size() || std::isnan(value)) {
+        return could_not;
+    }
+    const engine::ModulatorOwner owner = project.modulator_owner(id);
+    const Target target{.project = session_.generation(), .track = owner.track, .stack = owner.stack};
+    return change_modulator(
+        target, id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
+        gesture,
+        [&](engine::Modulator& modulator) -> std::string {
+            if (setting == engine::ModulatorSetting::level) {
+                modulator.level = value;
+            } else if (setting == engine::ModulatorSetting::bias) {
+                modulator.bias = value;
+            } else if (engine::Lfo* const lfo = modulator.lfo()) {
+                engine::set_lfo_setting(*lfo, setting, value);
+            } else if (engine::Envelope* const envelope = modulator.envelope()) {
+                engine::set_envelope_setting(*envelope, setting, value);
+            } else if (engine::StepSequencer* const sequencer = modulator.step_sequencer()) {
+                engine::set_step_sequencer_setting(*sequencer, setting, value);
+            } else if (engine::Follower* const follower = modulator.follower()) {
+                engine::set_follower_setting(*follower, setting, value);
+            } else if (engine::RandomModulator* const random = modulator.random()) {
+                engine::set_random_setting(*random, setting, value);
+            }
+            go_by(modulator, setting);
+            return {};
+        },
+        setting);
 }
 
 std::string ModulationModel::kind_name(engine::ModulatorId id) const

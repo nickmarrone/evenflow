@@ -22,8 +22,11 @@
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save as a new folder |
 | Ctrl+, | Settings |
+| Ctrl+L | Let the lower area fill the window, and back |
 | Ctrl+Shift+E | Hide or show the plugins' windows |
 | Ctrl+Q | Quit |
+
+Everything can also be done [with the keys alone](#with-the-keys-alone).
 
 In the note editor:
 
@@ -33,9 +36,47 @@ In the note editor:
 | Left, Right | Move the selected notes by a grid step |
 | Up, Down | Move them by a semitone |
 | Shift+Up, Shift+Down | Move them by an octave |
+| Ctrl+Left, Ctrl+Right | Select the note before or after |
+| Alt+Left, Alt+Right | Make the selected notes shorter or longer by a grid step |
+| Ctrl+Return | Add a note after the selected one |
+| Alt+Return | Play from the selected note |
+| Ctrl++, Ctrl+- | Zoom |
 | Escape | Cancel a drag, or select nothing |
 
 While you type in a field, the keys go to the field. Return accepts what you typed.
+
+## With the keys alone
+
+A yellow line is around what the keys go to. It is not the selection, which has a white line: a clip can be selected while the keys are on a slider.
+
+| Keys | |
+| --- | --- |
+| F6, Shift+F6 | Go to the next or the previous area: the transport bar, the left panel, the Grid, the mixer, the lower area, the status bar, and the problems list while it is open |
+| Tab, Shift+Tab | Go to the next or the previous control |
+| Return | Press a button, open a list, select a device's card, or type a slider's value |
+| Arrows | Move a slider, choose from a list, or go along the tabs |
+| Shift+arrows | Move a slider ten times finer |
+| Delete on a slider | Back to the default |
+| Shift+F10 | Open what a right-click opens |
+
+| Where | Keys | |
+| --- | --- | --- |
+| The Grid | Arrows | Go from Slot to Slot, to the Scenes at the left and the names of the tracks at the top |
+| | Shift+Left, Shift+Right | On the names, select several tracks |
+| | Alt+arrows | Move the selected clip, Scene or track |
+| The strip of all tracks | Arrows, Return | Choose a track, and go to it |
+| The waveform | Left, Right | Choose a place, or the Anchor near it |
+| | Alt+Left, Alt+Right | Slide the sound under the Anchor |
+| | Return | Play from there |
+| The steps of a sequencer | Left, Right | Choose a step |
+| | Up, Down | Change it by 1%, with Shift by 10% |
+| The edge of the lower area | Up, Down | Make it taller or lower |
+
+To map a Source with the keys, press its **Map**, go to a control and press Return.
+
+### Screen readers
+
+Every control has a name, and says its value and its state. On Windows and macOS, screen readers read them. On Linux they cannot: JUCE, which Evenflow's window is made with, does not support them there.
 
 ## Every slider and number
 
@@ -54,7 +95,7 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 | Click a name | Select |
 | Ctrl+click or Shift+click a track's name | Select several |
 | Drop a track on the middle of a Group's name | Put it into the Group |
-| Click the square of an empty Slot | Stop the track |
+| Click the square of an empty Slot, or beside a track's name | Stop the track |
 | Double-click a name | Rename |
 | Click an empty Slot | Import an audio file, or make a MIDI clip |
 | Drag a clip, a track or a Scene | Move it |
@@ -68,9 +109,9 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 
 | Gesture | |
 | --- | --- |
-| Shift+click on **Solo** | Solo this track too, beside the others |
-| Ctrl+click on a Return's **Solo** | Never silence it for another track's solo |
-| Click the box beside a meter | Clear the mark that says it was over 0 dB |
+| Shift+click on **S** | Solo this track too, beside the others |
+| Ctrl+click on a Return's **S** | Never silence it for another track's solo |
+| Click the box over a meter | Clear the mark that says it was over 0 dB |
 
 ## The waveform
 
@@ -111,10 +152,10 @@ While you type in a field, the keys go to the field. Return accepts what you typ
 | Drag a band of the parametric EQ | Frequency and gain |
 | Wheel over a band | Q |
 
-## The problems area
+## The list of problems
 
 | Gesture | |
 | --- | --- |
-| Click a message | Do something about it where Evenflow can, such as reload a plugin or link a file; otherwise dismiss it |
-| Right-click a message | Dismiss it |
-| Wheel | Scroll, when there are more than fit |
+| Click the message at the left of the status bar | Open the list, or close it |
+| Click the button of a problem | Do something about it, such as reload a plugin or link a file |
+| Click the cross | Dismiss it |

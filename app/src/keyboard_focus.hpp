@@ -5,11 +5,20 @@
 
 namespace evenflow::app {
 
-// Space plays and stops from wherever the user last clicked, so a click on a
-// control that has no use for keys does not make it take them.
+// Something to press, move, choose from or type in.
+[[nodiscard]] inline bool is_control(const juce::Component& component)
+{
+    return dynamic_cast<const juce::Button*>(&component) != nullptr
+           || dynamic_cast<const juce::Slider*>(&component) != nullptr
+           || dynamic_cast<const juce::ComboBox*>(&component) != nullptr;
+}
+
+// A click leaves the keys where they are, so that the arrows go on in the Grid after a
+// button is pressed with the mouse. Tab still goes to a control (UI-64), but not to what
+// only holds others.
 inline void keep_focus_away(juce::Component& component)
 {
-    component.setWantsKeyboardFocus(false);
+    component.setWantsKeyboardFocus(is_control(component));
     component.setMouseClickGrabsKeyboardFocus(false);
 }
 

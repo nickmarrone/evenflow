@@ -460,7 +460,13 @@ public:
     // Empties the effects and plugins of one track, Group or Return, or of `main_track`
     // (SIG-6): its sound fades out and in again, in a few milliseconds each, and its clip
     // plays on. No other track changes. Returns false if too many commands are waiting.
-    bool clear_sound(TrackId track) noexcept { return clears_.try_push(track); }
+    bool clear_sound(TrackId track) noexcept { return clears_.try_push(Clear{track, {}}); }
+    // The same for one Device of its chain alone (UI-104), in a Stack or not: the others keep
+    // what sounds in them.
+    bool clear_sound(TrackId track, DeviceId device) noexcept
+    {
+        return clears_.try_push(Clear{track, device});
+    }
 
     // Drops the launches and stops that have not happened yet (GRID-41): all of them,
     // those of a track or of a Group's tracks, or those that launching a Scene asked for.
@@ -718,7 +724,11 @@ private:
 
     // Audio thread only (and prepare(), while no block is processed).
     // The tracks whose sound is to be cleared.
-    SpscQueue<TrackId, command_capacity> clears_;
+    struct Clear {
+        TrackId track;
+        std::optional<DeviceId> device; // all of its chain, without one
+    };
+    SpscQueue<Clear, command_capacity> clears_;
     // Launches that arrived in a block where the transport was stopped, kept
     // for one block: the transport's play sent with them may come one block
     // later (see launch_clip()).

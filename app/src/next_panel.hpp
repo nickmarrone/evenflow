@@ -4,6 +4,7 @@
 #include "choice_box.hpp"
 #include "next_action_editor.hpp"
 #include "painted_parts.hpp"
+#include "sounding_list.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
@@ -11,6 +12,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,6 +32,9 @@ public:
     void show_state();
     // In Perform (UI-101): the change large, and nothing about the selected clip.
     void show_large(bool large);
+    // What still sounds is listed under it there (UI-105). The model must outlive the panel's
+    // use of it.
+    void list_sounding(PerformModel& model);
     // Told why an edit was refused, or nothing.
     std::function<void(const std::string&)> on_message;
 
@@ -38,10 +43,12 @@ public:
     [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
 
 private:
+    [[nodiscard]] bool lists_sounding() const { return sounding_ != nullptr && sounding_->isVisible(); }
     [[nodiscard]] bool room_for_clip() const;
     void told(const std::string& message) const;
 
     [[nodiscard]] juce::Rectangle<int> change_bounds() const;
+    [[nodiscard]] juce::String next_track() const; // and how many more change with it
     void paint_large(juce::Graphics& g) const;
 
     bool large_ = false;
@@ -54,6 +61,7 @@ private:
     ChoiceBox mode_;
     ChoiceBox quantization_;
     NextActionEditor next_action_;
+    std::unique_ptr<SoundingList> sounding_;
     juce::TextButton stop_all_{"Stop all clips"};
     juce::TextButton cancel_{"Cancel waiting"};
 };

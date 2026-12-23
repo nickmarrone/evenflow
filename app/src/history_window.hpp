@@ -39,6 +39,8 @@ private:
     juce::String getNameForRow(int row) override;
     void paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected) override;
     void listBoxItemClicked(int row, const juce::MouseEvent&) override;
+    void returnKeyPressed(int row) override { go_to(row); }
+    void go_to(int row);
     void timerCallback() override;
     // Looks at the model again; draws and scrolls to the current row if it changed.
     void refresh();

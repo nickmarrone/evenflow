@@ -35,10 +35,10 @@ A referenced file that moves is missing the next time you open the Project. Befo
 
 The clip says "(offline)" and plays silence, but keeps all its settings. To give it its file again, either
 
-- right-click the clip and choose **Link the missing file...**, or select the clip and click **Link file...** in the detail area. Every clip that uses the file is linked with it.
-- click **Search a folder...** in the detail area. Evenflow looks through the folder and the folders in it for all the missing files. Where it finds one match it links it; where it finds several, you choose.
+- right-click the clip and choose **Link the missing file...**, or select the clip and click **Link file...** in the lower area. Every clip that uses the file is linked with it.
+- click **Search a folder...** in the lower area. Evenflow looks through the folder and the folders in it for all the missing files. Where it finds one match it links it; where it finds several, you choose.
 
-Clicking the message in the problems area offers the same.
+The [list of problems](troubleshooting.md) offers the same.
 
 ## Autosave and recovery
 

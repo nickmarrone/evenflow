@@ -1,6 +1,6 @@
 # Design of the main window
 
-**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The user approved the drawings on 2026-12-22 ([#358](https://github.com/nickmarrone/evenflow/issues/358)). Until the new look is built the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which changes first ([#359](https://github.com/nickmarrone/evenflow/issues/359)). [PRODUCT.md](../../PRODUCT.md) says who it is for.
+**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The user approved the drawings on 2026-12-22 ([#358](https://github.com/nickmarrone/evenflow/issues/358)). It is built ([#360](https://github.com/nickmarrone/evenflow/issues/360) to [#376](https://github.com/nickmarrone/evenflow/issues/376)); [the manual](../manual/README.md) has pictures of the window itself, and [Where the window differs](#where-the-window-differs) says what is not as drawn. This is a design, not the spec: code is written from [docs/spec/](../spec/look/01-window.md). [PRODUCT.md](../../PRODUCT.md) says who it is for.
 
 `main-window.figcraft` holds all the drawings and opens in FigCraft. The pictures are exported from it.
 
@@ -135,6 +135,21 @@ The user approved all the drawings on 2026-12-22 (#358), after the patch cables 
 - A muted track's **M** is filled; the **M** of a track that is silent because another is soloed is dashed. A Return that is solo safe has a line under its **S**.
 - *Tempo* says so when it follows a MIDI clock, and when that clock is lost.
 
+## Where the window differs
+
+The drawings stay as the user approved them. Building them showed that some things are better, or have to be, otherwise:
+
+- Values are written "42%", not "42 %". The peak in a meter is fainter behind the average.
+- The tempo has no + and - buttons: it is typed, dragged, or stepped with the wheel.
+- A CV output that clips has no *Go to track* in the list of problems, since the problem knows its output but not the track.
+- The panel beside the Grid says "and n more" when several changes are due together.
+- A folded sidechain stays on the card as a narrow strip with its name.
+- The outputs of the voices of a pitch and gate device are rows, not a table, so that every voice fits without scrolling.
+- The numbers of the parametric EQ's bands are in two rows of four.
+- In the strips, *Release* takes the place of the Source's tag.
+- In Perform the numbers and buttons of the strips are not enlarged, and *Stop all clips* has no stop sign. Selecting a Source or a clip there does not change the tab.
+- A Group, a Return or Main is listed under *Still sounding* only when nothing that goes into it is.
+
 ## Typeface
 
 IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [SIL Open Font License 1.1](../../app/fonts/IBMPlexSansCondensed-OFL.txt), with the Reserved Font Name "Plex"; the files in [app/fonts/](../../app/fonts/) come from `google/fonts`, `ofl/ibmplexsanscondensed`. Its figures have one width without any font feature. It has no ♯ or ♭, so note names are written with "#", such as A#3. Install it from there before opening the FigCraft file, or its text is drawn in another font.
@@ -152,8 +167,3 @@ python3 docs/design/draw/places.py          # every control of tests/ui/controls
 ```
 
 The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures. Cables are not measured: they lie over the names, which is what their opacity is for. When the pictures are drawn, it also compares every two states of a kind on the grey sheet, point by point, and fails when they hardly differ.
-
-## Before it is built
-
-1. The spec and the [glossary](../../GLOSSARY.md) change (#359). Perform, Build, Patch view, Lock and Sources are working names until then.
-2. Build first, then Perform from the same parts.

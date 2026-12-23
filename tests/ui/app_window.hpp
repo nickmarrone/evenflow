@@ -31,6 +31,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,8 @@ struct Part {
     bool pending = false;
     bool covered = false;
     bool blocked = false;
+    bool unnamed = false; // a control with no name for screen readers
+    bool out_of_reach = false; // a control that Tab does not go to
     int x = 0; // the part in sight, on the screen
     int y = 0;
     int width = 0;
@@ -151,6 +154,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // Presses Tab until the control has the keys.
+    void tab_to(const Path& path);
     void type(const std::string& text);
     // Puts text in a field in place of what it has, and presses Return.
     void enter(const Path& field, const std::string& text);
@@ -211,6 +216,9 @@ private:
     void drag_points(Point from, Point to, const std::string& held,
                      const std::function<void()>& meanwhile = {});
     [[nodiscard]] bool log_is_clean() const;
+    // Keeps what in it cannot be used with the keys, or has no name.
+    void note_gaps(const Look& seen) const;
+    mutable std::set<std::string> gaps_;
 
     Options options_;
     support::TempFolder folder_{"ui"};

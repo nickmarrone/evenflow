@@ -7,6 +7,7 @@
 #include "next_action_editor.hpp"
 #include "note_editor_view.hpp"
 #include "painted_parts.hpp"
+#include "part_keys.hpp"
 #include "tab_head.hpp"
 #include "typing.hpp"
 
@@ -72,9 +73,10 @@ private:
     // buttons above it.
     class Waveform final : public juce::Component,
                            public juce::SettableTooltipClient,
-                           public PaintsParts {
+                           public PaintsParts,
+                           public HasFocusWithin {
     public:
-        explicit Waveform(ClipView& owner) : owner_(owner) {}
+        explicit Waveform(ClipView& owner) : owner_(owner) { setWantsKeyboardFocus(true); }
         // Shows the clip's, repainting only what differs from before.
         void show(const ClipModel::View& view);
         void paint(juce::Graphics& g) override;
@@ -83,6 +85,11 @@ private:
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
         void mouseDoubleClick(const juce::MouseEvent& event) override;
+        // Left and right choose a place, or the Anchor near it; with Alt they drag the
+        // Anchor. Return plays from there, and Shift+F10 opens the menu.
+        bool keyPressed(const juce::KeyPress& key) override;
+        [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     private:
         // Under the ruler and the strip that shows what loops.

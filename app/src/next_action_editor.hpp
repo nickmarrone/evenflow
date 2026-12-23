@@ -2,6 +2,7 @@
 #pragma once
 
 #include "choice_box.hpp"
+#include "typing.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_model.hpp>
@@ -60,8 +61,8 @@ private:
     ValueSlider chance_;
     ChoiceBox b_;
     ChoiceBox time_;
-    juce::Label times_;
-    juce::Label length_;
+    TypingLabel times_;
+    TypingLabel length_;
 };
 
 } // namespace evenflow::app

@@ -22,8 +22,8 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-61 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; by eye |
 | UI-62 | `app/look_test.cpp` |
 | UI-63 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp` |
-| UI-64 | Not built yet: #370 |
-| UI-65 | Not built yet: #370 |
+| UI-64 | `app/note_editor_model_test.cpp`, `ui/keyboard_test.cpp` |
+| UI-65 | `ui/keyboard_test.cpp` |
 | UI-66 | Not built yet: #377 |
 
 ## Grid and mixer
@@ -74,10 +74,10 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-100 | `app/grid_layout_test.cpp`, `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
 | UI-101 | `engine/next_action_test.cpp`, `app/grid_model_test.cpp`, `ui/perform_test.cpp` |
 | UI-102 | `ui/perform_test.cpp` |
-| UI-103 | Not built yet: #375 |
-| PRJ-43 | Not built yet: #375 |
-| UI-104 | Not built yet: #375 |
-| UI-105 | Not built yet: #376 |
+| UI-103 | `app/perform_model_test.cpp`, `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
+| PRJ-43 | `engine/perform_controls_test.cpp`, `app/perform_model_test.cpp`, `ui/perform_test.cpp` |
+| UI-104 | `engine/clear_sound_test.cpp`, `app/perform_model_test.cpp`, `ui/perform_test.cpp` |
+| UI-105 | `app/still_sounding_test.cpp`, `ui/perform_test.cpp` |
 | UI-110 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
 | UI-111 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
 
@@ -86,7 +86,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | Requirement | Checked by |
 |---|---|
 | TEST-10 | `app/look_test.cpp`, and `ui/parts_sheet_test.cpp`, which keeps a picture of every state to compare by eye |
-| TEST-11 | Not built yet: #370 |
+| TEST-11 | `ui/keyboard_test.cpp`; and every window test fails where it sees a control that Tab does not reach or that has no name |
 | TEST-12 | Not built yet: #377 |
 | 24 | Not built yet: #377 |
 | 25 | Not built yet: #377 |

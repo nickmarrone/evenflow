@@ -50,6 +50,7 @@ add_library(evenflow_app_ui
     ui/src/spectrum.cpp
     ui/src/status_model.cpp
     ui/src/find.cpp
+    ui/src/perform_model.cpp
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
     ui/src/chain_layout.cpp
@@ -163,6 +164,7 @@ if(EVENFLOW_WITH_JACK)
         src/device_card.cpp
         src/detail_area.cpp
         src/left_panel.cpp
+        src/part_keys.cpp
         src/patch_view.cpp
         src/next_action_editor.cpp
         src/open_stack.cpp
@@ -197,6 +199,8 @@ if(EVENFLOW_WITH_JACK)
         src/modulated_control.cpp
         src/source_displays.cpp
         src/source_settings.cpp
+        src/perform_view.cpp
+        src/sounding_list.cpp
         src/source_tags.cpp
     )
     target_link_libraries(evenflow_app PRIVATE

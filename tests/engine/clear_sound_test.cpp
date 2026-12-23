@@ -124,6 +124,41 @@ TEST_CASE("Clear sound ends a runaway delay, on a track, a Group, a Return and M
     CHECK(rig.engine.transport().state().playing);
 }
 
+TEST_CASE("One Device is cleared alone, and the others keep what sounds in them",
+          "[engine][UI-104][SIG-6]")
+{
+    const Where where = GENERATE(Where::track, Where::main);
+    const bool clears_both = GENERATE(false, true);
+    CAPTURE(static_cast<int>(where), clears_both);
+    Rig rig;
+    const TrackId on = rig.at(where);
+    DeviceId delays[2]{};
+    for (std::size_t n = 0; n < 2; ++n) {
+        delays[n] = rig.project.add_device(on, EffectDevice::of(EffectKind::delay));
+        rig.project.set_effect_setting(on, delays[n], DelaySetting::feedback, 100.0);
+    }
+    rig.engine.update(rig.project);
+    REQUIRE(rig.engine.launch_clip(rig.track, rig.clip));
+    (void)rig.render(48000 * 3);
+    REQUIRE(rig.engine.stop_track(rig.track));
+    (void)rig.render(4800);
+    REQUIRE(loudest(rig.render(48000)) > 0.05f);
+
+    // The second hears nothing new once the first is empty, but holds what it has.
+    REQUIRE(rig.engine.clear_sound(on, delays[0]));
+    (void)rig.render(960);
+    CHECK(loudest(rig.render(48000 * 2)) > 0.05f);
+    if (clears_both) {
+        REQUIRE(rig.engine.clear_sound(on, delays[1]));
+        (void)rig.render(960);
+        CHECK(loudest(rig.render(48000 * 2)) == 0.0f);
+    }
+    // One that is not there changes nothing.
+    REQUIRE(rig.engine.clear_sound(on, DeviceId{999}));
+    (void)rig.render(960);
+    CHECK((loudest(rig.render(48000)) == 0.0f) == clears_both);
+}
+
 TEST_CASE("Clear sound works while the transport is stopped", "[engine][SIG-6]")
 {
     Rig rig;

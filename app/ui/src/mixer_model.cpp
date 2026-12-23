@@ -360,10 +360,25 @@ void MixerModel::poll_meters(double seconds)
         track_meters_ = std::move(meters);
         metered_ = std::move(ids);
     }
+    sounding_.clear();
+    const auto listen = [this](engine::TrackId track, const engine::LevelReading& level) {
+        if (engine::level_to_db(std::max(level.peak_left, level.peak_right)) >= MeterModel::floor_db) {
+            sounding_.push_back(track);
+        }
+    };
     for (std::size_t n = 0; n < track_meters_.size(); ++n) {
-        track_meters_[n].update(engine_.track_level(metered_[n]), seconds);
+        const engine::LevelReading level = engine_.track_level(metered_[n]);
+        track_meters_[n].update(level, seconds);
+        listen(metered_[n], level);
     }
-    main_meter_.update(engine_.main_level(), seconds);
+    const engine::LevelReading level = engine_.main_level();
+    main_meter_.update(level, seconds);
+    listen(engine::main_track, level);
+}
+
+bool MixerModel::sounds(engine::TrackId track) const
+{
+    return std::ranges::find(sounding_, track) != sounding_.end();
 }
 
 MeterModel::View MixerModel::track_meter(std::size_t track) const

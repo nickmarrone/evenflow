@@ -39,7 +39,7 @@ Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNe
         const int most = std::max(needs.lower_least, body - kept - frame_grid_least);
         const int unasked = std::min(needs.lower_wanted,
                                      body - needs.strips_least - grid_wanted);
-        lower = std::clamp(choices.lower_height.value_or(unasked), needs.lower_least, most);
+        lower = std::clamp(choices.own_lower_height().value_or(unasked), needs.lower_least, most);
         // The strips' other rows take only what the Grid does not want.
         const int grid = choices.strips_whole ? frame_grid_least : grid_wanted;
         strips = std::clamp(body - lower - grid, needs.strips_least,
@@ -69,6 +69,9 @@ std::string to_text(const FrameChoices& choices)
     if (choices.lower_height) {
         out << "lower_height\t" << *choices.lower_height << '\n';
     }
+    if (choices.lower_height_in_perform) {
+        out << "lower_height_in_perform\t" << *choices.lower_height_in_perform << '\n';
+    }
     out << "strips_whole\t" << (choices.strips_whole ? "true" : "false") << '\n';
     out << "lower_fills\t" << (choices.lower_fills ? "true" : "false") << '\n';
     out << "patch_view\t" << (choices.patch_view ? "true" : "false") << '\n';
@@ -97,10 +100,11 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
             choices.layout = word == "perform" ? WindowLayout::perform : WindowLayout::build;
         } else if (key == "left_panel" && (word == "open" || word == "folded")) {
             choices.left_open = word == "open";
-        } else if (key == "lower_height") {
+        } else if (key == "lower_height" || key == "lower_height_in_perform") {
             int value = 0;
             if (whole_int(word, value) && value > 0) {
-                choices.lower_height = value;
+                (key == "lower_height" ? choices.lower_height : choices.lower_height_in_perform) =
+                    value;
             }
         } else if (key == "lower_fills" && (word == "true" || word == "false")) {
             choices.lower_fills = word == "true";

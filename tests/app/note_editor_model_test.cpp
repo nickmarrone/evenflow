@@ -1815,3 +1815,43 @@ TEST_CASE("An edit that is refused makes no sound", "[app][MID-28]")
     rig.device.step(64);
     CHECK(rig.heard().empty());
 }
+
+TEST_CASE("Notes are chosen, added and made longer without the mouse", "[app][UI-64][MID-22]")
+{
+    Rig rig;
+    const auto chosen = [&rig] {
+        const auto notes = rig.selected_notes();
+        REQUIRE(notes.size() == 1);
+        return notes.front();
+    };
+    // The first of a clip, and one after it.
+    REQUIRE(rig.editor.add_next(rig.target()).message.empty());
+    const MidiNote first = chosen();
+    CHECK(first.start == 0);
+    CHECK(first.length == rig.editor.grid_step());
+    REQUIRE(rig.editor.add_next(rig.target()).message.empty());
+    CHECK(chosen().start == first.length);
+    CHECK(chosen().pitch == first.pitch);
+
+    // To the one before it and back, and no further than the ends.
+    (void)rig.editor.select_next(rig.target(), true);
+    CHECK(chosen() == first);
+    (void)rig.editor.select_next(rig.target(), true);
+    CHECK(chosen() == first);
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().start == first.length);
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().start == first.length);
+
+    REQUIRE(rig.editor.lengthen(rig.target(), 1).message.empty());
+    CHECK(chosen().length == 2 * first.length);
+    REQUIRE(rig.editor.lengthen(rig.target(), -1).message.empty());
+    CHECK(chosen().length == first.length);
+
+    // One out of sight comes into view.
+    rig.put(note(5, bar - quarter, quarter));
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().pitch == 5);
+    // At the end there is no room for another.
+    CHECK_FALSE(rig.editor.add_next(rig.target()).message.empty());
+}

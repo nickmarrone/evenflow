@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Perform and Build, the two layouts of the window (UI-51, UI-52, UI-100 to UI-102).
+// Perform and Build, the two layouts of the window (UI-51, UI-52, UI-100 to UI-104).
 
 #include "material.hpp"
 #include "steps.hpp"
@@ -115,17 +115,199 @@ TEST_CASE("Perform shows where each CV output is within its span", "[ui][UI-102]
         app.pick({"CV 3"});
         app.wait_value({"Chain", card, "Output"}, "CV 3");
     }
+    // The levels are set in Build, where the cards are.
+    const auto set_level = [&app](const std::string& device, const std::string& level) {
+        app.click({"Transport", "button:Build"});
+        wait_on(app, {"Transport", "button:Build"});
+        app.set({"Chain", "component:" + device, "slider:Level"}, level);
+        app.click({"Transport", "button:Perform"});
+        wait_on(app, {"Transport", "button:Perform"});
+    };
     app.click({"Transport", "button:Perform"});
     wait_on(app, {"Transport", "button:Perform"});
     const Path volts{"Left panel", "CV 3 CV 3"};
     const Path place{"Left panel", "CV 3 place"};
     app.wait_value(volts, "0.00 V");
     app.wait_value(place, "0% of the span");
-    app.set({"Chain", "component:CV level 1", "slider:Level"}, "-5");
+    set_level("CV level 1", "-5");
     app.wait_value(volts, "-5.00 V");
     app.wait_value(place, "-50% of the span");
-    app.set({"Chain", "component:CV level 1", "slider:Level"}, "8");
-    app.set({"Chain", "component:CV level 2", "slider:Level"}, "8");
+    set_level("CV level 1", "8");
+    set_level("CV level 2", "8");
     app.wait_value(volts, "10.00 V, clipping");
     app.wait_value(place, "100% of the span");
+}
+
+TEST_CASE("Controls are chosen for Perform with a right-click, and played there",
+          "[ui][UI-103][PRJ-43]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Delay"});
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings, "slider:Feedback"});
+    // A slider, a switch, a list, and what is on the strip.
+    for (const Path& control :
+         {Path{"Chain", settings, "slider:Feedback"}, Path{"Chain", settings, "toggle:Freeze"},
+          Path{"Chain", settings, "choice:Left Note"}, Path{"Mixer", "slider:Audio 1 volume"},
+          Path{"Mixer", "button:Audio 1 mute"}}) {
+        app.right_click(control);
+        app.pick({"Show in Perform"});
+    }
+    CHECK_FALSE(app.part({"Mixer", "button:Audio 1 mute"}).on); // the right button is not a click
+
+    app.click({"Transport", "button:Perform"});
+    const Path feedback{"Perform", "slider:Feedback"};
+    app.wait_for(feedback);
+    CHECK_FALSE(app.shows({"component:Chain"}));
+    const Path volume{"Perform", "slider:Volume"};
+    const Path mute{"Perform", "button:Mute"};
+    const Path note{"Perform", "button:Left Note"};
+    CHECK(app.part(feedback).x < app.part(volume).x); // as they were chosen
+    CHECK(app.part(feedback).height >= 46);
+
+    app.set(feedback, "62");
+    app.wait_value(feedback, "62%");
+    app.drag(volume, -40, 0);
+    app.wait_until({"Mixer", "slider:Audio 1 volume"}, "follows",
+                   [](const Part& part) { return part.value != "0.0 dB"; });
+    app.click(mute);
+    wait_on(app, {"Mixer", "button:Audio 1 mute"});
+    app.click(note);
+    app.pick({"1/2"});
+    app.wait_value(note, "1/2");
+
+    // Its own menu takes it out, and that is undone.
+    app.right_click(feedback);
+    app.pick({"Show in Perform"});
+    app.wait_gone(feedback);
+    app.press("ctrl+z");
+    app.wait_value(feedback, "62%");
+
+    // Another track shows its own, here none.
+    app.click({"Grid", "track:Main"});
+    app.wait_gone(feedback);
+    app.wait_value({"Perform", "Track in Perform"}, "Main");
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_for(feedback);
+}
+
+TEST_CASE("The Macros of the first Stack are in Perform, and more rows as it is made taller",
+          "[ui][UI-103]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Effect Stack"});
+    app.wait_for({"Chain", "slider:Macro 1 value"});
+    // A Source that waits maps to the tiles as to every control.
+    add_source(app, "LFO", "LFO 1");
+    app.click({"Transport", "button:Perform"});
+    app.wait_for({"Perform", "slider:Macro 8"});
+    app.click({"Left panel", listed("LFO 1").back()});
+    const Part first = app.part({"Perform", "slider:Macro 1"});
+    CHECK(app.part({"Perform", "slider:Macro 8"}).y == first.y);
+    app.right_click({"Mixer", "slider:Audio 1 volume"});
+    app.pick({"Show in Perform"});
+    app.wait_for({"Perform", "slider:Volume"});
+    CHECK(app.part({"Perform", "slider:Volume"}).y > first.y);
+
+    // Dragged down, it has one row and says what is left; Build keeps its own height.
+    app.drag({"Lower area", "Height of the lower area"}, 0, 300);
+    app.wait_value({"Lower area", "More in Perform"}, "1 more: drag this edge up");
+    CHECK_FALSE(app.shows({"Perform", "slider:Volume"}));
+    app.click({"Transport", "button:Build"});
+    wait_on(app, {"Transport", "button:Build"});
+    CHECK(app.part({"Lower area"}).height > 250);
+}
+
+TEST_CASE("Devices are switched, frozen and cleared one by one in Perform",
+          "[ui][UI-104][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Utility"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Utility");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Delay"});
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Delay");
+    app.set({"Chain", "component:Effect 2 settings", "slider:Feedback"}, "100");
+
+    app.click({"Transport", "button:Perform"});
+    app.click({"Lower area", "button:Show the Devices"});
+    const Path utility{"Perform", "button:Utility on"};
+    const Path freeze{"Perform", "button:Delay Freeze"};
+    wait_on(app, utility);
+    CHECK_FALSE(app.shows({"Perform", "button:Utility Freeze"}));
+    app.click(utility);
+    wait_off(app, utility);
+    app.click(freeze);
+    wait_on(app, freeze);
+    app.click(freeze);
+    wait_off(app, freeze);
+    app.click(utility);
+    wait_on(app, utility);
+
+    const Path level{"Mixer", "Audio 1 level", "meter:Peak"};
+    const auto sounds = [](const Part& part) { return part.value != "silent"; };
+    const auto is_silent = [](const Part& part) { return part.value == "silent"; };
+    for (const Path& clear : {Path{"Perform", "button:Delay Clear"},
+                              Path{"Lower area", "button:Clear sound of the track"}}) {
+        CAPTURE(clear.back());
+        launch(app, {"Grid", "slot:Audio 1, 2"});
+        app.wait_until(level, "shows the tone", sounds);
+        app.click({"Grid", "Stop Audio 1"});
+        app.wait_until({"Grid", "slot:Audio 1, 2"}, "has stopped",
+                       [](const Part& part) { return !part.on; });
+        app.click({"Perform", "button:Utility Clear"}); // which holds nothing
+        app.wait_until(level, "still sounds", sounds);
+        app.click(clear);
+        app.wait_until(level, "is silent", is_silent);
+    }
+}
+
+TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-105][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Delay"});
+    const Path feedback{"Chain", "component:Effect 1 settings", "slider:Feedback"};
+    app.set(feedback, "110");
+    app.click({"Transport", "button:Perform"});
+
+    // A delay that never ends is there also before anything has sounded in it.
+    const Path row{"Still sounding", "still sounding:Audio 1"};
+    app.wait_value(row, "Delay, 110% feedback");
+    app.click({"Transport", "button:Build"});
+    app.wait_gone(row);
+    app.set(feedback, "95");
+    app.click({"Transport", "button:Perform"});
+    wait_on(app, {"Transport", "button:Perform"});
+    app.wait_gone(row);
+    CHECK_FALSE(app.shows({"Still sounding"}));
+
+    launch(app, {"Grid", "slot:Audio 1, 2"});
+    const Path level{"Mixer", "Audio 1 level", "meter:Peak"};
+    app.wait_until(level, "shows the tone", [](const Part& part) { return part.value != "silent"; });
+    CHECK_FALSE(app.shows(row));
+    app.click({"Grid", "Stop Audio 1"});
+    app.wait_value(row, "rings out");
+    app.click({"Still sounding", "button:Clear sound of Audio 1"});
+    app.wait_gone(row);
+    app.wait_until(level, "is silent", [](const Part& part) { return part.value == "silent"; });
 }

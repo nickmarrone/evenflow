@@ -1064,19 +1064,38 @@ void RenderGraph::forget_all_sound() noexcept EVENFLOW_REALTIME
     click_delay_.clear();
 }
 
-void RenderGraph::clear_sound(TrackId track, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+void RenderGraph::clear_sound(TrackId track, std::optional<DeviceId> device,
+                              std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
+    ChainClearing* clearing = nullptr;
     if (track == main_track) {
-        main_.clearing.begin(fade_frames);
+        clearing = &main_.clearing;
     } else if (TrackNode* const node = find(track)) {
-        node->playing.clearing.begin(fade_frames);
+        clearing = &node->playing.clearing;
+    }
+    if (clearing == nullptr) {
+        return;
+    }
+    if (device) {
+        clearing->begin(fade_frames, *device);
+    } else {
+        clearing->begin(fade_frames);
     }
 }
 
 void RenderGraph::go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& track : tracks_) {
-        if (!track.playing.clearing.end_block(0, fade_frames)) {
+        ChainClearing& clearing = track.playing.clearing;
+        if (!clearing.end_block(0, fade_frames)) {
+            continue;
+        }
+        const bool all = clearing.all();
+        for (const DeviceId device : clearing.devices()) {
+            track.chain.reset(device);
+        }
+        clearing.done();
+        if (!all) {
             continue;
         }
         // What its delays hold back has left the chain, faded out at its end, and is still
@@ -1092,7 +1111,13 @@ void RenderGraph::go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REAL
         }
     }
     if (main_.clearing.end_block(0, fade_frames)) {
-        main_.chain.reset();
+        if (main_.clearing.all()) {
+            main_.chain.reset();
+        }
+        for (const DeviceId device : main_.clearing.devices()) {
+            main_.chain.reset(device);
+        }
+        main_.clearing.done();
     }
 }
 

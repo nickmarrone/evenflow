@@ -23,6 +23,8 @@ add_executable(evenflow_tests
     app/clipboard_test.cpp
     app/presets_model_test.cpp
     app/macro_model_test.cpp
+    app/perform_model_test.cpp
+    app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp
@@ -141,6 +143,7 @@ add_executable(evenflow_tests
     engine/launch_mode_test.cpp
     engine/stop_all_sound_test.cpp
     engine/clear_sound_test.cpp
+    engine/perform_controls_test.cpp
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
@@ -328,6 +331,7 @@ if(EVENFLOW_WITH_JACK)
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
         ui/lock_test.cpp
+        ui/keyboard_test.cpp
         ui/perform_test.cpp
         ui/modulation_view_test.cpp
         ui/patch_view_test.cpp

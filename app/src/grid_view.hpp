@@ -3,6 +3,7 @@
 
 #include "grid_overview.hpp"
 #include "next_panel.hpp"
+#include "part_keys.hpp"
 #include "shared_scroll.hpp"
 
 #include <evenflow/app/clip_model.hpp>
@@ -60,6 +61,7 @@ namespace evenflow::app {
 // Errors are explained in the message line under the Grid, never in a dialog
 // (UI-22). The model and the scroll must outlive the view.
 class GridView final : public juce::Component,
+                       public HasFocusWithin,
                        public juce::FileDragAndDropTarget,
                        private juce::Timer,
                        private juce::ScrollBar::Listener,
@@ -75,6 +77,8 @@ public:
 
     // Large in Perform (UI-100), as the strips under it.
     void show_layout(WindowLayout layout);
+    // Where *Still sounding* in Perform looks (UI-105).
+    void list_sounding(PerformModel& model) { next_.list_sounding(model); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -106,6 +110,13 @@ public:
     // Launching a Scene may have selected the next (GRID-43).
     void reveal_selected_scene();
     void focusLost(FocusChangeType cause) override;
+    // The arrows go from Slot to Slot, to the Scenes left of them and the tracks over them;
+    // with Shift along the tracks they select those between, and with Alt they move what is
+    // selected. Shift+F10 opens its menu (UI-64).
+    bool keyPressed(const juce::KeyPress& key) override;
+    [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+    [[nodiscard]] juce::String told() const;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     // Says something in the status bar (empty clears it).
     void show_message(const std::string& message);
     std::function<void(const std::string&)> on_message;
@@ -126,6 +137,10 @@ private:
     class Body;
     class Scenes;
     friend class Header;
+    void go_by(juce::Point<int> way, bool extend);
+    void move_by(juce::Point<int> way);
+    // The painted part that is selected, in this view's coordinates.
+    [[nodiscard]] std::optional<PaintedPart> selected_part() const;
     friend class Body;
     friend class Scenes;
 

@@ -23,7 +23,8 @@ HistoryList::HistoryList(HistoryModel& model, std::function<void()> jumped)
     : model_(model), jumped_(std::move(jumped))
 {
     // Space and the Undo keys go to the key mappings, whatever was clicked.
-    keep_focus_away(list_);
+    list_.setMouseClickGrabsKeyboardFocus(false);
+    list_.setTitle("Steps"); // the arrows choose one, and Return goes to it
     list_.setRowHeight(row_height);
     addAndMakeVisible(list_);
     problem_.setJustificationType(juce::Justification::centredLeft);
@@ -88,10 +89,15 @@ juce::String HistoryList::getNameForRow(int row)
 
 void HistoryList::listBoxItemClicked(int row, const juce::MouseEvent&)
 {
+    go_to(row);
+}
+
+void HistoryList::go_to(int row)
+{
     if (row < 0 || static_cast<std::size_t>(row) >= model_.rows().size()) {
         return;
     }
-    // A mouse callback: nothing may escape into JUCE (jump_to does not throw).
+    // A callback: nothing may escape into JUCE (jump_to does not throw).
     problem_.setText(model_.jump_to(model_.rows()[static_cast<std::size_t>(row)].position),
                      juce::dontSendNotification);
     refresh();

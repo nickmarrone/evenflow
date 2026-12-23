@@ -19,6 +19,7 @@
 #include "left_panel.hpp"
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
+#include "part_keys.hpp"
 #include "patch_view.hpp"
 #include "modulation_view.hpp"
 #include "report_window.hpp"
@@ -67,6 +68,7 @@
 #include <sys/utsname.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -123,7 +125,8 @@ public:
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
           modulation_(modulation_model_, presets),
           clip_(clips, notes), scene_(session.grid()),
-          detail_(grid, chain_, modulation_, clip_, scene_, modulation_model_),
+          perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
+          detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
           left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
           problems_(status),
@@ -143,6 +146,9 @@ public:
         problems_.setTitle("Problem list");
         find_.setTitle("Find");
         detail_.setTitle("Lower area");
+        perform_.setTitle("Perform");
+        grid_.list_sounding(perform_model_);
+        perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");
         addAndMakeVisible(left_);
@@ -197,9 +203,9 @@ public:
             changed();
         };
         detail_.on_height_dragged = [this](int height) {
-            choices_.lower_height = std::max(1, height);
+            choices_.own_lower_height() = std::max(1, height);
             // What the window has room for, so that a drag back moves it at once.
-            choices_.lower_height = frame().lower.height;
+            choices_.own_lower_height() = frame().lower.height;
             changed();
         };
         detail_.on_fill = [this] { fill_or_restore(); };
@@ -355,6 +361,31 @@ public:
     {
         modulation_model_.release(destination);
     }
+    void add_perform_item(juce::PopupMenu& menu,
+                          const engine::ModulationDestination& destination) override
+    {
+        const PerformModel::Choice choice = perform_model_.choice(destination);
+        if (!choice.offered) {
+            return;
+        }
+        juce::PopupMenu::Item item("Show in Perform"
+                                   + (choice.why_not.empty()
+                                          ? juce::String()
+                                          : " (" + juce::String(choice.why_not) + ")"));
+        item.setTicked(choice.shown)
+            .setEnabled(choice.why_not.empty())
+            .setAction([self = juce::Component::SafePointer<MainView>(this), destination,
+                        show = !choice.shown] {
+                if (self != nullptr) {
+                    const std::string message =
+                        self->perform_model_.show_in_perform(destination, show);
+                    if (!message.empty()) {
+                        self->grid_.show_message(message);
+                    }
+                }
+            });
+        menu.addItem(item);
+    }
     // Shows its settings and mappings, wherever it is.
     void go_to(const engine::ModulationSource& source)
     {
@@ -385,6 +416,17 @@ public:
         if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
             return true;
         }
+        const auto shift = juce::ModifierKeys::shiftModifier;
+        if (key == juce::KeyPress(juce::KeyPress::F6Key)
+            || key == juce::KeyPress(juce::KeyPress::F6Key, shift, 0)) {
+            next_area(key.getModifiers().isShiftDown());
+            return true;
+        }
+        if (auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+            is_menu_key(key) && isParentOf(focused)) {
+            key_mouse::open_menu(*focused, focused->getLocalBounds().getCentre());
+            return true;
+        }
         if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
             return false;
         }
@@ -398,6 +440,45 @@ public:
             keys_from_->removeKeyListener(this);
         }
         keys_from_ = nullptr;
+    }
+
+    static constexpr std::size_t area_count = 7;
+    [[nodiscard]] std::array<juce::Component*, area_count> areas()
+    {
+        return {&transport_bar_, &left_, &grid_, &mixer_, &detail_, &status_, &problems_};
+    }
+    // From area to area, in the order they are read (UI-64). In one that was left before,
+    // the keys go back to where they were.
+    void next_area(bool back)
+    {
+        const auto all = areas();
+        const auto count = static_cast<int>(all.size());
+        const auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+        int at = back ? count : -1; // of the area that has the keys now
+        for (int n = 0; n < count; ++n) {
+            const auto* const area = all[static_cast<std::size_t>(n)];
+            if (focused != nullptr && (area == focused || area->isParentOf(focused))) {
+                at = n;
+            }
+        }
+        for (int step = 1; step <= count; ++step) {
+            const int to = ((at + (back ? -step : step)) % count + count) % count;
+            juce::Component& area = *all[static_cast<std::size_t>(to)];
+            if (!area.isShowing()) {
+                continue;
+            }
+            auto* const before = left_at_[static_cast<std::size_t>(to)].getComponent();
+            auto* const into = before != nullptr && before->isShowing() && before->isEnabled()
+                                   ? before
+                               : area.getWantsKeyboardFocus()
+                                   ? &area
+                                   : juce::KeyboardFocusTraverser().getDefaultComponent(&area);
+            if (into != nullptr) {
+                key_mouse::keys_went();
+                into->grabKeyboardFocus();
+                return;
+            }
+        }
     }
 
     // The lower area fills the window, or gives the Grid its place back (UI-54).
@@ -487,6 +568,7 @@ public:
         transport_bar_.show_layout(choices_.layout);
         grid_.show_layout(choices_.layout);
         mixer_.show_layout(choices_.layout);
+        detail_.show_layout(choices_.layout);
         left_.show_large(choices_.layout == WindowLayout::perform);
         left_.show_open(now.left_open);
         detail_.show_filled(choices_.lower_fills);
@@ -566,8 +648,10 @@ private:
         return frame_of(getWidth(), getHeight(), choices_,
                         {.strips_least = MixerView::min_height,
                          .strips_whole = perform ? strip_height_in_perform : mixer_.wanted_height(),
-                         .lower_least = DetailArea::min_height,
-                         .lower_wanted = DetailArea::wanted_height});
+                         .lower_least = perform ? DetailArea::min_height_in_perform
+                                                : DetailArea::min_height,
+                         .lower_wanted = perform ? DetailArea::wanted_height_in_perform
+                                                 : DetailArea::wanted_height});
     }
 
     void changed()
@@ -579,6 +663,36 @@ private:
     void globalFocusChanged(juce::Component* focused) override
     {
         part_ = part_with(focused).value_or(part_);
+        if (focused == nullptr || !isParentOf(focused)) {
+            return;
+        }
+        const auto all = areas();
+        for (std::size_t n = 0; n < all.size(); ++n) {
+            if (all[n] == focused || all[n]->isParentOf(focused)) {
+                left_at_[n] = focused;
+            }
+        }
+        // What Tab goes to is brought into sight; what is clicked is there already.
+        if (juce::Component::isMouseButtonDownAnywhere()) {
+            return;
+        }
+        for (auto* part = focused; part != nullptr && part != this;) {
+            auto* const view = part->findParentComponentOfClass<juce::Viewport>();
+            if (view == nullptr || view->getViewedComponent() == nullptr) {
+                break;
+            }
+            const auto bounds =
+                view->getViewedComponent()->getLocalArea(focused, focused->getLocalBounds())
+                    .expanded(8);
+            const auto seen = view->getViewArea();
+            const auto along = [](int from, int size, int least, int most) {
+                return least < from ? least : most > from + size ? std::min(least, most - size) : from;
+            };
+            view->setViewPosition(
+                along(seen.getX(), seen.getWidth(), bounds.getX(), bounds.getRight()),
+                along(seen.getY(), seen.getHeight(), bounds.getY(), bounds.getBottom()));
+            part = view;
+        }
     }
 
     // The part clicked last. The call above comes some time after the focus moved, and a key
@@ -605,6 +719,8 @@ private:
     }
 
     Part part_ = Part::grid;
+    // Where the keys were last in each area (next_area()).
+    std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
@@ -622,6 +738,8 @@ private:
     ModulationView modulation_;
     ClipView clip_;
     SceneView scene_;
+    PerformModel perform_model_;
+    PerformView perform_;
     DetailArea detail_; // shows the four above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
@@ -1654,7 +1772,7 @@ private:
         if (info.invocationMethod == InvocationInfo::fromKeyPress) {
             auto* focused = juce::Component::getCurrentlyFocusedComponent();
             if (focused == nullptr || (focused != grid && !grid->isParentOf(focused))) {
-                return false;
+                return true; // the key is not for the Grid, and there is nothing to do
             }
         }
         switch (info.commandID) {

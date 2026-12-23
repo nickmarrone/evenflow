@@ -1,9 +1,9 @@
 # A small mix: Groups, Returns, Evenflow's effects, Stacks, Next Actions and Modulators.
 # with: SOUND PLUGINS
-click Grid > button:Add...
+click Grid > button:+ Track
 pick Add MIDI Track
 wait Grid > track:MIDI 1
-click Grid > button:Add...
+click Grid > button:+ Track
 pick Add Audio Track
 wait Grid > track:Audio 2
 drop Grid > slot:Audio 1, 1 = Beat.wav
@@ -13,7 +13,7 @@ wait Grid > slot:Audio 1, 2 = Beat fill
 drop Grid > slot:Audio 2, 1 = Bass.wav
 wait Grid > slot:Audio 2, 1 = Bass
 drop Grid > slot:MIDI 1, 1 = Chords.mid
-resize Untitled - Evenflow to 2960,1900
+resize Untitled - Evenflow to 2880,1800
 
 # A Next Action
 click Grid > slot:Audio 1, 1
@@ -21,36 +21,42 @@ wait component:Clip > toggle:Next Action
 click component:Clip > toggle:Next Action
 choose component:Clip > Next Action B = Again
 set component:Clip > slider:Chance of A = 75
-picture next-action.png of component:Clip
+picture next-action.png of Lower area
 
-# Wide, so that the settings of every effect show
-resize Untitled - Evenflow to 4880,1900
-
-# A Return with a reverb, and a Group
-click Grid > button:Add...
+# A Return with a reverb, and a Group. The area is lower for the cards of the effects.
+resize Untitled - Evenflow to 2880,1440
+click Grid > button:+ Track
 pick Add Return
 wait Grid > track:Return 1
 click Grid > track:Return 1
-click Chain > + Effect...
+click Chain > + Device
 pick Reverb
-wait Chain > component:Effect 1 > Caption
-picture effect-reverb.png of Chain > component:Effect 1 settings
-click Chain > component:Effect 1 > Remove
-click Chain > + Effect...
+wait Chain > component:Effect 1
+click Fill the window
+pause 500
+picture effect-reverb.png of Chain > component:Effect 1
+click Chain > component:Effect 1 > Device menu
+pick Remove
+click Chain > + Device
 pick Delay
-wait Chain > component:Effect 1 > Caption
-picture effect-delay.png of Chain > component:Effect 1 settings
-click Chain > component:Effect 1 > Remove
-click Chain > + Effect...
+wait Chain > component:Effect 1
+picture effect-delay.png of Chain > component:Effect 1
+click Chain > component:Effect 1 > Device menu
+pick Remove
+click Chain > + Device
 pick Filter
-wait Chain > component:Effect 1 > Caption
+wait Chain > component:Effect 1
 set Chain > component:Effect 1 settings > slider:Frequency = 900
 set Chain > component:Effect 1 settings > slider:Resonance = 40
-picture effect-filter.png of Chain > component:Effect 1 settings
-click Chain > component:Effect 1 > Remove
-click Chain > + Effect...
+click Chain > component:Effect 1 > Caption
+pause 300
+picture effect-filter.png of Chain > component:Effect 1
+click Chain > component:Effect 1 > Device menu
+pick Remove
+click Chain > + Device
 pick Reverb
-wait Chain > component:Effect 1 > Caption
+wait Chain > component:Effect 1
+click Fill the window
 click Grid > track:Audio 1
 ctrl-click Grid > track:Audio 2
 press ctrl+g
@@ -58,66 +64,87 @@ wait Grid > track:Group 1
 
 # A parametric EQ and a compressor on the bass, which listens to the drums
 click Grid > track:Audio 1
-click Chain > + Effect...
+click Chain > + Device
 pick Parametric EQ
-wait Chain > component:Effect 1 > Caption
+wait Chain > component:Effect 1
 click Chain > component:Effect 1 settings > toggle:1 On
+click Chain > component:Effect 1 > button:Band 4
 click Chain > component:Effect 1 settings > toggle:4 On
+click Chain > component:Effect 1 > button:Band 7
 click Chain > component:Effect 1 settings > toggle:7 On
+click Fill the window
+pause 500
 move Chain > component:Parametric EQ graph > marker:Band 4 by 10,-40
 move Chain > component:Parametric EQ graph > marker:Band 7 by 0,24
-picture effect-eq.png of Chain > component:Parametric EQ graph
+picture effect-eq.png of Chain > component:Effect 1
+click Fill the window
 click Grid > track:Audio 2
-click Chain > + Effect...
+click Chain > + Device
 pick Compressor
-wait Chain > component:Effect 1 > Caption
+wait Chain > component:Effect 1
+click Chain > component:Effect 1 sidechain > Open Sidechain
 click Chain > component:Effect 1 sidechain > Source
 pick Audio 1
 set Chain > component:Effect 1 settings > slider:Threshold = -30
+resize Untitled - Evenflow to 2880,1800
+click Mixer > Show all rows
+pause 300
 set Mixer > slider:Audio 1 send to Return 1 = -12
 set Mixer > slider:Audio 2 send to Return 1 = -20
 click Grid > scene:1
 press return
 pause 2500
 click Grid > track:Audio 2
+click Fill the window
+resize Untitled - Evenflow to 2880,1440
 pause 4000
-picture effect-compressor.png of Chain > component:Compressor graph
-resize Untitled - Evenflow to 2960,1900
+picture effect-compressor.png of Chain > component:Effect 1
+resize Untitled - Evenflow to 2880,1800
+click Fill the window
 pause 500
+click Grid > track:Audio 2
+pause 300
 picture routing.png of window:Untitled - Evenflow
 click Transport > Stop
+click Mixer > Show all rows
 
 # Modulators
 click Grid > track:MIDI 1
+click Show the Source
 click + Source
 pick Envelope
 wait component:Source > Envelope name
-picture modulation-envelope.png of component:Source
+picture modulation-envelope.png of Lower area
 click Grid > track:Audio 1
+click Show the Source
 click + Source
 pick Follower
 wait component:Source > Follows
-picture modulation-follower.png of component:Source
+picture modulation-follower.png of Lower area
 click + Source
 pick Step sequencer
 wait component:Source > Steps
 move component:Source > Steps by 300,-40
-picture modulation-sequencer.png of component:Source
+picture modulation-sequencer.png of Lower area
 click + Source
 pick Random
 wait component:Source > Character
 choose component:Source > Character = Wander
-picture modulation-random.png of component:Source
+picture modulation-random.png of Lower area
 
 # An Instrument Stack with a split keyboard
-resize Untitled - Evenflow to 4880,1900
 click Grid > track:MIDI 1
-click Chain > component:Instrument > Choose
+click Show the chain
+click Chain > + Device
 pick Evenflow Test Recorder Instrument (CLAP)
-wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Recorder Instrument
+wait Chain > component:Instrument
 click Chain > component:Instrument > Caption
 click Chain > Stack these
-wait Chain > component:Instrument > Caption = Instrument Stack
+wait Chain > component:Instrument > Open
 click Chain > component:Instrument > Open
 click Chain > component:Path > + Layer
-picture stack.png of Chain
+set Chain > component:Zones > slider:Lowest = 60
+click Chain > component:Layer 1 > Layer name
+set Chain > component:Zones > slider:Highest = 59
+pause 500
+picture stack.png of Lower area
