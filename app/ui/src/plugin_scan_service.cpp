@@ -2,25 +2,21 @@
 
 #include <evenflow/app/plugin_scan_service.hpp>
 
+#include "background_job.hpp"
+
 #include <evenflow/engine/durable_file.hpp>
 
 #include <atomic>
 #include <exception>
 #include <fstream>
 #include <iterator>
-#include <mutex>
-#include <system_error>
+#include <memory>
 #include <utility>
 
 namespace evenflow::app {
 
-struct PluginScanService::State {
-    std::atomic<bool> cancel{false};
-    // Set last, once the result is in place.
-    std::atomic<bool> finished{false};
-    std::atomic<bool> running{false};
-    std::mutex mutex;
-    std::optional<PluginScanResult> result;
+struct PluginScanService::Job {
+    BackgroundJob<PluginScanResult> job;
 };
 
 namespace {
@@ -64,76 +60,32 @@ PluginScanResult run_scan(const PluginScanSetup& setup, const std::atomic<bool>&
 
 } // namespace
 
-PluginScanService::PluginScanService() : state_(std::make_shared<State>()) {}
+PluginScanService::PluginScanService() : job_(std::make_unique<Job>()) {}
 
-PluginScanService::~PluginScanService()
-{
-    cancel();
-    join();
-}
-
-void PluginScanService::join()
-{
-    if (thread_.joinable()) {
-        thread_.join();
-    }
-}
+PluginScanService::~PluginScanService() = default;
 
 void PluginScanService::start(PluginScanSetup setup)
 {
-    if (busy()) {
-        return;
-    }
-    join();
-    state_->cancel = false;
-    state_->finished = false;
-    state_->running = true;
-    // The thread holds the state itself, so it needs nothing of the service's.
-    try {
-        thread_ = std::thread([state = state_, setup = std::move(setup)] {
-            PluginScanResult result = run_scan(setup, state->cancel);
-            {
-                const std::lock_guard lock(state->mutex);
-                state->result = std::move(result);
-            }
-            state->finished = true;
-        });
-    } catch (const std::system_error&) {
-        // No thread to be had: reported as any scan that failed is.
-        {
-            const std::lock_guard lock(state_->mutex);
-            state_->result = PluginScanResult{.report = {}, .cancelled = false,
-                                              .error = "The plugin scan could not start"};
-        }
-        state_->finished = true;
-    }
+    job_->job.start(
+        [setup = std::move(setup)](const std::atomic<bool>& cancel) {
+            return run_scan(setup, cancel);
+        },
+        {.report = {}, .cancelled = false, .error = "The plugin scan could not start"});
 }
 
 void PluginScanService::cancel() noexcept
 {
-    state_->cancel = true;
+    job_->job.cancel();
 }
 
 bool PluginScanService::busy() const noexcept
 {
-    return state_->running;
+    return job_->job.busy();
 }
 
 std::optional<PluginScanResult> PluginScanService::take_result()
 {
-    if (!state_->finished) {
-        return std::nullopt;
-    }
-    std::optional<PluginScanResult> result;
-    {
-        const std::lock_guard lock(state_->mutex);
-        result = std::exchange(state_->result, std::nullopt);
-    }
-    if (result) {
-        join();
-        state_->running = false;
-    }
-    return result;
+    return job_->job.take();
 }
 
 } // namespace evenflow::app
