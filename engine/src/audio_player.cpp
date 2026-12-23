@@ -257,8 +257,9 @@ void Voice::set_gain_target(double target, std::size_t frames) noexcept EVENFLOW
 void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_frames,
                         Into into) noexcept EVENFLOW_REALTIME
 {
-    // Far less than a frame, and far more than the rounding in the two.
-    constexpr double same_place = 1.0e-3;
+    // Far less than a frame, and far more than the rounding in the two; or about a frame,
+    // which a clock source's tempo can make it differ by from one block to the next.
+    const double same_place = into.resumes ? 4.0 : 1.0e-3;
     const bool part_way = into.part_way();
     // Part way in it is in the middle of its sound, which must not step.
     const auto fade_in = [&]() noexcept EVENFLOW_REALTIME {

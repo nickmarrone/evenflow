@@ -8,27 +8,27 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TLN-1 | `engine/timeline_project_test.cpp` |
+| TLN-1 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
 | TLN-2 | `engine/timeline_project_test.cpp`. Not built yet: #418 |
-| TLN-3 | Not built yet: #408 |
-| TLN-4 | `engine/timeline_project_test.cpp` |
-| TLN-5 | Not built yet: #408 |
-| TLN-6 | Not built yet: #408 |
-| TLN-7 | Not built yet: #408 |
-| TLN-8 | Not built yet: #408 |
-| TLN-9 | Not built yet: #407 |
-| TLN-10 | Not built yet: #408 |
-| TLN-11 | Not built yet: #407 |
-| TLN-12 | Not built yet: #408 |
-| TR-15 | Not built yet: #409 |
-| TR-16 | Not built yet: #408 |
-| TR-17 | Not built yet: #409 |
-| TR-18 | Not built yet: #410 |
-| TR-19 | Not built yet: #410 |
-| TR-20 | Not built yet: #410 |
-| TR-21 | Not built yet: #408 |
-| SYNC-14 | Not built yet: #409, #410 |
-| SYNC-15 | Not built yet: #410 |
+| TLN-3 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
+| TLN-4 | `engine/timeline_project_test.cpp`, `engine/timeline_playback_test.cpp` |
+| TLN-5 | `engine/timeline_playback_test.cpp` |
+| TLN-6 | `engine/timeline_playback_test.cpp` |
+| TLN-7 | `engine/timeline_playback_test.cpp` |
+| TLN-8 | `engine/timeline_playback_test.cpp` |
+| TLN-9 | `engine/timeline_project_test.cpp` |
+| TLN-10 | `engine/envelope_playback_test.cpp` |
+| TLN-11 | `engine/timeline_project_test.cpp` |
+| TLN-12 | `engine/timeline_playback_test.cpp` |
+| TR-15 | `engine/locate_test.cpp` |
+| TR-16 | `engine/timeline_playback_test.cpp`, `engine/locate_test.cpp` |
+| TR-17 | `engine/locate_test.cpp` |
+| TR-18 | `engine/loop_range_test.cpp` |
+| TR-19 | `engine/loop_range_test.cpp` |
+| TR-20 | `engine/loop_range_test.cpp` |
+| TR-21 | `engine/timeline_playback_test.cpp` |
+| SYNC-14 | `engine/midi_clock_test.cpp`, `engine/clock_output_test.cpp` |
+| SYNC-15 | `engine/clock_transport_test.cpp` |
 | PLG-73 | Not built yet: #411 |
 
 ## Grid and Timeline
@@ -168,10 +168,10 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-44 | `engine/timeline_project_test.cpp`. Not built yet: #442 |
+| PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`. Not built yet: #442 |
 | PRJ-45 | `engine/timeline_project_test.cpp`. Not built yet: #421 |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
-| PRJ-47 | Not built yet: #407 |
+| PRJ-47 | `engine/timeline_project_test.cpp` |
 | PERF-8 | Not built yet: #441 |
 | PERF-9 | Not built yet: #441 |
 | PERF-10 | Not built yet: #441 |
@@ -208,7 +208,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TEST-13 | Not built yet: #408 |
+| TEST-13 | `engine/timeline_playback_test.cpp` |
 | TEST-14 | Not built yet: #416 |
 | TEST-15 | Not built yet: #435 |
 | TEST-16 | Not built yet: #440 |

@@ -156,14 +156,14 @@ struct Rig {
             if (b == 0) {
                 ask(block.first_tick());
             }
-            player.begin_block(block, clips);
+            player.begin_block(block, {.grid = clips});
             std::array<double, block_frames> left{};
             std::array<double, block_frames> right{};
             const int before = pushes;
             const int steps_before = steps;
             if (!player.idle()) {
-                player.render_audio(clips, left.data(), right.data(), block_frames, fade_frames,
-                                    block.rate().ticks_per_sample());
+                player.render_audio({.grid = clips}, left.data(), right.data(), block_frames,
+                                    fade_frames, block.rate().ticks_per_sample());
             }
             pushed.push_back(pushes - before);
             stepped.push_back(steps - steps_before);

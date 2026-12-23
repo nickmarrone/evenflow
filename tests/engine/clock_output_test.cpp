@@ -632,3 +632,44 @@ TEST_CASE("An edit neither cuts a reset pulse short nor sends another", "[engine
     CHECK(rig.all(reset_channel, reset_frames, 6400, 0.0f));
     CHECK(rig.all(run_channel, 0, 6400, high));
 }
+
+TEST_CASE("A locate while playing sends a reset pulse, and the clock counts from the new place",
+          "[engine][SYNC-14][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    rig.play();
+    rig.device.step(6'400); // the second pulse, from 6000 on, is high
+    constexpr evenflow::engine::Tick quarter = evenflow::engine::ticks_per_quarter_note;
+    REQUIRE(rig.engine.transport().locate(20 * quarter));
+    rig.run(24'000);
+    constexpr std::size_t landed = 6'400 + block_frames;
+    CHECK(rig.all(reset_channel, reset_frames, landed, 0.0f));
+    CHECK(rig.all(reset_channel, landed, landed + reset_frames, high));
+    CHECK(rig.all(reset_channel, landed + reset_frames, 6'400 + 24'000, 0.0f));
+    CHECK(rig.all(run_channel, 0, 6'400 + 24'000, high));
+    // Low for a frame, so that the pulse of the new place rises too.
+    CHECK(rig.rises(landed + 13'000)
+          == std::vector<std::size_t>{0, 6'000, landed + 1, landed + 6'000, landed + 12'000});
+}
+
+TEST_CASE("Each return of the loop sends a reset pulse, and the clock stays even",
+          "[engine][SYNC-14][CV-32]")
+{
+    Rig rig;
+    use_reset_and_run(rig);
+    constexpr evenflow::engine::Tick quarter = evenflow::engine::ticks_per_quarter_note;
+    rig.project.set_loop_range({.start = quarter, .end = 2 * quarter});
+    rig.project.set_loops(true);
+    rig.play();
+    rig.run(4 * quarter_frames);
+    for (const std::size_t round : {2 * quarter_frames, 3 * quarter_frames}) {
+        CHECK(rig.all(reset_channel, round, round + reset_frames, high));
+        CHECK(rig.all(reset_channel, round + reset_frames, round + quarter_frames, 0.0f));
+    }
+    std::vector<std::size_t> even;
+    for (std::size_t frame = 0; frame < 4 * quarter_frames; frame += quarter_frames / 4) {
+        even.push_back(frame);
+    }
+    CHECK(rig.rises(4 * quarter_frames) == even);
+}

@@ -41,7 +41,17 @@ struct ClipNode {
     NextActionNode next{};
 };
 
+class TimelineRuns;
+
+// What a Track may play: the clips in its Slots, and what its Timeline has, if it has one.
+struct TrackClips {
+    std::span<const ClipNode> grid;
+    const TimelineRuns* timeline = nullptr;
+};
+
 [[nodiscard]] const ClipNode* find_clip(std::span<const ClipNode> clips, ClipId id) noexcept
+    EVENFLOW_REALTIME;
+[[nodiscard]] const ClipNode* find_clip(const TrackClips& clips, ClipId id) noexcept
     EVENFLOW_REALTIME;
 // The clip, if an edit left it playable.
 [[nodiscard]] const ClipNode* find_active(std::span<const ClipNode> clips, ClipId id) noexcept
@@ -80,6 +90,13 @@ public:
     {
         changes_[change_count_++] = change;
     }
+    // Drops the changes from `frame` on, for others to come in their place.
+    void drop_from(std::size_t frame) noexcept EVENFLOW_REALTIME
+    {
+        while (change_count_ > 0 && changes_[change_count_ - 1].frame >= frame) {
+            --change_count_;
+        }
+    }
     // The clip playing goes on from there on the block's first frame, before all else.
     void nudge(const Into& into) noexcept EVENFLOW_REALTIME { nudged_ = into; }
     // Those of the block begun, in their order.
@@ -95,12 +112,27 @@ public:
         double rate = 0.0;     // ticks per frame there, or 0 for the same as now
         Into into{};           // how far in it starts
     };
-    // Two clips can be got ready side by side, each in a place of its own: what is next, and
-    // where the transport is about to jump to. Without one, what was got ready in that place
+    // Clips can be got ready side by side, each in a place of its own: what is next in the
+    // Grid, and on the Timeline, and what is on that where the transport goes next, or will
+    // start. Without one, what was got ready in that place
     // is dropped, unless it starts in the block.
-    void get_ready(const std::optional<Ahead>& ahead, std::size_t place = 0) noexcept
+    static constexpr std::size_t grid_place = 0;
+    static constexpr std::size_t timeline_place = 1;
+    static constexpr std::size_t jump_place = 2;
+    void get_ready(const std::optional<Ahead>& ahead, std::size_t place = grid_place) noexcept
         EVENFLOW_REALTIME;
-    // Nothing is to be ready: the transport stands.
+    // Drops what was got ready in the place, to do so anew.
+    void drop_ready(std::size_t place) noexcept EVENFLOW_REALTIME
+    {
+        ahead_[place].reset();
+        audio_.drop_prepared(place);
+    }
+    // Whether what is to be ready there is.
+    [[nodiscard]] bool is_ready(std::size_t place) const noexcept
+    {
+        return !ahead_[place] || audio_.is_ready(place);
+    }
+    // Nothing is to be ready.
     void nothing_ahead() noexcept EVENFLOW_REALTIME;
 
     // ---- Between blocks -----------------------------------------------------------
@@ -110,7 +142,7 @@ public:
     void move(Tick ticks) noexcept EVENFLOW_REALTIME { midi_.move(ticks); }
     // After an edit: goes on with `clips`, so that the clip playing takes up its new settings.
     // False if that is gone or no longer active; it is then to be stopped.
-    [[nodiscard]] bool follow(std::span<const ClipNode> clips, std::size_t fade_frames) noexcept
+    [[nodiscard]] bool follow(const TrackClips& clips, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
     // The Track is gone: fades out its sound. Its notes are ended elsewhere.
     void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
@@ -118,11 +150,11 @@ public:
     // ---- Rendering ----------------------------------------------------------------
 
     // A MIDI Track's notes of the whole block.
-    void render_midi(const TransportBlock& block, std::span<const ClipNode> clips,
+    void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME;
     // Adds the next `frames` frames of an Audio Track's clips to `left` and
     // `right` (see AudioPlayer::render()).
-    void render_audio(std::span<const ClipNode> clips, double* left, double* right,
+    void render_audio(const TrackClips& clips, double* left, double* right,
                       std::size_t frames, std::size_t fade_frames,
                       double ticks_per_frame) noexcept EVENFLOW_REALTIME;
     // What that left to do before the next call (see AudioPlayer::steps_left()).
@@ -137,7 +169,8 @@ public:
     // that it must be got ready: render_audio() would do nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {
-        return next_change_ == change_count_ && !ahead_[0] && !ahead_[1] && audio_.idle();
+        return next_change_ == change_count_ && is_ready(grid_place) && is_ready(timeline_place)
+               && is_ready(jump_place) && audio_.idle();
     }
     // The clip playing (not one fading out).
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
@@ -159,7 +192,7 @@ public:
     // How far the clip playing is through the part that plays (AUD-40, MID-10),
     // from its start marker to its end, or with a loop to the loop's end: 0 to
     // 1, and 0 while none plays.
-    [[nodiscard]] double progress(std::span<const ClipNode> clips) const noexcept
+    [[nodiscard]] double progress(const TrackClips& clips) const noexcept
         EVENFLOW_REALTIME;
 
 private:

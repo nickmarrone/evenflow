@@ -66,6 +66,19 @@ struct TimeSignature {
                        .tick = t % per_beat};
 }
 
+// The part of the Timeline that is played round and round (TR-18).
+struct LoopRange {
+    static constexpr Tick least = ticks_per_quarter_note / 4;
+    Tick start = 0;
+    Tick end = 16 * ticks_per_quarter_note;
+
+    [[nodiscard]] constexpr bool valid() const noexcept
+    {
+        return start >= 0 && end >= start && end - start >= least;
+    }
+    friend constexpr bool operator==(const LoopRange&, const LoopRange&) noexcept = default;
+};
+
 // Where the bars are (TR-13): those of `signature`, counted from tick `origin`, where
 // it last changed, and from 0 until it has. `bars_before` bars, the last of them maybe
 // cut short, came before that.
@@ -187,6 +200,10 @@ public:
     // sample whose position is at or after t (TR-6). 0 if `from` is already at
     // or past t.
     [[nodiscard]] std::int64_t samples_until(TickPosition from, Tick t) const noexcept;
+
+    // How many samples before `at` the event at tick `t` sounded, as samples_until() has it:
+    // 0 if it does so there, or is yet to.
+    [[nodiscard]] std::int64_t samples_since(Tick t, TickPosition at) const noexcept;
 
 private:
     std::uint32_t sample_rate_;

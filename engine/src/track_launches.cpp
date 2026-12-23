@@ -263,7 +263,7 @@ void TrackLaunches::follow_transport(const TransportBlock& block) noexcept EVENF
     if (block.halts()) {
         waiting_ = {};
         held_ = {};
-        now_ = {.kind = Action::Kind::stop};
+        now_ = {.kind = Action::Kind::stop, .transports = true};
         draws_ = 0;
     }
     if (block.moved() != 0) {
@@ -434,6 +434,7 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
                              std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
     EVENFLOW_REALTIME
 {
+    take_track(at, sound);
     const double rate = since_.rate;
     Into into;
     if (place) {
@@ -470,8 +471,17 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
 
 void TrackLaunches::stop_clip(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
+    take_track(at, sound);
     sound.change({.frame = static_cast<std::uint32_t>(at.frame), .tick = at.tick});
     playing_ = {};
+}
+
+void TrackLaunches::take_track(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+{
+    if (!has_track_) {
+        sound.drop_from(at.frame);
+        has_track_ = true;
+    }
 }
 
 void TrackLaunches::carry_out(const Action& action, const Due& at,
@@ -523,7 +533,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
             waiting_ = {};
             held_ = {};
         }
-        now_ = {.kind = Action::Kind::stop};
+        now_ = {.kind = Action::Kind::stop, .transports = true};
         draws_ = 0;
     } else if (waiting_.held) {
         waiting_.tick = next_launch_boundary(block.first_tick(), waiting_.quantization, meter_);
@@ -535,11 +545,12 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         waiting_.tick = block.first_tick();
         now_ = {};
     }
-    if (now_.kind == Action::Kind::stop && !sound.playing()) {
+    // With the Timeline, that follows the transport by itself.
+    if (now_.kind == Action::Kind::stop
+        && (!sound.playing() || (now_.transports && !has_track_))) {
         now_ = {};
         playing_ = {};
     }
-    sound.begin_block();
     look_at_clip(block, clips, sound);
     nudge_ = 0; // or a launch undoes it (GRID-52)
     const double rate = block.rate().ticks_per_sample();
@@ -611,7 +622,7 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
     next_left_.reset();
     waits_left_.reset();
     if (!block.playing()) {
-        sound.nothing_ahead();
+        sound.get_ready(std::nullopt);
         return;
     }
     if (waiting_.kind != Action::Kind::none && !waiting_.held) {

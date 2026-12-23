@@ -567,3 +567,18 @@ TEST_CASE("An Evenflow follows another through a jump of its tempo",
         CHECK(std::abs(off) < (settling ? 4800.0 : 96.0));
     }
 }
+
+TEST_CASE("The loop range does nothing while a clock is followed", "[engine][midi][SYNC-15]")
+{
+    Rig rig;
+    rig.project.set_loop_range({.start = 0, .end = ticks_per_quarter_note});
+    rig.project.set_loops(true);
+    rig.engine.update(rig.project);
+    Source source{rig, 1'024.0};
+    source.clocks(24);
+    source.start();
+    source.clocks(4 * 24);
+    rig.run_to(static_cast<std::uint64_t>(source.at) - 500);
+    CHECK(rig.playing());
+    CHECK(rig.tick() > 3 * ticks_per_quarter_note);
+}

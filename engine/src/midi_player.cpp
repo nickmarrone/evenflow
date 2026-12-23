@@ -35,15 +35,17 @@ void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW
 }
 
 void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
-                       BlockNotes& out, Tick into) noexcept EVENFLOW_REALTIME
+                       BlockNotes& out, Tick into, bool resumes) noexcept EVENFLOW_REALTIME
 {
     Tick from = clip.start + into;
+    Tick since = clip.start; // of the pass it is in
     if (from >= clip.segment_end() && into > 0) {
         if (!clip.loop || clip.loop_end <= clip.loop_begin) {
             stop(frame, out); // it would be over
             return;
         }
         from = clip.loop_begin + (from - clip.loop_begin) % (clip.loop_end - clip.loop_begin);
+        since = clip.loop_begin;
     }
     end_all(frame, out);
     playing_ = true;
@@ -51,6 +53,20 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     anchor_clip_ = from;
     anchor_transport_ = at;
     position_ = from;
+    if (!resumes) {
+        return;
+    }
+    const std::size_t end = first_note_from(clip.notes, from);
+    for (std::size_t n = first_note_from(clip.notes, since); n < end; ++n) {
+        const MidiNote& note = clip.notes[n];
+        const Tick ends = std::min(note.end(), clip.segment_end());
+        if (ends > from) {
+            // Notes of one pitch do not overlap, so none sounds yet.
+            ends_at_[note.pitch] = at + (ends - from);
+            ++sounding_;
+            out.note_on(note.pitch, note.velocity, frame);
+        }
+    }
 }
 
 void MidiPlayer::stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME

@@ -208,6 +208,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (silences) {
         transport_.stop_at_once();
     }
+    if (jump_is_ready()) {
+        transport_.jump_now();
+    }
+    transport_.set_loop(current != nullptr ? current->loop() : std::nullopt);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
@@ -256,11 +260,32 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     };
     // More than there can be, but for Scenes of a few samples, which are late then.
     constexpr int max_turns = 8;
-    for (int n = 0; n < max_turns; ++n) {
+    for (int n = 0; n < max_turns;) {
         const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
+        // Where the loop range ends it goes on at its start (TR-19), whose tick sounds in
+        // place of the end's.
+        if (const auto& loop = transport.loop();
+            loop && transport.playing() && transport.contains(loop->end)
+            && (!turn || turn->tick >= loop->end)) {
+            const bool sounds = transport.sample_offset(loop->end) > 0;
+            transport = transport_.end_before(transport, loop->end);
+            if (sounds) {
+                render();
+            }
+            transport_.go_round();
+            transport = transport_.process_rest(block.frames - from);
+            if (current != nullptr) {
+                for (TrackNode& track : current->tracks()) {
+                    track.playing.player.follow_transport(transport);
+                }
+            }
+            scenes_->follow(transport, scenes);
+            continue; // a range is longer than a few samples
+        }
         if (!turn) {
             break;
         }
+        ++n;
         const std::uint32_t before = transport.sample_offset(turn->tick);
         const bool sets = turn->scene != nullptr
                           && (turn->scene->tempo || turn->scene->time_signature);
@@ -288,7 +313,72 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     render();
+    preparing_.left -= block.frames;
     go_on_clearing();
+}
+
+bool Engine::jump_is_ready() noexcept EVENFLOW_REALTIME
+{
+    if (!transport_.jump_waits()) {
+        return false;
+    }
+    RenderGraph* const graph = graphs_.playing();
+    return graph == nullptr || preparing_.left <= 0
+           || std::ranges::all_of(graph->tracks(), [](const TrackNode& track) noexcept
+                                                       EVENFLOW_REALTIME {
+                  return track.playing.player.is_prepared();
+              });
+}
+
+void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
+{
+    // What the Timeline has where the transport is to go, or stands, is got ready (TR-15).
+    // What a stretched clip needs for that is spread over the blocks before: the more there
+    // are, over the more of them.
+    constexpr std::int64_t frames_for_each = 768;
+    constexpr double most_seconds = 0.5;
+    RenderGraph& graph = *graphs_.playing();
+    const TickRate rate = transport.rate();
+    const auto most_frames = static_cast<std::int64_t>(most_seconds * rate.sample_rate());
+    std::optional<Tick> target; // which stays while the exact place may differ by a sample
+    std::optional<TickPosition> at;
+    std::int64_t lead = -1; // unless it is known when it goes there
+    if (const auto jump = transport_.jump_waits()) {
+        target = *jump;
+        at = TickPosition{.tick = *jump};
+    } else if (!transport.playing()) {
+        at = transport.start();
+        target = at->tick;
+    } else if (const auto& loop = transport.loop()) {
+        const std::int64_t left = rate.samples_until(transport.start(), loop->end);
+        lead = std::max<std::int64_t>(left - transport.frames(), 0);
+        if (lead < most_frames) {
+            target = loop->start;
+            at = rate.advance(transport.start(), left);
+            at->tick -= loop->end - loop->start;
+        }
+    }
+    const bool anew =
+        target != preparing_.at || (!transport.playing() && rate.tempo() != preparing_.tempo);
+    if (anew && at && lead < 0) {
+        const Tick tick = at->tick + (at->fraction > 0 ? 1 : 0);
+        const auto count =
+            std::ranges::count_if(graph.tracks(), [tick](const TrackNode& track) noexcept
+                                                      EVENFLOW_REALTIME {
+                return track.playing.player.takes_time_at(tick, track.all_clips());
+            });
+        preparing_.left =
+            std::min(static_cast<std::int64_t>(count) * frames_for_each, most_frames);
+    }
+    preparing_.at = target;
+    preparing_.tempo = rate.tempo();
+    if (lead < 0) {
+        lead = std::max<std::int64_t>(preparing_.left, 0);
+    }
+    for (TrackNode& track : graph.tracks()) {
+        track.playing.player.prepare_at(at, rate, static_cast<std::size_t>(lead), anew,
+                                        track.all_clips());
+    }
 }
 
 void Engine::begin_silence() noexcept EVENFLOW_REALTIME
@@ -419,8 +509,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     apply_hands();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
-            track.playing.player.begin_block(transport, track.clips);
+            track.playing.player.begin_block(transport, track.all_clips());
         }
+        prepare_place(transport);
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
         live_midi_->set_delay(port, current != nullptr ? current->midi_input_delay(port) : 0);

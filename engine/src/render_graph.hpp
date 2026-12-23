@@ -365,7 +365,12 @@ struct TrackNode {
     TrackNode* output_track = nullptr;
     // Whether what an Audio Track takes in is heard (TRK-25).
     bool input_monitor = true;
-    std::vector<ClipNode> clips;
+    std::vector<ClipNode> clips; // in its Slots
+    TimelineRuns timeline;
+    [[nodiscard]] TrackClips all_clips() const noexcept EVENFLOW_REALTIME
+    {
+        return {.grid = clips, .timeline = &timeline};
+    }
     // Where a MIDI Track sends its notes (TRK-12), and the track whose Instrument that
     // is, if it is another's (TRK-26): null otherwise.
     MidiDestination midi_destination;
@@ -715,6 +720,8 @@ public:
         return project_quantization_;
     }
     // Null if there is no such Scene.
+    // The loop range, if it is on.
+    [[nodiscard]] const std::optional<LoopRange>& loop() const noexcept { return loop_; }
     [[nodiscard]] std::span<const SceneNode> scenes() const noexcept EVENFLOW_REALTIME
     {
         return scenes_;
@@ -1091,6 +1098,7 @@ private:
     std::vector<TrackInstrument> instruments_;
     MainNode main_;
     std::vector<SceneNode> scenes_;
+    std::optional<LoopRange> loop_;
     std::vector<CvLine> cv_lines_;
     std::vector<CvLevelNode> cv_levels_;
     // The mapped Macros of every Stack (MAC-1), with their controls, which the UI thread

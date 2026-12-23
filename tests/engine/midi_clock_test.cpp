@@ -184,7 +184,8 @@ TEST_CASE("MIDI clock stops with the transport and continues on the next sixteen
                      {at + 5600, MidiMessage::continue_playing()},
                      {at + 5600, MidiMessage::clock()}});
 
-    // Back to the beginning, it is Start again.
+    // Back to where that began, and then to the beginning (TR-21), it is Start again.
+    rig.stop();
     rig.stop();
     rig.stop();
     rig.run(64);
@@ -315,4 +316,67 @@ TEST_CASE("As the engine stops, so does what follows its clock", "[engine][SYNC-
     CHECK(port.events()[0].message == MidiMessage::stop());
     engine.process(block);
     CHECK(port.size() == 0);
+}
+
+TEST_CASE("A locate while playing sends Stop, the new place and Continue, or Start, and every clock",
+          "[engine][SYNC-14][SYNC-1]")
+{
+    Rig rig;
+    rig.play();
+    rig.run(9'600);
+    // Between two sixteenths: it goes on at the second.
+    constexpr Tick sixteenth = ticks_per_quarter_note / 4;
+    REQUIRE(rig.engine.transport().locate(40 * sixteenth + 1));
+    rig.run(9'600);
+    REQUIRE(rig.engine.transport().locate(0));
+    rig.run(9'600);
+    constexpr std::uint64_t first = 9'600 + 64;
+    constexpr std::uint64_t second = 19'200 + 64;
+    const TickRate rate(sample_rate, Tempo{});
+    const auto clocks_from = [&](Records& into, std::uint64_t frame, Tick tick, std::uint64_t end) {
+        constexpr Tick clock = ticks_per_quarter_note / 24;
+        for (Tick next = (tick + clock - 1) / clock * clock;; next += clock) {
+            const std::uint64_t at =
+                frame + static_cast<std::uint64_t>(rate.samples_until({.tick = tick}, next));
+            if (at >= end) {
+                break;
+            }
+            if (tick != 0 && next == 41 * sixteenth) {
+                into.push_back({at, MidiMessage::continue_playing()});
+            }
+            into.push_back({at, MidiMessage::clock()});
+        }
+    };
+    Records expected{{0, MidiMessage::start()}};
+    clocks_from(expected, 0, 0, first);
+    expected.push_back({first, MidiMessage::stop()});
+    expected.push_back({first, MidiMessage::song_position(41)});
+    clocks_from(expected, first, 40 * sixteenth + 1, second);
+    expected.push_back({second, MidiMessage::stop()});
+    expected.push_back({second, MidiMessage::start()});
+    clocks_from(expected, second, 0, 28'800);
+    CHECK(rig.sent() == expected);
+}
+
+TEST_CASE("Each return of the loop sends Stop, the place and Continue, and no clock is lost",
+          "[engine][SYNC-14][TR-19]")
+{
+    Rig rig;
+    constexpr Tick quarter = ticks_per_quarter_note;
+    rig.project.set_loop_range({.start = quarter, .end = 2 * quarter});
+    rig.project.set_loops(true);
+    rig.engine.update(rig.project);
+    rig.play();
+    rig.run(96'000);
+    Records expected{{0, MidiMessage::start()}};
+    for (std::int64_t clock = 0; clock < 4 * 24; ++clock) {
+        const std::uint64_t frame = frame_of_clock(clock);
+        if (clock >= 48 && clock % 24 == 0) {
+            expected.push_back({frame, MidiMessage::stop()});
+            expected.push_back({frame, MidiMessage::song_position(4)});
+            expected.push_back({frame, MidiMessage::continue_playing()});
+        }
+        expected.push_back({frame, MidiMessage::clock()});
+    }
+    CHECK(rig.sent() == expected);
 }

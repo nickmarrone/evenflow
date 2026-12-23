@@ -621,6 +621,9 @@ private:
 
     // Audio thread only.
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
+    // Whether the transport can go where it is to go.
+    [[nodiscard]] bool jump_is_ready() noexcept EVENFLOW_REALTIME;
+    void prepare_place(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     // What the transport did over `block`, all of it or a part that a Scene's tempo or time
     // signature begins or ends.
     void render_block(const AudioBlock& block, const TransportBlock& transport) noexcept
@@ -663,6 +666,14 @@ private:
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
     std::atomic<bool> silence_requested_{false};
+    // The place that is being got ready, if any, and for how many frames more the transport
+    // waits for that if it is to go there.
+    struct Preparing {
+        std::optional<Tick> at{};
+        Tempo tempo{};
+        std::int64_t left = 0;
+    };
+    Preparing preparing_;
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};

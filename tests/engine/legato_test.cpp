@@ -43,7 +43,7 @@ struct Loops : rigs::Rig {
         clips = {clip(1, 217.0), clip(2, 217.0)};
         clips[1].legato = true;
     }
-    [[nodiscard]] double progress() const { return player.progress(clips); }
+    [[nodiscard]] double progress() const { return player.progress({.grid = clips}); }
 };
 
 double furthest_apart(const std::vector<float>& a, const std::vector<float>& b, std::size_t from)

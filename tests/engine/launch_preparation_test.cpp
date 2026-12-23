@@ -87,7 +87,7 @@ TEST_CASE("An edit before a launch's boundary reaches the clip that starts",
     {
         // The clip is now another tone; the old graph lasts until it is followed.
         const ClipNode before = std::exchange(rig.clips[0], rig.clip(1, 550.0));
-        rig.player.follow(rig.clips, fade_frames);
+        rig.player.follow({.grid = rig.clips}, fade_frames);
     }
     rig.play(20);
     rig.play(200);

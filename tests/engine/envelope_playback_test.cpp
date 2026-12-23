@@ -210,6 +210,25 @@ TEST_CASE("A launch starts an envelope and a stop lets it go", "[engine][MOD-21]
           < near);
 }
 
+TEST_CASE("A clip of the Timeline starts an envelope and its end lets it go, but no cut in it does",
+          "[engine][TLN-10][TLN-8][MOD-21]")
+{
+    Rig rig;
+    rig.set_trigger({.kind = TriggerKind::launches});
+    const ClipId source = rig.clip(rig.bass, {});
+    const ClipId clip = rig.project.copy_to_timeline(source, rig.bass, tick_at(1000));
+    rig.project.set_midi_clip_loop(clip, false);
+    rig.project.set_midi_clip_region(clip, 0, tick_at(1200));
+    const ClipId rest = rig.project.copy_to_timeline(clip, rig.bass, tick_at(2200));
+    rig.project.set_midi_clip_region(rest, tick_at(1200), tick_at(2000));
+    rig.update();
+    REQUIRE(rig.engine.transport().play());
+    rig.run(4000);
+    CHECK(rig.error(0, 1001, [](std::size_t) { return 0.0; }) < near);
+    CHECK(rig.error(1000, 3000, [](std::size_t n) { return held_at(n - 1000); }) < near);
+    CHECK(rig.error(3000, 4000, [](std::size_t n) { return released_at(n - 3000); }) < near);
+}
+
 TEST_CASE("The Retrigger control starts an envelope and holds it while held", "[engine][MOD-21]")
 {
     Rig rig;

@@ -67,4 +67,16 @@ std::int64_t TickRate::samples_until(TickPosition from, Tick t) const noexcept
     return q * denominator_ + divide_rounding_up(r * denominator_ - from.fraction, numerator_);
 }
 
+std::int64_t TickRate::samples_since(Tick t, TickPosition at) const noexcept
+{
+    if (t >= at.tick) {
+        return 0; // the sample before, if any, was before tick t or is less than a tick ago
+    }
+    // The largest k with at - k * numerator / denominator >= t.
+    const std::int64_t ticks = at.tick - t;
+    const std::int64_t q = ticks / numerator_;
+    const std::int64_t r = ticks % numerator_;
+    return q * denominator_ + (r * denominator_ + at.fraction) / numerator_;
+}
+
 } // namespace evenflow::engine
