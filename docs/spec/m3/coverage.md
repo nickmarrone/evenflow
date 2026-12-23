@@ -172,12 +172,12 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
-| PERF-8 | Not built yet: #441 |
+| PERF-8 | The benchmark `timeline-song` |
 | PERF-9 | The benchmarks `timeline-loop` and `timeline-locate` |
-| PERF-10 | Not built yet: #441 |
-| PERF-11 | Not built yet: #441 |
-| PERF-12 | Not built yet: #441 |
-| PERF-13 | Not built yet: #441 |
+| PERF-10 | The benchmark `timeline-edits` |
+| PERF-11 | The benchmark `timeline-export` |
+| PERF-12 | `benchmarks/against_milestone.py`, which compares with milestone 2's engine |
+| PERF-13 | The benchmark `open-timeline` |
 
 ## The window
 

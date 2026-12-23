@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What a Project with nothing newer than milestone 1 in it costs, for PERF-7: prints the
-// percentage of one core that playing it takes. against_milestone_1.py builds this file as it
-// is in this version and in milestone 1's, and compares. So it may only use what both have.
+// What a Project with nothing newer than milestone 1 or 2 in it costs, for PERF-7 and PERF-12:
+// prints the percentage of one core that playing it takes. against_milestone.py builds this file
+// as it is in this version and in the earlier one, and compares. So it may only use what both
+// have.
 
 #include "wav_writer.hpp"
 
@@ -12,6 +13,11 @@
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/stretch.hpp>
+#if __has_include(<evenflow/engine/effects.hpp>)
+#define EVENFLOW_HAS_MILESTONE_2 1
+#include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/effects.hpp>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -22,6 +28,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -56,7 +63,30 @@ void edit_first_clip(const Project& project, engine::TrackId track, auto edit)
     }
 }
 
-double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks)
+// Groups of four tracks, an equaliser on each track, and a Send from each to a reverb.
+void add_milestone_2([[maybe_unused]] engine::Project& project)
+{
+#ifdef EVENFLOW_HAS_MILESTONE_2
+    std::vector<engine::TrackId> tracks;
+    for (const engine::Track& track : project.tracks()) {
+        tracks.push_back(track.id);
+    }
+    const engine::TrackId reverb = project.add_return("Reverb");
+    (void)project.add_device(reverb, engine::EffectDevice::of(engine::EffectKind::reverb));
+    for (const engine::TrackId track : tracks) {
+        (void)project.add_device(track, engine::EffectDevice::of(engine::EffectKind::parametric_eq));
+        project.set_send_level(track, reverb, -18.0);
+    }
+    for (std::size_t n = 0; n + 4 <= tracks.size(); n += 4) {
+        const auto first = tracks.begin() + static_cast<std::ptrdiff_t>(n);
+        (void)project.group_tracks({first, first + 4}, "Group");
+    }
+#else
+    throw std::runtime_error("this version is older than milestone 2");
+#endif
+}
+
+double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks, int milestone)
 {
     constexpr std::size_t frames = 128;
     engine::Project project(
@@ -91,6 +121,9 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
                             [&](auto... clip) { project.add_midi_note(clip..., note); });
         }
     }
+    if (milestone == 2) {
+        add_milestone_2(project);
+    }
     engine::Engine engine;
     engine.set_render_threads(1);
     engine.update(project);
@@ -117,16 +150,17 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
-        std::cerr << "usage: milestone-1-project <new folder> <blocks>\n";
+    if (argc != 4) {
+        std::cerr << "usage: earlier-project <new folder> <blocks> <milestone, 1 or 2>\n";
         return 2;
     }
     try {
         const std::filesystem::path folder = argv[1];
         std::filesystem::create_directories(folder);
-        std::cout << percent_of_a_core(folder, std::strtoul(argv[2], nullptr, 10)) << '\n';
+        std::cout << percent_of_a_core(folder, std::strtoul(argv[2], nullptr, 10),
+                                       std::atoi(argv[3])) << '\n';
     } catch (const std::exception& error) {
-        std::cerr << "milestone-1-project: " << error.what() << '\n';
+        std::cerr << "earlier-project: " << error.what() << '\n';
         return 3;
     }
     return 0;

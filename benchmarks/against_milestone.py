@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""PERF-7: a Project with nothing of milestone 2 in it costs within 5 % of what it did.
+"""PERF-7, PERF-12: a Project with nothing newer than milestone 1 (or 2) in it costs within 5 %
+of what it did then.
 
-    benchmarks/against_milestone_1.py [--jobs N]
+    benchmarks/against_milestone.py [--jobs N] 1|2
 
-Checks milestone 1's last commit out into build/milestone-1, builds milestone_1_project.cpp in
+Checks the milestone's last commit out into build/milestone-1 (or -2), builds earlier_project.cpp in
 Release against that engine and against this one, and runs both in turns. Returns 1 if the
 target is missed. Run it on an otherwise idle machine. The first run takes some minutes, for the
 other engine; later ones build only what changed.
@@ -18,24 +19,28 @@ import sys
 import tempfile
 from pathlib import Path
 
-MILESTONE_1 = "77ea7572f40c404113a59c375eefb707090ef5b9"  # the merge just before milestone 2's spec
+LAST = {
+    1: "77ea7572f40c404113a59c375eefb707090ef5b9",  # the merge just before milestone 2's spec
+    2: "abea721e72834d6c28fba5c12f4d2849a9bef090",  # the merge just before milestone 3's first
+}
+REQUIREMENT = {1: "PERF-7", 2: "PERF-12"}
 TARGET = 5.0  # %
 ROUNDS = 7
 BLOCKS = 3000  # 8 s of sound at 128 frames
 SOURCE = Path(__file__).resolve().parent.parent
-PROGRAM = "evenflow_milestone_1_project"
+PROGRAM = "evenflow_earlier_project"
 
 
 def run(*command, cwd=SOURCE):
     subprocess.run([str(part) for part in command], cwd=cwd, check=True, stdout=sys.stderr)
 
 
-def old_source():
-    """Milestone 1's sources, with this version of the program that measures."""
-    folder = SOURCE / "build" / "milestone-1"
+def old_source(milestone):
+    """The milestone's sources, with this version of the program that measures."""
+    folder = SOURCE / "build" / f"milestone-{milestone}"
     if not (folder / "CMakeLists.txt").exists():
         run("git", "clone", "--quiet", "--no-checkout", SOURCE, folder)
-        run("git", "checkout", "--quiet", MILESTONE_1, cwd=folder)
+        run("git", "checkout", "--quiet", LAST[milestone], cwd=folder)
         # From here, as they are there already.
         for line in (folder / ".gitmodules").read_text().splitlines():
             if line.strip().startswith("path = "):
@@ -44,11 +49,11 @@ def old_source():
                                 ignore=shutil.ignore_patterns(".git"))
         with (folder / "benchmarks" / "CMakeLists.txt").open("a") as lists:
             lists.write(f"""
-add_executable({PROGRAM} milestone_1_project.cpp)
+add_executable({PROGRAM} earlier_project.cpp)
 target_include_directories({PROGRAM} PRIVATE "${{PROJECT_SOURCE_DIR}}/tests/engine")
 target_link_libraries({PROGRAM} PRIVATE evenflow::engine)
 """)
-    shutil.copy(SOURCE / "benchmarks" / "milestone_1_project.cpp", folder / "benchmarks")
+    shutil.copy(SOURCE / "benchmarks" / "earlier_project.cpp", folder / "benchmarks")
     return folder
 
 
@@ -58,28 +63,29 @@ def built(source, jobs):
     return source / "build" / "release" / "benchmarks" / PROGRAM
 
 
-def cost(program):
+def cost(program, milestone):
     with tempfile.TemporaryDirectory(dir=SOURCE / "build") as folder:
-        done = subprocess.run([program, Path(folder) / "work", str(BLOCKS)], check=True,
-                              capture_output=True, text=True)
+        done = subprocess.run([program, Path(folder) / "work", str(BLOCKS), str(milestone)],
+                              check=True, capture_output=True, text=True)
     return float(done.stdout)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="PERF-7: this version against milestone 1")
+    parser = argparse.ArgumentParser(description="this version against an earlier one")
+    parser.add_argument("milestone", type=int, choices=sorted(LAST))
     parser.add_argument("--jobs", type=int, default=4, help="compilers at a time")
     arguments = parser.parse_args()
-    old = built(old_source(), arguments.jobs)
+    old = built(old_source(arguments.milestone), arguments.jobs)
     new = built(SOURCE, arguments.jobs)
     before, now = [], []
     for _ in range(ROUNDS):
-        before.append(cost(old))
-        now.append(cost(new))
+        before.append(cost(old, arguments.milestone))
+        now.append(cost(new, arguments.milestone))
     was, is_now = statistics.median(before), statistics.median(now)
     more = 100.0 * (is_now / was - 1.0)
     passed = more <= TARGET
-    print(f"{'PASS' if passed else 'FAIL'} PERF-7 against-milestone-1: {is_now:.2f} % of one core, "
-          f"in milestone 1 {was:.2f} %: {more:+.1f} % (target: at most +{TARGET:.0f} %)")
+    print(f"{'PASS' if passed else 'FAIL'} {REQUIREMENT[arguments.milestone]} against-milestone-"
+          f"{arguments.milestone}: {is_now:.2f} % of one core, then {was:.2f} %: {more:+.1f} % (target: at most +{TARGET:.0f} %)")
     return 0 if passed else 1
 
 

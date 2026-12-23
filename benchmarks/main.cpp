@@ -3,11 +3,14 @@
 // Runs the benchmarks and says which targets they meet:
 //
 //     evenflow-benchmarks [--brief] [name...]
+//     evenflow-benchmarks [--brief] --write <new folder>
 //
 // Without names it runs them all. Returns 1 if a target is missed, unless
-// --brief, which only sees that the benchmarks work.
+// --brief, which only sees that the benchmarks work. --write saves the Projects of two of them
+// instead, for with_window.py.
 
 #include "benchmark.hpp"
+#include "projects.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -34,8 +37,12 @@ constexpr Benchmark benchmarks[] = {
     {"grouped-mix", "PERF-4", grouped_mix},
     {"voice-modulators", "PERF-5", voice_modulators},
     {"effects", "PERF-6", effects},
+    {"timeline-song", "PERF-8", timeline_song},
     {"timeline-loop", "PERF-9", timeline_loop},
     {"timeline-locate", "PERF-9", timeline_locate},
+    {"timeline-edits", "PERF-10", timeline_edits},
+    {"timeline-export", "PERF-11", timeline_export},
+    {"open-timeline", "PERF-13", open_timeline},
 };
 
 int usage(std::ostream& out)
@@ -52,7 +59,16 @@ int run(const std::vector<std::string_view>& arguments)
 {
     Options options{.brief = false, .folder = EVENFLOW_BENCHMARK_FOLDER};
     std::vector<Benchmark> chosen;
-    for (const std::string_view argument : arguments) {
+    for (std::size_t n = 0; n < arguments.size(); ++n) {
+        const std::string_view argument = arguments[n];
+        if (argument == "--write") {
+            if (n + 2 != arguments.size()) {
+                return usage(std::cerr);
+            }
+            JobProgress progress({"write"}, false);
+            write_projects(arguments[n + 1], options, progress);
+            return 0;
+        }
         if (argument == "--brief") {
             options.brief = true;
             continue;

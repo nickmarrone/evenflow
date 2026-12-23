@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-9), each judged against its
-// target. against_milestone_1.py measures PERF-7.
+// The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-8 to PERF-11, PERF-13), each judged against its
+// target. against_milestone.py measures PERF-7 and PERF-12.
 
 #include "job_progress.hpp"
 #include "wav_writer.hpp"
@@ -47,6 +47,14 @@ Result grouped_mix(const Options& options, JobProgress& progress);
 // seconds (PERF-9).
 Result timeline_loop(const Options& options, JobProgress& progress);
 Result timeline_locate(const Options& options, JobProgress& progress);
+// 2000 clips on the Timeline with automation and ramps of the tempo (PERF-8).
+Result timeline_song(const Options& options, JobProgress& progress);
+// Edits of one clip or point among 2000 clips and 100 000 points (PERF-10).
+Result timeline_edits(const Options& options, JobProgress& progress);
+// Opening that Project (PERF-13).
+Result open_timeline(const Options& options, JobProgress& progress);
+// Exporting the tracks of PERF-4 (PERF-11).
+Result timeline_export(const Options& options, JobProgress& progress);
 // 64 voices with three Modulators each (PERF-5).
 Result voice_modulators(const Options& options, JobProgress& progress);
 // One of each effect that has a target (PERF-6).
