@@ -171,8 +171,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | PRJ-44 | Not built yet: T4, T40 |
 | PRJ-45 | Not built yet: T4, T19 |
 | PRJ-46 | Not built yet: T4 |
-| PRJ-47 | Not built yet: T4 |
-| PRJ-48 | Not built yet: T5 |
+| PRJ-47 | Not built yet: T5 |
 | PERF-8 | Not built yet: T39 |
 | PERF-9 | Not built yet: T39 |
 | PERF-10 | Not built yet: T39 |
@@ -229,4 +228,3 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | 41 | Not built yet: T40 |
 | 42 | Not built yet: T40 |
 | 43 | Not built yet: T40 |
-| 44 | Not built yet: T40 |

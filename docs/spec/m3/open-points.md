@@ -2,7 +2,7 @@
 
 For the user to decide, the ones that decide most first. "Yes" to a question accepts its recommendation, which is what the files say now. What is only marked *(proposed)* in the files needs no answer; it can be changed once it can be used.
 
-Decided already, on 2026-12-22, and not asked here: tracks are rows in the Timeline, behind a *Grid | Timeline* switch in both layouts, and automation is taken over by hand as a Range is.
+Decided already, on 2026-12-22, and not asked here: the schema version ([Q6](#q6)), and that tracks are rows in the Timeline, behind a *Grid | Timeline* switch in both layouts, and automation is taken over by hand as a Range is.
 
 ### Q1
 
@@ -54,12 +54,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 
 ### Q6
 
-**May the document's schema version go to 2 with the first ticket that saves something of the Timeline?** You allowed no change before milestone 2 was finished.
-
-- *Yes, 2:* today's Evenflow then refuses such a Project, with a clear message. Older Projects open as before, and saving over one asks first.
-- *Stay at 1:* nothing would need converting, but an Evenflow from before would open the Project without its Timeline and automation and drop them on saving, without a word.
-
-**Recommendation:** yes, once, for the whole milestone ([PRJ-46](08-project-and-performance.md)).
+**Does the document's schema version go to 2?** *Decided on 2026-12-22: no.* There are no real Project files yet, and the format may break until v1 ([PRJ-46](08-project-and-performance.md)).
 
 ### Q7
 

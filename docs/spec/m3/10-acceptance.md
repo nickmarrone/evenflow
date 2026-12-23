@@ -29,6 +29,5 @@ Numbered on from the new look's.
 39. **Following a clock.** A second Evenflow follows the MIDI clock of the first through scenario 38 and through a loop, and is on the first's beat again within two beats of each jump.
 40. **Automated voltage.** A lane of a CV level draws steps and ramps. Through the loopback the steps are on their samples and the ramps are within 0.1 % of the span.
 41. **Out of the box.** The Project of scenario 35 is exported as Main and as tracks, in 24-bit WAV, FLAC and 32-bit float. The float file equals live playing, two exports are the same, the tracks add up to Main, and the loop export plays round without a click.
-42. **An older Project.** A Project of milestone 2 opens, sounds as before, asks before it is saved over, and opens again with nothing lost. A document that uses this milestone's parts carries version 2.
-43. **Save, quit, reopen, crash.** A Project that uses everything in this milestone saves, reopens identically, and comes back after a forced kill during a recording with all but the last autosave interval.
-44. **A crash in the song.** The crash-on-command plugin crashes while the Timeline plays with automation on one of its parameters: the other tracks play on, and once it is reloaded its parameter is at the value the lane has there.
+42. **Save, quit, reopen, crash.** A Project that uses everything in this milestone saves, reopens identically, and comes back after a forced kill during a recording with all but the last autosave interval.
+43. **A crash in the song.** The crash-on-command plugin crashes while the Timeline plays with automation on one of its parameters: the other tracks play on, and once it is reloaded its parameter is at the value the lane has there.

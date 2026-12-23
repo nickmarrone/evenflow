@@ -1,6 +1,6 @@
 # Milestone 3: Timeline and automation
 
-**A draft for the user to decide on, not an agreed spec.** Written on 2026-12-22 for [#379](https://github.com/nickmarrone/evenflow/issues/379). The [open points](open-points.md) are 14 questions to answer in one sitting, each with a recommendation; the files are written as if each were answered with "yes".
+**A draft for the user to decide on, not an agreed spec.** Written on 2026-12-22 for [#379](https://github.com/nickmarrone/evenflow/issues/379). The [open points](open-points.md) are 14 questions to answer in one sitting, one of them (Q6) decided since, each with a recommendation; the files are written as if each were answered with "yes".
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md) and [the new look](../look/README.md), whose rules stay as they are except where a file here says otherwise.
 

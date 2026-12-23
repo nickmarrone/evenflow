@@ -47,21 +47,18 @@ A refactoring of `TrackPlayer`, which both decides when a clip starts and plays 
 
 **Clips of the Timeline in the Project**
 
-- *Requirements:* TLN-1, TLN-2, TLN-4, PRJ-44, PRJ-45, PRJ-46, PRJ-47
+- *Requirements:* TLN-1, TLN-2, TLN-4, PRJ-44, PRJ-45, PRJ-46
 - *Blocked by:* T2
 
-`Track` gets its Timeline clips, in order, each held shared in `ProjectSnapshot` as Slots are, so undo stays cheap. The schema version goes to 2, with the first real migration (`migrations` in `project_file.cpp`).
+`Track` gets its Timeline clips, in order, each held shared in `ProjectSnapshot` as Slots are, so undo stays cheap. The schema version stays at 1, and nothing is migrated.
 
 - [ ] A Project with Timeline clips is saved, opened, undone and redone
-- [ ] A Project of version 1 opens the same and is written as version 2 after the question
-- [ ] The window's question *Save over the older document?* gets its test, which `controls.md` lacks
-- [ ] A build from before refuses version 2 with its message
 
 ### T5
 
 **Timeline clips count wherever clips count**
 
-- *Requirements:* TLN-9, TLN-11, PRJ-48
+- *Requirements:* TLN-9, TLN-11, PRJ-47
 - *Blocked by:* T4
 
 Everything that goes through Slots today: loading, offline media and relinking, *Save As*, *Collect*, copying tracks, *Find*'s list.
@@ -485,7 +482,7 @@ Benchmarks beside those there are. Compiling the whole Project for each edit may
 
 **Acceptance and the manual**
 
-- *Requirements:* PRJ-44, scenarios 29 to 44
+- *Requirements:* PRJ-44, scenarios 29 to 43
 - *Blocked by:* all others
 
 The scenarios as tests, the hardware check for the clock and CV outputs, the manual, and `PRODUCT.md`.

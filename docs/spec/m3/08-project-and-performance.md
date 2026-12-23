@@ -14,10 +14,8 @@
   | The settings of the last export | on the computer | no |
 
 - **PRJ-45** In `project.json`, the clips of a track's Timeline are in order of position, written as those in Slots are. Each point of a lane or a curve and each change of tempo or time signature takes one line ([PRJ-3](../m1/08-project.md)). Moving one clip changes the lines of that clip only, unless its place in the order changes.
-- **PRJ-46** The document's schema version goes to 2 with the first part of this milestone that is saved, and stays there until the milestone is done. A document of version 1 is one of version 2 with an empty Timeline, so the migration changes nothing else ([Q6](open-points.md#q6)).
-  - *Detail.* Nothing here changes the meaning of what is there already; all of it is new keys. But an older Evenflow passes over keys it does not know, so it would open the Project, play it without its Timeline, and drop that on saving. With version 2 it refuses, with a clear message ([PRJ-2](../m1/08-project.md)).
-- **PRJ-47** A Project of milestone 1 or 2 opens with an empty Timeline and sounds as before. Saving over it asks first ([PRJ-2](../m1/08-project.md)).
-- **PRJ-48** Copying a track or a Group copies its Timeline clips and its lanes. *Save As*, *Collect*, missing files and searching ([PRJ-11](../m1/08-project.md), [PRJ-12](../m1/08-project.md), [AUD-50](../m1/03-audio-clips.md)) cover Timeline clips as they do Slots.
+- **PRJ-46** The document's schema version stays at 1. Until Evenflow's v1 its format may change without a migration, and a Project saved by an earlier build may then not open or may lose something, since there are no Projects yet that have to be kept (decided by the user, 2026-12-22, [Q6](open-points.md#q6)). [PRJ-2](../m1/08-project.md) counts from v1 on.
+- **PRJ-47** Copying a track or a Group copies its Timeline clips and its lanes. *Save As*, *Collect*, missing files and searching ([PRJ-11](../m1/08-project.md), [PRJ-12](../m1/08-project.md), [AUD-50](../m1/03-audio-clips.md)) cover Timeline clips as they do Slots.
 
 ## Performance
 
