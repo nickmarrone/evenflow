@@ -186,12 +186,12 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-120 | `ui/timeline_view_test.cpp` |
 | UI-121 | `app/timeline_model_test.cpp`, `app/timeline_layout_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-122 | `app/timeline_model_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-123 | Not built yet: #415 |
+| UI-123 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-124 | `app/timeline_layout_test.cpp`, `app/timeline_model_test.cpp`, `app/status_text_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-125 | `app/timeline_layout_test.cpp`, `app/timeline_views_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-126 | Not built yet: #424 |
 | UI-127 | Not built yet: #424 |
-| UI-128 | Not built yet: #415 |
+| UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-129 | Not built yet: #419, #428 |
 | UI-130 | Not built yet: #432 |
 | UI-131 | Not built yet: #439 |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "back_button.hpp"
 #include "grid_overview.hpp"
 #include "next_panel.hpp"
 #include "part_keys.hpp"
@@ -198,6 +199,7 @@ private:
 
     // Structure and layout.
     void sync_structure();
+    void selected_back_to_timeline();
     [[nodiscard]] std::unique_ptr<FoldButton> take_fold_button(engine::TrackId group);
     void toggle_fold(engine::TrackId group);
     void name_buttons();
@@ -292,12 +294,14 @@ private:
     NextPanel next_;
     juce::TextButton grid_shown_{"Grid"};
     juce::TextButton timeline_shown_{"Timeline"};
+    BackButton all_back_{"All back to Timeline"};
     juce::TextButton add_{"+ Track"};
     juce::TextButton add_scene_{"+"};
     juce::ScrollBar returns_bar_{false};
     juce::ScrollBar vbar_{true};
-    // One per column, and one per Group's column.
+    // One per column, one per track that has clips, and one per Group's column.
     std::vector<std::pair<engine::TrackId, std::unique_ptr<TrackStop>>> stop_buttons_;
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<BackButton>>> back_buttons_;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> fold_buttons_;
 
     Drag drag_;

@@ -388,3 +388,73 @@ TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]"
     measure("The whole of it", [](int) {});
     measure("Zoomed", turned(1, "ctrl"));
 }
+
+TEST_CASE("A launched clip takes its track to the Grid, and Back to Timeline brings it back",
+          "[ui][UI-123][UI-128]")
+{
+    AppWindow app(with_song(0, true));
+    app.pick_from_menu({"File", "Open..."});
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    const Path on_timeline{"Grid", "timeline:Bass"};
+    app.wait_until(on_timeline, "is there", [](const Part&) { return true; });
+    const Path all_back{"button:All back to Timeline"};
+    const Path back{"Grid", "button:Back to Timeline: Bass"};
+    CHECK_FALSE(app.shows(all_back));
+    CHECK_FALSE(app.shows(back));
+    app.click({"Transport", "button:Play"});
+    app.wait_value(on_timeline, "Root");
+    // The strip of all tracks shows what plays from the Timeline.
+    wait_on(app, {"All tracks", "block:Bass"});
+
+    // Launched, it leaves the Timeline at the boundary.
+    app.click_at({"Grid", "slot:Bass, 1"}, {10, 10});
+    app.wait_for(back);
+    app.wait_for(all_back);
+    CHECK_FALSE(app.shows(on_timeline));
+    app.press("ctrl+t");
+    const Path head{"Timeline", "track:Bass"};
+    app.wait_value(head, "with the Grid, plays Root");
+    CHECK(app.value(clip("Root")) == "notes, waits, as its track is with the Grid, at 1.1.1");
+    CHECK_FALSE(app.part(clip("Root")).on);
+    CHECK(app.shows(all_back));
+
+    // And comes back at the next one.
+    app.click({"Timeline", "button:Back to Timeline: Bass"});
+    app.wait_until(clip("Root"), "plays", [](const Part& part) { return part.on; });
+    app.wait_gone(all_back);
+    CHECK_FALSE(app.shows({"Timeline", "button:Back to Timeline: Bass"}));
+    CHECK(app.value(head).empty());
+}
+
+TEST_CASE("All tracks go back to the Timeline together, or those that are selected",
+          "[ui][UI-123][GRID-63]")
+{
+    AppWindow app(with_song(0, true));
+    app.pick_from_menu({"File", "Open..."});
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    app.wait_for({"Grid", "timeline:Bass"});
+    const Path bass{"Grid", "button:Back to Timeline: Bass"};
+    const Path keys{"Grid", "button:Back to Timeline: Keys"};
+    const Path kick{"Grid", "button:Back to Timeline: Kick"};
+    launch(app, {"Grid", "scene:1"});
+    app.wait_for(kick);
+    app.wait_for(keys);
+    // Stopped, it happens at once.
+    app.click({"Transport", "button:Stop"});
+    app.right_click({"Grid", "track:Drums"});
+    app.pick({"Back to Timeline"});
+    app.wait_gone(kick);
+    CHECK(app.shows(bass));
+    app.click(bass);
+    app.wait_gone(bass);
+    CHECK(app.shows(keys));
+    app.click({"button:All back to Timeline"});
+    app.wait_gone(keys);
+    CHECK_FALSE(app.shows({"button:All back to Timeline"}));
+
+    launch(app, {"Grid", "scene:1"});
+    app.wait_for(keys);
+    app.click({"Transport", "button:Stop"});
+    app.pick_from_menu({"Edit", "All Back to Timeline"});
+    app.wait_gone(keys);
+}

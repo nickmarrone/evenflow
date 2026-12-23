@@ -84,12 +84,26 @@ public:
         friend bool operator==(const SlotView&, const SlotView&) = default;
     };
 
-    // What happens next in the Grid by itself (UI-74): the soonest launch, stop or Next
-    // Action that waits.
+    // What a track is with, the Timeline or the Grid (GRID-60, UI-123). A Group stands for
+    // the tracks in it: it is with the Grid if one of them is that has clips on its Timeline.
+    struct Side {
+        bool with_grid = false;
+        bool on_timeline = false; // it has clips there
+        std::string plays{};      // the clip that does, from either; none for a Group
+        // While it waits to go back to the Timeline, how long until then, as in SlotView; or
+        // "" where that is not known.
+        std::optional<std::string> back_left{};
+        // Whether Back to Timeline stands beside it.
+        [[nodiscard]] bool can_go_back() const { return with_grid && on_timeline; }
+        friend bool operator==(const Side&, const Side&) = default;
+    };
+
+    // What happens next by itself (UI-74, UI-128): the soonest launch, stop, Next Action or
+    // Back to Timeline that waits, or clip that starts on a track with the Timeline.
     struct NextChange {
         std::string left;     // as in SlotView
         std::size_t track = 0; // the first that it happens on
-        std::string what;     // the clip that starts, "Stop", or "Next Action"
+        std::string what;     // the clip that starts, "Stop", "Next Action", "Back to Timeline"
         std::size_t others = 0; // that something happens on at the same time
         std::string playing;  // there until then, if anything is
         std::string coming;   // then, as far as it is known (UI-101)
@@ -150,6 +164,15 @@ public:
     void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<NextChange> next_change() const;
+    [[nodiscard]] Side side(std::size_t track) const;
+    // Whether anything is on the Timeline, and whether a track that has clips there is with
+    // the Grid, so that All back to Timeline does something (UI-123).
+    [[nodiscard]] bool uses_timeline() const;
+    [[nodiscard]] bool any_can_go_back() const;
+    // Back to Timeline for a track or a Group, or for all (GRID-63): on the next boundary of
+    // the launch quantization, or at once while the transport is stopped.
+    void back_to_timeline(std::size_t track);
+    void all_back_to_timeline();
     // The Next Action of what a track plays (UI-101): how long until it is due, and what
     // comes then.
     struct WaitingAction {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "timeline_view.hpp"
+
+#include "back_button.hpp"
 #include "parts.hpp"
 #include "timeline_painter.hpp"
 #include "track_text.hpp"
@@ -308,6 +310,8 @@ class TimelineView::Heads final : public juce::Component,
 public:
     struct Head {
         explicit Head(engine::TrackId of) : track(of), level(true) {}
+        BackButton back{"Back"};
+        GridModel::Side side{};
         engine::TrackId track;
         LevelControls level;
         std::vector<TimelineModel::Voltage> volts;
@@ -341,6 +345,12 @@ public:
                              },
                              [this] { show_state(); }});
             head.level.add_to(*this);
+            head.back.onClick = [this, track = row.track] {
+                if (const auto at = owner_.grid_.track_position(track)) {
+                    owner_.grid_.back_to_timeline(*at);
+                }
+            };
+            addChildComponent(head.back);
         }
         all_ = std::move(heads);
     }
@@ -357,6 +367,12 @@ public:
                 continue; // deleted since the last refresh
             }
             head.level.name(owner_.rows_[n].name);
+            auto side = owner_.grid_.side(*at);
+            head.back.show(owner_.rows_[n].name, side, owner_.large());
+            if (side != head.side) {
+                head.side = std::move(side);
+                repaint(bounds_of(n));
+            }
             tagged |= head.level.show(owner_.mixer_.strip(*at), owner_.mixer_.track_meter(*at),
                                       mapping);
             auto volts = owner_.model_.voltages(*at, outputs);
@@ -389,7 +405,10 @@ public:
             const int tall = large ? 32 : 24;
             const juce::Rectangle<int> mute(x + fader + 8, row.getCentreY() - tall / 2, button,
                                             tall);
-            level.place_buttons(mute, mute.translated(button + 4, 0));
+            const auto solo = mute.translated(button + 4, 0);
+            level.place_buttons(mute, solo);
+            all_[n]->back.setBounds(solo.getRight() + 6, solo.getY(),
+                                    getWidth() - solo.getRight() - 10, tall);
         }
     }
 
@@ -430,6 +449,7 @@ public:
             g.setFont(parts::font(large ? 18.0F : 14.0F, parts::Weight::semi_bold));
             g.drawText(row.name, text, juce::Justification::centredLeft, true);
             paint_volts(g, n);
+            paint_grid_clip(g, n);
         }
     }
 
@@ -443,6 +463,10 @@ public:
                 says.add(row.folded ? "folded Group" : "Group");
             }
             if (n < all_.size()) {
+                if (const auto& side = all_[n]->side; side.can_go_back() && !row.group) {
+                    says.add(side.plays.empty() ? "with the Grid"
+                                                : "with the Grid, plays " + utf8(side.plays));
+                }
                 for (const auto& volts : all_[n]->volts) {
                     says.add(utf8(volts.name) + " " + volts_text(volts));
                 }
@@ -540,6 +564,27 @@ private:
     [[nodiscard]] static juce::String volts_text(const TimelineModel::Voltage& voltage)
     {
         return voltage.volts ? juce::String(*voltage.volts, 2) + " V" : juce::String("no output");
+    }
+    // Under the name of a track that is with the Grid: what it plays there.
+    void paint_grid_clip(juce::Graphics& g, std::size_t n) const
+    {
+        if (n >= all_.size() || owner_.rows_[n].group || !all_[n]->side.can_go_back()) {
+            return;
+        }
+        const std::string& plays = all_[n]->side.plays;
+        auto area = name_bounds(n).translated(0, name_bounds(n).getHeight()).withTrimmedLeft(8);
+        g.setColour(parts::to_juce(plays.empty() ? look::muted : look::ink));
+        g.setFont(parts::font(owner_.large() ? 15.0F : look::usual_text));
+        if (plays.empty()) {
+            g.drawText("Grid, silent", area, juce::Justification::centredLeft, true);
+            return;
+        }
+        const auto x = static_cast<float>(area.getX());
+        const auto y = static_cast<float>(area.getCentreY());
+        juce::Path sign;
+        sign.addTriangle(x, y - 4.5F, x, y + 4.5F, x + 7.0F, y);
+        g.fillPath(sign);
+        g.drawText(utf8(plays), area.withTrimmedLeft(13), juce::Justification::centredLeft, true);
     }
     void paint_volts(juce::Graphics& g, std::size_t n) const
     {

@@ -291,10 +291,46 @@ namespace {
 {
     return slot.midi_clip ? slot.midi_clip->name : slot.clip ? slot.clip->name : std::string();
 }
+[[nodiscard]] std::string name_of(const engine::TimelineClip& clip)
+{
+    return clip.midi_clip ? clip.midi_clip->name : clip.clip->name;
+}
 [[nodiscard]] std::string name_of(const engine::Track& track, std::optional<engine::ClipId> clip)
 {
-    const auto scene = position_of(track, clip);
-    return scene ? name_of(track.slots[*scene]) : std::string();
+    if (const auto scene = position_of(track, clip)) {
+        return name_of(track.slots[*scene]);
+    }
+    const auto placed = std::ranges::find_if(
+        track.timeline, [&clip](const engine::TimelineClip& one) { return one.id() == clip; });
+    return placed != track.timeline.end() ? name_of(*placed) : std::string();
+}
+
+// The next clip that starts on its Timeline, and how long that is from now, round the loop
+// too (UI-128).
+struct Start {
+    engine::Tick left = 0;
+    std::string clip;
+};
+[[nodiscard]] std::optional<Start> next_start(const engine::Project& project,
+                                              const engine::Track& track, engine::Tick now)
+{
+    const auto from = [&track](engine::Tick tick) {
+        return std::ranges::find_if(track.timeline, [tick](const engine::TimelineClip& clip) {
+            return clip.position >= tick
+                   && (clip.midi_clip ? clip.midi_clip->active : clip.clip->active);
+        });
+    };
+    const engine::LoopRange loop = project.loop_range();
+    const bool comes_round = project.loops() && now < loop.end;
+    auto next = from(now + 1);
+    if (next != track.timeline.end() && (!comes_round || next->position < loop.end)) {
+        return Start{next->position - now, name_of(*next)};
+    }
+    next = comes_round ? from(loop.start) : track.timeline.end();
+    if (next == track.timeline.end() || next->position >= loop.end) {
+        return std::nullopt;
+    }
+    return Start{loop.end - now + next->position - loop.start, name_of(*next)};
 }
 
 } // namespace
@@ -336,7 +372,8 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
 {
     std::optional<NextChange> next;
     engine::Tick soonest = 0;
-    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    const engine::TransportState transport = engine_.transport().state();
+    const engine::TimeSignature signature = transport.meter.signature;
     // Blocks report one after the other: a difference this small is none.
     const engine::Tick same = signature.ticks_per_beat() / 32;
     for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
@@ -355,6 +392,15 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
             left = playback.next_left;
             what = "Next Action";
         }
+        if (playback.back_left) {
+            left = playback.back_left;
+            what = "Back to Timeline";
+        } else if (!left && !playback.with_grid && transport.playing) {
+            if (const auto start = next_start(project_, column, transport.tick)) {
+                left = start->left;
+                what = start->clip;
+            }
+        }
         if (!left) {
             continue;
         }
@@ -370,6 +416,61 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
         }
     }
     return next;
+}
+
+GridModel::Side GridModel::side(std::size_t track) const
+{
+    Side side;
+    if (track >= project_.tracks().size()) {
+        return side;
+    }
+    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    std::optional<engine::Tick> soonest;
+    for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
+        if (is_group(inner) || is_return(inner)) {
+            continue;
+        }
+        const engine::Track& column = project_.tracks()[inner];
+        const engine::TrackPlayback playback = engine_.playback(column.id);
+        const bool clips = !column.timeline.empty();
+        side.on_timeline |= clips;
+        side.with_grid |= playback.with_grid && (clips || inner == track);
+        if (inner == track) {
+            side.plays = name_of(column, playback.clip);
+        }
+        if (playback.back_left && clips) {
+            soonest = std::min(soonest.value_or(*playback.back_left), *playback.back_left);
+        }
+    }
+    if (soonest) {
+        side.back_left = time_left(*soonest, signature);
+    }
+    return side;
+}
+
+bool GridModel::uses_timeline() const
+{
+    return std::ranges::any_of(project_.tracks(),
+                               [](const engine::Track& track) { return !track.timeline.empty(); });
+}
+
+bool GridModel::any_can_go_back() const
+{
+    return std::ranges::any_of(project_.tracks(), [this](const engine::Track& track) {
+        return !track.timeline.empty() && engine_.playback(track.id).with_grid;
+    });
+}
+
+void GridModel::back_to_timeline(std::size_t track)
+{
+    if (track < project_.tracks().size()) {
+        (void)engine_.back_to_timeline(track_id(track));
+    }
+}
+
+void GridModel::all_back_to_timeline()
+{
+    (void)engine_.back_to_timeline();
 }
 
 std::string GridModel::import_file(std::size_t track, std::size_t scene,
@@ -1465,7 +1566,7 @@ bool GridModel::track_waits(std::size_t track) const
 {
     for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
         const engine::TrackPlayback playback = engine_.playback(track_id(inner));
-        if (playback.pending || playback.stop_left) {
+        if (playback.pending || playback.stop_left || playback.back_left) {
             return true;
         }
     }
