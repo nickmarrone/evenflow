@@ -189,14 +189,22 @@ says "None:" and why.
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
-| `Effect Stack` in the menu of `+ Device`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
-| `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
+
+## An open Stack (`open_stack`)
+
+| Control | Test |
+| --- | --- |
+| The `Path` with `Out` and `+ Layer`; in the list of `Layers` each `Layer `with its `Layer name`, and a click on it; its menu `...` (`Layer menu`: `Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| The steps of the path of an open Stack, `Presets` on it | A Stack in a Stack is opened, and left by the path |
+| `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | A Layer's strip: `Layer volume`, `Layer pan`, `M`, `S`, and its meter `Layer level` | A Layer's strip is set, and its meter shows what it plays |
-| A Layer's zones: `Zone` (`Keys`, `Velocity`, `Selector`), `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
-| The path's `+ Macro` | Macros are mapped, set, named and removed, and shown on the strip |
+| A click on another Layer's zone | A click on another Layer's zone shows that Layer |
+| Their `Zones`: `Keys`, `Velocity`, `Selector`, `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
+| The path's `+ Macro`; in the column `Macros`, a Macro's tag (`Go to <name>`), `<name> value`, `Map <name> value` | Macros are mapped, set, named and removed, and shown on the strip |
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
 

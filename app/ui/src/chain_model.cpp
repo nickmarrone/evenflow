@@ -378,7 +378,10 @@ ChainModel::View ChainModel::view() const
     if (layer != nullptr) {
         view.path.push_back({.name = track.name, .layer = {}});
         for (const auto& [stack, step] : path) {
-            view.path.push_back({.name = stack->name + ": " + step->name, .layer = step->id});
+            view.path.push_back({.name = stack->name + ": " + step->name,
+                                 .layer = step->id,
+                                 .stack = stack->name,
+                                 .layer_name = step->name});
         }
         const engine::StackDevice& stack = *path.back().first;
         StackView shown{.id = stack.id,

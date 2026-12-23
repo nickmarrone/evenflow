@@ -9,15 +9,15 @@ A **Stack** is a device that holds several chains side by side, its **Layers**. 
 - Of what is there: click a device's card, Shift+click another to select all from the one to the other, and click **Stack these**. They become a Stack with one Layer, and the sound stays the same.
 - Of nothing: choose **Effect Stack** from **+ Device**, or, on a MIDI Track, **Instrument Stack**.
 
-A Stack from the menu opens at once, with one empty Layer. Otherwise click **Open** on the Stack's card. The path at the top then says where you are, and **Out** leads back. **+ Layer** adds a Layer. Click **Show** on a Layer to see its chain and to add devices to it. A Layer can hold another Stack.
+A Stack from the menu opens at once, with one empty Layer. Otherwise click **Open** on the Stack's card. The path at the top then says where you are. A click on a step of it, or on **Out**, leads back. **+ Layer** adds a Layer. The Layers are listed at the left: click one to see its chain at the right and to add devices to it. Double-click its name to change it. A Layer can hold another Stack.
 
 A new Layer of an Effect Stack is empty and lets the sound through, which is how you mix the dry sound in. In an Instrument Stack each Layer has an Instrument of its own.
 
-Each Layer has a volume, a pan, **M** for mute, **S** for solo and a meter. The button **...** has the rest: duplicate, copy, move, colour and remove. To turn a Stack with one Layer back into plain devices, click **Unstack**.
+Each Layer has a volume, a pan, **M** for mute, **S** for solo and a meter. The button **...** has the rest: duplicate, copy, move, colour and remove. To turn a Stack with one Layer back into plain devices, choose **Unstack** from the menu **...** of its card.
 
 ## Which Layer plays which notes
 
-Every Layer of an Instrument Stack has zones. The button **Zone** goes from one to the next:
+Every Layer of an Instrument Stack has zones. Those of all the Layers are drawn together under the list, and three buttons choose which:
 
 | | |
 | --- | --- |
@@ -25,7 +25,7 @@ Every Layer of an Instrument Stack has zones. The button **Zone** goes from one 
 | **Velocity** | How hard they must be played |
 | **Selector** | See below |
 
-Drag the ends over the keyboard or the ruler, or type **Lowest** and **Highest**. A note goes to every Layer whose zones it is in.
+Drag the ends of the Layer you see over the keyboard or the ruler, or type **Lowest** and **Highest**. Click another Layer's zone to go to that Layer. A note goes to every Layer whose zones it is in.
 
 For a split keyboard, set one Layer's **Highest** to B2 and the other's **Lowest** to C3. **Fade in** and **Fade out** make the notes near an end softer, so that one Layer passes into the next.
 
@@ -39,11 +39,11 @@ You can then move from Layer to Layer with one control, or let an LFO or a step 
 
 A **Macro** is a control of the Stack that moves as many others as you like.
 
-1. Click the Stack's track. Its Macros are in the left panel, under *This track*.
+1. Click the Stack's track. Its Macros are in the left panel, under *This track*, and in the middle of the open Stack, where a click on a tag such as **M1** selects one.
 2. Click one, then **Map**, then the control it should move. The Macro takes the name of the control.
 3. Do the same for more controls. On the right, the minimum and maximum say how far each one goes.
 
-Click a Macro in the panel for its value, its name and its colour. **Set default** makes the value it has the one it goes back to. **+ Macro** in the path adds one, up to 16.
+In the open Stack you can set their values. Click a Macro in the panel for its name and its colour as well. **Set default** makes the value it has the one it goes back to. **+ Macro** in the path adds one, up to 16.
 
 The Macros of the first Stack on a track are also in its strip in the mixer, once they move something. An LFO can move a Macro like any other control.
 

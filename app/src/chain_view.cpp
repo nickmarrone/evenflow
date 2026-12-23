@@ -13,6 +13,7 @@
 #include "keyboard_focus.hpp"
 #include "meter_bar.hpp"
 #include "named_row.hpp"
+#include "open_stack.hpp"
 #include "setting_cell.hpp"
 #include "painted_parts.hpp"
 #include "tap_points.hpp"
@@ -45,13 +46,7 @@ constexpr const char* select_hint = "Select a track, or Main, to see its chain."
 constexpr int row_height = 24;
 constexpr int gap = 6;
 constexpr int heading_height = 22;
-constexpr int power_width = 48;
-constexpr int move_width = 28;
 constexpr int presets_width = 64;
-constexpr int stack_width = 420;
-constexpr int path_width = 620;
-constexpr int layer_width = 420;
-constexpr int zones_width = 520;
 
 // The plugin is loaded, so it can show its parameters and its editor.
 bool runs(const InstrumentStatus& status)
@@ -127,13 +122,8 @@ std::string structure_of(const ChainModel::View& view)
         key += " i" + std::to_string(static_cast<std::uint64_t>(view.instrument_device))
                + (view.instrument_sidechain.shown ? "s" : "");
     }
-    // Inside a Stack: the Layer shown, and its Stack's Layers (UI-32).
+    // Inside a Stack: the Layer shown (UI-32).
     key += " l" + std::to_string(static_cast<std::uint64_t>(view.target.layer));
-    if (view.stack) {
-        for (const auto& layer : view.stack->layers) {
-            key += " /" + std::to_string(static_cast<std::uint64_t>(layer.id));
-        }
-    }
     for (const auto& effect : view.effects) {
         key += " e" + std::to_string(static_cast<std::uint64_t>(effect.id))
                + (effect.sidechain.shown ? "s" : "") + (effect.stack ? "t" : "");
@@ -192,6 +182,9 @@ class ChainView::Card : public juce::Component, public PaintsParts {
 public:
     Card(ChainView& owner, const ChainModel::Target& target) : owner_(owner), target_(target) {}
 
+    // What it is called, and its parts after it.
+    virtual void name_parts(const juce::String& title) { setTitle(title); }
+
     // The Device it is the card of, which a click on the card selects; none for others.
     [[nodiscard]] virtual engine::DeviceId device() const { return {}; }
 
@@ -204,6 +197,21 @@ public:
             }
             model().select_device(device(), event.mods.isShiftDown());
             done({});
+        }
+    }
+    // To another place among the effects.
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isLeftButtonDown() && event.getDistanceFromDragStart() > 6
+            && can_be_dragged_at(event.getMouseDownY())) {
+            dragged_ = true;
+            owner_.drag_device(target_, device(), event.getScreenPosition(), false);
+        }
+    }
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (std::exchange(dragged_, false)) {
+            owner_.drag_device(target_, device(), event.getScreenPosition(), true);
         }
     }
     virtual void show_selected(const std::vector<engine::DeviceId>& devices)
@@ -273,11 +281,9 @@ protected:
     {
         return getLocalBounds().reduced(6, 3).removeFromTop(row_height);
     }
-    [[nodiscard]] juce::Rectangle<int> second_row() const
-    {
-        return getLocalBounds().reduced(6, 3).removeFromBottom(row_height);
-    }
     [[nodiscard]] virtual juce::Rectangle<int> caption_area() const { return first_row(); }
+    // Whether a press at this height takes hold of the card.
+    [[nodiscard]] virtual bool can_be_dragged_at(int /*y*/) const { return false; }
 
     // The button of the device's presets (DEV-3), in the first row, `before` its end.
     void add_presets_button(juce::TextButton& button)
@@ -287,10 +293,6 @@ protected:
             show_presets(button, owner_, owner_.presets_, owner_.presets_.of(device()),
                          [owner = &owner_](const std::string& message) { owner->done(message); });
         };
-    }
-    void place_presets_button(juce::TextButton& button, int before) const
-    {
-        button.setBounds(first_row().withTrimmedRight(before).removeFromRight(presets_width));
     }
 
     [[nodiscard]] const juce::String& caption() const { return caption_; }
@@ -356,10 +358,6 @@ protected:
             owner_.folded_.insert(what);
         }
     }
-    void drag_device(engine::DeviceId device, juce::Point<int> at, bool dropped)
-    {
-        owner_.drag_device(target_, device, at, dropped);
-    }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
                     PickName chosen, const TrackItems& tracks = {})
@@ -376,6 +374,7 @@ private:
     juce::String caption_;
     bool warning_ = false;
     bool selected_ = false;
+    bool dragged_ = false;
 };
 
 namespace {
@@ -1815,8 +1814,7 @@ public:
         }
     }
 
-    // What its parts are called, after what the card is.
-    void name_parts(const juce::String& title)
+    void name_parts(const juce::String& title) override
     {
         setTitle(title);
         face_.setTitle(title + " head");
@@ -2032,23 +2030,12 @@ public:
         return told;
     }
 
-    // Its head, or all of it while it is folded, is dragged to another place.
-    void mouseDrag(const juce::MouseEvent& event) override
-    {
-        if (!instrument_ && event.mods.isLeftButtonDown() && event.getDistanceFromDragStart() > 6
-            && (folded_ || event.getMouseDownY() < card_head_height)) {
-            dragged_ = true;
-            drag_device(device_, event.getScreenPosition(), false);
-        }
-    }
-    void mouseUp(const juce::MouseEvent& event) override
-    {
-        if (std::exchange(dragged_, false)) {
-            drag_device(device_, event.getScreenPosition(), true);
-        }
-    }
-
 protected:
+    // Its head, or all of it while it is folded.
+    [[nodiscard]] bool can_be_dragged_at(int y) const override
+    {
+        return !instrument_ && (folded_ || y < card_head_height);
+    }
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
         return folded_ ? getLocalBounds().withTrimmedTop(62)
@@ -2232,7 +2219,6 @@ private:
     bool has_outputs_ = false;
     std::optional<CardPlan> plan_; // where its parts were put last
     bool folded_ = false;
-    bool dragged_ = false;
 };
 
 // A Device that sends CV: a card with a head, and rows for what it has. It has no states,
@@ -2811,25 +2797,24 @@ private:
 
 } // namespace
 
-// A Stack in the chain shown (STK-1, UI-32): switched, moved and removed as an effect
-// is, opened to show its Layers, and unstacked (STK-2). An Instrument Stack is replaced
-// where an Effect Stack is moved.
-class StackCard final : public Card {
+// A Stack in the chain shown (STK-1, UI-32): switched, moved, copied and removed as an effect
+// is, and opened to show its Layers. An Instrument Stack is replaced where an Effect Stack is
+// moved.
+class StackBox final : public Card {
 public:
-    StackCard(ChainView& owner, const ChainModel::Target& target,
-              const ChainModel::EffectView& stack, bool instrument)
+    StackBox(ChainView& owner, const ChainModel::Target& target,
+             const ChainModel::EffectView& stack, bool instrument)
         : Card(owner, target), device_(stack.id), layers_(stack.layers), instrument_(instrument)
     {
-        add_button(power_,
-                   instrument ? "Switches the Stack off: it then plays nothing"
-                              : "Switches the Stack off: it then passes the audio through",
-                   "Power");
-        power_.onClick = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        face_.setInterceptsMouseClicks(false, true);
+        face_.on_fold = [this] { fold(key_of(device_), !folded_); };
+        face_.on_switch = [this] { done(model().set_device_enabled(target_, device_, !enabled_)); };
+        addAndMakeVisible(face_);
         add_presets_button(presets_);
-        add_button(earlier_, "Moves the Stack earlier in the chain", "Move earlier");
-        earlier_.onClick = [this] { done(model().move_effect(target_, device_, position_ - 1)); };
-        add_button(later_, "Moves the Stack later in the chain", "Move later");
-        later_.onClick = [this] { done(model().move_effect(target_, device_, position_ + 1)); };
+        add_button(replace_, "Picks another Instrument in place of this Stack", "Choose");
+        replace_.onClick = [this] { show_instruments(replace_); };
+        add_button(menu_, "Unstacks, copies, moves and removes the Stack", "Device menu");
+        menu_.onClick = [this] { show_menu(); };
         add_button(open_, "Shows the Stack's Layers, and the chain of the first");
         open_.onClick = [this] {
             if (!layers_.empty()) {
@@ -2837,28 +2822,49 @@ public:
                 done({});
             }
         };
-        add_button(remove_, "Takes the Stack, with its Layers, out of the chain");
-        remove_.onClick = [this] {
-            done(instrument_ ? model().remove_instrument_stack(target_)
-                             : model().remove_effect(target_, device_));
-        };
-        add_button(unstack_, "Puts what a Stack with one Layer holds back into the chain");
-        unstack_.onClick = [this] { done(model().unstack(target_, device_)); };
-        add_button(duplicate_, "Puts a copy of the Stack after it, with the mappings inside it");
-        duplicate_.onClick = [this] { done(model().duplicate_stack(target_, device_)); };
-        duplicate_.setVisible(!instrument);
-        add_button(pick_, "Picks another Instrument in place of this Stack", "Choose");
-        pick_.onClick = [this] { show_instruments(pick_); };
-        pick_.setVisible(instrument);
-        earlier_.setVisible(!instrument);
-        later_.setVisible(!instrument);
     }
 
-    int width() const override { return stack_width + (instrument_ ? 0 : 80 + gap); }
+    void name_parts(const juce::String& title) override
+    {
+        setTitle(title);
+        face_.setTitle(title + " head");
+    }
     engine::DeviceId device() const override { return device_; }
+    bool is_device_card() const override { return true; }
+    juce::String short_name() const override { return name_; }
+    bool is_on() const override { return enabled_; }
+
+    CardContent content() const override
+    {
+        return {.folded = folded_, .buttons = 104, .least = 34 + name_width() + head_width() + 40};
+    }
+
+    void place_on(const CardPlan& plan) override
+    {
+        const bool open = !folded_;
+        face_.setBounds(getLocalBounds());
+        auto head = getLocalBounds().removeFromTop(card_head_height).withTrimmedRight(36).reduced(0, 3);
+        const auto put = [&](juce::Component& part, int width, bool shown, int before) {
+            part.setVisible(open && shown);
+            if (open && shown) {
+                part.setBounds(head.removeFromRight(width));
+                head.removeFromRight(before);
+            }
+        };
+        put(menu_, menu_width, true, 4);
+        put(presets_, presets_width, true, gap);
+        put(replace_, replace_width, instrument_, gap);
+        face_.keep_head(open ? head_width() : 0);
+        auto column = rectangle(plan.buttons);
+        open_.setVisible(open);
+        open_.setBounds(column.removeFromTop(26).withWidth(104));
+        count_area_ = open ? column.withTrimmedTop(4).withHeight(20) : juce::Rectangle<int>();
+        repaint();
+    }
 
     void update(const ChainModel::View& view) override
     {
+        folded_ = is_folded(key_of(device_));
         const auto among = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
         const ChainModel::EffectView* const found =
             among != view.effects.end() ? &*among
@@ -2870,809 +2876,132 @@ public:
         enabled_ = found->enabled;
         layers_ = found->layers;
         position_ = static_cast<std::size_t>(among - view.effects.begin());
-        power_.setButtonText(enabled_ ? "On" : "Off");
-        const std::size_t count = layers_.size();
-        set_caption("Stack: " + juce::String(found->status.text) + " ("
-                        + juce::String(static_cast<int>(count))
-                        + (count == 1 ? " Layer)" : " Layers)") + (enabled_ ? "" : " (off)"),
-                    false);
+        effects_ = view.effects.size();
+        name_ = utf8(found->status.text);
+        const auto count = static_cast<int>(layers_.size());
+        const juce::String words = juce::String(count) + (count == 1 ? " Layer" : " Layers");
+        if (words != count_) {
+            count_ = words;
+            repaint();
+        }
+        set_caption(name_, false);
+        const auto state = enabled_ ? look::CardState::on : look::CardState::off;
+        face_.show_name(name_);
+        face_.show_state(state);
+        face_.show_enabled(enabled_);
+        face_.show_folded(folded_);
+        if (folded_ && enabled_) {
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            level_.update(model().device_level(device_), (now - last_reading_) / 1000.0);
+            last_reading_ = now;
+            face_.show_level(level_.view());
+        }
         open_.setEnabled(count > 0);
-        unstack_.setEnabled(count == 1);
-        earlier_.setEnabled(position_ > 0);
-        later_.setEnabled(position_ + 1 < view.effects.size());
     }
 
-    void resized() override
+    void show_selected(const std::vector<engine::DeviceId>& devices) override
     {
-        place_presets_button(presets_, 0);
-        auto row = second_row();
-        power_.setBounds(row.removeFromLeft(power_width));
-        row.removeFromLeft(gap);
-        pick_.setBounds(row.withWidth(100));
-        earlier_.setBounds(row.removeFromLeft(move_width));
-        later_.setBounds(row.removeFromLeft(move_width));
-        remove_.setBounds(row.removeFromRight(80));
-        row.removeFromRight(gap);
-        unstack_.setBounds(row.removeFromRight(80));
-        row.removeFromRight(gap);
-        if (!instrument_) {
-            duplicate_.setBounds(row.removeFromRight(80));
+        Card::show_selected(devices);
+        face_.show_selected(is_selected());
+    }
+
+    void paint(juce::Graphics&) override {} // the face does
+
+    void paintOverChildren(juce::Graphics& g) override
+    {
+        g.setFont(parts::font());
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(count_, count_area_, juce::Justification::centredLeft, true);
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> told = Card::painted_parts();
+        if (!enabled_) {
+            told.push_back({.role = "text", .name = "State", .value = look::card(look::CardState::off).words,
+                            .bounds = caption_area()});
         }
-        row.removeFromRight(gap);
-        open_.setBounds(row.removeFromRight(70));
+        if (!folded_) {
+            told.push_back({.role = "text", .name = "Layers", .value = count_, .bounds = count_area_});
+        }
+        return told;
     }
 
 protected:
     [[nodiscard]] juce::Rectangle<int> caption_area() const override
     {
-        return first_row().withTrimmedRight(presets_width + gap);
+        return folded_ ? getLocalBounds().withTrimmedTop(62)
+                       : juce::Rectangle<int>(32, 0, name_width(), card_head_height);
+    }
+    [[nodiscard]] bool can_be_dragged_at(int y) const override
+    {
+        return !instrument_ && (folded_ || y < card_head_height);
     }
 
 private:
-    juce::TextButton presets_{"Presets"};
-    engine::DeviceId device_;
-    std::vector<engine::LayerId> layers_;
-    bool instrument_;
-    juce::TextButton pick_{"Replace..."};
-    juce::TextButton unstack_{"Unstack"};
-    juce::TextButton duplicate_{"Duplicate"};
-    juce::TextButton power_{"On"};
-    juce::TextButton earlier_{"<"};
-    juce::TextButton later_{">"};
-    juce::TextButton open_{"Open"};
-    juce::TextButton remove_{"Remove"};
-    bool enabled_ = true;
-    std::size_t position_ = 0;
-};
+    static constexpr int menu_width = 28;
+    static constexpr int replace_width = 76;
 
-// Where the chain shown is, when it is a Layer's (UI-32): the track, then each Stack
-// and Layer on the way in, a way back out, and a Layer to add beside this one. And the
-// Stack's Layer Selector (STK-22).
-class PathCard final : public Card {
-public:
-    PathCard(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    [[nodiscard]] int name_width() const
     {
-        add_button(out_, "Shows the chain that holds this Stack");
-        out_.onClick = [this] {
-            model().show_layer(outer_);
-            done({});
-        };
-        add_button(add_layer_, "Adds an empty Layer to this Stack, beside the others");
-        add_layer_.onClick = [this] { done(model().add_layer(target_, stack_)); };
-        add_button(add_macro_, "Adds a Macro to this Stack; they are listed with the Modulators");
-        add_macro_.onClick = [this] { done(modulation().add_macro(stack_)); };
-        add_button(spread_, "Spread selector zones: gives each Layer an equal part of the range, in order");
-        spread_.onClick = [this] { done(model().spread_selector_zones(target_, stack_)); };
-
-        selector_.setTitle("Layer Selector");
-        selector_.setSliderStyle(juce::Slider::LinearHorizontal);
-        selector_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, row_height);
-        selector_.setRange(0.0, engine::StackDevice::max_selector, 1.0);
-        keep_focus_away(selector_);
-        selector_.setTooltip("Plays the Layers whose selector zone this is in; double-click for 0");
-        selector_.onValueChange = [this] {
-            done(model().set_layer_selector(target_, stack_, selector_.getValue(),
-                                            selector_.gesture()));
-        };
-        addAndMakeVisible(selector_);
-        modulated_.now.setTitle("Layer Selector now");
-        addChildComponent(modulated_.now);
-        addChildComponent(modulated_.tag);
-        add_button(modulated_.map, "Modulates the Layer Selector with the Source picked",
-                   "Map Layer Selector");
-        modulated_.map.onClick = [this] { done(modulation().click_layer_selector(stack_)); };
-        modulated_.map.setVisible(false);
+        return juce::roundToInt(parts::width_of(name_, parts::font(15.0F, parts::Weight::semi_bold))) + 70;
     }
-
-    int width() const override { return path_width; }
-
-    void paint(juce::Graphics& g) override
+    [[nodiscard]] int head_width() const
     {
-        Card::paint(g);
-        g.setFont(parts::font(look::smallest_text));
-        g.setColour(parts::to_juce(look::muted));
-        g.drawText("Selector", selector_label_, juce::Justification::centredRight, true);
-    }
-
-    void update(const ChainModel::View& view) override
-    {
-        if (view.path.size() < 2 || !view.stack) {
-            return;
-        }
-        outer_ = view.path[view.path.size() - 2].layer;
-        stack_ = view.stack->id;
-        juce::String text = "In: ";
-        for (std::size_t n = 0; n < view.path.size(); ++n) {
-            text += (n == 0 ? "" : " > ") + utf8(view.path[n].name);
-        }
-        set_caption(text, false);
-        selector_.follow(view.stack->selector);
-        // MOD-6: the mark, and the value moving.
-        if (modulated_.show(selector_, view.stack->selector_modulation,
-                            [this](double value) { return selector_.getTextFromValue(value); },
-                            modulation().mapping())) {
-            resized(); // the label takes its room from the slider
-        }
-    }
-
-    void resized() override
-    {
-        auto row = second_row();
-        out_.setBounds(row.removeFromLeft(60));
-        add_layer_.setBounds(row.removeFromRight(70));
-        row.removeFromRight(gap);
-        add_macro_.setBounds(row.removeFromRight(72));
-        row.removeFromRight(gap);
-        spread_.setBounds(row.removeFromRight(100));
-        row.removeFromRight(gap);
-        selector_label_ = row.removeFromLeft(62);
-        row.removeFromLeft(gap);
-        modulated_.map.setBounds(row);
-        if (modulated_.now.isVisible()) {
-            modulated_.now.setBounds(row.removeFromRight(40));
-        }
-        if (modulated_.tag.isVisible()) {
-            modulated_.tag.setBounds(row.removeFromRight(modulated_.tag.wanted_width()));
-        }
-        selector_.setBounds(row);
-    }
-
-private:
-    juce::TextButton out_{"Out"};
-    juce::TextButton add_layer_{"+ Layer"};
-    juce::TextButton add_macro_{"+ Macro"};
-    juce::TextButton spread_{"Spread zones"};
-    ValueSlider selector_{ChainModel::selector_control()};
-    ModulatedControl modulated_;
-    juce::Rectangle<int> selector_label_;
-    engine::LayerId outer_{};
-    engine::DeviceId stack_{};
-};
-
-// One Layer of the Stack shown (STK-5, STK-10, STK-11): its name and colour, its
-// strip and meter, and a button to show its chain.
-class LayerCard final : public Card {
-public:
-    LayerCard(ChainView& owner, const ChainModel::Target& target, engine::LayerId layer)
-        : Card(owner, target), layer_(layer), volume_(MixerModel::volume_control()),
-          pan_(MixerModel::pan_control())
-    {
-        name_.setTitle("Layer name");
-        name_.setTooltip("The Layer's name; Return keeps it");
-        name_.onReturnKey = [this] {
-            const std::string message =
-                model().rename_layer(target_, layer_, name_.getText().toStdString());
-            name_.unfocusAllComponents();
-            done(message);
-        };
-        name_.onEscapeKey = [this] {
-            name_.setText(utf8(shown_name_), juce::dontSendNotification);
-            name_.unfocusAllComponents();
-        };
-        name_.onFocusLost = [this] {
-            name_.setText(utf8(shown_name_), juce::dontSendNotification);
-        };
-        addAndMakeVisible(name_);
-        add_button(show_, "Shows this Layer's chain", "Show");
-        show_.onClick = [this] {
-            model().show_layer(layer_);
-            done({});
-        };
-        show_.setClickingTogglesState(false);
-        add_button(more_, "Duplicates, moves, colours or removes this Layer", "Layer menu");
-        more_.onClick = [this] { show_menu(); };
-        add_button(mute_, "Silences this Layer", "Mute");
-        mute_.onClick = [this] { done(model().set_layer_mute(target_, layer_, !mute_on_)); };
-        add_button(solo_, "Hears this Layer, and the other soloed ones, alone in its Stack",
-                   "Solo");
-        solo_.onClick = [this] { done(model().set_layer_solo(target_, layer_, !solo_on_)); };
-
-        volume_.setTitle("Layer volume");
-        pan_.setTitle("Layer pan");
-        for (ValueSlider* slider : {&volume_, &pan_}) {
-            slider->setSliderStyle(juce::Slider::LinearHorizontal);
-            slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, row_height);
-            slider->setScrollWheelEnabled(false);
-            keep_focus_away(*slider);
-            addAndMakeVisible(*slider);
-        }
-        volume_.setTooltip("The Layer's volume (double-click for 0 dB)");
-        pan_.setTooltip("Where the Layer sits between left and right (double-click to centre)");
-        volume_.onValueChange = [this] {
-            say(model().set_layer_volume(target_, layer_,
-                                         MixerModel::volume_from_control(volume_.getValue()),
-                                         volume_.gesture()));
-        };
-        pan_.onValueChange = [this] {
-            say(model().set_layer_pan(target_, layer_,
-                                      MixerModel::pan_from_control(pan_.getValue()),
-                                      pan_.gesture()));
-        };
-        meter_.setTitle("Layer level");
-        addAndMakeVisible(meter_);
-        meter_.on_clear_clip = [this] {
-            meter_model_.reset_clip();
-            meter_.show(meter_model_.view());
-        };
-
-        // Over the controls while a Source is picked to map (MOD-10).
-        for (ModulatedControl* control : {&volume_modulation_, &pan_modulation_}) {
-            addChildComponent(control->now);
-            addChildComponent(control->tag);
-            add_button(control->map, "Modulates this with the Source picked");
-            control->map.setVisible(false);
-        }
-        volume_modulation_.map.setTitle("Map Layer volume");
-        pan_modulation_.map.setTitle("Map Layer pan");
-        volume_modulation_.now.setTitle("Layer volume now");
-        pan_modulation_.now.setTitle("Layer pan now");
-        volume_modulation_.map.onClick = [this] {
-            done(modulation().click_layer_setting(layer_, engine::LayerSetting::volume));
-        };
-        pan_modulation_.map.onClick = [this] {
-            done(modulation().click_layer_setting(layer_, engine::LayerSetting::pan));
-        };
-        add_button(map_mute_, "Modulates this Layer's mute with the Source picked");
-        map_mute_.onClick = [this] {
-            done(modulation().click_layer_setting(layer_, engine::LayerSetting::mute));
-        };
-        map_mute_.setVisible(false);
-        map_mute_.set_small(true);
-        addChildComponent(mute_tag_);
-        mute_now_.setTitle("Layer mute now");
-        addChildComponent(mute_now_);
-        last_reading_ = juce::Time::getMillisecondCounterHiRes();
-    }
-
-    int width() const override { return layer_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        if (!view.stack) {
-            return;
-        }
-        const auto& layers = view.stack->layers;
-        const auto found = std::ranges::find(layers, layer_, &ChainModel::LayerView::id);
-        if (found == layers.end()) {
-            return;
-        }
-        position_ = static_cast<std::size_t>(found - layers.begin());
-        count_ = layers.size();
-        shown_name_ = found->name;
-        if (!name_.hasKeyboardFocus(true)) {
-            name_.setText(utf8(found->name), juce::dontSendNotification);
-        }
-        if (colour_ != found->colour) {
-            colour_ = found->colour;
-            repaint();
-        }
-        show_.setToggleState(found->shown, juce::dontSendNotification);
-        show_.setButtonText(found->shown ? "Shown" : "Show");
-        mute_on_ = found->mute;
-        solo_on_ = found->solo;
-        mute_.setToggleState(mute_on_, juce::dontSendNotification);
-        solo_.setToggleState(solo_on_, juce::dontSendNotification);
-        volume_.follow(MixerModel::control_from_volume(found->volume_db));
-        pan_.follow(MixerModel::control_from_pan(found->pan));
-
-        const bool mapping = modulation().mapping();
-        bool moved = volume_modulation_.show(
-            volume_, found->volume_modulation,
-            [this](double db) { return volume_.getTextFromValue(MixerModel::control_from_volume(db)); },
-            mapping);
-        moved = pan_modulation_.show(
-                    pan_, found->pan_modulation,
-                    [this](double pan) { return pan_.getTextFromValue(MixerModel::control_from_pan(pan)); },
-                    mapping)
-                || moved;
-        map_mute_.offer(mapping);
-        moved = mute_tag_.show(found->mute_modulation) || moved;
-        moved = show_modulation(mute_, mute_now_, found->mute_modulation, [](double on) {
-                    return juce::String(on >= 0.5 ? "muted" : "heard");
-                }) || moved;
-        if (moved) {
-            resized();
-        }
-
-        const double now = juce::Time::getMillisecondCounterHiRes();
-        meter_model_.update(model().layer_level(layer_), (now - last_reading_) / 1000.0);
-        last_reading_ = now;
-        meter_.show(meter_model_.view());
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        Card::paint(g);
-        if (colour_) {
-            g.setColour(juce::Colour(colour_->red, colour_->green, colour_->blue));
-            g.fillRect(stripe());
-        }
-    }
-
-    std::vector<PaintedPart> painted_parts() const override
-    {
-        if (!colour_) {
-            return {};
-        }
-        return {{.role = "marker",
-                 .name = "Colour",
-                 .value = {},
-                 .bounds = stripe(),
-                 .colour = juce::Colour(colour_->red, colour_->green, colour_->blue)}};
-    }
-
-    void resized() override
-    {
-        auto top = first_row();
-        solo_.setBounds(top.removeFromRight(row_height));
-        mute_.setBounds(top.removeFromRight(row_height));
-        map_mute_.setBounds(mute_.getBounds().getUnion(solo_.getBounds()));
-        top.removeFromRight(gap);
-        more_.setBounds(top.removeFromRight(row_height + 6));
-        top.removeFromRight(gap);
-        if (mute_now_.isVisible()) {
-            mute_now_.setBounds(top.removeFromRight(50));
-        }
-        if (mute_tag_.isVisible()) {
-            mute_tag_.setBounds(top.removeFromRight(mute_tag_.wanted_width()));
-        }
-        show_.setBounds(top.removeFromRight(56));
-        top.removeFromRight(gap);
-        name_.setBounds(top);
-
-        auto bottom = second_row();
-        meter_.setBounds(bottom.removeFromRight(70).reduced(0, 4));
-        bottom.removeFromRight(gap);
-        auto volume = bottom.removeFromLeft((bottom.getWidth() - gap) / 2);
-        bottom.removeFromLeft(gap);
-        place(volume_, volume_modulation_, volume);
-        place(pan_, pan_modulation_, bottom);
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
-
-private:
-    [[nodiscard]] juce::Rectangle<int> stripe() const
-    {
-        return getLocalBounds().removeFromLeft(4).reduced(0, 4);
-    }
-
-    static void place(ValueSlider& slider, ModulatedControl& modulated, juce::Rectangle<int> area)
-    {
-        modulated.map.setBounds(area);
-        if (modulated.now.isVisible()) {
-            modulated.now.setBounds(area.removeFromRight(50));
-        }
-        if (modulated.tag.isVisible()) {
-            modulated.tag.setBounds(area.removeFromRight(modulated.tag.wanted_width()));
-        }
-        slider.setBounds(area);
-    }
-
-    void say(const std::string& message)
-    {
-        if (message != said_) {
-            said_ = message;
-            done(message);
-        }
+        return menu_width + 4 + presets_width + gap + (instrument_ ? replace_width + gap : 0);
     }
 
     void show_menu()
     {
-        juce::Component::SafePointer<LayerCard> self(this);
-        const auto act = [self](auto&& edit) {
-            return [self, edit = std::forward<decltype(edit)>(edit)] {
-                if (self != nullptr) {
-                    self->done(edit(*self));
-                }
-            };
-        };
         juce::PopupMenu menu;
-        menu.addItem("Duplicate", act([](LayerCard& card) {
-                         return card.model().duplicate_layer(card.target_, card.layer_);
-                     }));
-        menu.addItem("Copy", act([](LayerCard& card) {
-                         auto* const view = card.findParentComponentOfClass<ChainView>();
-                         return view != nullptr && view->on_copy_layer
-                                    ? view->on_copy_layer(card.layer_)
-                                    : std::string();
-                     }));
-        menu.addItem("Move earlier", position_ > 0, false, act([](LayerCard& card) {
-                         return card.model().move_layer(card.target_, card.layer_,
-                                                        card.position_ - 1);
-                     }));
-        menu.addItem("Move later", position_ + 1 < count_, false, act([](LayerCard& card) {
-                         return card.model().move_layer(card.target_, card.layer_,
-                                                        card.position_ + 1);
-                     }));
-        juce::PopupMenu colours;
-        colours.addItem("Default", true, !colour_.has_value(), act([](LayerCard& card) {
-                            return card.model().set_layer_colour(card.target_, card.layer_,
-                                                                 std::nullopt);
-                        }));
-        for (const NamedColour& named : colour_choices()) {
-            juce::PopupMenu::Item item(juce::String(named.name));
-            item.setColour(juce::Colour(named.colour.red, named.colour.green, named.colour.blue))
-                .setTicked(colour_ == named.colour)
-                .setAction(act([colour = named.colour](LayerCard& card) {
-                    return card.model().set_layer_colour(card.target_, card.layer_, colour);
-                }));
-            colours.addItem(item);
-        }
-        menu.addSubMenu("Colour", colours);
-        menu.addSeparator();
-        menu.addItem("Remove", act([](LayerCard& card) {
-                         return card.model().remove_layer(card.target_, card.layer_);
-                     }));
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&more_));
-    }
-
-    engine::LayerId layer_;
-    juce::TextEditor name_;
-    juce::TextButton show_{"Show"};
-    juce::TextButton more_{"..."};
-    juce::TextButton mute_{"M"};
-    juce::TextButton solo_{"S"};
-    ValueSlider volume_;
-    ValueSlider pan_;
-    MeterBar meter_;
-    MeterModel meter_model_;
-    double last_reading_ = 0.0;
-    ModulatedControl volume_modulation_;
-    ModulatedControl pan_modulation_;
-    MapButton map_mute_{"Map mute"};
-    SourceTag mute_tag_;
-    juce::Label mute_now_;
-    std::optional<engine::Colour> colour_;
-    std::string shown_name_;
-    std::string said_;
-    std::size_t position_ = 0;
-    std::size_t count_ = 0;
-    bool mute_on_ = false;
-    bool solo_on_ = false;
-};
-
-// The zones of notes that a Layer of an Instrument Stack plays (STK-20, STK-21, UI-33): one
-// at a time, over a keyboard or a ruler of velocities. Its ends are dragged along the lower
-// half and its fades along the upper, or typed under it.
-class LayerZonesCard final : public Card {
-public:
-    LayerZonesCard(ChainView& owner, const ChainModel::Target& target, engine::LayerId layer)
-        : Card(owner, target), layer_(layer)
-    {
-        add_button(kind_button_, "Shows the Layer's zone of keys, of velocities or of the "
-                                 "Layer Selector", "Zone");
-        kind_button_.onClick = [this] {
-            show_kind(kind_ == ZoneKind::keys         ? ZoneKind::velocities
-                      : kind_ == ZoneKind::velocities ? ZoneKind::selector
-                                                      : ZoneKind::keys);
+        const juce::Component::SafePointer<StackBox> self(this);
+        const auto add = [&](const juce::String& text, bool enabled, auto action) {
+            menu.addItem(text, enabled, false, [self, action] {
+                if (self != nullptr) {
+                    self->done(action(*self));
+                }
+            });
         };
-        const std::array<const char*, 4> tooltips{
-            "The lowest that the Layer plays (double-click for all)",
-            "The highest that the Layer plays (double-click for all)",
-            "How far above the lowest notes reach their own velocity, and sound its own level",
-            "How far below the highest notes start to lose their velocity, and sound its level"};
-        for (std::size_t n = 0; n < sliders_.size(); ++n) {
-            ValueSlider& slider = sliders_[n];
-            slider.setSliderStyle(juce::Slider::IncDecButtons);
-            slider.setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Vertical);
-            slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 38, row_height);
-            slider.setScrollWheelEnabled(false);
-            slider.setTitle(names[n]);
-            slider.setTooltip(tooltips[n]);
-            keep_focus_away(slider);
-            slider.onDragStart = [this] { pressed_zone_ = zone(); };
-            slider.onValueChange = [this, n] {
-                const Gesture gesture = sliders_[n].gesture();
-                set(gesture == Gesture{} ? zone() : pressed_zone_, parts[n],
-                    sliders_[n].getValue(), gesture);
-            };
-            addAndMakeVisible(slider);
+        // Puts what a Stack with one Layer holds back into the chain (STK-2).
+        add("Unstack", layers_.size() == 1, [](StackBox& box) {
+            return box.model().unstack(box.target_, box.device_);
+        });
+        if (!instrument_) {
+            add("Move left", position_ > 0, [](StackBox& box) {
+                return box.model().move_effect(box.target_, box.device_, box.position_ - 1);
+            });
+            add("Move right", position_ + 1 < effects_, [](StackBox& box) {
+                return box.model().move_effect(box.target_, box.device_, box.position_ + 1);
+            });
+            // With the mappings inside it.
+            add("Duplicate", true, [](StackBox& box) {
+                return box.model().duplicate_stack(box.target_, box.device_);
+            });
         }
-        show_kind(ZoneKind::keys);
+        add("Remove", true, [](StackBox& box) {
+            return box.instrument_ ? box.model().remove_instrument_stack(box.target_)
+                                   : box.model().remove_effect(box.target_, box.device_);
+        });
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(menu_));
     }
 
-    int width() const override { return zones_width; }
-
-    void update(const ChainModel::View& view) override
-    {
-        if (!view.stack) {
-            return;
-        }
-        const auto& layers = view.stack->layers;
-        const auto found = std::ranges::find(layers, layer_, &ChainModel::LayerView::id);
-        if (found == layers.end()) {
-            return;
-        }
-        // The Layers of an Effect Stack take no notes: they have the selector's zone alone.
-        kind_button_.setEnabled(view.stack->has_note_zones);
-        if (!view.stack->has_note_zones && kind_ != ZoneKind::selector) {
-            show_kind(ZoneKind::selector);
-        }
-        const ControlModulation& moved = view.stack->selector_modulation;
-        const double selector = moved.now.value_or(view.stack->selector);
-        if (layer_view_.zones != found->zones || layer_view_.selector_zone != found->selector_zone
-            || selector != selector_) {
-            layer_view_ = *found;
-            selector_ = selector;
-            repaint();
-        }
-        follow();
-    }
-
-    void resized() override
-    {
-        auto top = first_row();
-        kind_button_.setBounds(top.removeFromLeft(button_width));
-        auto bottom = second_row();
-        const int each = bottom.getWidth() / static_cast<int>(sliders_.size());
-        for (ValueSlider& slider : sliders_) {
-            slider.setBounds(bottom.removeFromLeft(each).withTrimmedLeft(label_width));
-        }
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        Card::paint(g);
-        paint_ruler(g);
-
-        // The zone, as high as the part of the velocity that it passes on.
-        const auto area = strip_area().toFloat();
-        juce::Path shape;
-        shape.startNewSubPath(x_of(ZonePart::low), area.getBottom());
-        const float rise = x_of(ZonePart::fade_low);
-        const float fall = x_of(ZonePart::fade_high);
-        if (rise <= fall) {
-            shape.lineTo(rise, area.getY());
-            shape.lineTo(fall, area.getY());
-        } else {
-            // They cross, and what each leaves is taken together.
-            constexpr int steps = 24;
-            const float from = x_of(ZonePart::low);
-            const float to = x_of(ZonePart::high);
-            for (int step = 1; step < steps; ++step) {
-                const float x = from + (to - from) * static_cast<float>(step) / steps;
-                const float up = std::min(1.0f, (x - from) / std::max(1.0f, rise - from));
-                const float down = std::min(1.0f, (to - x) / std::max(1.0f, to - fall));
-                shape.lineTo(x, area.getBottom() - up * down * area.getHeight());
-            }
-        }
-        shape.lineTo(x_of(ZonePart::high), area.getBottom());
-        shape.closeSubPath();
-        g.setColour(parts::to_juce(look::meter).withAlpha(0.45f));
-        g.fillPath(shape);
-        g.setColour(parts::to_juce(look::meter));
-        g.strokePath(shape, juce::PathStrokeType(1.0f));
-        for (const ZonePart part : parts) {
-            g.setColour(dragged_ == part ? parts::to_juce(look::warning) : parts::to_juce(look::meter));
-            g.fillRect(handle_bounds(part).withSizeKeepingCentre(3, strip_area().getHeight() / 2));
-        }
-
-        g.setFont(parts::font(look::smallest_text));
-        g.setColour(parts::to_juce(look::muted));
-        for (std::size_t n = 0; n < sliders_.size(); ++n) {
-            const auto beside = sliders_[n].getBounds();
-            g.drawText(names[n], beside.withWidth(label_width - 4).withX(beside.getX() - label_width),
-                       juce::Justification::centredRight, true);
-        }
-    }
-
-    std::vector<PaintedPart> painted_parts() const override
-    {
-        std::vector<PaintedPart> drawn;
-        for (std::size_t n = 0; n < parts.size(); ++n) {
-            drawn.push_back({.role = "marker",
-                             .name = juce::String(names[n]) + " handle",
-                             .value = sliders_[n].model().display(
-                                 ChainModel::zone_value(zone(), parts[n])),
-                             .bounds = handle_bounds(parts[n]),
-                             .colour = parts::to_juce(look::meter),
-                             .on = dragged_ == parts[n]});
-        }
-        return drawn;
-    }
-
-    void mouseDown(const juce::MouseEvent& event) override
-    {
-        dragged_ = handle_at(event.getPosition());
-        if (dragged_) {
-            gesture_ = Gesture::start();
-            pressed_zone_ = zone();
-            pressed_x_ = x_of(*dragged_);
-            repaint();
-        }
-    }
-
-    void mouseDrag(const juce::MouseEvent& event) override
-    {
-        if (!dragged_) {
-            return;
-        }
-        const float x = pressed_x_ + static_cast<float>(event.getDistanceFromDragStartX());
-        const auto area = strip_area().toFloat();
-        // The line between two values that is nearest: a value lies above the one it begins
-        // at, and below the one it ends at.
-        const double line = lowest() + std::round(static_cast<double>((x - area.getX()) / step()));
-        double value = 0.0;
-        switch (*dragged_) {
-        case ZonePart::low:
-            value = line;
-            break;
-        case ZonePart::high:
-            value = line - 1.0;
-            break;
-        case ZonePart::fade_low:
-            value = line - pressed_zone_.low;
-            break;
-        case ZonePart::fade_high:
-            value = pressed_zone_.high + 1.0 - line;
-            break;
-        }
-        set(pressed_zone_, *dragged_, value, gesture_);
-    }
-
-    void mouseUp(const juce::MouseEvent&) override
-    {
-        dragged_.reset();
-        repaint();
-    }
-
-protected:
-    [[nodiscard]] juce::Rectangle<int> caption_area() const override { return {}; }
-
-private:
-    static constexpr std::array<ZonePart, 4> parts{ZonePart::low, ZonePart::high,
-                                                   ZonePart::fade_low, ZonePart::fade_high};
-    static constexpr std::array<const char*, 4> names{"Lowest", "Highest", "Fade in", "Fade out"};
-    static constexpr int button_width = 72;
-    static constexpr int label_width = 52;
-    static constexpr int handle_width = 10;
-
-    [[nodiscard]] const engine::NoteZone& zone() const
-    {
-        return ChainModel::zone_of(layer_view_, kind_);
-    }
-
-    void show_kind(ZoneKind kind)
-    {
-        kind_ = kind;
-        kind_button_.setButtonText(kind == ZoneKind::keys         ? "Keys"
-                                   : kind == ZoneKind::velocities ? "Velocity"
-                                                                  : "Selector");
-        for (std::size_t n = 0; n < sliders_.size(); ++n) {
-            const ControlSpec control = ChainModel::zone_control(kind, parts[n]);
-            sliders_[n].set_spec(control);
-            sliders_[n].setRange(control.min, control.max, 1.0);
-        }
-        follow();
-        repaint();
-    }
-
-    void follow()
-    {
-        for (std::size_t n = 0; n < sliders_.size(); ++n) {
-            sliders_[n].follow(ChainModel::zone_value(zone(), parts[n]));
-        }
-    }
-
-    // Moves a part of `from`, the zone when the drag began, so that fades cut on the way
-    // come back.
-    void set(const engine::NoteZone& from, ZonePart part, double value, Gesture gesture)
-    {
-        done(model().set_layer_zone(target_, layer_, kind_,
-                                    ChainModel::with_zone_part(from, kind_, part, value),
-                                    gesture));
-    }
-
-    [[nodiscard]] juce::Rectangle<int> strip_area() const
-    {
-        return first_row().withTrimmedLeft(button_width + gap + handle_width / 2)
-            .withTrimmedRight(handle_width / 2);
-    }
-    [[nodiscard]] double lowest() const
-    {
-        return kind_ == ZoneKind::velocities ? engine::NoteZones::lowest_velocity : 0.0;
-    }
-    // How wide one value is.
-    [[nodiscard]] float step() const
-    {
-        return static_cast<float>(strip_area().getWidth())
-               / static_cast<float>(engine::MidiNote::max_pitch + 1 - lowest());
-    }
-    // Where `value` begins.
-    [[nodiscard]] float x_of_value(double value) const
-    {
-        return static_cast<float>(strip_area().getX())
-               + static_cast<float>(value - lowest()) * step();
-    }
-    [[nodiscard]] float x_of(ZonePart part) const
-    {
-        switch (part) {
-        case ZonePart::low:
-            return x_of_value(zone().low);
-        case ZonePart::high:
-            return x_of_value(zone().high + 1);
-        case ZonePart::fade_low:
-            return x_of_value(zone().low + zone().fade_low);
-        case ZonePart::fade_high:
-            return x_of_value(zone().high + 1 - zone().fade_high);
-        }
-        return 0.0f;
-    }
-
-    // The fades are taken by the upper half of the strip, the ends by the lower.
-    [[nodiscard]] juce::Rectangle<int> handle_bounds(ZonePart part) const
-    {
-        auto half = strip_area();
-        half = part == ZonePart::low || part == ZonePart::high
-                   ? half.removeFromBottom(half.getHeight() / 2)
-                   : half.removeFromTop(half.getHeight() / 2);
-        return half.withWidth(handle_width)
-            .withX(static_cast<int>(std::lround(x_of(part))) - handle_width / 2);
-    }
-
-    [[nodiscard]] std::optional<ZonePart> handle_at(juce::Point<int> at) const
-    {
-        const bool upper = at.y < strip_area().getCentreY();
-        const ZonePart left = upper ? ZonePart::fade_low : ZonePart::low;
-        const ZonePart right = upper ? ZonePart::fade_high : ZonePart::high;
-        const float to_left = std::abs(static_cast<float>(at.x) - x_of(left));
-        const float to_right = std::abs(static_cast<float>(at.x) - x_of(right));
-        constexpr float reach = handle_width;
-        if (!strip_area().expanded(handle_width / 2, 0).contains(at)
-            || std::min(to_left, to_right) > reach) {
-            return std::nullopt;
-        }
-        return to_left <= to_right ? left : right;
-    }
-
-    // A keyboard, or lines at every 16 velocities or values of the selector, and where that
-    // is.
-    void paint_ruler(juce::Graphics& g) const
-    {
-        const auto area = strip_area().toFloat();
-        if (kind_ != ZoneKind::keys) {
-            g.setColour(parts::to_juce(look::well));
-            g.fillRect(area);
-            g.setColour(parts::to_juce(look::line));
-            for (int value = 16; value <= engine::MidiNote::max_pitch; value += 16) {
-                g.fillRect(x_of_value(value), area.getY(), 1.0f, area.getHeight());
-            }
-            if (kind_ == ZoneKind::selector) {
-                g.setColour(parts::to_juce(look::ink));
-                g.fillRect(x_of_value(selector_), area.getY(), std::max(2.0f, step()),
-                           area.getHeight());
-            }
-            return;
-        }
-        g.setColour(parts::to_juce(look::muted).withAlpha(0.8f));
-        g.fillRect(area);
-        for (int key = 0; key <= engine::MidiNote::max_pitch; ++key) {
-            const int in_octave = key % 12;
-            const float x = x_of_value(key);
-            if (in_octave == 0) {
-                g.setColour(parts::to_juce(look::muted));
-                g.fillRect(x, area.getY(), 1.0f, area.getHeight());
-            } else if (in_octave == 1 || in_octave == 3 || in_octave == 6 || in_octave == 8
-                       || in_octave == 10) {
-                g.setColour(parts::to_juce(look::well));
-                g.fillRect(x, area.getY(), step(), area.getHeight() * 0.6f);
-            }
-        }
-    }
-
-    engine::LayerId layer_;
-    ChainModel::LayerView layer_view_;
-    double selector_ = 0.0;
-    ZoneKind kind_ = ZoneKind::keys;
-    juce::TextButton kind_button_{"Keys"};
-    std::array<ValueSlider, 4> sliders_{ValueSlider{ControlSpec{}}, ValueSlider{ControlSpec{}},
-                                        ValueSlider{ControlSpec{}}, ValueSlider{ControlSpec{}}};
-    std::optional<ZonePart> dragged_;
-    Gesture gesture_;
-    engine::NoteZone pressed_zone_;
-    float pressed_x_ = 0.0f;
+    engine::DeviceId device_;
+    std::vector<engine::LayerId> layers_;
+    bool instrument_;
+    DeviceCard face_{"Stack"};
+    MeterModel level_; // of what it puts out, while it is folded
+    double last_reading_ = 0.0;
+    juce::String name_;
+    juce::String count_; // of its Layers, in words
+    juce::Rectangle<int> count_area_;
+    juce::TextButton replace_{"Replace..."};
+    juce::TextButton presets_{"Presets"};
+    juce::TextButton menu_{"..."};
+    juce::TextButton open_{"Open"};
+    std::size_t position_ = 0;
+    std::size_t effects_ = 0;
+    bool enabled_ = true;
+    bool folded_ = false;
 };
 
 // The cards side by side, as wide as they need, in a viewport.
@@ -3683,37 +3012,25 @@ public:
         cards_.clear();
         removeAllChildren();
         if (view.shown) {
-            if (!view.path.empty() && view.stack) {
-                add<PathCard>("Path", owner, view.target);
-                for (std::size_t n = 0; n < view.stack->layers.size(); ++n) {
-                    add<LayerCard>(numbered("Layer", n), owner, view.target,
-                                   view.stack->layers[n].id);
-                    // The zones of the Layer shown only: its chain is to stay in sight.
-                    if (view.stack->layers[n].shown) {
-                        add<LayerZonesCard>(numbered("Layer", n) + " zones", owner, view.target,
-                                            view.stack->layers[n].id);
-                    }
-                }
-            }
             if (view.midi_input.shown || view.midi_output.shown) {
                 add<NotesCard>("Notes", owner, view.target);
             }
             if (view.instrument_stack) {
-                add<StackCard>("Instrument", owner, view.target, *view.instrument_stack, true);
+                add<StackBox>("Instrument", owner, view.target, *view.instrument_stack, true);
             } else if (view.pitch_gate) {
                 add<PitchGateBox>("Instrument", owner, view.target, *view.pitch_gate);
             } else if (view.instrument) {
-                add_box("Instrument", std::make_unique<DeviceBox>(owner, view.target,
+                add_card("Instrument", std::make_unique<DeviceBox>(owner, view.target,
                                                                   view.instrument_device, nullptr,
                                                                   view.instrument_sidechain.shown));
             }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
                 if (view.effects[n].stack) {
-                    add<StackCard>(title, owner, view.target, view.effects[n], false);
+                    add<StackBox>(title, owner, view.target, view.effects[n], false);
                     continue;
                 }
-                add_box(title, std::make_unique<DeviceBox>(owner, view.target, view.effects[n].id,
+                add_card(title, std::make_unique<DeviceBox>(owner, view.target, view.effects[n].id,
                                                            &view.effects[n],
                                                            view.effects[n].sidechain.shown));
             }
@@ -3883,12 +3200,6 @@ private:
         add_card(title, std::make_unique<Kind>(std::forward<Arguments>(arguments)...));
     }
 
-    void add_box(const juce::String& title, std::unique_ptr<DeviceBox> box)
-    {
-        box->name_parts(title);
-        cards_.push_back(std::move(box));
-    }
-
     [[nodiscard]] std::vector<CardContent> contents() const
     {
         std::vector<CardContent> all;
@@ -3900,7 +3211,7 @@ private:
 
     void add_card(const juce::String& title, std::unique_ptr<Card> card)
     {
-        card->setTitle(title);
+        card->name_parts(title);
         cards_.push_back(std::move(card));
     }
 
@@ -4078,6 +3389,16 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
     keep_focus_away(*viewport_);
     addAndMakeVisible(*viewport_);
 
+    open_stack_ = std::make_unique<OpenStack>(OpenStack::Desk{
+        .chain = model_,
+        .modulation = modulation_,
+        .presets = presets_,
+        .done = [this](std::string message) { done(std::move(message)); },
+        .copy_layer = [this](engine::LayerId layer) {
+            return on_copy_layer ? on_copy_layer(layer) : std::string();
+        }});
+    addChildComponent(*open_stack_);
+
     viewport_->on_scroll = [this] { show_whole_chain(); };
     strip_->on_layout = [this] { show_whole_chain(); };
     tools_->on_go = [this](const juce::String& title) { show_card(title); };
@@ -4186,6 +3507,11 @@ void ChainView::refresh()
                                                 "device or a clock."
                                               : "No effects yet. Those added here process all "
                                                 "the tracks together.");
+    const bool was_open = open_stack_->isVisible();
+    open_stack_->show(view_);
+    if (open_stack_->isVisible() != was_open) {
+        resized(); // the cards have another room
+    }
     const std::string structure = structure_of(view_);
     if (structure != structure_) {
         structure_ = structure;
@@ -4237,7 +3563,10 @@ void ChainView::drag_device(const ChainModel::Target& target, engine::DeviceId d
 
 void ChainView::resized()
 {
-    viewport_->setBounds(getLocalBounds().withTrimmedLeft(6).withTrimmedRight(6).withTrimmedTop(4));
+    open_stack_->setBounds(getLocalBounds());
+    viewport_->setBounds(open_stack_->isVisible()
+                             ? open_stack_->chain_area()
+                             : getLocalBounds().withTrimmedLeft(6).withTrimmedRight(6).withTrimmedTop(4));
     // Always with room for the scroll bar, so that the cards keep their height when it comes.
     strip_->layout(viewport_->getWidth(), viewport_->getHeight() - viewport_->getScrollBarThickness());
 }

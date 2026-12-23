@@ -129,6 +129,25 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK(rig.modulation.view().selected == engine::ModulationSource{rig.macros().back().id});
 }
 
+TEST_CASE("The Macros of one Stack are told by themselves, by their own names",
+          "[app][MAC-1][UI-84]")
+{
+    Rig rig;
+    const engine::DeviceId outer = rig.chain.view().stack->id;
+    REQUIRE(rig.modulation.rename_macro(rig.macros()[1].id, "Air").empty());
+    REQUIRE(rig.chain.add_effect_stack(rig.chain.view().target).empty());
+    const engine::DeviceId inner = rig.chain.view().stack->id;
+    REQUIRE(rig.modulation.remove_macro(rig.modulation.macros_of(rig.track(), inner)[0].id).empty());
+
+    const auto of_outer = rig.modulation.macros_of(rig.track(), outer);
+    REQUIRE(of_outer.size() == 8);
+    CHECK(of_outer[0].name == "Macro 1"); // without its Stack's name, though there are two
+    CHECK(of_outer[1].name == "Air");
+    CHECK(rig.modulation.macros_of(rig.track(), inner).size() == 7);
+    CHECK(rig.modulation.macros_of(rig.track(), engine::DeviceId{}).empty());
+    CHECK(rig.modulation.macros_of(engine::TrackId{987654}, outer).empty());
+}
+
 TEST_CASE("The Macros of every Stack on the track are listed, and a strip has the first Stack's",
           "[app][MAC-6][UI-32][UI-90]")
 {

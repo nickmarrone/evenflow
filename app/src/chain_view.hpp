@@ -21,30 +21,16 @@
 
 namespace evenflow::app {
 
-// The chain area (UI-4): the selected track's devices as a row of cards, in
-// signal order, with room beside them for the track's Modulators later.
-//
-//   track name | Instrument | MIDI out | effects... | CV level devices... | clock devices... | add
-//
-// A MIDI Track shows its Instrument (TRK-1, PLG-4), picked from the instruments
-// the scan found or the pitch and gate device (CV-10), and, beside it, the MIDI
-// output port and channel its notes go to while it has no Instrument (TRK-12).
-// The pitch and gate device has three more cards: the CV outputs of its pitch,
-// gate and velocity, and sliders for its settings (CV-11..CV-14). Audio effects (PLG-4) are picked
-// from the effects the scan found. A CV level device (CV-20) has a CV output
-// to send to and a slider for its level in volts (UI-21), which an LFO can be
-// mapped to (MOD-10, MOD-13). A clock output device
-// (CV-30) has a CV output, a rate and a pulse width (CV-31). The add buttons
-// stay in view at the right; the cards scroll sideways when they do not fit.
-// An Instrument and each effect have a Parameters button, which opens the
-// generic parameter panel for that plugin in a window of its own (PLG-20), and an
-// Editor button, which opens the plugin's own window (PLG-30).
+class OpenStack;
+
+// The Chain tab (UI-82): the selected track's Devices as a row of cards, in signal order.
+// While a Stack is open, what is around the cards is an OpenStack (UI-84).
 //
 // A picker or menu stays open while the Grid changes under it: the choice is
 // made on the track it was opened for, found by id when it is made, and does
 // nothing, saying so, if that track is gone or another Project is open. The
-// view only draws and forwards; ChainModel decides. Trouble is said under the
-// track's name, never in a dialog (UI-22).
+// view only draws and forwards; ChainModel decides. Trouble is said in the row of
+// the tabs, never in a dialog (UI-22).
 //
 // Nothing here takes the keyboard focus, so Space still plays and stops after
 // a click.
@@ -54,11 +40,7 @@ class ChainView final : public juce::Component,
                         private juce::Timer,
                         private juce::AsyncUpdater {
 public:
-    // What the detail area gives the chain: cards of card_height (some, with
-    // more than two rows of settings, are taller), the room under them for the
-    // sideways scroll bar, and a little air.
-    static constexpr int card_height = 58;
-    static constexpr int preferred_height = 92;
+    static constexpr int card_height = 58; // of a card of the old kind
     // A picker with more plugins than this groups them by vendor.
     static constexpr std::size_t flat_menu_limit = 12;
 
@@ -162,6 +144,7 @@ private:
     juce::TextButton stack_these_{"Stack these"};
     std::unique_ptr<Scroll> viewport_;
     std::unique_ptr<Strip> strip_;
+    std::unique_ptr<OpenStack> open_stack_; // around the cards while one is open (UI-84)
     std::unique_ptr<TabHead> head_;
     std::unique_ptr<Tools> tools_;
 };
