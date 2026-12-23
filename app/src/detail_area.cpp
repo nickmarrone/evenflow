@@ -16,7 +16,7 @@ constexpr int handle_width = 34; // what the area is dragged by
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
                        ClipView& clip, SceneView& scene,
-                       const ModulationModel& sources)
+                       ModulationModel& sources)
     : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
       sources_(sources), selection_(grid.selection()), selections_(grid.selections()),
       source_selections_(sources.selections())
@@ -47,11 +47,21 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
         }
     };
     addAndMakeVisible(fill_);
+    cancel_mapping_.setTitle("Cancel mapping");
+    cancel_mapping_.setTooltip("Stops waiting for what the Source is to move (Esc)");
+    cancel_mapping_.setMouseClickGrabsKeyboardFocus(false);
+    cancel_mapping_.onClick = [this] {
+        sources_.cancel_mapping();
+        follow();
+    };
+    addChildComponent(cancel_mapping_);
     addAndMakeVisible(edge_);
     addChildComponent(chain_);
     addChildComponent(chain_.head());
     addChildComponent(chain_.tools());
     addChildComponent(modulation_);
+    addChildComponent(modulation_.head());
+    addChildComponent(modulation_.tools());
     addChildComponent(clip_);
     addChildComponent(clip_.head());
     addChildComponent(scene_);
@@ -84,6 +94,8 @@ void DetailArea::show(Shown shown)
     chain_.head().setVisible(shown == Shown::chain);
     chain_.tools().setVisible(shown == Shown::chain);
     modulation_.setVisible(shown == Shown::source);
+    modulation_.head().setVisible(shown == Shown::source);
+    modulation_.tools().setVisible(shown == Shown::source);
 }
 
 void DetailArea::pick(Shown shown)
@@ -100,6 +112,14 @@ void DetailArea::timerCallback()
 
 void DetailArea::follow()
 {
+    const auto waiting = sources_.waiting();
+    if (waiting) {
+        cancel_mapping_.setButtonText("Cancel mapping " + juce::String(sources_.tag_of(*waiting)));
+    }
+    if (cancel_mapping_.isVisible() != waiting.has_value()) {
+        cancel_mapping_.setVisible(waiting.has_value());
+        resized();
+    }
     if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
         source_selections_ = picked;
         show(Shown::source);
@@ -132,6 +152,7 @@ void DetailArea::resized()
     chain_.head().setBounds(head);
     clip_.head().setBounds(head);
     scene_.head().setBounds(head);
+    modulation_.head().setBounds(head);
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));
@@ -142,7 +163,12 @@ void DetailArea::resized()
     fill_.setBounds(buttons.removeFromRight(button_width));
     buttons.removeFromRight(handle_width);
     buttons.removeFromLeft(12);
+    if (cancel_mapping_.isVisible()) {
+        cancel_mapping_.setBounds(buttons.removeFromRight(130));
+        buttons.removeFromRight(6);
+    }
     chain_.tools().setBounds(buttons);
+    modulation_.tools().setBounds(buttons.removeFromRight(82));
     edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
     edge_.toBack();
     clip_.setBounds(area);

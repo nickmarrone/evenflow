@@ -149,7 +149,8 @@ private:
         // cover the controls while a modulation Source is picked.
         ModulatedControl volume_modulation{"Map volume"};
         ModulatedControl pan_modulation{"Map pan"};
-        juce::TextButton map_mute{"Map mute"};
+        MapButton map_mute{"Map mute"};
+        SourceTag mute_tag;
         std::vector<std::unique_ptr<SendRow>> sends; // in the Returns' order
         std::vector<std::unique_ptr<MacroRow>> macros;
         // Where the track's audio goes, and what each of its items stands for.
@@ -180,15 +181,16 @@ private:
     bool sync_sends(Strip& strip, engine::TrackId track,
                     const std::vector<MixerModel::SendView>& sends);
     void make_send(SendRow& row, engine::TrackId track, juce::Component& home);
-    void show_send(SendRow& row, const MixerModel::SendView& view, const juce::String& track);
+    // Each says whether its tag came, went or has another width.
+    bool show_send(SendRow& row, const MixerModel::SendView& view, const juce::String& track);
     // The same for the Macros that move something.
     bool sync_macros(Strip& strip, const std::vector<ModulationModel::MacroView>& macros);
-    void show_macro(MacroRow& row, const ModulationModel::MacroView& view,
+    bool show_macro(MacroRow& row, const ModulationModel::MacroView& view,
                     const juce::String& track);
     void layout(Strip& strip, int x, int width);
     [[nodiscard]] juce::Rectangle<int> main_frame() const;
     static void layout_level(Strip& strip, juce::Rectangle<int> area);
-    static void show_mute(Strip& strip, const MixerModel::StripView& view);
+    static bool show_mute(Strip& strip, const MixerModel::StripView& view);
     static void show_solo(Strip& strip, const MixerModel::StripView& view);
     void show_output(Strip& strip, const MixerModel::OutputView& view);
     void show_input(Strip& strip, const std::optional<MixerModel::InputView>& view);

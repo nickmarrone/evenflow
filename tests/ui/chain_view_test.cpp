@@ -1456,11 +1456,13 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
 
     // A Modulator, on the track pasted.
     show_source(app);
-    app.click({"Modulation", "+ Project LFO"});
-    app.click({"Modulation", "button:Project LFO 1"});
+    app.click({"+ Source"});
+    app.pick({"Project", "LFO"});
+    app.wait_value({"Source name"}, "Project LFO 1");
+    app.click({"component:Source", "Mappings title"});
     app.press("ctrl+c");
     app.press("ctrl+v");
-    app.wait_value({"Modulation", "Mappings title"}, "Project LFO 1 mappings: none (press Map)");
+    app.wait_value({"Source owner"}, "Audio 1 copy");
     app.pick_from_menu({"Edit", "Undo Paste LFO"});
     show_chain(app);
 
@@ -1569,27 +1571,27 @@ TEST_CASE("A Modulator's settings are saved as a preset and loaded onto another"
 {
     AppWindow app;
     widen(app);
-    show_source(app);
-    app.click({"Modulation", "+ Project LFO"});
-    const Path presets{"Modulation", "Presets"};
+    add_source(app, "LFO", "Project LFO 1");
+    const Path presets{"component:Source", "Presets"};
     app.wait_for(presets);
     app.click(presets);
     app.pick({"Save..."});
     app.wait_for({"dialog:Save Preset", "Preset name"});
     app.enter({"dialog:Save Preset", "Preset name"}, "Plain");
     app.wait_gone({"dialog:Save Preset"});
-    app.click({"Modulation", "+ Project LFO"});
-    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
-    const Path waveform{"Modulation", "choice:Waveform"};
-    app.choose(waveform, "Square");
-    app.wait_value(waveform, "Square");
+    add_source(app, "LFO", "Project LFO 2");
+    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
+    const Path sine{"component:Source", "button:Sine"};
+    const Path square{"component:Source", "button:Square"};
+    app.click(square);
+    wait_on(app, square);
     app.click(presets);
     app.pick({"Plain"});
-    app.wait_value(waveform, "Sine");
-    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
+    wait_on(app, sine);
+    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
     app.pick_from_menu({"Edit", "Undo Load Preset"});
-    app.wait_value(waveform, "Square");
-    app.wait_value({"Modulation", "LFO name"}, "Project LFO 2");
+    wait_on(app, square);
+    app.wait_value({"component:Source", "LFO name"}, "Project LFO 2");
 }
 
 TEST_CASE("The presets that come with an effect are in its menus", "[ui][DEV-7][UI-20]")

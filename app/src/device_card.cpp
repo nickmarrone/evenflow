@@ -4,6 +4,7 @@
 
 #include "fold_button.hpp"
 #include "parts.hpp"
+#include "power_button.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -43,37 +44,8 @@ private:
 
 } // namespace
 
-// The round switch: filled, with a mark in it, while the Device is on.
-class DeviceCard::Power final : public juce::Button {
-public:
-    explicit Power(const juce::String& name) : juce::Button(name)
-    {
-        setTitle(name + " on");
-        setClickingTogglesState(false); // the model says when it is
-        setToggleable(true);
-    }
-
-private:
-    void paintButton(juce::Graphics& g, bool over, bool) override
-    {
-        const auto style =
-            look::card(getToggleState() ? look::CardState::on : look::CardState::off).power;
-        const auto circle = getLocalBounds().toFloat().withSizeKeepingCentre(14.0F, 14.0F);
-        auto shown = style;
-        if (over) {
-            shown.outline = look::ink;
-        }
-        parts::paint_shape(g, circle, shown, circle.getHeight() / 2.0F);
-        if (style.sign_colour) {
-            g.setColour(parts::to_juce(*style.sign_colour));
-            g.fillRect(juce::Rectangle<float>(2.0F, 5.0F)
-                           .withCentre(circle.getCentre().translated(0.0F, -2.0F)));
-        }
-    }
-};
-
 DeviceCard::DeviceCard(const juce::String& name)
-    : name_(name), power_(std::make_unique<Power>(name)), fold_(std::make_unique<FoldButton>(name))
+    : name_(name), power_(std::make_unique<PowerButton>(name)), fold_(std::make_unique<FoldButton>(name))
 {
     setTitle(name);
     power_->setToggleState(true, juce::dontSendNotification);

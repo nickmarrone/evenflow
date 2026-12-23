@@ -16,7 +16,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
-| `Chain`, `Modulation`, `Clip`, `Scene` | The lower area shows what is selected |
+| `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
@@ -135,6 +135,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
+| `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
 
 ## The left panel (`left_panel`)
@@ -142,7 +143,9 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
-| `<Modulator>` | The lower area shows what is selected |
+| `<Source>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
+| `Map` and `Remove` in a Source's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `CV outputs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
 
 ## A Scene (`scene_view`)
 
@@ -241,26 +244,53 @@ says "None:" and why.
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
 
-## Modulation (`modulation_view`)
+## The Source tab (`modulation_view`)
 
 | Control | Test |
 | --- | --- |
 | A Stack in the menu of `Move to`, and its Modulators (`<Stack>: <name>`) | An LFO is moved to a Stack, which is copied with it |
-| A Macro's `<name> value`, `Map <name> value`, `<name> value now` and `Remove <name>`; `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
-| `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | LFOs are added to a track and to the Project, and removed |
-| `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | An LFO's settings are set from its row and its panel |
-| `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `+ Source`, with `Project` in its menu, `Remove <Source>` | LFOs are added to a track and to the Project, and removed |
+| A Macro's `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
+| `Retrigger` | An LFO's settings are set from its row and its panel; Envelopes are added, set and triggered from their panel |
+| `Map` (`Map <Source>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
+| `+` (`Move <mapping> strength`) | A mapping's strength is moved by a Source picked from a menu |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
-| `+ Project Envelope`, `+ Track Envelope`, `Remove <envelope>` (`x`), `<envelope> trigger`, `Envelope name`, `Mode`, `Trigger`, `Retrigger` (held), `From zero`, `Legato` and an envelope's settings | Envelopes are added, set and triggered from their panel |
-| `+ Project Sequencer`, `+ Track Sequencer`, `Remove <sequencer>` (`x`), `<sequencer> trigger`, `Steps` (a stroke draws, a click picks), `Step`, `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count`, `Direction`, `Length`, `Sync`, `Trigger`, `Retrigger` (held) and a step sequencer's settings | Step sequencers are added, drawn and set from their panel |
-| `+ Project Random`, `+ Track Random`, `Remove <random>` (`x`), `<random> trigger`, `Character`, `Length`, `Sync`, `Trigger`, `Retrigger` (held), `Reseed` and a random Modulator's settings | Random Modulators are added, set and reseeded from their panel |
-| `+ Project Follower`, `+ Track Follower`, `Remove <follower>` (`x`), `<follower> trigger`, `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and a follower's settings | Followers are added and set from their panel |
-| `Per voice`, `Note velocity`, `Note pitch`, `Note random`, `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
+| `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count` | Step sequencers are added, drawn and set from their panel |
+| `Reseed` | Random Modulators are added, set and reseeded from their panel |
+| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
-| `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners), `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
-| `Presets` in a Modulator's panel | A Modulator's settings are saved as a preset and loaded onto another |
-| `Map <setting>` and `<setting> now` of an LFO's panel | None: the same control as a mixer's `Map` and `now`; "One LFO moves another's rate" tests what it does |
+| `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
+| `About this Source` | None: only a line of text |
+
+## The settings of a Source (`source_settings`)
+
+| Control | Test |
+| --- | --- |
+| An LFO's `Sync`, `Rate`, `Hold`, `x10` and its other settings | An LFO's settings are set from its row and its panel |
+| An envelope's `Mode`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
+| A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
+| A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
+| A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
+| A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
+
+## The pictures of a Source (`source_displays`)
+
+| Control | Test |
+| --- | --- |
+| `Waveform` (`Sine`, `Triangle` and the others) | An LFO's settings are set from its row and its panel |
+| `Steps` (a stroke draws, a click picks), `Step <number>` | Step sequencers are added, drawn and set from their panel |
+| `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Envelope` | None: only a picture |
+
+## The tags of the Sources (`source_tags`)
+
+| Control | Test |
+| --- | --- |
+| `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
+| `Map here` | An LFO is mapped to the mixer, and the mappings are set |
+| `Tag` | None: only a sign before the name |
 
 ## A plugin's parameters (`parameter_panel`)
 
@@ -332,11 +362,15 @@ says "None:" and why.
 
 ## A setting with its slider (`control_cell`)
 
-The Chain tab and the Source tab get these in #366 and #369; until then they are on the sheet of every state.
+| Control | Test |
+| --- | --- |
+| `Release`, `Release <setting>`, `Map <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
+
+## A setting in its cell (`setting_cell`)
 
 | Control | Test |
 | --- | --- |
-| `Release`, `Release <setting>`, `Map to <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
+| `Map <setting>`, `<setting> now` | A setting of Evenflow's own effect is mapped in the chain; Macros are mapped, set, named and removed, and shown on the strip |
 
 ## The card of a Device (`device_card`)
 

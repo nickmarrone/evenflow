@@ -114,6 +114,48 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     CHECK_FALSE(rig.modulation.view().selected);
 }
 
+TEST_CASE("The Sources are listed by group, with their tags and how much they move",
+          "[app][UI-90][MOD-23]")
+{
+    using Kind = ModulationModel::SourceGroup::Kind;
+    Rig rig;
+    const auto groups = [&rig] { return rig.modulation.source_groups(rig.modulation.view()); };
+    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    rig.map_volume(rig.second);
+    REQUIRE(rig.modulation.add_envelope(rig.target(rig.first)).empty());
+
+    // An Audio Track has no notes.
+    auto shown = groups();
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[0].kind == Kind::track);
+    CHECK(shown[0].of == "Drums");
+    CHECK(shown[0].target == rig.target(rig.first));
+    REQUIRE(shown[0].items.size() == 2);
+    CHECK(shown[0].items[0].tag == "L2");
+    CHECK(shown[0].items[0].name == "LFO 1");
+    CHECK(shown[0].items[0].mappings == 1);
+    CHECK(shown[0].items[1].tag == "E1");
+    CHECK(shown[0].items[1].mappings == 0);
+    CHECK(shown[1].kind == Kind::project);
+    REQUIRE(shown[1].items.size() == 1);
+    CHECK(shown[1].items[0].tag == "L1");
+
+    const std::size_t midi = rig.session.grid().add_midi_track();
+    rig.session.grid().select_track(midi);
+    shown = groups();
+    REQUIRE(shown.size() == 3);
+    CHECK(shown[0].items.empty());
+    CHECK(shown[1].kind == Kind::notes);
+    REQUIRE(shown[1].items.size() == 3);
+    CHECK(shown[1].items[0].tag == "N1");
+    CHECK(shown[1].items[2].tag == "N3");
+
+    rig.session.grid().clear_selection();
+    shown = groups();
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].kind == Kind::project);
+}
+
 TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app][MOD-10][UI-5]")
 {
     Rig rig;

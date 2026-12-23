@@ -3,7 +3,7 @@
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
-#include "keyboard_focus.hpp"
+#include <algorithm>
 
 namespace evenflow::app {
 
@@ -38,7 +38,7 @@ bool show_modulation(ValueSlider& control, juce::Label& now, const ControlModula
     if (modulation.any() && modulation.now) {
         const double at = control.valueToProportionOfLength(*modulation.now);
         mark = {.kind = modulation.driven ? look::Mark::range : look::Mark::offset,
-                .source = look::Source::note,
+                .source = modulation.sources.empty() ? look::Source::note : modulation.sources.front().kind,
                 .from = modulation.driven ? at : control.valueToProportionOfLength(control.getValue()),
                 .to = at,
                 .now = now.getText()};
@@ -50,9 +50,15 @@ bool show_modulation(ValueSlider& control, juce::Label& now, const ControlModula
 ModulatedControl::ModulatedControl(const juce::String& map_text) : map(map_text)
 {
     now.setJustificationType(juce::Justification::centredRight);
-    map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
-    keep_focus_away(map);
-    map.setVisible(false);
+}
+
+void ModulatedControl::place(juce::Component& control, juce::Rectangle<int> area)
+{
+    map.setBounds(area);
+    if (tag.isVisible()) {
+        tag.setBounds(area.removeFromRight(std::min(tag.wanted_width(), area.getWidth() / 2)));
+    }
+    control.setBounds(area);
 }
 
 } // namespace evenflow::app

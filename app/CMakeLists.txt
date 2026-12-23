@@ -192,6 +192,9 @@ if(EVENFLOW_WITH_JACK)
         src/typing.cpp
         src/value_slider.cpp
         src/modulated_control.cpp
+        src/source_displays.cpp
+        src/source_settings.cpp
+        src/source_tags.cpp
     )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui

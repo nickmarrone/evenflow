@@ -84,6 +84,7 @@ public:
         // Over the slider while a Source is picked to map (MOD-10).
         modulated_.map.setTooltip("Modulates this parameter with the Source picked");
         modulated_.map.onClick = [this, &panel] { panel.mapped(id_); };
+        addChildComponent(modulated_.tag);
         addChildComponent(modulated_.map);
     }
 
@@ -99,13 +100,11 @@ public:
     {
         slider_.follow(row.value);
         chosen_.setToggleState(row.chosen, juce::dontSendNotification);
-        // VOX-5: said before it is mapped.
-        modulated_.map.setButtonText(row.voices.empty() ? juce::String("Map")
-                                                        : "Map: " + juce::String(row.voices));
-        // MOD-6: the mark, and the value moving.
+        // MOD-6: the mark, and the value moving. VOX-5: what a voice gets, said before it
+        // is mapped.
         if (modulated_.show(slider_, row.modulation,
                             [this](double value) { return slider_.getTextFromValue(value); },
-                            row.mappable)) {
+                            row.mappable, row.voices)) {
             resized();
         }
     }
@@ -124,6 +123,9 @@ public:
         modulated_.map.setBounds(area);
         if (modulated_.now.isVisible()) {
             modulated_.now.setBounds(area.removeFromRight(modulated_width));
+        }
+        if (modulated_.tag.isVisible()) {
+            modulated_.tag.setBounds(area.removeFromRight(modulated_.tag.wanted_width()));
         }
         slider_.setBounds(area);
     }

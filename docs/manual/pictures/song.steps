@@ -92,12 +92,13 @@ close Lead: Evenflow Test Recorder Instrument
 click Grid > track:Pad
 set Mixer > slider:Pad volume = -12
 click Show the Source
-click Modulation > + Track LFO
-wait Modulation > button:LFO 1
-click Modulation > button:Map LFO 1
+click + Source
+pick LFO
+wait component:Source > button:Map LFO 1
+click component:Source > button:Map LFO 1
 click Mixer > Map Pad volume
-wait Modulation > Destination 1
-picture modulation.png of Modulation
+wait component:Source > Destination 1
+picture modulation.png of component:Source
 
 # The song plays
 set Mixer > slider:Bass volume = -6
