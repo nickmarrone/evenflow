@@ -354,8 +354,15 @@ public:
     bool carry(bool from_timeline, Carry what, juce::Point<int> screen, const CopiedClips& clips,
                bool free)
     {
-        if (const auto over = grid_.switch_at(screen);
-            over && what == Carry::over && *over != choices_.timeline) {
+        // The mouse has to rest there: on its way to a clip it can cross the other half.
+        const auto over = grid_.switch_at(screen);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (what != Carry::over || !over || *over == choices_.timeline) {
+            over_switch_since_.reset();
+        } else if (!over_switch_since_) {
+            over_switch_since_ = now;
+        } else if (now - *over_switch_since_ >= 250.0) {
+            over_switch_since_.reset();
             show_timeline(*over);
         }
         const bool away = choices_.timeline != from_timeline;
@@ -891,6 +898,7 @@ private:
     }
 
     Part part_ = Part::grid;
+    std::optional<double> over_switch_since_; // clips are dragged there, in ms
     bool on_clips_ = false; // the clips of the Timeline had the focus last
     // Where the keys were last in each area (next_area()).
     std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;

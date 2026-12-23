@@ -10,7 +10,7 @@
 namespace evenflow::app {
 
 // Clips that are dragged from the Grid to the Timeline or back, over the switch between them
-// (TED-19).
+// (TED-19). A view tells of them again and again, whether the mouse moves or not.
 enum class Carry {
     over,  // the mouse is here now
     drop,  // and was let go

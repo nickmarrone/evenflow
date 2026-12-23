@@ -658,6 +658,7 @@ public:
             return;
         }
         if (!owner_.drag_.active) {
+            beginDragAutoRepeat(40); // so that resting over the switch is seen
             const auto track = owner_.model_.track_position(owner_.drag_.track);
             const auto scene = owner_.model_.scene_position(owner_.drag_.scene);
             if (track && scene) {
