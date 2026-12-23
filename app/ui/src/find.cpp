@@ -149,7 +149,8 @@ private:
         }
     }
 
-    // By its name or, whole, by its tag, which is what the window shows of it elsewhere.
+    // By its name or, whole, by its tag, which is what the window shows of it elsewhere. One
+    // that nobody has named, as ENV 1, is found by "envelope" too.
     void add_source(const engine::Modulator& modulator, const std::string& where,
                     engine::TrackId track)
     {
@@ -158,6 +159,12 @@ private:
                     .where = where, .track = track, .modulator = modulator.id};
         if (without_case(tag) == wanted_) {
             found_.push_back({0, std::move(found)});
+        } else if (const auto by_kind =
+                       engine::is_named_by_tag(modulator)
+                           ? how_well(engine::modulator_kind_name(modulator.kind), wanted_)
+                           : std::nullopt;
+                   by_kind && !how_well(found.name, wanted_)) {
+            found_.push_back({*by_kind, std::move(found)});
         } else {
             add(std::move(found));
         }

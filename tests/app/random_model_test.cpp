@@ -68,7 +68,7 @@ TEST_CASE("Random Modulators are added to a track and to the Project, and remove
     auto view = rig.modulation.view();
     CHECK(view.lfos.empty());
     REQUIRE(view.randoms.size() == 1);
-    CHECK(view.randoms[0].name == "Random 1");
+    CHECK(view.randoms[0].name == "RND 1");
     CHECK(view.randoms[0].trigger_name == "Transport");
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{view.randoms[0].id});
@@ -76,7 +76,7 @@ TEST_CASE("Random Modulators are added to a track and to the Project, and remove
     REQUIRE(rig.modulation.add_random(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.randoms.size() == 2);
-    CHECK(view.randoms[0].name == "Project Random 2");
+    CHECK(view.randoms[0].name == "Project RND 2");
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.randoms[0].id).empty());
     CHECK(rig.session.history().undo_name() == "Remove Random");
     CHECK(rig.modulation.view().randoms.size() == 1);

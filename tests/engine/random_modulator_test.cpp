@@ -98,7 +98,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     Project project("random-test", 1);
     const TrackId bass = project.add_midi_track("Bass");
     const Modulator& own = project.modulator(project.add_random());
-    CHECK(own.name == "Project Random 1");
+    CHECK(own.name == "Project RND 1");
     CHECK_FALSE(own.unipolar());
     REQUIRE(own.random() != nullptr);
     CHECK(own.lfo() == nullptr);
@@ -109,7 +109,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     CHECK(settings.glide == 0.0);
     CHECK(settings.step_size == 0.25);
     CHECK(own.trigger.kind == TriggerKind::transport);
-    CHECK(project.modulator(project.add_random(bass)).name == "Random 2");
+    CHECK(project.modulator(project.add_random(bass)).name == "RND 2");
 }
 
 TEST_CASE("A random Modulator's settings are checked and set by modulation",
@@ -126,7 +126,7 @@ TEST_CASE("A random Modulator's settings are checked and set by modulation",
     refused({.step_size = 1.1});
     refused({.sequence = -1});
 
-    Modulator modulator{.name = "Random 1", .kind = RandomModulator{}};
+    Modulator modulator{.name = "RND 1", .kind = RandomModulator{}};
     REQUIRE(modulator_settings(modulator.kind).size() == RandomSetting::count);
     for (std::size_t n = 2; n < RandomSetting::count; ++n) {
         CAPTURE(n);

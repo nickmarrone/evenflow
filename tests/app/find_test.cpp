@@ -132,4 +132,14 @@ TEST_CASE("Modulators are found by their name or their tag, wherever they are", 
     REQUIRE(second.size() == 1);
     CHECK(second[0].modulator == on_bass);
     CHECK(find_in(project, "L9").empty());
+
+    // The automatic names are short, but the whole word finds them.
+    const auto envelope = project.add_envelope(pad);
+    REQUIRE(find_in(project, "envel").size() == 1);
+    CHECK(find_in(project, "envel")[0].name == "ENV 1");
+    CHECK(find_in(project, "env").size() == 1);
+    engine::Modulator named = project.modulator(envelope);
+    named.name = "Swell";
+    project.set_modulator(named);
+    CHECK(find_in(project, "envel").empty());
 }

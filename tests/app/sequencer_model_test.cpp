@@ -80,7 +80,7 @@ TEST_CASE("Step sequencers are added to a track and to the Project, and removed"
     CHECK(view.lfos.empty());
     CHECK(view.envelopes.empty());
     REQUIRE(view.sequencers.size() == 1);
-    CHECK(view.sequencers[0].name == "Sequencer 1");
+    CHECK(view.sequencers[0].name == "SEQ 1");
     CHECK(view.sequencers[0].settings().count == 8);
     CHECK(view.sequencers[0].modulator.trigger.kind == TriggerKind::transport);
     REQUIRE(view.selected);
@@ -89,7 +89,7 @@ TEST_CASE("Step sequencers are added to a track and to the Project, and removed"
     REQUIRE(rig.modulation.add_step_sequencer(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.sequencers.size() == 2);
-    CHECK(view.sequencers[0].name == "Project Sequencer 2");
+    CHECK(view.sequencers[0].name == "Project SEQ 2");
 
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.sequencers[0].id).empty());
     CHECK(rig.session.history().undo_name() == "Remove Sequencer");

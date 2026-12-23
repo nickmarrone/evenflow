@@ -28,7 +28,7 @@ struct Found {
 
 // Tracks, Groups, Returns and Main, Scenes, clips, and Devices and Modulators, those in
 // Stacks too, whose name holds `text`, without regard to case. A Modulator is also found by
-// its tag, such as L1. Those whose name begins with it come first,
+// its tag, such as L1, and one with an automatic name by its kind, such as "envelope". Those whose name begins with it come first,
 // then those with a word that does; otherwise in the order of the kinds above, each as it
 // stands in the Project. Nothing for no text.
 [[nodiscard]] std::vector<Found> find_in(const engine::Project& project, std::string_view text);

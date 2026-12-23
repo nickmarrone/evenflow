@@ -99,7 +99,7 @@ TEST_CASE("A step sequencer starts with eight steps at zero, synced to 1/16 note
     Project project("sequencer-test", 1);
     const TrackId bass = project.add_midi_track("Bass");
     const Modulator& own = project.modulator(project.add_step_sequencer());
-    CHECK(own.name == "Project Sequencer 1");
+    CHECK(own.name == "Project SEQ 1");
     REQUIRE(own.step_sequencer() != nullptr);
     CHECK(own.lfo() == nullptr);
     CHECK(own.envelope() == nullptr);
@@ -113,7 +113,7 @@ TEST_CASE("A step sequencer starts with eight steps at zero, synced to 1/16 note
     CHECK(settings.glide == 0.0);
     CHECK(settings.randomness == 0.0);
     const Modulator& on_track = project.modulator(project.add_step_sequencer(bass));
-    CHECK(on_track.name == "Sequencer 2");
+    CHECK(on_track.name == "SEQ 2");
     CHECK(on_track.trigger.kind == TriggerKind::transport);
 }
 

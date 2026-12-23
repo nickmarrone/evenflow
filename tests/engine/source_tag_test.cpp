@@ -117,7 +117,7 @@ TEST_CASE("A Modulator is named after its tag until the user names it", "[engine
     CHECK(name(first) == "LFO 1");
     CHECK(name(second) == "LFO 2");
     CHECK(name(own) == "Project LFO 3");
-    CHECK(name(project.add_envelope(drums)) == "Envelope 1");
+    CHECK(name(project.add_envelope(drums)) == "ENV 1");
 
     // A copy after its own, on whatever it is put; what the user named keeps that.
     const ModulatorId copy = project.duplicate_modulator(first, false);
@@ -135,7 +135,7 @@ TEST_CASE("A Modulator is named after its tag until the user names it", "[engine
     for (const Modulator& modulator : project.track(twin).modulators) {
         names.push_back(modulator.name);
     }
-    CHECK(names == std::vector<std::string>{"Wobble", "Wobble copy", "Envelope 2"});
+    CHECK(names == std::vector<std::string>{"Wobble", "Wobble copy", "ENV 2"});
 
     // The number that is free again is the next one's.
     project.remove_modulator(first);

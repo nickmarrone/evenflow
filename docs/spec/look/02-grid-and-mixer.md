@@ -15,4 +15,4 @@
 
 ## Find
 
-- **UI-77** Ctrl+F (Cmd+F on macOS) opens a field: part of a name finds tracks, Groups, Returns, Devices, those in Stacks included, clips and Scenes, without regard to case. The arrows choose, Return goes there and Esc leaves everything as it was. A Modulator is found by its name or its tag, such as L1 *(proposed)*. Going there scrolls to it, unfolds the Group it is in, opens the Stack it is in, and selects it *(proposed)*.
+- **UI-77** Ctrl+F (Cmd+F on macOS) opens a field: part of a name finds tracks, Groups, Returns, Devices, those in Stacks included, clips and Scenes, without regard to case. The arrows choose, Return goes there and Esc leaves everything as it was. A Modulator is found by its name or its tag, such as L1, and one that still has its automatic name by the word for its kind, such as *envelope* *(proposed)*. Going there scrolls to it, unfolds the Group it is in, opens the Stack it is in, and selects it *(proposed)*.

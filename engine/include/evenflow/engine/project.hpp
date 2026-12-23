@@ -1488,18 +1488,18 @@ public:
     // ... ("Project LFO 1", ... for the Project's own) by the first number its
     // owner has not given another (MOD-17).
     ModulatorId add_lfo(ModulatorOwner owner = {});
-    // Adds an envelope (ENV-1) as add_lfo() adds an LFO, named "Envelope 1", ...
+    // Adds an envelope (ENV-1) as add_lfo() adds an LFO, named "ENV 1", ...
     // Its trigger (MOD-21) is the transport on the Project, the notes of a MIDI
     // Track, and the launches of any other track; on a Stack, as on its track.
     ModulatorId add_envelope(ModulatorOwner owner = {});
-    // Adds a follower (FOL-1) as add_lfo() adds an LFO, named "Follower 1", ... It
+    // Adds a follower (FOL-1) as add_lfo() adds an LFO, named "FOL 1", ... It
     // listens to its own track, or Main, before the effects.
     ModulatorId add_follower(ModulatorOwner owner = {});
-    // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "Sequencer 1",
+    // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "SEQ 1",
     // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
     // transport.
     ModulatorId add_step_sequencer(ModulatorOwner owner = {});
-    // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "Random 1", ...
+    // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
     // It drifts, synced, a 1/2 note a step (RND-2), and its trigger is the transport.
     ModulatorId add_random(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in
