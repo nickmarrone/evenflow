@@ -86,8 +86,15 @@ void check_order(const Project& project)
             REQUIRE(clip.position >= 0);
             REQUIRE(clip.plays_for() > 0);
             if (n + 1 < track.timeline.size()) {
-                // One that is not stretched ends between two ticks.
-                REQUIRE(clip.end(project.tempo()) <= track.timeline[n + 1].position);
+                const Tick next = track.timeline[n + 1].position;
+                if (clip.by_ticks()) {
+                    REQUIRE(clip.end(project.tempo()) <= next);
+                } else {
+                    // Its end is a sample, which can be a little after the tick it stands for.
+                    REQUIRE(TickRate(clip.clip->audio->sample_rate(), project.tempo())
+                                .samples_until({.tick = clip.position}, next)
+                            >= clip.plays_for() - 1);
+                }
             }
         }
     }
@@ -447,7 +454,7 @@ TEST_CASE("Random edits keep the Timeline in order, and change only what they ar
         if (step % 20 == 19) {
             save_project(project);
             const Project opened = open_project(project.folder());
-            REQUIRE(opened.tracks() == project.tracks());
+            REQUIRE(project_document(opened) == project_document(project));
         }
     }
 }
