@@ -227,6 +227,11 @@ public:
     // Whether the Track is with the Grid (GRID-60), and how long it is until it goes back to
     // its Timeline, if that waits.
     [[nodiscard]] bool with_grid() const noexcept { return launches_.has_track(); }
+    // The frame of the block begun from which it is, if it was not before in that block.
+    [[nodiscard]] std::optional<std::size_t> changed_at() const noexcept
+    {
+        return launches_.changed_at();
+    }
     [[nodiscard]] std::optional<Tick> back_left() const noexcept { return launches_.back_left(); }
 
 private:

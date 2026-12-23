@@ -848,15 +848,15 @@ public:
     }
     // The same for a control taken over from its Range mapping by hand, and given back
     // (MOD-24, MOD-25); also before the graph is handed over.
-    void take_over(const ModulationDestination& destination, AmountId mapping,
+    void take_over(const ModulationDestination& destination,
                    double setting) noexcept EVENFLOW_REALTIME
     {
-        destinations_.take_over(destination, mapping, setting);
+        destinations_.take_over(destination, setting);
     }
-    void release(const ModulationDestination& destination, AmountId mapping,
+    void release(const ModulationDestination& destination,
                  std::size_t glide_frames) noexcept EVENFLOW_REALTIME
     {
-        destinations_.release(destination, mapping, glide_frames);
+        destinations_.release(destination, glide_frames);
     }
     // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
     [[nodiscard]] std::optional<double>
@@ -1170,6 +1170,15 @@ private:
     // launches that fall in the `frames` from `first` on.
     void press_triggers(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void link_trigger(DestinationValues::SourceIndex source);
+    // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
+    struct LaneLink {
+        TrackNode* track = nullptr;
+        DestinationValues::Index place = 0;
+    };
+    std::vector<LaneLink> lanes_;
+    // Tells each whether it counts in the `frames` from `first` on. The tracks' clips have
+    // begun the block.
+    void let_lanes_count(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};

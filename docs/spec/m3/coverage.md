@@ -86,18 +86,18 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | Requirement | Checked by |
 |---|---|
 | AUT-1 | `engine/destination_kinds_test.cpp` |
-| AUT-2 | `engine/destination_kinds_test.cpp`, a Lane for every kind. Not built yet: #422 |
+| AUT-2 | `engine/destination_kinds_test.cpp`, `engine/automation_playback_test.cpp` |
 | MIX-14 | `engine/modulation_playback_test.cpp`, `engine/destination_kinds_test.cpp`; in the window `app/mixer_model_test.cpp`, `ui/left_panel_test.cpp` |
-| AUT-3 | Not built yet: #422 |
-| AUT-4 | `engine/destination_kinds_test.cpp`, two points at a tick. Not built yet: #422 |
-| AUT-5 | Not built yet: #422 |
-| AUT-6 | Not built yet: #422 |
-| AUT-7 | Not built yet: #422 |
-| AUT-8 | Not built yet: #422 |
-| AUT-9 | Not built yet: #422 |
-| AUT-10 | Not built yet: #422 |
-| MOD-26 | Not built yet: #423 |
-| MOD-27 | Not built yet: #423 |
+| AUT-3 | `engine/automation_playback_test.cpp` |
+| AUT-4 | `engine/destination_kinds_test.cpp`, two points at a tick; `engine/automation_playback_test.cpp` |
+| AUT-5 | `engine/automation_playback_test.cpp`, `plugins/parameter_modulation_test.cpp` |
+| AUT-6 | `plugins/parameter_modulation_test.cpp` |
+| AUT-7 | `engine/automation_playback_test.cpp`. Clip Automation: not built yet: #426 |
+| AUT-8 | `engine/automation_playback_test.cpp`. That the lane says so: not built yet: #424 |
+| AUT-9 | `engine/automation_playback_test.cpp` |
+| AUT-10 | `app/control_modulation_test.cpp`, `ui/timeline_view_test.cpp`. The first point: not built yet: #424 |
+| MOD-26 | `engine/automation_playback_test.cpp`; in the window `ui/timeline_view_test.cpp` |
+| MOD-27 | `engine/automation_playback_test.cpp` |
 | AUT-11 | Not built yet: #424 |
 | AUT-12 | Not built yet: #424 |
 | AUT-13 | Not built yet: #424 |

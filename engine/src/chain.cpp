@@ -28,7 +28,8 @@ StackNode& StackNode::operator=(StackNode&&) noexcept = default;
 StackNode::~StackNode() = default;
 
 void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
-                const std::vector<ModulationAmount>& amounts, DestinationValues& destinations)
+                const std::vector<ModulationAmount>& amounts,
+                const std::vector<AutomationLane>& lanes, DestinationValues& destinations)
 {
     Plugin plugin{.id = device.id,
                   .hosted = std::move(resolved.plugin),
@@ -39,7 +40,7 @@ void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
                   .latency = resolved.latency};
     if (plugin.hosted != nullptr) {
         plugin.modulated =
-            plugin.hosted->parameters().add_destinations(device.id, amounts, destinations);
+            plugin.hosted->parameters().add_destinations(device.id, amounts, lanes, destinations);
         if (plugin.is_instrument) {
             notes_ = std::make_unique<InstrumentNotes>(*plugin.hosted);
         }

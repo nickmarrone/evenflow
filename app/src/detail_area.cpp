@@ -70,7 +70,7 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     };
     addChildComponent(cancel_mapping_);
     release_all_.setTitle("Release all");
-    release_all_.setTooltip("Gives every control taken over by hand back to its Range mapping");
+    release_all_.setTooltip("Gives every control taken over by hand back to its Range mapping or its automation");
     release_all_.setMouseClickGrabsKeyboardFocus(false);
     release_all_.onClick = [this] {
         sources_.release_all();

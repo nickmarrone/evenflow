@@ -5,6 +5,8 @@
 #include "song.hpp"
 #include "steps.hpp"
 
+#include <evenflow/engine/project_file.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -461,4 +463,36 @@ TEST_CASE("All tracks go back to the Timeline together, or those that are select
     // The menu launches as the Return key does.
     app.pick_from_menu({"Edit", "Launch Selection"});
     app.wait_for(keys);
+}
+
+TEST_CASE("A fader follows its Lane, is taken over from it by hand, and given back",
+          "[ui][AUT-10][MOD-26]")
+{
+    AppWindow app({.sound = true, .prepare = [](const AppWindow& window) {
+                       const auto folder = window.home() / "Song";
+                       write_song(folder);
+                       evenflow::engine::Project project = evenflow::engine::open_project(folder);
+                       const auto kick = std::ranges::find(project.tracks(), "Kick",
+                                                           &evenflow::engine::Track::name);
+                       project.set_automation(
+                           evenflow::engine::TrackVolumeDestination{kick->id},
+                           {{.tick = 0, .value = -20.0}});
+                       evenflow::engine::save_project(project);
+                   }});
+    open_song(app);
+    app.press("ctrl+t"); // the Grid, with the mixer
+    const Path volume{"Mixer", "slider:Kick volume"};
+    app.wait_value(volume, "-20.0 dB");
+    app.set(volume, "-6");
+    const Path release{"Mixer", "Release automation"};
+    app.wait_for(release);
+    app.wait_value(volume, "-6.0 dB");
+    app.wait_for({"Release all"});
+    app.click(release);
+    app.wait_gone(release);
+    app.wait_value(volume, "-20.0 dB");
+    app.set(volume, "-6");
+    app.click({"Release all"});
+    app.wait_gone(release);
+    app.wait_value(volume, "-20.0 dB");
 }

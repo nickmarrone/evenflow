@@ -74,13 +74,15 @@ bool SourceTag::show(const ControlModulation& modulation)
     const auto* const guide = SourceGuide::current();
     const bool jack = guide != nullptr && modulation.destination && guide->shows_jacks(*this);
     if (jack == jack_ && modulation.sources == modulation_.sources && modulation.held == modulation_.held
+        && modulation.automated == modulation_.automated
         && modulation.destination == modulation_.destination) {
         return false;
     }
     const int before = isVisible() ? wanted_width() : 0;
     modulation_ = modulation;
     jack_ = jack;
-    if (modulation.sources.empty()) {
+    const bool to_lane = held() && modulation.automated;
+    if (modulation.sources.empty() && !to_lane) {
         setTitle("Jack");
         setVisible(jack);
         return (jack ? wanted_width() : 0) != before;
@@ -90,12 +92,18 @@ bool SourceTag::show(const ControlModulation& modulation)
         title << (&from == &modulation.sources.front() ? " " : ", ") << juce::String(from.tag);
     }
     if (held()) {
-        title = "Release " + juce::String(modulation.sources.front().tag);
-        setTooltip("Taken over by hand; click to give it back to its Range mapping");
+        title = "Release "
+                + juce::String(to_lane ? "automation" : modulation.sources.front().tag);
+        setTooltip(juce::String("Taken over by hand; click to give it back to its ")
+                   + (to_lane ? "automation" : "Range mapping"));
     } else {
         setTooltip(list_tip);
     }
     setTitle(title);
+    if (modulation.sources.empty()) {
+        show(look::Source::note, "Release", 0); // which is all it says
+        return wanted_width() != before;
+    }
     show(modulation.sources.front().kind, modulation.sources.front().tag,
          static_cast<int>(modulation.sources.size()) - 1);
     return wanted_width() != before;

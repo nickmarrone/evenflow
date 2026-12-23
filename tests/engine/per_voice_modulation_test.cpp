@@ -164,14 +164,14 @@ TEST_CASE("A control held by hand is where the hand has it for every note",
     };
     CHECK(voice(0, 400) > voice(1, 400) + 0.5);
 
-    rig.values.take_over(volume, AmountId{9}, 0.25);
+    rig.values.take_over(volume, 0.25);
     rig.pass(2);
     for (const std::size_t frame : {std::size_t{0}, std::size_t{200}, block - 1}) {
         CHECK(voice(0, frame) == Approx(0.25));
         CHECK(voice(1, frame) == Approx(0.25));
     }
     // Given back, each goes to its own in two blocks, the first of them half-way.
-    rig.values.release(volume, AmountId{9}, 2 * block);
+    rig.values.release(volume, 2 * block);
     rig.pass();
     CHECK(voice(0, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[0][block - 1] - 1.0)));
     CHECK(voice(1, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[1][block - 1] - 1.0)));

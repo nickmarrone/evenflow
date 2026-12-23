@@ -492,6 +492,7 @@ void TrackLaunches::take_track(const Due& at, ClipPlayer& sound) noexcept EVENFL
     if (!has_track_) {
         sound.drop_from(at.frame);
         has_track_ = true;
+        changed_at_ = changed_at_ ? std::nullopt : std::optional(at.frame);
     }
 }
 
@@ -507,6 +508,7 @@ void TrackLaunches::carry_out(const Action& action, const Due& at,
         }
         stop_clip(at, sound);
         has_track_ = false;
+        changed_at_ = changed_at_ ? std::nullopt : std::optional(at.frame);
         if (timeline.runs != nullptr) {
             timeline.follower.join(timeline.block, at.tick, at.frame, *timeline.runs, sound);
         }
@@ -550,6 +552,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
                               const TimelineRuns* runs) noexcept EVENFLOW_REALTIME
 {
     const Timeline timeline{.block = block, .follower = follower, .runs = runs};
+    changed_at_.reset();
     if (!block.playing()) {
         if (!waiting_.held || !block.launches_wait()) {
             waiting_ = {};

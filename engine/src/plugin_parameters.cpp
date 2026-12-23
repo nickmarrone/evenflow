@@ -130,16 +130,23 @@ void PluginParameters::hold(const std::vector<ParameterValue>& values) noexcept
 
 std::vector<PluginParameters::Modulated>
 PluginParameters::add_destinations(DeviceId device, const std::vector<ModulationAmount>& amounts,
+                                   const std::vector<AutomationLane>& lanes,
                                    DestinationValues& values)
 {
-    for (const ModulationAmount& amount : amounts) {
-        const auto* to = std::get_if<PluginParameterDestination>(&amount.destination);
+    const auto moved = [&](const ModulationDestination& destination) {
+        const auto* to = std::get_if<PluginParameterDestination>(&destination);
         Parameter* const found =
             to != nullptr && to->device == device ? parameter(to->parameter) : nullptr;
         if (found != nullptr && is_destination(found->info)) {
             found->modulated = true;
             found->held = found->held || !found->info.modulatable;
         }
+    };
+    for (const ModulationAmount& amount : amounts) {
+        moved(amount.destination);
+    }
+    for (const AutomationLane& lane : lanes) {
+        moved(lane.destination);
     }
     std::vector<Modulated> added;
     for (std::size_t n = 0; n < parameters_.size(); ++n) {
@@ -319,8 +326,28 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
                          : playing;
         }
     }
-    // Fewer points for each, further apart, where there is no room for them all.
-    const std::size_t room = sandbox.event_room(slot) / lines;
+    // The next frame after this one at which one of them jumps.
+    const auto next_jump = [&](std::size_t frame) noexcept EVENFLOW_REALTIME {
+        std::size_t next = frames;
+        for (const Modulated& each : modulated) {
+            for (const std::size_t jump : values.at(each.destination).jumps) {
+                if (jump > frame) {
+                    next = std::min(next, jump);
+                    break;
+                }
+            }
+        }
+        return next;
+    };
+    std::size_t jumps = 0;
+    for (const Modulated& each : modulated) {
+        jumps += values.at(each.destination).jumps.size();
+    }
+    // Fewer points for each, further apart, where there is no room for them all. A jump has
+    // two of its own: the last frame before it, and its own.
+    std::size_t room = sandbox.event_room(slot) / lines;
+    const bool on_jumps = room > 2 * jumps + 2;
+    room -= on_jumps ? 2 * jumps : 0;
     std::size_t spacing = point_spacing;
     while (spacing < frames && (frames + spacing - 1) / spacing + 1 > room) {
         spacing *= 2;
@@ -329,7 +356,10 @@ void PluginParameters::send(Sandbox& sandbox, SandboxSlot slot,
     // the last point to the next block.
     const std::size_t last = frames - 1;
     for (std::size_t frame = 0;;) {
-        const std::size_t next = std::min(frame + spacing, last);
+        std::size_t next = std::min(frame + spacing, last);
+        if (const std::size_t jump = on_jumps ? next_jump(frame) : frames; jump <= next) {
+            next = jump > frame + 1 ? jump - 1 : jump;
+        }
         for (const Modulated& each : modulated) {
             send_point(sandbox, slot, parameters_[each.parameter], values.at(each.destination),
                        frame, next);

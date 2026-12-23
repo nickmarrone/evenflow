@@ -745,6 +745,9 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     for (const MacroNode& macro : macros_) {
         destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
     }
+    if (!replaced_) { // else its tracks have been taken over, with what plays
+        let_lanes_count(first, frames);
+    }
     const TickRate rate = transport.rate();
     const TickPosition at =
         transport.playing() ? rate.advance(transport.start(), static_cast<std::int64_t>(first))
@@ -771,6 +774,23 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
             give_sound(tap);
         }
         destinations_.reach_all();
+    }
+}
+
+void RenderGraph::let_lanes_count(std::size_t first, std::size_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    for (const LaneLink& link : lanes_) {
+        const TrackPlayer& player = link.track->playing.player;
+        const bool counts = !player.with_grid();
+        const std::optional<std::size_t> changed = player.changed_at();
+        if (changed && *changed >= first + frames) {
+            destinations_.set_lane_counts(link.place, !counts);
+        } else if (changed && *changed > first) {
+            destinations_.set_lane_counts(link.place, counts, *changed - first);
+        } else {
+            destinations_.set_lane_counts(link.place, counts);
+        }
     }
 }
 
@@ -1869,7 +1889,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         std::vector<LayerChoice> choices;
         const auto add_plugin = [&](const PluginDevice& device) {
             if (has_audio) {
-                into->add(device, resolved(device), project.amounts(), destinations_);
+                into->add(device, resolved(device), project.amounts(), project.lanes(), destinations_);
             }
         };
         const auto add_effect = [&](const EffectDevice& device) {
@@ -2191,7 +2211,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                               Chain& into) -> void {
         for (const Device& device : devices) {
             if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
-                into.add(*plugin, resolved(*plugin), project.amounts(), destinations_);
+                into.add(*plugin, resolved(*plugin), project.amounts(), project.lanes(), destinations_);
             } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
                 into.add(*effect, sample_rate, destinations_);
             } else if (const auto* const stack = std::get_if<StackDevice>(&device)) {
@@ -2278,6 +2298,21 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     add_macros(project.main());
     std::ranges::for_each(project.tracks(), add_macros);
     destinations_.connect(project.amounts());
+    for (const AutomationLane& lane : project.lanes()) {
+        const std::optional<TrackId> on = project.track_of(lane.destination);
+        TrackNode* const track = on && *on != main_track ? find(*on) : nullptr;
+        // Those of Groups, Returns, Main and the Project always count (AUT-9).
+        const bool rests =
+            track != nullptr
+            && std::ranges::any_of(project.tracks(), [&](const Track& each) {
+                   return each.id == *on && !sums_tracks(each.kind);
+               });
+        for (const DestinationValues::Index place : destinations_.add_lane(lane)) {
+            if (rests) {
+                lanes_.push_back({.track = track, .place = place});
+            }
+        }
+    }
     set_uses();
     wire_followers(followers);
     follow_modulated_levels();

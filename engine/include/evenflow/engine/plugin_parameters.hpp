@@ -21,6 +21,7 @@
 // render graph: an edit that replaces the graph sends nothing that the plugin
 // already has.
 
+#include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/sandbox.hpp>
@@ -83,11 +84,12 @@ public:
     // are plugins that repeat what they were sent.
     bool follow(const PluginEdit& edit) noexcept;
     // For a graph being compiled in which this instance plays `device`: adds
-    // the parameters that `amounts` move to its Destinations, and also those
-    // that Amounts moved in a graph before, so that what an edit took away can
+    // the parameters that `amounts` and `lanes` move to its Destinations, and also those
+    // that these moved in a graph before, so that what an edit took away can
     // fade out. Allocates.
     [[nodiscard]] std::vector<Modulated> add_destinations(
-        DeviceId device, const std::vector<ModulationAmount>& amounts, DestinationValues& values);
+        DeviceId device, const std::vector<ModulationAmount>& amounts,
+        const std::vector<AutomationLane>& lanes, DestinationValues& values);
     // The values the user set of the parameters that have been modulated by
     // their value: what the plugin has may be wherever that moved them. Also those on their
     // way to the plugin, which gets them only when it plays.
