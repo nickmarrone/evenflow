@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/timeline_edit.hpp>
 
+#include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/stretch.hpp>
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace evenflow::engine {
@@ -169,6 +171,22 @@ ClipReach reach_of(const TimelineClip& clip, Tempo tempo)
             std::max(end, clip.position + content.last - start)};
 }
 
+namespace {
+
+// The curves of a clip whose start has gone `by` further on, in the ticks of ClipCurve: those
+// that go round by themselves stay where they were (CLM-4).
+void turn_curves(TimelineClip& clip, Tick by)
+{
+    for (ClipCurve& curve : clip.clip ? clip.clip->curves : clip.midi_clip->curves) {
+        if (curve.length && by != 0) {
+            curve.points = std::make_shared<const AutomationPoints>(
+                turned_by(*curve.points, ClipCurve::range, *curve.length, by));
+        }
+    }
+}
+
+} // namespace
+
 std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tick end, Tempo tempo)
 {
     const ClipReach reach = reach_of(clip, tempo);
@@ -181,7 +199,18 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
         return clip;
     }
     if (!clip.by_ticks()) {
-        return frames_with_edges(clip, start, end, tempo);
+        auto changed = frames_with_edges(clip, start, end, tempo);
+        if (changed) {
+            const double frames = static_cast<double>(changed->clip->start)
+                                  - static_cast<double>(clip.clip->start);
+            const std::uint32_t rate =
+                clip.clip->audio ? clip.clip->audio->sample_rate() : 48000;
+            turn_curves(*changed,
+                        static_cast<Tick>(std::llround(
+                            frames * static_cast<double>(ClipAutomation::ticks_per_second)
+                            / static_cast<double>(rate))));
+        }
+        return changed;
     }
     TimelineClip changed = clip;
     const Loop loop = loop_of(clip);
@@ -196,6 +225,7 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
     } else {
         changed.clip->end_tick = begins + (end - start);
     }
+    turn_curves(changed, start - clip.position);
     return changed;
 }
 

@@ -136,6 +136,8 @@ public:
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
+    // Of one that it has.
+    [[nodiscard]] SourceIndex source_of(const ModulationSource& source) const noexcept;
     // One that every note has a value of (VOX-2). It needs set_voices().
     SourceIndex add_note_value(const NoteValueSource& source);
     // Makes the Source per voice (VOX-1): a copy for each of `voices`, which must outlive
@@ -209,6 +211,15 @@ public:
     // from that frame of the run. It does until this says otherwise.
     void set_lane_counts(Index destination, bool counts,
                          std::optional<std::size_t> from = std::nullopt) noexcept
+        EVENFLOW_REALTIME;
+    // After add_modulator(): what the clips of its Track have for a Clip Modulation Source.
+    void set_clip_curves(SourceIndex source, const std::vector<AutomationPlayer::OfClip>& clips);
+    [[nodiscard]] bool of_clips(SourceIndex source) const noexcept
+    {
+        return sources_[source].clips.has_value();
+    }
+    // For the next run(), as for a Destination below. Without it, the Source stays where it is.
+    void set_source_parts(SourceIndex source, std::span<const ClipPart> parts) noexcept
         EVENFLOW_REALTIME;
     // For the next run(): what the Track plays in it. Read by then. Without it, that stays where
     // it was.
@@ -369,6 +380,14 @@ private:
         std::optional<StepSequencerPlayer> sequencer{};
         std::optional<RandomPlayer> random{};
         std::optional<FollowerPlayer> follower{};
+        std::optional<AutomationPlayer> clips{};
+        std::span<const ClipPart> parts{}; // for the next run
+        // What it was at last by the clips, and what is left of that when another takes over.
+        ClipId by_clip{};
+        double by_clips = 0.0;
+        bool had_curve = false;
+        double clips_left = 0.0;
+        GainRamp clips_leaving{};
         // A Modulator's settings, as compiled, and its own Destinations: its Level,
         // its Bias, and its kind's settings.
         std::optional<Lfo> settings{};
@@ -650,6 +669,9 @@ private:
         EVENFLOW_REALTIME;
     void run_random(Source& source, double* values, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
+    // What the clips have for it, into `values`; it leaves for each part that starts anew.
+    void run_clips(Source& source, double* values, std::size_t frames,
+                   std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // One that is per voice: its copies, then what is heard of them (VOX-4).
     void run_voices(Source& source, std::size_t frames, const ModulationTime& time,
                     std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;

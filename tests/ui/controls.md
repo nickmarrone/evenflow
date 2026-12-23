@@ -396,6 +396,7 @@ says "None:" and why.
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
 | A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
+| Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ Source` and `+ Add` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
 
 ## The pictures of a Source (`source_displays`)

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <variant>
 
 namespace evenflow::engine {
@@ -36,25 +37,34 @@ struct Course {
     }
 };
 
+// What starts behind its loop begins with that.
+Course from_loop(Course course) noexcept EVENFLOW_REALTIME
+{
+    if (course.loops && course.start >= course.end) {
+        course.start = course.loop_begin;
+    }
+    return course;
+}
+
 Course course_of(const ClipNode& clip, const TransportBlock& block,
                  double seconds_per_frame) noexcept EVENFLOW_REALTIME
 {
     const double by_tempo = block.rate().ticks_per_sample();
     if (const auto* const notes = std::get_if<MidiClipNode>(&clip.content)) {
-        return {.start = static_cast<double>(notes->start),
+        return from_loop({.start = static_cast<double>(notes->start),
                 .end = static_cast<double>(notes->segment_end()),
                 .loops = notes->loop && notes->loop_end > notes->loop_begin,
                 .loop_begin = static_cast<double>(notes->loop_begin),
                 .per_frame = block.playing() ? by_tempo : 0.0,
-                .notes = true};
+                .notes = true});
     }
     const AudioClipNode& audio = *std::get_if<AudioClipNode>(&clip.content);
     if (const StretchPlan* const plan = audio.settings.stretch) {
-        return {.start = plan->start_tick,
+        return from_loop({.start = plan->start_tick,
                 .end = plan->loop ? plan->loop_end_tick : plan->end_tick,
                 .loops = plan->loop && plan->loop_end_tick > plan->loop_start_tick,
                 .loop_begin = plan->loop_start_tick,
-                .per_frame = by_tempo};
+                .per_frame = by_tempo});
     }
     const double per_frame =
         static_cast<double>(ClipAutomation::ticks_per_second) * seconds_per_frame;
@@ -76,6 +86,40 @@ double round_loop(double place, const Course& course) noexcept EVENFLOW_REALTIME
            + std::max(std::fmod(place - course.loop_begin + early, pass) - early, 0.0);
 }
 
+// Has `put` take the part piece by piece.
+template <typename Put>
+void put_pieces(const ClipPart& whole, const ClipNode& run, double per_frame,
+                const Put& put) noexcept EVENFLOW_REALTIME
+{
+    const double early = per_frame * slack;
+    const auto after = [&](double since) noexcept EVENFLOW_REALTIME {
+        return std::upper_bound(run.pieces.begin(), run.pieces.end(), since + early,
+                                [](double at, const ClipPiece& piece) noexcept
+                                    EVENFLOW_REALTIME { return at < piece.from; });
+    };
+    ClipPart part = whole;
+    for (std::size_t left = whole.frames; left > 0;) {
+        const auto next = after(part.since);
+        const ClipPiece& piece = next == run.pieces.begin() ? *next : *(next - 1);
+        part.frames = left;
+        if (next != run.pieces.end() && per_frame > 0.0) {
+            const double until = std::ceil((next->from - part.since) / per_frame - slack);
+            if (until < static_cast<double>(left)) {
+                part.frames = std::max<std::size_t>(static_cast<std::size_t>(until), 1);
+            }
+        }
+        ClipPart own = part;
+        own.clip = piece.clip;
+        own.since -= piece.start;
+        put(own);
+        const double on = static_cast<double>(part.frames) * per_frame;
+        part.place += on; // inside the loop once it is played
+        part.since += on;
+        part.starts = false;
+        left -= part.frames;
+    }
+}
+
 } // namespace
 
 void ClipPlaces::nudge(const Into& into, double by) noexcept EVENFLOW_REALTIME
@@ -85,7 +129,7 @@ void ClipPlaces::nudge(const Into& into, double by) noexcept EVENFLOW_REALTIME
 
 std::span<const ClipPart>
 ClipPlaces::parts(const ClipPlayer& player, const TransportBlock& block,
-                  std::span<const ClipNode> clips, std::size_t first, std::size_t frames,
+                  const TrackClips& clips, std::size_t first, std::size_t frames,
                   double seconds_per_frame, std::span<ClipPart> into) noexcept EVENFLOW_REALTIME
 {
     const std::span<const ClipPlayer::Change> changes = player.changes();
@@ -113,6 +157,7 @@ ClipPlaces::parts(const ClipPlayer& player, const TransportBlock& block,
                 since_ += same ? place - place_ : place - course.start - since_;
                 place_ = place;
                 over_ = false;
+                starts_ = true;
             }
         }
         if (nudged_ && node != nullptr) {
@@ -123,6 +168,7 @@ ClipPlaces::parts(const ClipPlayer& player, const TransportBlock& block,
             }
             place_ = round_loop(course.start + far, course);
             over_ = false;
+            starts_ = true;
         }
         nudged_.reset();
     }
@@ -147,14 +193,20 @@ ClipPlaces::parts(const ClipPlayer& player, const TransportBlock& block,
                 over_ = true;
             }
         }
-        put({.frames = sounds,
-             .clip = clip_,
-             .place = place_,
-             .since = since_,
-             .per_frame = course.per_frame,
-             .loops = course.loops,
-             .loop_begin = course.loop_begin,
-             .loop_end = course.end});
+        ClipPart part{.frames = sounds,
+                      .clip = clip_,
+                      .starts = std::exchange(starts_, false),
+                      .place = place_,
+                      .since = since_,
+                      .per_frame = course.per_frame,
+                      .loops = course.loops,
+                      .loop_begin = course.loop_begin,
+                      .loop_end = course.end};
+        if (node->pieces.empty()) {
+            put(part);
+        } else {
+            put_pieces(part, *node, course.per_frame, put);
+        }
         put({.frames = by - sounds});
         const double on = static_cast<double>(sounds) * course.per_frame;
         since_ += on;
@@ -184,6 +236,7 @@ ClipPlaces::parts(const ClipPlayer& player, const TransportBlock& block,
         }
         place_ = round_loop(course.start + since_, course);
         over_ = false;
+        starts_ = true;
     }
     go(end - at);
     return into.first(count);

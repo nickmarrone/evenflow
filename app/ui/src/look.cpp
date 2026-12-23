@@ -38,6 +38,7 @@ Colour source_colour(Source source) noexcept
     case Source::sequencer: return rgb(0xff8fd6);
     case Source::follower: return rgb(0xb6f06a);
     case Source::random: return rgb(0xc9a2ff);
+    case Source::clip_modulation: return rgb(0x4fe0c8);
     case Source::macro: return rgb(0xffd27a);
     case Source::note: break;
     }

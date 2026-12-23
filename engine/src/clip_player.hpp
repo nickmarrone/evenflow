@@ -28,6 +28,14 @@
 namespace evenflow::engine {
 
 // A clip a Track can play. Immutable once compiled.
+// One of the clips that a run of the Timeline is made of (TimelineRun), for the curves of each.
+// In the ticks of ClipCurve, counted from where the run starts.
+struct ClipPiece {
+    ClipId clip{};
+    double from = 0.0; // the first of them, 0
+    double start = 0.0; // where the clip itself does, which a crossfade may come before
+};
+
 struct ClipNode {
     ClipId id{};
     // An inactive clip does not play when launched (AUD-46).
@@ -40,6 +48,8 @@ struct ClipNode {
     std::variant<AudioClipNode, MidiClipNode> content;
     // Set once all of the track's clips are there (compile_next_actions()).
     NextActionNode next{};
+    // On the Timeline only, if any of them has a curve.
+    std::vector<ClipPiece> pieces{};
 };
 
 class TimelineRuns;
@@ -209,7 +219,7 @@ public:
     [[nodiscard]] const std::optional<Reached>& reached() const noexcept { return reached_; }
     // Where it is in its clip in the `frames` frames from `first`: see ClipPlaces::parts().
     [[nodiscard]] std::span<const ClipPart>
-    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+    parts(const TransportBlock& block, const TrackClips& clips, std::size_t first,
           std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
         EVENFLOW_REALTIME
     {

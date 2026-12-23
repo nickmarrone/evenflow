@@ -37,6 +37,12 @@ struct CrossfadedClip {
 [[nodiscard]] std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips,
                                                           Tempo tempo);
 
+// The clips of `timeline` that `joined` is made of, of which `placed` is what is heard, with
+// crossfades. None if they have no curve (CLM-1).
+[[nodiscard]] std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
+                                               const TimelineClip& joined,
+                                               const TimelineClip& placed, Tempo tempo);
+
 // One of those, to be played from `start`.
 struct TimelineRun {
     static constexpr Tick by_itself = std::numeric_limits<Tick>::max();

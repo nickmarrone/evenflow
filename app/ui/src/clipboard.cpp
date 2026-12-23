@@ -151,6 +151,11 @@ std::string Clipboard::paste_modulator(engine::ModulatorId modulator)
     } else if (const ChainModel::View view = chain_.view(); view.shown) {
         owner = view.target.track;
     }
+    if (held_->from.modulator(modulator).of_clips()
+        && (owner.stack || !owner.track
+            || !session_.project().can_add_clip_modulation(*owner.track))) {
+        return "Clip Modulation goes on an Audio or MIDI Track, up to 8 of them.";
+    }
     return session_.editor().edit("Paste " + holds(), [&] {
         pasted_modulator_ = session_.project().paste_modulator(held_->from, modulator, owner);
     });

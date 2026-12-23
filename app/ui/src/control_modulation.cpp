@@ -23,6 +23,7 @@ look::Source source_kind(const engine::Project& project, const engine::Modulatio
            : modulator->step_sequencer() != nullptr ? look::Source::sequencer
            : modulator->follower() != nullptr       ? look::Source::follower
            : modulator->random() != nullptr         ? look::Source::random
+           : modulator->of_clips()                  ? look::Source::clip_modulation
                                                     : look::Source::lfo;
 }
 

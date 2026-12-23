@@ -81,6 +81,9 @@ constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "hold", .name = "Hold", .type = EffectSetting::Type::flag},
 }};
 
+constexpr std::array<EffectSetting, 2> clip_modulation_settings{
+    {lfo_settings[ModulatorSetting::level], lfo_settings[ModulatorSetting::bias]}};
+
 constexpr std::array<EffectSettingChoice, envelope_mode_words.size()> mode_choices{{
     {.word = "held", .name = "Held"},
     {.word = "once", .name = "Once"},
@@ -318,6 +321,7 @@ const char* modulator_kind_word(const ModulatorKind& kind) noexcept
            : std::holds_alternative<StepSequencer>(kind) ? "step_sequencer"
            : std::holds_alternative<Follower>(kind)      ? "follower"
            : std::holds_alternative<RandomModulator>(kind) ? "random"
+           : std::holds_alternative<ClipModulation>(kind)  ? "clip_modulation"
                                                            : "lfo";
 }
 
@@ -327,6 +331,7 @@ char modulator_letter(const ModulatorKind& kind) noexcept
            : std::holds_alternative<StepSequencer>(kind) ? 'Q'
            : std::holds_alternative<Follower>(kind)      ? 'F'
            : std::holds_alternative<RandomModulator>(kind) ? 'R'
+           : std::holds_alternative<ClipModulation>(kind)  ? 'C'
                                                            : 'L';
 }
 
@@ -336,6 +341,7 @@ const char* modulator_kind_name(const ModulatorKind& kind) noexcept
            : std::holds_alternative<StepSequencer>(kind) ? "Sequencer"
            : std::holds_alternative<Follower>(kind)      ? "Follower"
            : std::holds_alternative<RandomModulator>(kind) ? "Random"
+           : std::holds_alternative<ClipModulation>(kind)  ? "Clip Modulation"
                                                            : "LFO";
 }
 
@@ -369,6 +375,9 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
     }
     if (std::holds_alternative<RandomModulator>(kind)) {
         return random_settings;
+    }
+    if (std::holds_alternative<ClipModulation>(kind)) {
+        return clip_modulation_settings;
     }
     return lfo_settings;
 }
@@ -450,7 +459,11 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
         default: return 0.0;
         }
     }
-    const Lfo& lfo = std::get<Lfo>(modulator.kind);
+    const Lfo* const found = modulator.lfo();
+    if (found == nullptr) {
+        return 0.0;
+    }
+    const Lfo& lfo = *found;
     switch (setting) {
     case LfoSetting::waveform: return place_of(lfo_waveform_words, lfo.waveform);
     case LfoSetting::rate: return lfo.rate_hz;

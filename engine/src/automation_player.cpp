@@ -133,6 +133,9 @@ void AutomationPlayer::run(std::size_t frames, std::span<const ClipPart> parts,
         const double last = own ? static_cast<double>(*own) : part.loop_end;
         const double early = part.per_frame * clip_slack;
         double at = own ? part.since : part.place;
+        if (own && at < 0.0) { // before the clip's own start
+            at += last * std::ceil(-at / last);
+        }
         while (left > 0) {
             std::size_t count = left;
             if (goes_round) {

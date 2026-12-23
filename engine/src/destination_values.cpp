@@ -158,6 +158,9 @@ bool clamp_travel(double* travel, std::size_t frames) noexcept EVENFLOW_REALTIME
     return beyond != 0;
 }
 
+// What a curve differs by from one clip to the next is no step if it is less.
+constexpr double least_step = 0.01;
+
 } // namespace
 
 // ---- Compiling ----------------------------------------------------------------
@@ -194,6 +197,9 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
         source.sample_rate = sample_rate;
         source.ticks_per_bar = ticks_per_bar;
     }
+    if (modulator.of_clips()) {
+        source.clips.emplace(std::vector<AutomationPlayer::OfClip>{}, ClipCurve::range);
+    }
     source.ticks_per_bar = ticks_per_bar;
     source.trigger = modulator.trigger;
     if (!source.trigger.track) {
@@ -217,10 +223,22 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
     return sources_.size() - 1;
 }
 
+void DestinationValues::set_clip_curves(SourceIndex source,
+                                        const std::vector<AutomationPlayer::OfClip>& clips)
+{
+    sources_[source].clips.emplace(clips, ClipCurve::range);
+}
+
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source)
 {
     sources_.push_back({.id = source, .unipolar = is_unipolar(source)});
     return sources_.size() - 1;
+}
+
+DestinationValues::SourceIndex
+DestinationValues::source_of(const ModulationSource& source) const noexcept
+{
+    return find_from(sources_, source, 0);
 }
 
 bool DestinationValues::has(const ModulationSource& source) const noexcept
@@ -749,6 +767,9 @@ void DestinationValues::Source::reserve_block(std::size_t frames)
         position = 0;
         known = 0;
     }
+    if (clips) {
+        clips->reserve(0, frames);
+    }
     if (!copies.empty() && voice_room < frames) {
         voiced.assign(copies.size() * frames, 0.0);
         voice_room = frames;
@@ -828,6 +849,13 @@ void DestinationValues::set_clip_parts(Index destination,
     }
 }
 
+void DestinationValues::set_source_parts(SourceIndex source,
+                                         std::span<const ClipPart> parts) noexcept
+    EVENFLOW_REALTIME
+{
+    sources_[source].parts = parts;
+}
+
 void DestinationValues::set_output(SourceIndex source, const double* output) noexcept
     EVENFLOW_REALTIME
 {
@@ -848,8 +876,10 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
     if (source.notes != nullptr) {
         run_voices(source, frames, time, ramp_frames);
     } else if (source.lfo || source.envelope || source.sequencer || source.random
-               || source.follower) {
-        if (source.follower) {
+               || source.follower || source.clips) {
+        if (source.clips) {
+            run_clips(source, raw_.data(), frames, ramp_frames);
+        } else if (source.follower) {
             run_follower(source, raw_.data(), frames);
         } else if (source.sequencer) {
             ModulationTime own = time;
@@ -984,6 +1014,41 @@ void DestinationValues::run_envelope(Source& source, double* values, std::size_t
                             }
                             envelope.run({values + from, to - from});
                         });
+}
+
+void DestinationValues::run_clips(Source& source, double* values, std::size_t frames,
+                                  std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    AutomationPlayer& clips = *source.clips;
+    const bool edited = !clips.goes_on();
+    const std::span<const ClipPart> parts = std::exchange(source.parts, {});
+    clips.run(frames, parts, ramp_frames);
+    // Up to where the part goes, and which clip's it is.
+    std::size_t part_end = parts.empty() ? frames : 0;
+    std::size_t next = 0;
+    for (std::size_t n = 0; n < frames; ++n) {
+        bool another = n == 0 && edited;
+        while (n >= part_end && next < parts.size()) {
+            const ClipPart& part = parts[next];
+            another = another || part.starts || part.clip != source.by_clip;
+            source.by_clip = part.clip;
+            part_end += part.frames;
+            ++next;
+        }
+        const AutomationPlayer::Moment moment = clips.ago(frames - n);
+        const double value = moment.counts ? 2.0 * moment.travel - 1.0 : 0.0;
+        another = another || moment.counts != source.had_curve;
+        source.had_curve = moment.counts;
+        if (another && std::abs(value - source.by_clips) > least_step) {
+            // From one to the other in a ramp (CLM-3).
+            source.clips_left = source.by_clips;
+            source.clips_leaving = {};
+            source.clips_leaving.set_target(1.0, 0);
+            source.clips_leaving.set_target(0.0, ramp_frames);
+        }
+        source.by_clips = value + source.clips_leaving.next() * (source.clips_left - value);
+        values[n] = source.by_clips;
+    }
 }
 
 void DestinationValues::run_sequencer(Source& source, double* values, std::size_t frames) noexcept
@@ -1512,6 +1577,14 @@ void DestinationValues::Source::take_over_from(const Source& previous) noexcept
     }
     if (envelope && previous.envelope) {
         envelope->take_over_from(*previous.envelope);
+    }
+    if (clips && previous.clips) {
+        clips->take_over_from(*previous.clips);
+        by_clip = previous.by_clip;
+        by_clips = previous.by_clips;
+        had_curve = previous.had_curve;
+        clips_left = previous.clips_left;
+        clips_leaving = previous.clips_leaving;
     }
     if (sequencer && previous.sequencer) {
         sequencer->take_over_from(*previous.sequencer);

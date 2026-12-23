@@ -40,13 +40,8 @@ double travel_at(const AutomationPoints& points, const DestinationRange& range, 
     return start + bent(part, from.curve) * (travel(*next) - start);
 }
 
-std::optional<std::string> points_refusal(const Project& project,
-                                          const ModulationDestination& destination,
-                                          const AutomationPoints& points)
+std::optional<std::string> order_refusal(const AutomationPoints& points)
 {
-    if (!can_be_automated(destination)) {
-        return "the pitch of a voice cannot be automated";
-    }
     for (std::size_t n = 0; n < points.size(); ++n) {
         const AutomationPoint& point = points[n];
         if (point.tick < 0) {
@@ -63,6 +58,21 @@ std::optional<std::string> points_refusal(const Project& project,
               && point.curve <= AutomationPoint::max_curve)) {
             return "a point's curve is from -1 to 1";
         }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> points_refusal(const Project& project,
+                                          const ModulationDestination& destination,
+                                          const AutomationPoints& points)
+{
+    if (!can_be_automated(destination)) {
+        return "the pitch of a voice cannot be automated";
+    }
+    if (auto refused = order_refusal(points)) {
+        return refused;
+    }
+    for (const AutomationPoint& point : points) {
         if (range_end_refusal(project, destination, point.value)) {
             return "a point's value is one that its parameter can have";
         }

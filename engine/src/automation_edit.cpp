@@ -495,4 +495,25 @@ AutomationPoints converted(AutomationPoints points, const DestinationRange& from
     return points;
 }
 
+AutomationPoints turned_by(const AutomationPoints& points, const DestinationRange& range,
+                           Tick length, Tick by)
+{
+    by = ((by % length) + length) % length;
+    if (by == 0) {
+        return points;
+    }
+    AutomationPoints turned = part_of(points, range, by, length);
+    // The last of them has nothing to go on to, and holds; one where the other part begins makes
+    // room for that.
+    turned.back().hold = turned.back().hold || turned.back().tick < length - by;
+    if (turned.size() > 1 && turned[turned.size() - 2].tick == length - by) {
+        turned.pop_back();
+    }
+    for (AutomationPoint point : part_of(points, range, 0, by)) {
+        point.tick += length - by;
+        turned.push_back(point);
+    }
+    return turned;
+}
+
 } // namespace evenflow::engine

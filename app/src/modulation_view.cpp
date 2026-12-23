@@ -586,6 +586,7 @@ std::optional<ModulationView::SelectedModulator> ModulationView::selected_modula
     look_in(view_.sequencers);
     look_in(view_.followers);
     look_in(view_.randoms);
+    look_in(view_.clip_modulations);
     return found;
 }
 
@@ -918,8 +919,13 @@ void ModulationView::show_move_menu()
     }
     juce::Component::SafePointer<ModulationView> self(this);
     juce::PopupMenu menu;
+    if (shown->modulator->of_clips()) {
+        menu.addSectionHeader("Its curves are in this track's clips");
+    }
     for (const auto& owner : view_.owners) {
-        menu.addItem(utf8(owner.name), owner.target != shown->target, owner.target == shown->target,
+        menu.addItem(utf8(owner.name),
+                     owner.target != shown->target && !shown->modulator->of_clips(),
+                     owner.target == shown->target,
                      [self, target = shown->target, id = shown->id, to = owner.target] {
                          if (self != nullptr) {
                              self->done(self->model_.move_modulator(target, id, to));
@@ -983,6 +989,14 @@ void add_modulator_items(juce::PopupMenu& menu, juce::Component& owner, Modulati
                 done((model.*what)(target));
             }
         });
+    }
+    if (model.takes_clip_modulation(target)) {
+        menu.addItem("Clip Modulation", model.can_add_clip_modulation(target), false,
+                     [self, &model, target, done] {
+                         if (self != nullptr) {
+                             done(model.add_clip_modulation(target));
+                         }
+                     });
     }
 }
 

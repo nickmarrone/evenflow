@@ -1181,10 +1181,12 @@ private:
     struct ClipLink {
         TrackNode* track = nullptr;
         std::vector<DestinationValues::Index> places;
+        // Its Clip Modulation Sources (CLM-1).
+        std::vector<DestinationValues::SourceIndex> sources;
         std::vector<ClipPart> parts;
     };
     std::vector<ClipLink> clip_links_;
-    void link_clip_automation(const Project& project);
+    void link_clips(const Project& project);
     // Tells each whether it counts in the `frames` from `first` on. The tracks' clips have
     // begun the block.
     void let_lanes_count(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;

@@ -142,6 +142,34 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Temp
     return joined;
 }
 
+std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
+                                 const TimelineClip& joined, const TimelineClip& placed,
+                                 Tempo tempo)
+{
+    const Tick end = joined.end(tempo);
+    std::vector<ClipPiece> pieces;
+    bool curves = false;
+    for (const TimelineClip& one : timeline) {
+        const bool first = one.id() == joined.id();
+        if (!first && (pieces.empty() || !sounds(one) || one.position >= end)) {
+            continue;
+        }
+        // What plays by its frames is as far on as those say, whatever the tempo.
+        const double start =
+            one.by_ticks()
+                ? static_cast<double>(one.position - placed.position)
+                : (static_cast<double>(one.clip->start) - static_cast<double>(placed.clip->start))
+                      * static_cast<double>(ClipAutomation::ticks_per_second)
+                      / static_cast<double>(one.clip->audio->sample_rate());
+        pieces.push_back({.clip = one.id(), .from = first ? 0.0 : start, .start = start});
+        curves = curves || !(one.clip ? one.clip->curves : one.midi_clip->curves).empty();
+    }
+    if (!curves) {
+        pieces.clear();
+    }
+    return pieces;
+}
+
 std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips, Tempo tempo)
 {
     std::vector<CrossfadedClip> all;

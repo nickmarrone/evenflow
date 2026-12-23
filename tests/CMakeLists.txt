@@ -50,6 +50,7 @@ add_executable(evenflow_tests
     app/envelope_model_test.cpp
     app/random_model_test.cpp
     app/sequencer_model_test.cpp
+    app/clip_modulation_model_test.cpp
     app/follower_model_test.cpp
     app/milestone_2_project_test.cpp
     app/modulation_model_test.cpp
@@ -106,6 +107,7 @@ add_executable(evenflow_tests
     engine/automation_edit_test.cpp
     engine/automation_playback_test.cpp
     engine/clip_automation_test.cpp
+    engine/clip_modulation_test.cpp
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
     engine/pitch_gate_device_test.cpp

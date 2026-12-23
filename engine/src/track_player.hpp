@@ -200,7 +200,7 @@ public:
 
     // See ClipPlayer.
     [[nodiscard]] std::span<const ClipPart>
-    parts(const TransportBlock& block, std::span<const ClipNode> clips, std::size_t first,
+    parts(const TransportBlock& block, const TrackClips& clips, std::size_t first,
           std::size_t frames, double seconds_per_frame, std::span<ClipPart> into) noexcept
         EVENFLOW_REALTIME
     {

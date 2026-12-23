@@ -66,4 +66,9 @@ enum class AutomationShape : std::uint8_t {
 [[nodiscard]] AutomationPoints converted(AutomationPoints points, const DestinationRange& from,
                                          const DestinationRange& to);
 
+// Points that go round in `length` ticks, as they are from `by` ticks on: what was at `by` is
+// at 0.
+[[nodiscard]] AutomationPoints turned_by(const AutomationPoints& points,
+                                         const DestinationRange& range, Tick length, Tick by);
+
 } // namespace evenflow::engine

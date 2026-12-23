@@ -179,6 +179,8 @@ struct AudioClip {
 
     // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
     std::vector<ClipAutomation> automation{};
+    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
+    std::vector<ClipCurve> curves{};
 
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
@@ -250,6 +252,8 @@ struct MidiClip {
     std::optional<TimeSignature> time_signature{};
     // Clip Automation (CLA-1), at most one for each Destination. Only in a Slot.
     std::vector<ClipAutomation> automation{};
+    // For the Clip Modulation Sources of its Track (CLM-1), at most one for each.
+    std::vector<ClipCurve> curves{};
 
     // Where the region ends: `end`, or the clip's length.
     [[nodiscard]] Tick region_end() const noexcept { return end.value_or(length); }
@@ -1583,7 +1587,19 @@ public:
                              AutomationPoints points,
                              std::optional<Tick> length = std::nullopt);
     [[nodiscard]] const std::vector<ClipAutomation>& clip_automation(ClipId clip) const;
-    // Whether any clip has some for the Destination.
+    // Gives the clip, in a Slot or on the Timeline, these points for a Clip Modulation Source of
+    // its own Track (CLM-1) in place of what it had; none takes them away. Their values are from
+    // -1 to 1. The `length` is as in set_clip_automation().
+    void set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints points,
+                        std::optional<Tick> length = std::nullopt);
+    [[nodiscard]] const std::vector<ClipCurve>& clip_curves(ClipId clip) const;
+    // The Track's Sources of that kind, in their order.
+    [[nodiscard]] std::vector<ModulatorId> clip_modulation(TrackId track) const;
+    // Whether one can still be added there: to an Audio or MIDI Track with fewer than
+    // ClipModulation::most.
+    [[nodiscard]] bool can_add_clip_modulation(TrackId track) const noexcept;
+    ModulatorId add_clip_modulation(TrackId track);
+    // Whether any clip has Clip Automation for the Destination.
     [[nodiscard]] bool has_clip_automation(const ModulationDestination& destination) const noexcept;
 
     // ---- Controls in Perform (PRJ-43) ---------------------------------------
@@ -1687,9 +1703,14 @@ private:
     // The clip in the Slot has come from another Track: its Clip Automation is of the same
     // settings here, without that of what this Track does not have (CLA-6).
     void settle_clip_automation(Slot& slot, TrackId track);
-    // The clip's Clip Automation, with what is not in the document any more or no longer on the
-    // Track left out.
+    // Leaves out of all clips the Clip Automation and the curves of what is not in the document
+    // any more, or no longer on their Track.
     void drop_loose_clip_automation();
+    // Clip Modulation stays on an Audio or MIDI Track with room for it: throws otherwise.
+    void require_room(const ModulatorKind& kind, const ModulatorOwner& owner) const;
+    // The curves are of the Track's own Sources, as those of a clip that has come to it: in
+    // their order, with those that are missing added (CLM-4).
+    void settle_clip_curves(std::vector<ClipCurve>& curves, TrackId track);
     // Copies the Lanes that `copy_of` gives another Destination, which has none yet.
     void copy_lanes(const std::vector<AutomationLane>& originals,
                     const std::function<std::optional<ModulationDestination>(

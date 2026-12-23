@@ -749,9 +749,12 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         let_lanes_count(first, frames);
         for (ClipLink& link : clip_links_) {
             const std::span<const ClipPart> parts = link.track->playing.player.parts(
-                transport, link.track->clips, first, frames, seconds_per_frame, link.parts);
+                transport, link.track->all_clips(), first, frames, seconds_per_frame, link.parts);
             for (const DestinationValues::Index place : link.places) {
                 destinations_.set_clip_parts(place, parts);
+            }
+            for (const DestinationValues::SourceIndex source : link.sources) {
+                destinations_.set_source_parts(source, parts);
             }
         }
     }
@@ -801,7 +804,7 @@ void RenderGraph::let_lanes_count(std::size_t first, std::size_t frames) noexcep
     }
 }
 
-void RenderGraph::link_clip_automation(const Project& project)
+void RenderGraph::link_clips(const Project& project)
 {
     for (const Track& track : project.tracks()) {
         std::vector<std::pair<ModulationDestination, std::vector<AutomationPlayer::OfClip>>> all;
@@ -823,11 +826,34 @@ void RenderGraph::link_clip_automation(const Project& project)
                                          .length = automation.length});
             }
         }
-        TrackNode* const node = all.empty() ? nullptr : find(track.id);
+        const std::vector<ModulatorId> sources = project.clip_modulation(track.id);
+        TrackNode* const node = all.empty() && sources.empty() ? nullptr : find(track.id);
         if (node == nullptr) {
             continue;
         }
-        ClipLink link{.track = node, .places = {}, .parts = {}};
+        ClipLink link{.track = node, .places = {}, .sources = {}, .parts = {}};
+        for (const ModulatorId id : sources) {
+            std::vector<AutomationPlayer::OfClip> curves;
+            const auto add = [&curves, id](const auto& holder) {
+                if (!holder.clip && !holder.midi_clip) {
+                    return;
+                }
+                const std::vector<ClipCurve>& own =
+                    holder.clip ? holder.clip->curves : holder.midi_clip->curves;
+                const auto curve = std::ranges::find(own, id, &ClipCurve::source);
+                if (curve != own.end()) {
+                    curves.push_back(
+                        {.points = curve->points,
+                         .clip = holder.clip ? holder.clip->id : holder.midi_clip->id,
+                         .length = curve->length});
+                }
+            };
+            std::ranges::for_each(track.slots, add);
+            std::ranges::for_each(track.timeline, add);
+            const DestinationValues::SourceIndex source = destinations_.source_of(id);
+            destinations_.set_clip_curves(source, curves);
+            link.sources.push_back(source);
+        }
         for (const auto& [destination, clips] : all) {
             const auto places = destinations_.add_clip_automation(destination, clips);
             link.places.insert(link.places.end(), places.begin(), places.end());
@@ -2203,8 +2229,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 add_clip(*slot.clip, audio_of(*slot.clip));
             }
         }
-        for (const CrossfadedClip& crossfaded :
-             with_crossfades(joined_clips(track.timeline, project.tempo()), project.tempo())) {
+        const std::vector<TimelineClip> joined = joined_clips(track.timeline, project.tempo());
+        const std::vector<CrossfadedClip> crossfades = with_crossfades(joined, project.tempo());
+        for (std::size_t n = 0; n < crossfades.size(); ++n) {
+            const CrossfadedClip& crossfaded = crossfades[n];
             const TimelineClip& placed = crossfaded.clip;
             TimelineRun run;
             run.crossfade = crossfaded.over;
@@ -2244,6 +2272,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             if (audio == nullptr || audio->settings.stretch != nullptr) {
                 run.end = placed.position + placed.plays_for();
             }
+            run.clip.pieces = pieces_of(track.timeline, joined[n], placed, project.tempo());
             node.timeline.add(std::move(run));
         }
         node.timeline.finish();
@@ -2369,7 +2398,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
-    link_clip_automation(project);
+    link_clips(project);
     set_uses();
     wire_followers(followers);
     follow_modulated_levels();
