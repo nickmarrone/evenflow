@@ -19,6 +19,14 @@ inline constexpr int card_margin = 12;     // around what is on a card, and betw
 inline constexpr int card_least_height = 214; // the head and five settings
 inline constexpr int card_picture_height = 128;
 
+// A part that folds out at the right of a card, such as a sidechain, with settings of its own.
+struct CardFold {
+    bool folded = false;
+    std::size_t settings = 0;
+    friend bool operator==(const CardFold&, const CardFold&) = default;
+};
+inline constexpr int card_fold_width = 34; // of one that is folded
+
 // What a card has to show.
 struct CardContent {
     bool folded = false;
@@ -27,7 +35,13 @@ struct CardContent {
     int least = 0;          // the width its head needs
     int picture = 0;        // the least width of its picture; 0 for none
     bool picture_always = false; // it works by its picture, which stands left of the settings
-    std::vector<int> folds{}; // the widths of the parts that fold out at its right
+    std::vector<CardFold> folds{}; // from left to right
+    friend bool operator==(const CardContent&, const CardContent&) = default;
+};
+
+struct FoldPlan {
+    FrameArea area;
+    std::vector<FrameArea> settings; // none while it is folded
 };
 
 // Where things are on it, from the card's own corner. All the settings always have a
@@ -37,7 +51,7 @@ struct CardPlan {
     FrameArea buttons;
     FrameArea picture; // empty while there is no room for it
     std::vector<FrameArea> settings; // in columns, from top to bottom
-    std::vector<FrameArea> folds;
+    std::vector<FoldPlan> folds;
 };
 [[nodiscard]] CardPlan card_plan(const CardContent& content, int height);
 

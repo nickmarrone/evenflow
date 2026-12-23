@@ -29,7 +29,9 @@ void check_plan(const CardPlan& plan, int height)
         }
     }
     all.insert(all.end(), plan.settings.begin(), plan.settings.end());
-    all.insert(all.end(), plan.folds.begin(), plan.folds.end());
+    for (const FoldPlan& fold : plan.folds) {
+        all.push_back(fold.area);
+    }
     for (std::size_t n = 0; n < all.size(); ++n) {
         CAPTURE(n);
         CHECK(all[n].x >= 0);
@@ -50,10 +52,17 @@ TEST_CASE("Every setting of an open card has a place, at any height", "[app][UI-
         for (int height = card_least_height; height <= 900; height += 50) {
             CAPTURE(settings, height);
             const CardContent content{.settings = settings, .buttons = 104, .least = 300,
-                                      .picture = 290, .folds = {174}};
+                                      .picture = 290, .folds = {{.folded = false, .settings = 9}, {.folded = true, .settings = 4}}};
             const CardPlan plan = card_plan(content, height);
             CHECK(plan.settings.size() == settings);
-            CHECK(plan.folds.size() == 1);
+            CHECK(plan.folds.size() == 2);
+            CHECK(plan.folds[0].settings.size() == 9);
+            CHECK(plan.folds[1].settings.empty());
+            for (const FrameArea& one : plan.folds[0].settings) {
+                CHECK(one.x >= plan.folds[0].area.x);
+                CHECK(one.right() <= plan.folds[0].area.right());
+                CHECK(one.bottom() <= plan.folds[0].area.bottom());
+            }
             check_plan(plan, height);
         }
     }

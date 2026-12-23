@@ -3,6 +3,7 @@
 #include <evenflow/app/chain_layout.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace evenflow::app {
 
@@ -63,16 +64,29 @@ CardPlan card_plan(const CardContent& content, int height)
     }
     x += columns * (card_cell_width + card_margin);
     int folds = 0;
-    for (const int fold : content.folds) {
-        folds += fold + card_gap;
+    const int fold_top = card_head_height + 2;
+    const int fold_height = std::max(0, height - fold_top - card_gap);
+    for (const CardFold& fold : content.folds) {
+        FoldPlan one;
+        one.area = {0, fold_top, card_fold_width, fold_height};
+        if (!fold.folded) { // laid out as a card is
+            CardPlan inside_it = card_plan({.settings = fold.settings}, fold_height);
+            one.area.width = inside_it.width;
+            one.settings = std::move(inside_it.settings);
+        }
+        folds += one.area.width + card_gap;
+        plan.folds.push_back(std::move(one));
     }
     // The parts that fold out stand at the right end, under the head.
     plan.width = std::max(x + folds, content.least);
     int fold_x = plan.width - folds;
-    for (const int fold : content.folds) {
-        plan.folds.push_back({fold_x, card_head_height + 2, fold,
-                              std::max(0, height - card_head_height - 2 - card_gap)});
-        fold_x += fold + card_gap;
+    for (FoldPlan& fold : plan.folds) {
+        fold.area.x = fold_x;
+        for (FrameArea& setting : fold.settings) {
+            setting.x += fold_x;
+            setting.y += fold_top;
+        }
+        fold_x += fold.area.width + card_gap;
     }
     return plan;
 }
