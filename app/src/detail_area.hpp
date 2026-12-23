@@ -85,6 +85,8 @@ private:
     TabButton source_button_{"Source"};
     // While a Source waits for what it is to move (UI-93).
     juce::TextButton cancel_mapping_{"Cancel mapping"};
+    // While a hand holds any control (MOD-25).
+    juce::TextButton release_all_{"Release all"};
     juce::TextButton fill_{"Fill"};
     Edge edge_{*this};
     // The selection the area last followed.

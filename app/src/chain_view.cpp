@@ -1427,7 +1427,8 @@ public:
             x_of(setting(*dragged_, engine::ParametricEqSetting::frequency)),
             y_of(setting(*dragged_, engine::ParametricEqSetting::gain))};
         drag_.start(event, place);
-        pressed_y_ = place.y;
+        pressed_ = place;
+        moved_across_ = moved_along_ = false;
         listen_.setButtonText("Listen " + juce::String(selected_ + 1));
         repaint();
     }
@@ -1437,17 +1438,24 @@ public:
         if (!dragged_) {
             return;
         }
-        using Setting = engine::ParametricEqSetting;
         const std::size_t band = *dragged_;
         const juce::Point<float> place = drag_.move(event);
-        double frequency = hz_of(place.x);
-        double gain = db_of(place.y);
-        double q = setting(band, Setting::q);
+        // Only what the drag moves, so that it takes no more than that over (MOD-24).
+        std::optional<double> frequency;
+        std::optional<double> gain;
+        std::optional<double> q;
         if (event.mods.isCommandDown()) {
             // Ctrl held: up narrows the band, down widens it; where it is stays.
-            frequency = setting(band, Setting::frequency);
-            gain = setting(band, Setting::gain);
-            q = pressed_q_ * std::pow(2.0, static_cast<double>(pressed_y_ - place.y) / 24.0);
+            q = pressed_q_ * std::pow(2.0, static_cast<double>(pressed_.y - place.y) / 24.0);
+        } else {
+            moved_along_ = moved_along_ || place.x != pressed_.x;
+            moved_across_ = moved_across_ || place.y != pressed_.y;
+            if (moved_along_) {
+                frequency = hz_of(place.x);
+            }
+            if (moved_across_) {
+                gain = db_of(place.y);
+            }
         }
         done(model().set_band(target_, device_, band, frequency, gain, q, gesture_));
     }
@@ -1470,8 +1478,8 @@ public:
         tell_band();
         const double q = setting(*band, Setting::q)
                          * std::pow(2.0, static_cast<double>(wheel.deltaY) * 2.5);
-        done(model().set_band(target_, device_, *band, setting(*band, Setting::frequency),
-                              setting(*band, Setting::gain), q, wheel_gesture_));
+        done(model().set_band(target_, device_, *band, std::nullopt, std::nullopt, q,
+                              wheel_gesture_));
     }
 
     void mouseExit(const juce::MouseEvent&) override { wheel_gesture_ = {}; }
@@ -1665,7 +1673,9 @@ private:
     Gesture gesture_;
     Gesture wheel_gesture_;
     double pressed_q_ = 0.71;
-    float pressed_y_ = 0.0f;
+    juce::Point<float> pressed_{}; // where the band was
+    bool moved_along_ = false;
+    bool moved_across_ = false;
     FineDrag drag_;
     bool listening_ = false;
     std::size_t listened_ = 0;

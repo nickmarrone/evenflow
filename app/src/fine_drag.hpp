@@ -17,6 +17,8 @@ public:
         pointer_ = press.position;
         place_ = place;
     }
+    // It has moved by itself since.
+    void shift(juce::Point<float> by) { place_ += by; }
     // At each move: where it is now.
     juce::Point<float> move(const juce::MouseEvent& event, bool can_be_fine = true)
     {

@@ -152,7 +152,7 @@ TEST_CASE("An LFO's settings are set from its row and its panel",
     app.wait_value(cycle, "1/16");
 }
 
-TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][MOD-6][MOD-10]")
+TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][MOD-6][MOD-10][MOD-24][MOD-25]")
 {
     AppWindow app;
     heighten(app);
@@ -164,10 +164,12 @@ TEST_CASE("An LFO is mapped to a Send, which shows what it does", "[ui][SEND-3][
     CHECK_FALSE(app.shows(value));
     map(app, "LFO 1", {"Mixer", "Map Audio 1 send to Return 1"}, "Audio 1: Send to Return 1");
     app.wait_for(value);
-    CHECK(app.part({"Mixer", "slider:Audio 1 send to Return 1"}).enabled);
     app.click(in_view("Audio 1: Send to Return 1 as a Range"));
-    app.wait_until({"Mixer", "slider:Audio 1 send to Return 1"}, "is off",
-                   [](const Part& part) { return !part.enabled; });
+    wait_on(app, in_view("Audio 1: Send to Return 1 as a Range"));
+    // Taken over by hand, and given back.
+    app.set({"Mixer", "slider:Audio 1 send to Return 1"}, "-20");
+    app.click({"Mixer", "Release L1"});
+    app.wait_gone({"Mixer", "Release L1"});
 
     // Both go when the Sends are hidden.
     app.click({"Mixer", "Hide sends"});
@@ -210,11 +212,8 @@ TEST_CASE("An LFO is mapped to the mixer, and the mappings are set",
     app.click(polarity);
     app.wait_value(polarity, "Bipolar");
 
-    // A Range sets the value, so the control is off.
     app.click(in_view("Audio 1: Volume as a Range"));
     wait_on(app, in_view("Audio 1: Volume as a Range"));
-    app.wait_until({"Mixer", "slider:Audio 1 volume"}, "is off",
-                   [](const Part& part) { return !part.enabled; });
     const Path minimum = in_view("slider:Audio 1: Volume minimum");
     const Path maximum = in_view("slider:Audio 1: Volume maximum");
     app.set(minimum, "-30");
@@ -223,14 +222,67 @@ TEST_CASE("An LFO is mapped to the mixer, and the mappings are set",
     app.wait_value(maximum, "-3.0 dB");
     app.click(in_view("Audio 1: Volume as an Offset"));
     wait_on(app, in_view("Audio 1: Volume as an Offset"));
-    app.wait_until({"Mixer", "slider:Audio 1 volume"}, "is on",
-                   [](const Part& part) { return part.enabled; });
 
     app.click(in_view("Remove Audio 1: Pan"));
     app.wait_value(in_view("Destination 2"), "Audio 1: Mute");
     app.wait_gone({"Mixer", "Audio 1 pan now"});
     app.press("ctrl+z");
     app.wait_value(in_view("Destination 3"), "Audio 1: Mute");
+}
+
+TEST_CASE("What a Range sets is taken over by hand and released",
+          "[ui][MOD-5][MOD-24][MOD-25][UI-93]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Delay"});
+    const std::string settings = "component:Effect 1 settings";
+    app.wait_for({"Chain", settings});
+    add_track_lfo(app);
+    const auto drive = [&app](const std::string& destination) {
+        const Path range = in_view(destination + " as a Range");
+        app.click(range);
+        wait_on(app, range);
+        app.set(in_view("slider:" + destination + " minimum"), "110");
+    };
+    map(app, "LFO 1", {"Chain", settings, "Map Feedback"}, "Audio 1: Feedback (Delay)");
+    drive("Audio 1: Feedback (Delay)");
+    map(app, "LFO 1", {"Mixer", "Map Audio 1 mute"}, "Audio 1: Mute", 2);
+    app.click(in_view("Audio 1: Mute as a Range"));
+    wait_on(app, in_view("Audio 1: Mute as a Range"));
+    show_chain(app);
+
+    CHECK_FALSE(app.shows({"Release all"}));
+    const Path feedback{"Chain", settings, "slider:Feedback"};
+    const Path release{"Chain", settings, "Release Feedback"};
+    app.set(feedback, "60");
+    app.wait_for(release);
+    app.wait_value(feedback, "60%");
+    app.wait_for({"Release all"});
+    // It stays there, and is no step to undo.
+    app.press("ctrl+z");
+    app.wait_for(release);
+    app.wait_value(feedback, "60%");
+    app.press("ctrl+shift+z");
+    app.click(release);
+    app.wait_gone(release);
+    app.wait_gone({"Release all"});
+
+    // The mouse takes it over from where it is, and a button without a slider too.
+    app.drag(feedback, 30, 0);
+    app.wait_for(release);
+    app.click({"Mixer", "button:Audio 1 mute"});
+    app.wait_for({"Mixer", "Release L1"});
+    app.click({"Mixer", "Release L1"});
+    app.wait_gone({"Mixer", "Release L1"});
+    app.wait_for(release);
+    app.click({"Mixer", "button:Audio 1 mute"});
+    app.wait_for({"Mixer", "Release L1"});
+    app.click({"Release all"});
+    app.wait_gone(release);
+    app.wait_gone({"Mixer", "Release L1"});
 }
 
 TEST_CASE("A mapping's strength is mapped to another LFO", "[ui][MOD-7]")

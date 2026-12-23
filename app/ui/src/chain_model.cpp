@@ -285,14 +285,15 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
                                 .value = control_from_effect_setting(setting, effect.values[n]),
                                 .modulatable = setting.modulated,
                                 .modulation =
-                                    control_modulation(session_.project(), engine_, destination),
+                                    control_modulation(session_.project(), engine_, destination)
+                                        .in_units([&setting](double value) {
+                                            return control_from_effect_setting(setting, value);
+                                        }),
                                 .starts_group = setting.starts_group};
         for (const engine::EffectSettingChoice& choice : setting.choices) {
             shown.choices.emplace_back(choice.name);
         }
-        if (shown.modulation.now) {
-            shown.modulation.now = control_from_effect_setting(setting, *shown.modulation.now);
-        }
+        shown.value = shown.modulation.shown(shown.value);
         view.settings.push_back(std::move(shown));
     }
     if (effect.effect == engine::EffectKind::compressor) {
@@ -947,15 +948,16 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
     if (changed == nullptr) {
         return effect_gone;
     }
+    if (!std::isnan(value)
+        && take_over(session_.project(), engine_, destination,
+                     effect_setting_from_control(*changed, value))) {
+        return {};
+    }
     return change_device<engine::EffectDevice>(
         target, device, "Change " + std::string(changed->name),
         [&](engine::EffectDevice& effect) -> std::string {
             if (std::isnan(value)) {
                 return "That is not a value.";
-            }
-            if (std::string refused = refusal_while_driven(session_.project(), destination);
-                !refused.empty()) {
-                return refused;
             }
             effect.values[setting] = effect_setting_from_control(*changed, value);
             return {};
@@ -964,7 +966,8 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
 }
 
 std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
-                                 std::size_t band, double frequency, double gain, double q,
+                                 std::size_t band, std::optional<double> frequency,
+                                 std::optional<double> gain, std::optional<double> q,
                                  Gesture gesture)
 {
     using Setting = engine::ParametricEqSetting;
@@ -980,7 +983,8 @@ std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
     return change_device<engine::EffectDevice>(
         target, device, "Change Band " + std::to_string(band + 1),
         [&](engine::EffectDevice& changed) -> std::string {
-            if (std::isnan(frequency) || std::isnan(gain) || std::isnan(q)) {
+            if (std::isnan(frequency.value_or(0.0)) || std::isnan(gain.value_or(0.0))
+                || std::isnan(q.value_or(0.0))) {
                 return "That is not a value.";
             }
             const std::span<const engine::EffectSetting> settings =
@@ -990,29 +994,28 @@ std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
             const bool has_gain = type == engine::ParametricEqTypes::bell
                                   || type == engine::ParametricEqTypes::low_shelf
                                   || type == engine::ParametricEqTypes::high_shelf;
-            const auto set = [&](Setting::Field field, double value) -> std::string {
+            const auto set = [&](Setting::Field field, double value) {
                 const std::size_t index = Setting::band(band, field);
                 const engine::EffectSetting& setting = settings[index];
-                const double held = std::clamp(value, setting.min, setting.max);
-                if (held == changed.values[index]) {
-                    return {};
+                const double wanted = std::clamp(value, setting.min, setting.max);
+                if (!take_over(session_.project(), engine_,
+                               engine::EffectSettingDestination{device, index}, wanted)) {
+                    changed.values[index] = wanted;
                 }
-                if (std::string refused = refusal_while_driven(
-                        session_.project(), engine::EffectSettingDestination{device, index});
-                    !refused.empty()) {
-                    return refused;
-                }
-                changed.values[index] = held;
-                return {};
             };
-            for (const auto& [field, value] :
-                 {std::pair{Setting::on, 1.0}, std::pair{Setting::frequency, frequency},
-                  std::pair{Setting::gain, has_gain ? gain : changed.values[Setting::band(
-                                                                 band, Setting::gain)]},
-                  std::pair{Setting::q, q}}) {
-                if (std::string refused = set(field, value); !refused.empty()) {
-                    return refused;
-                }
+            // What drives whether it is on goes on doing so.
+            const engine::EffectSettingDestination on{device, Setting::band(band, Setting::on)};
+            if (!session_.project().amounts_to(on).range) {
+                changed.values[on.setting] = 1.0;
+            }
+            if (frequency) {
+                set(Setting::frequency, *frequency);
+            }
+            if (gain && has_gain) {
+                set(Setting::gain, *gain);
+            }
+            if (q) {
+                set(Setting::q, *q);
             }
             return {};
         },
@@ -1504,13 +1507,13 @@ std::string ChainModel::change_layer_strip(const Target& target, engine::LayerId
 std::string ChainModel::set_layer_volume(const Target& target, engine::LayerId layer, double db,
                                          Gesture gesture)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::volume};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
-    }
     if (std::isnan(db)) {
         return "That is not a value.";
+    }
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::volume},
+                  std::min(db, engine::MixerStrip::max_volume_db))) {
+        return {};
     }
     return change_layer_strip(
         target, layer, "Change Layer Volume",
@@ -1523,13 +1526,13 @@ std::string ChainModel::set_layer_volume(const Target& target, engine::LayerId l
 std::string ChainModel::set_layer_pan(const Target& target, engine::LayerId layer, double pan,
                                       Gesture gesture)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::pan};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
-    }
     if (std::isnan(pan)) {
         return "That is not a value.";
+    }
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::pan},
+                  std::clamp(pan, engine::MixerStrip::min_pan, engine::MixerStrip::max_pan))) {
+        return {};
     }
     return change_layer_strip(
         target, layer, "Change Layer Pan",
@@ -1541,10 +1544,10 @@ std::string ChainModel::set_layer_pan(const Target& target, engine::LayerId laye
 
 std::string ChainModel::set_layer_mute(const Target& target, engine::LayerId layer, bool mute)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::mute};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::mute},
+                  mute ? 1.0 : 0.0)) {
+        return {};
     }
     return change_layer_strip(target, layer, mute ? "Mute Layer" : "Unmute Layer",
                               [mute](engine::MixerStrip& strip) { strip.mute = mute; });
@@ -1568,16 +1571,17 @@ ControlSpec ChainModel::selector_control()
 std::string ChainModel::set_layer_selector(const Target& target, engine::DeviceId stack,
                                            double value, Gesture gesture)
 {
+    if (!std::isnan(value)
+        && take_over(session_.project(), engine_, engine::LayerSelectorDestination{stack},
+                     std::round(std::clamp(
+                         value, 0.0, static_cast<double>(engine::StackDevice::max_selector))))) {
+        return {};
+    }
     return change_device<engine::StackDevice>(
         target, stack, "Change Layer Selector",
         [&](engine::StackDevice& changed) -> std::string {
             if (std::isnan(value)) {
                 return "That is not a value.";
-            }
-            if (std::string refused = refusal_while_driven(
-                    session_.project(), engine::LayerSelectorDestination{stack});
-                !refused.empty()) {
-                return refused;
             }
             constexpr double highest = engine::StackDevice::max_selector;
             changed.selector = static_cast<int>(std::lround(std::clamp(value, 0.0, highest)));
@@ -2012,16 +2016,15 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
 std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts,
                                      Gesture gesture)
 {
+    if (std::isfinite(volts)
+        && take_over(session_.project(), engine_, engine::CvLevelDestination{device}, volts)) {
+        return {};
+    }
     return change_device<engine::CvLevelDevice>(
         target, device, "Change CV Level",
         [&](engine::CvLevelDevice& level) -> std::string {
             if (!std::isfinite(volts)) {
                 return "That is not a voltage.";
-            }
-            if (std::string refused =
-                    refusal_while_driven(session_.project(), engine::CvLevelDestination{device});
-                !refused.empty()) {
-                return refused;
             }
             level.level_volts = volts;
             return {};

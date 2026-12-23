@@ -37,7 +37,8 @@ public:
         int more = 0;
     };
     void show(const Moved& moved);
-    // The tag alone: of what moves it, whose list it opens.
+    // The tag, of what moves it, whose list it opens, and while a hand holds the control
+    // the button that releases it. What the slider shows of it is the slider's.
     void show_sources(const ControlModulation& modulation);
     void set_name(const juce::String& name); // only what it says
     // The Source, by its kind and tag, that waits for what it is to move; none when
@@ -54,7 +55,6 @@ public:
     // Room at the right end of the slider for something else.
     void keep(int room);
 
-    std::function<void()> on_release; // gives a control taken over back to its Range
     std::function<void()> on_map; // maps the waiting Source to it
 
     void paint(juce::Graphics& g) override;
@@ -62,7 +62,6 @@ public:
     void enablementChanged() override;
 
 private:
-    [[nodiscard]] bool held() const { return moved_.mark.kind == look::Mark::held; }
     void show_value();
     void offered();
 
@@ -72,7 +71,8 @@ private:
     juce::TextButton release_{"Release"};
     SourceTag tag_;
     MapButton map_;
-    Moved moved_;
+    bool held_ = false;
+    std::optional<engine::ModulationDestination> destination_;
     int room_ = 0;
 };
 

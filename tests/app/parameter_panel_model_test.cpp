@@ -248,6 +248,13 @@ TEST_CASE("A parameter can be mapped while a Source is picked, if it has a range
         return evenflow::app::ControlModulation{
             .modulated = id == 0, .driven = id == 2, .now = id == 0 ? 440.0 : 1.5};
     };
+    std::optional<double> taken;
+    source.take_over = [&taken](DeviceId, std::uint32_t id, double value) {
+        if (id == 2) {
+            taken = value;
+        }
+        return id == 2;
+    };
     ParameterPanelModel model(source);
     model.open(device, "Synth");
     for (const auto& row : model.view().rows) {
@@ -264,9 +271,10 @@ TEST_CASE("A parameter can be mapped while a Source is picked, if it has a range
     CHECK_FALSE(model.map(5).empty()); // hidden
     CHECK(mapped == std::vector<std::uint32_t>{0});
 
-    // A Range mapping sets it, so the control cannot (MOD-5).
-    CHECK_FALSE(model.set_value(2, 3.0).empty());
-    CHECK_FALSE(model.reset(2).empty());
+    // What a Range mapping sets is taken over, and the plugin's own value stays (MOD-24).
+    CHECK(model.set_value(2, 3.0).empty());
+    CHECK(taken == std::optional(3.0));
+    CHECK(plugin.sent.empty());
     CHECK(model.set_value(0, 500.0).empty());
     CHECK(plugin.sent.size() == 1);
 }

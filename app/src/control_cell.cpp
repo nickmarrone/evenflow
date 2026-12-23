@@ -48,11 +48,13 @@ ControlCell::ControlCell(const juce::String& name, ControlSpec spec)
     release_.setTitle("Release " + name);
     release_.setToggleState(true, juce::dontSendNotification);
     release_.onClick = [this] {
-        if (on_release) {
-            on_release();
+        auto* const guide = SourceGuide::current();
+        if (guide != nullptr && destination_) {
+            guide->release(*destination_);
         }
     };
     addChildComponent(release_);
+    tag_.set_releases(false);
     addChildComponent(tag_);
     map_.setTitle("Map " + name);
     map_.onClick = [this] {
@@ -92,18 +94,20 @@ void ControlCell::keep(int room)
 
 void ControlCell::show(const Moved& moved)
 {
-    moved_ = moved;
+    held_ = moved.mark.kind == look::Mark::held;
     tag_.show(moved.mark.source, moved.tag, moved.more);
     slider_.set_mark(moved.mark);
-    // The hand cannot move what a Range sets, until it is taken over.
-    release_.setVisible(held());
+    release_.setVisible(held_);
     resized();
     repaint();
 }
 
 void ControlCell::show_sources(const ControlModulation& modulation)
 {
-    if (tag_.show(modulation)) {
+    destination_ = modulation.destination;
+    if (tag_.show(modulation) || held_ != modulation.held) {
+        held_ = modulation.held;
+        release_.setVisible(held_);
         resized();
         repaint();
     }
@@ -149,7 +153,7 @@ void ControlCell::enablementChanged()
 void ControlCell::resized()
 {
     auto area = getLocalBounds();
-    if (held()) {
+    if (held_) {
         release_.setBounds(area.removeFromRight(release_width).withSizeKeepingCentre(release_width, 24));
         area.removeFromRight(release_gap);
     }

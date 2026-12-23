@@ -110,10 +110,13 @@ public:
         g.setFont(getFont());
         g.drawText(number, area.removeFromLeft(juce::roundToInt(parts::width_of(number, getFont())) + 6),
                    juce::Justification::centredLeft, false);
+        const auto unit = text.fromFirstOccurrenceOf(" ", false, false);
+        if (parts::width_of(unit, parts::font()) > static_cast<float>(area.getWidth())) {
+            return; // something beside the number needs the room
+        }
         g.setColour(to_juce(look::muted));
         g.setFont(parts::font());
-        g.drawText(text.fromFirstOccurrenceOf(" ", false, false), area.withTrimmedBottom(4),
-                   juce::Justification::bottomLeft, false);
+        g.drawText(unit, area.withTrimmedBottom(4), juce::Justification::bottomLeft, false);
     }
 };
 
@@ -376,6 +379,7 @@ juce::Slider::SliderLayout AppLookAndFeel::getSliderLayout(juce::Slider& slider)
         && slider.getTextBoxPosition() == juce::Slider::TextBoxAbove) {
         // A fader stands at the left, under its number: beside it is room for a meter.
         constexpr int fader_width = 28;
+        layout.textBoxBounds.setX(0);
         layout.sliderBounds.setX(0);
         layout.sliderBounds.setWidth(fader_width);
     }

@@ -561,7 +561,7 @@ public:
                                                    engine::DeviceId stack) const;
     // In percent, reset to `default_value`.
     [[nodiscard]] static ControlSpec macro_control(double default_value = 0.0);
-    // Refused while a Range mapping drives it (MOD-5).
+    // Taken over while a Range mapping drives it (MOD-24).
     std::string set_macro_value(engine::MacroId macro, double value, Gesture gesture = {});
     // An empty name is that of its first mapping again.
     std::string rename_macro(engine::MacroId macro, const std::string& name);
@@ -601,6 +601,11 @@ public:
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
+    // A control that a hand has taken over from its Range mapping goes back to it (MOD-25),
+    // or all of them do, if there are any.
+    void release(const engine::ModulationDestination& destination);
+    void release_all();
+    [[nodiscard]] bool holds_any() const;
     // The same for its pan and its mute (MIX-6).
     std::string click_track_pan(engine::TrackId track);
     std::string click_track_mute(engine::TrackId track);
@@ -639,8 +644,8 @@ public:
     // Refused if the Destination has another Range mapping (MOD-5), or is the
     // parameter of a plugin that is not loaded: its range is not known.
     std::string set_mode(engine::AmountId amount, engine::ModulationMode mode);
-    // An Offset's strength, clamped to -1 to +1. Refused while a Range mapping
-    // drives it (MOD-5).
+    // An Offset's strength, clamped to -1 to +1. Taken over while a Range
+    // mapping drives it (MOD-24).
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
     // A Range mapping's ends, as values of their controls, held to what those
     // reach. Refused, too, for a plugin that is not loaded.
@@ -723,7 +728,8 @@ private:
     // Makes `name` of what `change` does to the Modulator, if it does anything.
     template <class Change>
     std::string change_modulator(const Target& target, engine::ModulatorId modulator,
-                                 std::string name, Gesture gesture, Change&& change);
+                                 std::string name, Gesture gesture, Change&& change,
+                                 std::optional<std::size_t> setting = std::nullopt);
     // The same for what it does to its envelope's settings.
     template <class Change>
     std::string change_envelope(const Target& target, engine::ModulatorId envelope,

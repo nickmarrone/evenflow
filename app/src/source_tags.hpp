@@ -38,6 +38,8 @@ public:
     [[nodiscard]] virtual std::optional<Waiting> waiting_source() const = 0;
     // Lists what moves a control, at its tag; each leads to its Source.
     virtual void list_sources(juce::Component& at, const ControlModulation& modulation) = 0;
+    // Gives a control that a hand has taken over back to its Range (MOD-25).
+    virtual void release(const engine::ModulationDestination& destination) = 0;
 
 private:
     static inline SourceGuide* current_ = nullptr;
@@ -58,10 +60,15 @@ private:
 };
 
 // The tag of the first Source that moves a control, in its colour, and how many more there
-// are (UI-92). A click lists them all.
+// are (UI-92). A click lists them all. While a hand holds the control it is the button that
+// releases it instead (MOD-25), unless something else beside it is.
 class SourceTag final : public juce::Button {
 public:
     SourceTag();
+
+    // Where there is no room for the word, it keeps the tag, on a light field.
+    void set_small(bool small) { small_ = small; }
+    void set_releases(bool releases) { releases_ = releases; }
 
     // Hidden when nothing moves the control. True when the room it wants has changed.
     bool show(const ControlModulation& modulation);
@@ -74,11 +81,15 @@ public:
 
 private:
     [[nodiscard]] juce::String more_text() const;
+    [[nodiscard]] bool held() const { return releases_ && modulation_.held; }
+    [[nodiscard]] juce::String release_text() const { return small_ ? tag_ : "Release"; }
 
     ControlModulation modulation_;
     look::Source kind_ = look::Source::note;
     juce::String tag_;
     int more_ = 0;
+    bool small_ = false;
+    bool releases_ = true;
 };
 
 // Lies over a control that the waiting Source can move: a frame in the Source's colour, with

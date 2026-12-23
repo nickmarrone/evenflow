@@ -269,6 +269,10 @@ public:
         }
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
     }
+    void release(const engine::ModulationDestination& destination) override
+    {
+        modulation_model_.release(destination);
+    }
     // Shows its settings and mappings, wherever it is.
     void go_to(const engine::ModulationSource& source)
     {

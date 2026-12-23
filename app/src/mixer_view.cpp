@@ -444,7 +444,8 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     };
     s.mute.onClick = [this, position] {
         if (const auto at = position()) {
-            say(model_.set_mute(*at, !model_.strip(*at).mute));
+            const MixerModel::StripView now = model_.strip(*at);
+            say(model_.set_mute(*at, now.mute_modulation.shown(now.mute ? 1.0 : 0.0) < 0.5));
         }
     };
     s.solo.onClick = [this, position] {
@@ -475,6 +476,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     strips.addAndMakeVisible(s.mute);
     strips.addAndMakeVisible(s.solo);
     strips.addChildComponent(s.volume_modulation.tag);
+    s.mute_tag.set_small(true);
     strips.addChildComponent(s.mute_tag);
     strips.addChildComponent(s.volume_modulation.map);
     strips.addChildComponent(s.map_mute);
@@ -543,12 +545,11 @@ bool MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
     row.modulated.map.setTitle("Map " + title);
     row.pre.setToggleState(view.pre_fader, juce::dontSendNotification);
     row.pre.setButtonText(view.pre_fader ? "Pre" : "Post");
-    row.level.follow(MixerModel::control_from_volume(view.level_db));
+    const ControlModulation moved = view.modulation.in_units(
+        [](double db) { return MixerModel::control_from_volume(db); });
+    row.level.follow(moved.shown(MixerModel::control_from_volume(view.level_db)));
     return row.modulated.show(
-        row.level, view.modulation,
-        [&row](double level_db) {
-            return row.level.getTextFromValue(MixerModel::control_from_volume(level_db));
-        },
+        row.level, moved, [&row](double level) { return row.level.getTextFromValue(level); },
         modulation_.mapping() && row.level.isVisible());
 }
 
@@ -610,10 +611,11 @@ bool MixerView::show_macro(MacroRow& row, const ModulationModel::MacroView& view
         row.default_value = view.default_value;
         row.value.set_spec(ModulationModel::macro_control(view.default_value));
     }
-    row.value.follow(view.value);
+    const ControlModulation moved = view.modulation.in_units(
+        [](double value) { return 100.0 * value; });
+    row.value.follow(moved.shown(view.value));
     return row.modulated.show(
-        row.value, view.modulation,
-        [&row](double value) { return row.value.getTextFromValue(100.0 * value); },
+        row.value, moved, [&row](double value) { return row.value.getTextFromValue(value); },
         modulation_.mapping() && row.value.isVisible());
 }
 
@@ -677,6 +679,10 @@ void MixerView::layout_level(Strip& strip, juce::Rectangle<int> area)
     const int tag = strip.volume_modulation.tag.isVisible()
                         ? strip.volume_modulation.tag.wanted_width()
                         : 0;
+    const int number = area.getWidth() - tag;
+    if (strip.volume.getTextBoxWidth() != number) {
+        strip.volume.setTextBoxStyle(juce::Slider::TextBoxAbove, false, number, number_height);
+    }
     strip.volume_modulation.tag.setBounds(area.withHeight(number_height).removeFromRight(tag));
     strip.meter.setBounds(area.withTrimmedTop(number_height + 1).removeFromRight(meter_width));
 }
@@ -758,7 +764,6 @@ void MixerView::layout(Strip& strip, int x, int width)
 bool MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
 {
     const ControlModulation& modulation = view.mute_modulation;
-    strip.mute.setEnabled(!modulation.driven);
     const bool muted = modulation.now ? *modulation.now >= 0.5 : view.mute;
     strip.mute.setToggleState(muted, juce::dontSendNotification);
     const auto tint = modulation.driven      ? parts::to_juce(look::well)
@@ -1020,8 +1025,12 @@ void MixerView::show_state()
         strip.meter.show(model_.track_meter(*position));
         const auto name = juce::String::fromUTF8(view.name.c_str());
         name_controls(strip, name);
-        strip.volume.follow(MixerModel::control_from_volume(view.volume_db));
-        strip.pan.follow(MixerModel::control_from_pan(view.pan));
+        const ControlModulation volume = view.volume_modulation.in_units(
+            [](double db) { return MixerModel::control_from_volume(db); });
+        const ControlModulation pan = view.pan_modulation.in_units(
+            [](double at) { return MixerModel::control_from_pan(at); });
+        strip.volume.follow(volume.shown(MixerModel::control_from_volume(view.volume_db)));
+        strip.pan.follow(pan.shown(MixerModel::control_from_pan(view.pan)));
         tagged |= show_mute(strip, view);
         show_solo(strip, view);
         show_output(strip, view.output);
@@ -1032,17 +1041,11 @@ void MixerView::show_state()
         // MOD-6: the mark, and the value moving.
         const bool mapping = modulation_.mapping();
         tagged |= strip.volume_modulation.show(
-            strip.volume, view.volume_modulation,
-            [&strip](double volume_db) {
-                return strip.volume.getTextFromValue(MixerModel::control_from_volume(volume_db));
-            },
+            strip.volume, volume, [&strip](double db) { return strip.volume.getTextFromValue(db); },
             mapping);
         tagged |= strip.pan_modulation.show(
-                     strip.pan, view.pan_modulation,
-                     [&strip](double pan) {
-                         return strip.pan.getTextFromValue(MixerModel::control_from_pan(pan));
-                     },
-                     mapping);
+            strip.pan, pan, [&strip](double at) { return strip.pan.getTextFromValue(at); },
+            mapping);
         strip.map_mute.offer(mapping);
         sends_changed |= sync_sends(strip, ids_[n], view.sends);
         for (std::size_t send = 0; send < view.sends.size(); ++send) {

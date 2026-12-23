@@ -124,13 +124,13 @@ std::string ParameterPanelModel::set_value(std::uint32_t id, double value, Gestu
     if (!std::isfinite(value)) {
         return "That is not a value.";
     }
-    if (modulation_of(id).driven) {
-        return driven_refusal;
-    }
     const engine::PluginParameter& info = found->info;
     double clamped = within(info, value);
     if (info.stepped) {
         clamped = std::round(clamped);
+    }
+    if (source_.take_over && source_.take_over(device_, id, clamped)) {
+        return {};
     }
     bool sent = false;
     try {

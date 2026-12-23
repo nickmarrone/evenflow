@@ -285,6 +285,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     touched_.reset();
     // A different Project: its plugins load afresh, each with its own state.
     engine_.plugins().forget();
+    engine_.release_all(); // what is held is not saved (MOD-25)
     engine_.listen_to_sidechain({}); // its devices have the ids of other ones
     engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);

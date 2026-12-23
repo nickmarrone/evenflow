@@ -44,9 +44,17 @@ Evenflow guessed its tempo wrong. Try **/2**, **x2** or **Fit to bars**: see [Th
 
 It crashed. Click its message, or **Reload** on its card. See [When a plugin crashes](plugins.md#when-a-plugin-crashes).
 
-## A control cannot be moved
+## A control moves by itself
 
-A mapping in **Range** mode sets it. Find it among the [mappings](modulation.md#how-a-mapping-works), and click **Range** to make it an **Offset**, or remove it. The tempo cannot be changed while Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock).
+A mapping moves it. Click the tag beside it, such as *L1*, for the list of what does. One in **Range** mode sets it from end to end: move the control to [take it over](modulation.md#taking-a-control-over).
+
+## A mapping does nothing
+
+You may be holding the control: click **Release** on it, or **Release all** at the right of the tabs.
+
+## The tempo cannot be changed
+
+The tempo cannot be changed while Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock).
 
 ## A launched clip does not start
 

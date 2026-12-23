@@ -11,6 +11,9 @@ namespace evenflow::app {
 
 namespace {
 
+constexpr const char* list_tip =
+    "What moves this; click for the list, which leads to each Source";
+
 juce::Font tag_font()
 {
     return parts::font(look::smallest_text, parts::Weight::bold);
@@ -56,13 +59,14 @@ void TagChip::paint(juce::Graphics& g, juce::Rectangle<float> area, look::Source
 SourceTag::SourceTag() : juce::Button({})
 {
     keep_focus_away(*this);
-    setTooltip("What moves this; click for the list, which leads to each Source");
+    setTooltip(list_tip);
     setVisible(false);
 }
 
 bool SourceTag::show(const ControlModulation& modulation)
 {
-    if (modulation.sources == modulation_.sources) {
+    if (modulation.sources == modulation_.sources && modulation.held == modulation_.held
+        && modulation.destination == modulation_.destination) {
         return false;
     }
     const int before = isVisible() ? wanted_width() : 0;
@@ -74,6 +78,12 @@ bool SourceTag::show(const ControlModulation& modulation)
     juce::String title = "Moved by";
     for (const ControlModulation::From& from : modulation.sources) {
         title << (&from == &modulation.sources.front() ? " " : ", ") << juce::String(from.tag);
+    }
+    if (held()) {
+        title = "Release " + juce::String(modulation.sources.front().tag);
+        setTooltip("Taken over by hand; click to give it back to its Range mapping");
+    } else {
+        setTooltip(list_tip);
     }
     setTitle(title);
     show(modulation.sources.front().kind, modulation.sources.front().tag,
@@ -97,6 +107,9 @@ juce::String SourceTag::more_text() const
 
 int SourceTag::wanted_width() const
 {
+    if (held()) {
+        return juce::roundToInt(parts::width_of(release_text(), tag_font())) + 8;
+    }
     const float more = more_ > 0 ? parts::width_of(more_text(), tag_font()) + 3.0F : 0.0F;
     return juce::roundToInt(parts::width_of(tag_, tag_font()) + more) + 4;
 }
@@ -106,6 +119,14 @@ void SourceTag::paintButton(juce::Graphics& g, bool over, bool)
     auto area = getLocalBounds().toFloat().reduced(1.0F, 0.0F);
     const auto font = tag_font();
     g.setFont(font);
+    if (held()) {
+        const auto field = area.withSizeKeepingCentre(area.getWidth(), std::min(area.getHeight(), 18.0F));
+        g.setColour(parts::to_juce(over ? look::muted : look::ink));
+        g.fillRoundedRectangle(field, 3.0F);
+        g.setColour(parts::to_juce(look::ink_on_light));
+        g.drawText(release_text(), field, juce::Justification::centred, false);
+        return;
+    }
     g.setColour(parts::to_juce(over ? look::ink : look::source_colour(kind_)));
     g.drawText(tag_, area.removeFromLeft(parts::width_of(tag_, font) + 1.0F),
                juce::Justification::centredLeft, false);
@@ -116,6 +137,11 @@ void SourceTag::paintButton(juce::Graphics& g, bool over, bool)
 void SourceTag::clicked()
 {
     if (auto* const guide = SourceGuide::current()) {
+        if (held() && modulation_.destination) {
+            const engine::ModulationDestination destination = *modulation_.destination;
+            guide->release(destination);
+            return;
+        }
         guide->list_sources(*this, modulation_);
     }
 }

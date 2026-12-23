@@ -91,13 +91,10 @@ public:
     void startedDragging() override { gesture_ = Gesture::start(); }
     void stoppedDragging() override { gesture_ = {}; }
 
-    // Shows `value`, which the model has now, unless the user is moving the slider.
-    void follow(double value)
-    {
-        if (!isMouseButtonDown()) {
-            setValue(value, juce::dontSendNotification);
-        }
-    }
+    // Shows `value`, which the model has now, unless the user is moving the slider. One
+    // that a Range sets goes on until the pointer moves, and is dragged from there
+    // (MOD-24).
+    void follow(double value);
 
     juce::String getTextFromValue(double value) override;
     double getValueFromText(const juce::String& text) override;
@@ -116,6 +113,7 @@ private:
     bool tells_now_ = false;
     Gesture gesture_;
     FineDrag drag_;
+    bool pressed_only_ = false; // the pointer has not moved since
     float text_points_ = look::usual_text;
     double wheel_step_ = 0.0;
 };

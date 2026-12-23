@@ -109,12 +109,16 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK(rig.macros()[1].name == "Air");
     CHECK(rig.macros()[1].colour == red);
 
-    // Driven by another, its own control does nothing (MOD-5).
+    // Driven by another, a hand on it takes it over (MOD-24), and the Project keeps its value.
     REQUIRE(rig.map_macro(0, [&] { return rig.modulation.click_macro(macro); }).empty());
     CHECK(rig.macros()[0].name == "Air");
     CHECK(rig.macros()[0].value == 100.0);
     CHECK(rig.macros()[1].modulation.driven);
-    CHECK_FALSE(rig.modulation.set_macro_value(macro, 10.0).empty());
+    REQUIRE(rig.modulation.set_macro_value(macro, 10.0).empty());
+    CHECK(rig.macros()[1].modulation.held);
+    CHECK(rig.project().macro(macro)->value == 1.0);
+    rig.modulation.release_all();
+    CHECK_FALSE(rig.macros()[1].modulation.held);
     REQUIRE(rig.modulation.remove_macro(macro).empty());
     CHECK(rig.macros().size() == 7);
     CHECK(rig.project().amounts().empty());

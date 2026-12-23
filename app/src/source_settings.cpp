@@ -184,13 +184,10 @@ public:
     // Of the last one: what moves it, with where it is now as its control shows it, and
     // what maps the waiting Source to it.
     template <class FromNow>
-    void moved(ControlModulation modulation, FromNow&& from_now, Map map)
+    void moved(const ControlModulation& modulation, const FromNow& from_now, Map map)
     {
         SourceSetting& last = settings.back();
-        if (modulation.now) {
-            modulation.now = from_now(*modulation.now);
-        }
-        last.setting.modulation = std::move(modulation);
+        last.setting.modulation = modulation.in_units(from_now);
         last.setting.modulatable = !own_waits_;
         last.map = std::move(map);
     }

@@ -55,6 +55,14 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
         follow();
     };
     addChildComponent(cancel_mapping_);
+    release_all_.setTitle("Release all");
+    release_all_.setTooltip("Gives every control taken over by hand back to its Range mapping");
+    release_all_.setMouseClickGrabsKeyboardFocus(false);
+    release_all_.onClick = [this] {
+        sources_.release_all();
+        follow();
+    };
+    addChildComponent(release_all_);
     addAndMakeVisible(edge_);
     addChildComponent(chain_);
     addChildComponent(chain_.head());
@@ -120,6 +128,10 @@ void DetailArea::follow()
         cancel_mapping_.setVisible(waiting.has_value());
         resized();
     }
+    if (const bool holds = sources_.holds_any(); release_all_.isVisible() != holds) {
+        release_all_.setVisible(holds);
+        resized();
+    }
     if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
         source_selections_ = picked;
         show(Shown::source);
@@ -163,6 +175,10 @@ void DetailArea::resized()
     fill_.setBounds(buttons.removeFromRight(button_width));
     buttons.removeFromRight(handle_width);
     buttons.removeFromLeft(12);
+    if (release_all_.isVisible()) {
+        release_all_.setBounds(buttons.removeFromRight(82));
+        buttons.removeFromRight(6);
+    }
     if (cancel_mapping_.isVisible()) {
         cancel_mapping_.setBounds(buttons.removeFromRight(130));
         buttons.removeFromRight(6);
