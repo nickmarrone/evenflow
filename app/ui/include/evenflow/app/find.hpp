@@ -31,4 +31,7 @@ struct Found {
 // stands in the Project. Nothing for no text.
 [[nodiscard]] std::vector<Found> find_in(const engine::Project& project, std::string_view text);
 
+// What a Device is called: by its kind, or as its plugin or its Stack is.
+[[nodiscard]] std::string device_name(const engine::Device& device);
+
 } // namespace evenflow::app

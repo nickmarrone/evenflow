@@ -74,9 +74,9 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-100 | `app/grid_layout_test.cpp`, `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
 | UI-101 | `engine/next_action_test.cpp`, `app/grid_model_test.cpp`, `ui/perform_test.cpp` |
 | UI-102 | `ui/perform_test.cpp` |
-| UI-103 | Not built yet: #375 |
-| PRJ-43 | Not built yet: #375 |
-| UI-104 | Not built yet: #375 |
+| UI-103 | `app/perform_model_test.cpp`, `app/window_frame_test.cpp`, `ui/perform_test.cpp` |
+| PRJ-43 | `engine/perform_controls_test.cpp`, `app/perform_model_test.cpp`, `ui/perform_test.cpp` |
+| UI-104 | `engine/clear_sound_test.cpp`, `app/perform_model_test.cpp`, `ui/perform_test.cpp` |
 | UI-105 | Not built yet: #376 |
 | UI-110 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
 | UI-111 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |

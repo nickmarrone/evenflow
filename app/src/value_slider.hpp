@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "control_menu.hpp"
 #include "fine_drag.hpp"
 #include "painted_parts.hpp"
 
@@ -27,7 +28,7 @@ namespace evenflow::app {
 //   - the edits of one drag are one undo step (PRJ-30): pass gesture() with them.
 // The parsing, range and wording come from ControlModel, so they are tested
 // without a window.
-class ValueSlider final : public juce::Slider, public PaintsParts {
+class ValueSlider : public juce::Slider, public PaintsParts, public HasControlMenu {
 public:
     explicit ValueSlider(ControlSpec spec);
 

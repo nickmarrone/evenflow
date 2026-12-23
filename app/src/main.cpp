@@ -123,7 +123,8 @@ public:
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
           modulation_(modulation_model_, presets),
           clip_(clips, notes), scene_(session.grid()),
-          detail_(grid, chain_, modulation_, clip_, scene_, modulation_model_),
+          perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
+          detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
           left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
           problems_(status),
@@ -143,6 +144,8 @@ public:
         problems_.setTitle("Problem list");
         find_.setTitle("Find");
         detail_.setTitle("Lower area");
+        perform_.setTitle("Perform");
+        perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");
         addAndMakeVisible(left_);
@@ -197,9 +200,9 @@ public:
             changed();
         };
         detail_.on_height_dragged = [this](int height) {
-            choices_.lower_height = std::max(1, height);
+            choices_.own_lower_height() = std::max(1, height);
             // What the window has room for, so that a drag back moves it at once.
-            choices_.lower_height = frame().lower.height;
+            choices_.own_lower_height() = frame().lower.height;
             changed();
         };
         detail_.on_fill = [this] { fill_or_restore(); };
@@ -355,6 +358,31 @@ public:
     {
         modulation_model_.release(destination);
     }
+    void add_perform_item(juce::PopupMenu& menu,
+                          const engine::ModulationDestination& destination) override
+    {
+        const PerformModel::Choice choice = perform_model_.choice(destination);
+        if (!choice.offered) {
+            return;
+        }
+        juce::PopupMenu::Item item("Show in Perform"
+                                   + (choice.why_not.empty()
+                                          ? juce::String()
+                                          : " (" + juce::String(choice.why_not) + ")"));
+        item.setTicked(choice.shown)
+            .setEnabled(choice.why_not.empty())
+            .setAction([self = juce::Component::SafePointer<MainView>(this), destination,
+                        show = !choice.shown] {
+                if (self != nullptr) {
+                    const std::string message =
+                        self->perform_model_.show_in_perform(destination, show);
+                    if (!message.empty()) {
+                        self->grid_.show_message(message);
+                    }
+                }
+            });
+        menu.addItem(item);
+    }
     // Shows its settings and mappings, wherever it is.
     void go_to(const engine::ModulationSource& source)
     {
@@ -487,6 +515,7 @@ public:
         transport_bar_.show_layout(choices_.layout);
         grid_.show_layout(choices_.layout);
         mixer_.show_layout(choices_.layout);
+        detail_.show_layout(choices_.layout);
         left_.show_large(choices_.layout == WindowLayout::perform);
         left_.show_open(now.left_open);
         detail_.show_filled(choices_.lower_fills);
@@ -566,8 +595,10 @@ private:
         return frame_of(getWidth(), getHeight(), choices_,
                         {.strips_least = MixerView::min_height,
                          .strips_whole = perform ? strip_height_in_perform : mixer_.wanted_height(),
-                         .lower_least = DetailArea::min_height,
-                         .lower_wanted = DetailArea::wanted_height});
+                         .lower_least = perform ? DetailArea::min_height_in_perform
+                                                : DetailArea::min_height,
+                         .lower_wanted = perform ? DetailArea::wanted_height_in_perform
+                                                 : DetailArea::wanted_height});
     }
 
     void changed()
@@ -622,6 +653,8 @@ private:
     ModulationView modulation_;
     ClipView clip_;
     SceneView scene_;
+    PerformModel perform_model_;
+    PerformView perform_;
     DetailArea detail_; // shows the four above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};

@@ -143,7 +143,16 @@ says "None:" and why.
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Release all` | What a Range sets is taken over by hand and released |
+| In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
+
+## The lower area in Perform (`perform_view`)
+
+| Control | Test |
+| --- | --- |
+| A tile of a control (`<name>`), its choices, `Map <name>` | Controls are chosen for Perform with a right-click, and played there |
+| `More in Perform` | The Macros of the first Stack are in Perform, and more rows as it is made taller |
+| `<Device> on`, `<Device> Freeze` (`Freeze`), `<Device> Clear` (`Clear`, `Clear sound`), `Clear sound of <track>` (`Clear sound of the track`) | Devices are switched, frozen and cleared one by one in Perform |
 
 ## The left panel (`left_panel`)
 
@@ -416,6 +425,12 @@ It is there for the tests only.
 | --- | --- |
 | `Every state`, `Button, <state>`, `Switch, <state>`, `Tab, <state>`, `Field, <state>`, `Meter, <state>`, `Control, <state>`, `Device, <state>` | Every part says its name, role, value and state |
 | `Field, Typed in` | The control with the keyboard focus has a yellow line around it |
+
+## The menu of a control (`control_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Show in Perform` | Controls are chosen for Perform with a right-click, and played there |
 
 ## Any slider (`value_slider`)
 

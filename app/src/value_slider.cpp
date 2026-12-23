@@ -35,16 +35,22 @@ void ValueSlider::set_spec(ControlSpec spec)
 
 void ValueSlider::mouseDown(const juce::MouseEvent& event)
 {
-    menu_open_ = event.mods.isPopupMenu() && !has_number();
+    menu_open_ = event.mods.isPopupMenu();
     if (menu_open_) {
         juce::PopupMenu menu;
-        menu.addItem("Type a value...", isEnabled(), false,
-                     [self = juce::Component::SafePointer<ValueSlider>(this)] {
-                         if (self != nullptr) {
-                             self->type_value();
-                         }
-                     });
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+        if (!has_number()) {
+            menu.addItem("Type a value...", isEnabled(), false,
+                         [self = juce::Component::SafePointer<ValueSlider>(this)] {
+                             if (self != nullptr) {
+                                 self->type_value();
+                             }
+                         });
+        }
+        add_perform_item(menu);
+        if (menu.getNumItems() > 0) {
+            menu.showMenuAsync(
+                juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+        }
         return;
     }
     drag_.start(event, event.position);

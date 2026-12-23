@@ -43,12 +43,22 @@ struct FrameChoices {
     WindowLayout layout = WindowLayout::build;
     std::optional<bool> left_open = std::nullopt;   // none: by the window's width
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
+    std::optional<int> lower_height_in_perform = std::nullopt; // which has its own
     bool lower_fills = false;
     bool strips_whole = false; // their rows come before the height of what is around them
     bool patch_view = false;
     bool all_cables = false; // those of every Source, not only of the selected one
     int cable_opacity = 60;  // in percent
     std::set<std::string> hidden_rows{"delays"}; // of the strips
+    // That of the layout.
+    [[nodiscard]] std::optional<int>& own_lower_height()
+    {
+        return layout == WindowLayout::perform ? lower_height_in_perform : lower_height;
+    }
+    [[nodiscard]] const std::optional<int>& own_lower_height() const
+    {
+        return layout == WindowLayout::perform ? lower_height_in_perform : lower_height;
+    }
     friend bool operator==(const FrameChoices&, const FrameChoices&) = default;
 };
 

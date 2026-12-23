@@ -31,12 +31,12 @@ public:
         const juce::String name(setting.name);
         switch (setting.type) {
         case Setting::Type::flag:
-            toggle_ = std::make_unique<juce::ToggleButton>();
+            toggle_ = std::make_unique<WithControlMenu<juce::ToggleButton>>();
             toggle_->onClick = [this] { tell(toggle_->getToggleState() ? 1.0 : 0.0, {}); };
             row_ = std::make_unique<NamedRow>(shown_name, *toggle_, 34);
             break;
         case Setting::Type::list:
-            list_ = std::make_unique<ChoiceBox>();
+            list_ = std::make_unique<WithControlMenu<ChoiceBox>>();
             for (std::size_t n = 0; n < setting.choices.size(); ++n) {
                 list_->addItem(juce::String::fromUTF8(setting.choices[n].c_str()),
                                static_cast<int>(n) + 1);
@@ -171,8 +171,8 @@ private:
     }
 
     std::unique_ptr<ControlCell> number_;
-    std::unique_ptr<juce::ToggleButton> toggle_;
-    std::unique_ptr<ChoiceBox> list_;
+    std::unique_ptr<WithControlMenu<juce::ToggleButton>> toggle_;
+    std::unique_ptr<WithControlMenu<ChoiceBox>> list_;
     std::unique_ptr<NamedRow> row_;
     ModulatedControl modulated_;
 };

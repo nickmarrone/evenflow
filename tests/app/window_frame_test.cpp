@@ -97,7 +97,8 @@ TEST_CASE("Perform gives the Grid room for its large Scenes, and is remembered",
           == FrameChoices{});
 }
 
-TEST_CASE("The lower area takes the height it is dragged to, within the window", "[app][UI-54]")
+TEST_CASE("The lower area takes the height it is dragged to, within the window",
+          "[app][UI-54][UI-103]")
 {
     CHECK(frame_of(1440, 1000, {.lower_height = 400}, needs).lower.height == 400);
     // Never so tall that the Grid is lost, nor too short for its cards.
@@ -105,6 +106,10 @@ TEST_CASE("The lower area takes the height it is dragged to, within the window",
     CHECK(tall.grid.height == frame_grid_least);
     CHECK(tall.strips.height == needs.strips_least);
     CHECK(frame_of(1440, 800, {.lower_height = 10}, needs).lower.height == needs.lower_least);
+    // Perform, whose tabs need less, has a height of its own.
+    const FrameChoices both{.layout = WindowLayout::perform, .lower_height = 400,
+                            .lower_height_in_perform = 300};
+    CHECK(frame_of(1440, 1000, both, needs).lower.height == 300);
 }
 
 TEST_CASE("The lower area can fill the window under the transport", "[app][UI-54]")
@@ -133,7 +138,8 @@ TEST_CASE("The strips can be given room for all their rows", "[app][UI-76]")
 
 TEST_CASE("The sizes of the window are kept as text", "[app][UI-55]")
 {
-    const FrameChoices choices{.left_open = false, .lower_height = 412, .lower_fills = true,
+    const FrameChoices choices{.left_open = false, .lower_height = 412,
+                               .lower_height_in_perform = 230, .lower_fills = true,
                                .strips_whole = true, .patch_view = true,
                                .all_cables = true, .cable_opacity = 35,
                                .hidden_rows = {"delays", "sends"}};

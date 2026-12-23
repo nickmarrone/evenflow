@@ -616,6 +616,29 @@ public:
     // What the panel calls a Destination.
     [[nodiscard]] std::string destination_name(
         const engine::ModulationDestination& destination) const;
+    // The control of any Destination, wherever its own is in the window.
+    struct ControlView {
+        // Without its track, and without the Device of an effect's setting: "Feedback".
+        std::string name;
+        ControlSpec control;
+        double value = 0.0; // as the control shows it
+        // In the control's units.
+        ControlModulation modulation = {};
+        // What is known of it, for an effect's or a Modulator's setting: it may be a switch
+        // or a list.
+        const engine::EffectSetting* setting = nullptr;
+    };
+    // None if it is not there, or its range is not known, as while its plugin is not loaded.
+    [[nodiscard]] std::optional<ControlView>
+    control(const engine::ModulationDestination& destination) const;
+    // The value of the Destination, in its own units, where its control shows `value`.
+    [[nodiscard]] double own_value(const engine::ModulationDestination& destination,
+                                   double value) const;
+    // Any setting of a Modulator, by its place in engine::modulator_settings(), in its own
+    // units. A rate, a cycle or a length makes it go by that. Taken over while a Range
+    // mapping drives it (MOD-24).
+    std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
+                            Gesture gesture = {});
     // Why `source` cannot be mapped there; empty if it can.
     [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
                                       const engine::ModulationDestination& destination) const;

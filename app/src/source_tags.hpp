@@ -43,6 +43,10 @@ public:
     [[nodiscard]] virtual bool shows_jacks(const juce::Component& part) const = 0;
     // Gives a control that a hand has taken over back to its Range (MOD-25).
     virtual void release(const engine::ModulationDestination& destination) = 0;
+    // Adds *Show in Perform* to the menu of a control, ticked while it is shown there
+    // (PRJ-43); nothing, for one that cannot be.
+    virtual void add_perform_item(juce::PopupMenu& menu,
+                                  const engine::ModulationDestination& destination) = 0;
 
 private:
     static inline SourceGuide* current_ = nullptr;

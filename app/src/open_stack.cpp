@@ -447,6 +447,7 @@ public:
                                                    : look::field));
         solo_.setToggleState(view.solo, juce::dontSendNotification);
         mute_modulation_.map.offer(mapping);
+        mute_.set_destination(muted.destination);
         moved = mute_modulation_.tag.show(muted) || moved;
         if (moved) {
             resized();
@@ -586,7 +587,7 @@ private:
     TypingLabel name_;
     ValueSlider volume_{MixerModel::volume_control()};
     ValueSlider pan_{MixerModel::pan_control()};
-    juce::TextButton mute_{"M"};
+    WithControlMenu<juce::TextButton> mute_{"M"};
     juce::TextButton solo_{"S"};
     MeterBar level_;
     MeterModel levels_;

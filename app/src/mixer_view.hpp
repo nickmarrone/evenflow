@@ -145,7 +145,7 @@ private:
         bool is_group = false;
         ValueSlider volume;
         ValueSlider pan;
-        juce::TextButton mute{"M"};
+        WithControlMenu<juce::TextButton> mute{"M"};
         SoloButton solo;
         MeterBar meter;
         // The volume and pan as modulation moves them, and the buttons that
