@@ -1179,11 +1179,11 @@ void TimelineView::mouseWheelMove(const juce::MouseEvent& event,
     const float turned = wheel.deltaY != 0.0F ? wheel.deltaY : wheel.deltaX;
     if (event.mods.isCommandDown()) {
         set_sight(layout::zoomed(look_.sight, std::pow(zoom_per_wheel_unit, static_cast<double>(turned) * 2.0),
-                                 std::clamp<double>(at.x, 0.0, time_width())),
+                                 std::clamp(static_cast<double>(at.x), 0.0, time_width())),
                   true);
     } else if (event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY)) {
         const float along = wheel.deltaX != 0.0F ? wheel.deltaX : wheel.deltaY;
-        set_sight(layout::scrolled(look_.sight, -along * pixels_per_wheel_unit), true);
+        set_sight(layout::scrolled(look_.sight, static_cast<double>(-along * pixels_per_wheel_unit)), true);
     } else {
         set_scroll(scroll_y_
                    - static_cast<int>(std::lround(wheel.deltaY * pixels_per_wheel_unit)));

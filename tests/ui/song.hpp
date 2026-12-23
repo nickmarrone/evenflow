@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::test::ui {
@@ -90,6 +91,46 @@ inline void write_song(const std::filesystem::path& folder, int more = 0)
         (void)project.add_midi_track("More " + std::to_string(n + 1));
     }
     project.rename_scene(1, "Verse");
+    save_project(project);
+}
+
+// 64 tracks with 2000 clips between them (PERF-10), of four bars each, one after the other.
+inline void write_long_song(const std::filesystem::path& folder)
+{
+    using namespace engine;
+    std::filesystem::create_directories(folder);
+    Project project(folder, 4);
+    std::vector<float> sound(96'000);
+    for (std::size_t n = 0; n < sound.size(); ++n) {
+        sound[n] = 0.05F * static_cast<float>(std::sin(static_cast<double>(n) * 0.03));
+    }
+    const auto wav = folder.parent_path() / "Long.wav";
+    write_file(wav, float_wav_file(48'000, {sound}));
+    constexpr int tracks = 64;
+    constexpr int clips = 2000;
+    std::vector<std::pair<TrackId, ClipId>> from;
+    for (int n = 0; n < tracks; ++n) {
+        const std::string name = "Track " + std::to_string(n + 1);
+        if (n % 4 == 0) {
+            const TrackId track = project.add_audio_track(name);
+            from.emplace_back(track, project.import_audio_clip(track, 0, wav).id);
+            continue;
+        }
+        const TrackId track = project.add_midi_track(name);
+        const ClipId clip = project.create_midi_clip(track, 0).id;
+        project.set_midi_clip_length(clip, 4 * song_bar);
+        for (int step = 0; step < 32; ++step) {
+            project.add_midi_note(clip, {.pitch = static_cast<std::uint8_t>(48 + step * 7 % 24),
+                                         .start = step * song_bar / 8,
+                                         .length = song_bar / 10,
+                                         .velocity = 100});
+        }
+        from.emplace_back(track, clip);
+    }
+    for (int n = 0; n < clips; ++n) {
+        const auto& [track, clip] = from[static_cast<std::size_t>(n % tracks)];
+        (void)project.copy_to_timeline(clip, track, n / tracks * 4 * song_bar);
+    }
     save_project(project);
 }
 

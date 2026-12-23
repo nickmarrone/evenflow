@@ -211,3 +211,41 @@ TEST_CASE("A track that plays CV shows its voltages", "[app][UI-121]")
     CHECK(shown[1] == TimelineModel::Voltage{"gate", std::nullopt});
     CHECK(rig.timeline.voltages(*rig.grid.track_position(rig.audio), outputs).empty());
 }
+
+TEST_CASE("Looking at the Timeline changes no sample of the sound", "[app][UI-120][UI-125]")
+{
+    const auto played = [](bool looked_at) {
+        Rig rig;
+        std::vector<float> tone(96'000);
+        for (std::size_t n = 0; n < tone.size(); ++n) {
+            tone[n] = 0.5F * std::sin(static_cast<float>(n) * 0.05F);
+        }
+        const auto wav = rig.sources.path() / "tone.wav";
+        evenflow::test::write_file(wav, float_wav_file(48'000, {tone}));
+        const ClipId clip = rig.project.import_audio_clip(rig.audio, 0, wav).id;
+        (void)rig.project.copy_to_timeline(clip, rig.audio, 0);
+        (void)rig.project.copy_to_timeline(clip, rig.audio, 5 * quarter);
+        rig.hand_over();
+        REQUIRE(rig.engine.transport().play());
+        std::vector<float> heard;
+        const std::size_t row = *rig.grid.track_position(rig.audio);
+        for (int block = 0; block < 400; ++block) {
+            if (looked_at) {
+                // As the view does when it is scrolled and zoomed.
+                const Tick from = block * quarter / 16;
+                for (const auto& seen : rig.timeline.clips(row, from, from + (block % 9 + 1) * bar)) {
+                    (void)rig.timeline.sound(seen.id, static_cast<double>(from), 40.0, 300);
+                }
+                (void)rig.timeline.rows();
+                (void)rig.timeline.now();
+                (void)rig.timeline.end();
+            }
+            const auto output = rig.renderer.render(480);
+            heard.insert(heard.end(), output[0].begin(), output[0].end());
+        }
+        return heard;
+    };
+    const std::vector<float> alone = played(false);
+    CHECK(*std::ranges::max_element(alone) > 0.1F);
+    CHECK(played(true) == alone);
+}

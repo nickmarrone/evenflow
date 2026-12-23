@@ -7,7 +7,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace evenflow::test::ui;
 
@@ -334,4 +339,52 @@ TEST_CASE("What only the Grid shows is not changed from the Timeline", "[ui][UI-
     app.type("Verse");
     app.press("return");
     app.wait_for({"Grid", "slot:Keys, 2  Verse"});
+}
+
+TEST_CASE("The Timeline keeps up with 2000 clips", "[ui][UI-23][UI-125][serial]")
+{
+#ifdef NDEBUG
+    constexpr std::chrono::milliseconds frame{50};
+#else
+    constexpr std::chrono::milliseconds frame{1000}; // a debug build only has to keep up
+#endif
+    AppWindow app({.sound = true, .prepare = [](const AppWindow& window) {
+                       write_long_song(window.home() / "Song");
+                   }});
+    app.pick_from_menu({"File", "Open..."});
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    app.wait_for({"Grid", "track:Track 1"});
+    app.press("ctrl+t");
+    app.wait_for({"Timeline", "track:Track 1"});
+    app.click({"Transport", "button:Play"});
+    // As in "The window keeps up": a description comes between two frames.
+    const auto measure = [&](const char* what, const auto& move) {
+        INFO(what);
+        std::vector<std::chrono::steady_clock::duration> waits;
+        for (int n = 0; n < 60; ++n) {
+            move(n);
+            const auto asked = std::chrono::steady_clock::now();
+            REQUIRE_FALSE(app.look().parts().empty());
+            waits.push_back(std::chrono::steady_clock::now() - asked);
+            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+        }
+        std::ranges::sort(waits);
+        const auto in_ms = [](auto wait) {
+            return std::chrono::duration<double, std::milli>(wait).count();
+        };
+        INFO("median " << in_ms(waits[30]) << " ms, longest " << in_ms(waits.back()) << " ms");
+        CHECK(waits[56] < frame);
+    };
+    const Path clips{"Timeline", "component:Clips"};
+    const auto turned = [&](int up, const char* held) {
+        return [&app, &clips, up, held](int n) {
+            app.scroll_at(clips, {300, 100}, n % 20 < 10 ? up : -up, held);
+        };
+    };
+    measure("Playing", [](int) {});
+    measure("Scrolled sideways", turned(-1, "shift"));
+    measure("Scrolled down", turned(-1, ""));
+    app.click({"Timeline", "button:Show all"});
+    measure("The whole of it", [](int) {});
+    measure("Zoomed", turned(1, "ctrl"));
 }
