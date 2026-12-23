@@ -109,15 +109,18 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Temp
 {
     std::vector<TimelineClip> joined;
     bool whole = false; // the last of them ends where the clip before does
-    for (TimelineClip clip : clips) {
+    for (const TimelineClip& one : clips) {
+        const bool sounds = one.midi_clip ? one.midi_clip->active
+                                          : one.clip && one.clip->active && !one.clip->offline();
+        if (!sounds) {
+            whole = false;
+            continue;
+        }
+        TimelineClip clip = one;
         if (clip.midi_clip) {
             clip.midi_clip->start = first_tick(*clip.midi_clip);
         }
-        const bool sounds = clip.midi_clip ? clip.midi_clip->active
-                                           : clip.clip->active && !clip.clip->offline();
-        if (!sounds) {
-            whole = false;
-        } else if (whole && joins(joined.back(), clip, tempo)) {
+        if (whole && joins(joined.back(), clip, tempo)) {
             take_in(joined.back(), clip);
         } else {
             joined.push_back(std::move(clip));
