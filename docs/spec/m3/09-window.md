@@ -1,6 +1,6 @@
 # The window
 
-This adds to [the new look](../look/README.md), whose rules hold here too: the layouts, the look, the keyboard and screen readers. [Frame 8](../../design/frame-8-room-for-later-1920x1080.png) of the design shows the place of the Timeline. The details need [drawings](tickets.md#t11) of their own, approved as those of the look were, before they are built.
+This adds to [the new look](../look/README.md), whose rules hold here too: the layouts, the look, the keyboard and screen readers. [Frame 8](../../design/frame-8-room-for-later-1920x1080.png) of the design shows the place of the Timeline. The details need [drawings](tickets.md#413) of their own, approved as those of the look were, before they are built.
 
 ## The view
 
