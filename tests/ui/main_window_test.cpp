@@ -40,7 +40,7 @@ TEST_CASE("The window has its parts where the spec says", "[ui][UI-2][UI-50][UI-
     const Part transport = app.part({"Transport"});
     const Part grid = app.part({"Grid"});
     const Part mixer = app.part({"Mixer"});
-    const Part chain = app.part({"Chain"});
+    const Part chain = app.part({"Chain", "Cards"});
     const Part left = app.part({"Left panel"});
     const Part lower = app.part({"Lower area"});
     const Part status = app.part({"Status bar"});
@@ -380,10 +380,11 @@ TEST_CASE("The window can be made smaller and larger", "[ui][UI-1]")
     app.resize_window("Untitled - Evenflow", {1280, 720});
     app.wait_until({"window:Untitled - Evenflow"}, "is smaller",
                    [](const Part& part) { return part.width == 1280; });
-    for (const char* view : {"Transport", "Grid", "Mixer", "Chain"}) {
+    for (const char* view : {"Transport", "Grid", "Mixer"}) {
         INFO(view);
         CHECK(app.part({view}).height >= 40);
     }
+    CHECK(app.part({"Chain", "Cards"}).height >= 40);
 }
 
 TEST_CASE("The window scales with the display", "[ui][UI-23]")

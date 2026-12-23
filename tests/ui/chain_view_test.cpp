@@ -40,7 +40,7 @@ TEST_CASE("Every slider is dragged alike, and finer with Shift", "[ui][UI-21]")
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
     // A short one and a long one, both from 0 to 100 %.
     const Path click{"Transport", "slider:Metronome volume"};
@@ -71,27 +71,28 @@ TEST_CASE("An Instrument is chosen, switched off, replaced and removed",
     add_midi_track(app);
     widen(app);
     const Path text{"Chain", "component:Instrument", "Caption"};
-    const Path power{"Chain", "component:Instrument", "Power"};
-    app.wait_value(text, "Instrument: none");
-    CHECK_FALSE(app.part({"Chain", "+ Effect..."}).enabled);
+    const Path power = power_of("Instrument");
+    CHECK_FALSE(app.shows({"Chain", "component:Instrument"}));
 
     choose_instrument(app, test_instrument + " (CLAP)");
-    app.wait_value(text, "Instrument: " + test_instrument);
+    app.wait_value(text, test_instrument);
     app.click(power);
-    app.wait_value(power, "Off");
-    app.wait_value(text, "Instrument: " + test_instrument + " (off)");
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
+    app.wait_value({"Chain", "component:Instrument", "State"}, "Off");
     app.click(power);
-    app.wait_value(text, "Instrument: " + test_instrument);
+    app.wait_until(power, "is on", [](const Part& part) { return part.on; });
 
+    // Off, so that it is told from the one that takes its place, which has the same name.
+    app.click(power);
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
     choose_instrument(app, test_instrument + " (VST3)");
-    app.wait_value(text, "Instrument: " + test_instrument);
+    app.wait_until(power, "is on", [](const Part& part) { return part.on; });
+    app.wait_value(text, test_instrument);
     app.press("ctrl+z");
-    app.wait_value(text, "Instrument: " + test_instrument);
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
 
-    app.click({"Chain", "component:Instrument", "Remove"});
-    app.wait_value(text, "Instrument: none");
-    CHECK_FALSE(app.part({"Chain", "component:Instrument", "Remove"}).enabled);
-    CHECK_FALSE(app.part({"Chain", "component:Instrument", "Editor"}).enabled);
+    pick_from_card(app, "Instrument", "Remove");
+    app.wait_gone({"Chain", "component:Instrument"});
 }
 
 TEST_CASE("Effects are added, moved, switched off and removed",
@@ -101,31 +102,34 @@ TEST_CASE("Effects are added, moved, switched off and removed",
     widen(app);
     app.click({"Grid", "track:Audio 1"});
     const std::string latent = "Evenflow Test Latent Effect";
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({test_effect + " (VST3)"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + test_effect);
-    app.click({"Chain", "+ Effect..."});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, test_effect);
+    app.click({"Chain", "+ Device"});
     app.pick({latent + " (CLAP)"});
-    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Effect: " + latent);
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, latent);
 
-    CHECK_FALSE(app.part({"Chain", "component:Effect 1", "Move earlier"}).enabled);
-    CHECK_FALSE(app.part({"Chain", "component:Effect 2", "Move later"}).enabled);
-    app.click({"Chain", "component:Effect 1", "Move later"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + latent);
-    CHECK(caption(app, "Effect 2") == "Effect: " + test_effect);
-    app.click({"Chain", "component:Effect 2", "Move earlier"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + test_effect);
+    app.click({"Chain", "component:Effect 1", "Device menu"});
+    app.wait_for({"menu item:Move left"});
+    CHECK_FALSE(app.part({"menu item:Move left"}).enabled);
+    app.press("escape");
+    app.wait_gone({"menu item:Move left"});
+    pick_from_card(app, "Effect 1", "Move right");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, latent);
+    CHECK(caption(app, "Effect 2") == test_effect);
+    pick_from_card(app, "Effect 2", "Move left");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, test_effect);
 
-    const Path power{"Chain", "component:Effect 1", "Power"};
+    const Path power = power_of("Effect 1");
     app.click(power);
-    app.wait_value(power, "Off");
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + test_effect + " (off)");
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
     app.click(power);
-    app.wait_value(power, "On");
+    app.wait_until(power, "is on", [](const Part& part) { return part.on; });
 
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", "component:Effect 2"});
-    CHECK(caption(app, "Effect 1") == "Effect: " + latent);
+    CHECK(caption(app, "Effect 1") == latent);
 }
 
 TEST_CASE("A plugin's sidechain is set up from its card",
@@ -137,18 +141,23 @@ TEST_CASE("A plugin's sidechain is set up from its card",
     app.pick({"Add Audio Track"});
     app.wait_for({"Grid", "track:Audio 2"});
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Evenflow Test Sidechain (CLAP)"});
     const std::string card = "component:Effect 1 sidechain";
-    const Path text{"Chain", card, "Caption"};
+    const Path text{"Chain", card, "Heading"};
     const Path source{"Chain", card, "Source"};
     const Path tap{"Chain", card, "choice:Tap point"};
     const Path gain{"Chain", card, "slider:Gain"};
     const Path listen{"Chain", card, "Listen"};
     app.wait_value(text, "Sidechain");
+    CHECK_FALSE(app.shows(source)); // folded while there is none
+    app.click({"Chain", card, "Open Sidechain"});
     app.wait_value(source, "No source");
     CHECK_FALSE(app.part(listen).enabled);
     CHECK_FALSE(app.part(tap).enabled);
+    CHECK(app.part(source).y < app.part(tap).y);
+    CHECK(app.part(tap).y < app.part(gain).y);
+    CHECK(app.part(source).y > app.part(text).y + app.part(text).height - 4);
 
     pick_for(app, source, "Audio 2", "Audio 2");
     app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
@@ -171,7 +180,7 @@ TEST_CASE("A plugin's sidechain is set up from its card",
     pick_for(app, source, "None: only what it plays", "No source");
     app.wait_value(text, "Sidechain");
 
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", card});
 }
 
@@ -180,9 +189,9 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Utility");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Utility");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
 
@@ -206,9 +215,9 @@ TEST_CASE("The utility is set from its card", "[ui][FX-1][FX-2][FX-8][UI-21]")
     app.press("ctrl+z");
     app.wait_value(gain, "-6.5 dB");
 
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Utility (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
 }
 
@@ -216,9 +225,9 @@ TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
 {
     AppWindow app;
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"EQ"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "EQ");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
 
@@ -244,9 +253,9 @@ TEST_CASE("The EQ is set from its card", "[ui][FX-1][FX-2][EQ-1][EQ-2][UI-21]")
     app.press("ctrl+z");
     app.wait_value(slope, "24 dB/oct");
 
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: EQ (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
 }
 
@@ -256,71 +265,51 @@ TEST_CASE("The parametric EQ is set from its card",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Parametric EQ"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Parametric EQ");
     const std::string settings = "component:Effect 1 settings";
 
-    constexpr int whole = 141; // the width of a setting's control beside its label
-    auto wide = [&](const Path& path, int least) {
-        return app.shows(path) && app.part(path).width >= least;
-    };
-    auto reveal = [&](const Path& path) {
-        for (int turn = 0; turn < 200 && !wide(path, whole); ++turn) {
-            app.scroll_at({"Chain"}, {200, 2}, -4, "shift");
-        }
-        app.wait_for(path);
-        CHECK(app.part(path).width >= whole);
-    };
-    auto reveal_start = [&](const Path& path) {
-        for (int turn = 0; turn < 200 && !wide(path, 30); ++turn) {
-            app.scroll_at({"Chain"}, {200, 2}, 4, "shift");
-        }
-        app.wait_for(path);
-    };
-
+    // The settings are those of the band chosen by its number.
+    app.wait_for({"Chain", settings, "toggle:1 On"});
+    CHECK_FALSE(app.shows({"Chain", settings, "toggle:3 On"}));
+    app.click({"Chain", "component:Effect 1", "button:Band 3"});
+    app.wait_for({"Chain", settings, "toggle:3 On"});
+    CHECK_FALSE(app.shows({"Chain", settings, "toggle:1 On"}));
     const Path on{"Chain", settings, "toggle:3 On"};
-    reveal(on);
     app.click(on);
     wait_on(app, on);
 
     const Path type{"Chain", settings, "choice:3 Type"};
-    reveal(type);
     app.choose(type, "Low Shelf");
     app.wait_value(type, "Low Shelf");
 
     const Path freq{"Chain", settings, "slider:3 Freq"};
-    reveal(freq);
     app.set(freq, "1.2k");
     app.wait_value(freq, "1.20 kHz");
 
     const Path gain{"Chain", settings, "slider:3 Gain"};
-    reveal(gain);
     app.set(gain, "-4.5");
     app.wait_value(gain, "-4.5 dB");
 
     const Path q{"Chain", settings, "slider:3 Q"};
-    reveal(q);
     app.set(q, "2");
     app.wait_value(q, "2.00");
 
     const Path sides{"Chain", settings, "choice:3 Sides"};
-    reveal(sides);
     app.choose(sides, "Mid");
     app.wait_value(sides, "Mid");
 
     const Path output{"Chain", settings, "slider:Output"};
-    reveal(output);
     app.set(output, "3");
     app.wait_value(output, "3.0 dB");
     app.press("ctrl+z");
     app.wait_value(output, "0.0 dB");
 
-    const Path power{"Chain", "component:Effect 1", "Power"};
-    reveal_start(power);
+    const Path power = power_of("Effect 1");
     app.click(power);
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Parametric EQ (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
 }
 
@@ -330,7 +319,7 @@ TEST_CASE("The parametric EQ's bands are dragged on its picture, and one is hear
     AppWindow app{{.sound = true}};
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Parametric EQ"});
     const std::string graph = "component:Parametric EQ graph";
     app.wait_for({"Chain", graph});
@@ -389,7 +378,7 @@ TEST_CASE("The parametric EQ's bands are dragged on its picture, and one is hear
     app.press_and_hold(listen, [&] { wait_on(app, band); });
     app.wait_until(band, "is heard with the rest", [](const Part& part) { return !part.on; });
 
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", graph});
 }
 
@@ -399,9 +388,9 @@ TEST_CASE("The delay is set from its card",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
 
@@ -415,9 +404,9 @@ TEST_CASE("The delay is set from its card",
     app.pick({"Add Return"});
     app.click({"Grid", "track:Return 1"});
     app.wait_value({"Chain", "Track"}, "Return 1");
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
     app.wait_value(mix, "100%");
 
     // Back on the Audio Track, set every kind of control.
@@ -429,6 +418,7 @@ TEST_CASE("The delay is set from its card",
     const Path link{"Chain", settings, "toggle:Link"};
     const Path sync{"Chain", settings, "toggle:Sync"};
     const Path left_time{"Chain", settings, "slider:Left Time"};
+    CHECK_FALSE(app.shows(left_time)); // it is where the note is, without Sync
     const Path offset{"Chain", settings, "slider:Offset"};
     const Path change{"Chain", settings, "choice:Change"};
     const Path ping_pong{"Chain", settings, "toggle:Ping-pong"};
@@ -472,9 +462,9 @@ TEST_CASE("The delay is set from its card",
 
     app.press("ctrl+z");
     wait_on(app, freeze);
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
 }
 
@@ -484,9 +474,9 @@ TEST_CASE("The reverb is set from its card",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Reverb"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Reverb");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Reverb");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
 
     const std::string settings = "component:Effect 1 settings";
@@ -539,7 +529,7 @@ TEST_CASE("The reverb is set from its card",
 
     app.press("ctrl+z");
     wait_off(app, freeze);
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
 }
 
@@ -552,24 +542,24 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
     app.pick({"Add Audio Track"});
     app.wait_for({"Grid", "track:Audio 2"});
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Compressor"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Compressor");
 
     const std::string card = "component:Effect 1 sidechain";
     const Path source{"Chain", card, "Source"};
     const Path listen{"Chain", card, "Listen"};
+    app.click({"Chain", card, "Open Sidechain"});
     app.wait_value(source, "No source");
     CHECK_FALSE(app.part(listen).enabled);
     pick_for(app, source, "Audio 2", "Audio 2");
     app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
 
-    const std::string settings = "component:Effect 1 settings";
-    const Path mix{"Chain", settings, "slider:Sidechain Mix"};
-    const Path low_cut{"Chain", settings, "toggle:Sidechain Low Cut"};
-    const Path low_cut_frequency{"Chain", settings, "slider:Sidechain Low Cut Freq"};
-    const Path high_cut{"Chain", settings, "toggle:Sidechain High Cut"};
-    const Path high_cut_frequency{"Chain", settings, "slider:Sidechain High Cut Freq"};
+    const Path mix{"Chain", card, "slider:Sidechain Mix"};
+    const Path low_cut{"Chain", card, "toggle:Sidechain Low Cut"};
+    const Path low_cut_frequency{"Chain", card, "slider:Sidechain Low Cut Freq"};
+    const Path high_cut{"Chain", card, "toggle:Sidechain High Cut"};
+    const Path high_cut_frequency{"Chain", card, "slider:Sidechain High Cut Freq"};
     app.wait_value(mix, "100%");
     app.set(mix, "50");
     app.wait_value(mix, "50%");
@@ -586,10 +576,11 @@ TEST_CASE("A compressor's and a filter's sidechains are set from their cards",
     app.click(listen);
     app.wait_until(listen, "off", [](const Part& part) { return !part.on; });
 
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Filter"});
+    app.click({"Chain", "component:Effect 2 sidechain", "Open Sidechain"});
     app.wait_value({"Chain", "component:Effect 2 sidechain", "Source"}, "No source");
-    app.wait_value({"Chain", "component:Effect 2 settings", "slider:Sidechain Mix"}, "100%");
+    app.wait_value({"Chain", "component:Effect 2 sidechain", "slider:Sidechain Mix"}, "100%");
 }
 
 TEST_CASE("The compressor is set from its card",
@@ -598,9 +589,9 @@ TEST_CASE("The compressor is set from its card",
     AppWindow app{{.sound = true}};
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Compressor"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Compressor");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
 
@@ -653,7 +644,6 @@ TEST_CASE("The compressor is set from its card",
     app.wait_value(look_ahead, "5 ms");
     app.set(mix, "70");
     app.wait_value(mix, "70%");
-    app.wait_for({"Chain", "component:Compressor graph"});
 
     app.press("ctrl+z");
     app.wait_value(mix, "100%");
@@ -664,15 +654,17 @@ TEST_CASE("The compressor is set from its card",
     import_file(app, app.home() / "tone.wav", "Audio 1, 2");
     launch(app, {"Grid", "slot:Audio 1, 2"});
     app.click({"Show the chain"});
+    CHECK_FALSE(app.shows({"Chain", "component:Compressor graph"})); // there is no room for it
+    app.click({"Fill the window"});
     app.wait_for({"Chain", "component:Compressor graph"});
     const Path reduction{"Chain", "component:Compressor graph", "meter:Reduction"};
     app.wait_until(reduction, "shows reduction", [](const Part& part) {
         return part.value != "0.0 dB";
     });
 
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Compressor (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
     app.wait_gone({"Chain", "component:Compressor graph"});
 }
@@ -688,24 +680,28 @@ TEST_CASE("Effects are put on Main from the mixer",
     app.wait_until(main, "is selected", [](const Part& part) { return part.selected; });
     app.wait_value({"Chain", "Track"}, "Main");
     // Main takes effects only.
-    CHECK(app.part({"Chain", "+ Effect..."}).enabled);
-    CHECK_FALSE(app.part({"Chain", "+ CV level"}).enabled);
-    CHECK_FALSE(app.part({"Chain", "+ Clock"}).enabled);
+    CHECK(app.part({"Chain", "+ Device"}).enabled);
+    app.click({"Chain", "+ Device"});
+    app.wait_for({"menu item:Delay"});
+    CHECK_FALSE(app.shows({"menu item:CV level"}));
+    CHECK_FALSE(app.shows({"menu item:Clock"}));
+    app.press("escape");
+    app.wait_gone({"menu item:Delay"});
     app.press("delete"); // there is nothing of the Grid to delete
     app.press("ctrl+d");
 
     const std::string latent = "Evenflow Test Latent Effect";
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({test_effect + " (CLAP)"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + test_effect);
-    app.click({"Chain", "+ Effect..."});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, test_effect);
+    app.click({"Chain", "+ Device"});
     app.pick({latent + " (CLAP)"});
-    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Effect: " + latent);
-    app.click({"Chain", "component:Effect 2", "Move earlier"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: " + latent);
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, latent);
+    pick_from_card(app, "Effect 2", "Move left");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, latent);
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", "component:Effect 2"});
-    CHECK(caption(app, "Effect 1") == "Effect: " + test_effect);
+    CHECK(caption(app, "Effect 1") == test_effect);
 
     // It changes what Main sends out, not what the track plays.
     write_tone(app.home() / "tone.wav", 4.0);
@@ -729,9 +725,9 @@ TEST_CASE("Effects are put on Main from the mixer",
         return part.value == "silent" || std::stod(part.value) < -60.0;
     });
     CHECK(app.value(track_level) != "silent");
-    const Path power{"Chain", "component:Effect 1", "Power"};
+    const Path power = power_of("Effect 1");
     app.click(power);
-    app.wait_value(power, "Off");
+    app.wait_until(power, "is off", [](const Part& part) { return !part.on; });
     app.wait_until(main_level, "shows the tone again", [](const Part& part) {
         return part.value != "silent" && std::stod(part.value) > -60.0;
     });
@@ -758,9 +754,9 @@ TEST_CASE("Clear sound ends what goes round in the effects of a track and of Mai
     const auto sounds = [](const Part& part) { return part.value != "silent"; };
     const auto is_silent = [](const Part& part) { return part.value == "silent"; };
     const auto add_endless_delay = [&] {
-        app.click({"Chain", "+ Effect..."});
+        app.click({"Chain", "+ Device"});
         app.pick({"Delay"});
-        app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+        app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
         app.set({"Chain", "component:Effect 1 settings", "slider:Feedback"}, "100");
     };
     const auto play_and_stop = [&](const Path& level) {
@@ -778,7 +774,7 @@ TEST_CASE("Clear sound ends what goes round in the effects of a track and of Mai
     app.right_click(track);
     app.pick({"Clear sound"});
     app.wait_until(track_level, "is silent", is_silent);
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    pick_from_card(app, "Effect 1", "Remove");
 
     app.click(main);
     app.wait_value({"Chain", "Track"}, "Main");
@@ -796,24 +792,25 @@ TEST_CASE("A device just added is in sight", "[ui][UI-4]")
     AppWindow app{{.prepare = offer_cv_outputs}};
     add_midi_track(app);
     choose_instrument(app, pitch_and_gate);
-    app.wait_for({"Chain", "component:Pitch and gate"});
-    app.click({"Chain", "+ CV level"});
+    app.wait_for({"Chain", "component:Instrument"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"CV level"});
     app.wait_for({"Chain", "component:CV level 1"});
-    app.click({"Chain", "+ Clock"});
-    app.wait_for({"Chain", "component:Clock 1"});
-    app.wait_for({"Chain", "component:Clock 1 reset and run"});
-    app.click({"Chain", "+ CV level"});
-    app.wait_for({"Chain", "component:CV level 2"});
+    for (const char* const clock : {"Clock 1", "Clock 2", "Clock 3", "Clock 4"}) {
+        app.click({"Chain", "+ Device"});
+        app.pick({"Clock"});
+        app.wait_for({"Chain", std::string("component:") + clock});
+    }
 
     // The rest is a scroll away.
     CHECK_FALSE(app.shows({"Chain", "component:MIDI in"}));
     for (int turn = 0; turn < 40 && !app.shows({"Chain", "component:MIDI in"}); ++turn) {
-        app.scroll({"Chain", "component:CV level 2"}, 10);
-        if (!app.shows({"Chain", "component:CV level 2"})) {
+        app.scroll({"Chain", "component:Clock 4"}, 10);
+        if (!app.shows({"Chain", "component:Clock 4"})) {
             break;
         }
     }
-    CHECK_FALSE(app.shows({"Chain", "component:CV level 2"}));
+    CHECK_FALSE(app.shows({"Chain", "component:Clock 4"}));
 }
 
 TEST_CASE("The pitch and gate device has voices, outputs and settings",
@@ -824,10 +821,10 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
     widen(app);
     choose_instrument(app, pitch_and_gate);
     app.wait_value({"Chain", "component:Instrument", "Caption"},
-                   "Instrument: pitch and gate device (CV)");
+                   "Pitch and gate");
 
-    const Path voices{"Chain", "component:Pitch and gate", "Voices"};
-    const Path allocation{"Chain", "component:Pitch and gate", "Voice allocation"};
+    const Path voices{"Chain", "component:Instrument", "Voices"};
+    const Path allocation{"Chain", "component:Instrument", "Voice allocation"};
     CHECK_FALSE(app.part(allocation).enabled);
     pick_for(app, voices, "2", "2 voices");
     app.wait_for({"Chain", "component:Voice 2"});
@@ -835,12 +832,12 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
         pick_for(app, allocation, name, name);
     }
 
-    pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 1", "Pitch: CV 1");
-    pick_for(app, {"Chain", "component:Voice 1", "Gate output"}, "CV 2", "Gate: CV 2");
-    pick_for(app, {"Chain", "component:Voice 1", "Velocity output"}, "CV 3", "Velocity: CV 3");
-    pick_for(app, {"Chain", "component:Voice 2", "Pitch output"}, "CV 4", "Pitch: CV 4");
+    pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 1", "CV 1");
+    pick_for(app, {"Chain", "component:Voice 1", "Gate output"}, "CV 2", "CV 2");
+    pick_for(app, {"Chain", "component:Voice 1", "Velocity output"}, "CV 3", "CV 3");
+    pick_for(app, {"Chain", "component:Voice 2", "Pitch output"}, "CV 4", "CV 4");
     pick_for(app, {"Chain", "component:Voice 2", "Pitch output"}, "None: send nothing",
-             "Pitch: none");
+             "None");
 
     struct Setting {
         const char* card;
@@ -850,18 +847,15 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
         const char* start;
     };
     for (const Setting& setting : std::vector<Setting>{
-             {"Pitch settings", "Ref note", "C3", "C3", "C4"},
-             {"Pitch settings", "Transpose", "-12", "-12 st", "0 st"},
-             {"Pitch settings", "Fine tune", "25", "25.0 ct", "0.0 ct"},
-             {"Pitch settings", "Bend range", "12", "12.0 st", "2.0 st"},
-             {"Gate settings", "Gate level", "8", "8.00 V", "5.00 V"},
-             {"Gate settings", "Vel max", "4", "4.00 V", "5.00 V"},
-             {"Gate settings", "Retrigger", "5", "5.0 ms", "2.0 ms"},
+             {"Instrument", "Ref note", "C3", "C3", "C4"},
+             {"Instrument", "Transpose", "-12", "-12 st", "0 st"},
+             {"Instrument", "Fine tune", "25", "25.0 ct", "0.0 ct"},
+             {"Instrument", "Bend range", "12", "12.0 st", "2.0 st"},
+             {"Instrument", "Gate level", "8", "8.00 V", "5.00 V"},
+             {"Instrument", "Vel max", "4", "4.00 V", "5.00 V"},
+             {"Instrument", "Retrigger", "5", "5.0 ms", "2.0 ms"},
          }) {
         INFO(setting.name);
-        if (setting.name == std::string{"Gate level"}) {
-            app.scroll({"Chain"}, -20, "shift"); // to the end of the chain
-        }
         const Path slider{"Chain", std::string{"component:"} + setting.card,
                           std::string{"slider:"} + setting.name};
         CHECK(app.value(slider) == setting.start);
@@ -871,9 +865,8 @@ TEST_CASE("The pitch and gate device has voices, outputs and settings",
         app.wait_value(slider, setting.start);
     }
 
-    app.click({"Chain", "component:Instrument", "Remove"});
-    app.wait_gone({"Chain", "component:Pitch and gate"});
-    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: none");
+    pick_from_card(app, "Instrument", "Remove");
+    app.wait_gone({"Chain", "component:Instrument"});
 }
 
 TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][CV-32][UI-21]")
@@ -881,7 +874,8 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
     AppWindow app{{.prepare = offer_cv_outputs}};
     app.click({"Grid", "track:Audio 1"});
     widen(app);
-    app.click({"Chain", "+ CV level"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"CV level"});
     const Path level{"Chain", "component:CV level 1", "slider:Level"};
     app.wait_value(level, "0.00 V");
     app.set(level, "3.5");
@@ -890,9 +884,9 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
     app.wait_value(level, "10.00 V"); // the output's span
     pick_for(app, {"Chain", "component:CV level 1", "Output"}, "CV 3", "CV 3");
 
-    app.click({"Chain", "+ Clock"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Clock"});
     const std::string clock = "component:Clock 1";
-    const std::string more = "component:Clock 1 reset and run";
     const Path rate{"Chain", clock, "choice:Rate"};
     const Path width{"Chain", clock, "slider:Pulse width"};
     const Path unit{"Chain", clock, "choice:Pulse width unit"};
@@ -905,17 +899,16 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
     app.set(width, "12");
     app.wait_value(width, "12.0 ms");
     pick_for(app, {"Chain", clock, "Output"}, "CV 1", "CV 1");
-    pick_for(app, {"Chain", more, "Reset output"}, "CV 2", "Reset: CV 2");
-    pick_for(app, {"Chain", more, "Run output"}, "CV 4", "Run: CV 4");
-    const Path reset{"Chain", more, "slider:Reset width"};
+    pick_for(app, {"Chain", clock, "Reset output"}, "CV 2", "CV 2");
+    pick_for(app, {"Chain", clock, "Run output"}, "CV 4", "CV 4");
+    const Path reset{"Chain", clock, "slider:Reset width"};
     app.set(reset, "20");
     app.wait_value(reset, "20.0 ms");
 
-    app.click({"Chain", "component:CV level 1", "Remove"});
+    pick_from_card(app, "CV level 1", "Remove");
     app.wait_gone({"Chain", "component:CV level 1"});
-    app.click({"Chain", clock, "Remove"});
+    pick_from_card(app, "Clock 1", "Remove");
     app.wait_gone({"Chain", clock});
-    app.wait_gone({"Chain", more});
 }
 
 TEST_CASE("What a MIDI Track plays from and sends to is chosen",
@@ -948,7 +941,7 @@ TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
     AppWindow app{{.sound = true, .test_plugins = true}};
     add_midi_track(app);
     choose_instrument(app, test_instrument + " (CLAP)");
-    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: " + test_instrument);
+    app.wait_value({"Chain", "component:Instrument", "Caption"}, test_instrument);
     add_midi_track(app, "MIDI 2");
 
     const Path out{"Chain", "component:MIDI out", "Port"};
@@ -962,7 +955,7 @@ TEST_CASE("A MIDI Track takes another's notes, and plays its Instrument",
 
     // Back on the first, the second is listed with the loop, and not to be chosen.
     app.click({"Grid", "track:MIDI 1"});
-    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: " + test_instrument);
+    app.wait_value({"Chain", "component:Instrument", "Caption"}, test_instrument);
     const Path item{"menu item:MIDI 2 (closes a loop: MIDI 2 > MIDI 1 > MIDI 2)"};
     app.click(in);
     app.wait_for(item);
@@ -977,7 +970,7 @@ TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][
     AppWindow app{{.sound = true, .test_plugins = true, .plugin_editor = "yes"}};
     add_midi_track(app);
     choose_instrument(app, test_instrument + " (CLAP)");
-    app.wait_value({"Chain", "component:Instrument", "Caption"}, "Instrument: " + test_instrument);
+    app.wait_value({"Chain", "component:Instrument", "Caption"}, test_instrument);
     const auto open = [&](const std::string& plugin) {
         for (const std::string& title : app.window_titles()) {
             if (title == "MIDI 1 – " + plugin) {
@@ -991,7 +984,7 @@ TEST_CASE("Plugins open windows of their own, shown and hidden together", "[ui][
     app.click({"Chain", "component:Instrument", "Editor"});
     app.wait_until("the Instrument's window opens", [&] { return open(test_instrument); });
 
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({test_effect + " (VST3)"});
     app.wait_until({"Chain", "component:Effect 1", "Editor"}, "can be clicked",
                    [](const Part& part) { return part.enabled; });
@@ -1013,7 +1006,7 @@ TEST_CASE("A plugin without a window says so", "[ui][PLG-30][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({test_effect + " (CLAP)"});
     app.wait_until({"Chain", "component:Effect 1", "Editor"}, "can be clicked",
                    [](const Part& part) { return part.enabled; });
@@ -1027,8 +1020,9 @@ TEST_CASE("Without an audio device a plugin says why it is not loaded", "[ui][PL
     AppWindow app{{.test_plugins = true}};
     add_midi_track(app);
     choose_instrument(app, test_instrument + " (CLAP)");
-    app.wait_value({"Chain", "component:Instrument", "Caption"},
-                   "Instrument: " + test_instrument + " (not loaded: there is no audio device)");
+    app.wait_value({"Chain", "component:Instrument", "State"}, "Missing");
+    app.wait_value({"Chain", "component:Instrument", "Why"},
+                   "Not loaded: there is no audio device");
     CHECK_FALSE(app.part({"Chain", "component:Instrument", "Parameters..."}).enabled);
     CHECK_FALSE(app.part({"Chain", "component:Instrument", "Editor"}).enabled);
 }
@@ -1039,7 +1033,7 @@ TEST_CASE("A menu with nothing to choose from says so", "[ui][PLG-4][TRK-3]")
     app.click({"Grid", "track:Audio 1"});
     const Path nothing = {"menu:", "menu item:No plugins of this kind found"};
     app.wait_until("the plugins have been looked for", [&] {
-        app.click({"Chain", "+ Effect..."});
+        app.click({"Chain", "+ Device"});
         app.wait_for({"menu:"});
         const bool told = app.shows(nothing);
         if (!told) {
@@ -1066,9 +1060,9 @@ TEST_CASE("The filter is set from its card",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Filter"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Filter");
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Parameters..."}));
     CHECK_FALSE(app.shows({"Chain", "component:Effect 1", "Editor"}));
 
@@ -1118,10 +1112,95 @@ TEST_CASE("The filter is set from its card",
     app.press("ctrl+z");
     app.wait_value(mix, "100%");
 
-    app.click({"Chain", "component:Effect 1", "Power"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Filter (off)");
-    app.click({"Chain", "component:Effect 1", "Remove"});
+    app.click(power_of("Effect 1"));
+    app.wait_value({"Chain", "component:Effect 1", "State"}, "Off");
+    pick_from_card(app, "Effect 1", "Remove");
     app.wait_gone({"Chain", settings});
+}
+
+TEST_CASE("Cards are folded, and eight of them fit beside each other", "[ui][UI-81][UI-82]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    const std::vector<std::string> names{"Utility", "EQ", "Parametric EQ", "Compressor",
+                                         "Filter", "Delay", "Reverb", "Utility"};
+    for (std::size_t n = 0; n < names.size(); ++n) {
+        app.click({"Chain", "+ Device"});
+        app.pick({names[n]});
+        const std::string card = "Effect " + std::to_string(n + 1);
+        app.wait_value({"Chain", "component:" + card, "Caption"}, names[n]);
+        app.click({"Chain", card + " head", "Fold " + names[n]});
+        app.wait_for({"Chain", card + " head", "Open " + names[n]});
+        CHECK_FALSE(app.shows({"Chain", "component:" + card + " settings"}));
+    }
+    // All of them are in sight, in full.
+    for (std::size_t n = 0; n < names.size(); ++n) {
+        const Part card = app.part({"Chain", "component:Effect " + std::to_string(n + 1)});
+        CHECK(card.width == 40);
+    }
+    // One that is folded is still switched off and on.
+    app.click(power_of("Effect 5"));
+    app.wait_value({"Chain", "component:Effect 5", "State"}, "Off");
+
+    // Open again, it has its settings where they were.
+    app.click({"Chain", "Effect 6 head", "Open Delay"});
+    app.wait_value({"Chain", "component:Effect 6 settings", "slider:Mix"}, "30%");
+}
+
+TEST_CASE("A card has its picture when the area is tall enough", "[ui][UI-81][FX-8]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Reverb"});
+    app.wait_for({"Chain", "component:Effect 1 settings", "slider:Decay"});
+    const Path shown{"Chain", "component:Effect 1", "component:Picture", "text:Shown"};
+    CHECK_FALSE(app.shows(shown));
+    app.click({"Fill the window"});
+    app.wait_value(shown, "60 dB down after 2.0 s, the highs after 1.0 s");
+    app.set({"Chain", "component:Effect 1 settings", "slider:Decay"}, "4");
+    app.wait_value(shown, "60 dB down after 4.0 s, the highs after 2.0 s");
+}
+
+TEST_CASE("The strip of the whole chain goes to a Device", "[ui][UI-82]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    for (const char* const name : {"Filter", "Delay", "Compressor", "Reverb", "EQ"}) {
+        app.click({"Chain", "+ Device"});
+        app.pick({name});
+        app.wait_for({"Chain", std::string("block:") + name});
+    }
+    // The last was added last, and is in sight; the first is not.
+    app.wait_value({"Chain", "block:EQ"}, "in sight");
+    CHECK(app.value({"Chain", "block:Filter"}).empty());
+    app.click({"Chain", "block:Filter"});
+    app.wait_value({"Chain", "block:Filter"}, "in sight");
+    app.wait_for({"Chain", "component:Effect 1 settings", "slider:Resonance"});
+    CHECK(app.value({"Chain", "block:EQ"}).empty());
+}
+
+TEST_CASE("A card is dragged by its head, and copied from its menu", "[ui][UI-82]")
+{
+    AppWindow app;
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    for (const char* const name : {"Utility", "Delay", "Filter"}) {
+        app.click({"Chain", "+ Device"});
+        app.pick({name});
+        app.wait_for({"Chain", std::string("block:") + name});
+    }
+    app.drag_to({"Chain", "component:Effect 3", "Caption"}, {"Chain", "component:Effect 1", "Caption"});
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Filter");
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Utility");
+    app.press("ctrl+z");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Utility");
+
+    app.set({"Chain", "component:Effect 1 settings", "slider:Gain"}, "-3");
+    pick_from_card(app, "Effect 1", "Duplicate");
+    app.wait_value({"Chain", "component:Effect 2", "Caption"}, "Utility");
+    app.wait_value({"Chain", "component:Effect 2 settings", "slider:Gain"}, "-3.0 dB");
+    app.wait_value({"Chain", "component:Effect 3", "Caption"}, "Delay");
 }
 
 TEST_CASE("Effect Stacks are added, opened, layered and left",
@@ -1130,7 +1209,7 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const Path path{"Chain", "component:Path", "Caption"};
     const auto in_layer = [](int n, const std::string& part) {
@@ -1141,7 +1220,7 @@ TEST_CASE("Effect Stacks are added, opened, layered and left",
     app.wait_value(in_layer(1, "Show"), "Shown");
 
     // What is added now goes in the Layer.
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     app.wait_for({"Chain", "component:Effect 1 settings"});
 
@@ -1204,7 +1283,7 @@ TEST_CASE("A Layer's strip is set, and its meter shows what it plays",
     write_tone(app.home() / "tone.wav", 4.0);
     import_file(app, app.home() / "tone.wav", "Audio 1, 1");
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const Path card{"Chain", "component:Layer 1"};
     const auto part = [&](const std::string& name) {
@@ -1247,11 +1326,11 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
         return card;
     };
     choose_instrument(app, test_instrument + " (CLAP)");
-    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
-    app.click({"Chain", "+ Effect..."});
+    app.wait_value(in(instrument, "Caption"), test_instrument);
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     app.wait_for({"Chain", "component:Effect 1"});
-    CHECK_FALSE(app.part({"Chain", "Stack these"}).enabled);
+    CHECK_FALSE(app.shows({"Chain", "Stack these"})); // nothing is selected
 
     // A click on a card's text selects its device, and with Shift all from there to it.
     app.click(in(instrument, "Caption"));
@@ -1265,26 +1344,26 @@ TEST_CASE("Devices are selected, stacked and unstacked, and an Instrument Stack 
     app.click(in(instrument, "Open"));
     app.wait_value({"Chain", "component:Path", "Caption"},
                    "In: MIDI 1 > Instrument Stack: Layer 1");
-    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
+    app.wait_value(in(instrument, "Caption"), test_instrument);
     app.wait_for({"Chain", "component:Effect 1"});
     CHECK_FALSE(app.shows({"Chain", "component:MIDI in"}));
     app.click({"Chain", "component:Path", "Out"});
     app.click(in(instrument, "Unstack"));
     app.wait_for({"Chain", "component:Effect 1"});
-    app.wait_value(in(instrument, "Caption"), "Instrument: " + test_instrument);
+    app.wait_value(in(instrument, "Caption"), test_instrument);
 
     // One chosen from the menu starts with an empty Layer, which takes an Instrument.
     app.click(in(instrument, "Choose"));
     app.pick({"Instrument Stack"});
     app.wait_value({"Chain", "component:Path", "Caption"},
                    "In: MIDI 1 > Instrument Stack: Layer 1");
-    app.wait_value(in(instrument, "Caption"), "Instrument: none");
+    app.wait_gone(instrument);
     app.click({"Chain", "component:Path", "Out"});
     app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer)");
     app.click(in(instrument, "Power"));
     app.wait_value(in(instrument, "Caption"), "Stack: Instrument Stack (1 Layer) (off)");
     app.click(in(instrument, "Remove"));
-    app.wait_value(in(instrument, "Caption"), "Instrument: none");
+    app.wait_gone(instrument);
 }
 
 TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
@@ -1293,7 +1372,7 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     AppWindow app;
     add_midi_track(app);
     widen(app);
-    app.click({"Chain", "Instrument", "Choose"});
+    app.click({"Chain", "+ Device"});
     app.pick({"Instrument Stack"});
     const auto in_zones = [](const std::string& part) {
         return Path{"Chain", "component:Layer 1 zones", part};
@@ -1339,7 +1418,7 @@ TEST_CASE("A Layer's zones are dragged over a keyboard, and typed",
     app.wait_value(in_zones("slider:Highest"), "C6");
 
     // The Layers of an Effect Stack have the selector's zone only.
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     app.wait_value({"Chain", "component:Path", "Caption"},
                    "In: MIDI 1 > Instrument Stack: Layer 1 > Effect Stack: Layer 1");
@@ -1353,7 +1432,7 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     app.wait_for({"Chain", "component:Effect 1"});
 
@@ -1386,7 +1465,7 @@ TEST_CASE("Devices, Layers, Modulators and tracks are copied and pasted", "[ui][
     show_chain(app);
 
     // A Layer, by its menu.
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     app.click({"Chain", "component:Layer 1", "Layer menu"});
     app.pick({"Copy"});
@@ -1400,26 +1479,26 @@ TEST_CASE("A device is switched between its states A and B, which are made the s
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
-    const Path state{"Chain", "component:Effect 1", "State A or B"};
-    const Path copy{"Chain", "component:Effect 1", "Copy to the other state"};
+    const Path a{"Chain", "component:Effect 1", "State A"};
+    const Path b{"Chain", "component:Effect 1", "State B"};
     const Path gain{"Chain", "component:Effect 1 settings", "slider:Gain"};
-    app.wait_value(state, "A");
-    app.wait_value(copy, "> B");
-    app.click(state);
-    app.wait_value(state, "B");
-    app.wait_value(copy, "> A");
+    const auto is_on = [](const Part& part) { return part.on; };
+    app.wait_until(a, "is chosen", is_on);
+    app.click(b);
+    app.wait_until(b, "is chosen", is_on);
+    CHECK_FALSE(app.part(a).on);
     app.set(gain, "-12");
     app.wait_value(gain, "-12.0 dB");
-    app.click(state);
+    app.click(a);
     app.wait_value(gain, "0.0 dB");
     app.press("ctrl+z");
-    app.wait_value(state, "B");
+    app.wait_until(b, "is chosen", is_on);
     app.wait_value(gain, "-12.0 dB");
-    app.click(copy);
-    app.click(state);
-    app.wait_value(state, "A");
+    pick_from_card(app, "Effect 1", "Copy to the other state");
+    app.click(a);
+    app.wait_until(a, "is chosen", is_on);
     app.wait_value(gain, "-12.0 dB");
 }
 
@@ -1433,7 +1512,7 @@ TEST_CASE("Presets are saved, loaded, added and made the default from a card",
     }});
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     const Path presets{"Chain", "component:Effect 1", "Presets"};
     const Path gain{"Chain", "component:Effect 1 settings", "slider:Gain"};
@@ -1470,12 +1549,12 @@ TEST_CASE("Presets are saved, loaded, added and made the default from a card",
     app.wait_gone({"dialog:Replace the preset?"});
 
     // A device of its own from it, then one from the default, then a plain one.
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"From Preset", "Utility", "Quiet"});
     app.wait_value({"Chain", "component:Effect 2 settings", "slider:Gain"}, "3.0 dB");
     app.click({"Chain", "component:Effect 2", "Presets"}); // the first is scrolled out of sight
     app.pick({"Save as Default"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Utility"});
     app.wait_value({"Chain", "component:Effect 3 settings", "slider:Gain"}, "3.0 dB");
     app.click({"Chain", "component:Effect 3", "Presets"});
@@ -1518,7 +1597,7 @@ TEST_CASE("The presets that come with an effect are in its menus", "[ui][DEV-7][
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"From Preset", "Utility", "Evenflow", "Mono"});
     const Path sides{"Chain", "component:Effect 1 settings", "choice:Sides"};
     app.wait_value(sides, "Mono");

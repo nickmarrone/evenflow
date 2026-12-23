@@ -26,7 +26,7 @@ A Group has no clips of its own. A filled Slot in its column launches that row o
 A **Return** is a track for an effect that several tracks share, such as one reverb for the whole song.
 
 1. Choose **+ Track > Add Return**. It stands at the right of the tracks, and every strip gets a **Send** to it.
-2. Click the Return's name, and add a reverb to its chain with **+ Effect...**.
+2. Click the Return's name, and add a reverb to its chain with **+ Device**.
 3. On the strip of each track that should have some of it, turn up the Send.
 
 **Post**, beside a Send, means that it follows the volume of the track. Click it for **Pre**: the Send then takes the sound before the volume and pan, so you can pull a track down and leave only its reverb. A muted track sends nothing either way.
@@ -64,7 +64,7 @@ An Audio Track can take in the sound of another track, beside its own clips. Cho
 
 ### Plugins with several outputs
 
-Some Instruments, such as drum machines, have an output for each sound. Click **Outputs...** on the plugin's card: it says how many of them are not heard. **Add tracks for outputs** makes an Audio Track for each.
+Some Instruments, such as drum machines, have an output for each sound. Click **Outputs...** on the plugin's card, and a part folds out that says which track takes each of them and which are not heard. **Add tracks for outputs** makes an Audio Track for each that has none.
 
 ### Notes from another track
 
@@ -75,10 +75,10 @@ On the card **MIDI in**, the box with the ports also lists the other MIDI Tracks
 A **sidechain** lets a device listen to another track. The usual use is a bass that gets out of the way of the kick:
 
 1. Put a **Compressor** on the bass.
-2. On its **Sidechain** card, choose the kick's track as the **Source**.
+2. On its card, open **Sidechain** with the arrows and choose the kick's track as the **Source**.
 3. Lower the **Threshold** until the graph shows the bass turned down on each beat, and set the **Release** to taste.
 
-**Gain** makes the source louder for the device. **Listen** lets you hear what the device hears; click it again when you are done. **Sidechain Mix** blends the source with the device's own sound.
+**Gain** makes the source louder for the device. **Listen** lets you hear what the device hears; click it again when you are done. **Mix** there blends the source with the device's own sound.
 
 The kick drives the compressor even while it is muted or another track is soloed, unless you take it at *Post*. The [filter](effects.md#filter) and the [follower](modulation.md#follower) listen in the same way, and so do plugins that have a sidechain.
 

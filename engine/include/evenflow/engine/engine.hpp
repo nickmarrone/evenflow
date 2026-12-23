@@ -518,6 +518,9 @@ public:
     [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
     // A Layer's level after its strip (STK-10), as track_level() is a track's.
     [[nodiscard]] LevelReading layer_level(LayerId layer) noexcept;
+    // What a Device puts out (UI-82), in the same way: silence while it is switched off or
+    // cannot play.
+    [[nodiscard]] LevelReading device_level(DeviceId device) noexcept;
     [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
     // What a Destination's Offsets move it to (MOD-6) at the last frame rendered,

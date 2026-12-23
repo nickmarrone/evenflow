@@ -38,7 +38,7 @@ Evenflow guessed its tempo wrong. Try **/2**, **x2** or **Fit to bars**: see [Th
 - Is it a VST3 or CLAP plugin for Linux? Evenflow does not load VST2, LV2 or Windows plugins.
 - Is its folder listed in **Settings... > Plugins**? Add it, and click **Rescan**.
 - Is it on the same page under those that crashed the scan? Click **Enable**.
-- An effect is offered under **+ Effect...**, and an instrument only on the card *Instrument* of a MIDI Track.
+- Effects are offered under **+ Device** on every track, and instruments only on a MIDI Track. If it has one already, use **Replace...** on its card.
 
 ## A plugin went silent
 

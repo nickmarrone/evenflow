@@ -155,12 +155,16 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| An Instrument's `Choose...`, `On`, `Remove` | An Instrument is chosen, switched off, replaced and removed |
-| An Instrument's and an Effect's `A` or `B` (`State A or B`), and `> B` or `> A` (`Copy to the other state`) | A device is switched between its states A and B, which are made the same |
-| `+ Effect...`; an Effect's `On`, `<`, `>`, `Remove` | Effects are added, moved, switched off and removed |
+| `+ Device`; an Instrument's `Replace...` (`Choose`), its round switch (`Power`), and `Remove` in its menu (`Device menu`) | An Instrument is chosen, switched off, replaced and removed |
+| An Instrument's and an Effect's `A` and `B` (`State A`, `State B`), and `Copy to the other state` in its menu | A device is switched between its states A and B, which are made the same |
+| An Effect's round switch (`Power`), and `Move left`, `Move right`, `Remove` in its menu (`Device menu`); its `Caption` and `State` | Effects are added, moved, switched off and removed |
+| `Duplicate` in a card's menu; a card is dragged by its head | A card is dragged by its head, and copied from its menu |
+| The `Picture` of the EQ, the Filter, the Delay and the Reverb | A card has its picture when the area is tall enough |
+| A card is folded and opened (`Fold`, `Open`) | Cards are folded, and eight of them fit beside each other |
+| The strip of the `Whole chain` in the row of the tabs (`Chain`), over the `Cards` | The strip of the whole chain goes to a Device |
 | An effect of Evenflow's own, such as the Utility: its settings (`Sides`, `Phase Left`, `Width`, `Gain`) | The utility is set from its card |
 | The EQ's settings (`Low`, `Mid`, `High`, `Kill Low`, `Kill Mid`, `Kill High`, `Low Split`, `High Split`, `Slope`) | The EQ is set from its card |
-| The parametric EQ's band controls (`1 On` ... `8 Sides`) and `Output` | The parametric EQ is set from its card |
+| The parametric EQ's numbers (`Band `1 to 8), the controls of the band chosen (`1 On` ... `8 Sides`) and `Output` | The parametric EQ is set from its card |
 | The parametric EQ's picture (`Parametric EQ graph`): its bands' handles, `Listen`, and `Spectrum` (`After`, `Before`) | The parametric EQ's bands are dragged on its picture, and one is heard alone |
 | An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
@@ -171,17 +175,17 @@ says "None:" and why.
 | `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
 | `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
-| `Outputs...`: how many are `not heard`, `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
-| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` | A plugin's sidechain is set up from its card |
+| `Outputs...` folds out a part (`Outputs`): how many are not heard (`Outputs not heard`), `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
+| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
-| `Pitch and gate device (CV)`: `1 voice`, `Rotate`, `Pitch`, `Gate`, `Velocity` | The pitch and gate device has voices, outputs and settings |
+| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
-| `+ CV level`: `Level`; `+ Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset`, `Reset width`, `Run`; `x` removes either | CV level devices and clocks are set up |
-| `All ports`, `All ch`, `Auto`, `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
-| `Effect Stack` in the menu of `+ Effect...`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| `Effect Stack` in the menu of `+ Device`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
 | `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
@@ -337,6 +341,7 @@ The Chain tab and the Source tab get these in #366 and #369; until then they are
 | Control | Test |
 | --- | --- |
 | `Fold`, `Open`, its round switch | Every part says its name, role, value and state |
+| On a card in the chain, the switch (`Power`) | Effects are added, moved, switched off and removed |
 
 ## The sheet of every state (`parts_sheet`)
 

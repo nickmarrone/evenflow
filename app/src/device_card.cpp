@@ -103,12 +103,49 @@ void DeviceCard::show_state(look::CardState state)
     }
 }
 
+void DeviceCard::show_name(const juce::String& name)
+{
+    if (name != name_) {
+        name_ = name;
+        power_->setTitle("Power"); // in a group that is named after the Device
+        fold_->show(name_, folded_);
+        repaint();
+    }
+}
+
+void DeviceCard::show_enabled(bool enabled)
+{
+    power_->setToggleState(enabled, juce::dontSendNotification);
+}
+
+void DeviceCard::keep_head(int width)
+{
+    if (width != head_room_) {
+        head_room_ = width;
+        repaint();
+    }
+}
+
 void DeviceCard::show_folded(bool folded)
 {
     if (folded != folded_) {
         folded_ = folded;
         fold_->show(name_, folded);
         resized();
+        repaint();
+    }
+}
+
+void DeviceCard::show_switch(bool shown)
+{
+    power_->setVisible(shown);
+    repaint();
+}
+
+void DeviceCard::show_warning(const juce::String& words)
+{
+    if (words != warning_) {
+        warning_ = words;
         repaint();
     }
 }
@@ -154,15 +191,18 @@ void DeviceCard::resized()
 
 void DeviceCard::paint(juce::Graphics& g)
 {
-    const auto style = look::card(state_);
+    auto style = look::card(state_);
+    if (warning_.isNotEmpty()) {
+        style.note = look::card(look::CardState::crashed).note;
+    }
     const auto area = getLocalBounds().toFloat();
     parts::paint_shape(g, area, style.card, corner);
-    const juce::String words = style.words;
+    const juce::String words = warning_.isNotEmpty() ? warning_ : juce::String(style.words);
     if (!folded_) {
         g.setColour(parts::to_juce(look::line));
         g.fillRect(area.withTop(static_cast<float>(head_height - 1)).withHeight(1.0F));
-        auto head = getLocalBounds().withHeight(head_height).withTrimmedLeft(button_size + 6)
-                        .withTrimmedRight(button_size + 8).toFloat();
+        auto head = getLocalBounds().withHeight(head_height).withTrimmedLeft(power_->isVisible() ? button_size + 6 : 12)
+                        .withTrimmedRight(button_size + 8 + head_room_).toFloat();
         const auto name_font = parts::font(15.0F, parts::Weight::semi_bold);
         g.setFont(name_font);
         g.setColour(parts::to_juce(style.name));

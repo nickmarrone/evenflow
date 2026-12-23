@@ -49,7 +49,7 @@ inline void show_source(AppWindow& app)
 inline void show_chain(AppWindow& app)
 {
     app.click({"Show the chain"});
-    app.wait_for({"Chain"});
+    app.wait_for({"Chain", "+ Device"});
 }
 
 inline void show_scene(AppWindow& app)
@@ -177,8 +177,22 @@ inline void show_rows(AppWindow& app, const std::string& kind)
 // gate device.
 inline void choose_instrument(AppWindow& app, const std::string& name)
 {
-    app.click({"Chain", "Instrument", "Choose"});
+    const Path replace{"Chain", "component:Instrument", "Choose"};
+    app.click(app.shows(replace) ? replace : Path{"Chain", "+ Device"});
     app.pick({name});
+}
+
+// Picks from the menu on the card of a device: "Effect 1", or "Instrument".
+inline void pick_from_card(AppWindow& app, const std::string& card, const std::string& item)
+{
+    app.click({"Chain", "component:" + card, "Device menu"});
+    app.pick({item});
+}
+
+// The round switch on a device's card.
+inline Path power_of(const std::string& card)
+{
+    return {"Chain", card + " head", "Power"};
 }
 
 inline const std::string test_instrument = "Evenflow Test Recorder Instrument";

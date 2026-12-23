@@ -304,7 +304,7 @@ TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][seri
     // One plugin file never answers, and is given up after half a minute.
     AppWindow app{{.test_plugins = true, .plugin_scan = "hang"}};
     add_midi_track(app);
-    app.click({"Chain", "Instrument", "Choose"});
+    app.click({"Chain", "+ Device"});
     app.wait_for({"menu:", "menu item:Looking for plugins..."});
     CHECK_FALSE(app.part({"menu:", "menu item:Looking for plugins..."}).enabled);
     app.press("escape");

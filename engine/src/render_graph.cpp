@@ -1602,6 +1602,19 @@ StackNode RenderGraph::stack_node(const StackDevice& device, double sample_rate)
     return stack;
 }
 
+Chain::DeviceLevel* RenderGraph::find_level(DeviceId id) noexcept
+{
+    if (Chain::DeviceLevel* const found = main_.chain.level_of(id)) {
+        return found;
+    }
+    for (TrackNode& track : tracks_) {
+        if (Chain::DeviceLevel* const found = track.chain.level_of(id)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 LayerNode* RenderGraph::find_layer(LayerId id) noexcept
 {
     if (LayerNode* const found = main_.chain.layer(id)) {
@@ -2201,6 +2214,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // A dynamic line tells as it plays: what moves a level may keep it within
         // the span, and a Range mapping sets it aside (MOD-5).
         line.clipping = line.clipping && !line.dynamic;
+    }
+    main_.chain.measure_at(sample_rate);
+    for (TrackNode& track : tracks_) {
+        track.chain.measure_at(sample_rate);
     }
 }
 

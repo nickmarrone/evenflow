@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -49,7 +50,6 @@ namespace evenflow::app {
 //
 // The models, the catalog and the key listener must outlive the view.
 class ChainView final : public juce::Component,
-                        public PaintsParts,
                         private juce::Timer,
                         private juce::AsyncUpdater {
 public:
@@ -83,7 +83,11 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
-    std::vector<PaintedPart> painted_parts() const override;
+
+    // What stands in the row of the tabs while the chain is shown: the track's name, and the
+    // strip of the whole chain with the buttons. The view keeps them.
+    [[nodiscard]] juce::Component& head();
+    [[nodiscard]] juce::Component& tools();
 
     // Brings the cards up to date with the model now (they follow it five
     // times a second on their own, and after an edit).
@@ -92,6 +96,9 @@ public:
     // The row of cards and what is on it; only chain_view.cpp knows them.
     class Card;
     class Strip;
+    class Head;
+    class Tools;
+    class Scroll;
 
 private:
     void timerCallback() override;
@@ -112,8 +119,13 @@ private:
     // Opens the parameter panel for the plugin of `device`, under `title`.
     void show_parameters(engine::DeviceId device, const std::string& title);
     void show_effects(juce::Component& under);
-    void show_outputs(juce::Component& under, const ChainModel::Target& target,
-                      engine::DeviceId device);
+    // Everything the chain takes (UI-82).
+    void show_devices(juce::Component& under);
+    void add_cv_items(juce::PopupMenu& menu);
+    void show_whole_chain();
+    // A card is dragged to another place among the effects.
+    void drag_device(const ChainModel::Target& target, engine::DeviceId device,
+                     juce::Point<int> at, bool dropped);
     // Scrolls the cards of the device with this title into sight, if there is one.
     void show_card(const juce::String& title);
     // What a menu of names does with the one picked, or with none; and with a track.
@@ -143,12 +155,15 @@ private:
     // What the cards were built for: they are rebuilt when it changes.
     std::string structure_;
     std::string message_;
-    juce::Viewport viewport_;
-    std::unique_ptr<Strip> strip_;
-    juce::TextButton add_effect_{"+ Effect..."};
+    // The folded cards, and the parts of cards, by their Devices' ids. Not saved (UI-81).
+    std::set<std::string> folded_;
+    std::set<std::string> met_; // shown before, open or folded
+    juce::TextButton add_{"+ Device"};
     juce::TextButton stack_these_{"Stack these"};
-    juce::TextButton add_cv_{"+ CV level"};
-    juce::TextButton add_clock_{"+ Clock"};
+    std::unique_ptr<Scroll> viewport_;
+    std::unique_ptr<Strip> strip_;
+    std::unique_ptr<Head> head_;
+    std::unique_ptr<Tools> tools_;
 };
 
 } // namespace evenflow::app

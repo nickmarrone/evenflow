@@ -23,8 +23,14 @@ public:
     explicit DeviceCard(const juce::String& name);
     ~DeviceCard() override;
 
+    void show_name(const juce::String& name);
     void show_state(look::CardState state);
+    void show_enabled(bool enabled); // the switch, whatever the state
+    // Room in the head for what its owner puts there, before the button that folds it.
+    void keep_head(int width);
     void show_folded(bool folded);
+    void show_switch(bool shown); // for a Device that can be switched off
+    void show_warning(const juce::String& words); // in the head; empty for none
     void show_selected(bool selected);
     void show_level(const MeterModel::View& level); // of a folded card that is on
 
@@ -52,6 +58,8 @@ private:
     MeterModel::View level_;
     bool folded_ = false;
     bool selected_ = false;
+    int head_room_ = 0;
+    juce::String warning_;
 };
 
 } // namespace evenflow::app

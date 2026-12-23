@@ -82,13 +82,13 @@ TEST_CASE("A click goes to what was found, a device in a Stack too", "[ui][UI-77
     AppWindow app;
     widen(app);
     app.click({"Grid", "track:Audio 1"});
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Effect Stack"});
     const Path path{"Chain", "component:Path", "Caption"};
     app.wait_value(path, "In: Audio 1 > Effect Stack: Layer 1");
-    app.click({"Chain", "+ Effect..."});
+    app.click({"Chain", "+ Device"});
     app.pick({"Delay"});
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
     app.click({"Grid", "track:Main"});
     app.wait_value({"Chain", "Track"}, "Main");
 
@@ -99,5 +99,5 @@ TEST_CASE("A click goes to what was found, a device in a Stack too", "[ui][UI-77
     app.wait_gone(field);
     // Which is only in the Layer: the track itself has the Stack there.
     app.wait_value({"Chain", "Track"}, "Audio 1");
-    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Effect: Delay");
+    app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
 }

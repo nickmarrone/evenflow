@@ -1,6 +1,6 @@
 # Effects
 
-Evenflow has seven effects of its own. Click a track's name, then **+ Effect...** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
+Evenflow has seven effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
 
 Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead*. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
 

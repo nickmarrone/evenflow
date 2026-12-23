@@ -1102,6 +1102,13 @@ LevelReading Engine::layer_level(LayerId layer) noexcept
     return node != nullptr ? node->level.read() : LevelReading{};
 }
 
+LevelReading Engine::device_level(DeviceId device) noexcept
+{
+    RenderGraph* graph = graphs_.seen_playing();
+    Chain::DeviceLevel* found = graph != nullptr ? graph->find_level(device) : nullptr;
+    return found != nullptr ? found->level.read() : LevelReading{};
+}
+
 LevelReading Engine::track_level(TrackId track) noexcept
 {
     RenderGraph* graph = graphs_.seen_playing();

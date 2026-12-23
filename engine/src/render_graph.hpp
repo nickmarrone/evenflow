@@ -1008,6 +1008,8 @@ public:
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     // A Layer of a Stack on any track or Main; null if none has it.
     [[nodiscard]] LayerNode* find_layer(LayerId id) noexcept;
+    // The level of a Device, on a track or on Main; null if it is on none.
+    [[nodiscard]] Chain::DeviceLevel* find_level(DeviceId id) noexcept;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;
 
     // Audio thread, as this graph replaces `previous`: each track found in

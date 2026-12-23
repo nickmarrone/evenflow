@@ -7,7 +7,7 @@ A **Stack** is a device that holds several chains side by side, its **Layers**. 
 ## Make a Stack
 
 - Of what is there: click a device's card, Shift+click another to select all from the one to the other, and click **Stack these**. They become a Stack with one Layer, and the sound stays the same.
-- Of nothing: choose **Effect Stack** from **+ Effect...**, or **Instrument Stack** from the Instrument's **Choose...**.
+- Of nothing: choose **Effect Stack** from **+ Device**, or, on a MIDI Track, **Instrument Stack**.
 
 A Stack from the menu opens at once, with one empty Layer. Otherwise click **Open** on the Stack's card. The path at the top then says where you are, and **Out** leads back. **+ Layer** adds a Layer. Click **Show** on a Layer to see its chain and to add devices to it. A Layer can hold another Stack.
 

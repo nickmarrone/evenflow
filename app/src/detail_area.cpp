@@ -9,7 +9,9 @@ namespace evenflow::app {
 namespace {
 constexpr int refreshes_per_second = 30;
 constexpr int buttons_height = 34;
-constexpr int button_width = 80;
+constexpr int button_width = 66;
+constexpr int head_width = 200; // the name of what is shown
+constexpr int handle_width = 34; // what the area is dragged by
 } // namespace
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
@@ -47,6 +49,8 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     addAndMakeVisible(fill_);
     addAndMakeVisible(edge_);
     addChildComponent(chain_);
+    addChildComponent(chain_.head());
+    addChildComponent(chain_.tools());
     addChildComponent(modulation_);
     addChildComponent(clip_);
     addChildComponent(scene_);
@@ -73,6 +77,8 @@ void DetailArea::show(Shown shown)
     clip_.setVisible(shown == Shown::clip);
     scene_.setVisible(shown == Shown::scene);
     chain_.setVisible(shown == Shown::chain);
+    chain_.head().setVisible(shown == Shown::chain);
+    chain_.tools().setVisible(shown == Shown::chain);
     modulation_.setVisible(shown == Shown::source);
 }
 
@@ -118,6 +124,7 @@ void DetailArea::resized()
 {
     auto area = getLocalBounds();
     auto buttons = area.removeFromTop(buttons_height).reduced(6, 4);
+    chain_.head().setBounds(buttons.removeFromLeft(head_width));
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));
@@ -126,6 +133,9 @@ void DetailArea::resized()
     buttons.removeFromLeft(4);
     source_button_.setBounds(buttons.removeFromLeft(button_width));
     fill_.setBounds(buttons.removeFromRight(button_width));
+    buttons.removeFromRight(handle_width);
+    buttons.removeFromLeft(12);
+    chain_.tools().setBounds(buttons);
     edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
     edge_.toBack();
     clip_.setBounds(area);

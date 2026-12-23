@@ -39,7 +39,12 @@ ControlCell::ControlCell(const juce::String& name, ControlSpec spec)
         show_value();
     };
     addAndMakeVisible(value_);
-    slider_.onValueChange = [this] { show_value(); };
+    slider_.onValueChange = [this] {
+        show_value();
+        if (on_change) {
+            on_change();
+        }
+    };
 
     release_.setTitle("Release " + name);
     release_.setToggleState(true, juce::dontSendNotification);
@@ -69,6 +74,23 @@ void ControlCell::show_value()
     }
 }
 
+void ControlCell::follow(double value)
+{
+    const double before = slider_.getValue();
+    slider_.follow(value);
+    if (slider_.getValue() != before) {
+        show_value();
+    }
+}
+
+void ControlCell::keep(int room)
+{
+    if (room != room_) {
+        room_ = room;
+        resized();
+    }
+}
+
 void ControlCell::show(const Moved& moved)
 {
     moved_ = moved;
@@ -94,6 +116,7 @@ void ControlCell::offer_mapping(std::optional<look::Source> source, const juce::
 
 void ControlCell::enablementChanged()
 {
+    value_.setEnabled(isEnabled());
     repaint();
 }
 
@@ -109,6 +132,7 @@ void ControlCell::resized()
     const int wanted = juce::roundToInt(parts::width_of(value_.getText(), value_.getFont())) + 2;
     value_.setBounds(words.removeFromRight(
         std::min(std::max(wanted, least_value_width), words.getWidth() * 2 / 3)));
+    area.removeFromRight(room_);
     slider_.setBounds(area.withSizeKeepingCentre(area.getWidth(), slider_height));
 }
 
