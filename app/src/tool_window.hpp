@@ -50,10 +50,15 @@ public:
 
     // Called when the user closes the window, before it is hidden.
     std::function<void()> on_closed;
+    // Whether the user can close it now; without it, always.
+    std::function<bool()> may_close;
 
     void closeButtonPressed() override
     {
         finish_typing();
+        if (may_close && !may_close()) {
+            return;
+        }
         if (on_closed) {
             on_closed();
         }

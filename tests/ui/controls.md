@@ -41,6 +41,7 @@ says "None:" and why.
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
+| `Export...` | The Timeline is exported, with a word on what is missing |
 | `Export Report...` | A report is exported without a crash |
 | `History...` | The history list jumps to any step |
 | `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
@@ -76,6 +77,18 @@ says "None:" and why.
 | `Report`, `About the report`, `Save report...`, `Save the report`, `Close` | The report of a crash is offered at the next start and saved |
 | `Include the names of folders, files and tracks` | A report is exported without a crash |
 | `Note` | None: it shows only when the file cannot be written |
+
+## The export window (`export_window`)
+
+| Control | Test |
+| --- | --- |
+| `Main`, `All tracks`, `Chosen tracks`, and the tracks to choose | The Timeline is exported, with a word on what is missing |
+| `Whole Timeline`, `Loop range`, `Selection` | The Timeline is exported, with a word on what is missing |
+| `File format`, `Bits`, `Sample rate`, `Dither`, `Tail`, `As a loop`, `Seconds of tail at most` | The Timeline is exported, with a word on what is missing |
+| `Also the tracks inside them`; `Folder`, `Choose...`, `Choose the folder`, `Choose the folder for the files` | The Timeline is exported, with a word on what is missing |
+| `Files to come`, `Notes`, `Export`, `Close`; `Replace files?`: `Replace`, `Cancel` | The Timeline is exported, with a word on what is missing |
+| `Done`, `Progress`, `Cancel` | While an export runs, the Project cannot be edited, and Cancel ends it |
+| `Open folder` | None: it opens the system's own file manager |
 
 ## The transport bar (`transport_bar`)
 

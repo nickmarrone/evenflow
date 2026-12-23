@@ -303,6 +303,42 @@ TEST_CASE("A loop begins with what still sounds from its end", "[engine][EXP-1][
     CHECK(tail > 1e-3); // which the first time round does not have
 }
 
+TEST_CASE("An engine that rests is silent and stopped, and goes on as it was",
+          "[engine][EXP-12][EXP-15]")
+{
+    Song song;
+    Project& project = song.project;
+    Engine engine;
+    engine.transport().set_tempo(project.tempo());
+    engine.set_cv_outputs({CvOutput{"Bend", 2}});
+    project.add_device(song.track, CvLevelDevice{.output = "Bend", .level_volts = 2.5});
+    engine.update(project);
+    OfflineRenderer renderer(engine, {.sample_rate = static_cast<double>(rate),
+                                      .max_block_frames = block,
+                                      .output_channels = 3});
+    const auto loud = [](const std::vector<float>& samples) {
+        return std::ranges::any_of(samples, [](float each) { return std::abs(each) > 1e-3F; });
+    };
+    REQUIRE(engine.transport().play());
+    CHECK(loud(renderer.render(10 * block)[0]));
+
+    engine.set_resting(true);
+    (void)renderer.render(4 * block); // it fades out
+    const Tick there = engine.transport().state().tick;
+    REQUIRE(engine.transport().play());
+    const RenderedChannels rests = renderer.render(100 * block);
+    CHECK(std::ranges::all_of(rests[0], [](float each) { return each == 0.0F; }));
+    CHECK(rests[2].back() != 0.0F); // the voltage holds
+    CHECK_FALSE(engine.transport().state().playing);
+    CHECK(engine.transport().state().tick == there);
+
+    engine.set_resting(false);
+    (void)renderer.render(4 * block);
+    CHECK_FALSE(engine.transport().state().playing); // what was asked meanwhile is forgotten
+    REQUIRE(engine.transport().play());
+    CHECK(loud(renderer.render(10 * block)[0]));
+}
+
 #ifndef _WIN32
 TEST_CASE("Without room on the disk an export leaves nothing", "[engine][EXP-11]")
 {

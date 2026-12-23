@@ -165,7 +165,18 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     // A block that overruns is counted and nothing more (RT-4).
     const std::int64_t begin = performance_.begin_block();
-    process_block(block);
+    const bool rests = rests_.load(std::memory_order_relaxed);
+    rest_.set_target(rests ? 0.0 : 1.0, fade_frames_);
+    if (rests) {
+        transport_.stop_at_once();
+        process_block({.inputs = {},
+                       .outputs = block.outputs,
+                       .frames = block.frames,
+                       .midi_outputs = block.midi_outputs,
+                       .midi_inputs = {}});
+    } else {
+        process_block(block);
+    }
     block_renderer_->work_ahead(graphs_);
     performance_.end_block(begin, block.frames);
 }
@@ -451,6 +462,14 @@ void Engine::end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REA
 void Engine::silence_outputs(const AudioBlock& block, std::size_t first,
                              std::size_t frames) noexcept EVENFLOW_REALTIME
 {
+    if (!rest_.settled() || rest_.value() != 1.0) {
+        for (std::size_t n = first; n < first + frames; ++n) {
+            const auto share = static_cast<float>(rest_.next());
+            for (float* const output : block.outputs) {
+                output[n] *= share;
+            }
+        }
+    }
     if (silence_.open()) {
         return;
     }

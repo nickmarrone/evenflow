@@ -13,6 +13,7 @@
 #include "clip_view.hpp"
 #include "detail_area.hpp"
 #include "grid_view.hpp"
+#include "export_window.hpp"
 #include "find_panel.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
@@ -45,6 +46,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/crash_handler.hpp>
 #include <evenflow/app/crash_report.hpp>
+#include <evenflow/app/export_model.hpp>
 #include <evenflow/app/history_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -994,6 +996,7 @@ enum CommandId : juce::CommandID {
     open_command = 0x2001,
     save_command,
     save_as_command,
+    export_command,
     collect_command,
     play_stop_command,
     launch_command,
@@ -1037,7 +1040,7 @@ enum CommandId : juce::CommandID {
     zoom_out_command,
 };
 
-// The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
+// The menu bar: File, with New, Open, Save, Save As, Export and Quit; Edit, with the
 // shortcuts' actions and the actions for what is selected in the Grid, which
 // the window supplies (they depend on the selection, so the menu is built
 // each time it opens); and View, with what hides the plugins' windows (PLG-30).
@@ -1115,6 +1118,8 @@ public:
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
         menu.addCommandItem(&commands_, collect_command);
+        menu.addSeparator();
+        menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, settings_command);
         menu.addCommandItem(&commands_, report_command);
@@ -1360,6 +1365,8 @@ public:
         chooser_.reset();
         save_chooser_.reset();
         report_window_.reset();
+        export_window_.reset();
+        export_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1387,6 +1394,10 @@ public:
     // answered.
     void systemRequestedQuit() override
     {
+        if (export_ && export_->running()) {
+            export_window_->bring_forward(); // it can be cancelled there
+            return;
+        }
         finish_typing();
         (void)guard_->request([this] {
             quit_confirmed_ = true;
@@ -1399,7 +1410,7 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
+        commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
                            play_stop_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
@@ -1443,6 +1454,9 @@ public:
         case save_as_command:
             info.setInfo("Save As...", "Saves the Project into a new folder", "File", 0);
             info.addDefaultKeypress('s', command | juce::ModifierKeys::shiftModifier);
+            break;
+        case export_command:
+            info.setInfo("Export...", "Renders the Timeline into audio files", "File", 0);
             break;
         case collect_command:
             info.setInfo("Collect Files Into Project", "Copies the files referenced in place into "
@@ -1709,12 +1723,17 @@ public:
 
     bool perform(const InvocationInfo& info) override
     {
+        // Nothing is played or edited while an export runs (EXP-12); not even from its window.
+        if (export_ && export_->running()) {
+            return true;
+        }
         // What saves or replaces the Project counts a number still being typed.
         switch (info.commandID) {
         case new_command:
         case open_command:
         case save_command:
         case save_as_command:
+        case export_command:
         case collect_command:
             finish_typing();
             break;
@@ -1733,6 +1752,9 @@ public:
             return true;
         case save_as_command:
             choose_folder_to_save_as();
+            return true;
+        case export_command:
+            show_export();
             return true;
         case collect_command:
             collect_media();
@@ -2122,6 +2144,32 @@ private:
                                                         *commands_.getKeyMappings(), heading,
                                                         std::move(report));
         report_window_->bring_forward();
+    }
+
+    void show_export()
+    {
+        if (!session_ || models_->opened() == nullptr) {
+            return;
+        }
+        if (!export_) {
+            export_ = std::make_unique<ExportModel>(*session_, engine_,
+                                                    path_of(settings_folder()) / "export.conf");
+        }
+        ExportModel::Selected selected;
+        if (const auto& time = models_->opened()->timeline_editor.time()) {
+            selected.time = std::pair{time->from, time->to};
+            selected.tracks = time->tracks;
+        } else {
+            selected.tracks = session_->grid().selected_track_ids();
+        }
+        export_->begin(std::move(selected));
+        if (!export_window_) {
+            export_window_ = std::make_unique<ExportWindow>("Export", *window_,
+                                                            *commands_.getKeyMappings(), *export_);
+            export_window_->may_close = [this] { return export_window_->page().may_close(); };
+        }
+        export_window_->page().begin();
+        export_window_->bring_forward();
     }
 
     void show_history()
@@ -2549,6 +2597,8 @@ private:
     // How many steps there were and where in them it stood, when last looked at.
     std::pair<std::size_t, std::size_t> actions_seen_{};
     std::unique_ptr<ReportWindow> report_window_;
+    std::unique_ptr<ExportModel> export_;
+    std::unique_ptr<ExportWindow> export_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
 #ifdef EVENFLOW_HAS_WINDOW_PROBE

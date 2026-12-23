@@ -147,7 +147,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| EXP-1 | `engine/timeline_export_test.cpp`. Not built yet: #437 |
+| EXP-1 | `engine/timeline_export_test.cpp`, `app/export_model_test.cpp` |
 | EXP-2 | `engine/timeline_export_test.cpp` |
 | EXP-3 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
 | EXP-4 | `engine/timeline_export_test.cpp` |
@@ -158,11 +158,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | EXP-9 | `engine/timeline_export_test.cpp` |
 | EXP-10 | `engine/timeline_export_test.cpp` |
 | EXP-11 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
-| EXP-12 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp`. Not built yet: #437 |
+| EXP-12 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp`, `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 | EXP-13 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
 | EXP-14 | `plugins/export_plugins_test.cpp` |
-| EXP-15 | Not built yet: #437 |
-| EXP-16 | Not built yet: #437 |
+| EXP-15 | `engine/timeline_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-16 | `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 
 ## Project and performance
 
@@ -199,7 +199,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-133 | Not built yet: #439 |
 | UI-134 | Not built yet: #439 |
 | UI-135 | `ui/timeline_view_test.cpp` |
-| UI-136 | Not built yet: #437 |
+| UI-136 | `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 | UI-137 | Not built yet: #440 |
 | UI-138 | Not built yet: #440 |
 | UI-139 | Not built yet: #440 |

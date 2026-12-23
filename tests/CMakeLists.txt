@@ -35,6 +35,7 @@ add_executable(evenflow_tests
     app/grid_columns_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
+    app/export_model_test.cpp
     app/history_model_test.cpp
     app/look_test.cpp
     app/window_frame_test.cpp
@@ -357,6 +358,7 @@ if(EVENFLOW_WITH_JACK)
         ui/clip_view_test.cpp
         ui/desktop.cpp
         ui/explore.cpp
+        ui/export_window_test.cpp
         ui/find_test.cpp
         ui/grid_view_test.cpp
         ui/left_panel_test.cpp

@@ -491,6 +491,21 @@ public:
     // and plugins are emptied. Gates and clocks go to 0 V and pitches stay. Every MIDI
     // output is told to end its notes and sounds. Changes nothing in the Project.
     void stop_all_sound() noexcept { silence_requested_.store(true, std::memory_order_release); }
+    // While it rests, as an export runs (EXP-12), the transport stays stopped, whatever asks it
+    // to play, nothing that comes in is heard, and the outputs are silent. CV outputs do what
+    // they do while the transport is stopped (EXP-15).
+    void set_resting(bool rests) noexcept
+    {
+        if (rests) {
+            stop_all_sound(); // and no note is left on that is let go meanwhile
+        }
+        rests_.store(rests, std::memory_order_relaxed);
+    }
+    // The device's longest block; 512 before prepare().
+    [[nodiscard]] std::uint32_t device_block_frames() const noexcept
+    {
+        return prepared() ? static_cast<std::uint32_t>(device_block_frames_) : 512;
+    }
 
     // Empties the effects and plugins of one track, Group or Return, or of `main_track`
     // (SIG-6): its sound fades out and in again, in a few milliseconds each, and its clip
@@ -863,6 +878,8 @@ private:
                          std::size_t frames) noexcept EVENFLOW_REALTIME;
     void go_on_clearing() noexcept EVENFLOW_REALTIME;
     Clearing silence_;
+    std::atomic<bool> rests_{false};
+    GainRamp rest_; // 1 while it does not
     bool notes_end_ = false; // in the block to come
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
