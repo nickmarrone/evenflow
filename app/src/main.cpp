@@ -1917,7 +1917,8 @@ private:
             main_view()->duplicate_in_detail();
             return true;
         }
-        if (info.commandID == launch_command && !info.isKeyDown) {
+        if (info.commandID == launch_command && !info.isKeyDown
+            && info.invocationMethod == InvocationInfo::fromKeyPress) {
             grid->release_launch();
             return true;
         }
