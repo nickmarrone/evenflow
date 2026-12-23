@@ -3768,9 +3768,11 @@ void Project::insert_time(Tick at, Tick length)
                 clip.position += length;
             }
         }
-        drop_loose_crossfades(track);
     }
     tempo_map_ = tempo_map_.with_time_inserted(at, length);
+    for (Track& track : tracks_) {
+        drop_loose_crossfades(track); // by the tempo there is where they are now
+    }
     if (loop_range_.start >= at) {
         loop_range_.start += length;
     }
@@ -3971,6 +3973,9 @@ void Project::set_clip_stretch(ClipId id, bool stretch)
             fade->length = std::llround(static_cast<double>(fade->length) * scale);
         }
         now->limit_fades();
+    }
+    if (there != nullptr) {
+        drop_loose_crossfades(find_track(tracks_, where_is(id).track)); // its end may have moved
     }
 }
 

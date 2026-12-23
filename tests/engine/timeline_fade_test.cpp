@@ -307,6 +307,39 @@ TEST_CASE("A crossfade goes when its clips no longer touch, and stays when they 
     CHECK(crossfades() == 0);
 }
 
+TEST_CASE("A crossfade goes when a clip that is no longer stretched ends sooner",
+          "[engine][TED-14]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    const ClipId a = put(sound, Kind::repitch, 0, 0, bar);
+    (void)put(sound, Kind::repitch, bar, 0, bar);
+    project.set_crossfade(a, Crossfade{.length = quarter});
+    project.set_tempo(Tempo::from_bpm(30.0));
+    REQUIRE(clip_of(sound, 0).crossfade);
+    project.set_clip_stretch(a, false); // all of the file, two bars at 120 BPM
+    REQUIRE(clip_of(sound, 0).end(project.tempo()) < bar);
+    CHECK_FALSE(clip_of(sound, 0).crossfade);
+}
+
+TEST_CASE("A crossfade stays where time put in before it moves the tempo changes too",
+          "[engine][TED-14][TED-16]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    const ClipId a = put(sound, Kind::by_frames, bar, 0, bar);
+    (void)put(sound, Kind::by_frames, 2 * bar, 0, bar);
+    project.set_crossfade(a, Crossfade{.length = quarter});
+    project.set_tempo_changes({{.tick = 0, .tempo = Tempo::from_bpm(120.0)},
+                               {.tick = 2 * bar, .tempo = Tempo::from_bpm(60.0)}});
+    project.insert_time(0, bar);
+    REQUIRE(clip_of(sound, 0).position == 2 * bar);
+    CHECK(clip_of(sound, 0).crossfade);
+    project.remove_time(0, bar);
+    REQUIRE(clip_of(sound, 0).position == bar);
+    CHECK(clip_of(sound, 0).crossfade);
+}
+
 TEST_CASE("Fades are saved with the clip", "[engine][TED-11][TED-13][PRJ-45]")
 {
     Sound sound;
