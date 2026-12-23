@@ -53,6 +53,10 @@ public:
         std::function<void(const Points&, const char* name)> keep;
         // The mouse is so far past an edge.
         std::function<void(int)> go_along;
+        std::function<bool()> draws;   // whether dragging draws (AUT-14)
+        std::function<Tick()> position; // where Paste puts it
+        std::function<void(PointEditor::Copied)> copy;
+        std::function<const PointEditor::Copied*()> copied; // null for nothing
         std::function<void(const std::string&)> say;
     };
 
@@ -89,7 +93,7 @@ public:
     void resized() override { end_typing(false); }
 
 private:
-    enum class Hold { none, pressed, points, line, rectangle };
+    enum class Hold { none, pressed, points, line, rectangle, frame, stroke };
     struct Typing;
 
     [[nodiscard]] double x_of(Tick tick) const;
@@ -101,6 +105,20 @@ private:
     // The point before the line that is there.
     [[nodiscard]] std::optional<std::size_t> line_at(juce::Point<int> at) const;
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t point) const;
+    // Around the time selected, and what is dragged at it.
+    [[nodiscard]] std::optional<juce::Rectangle<int>> frame_bounds() const;
+    struct Grip {
+        PointEditor::Handle handle;
+        const char* name;
+        juce::Rectangle<int> bounds;
+    };
+    [[nodiscard]] std::vector<Grip> grips() const;
+    [[nodiscard]] std::optional<Grip> grip_at(juce::Point<int> at) const;
+    void draw_to(const juce::MouseEvent& event);
+    void add_commands(juce::PopupMenu& menu);
+    void copy();
+    void cut();
+    void paste();
     [[nodiscard]] std::string text_of(std::size_t point) const;
     [[nodiscard]] juce::Path line(int from_x, int to_x) const;
     void keep(bool changed, const char* name);

@@ -342,6 +342,8 @@ LaneRows::Lane& LaneRows::lane_for(const ModulationDestination& destination)
     time.value_of = [this, destination](const std::string& text) {
         return model_.value(destination, text);
     };
+    time.copy = [this](PointEditor::Copied copied) { copied_ = std::move(copied); };
+    time.copied = [this]() -> const PointEditor::Copied* { return copied_ ? &*copied_ : nullptr; };
     time.keep = [this, destination](const engine::AutomationPoints& points, const char* name) {
         with_.say(model_.set_points(destination, points, name));
         (void)show_state(); // as the Project has it now, or still

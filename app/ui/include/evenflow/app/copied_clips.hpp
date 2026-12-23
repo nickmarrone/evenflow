@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/automation_span.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
@@ -17,6 +18,14 @@ struct CopiedClips {
     struct Row {
         bool midi = false;
         std::vector<engine::TimelineClip> clips{};
+        // The automation that goes with them (TED-17), and with a time selection (TED-15).
+        struct Automation {
+            engine::Tick from = 0; // counted as the clips' positions are
+            engine::Tick to = 0;
+            std::vector<engine::LanePart> parts{};
+        };
+        std::vector<Automation> automation{};
+        engine::TrackId track{}; // that it was on, where all of it can go back to
     };
     std::vector<Row> rows{};
     [[nodiscard]] std::size_t count() const noexcept;

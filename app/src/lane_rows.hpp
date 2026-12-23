@@ -76,6 +76,7 @@ private:
     Surroundings with_;
     std::vector<std::unique_ptr<Lane>> lanes_;
     std::vector<std::unique_ptr<More>> more_;
+    std::optional<PointEditor::Copied> copied_; // from any of them, for any other
     std::vector<LanesModel::Open> placed_;
     std::vector<engine::TrackId> tracks_; // those with a row, as placed
     std::vector<engine::TrackId> unfolded_;

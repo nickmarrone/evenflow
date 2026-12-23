@@ -226,3 +226,66 @@ TEST_CASE("A value is said and typed as the control has it", "[app][AUT-12]")
     CHECK(rig.lanes.value(mute, "Off") == 0.0);
     CHECK_FALSE(rig.lanes.value(mute, "2"));
 }
+
+TEST_CASE("Which lanes are open is remembered on the computer", "[app][PRJ-44][UI-125]")
+{
+    Rig rig;
+    const ModulationDestination volume = TrackVolumeDestination{rig.bass};
+    const ModulationDestination pan = TrackPanDestination{rig.keys};
+    REQUIRE(rig.lanes.show(volume).empty());
+    REQUIRE(rig.lanes.show(pan).empty());
+    REQUIRE(rig.lanes.show(MainVolumeDestination{}).empty());
+    rig.lanes.set_taller(volume, 30);
+    rig.lanes.switch_track(rig.keys); // folded away
+    auto lanes = rig.lanes.remembered();
+    const auto unfolded = rig.lanes.remembered_unfolded();
+    CHECK(lanes.size() == 3);
+    CHECK(unfolded == std::vector{static_cast<std::uint64_t>(rig.bass)});
+
+    LanesModel again(rig.session, rig.engine, rig.modulation);
+    lanes.push_back({"track_volume 999"}); // has gone
+    lanes.push_back({"something new 1 2"});
+    again.open_again(lanes, unfolded);
+    REQUIRE(again.open(rig.bass).size() == 1);
+    CHECK(again.open(rig.bass)[0] == LanesModel::Open{volume, 30});
+    CHECK(again.open(rig.keys).empty());
+    again.switch_track(rig.keys);
+    REQUIRE(again.open(rig.keys).size() == 1);
+    CHECK(again.open(rig.keys)[0].destination == pan);
+    CHECK(again.without_row().size() == 1);
+    CHECK(again.remembered().size() == 3);
+}
+
+TEST_CASE("Every kind of parameter is a word for the computer to remember", "[app][PRJ-44]")
+{
+    using namespace evenflow::engine;
+    const std::vector<ModulationDestination> all{
+        TrackVolumeDestination{TrackId{3}},
+        CvLevelDestination{DeviceId{4}},
+        AmountDestination{AmountId{5}},
+        PluginParameterDestination{DeviceId{6}, 4'000'000'000U},
+        VoicePitchDestination{DeviceId{7}, 2},
+        TrackPanDestination{TrackId{8}},
+        TrackMuteDestination{TrackId{9}},
+        SendLevelDestination{TrackId{10}, TrackId{11}},
+        EffectSettingDestination{DeviceId{12}, 3},
+        ModulatorSettingDestination{ModulatorId{13}, 1},
+        LayerSettingDestination{LayerId{14}, LayerSetting::pan},
+        LayerSelectorDestination{DeviceId{15}},
+        MacroDestination{MacroId{16}},
+        MainVolumeDestination{},
+    };
+    REQUIRE(all.size() == std::variant_size_v<ModulationDestination>);
+    for (const ModulationDestination& one : all) {
+        // The voice is not said: it can have no Lane.
+        if (!std::holds_alternative<VoicePitchDestination>(one)) {
+            CAPTURE(LanesModel::text_of(one));
+            CHECK(LanesModel::destination_from(LanesModel::text_of(one)) == one);
+        }
+    }
+    for (const char* const none : {"", "track_volume", "track_volume x", "track_volume 1 2",
+                                   "main_volume 1", "plugin_parameter 1 99999999999"}) {
+        CAPTURE(none);
+        CHECK_FALSE(LanesModel::destination_from(none));
+    }
+}

@@ -69,6 +69,13 @@ std::string TimelineViews::to_text() const
             out << '\t' << *look.step; // the one that has no other
         }
         out << '\n';
+        // Of the Project before them.
+        for (const TimelineLook::Lane& lane : look.lanes) {
+            out << "lane\t" << escape(lane.parameter) << '\t' << lane.taller << '\n';
+        }
+        for (const std::uint64_t track : look.unfolded) {
+            out << "lanes_of\t" << track << '\n';
+        }
     }
     return out.str();
 }
@@ -80,7 +87,21 @@ std::optional<TimelineViews> TimelineViews::from_text(std::string_view text, std
         return std::nullopt;
     }
     TimelineViews views;
+    bool known = false; // the last Project
     for (const SettingsLine& fields : *lines) {
+        if (fields[0] == "lane" || fields[0] == "lanes_of") {
+            int taller = 0;
+            std::uint64_t track = 0;
+            if (known && fields[0] == "lane" && fields.size() == 3
+                && whole_int(fields[2], taller) && allowed(taller)) {
+                views.kept_.back().look.lanes.push_back({unescape(fields[1]), taller});
+            } else if (known && fields[0] == "lanes_of" && fields.size() == 2
+                       && whole(fields[1], track)) {
+                views.kept_.back().look.unfolded.push_back(track);
+            }
+            continue;
+        }
+        known = false;
         long long first = 0;
         long long zoom = 0;
         TimelineLook look;
@@ -106,6 +127,7 @@ std::optional<TimelineViews> TimelineViews::from_text(std::string_view text, std
             look.step = step;
         }
         views.kept_.push_back({unescape(fields[1]), std::move(look)});
+        known = true;
     }
     return views;
 }

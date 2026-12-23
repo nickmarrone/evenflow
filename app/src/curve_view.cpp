@@ -24,6 +24,10 @@ constexpr float point_size = 8.0F;
 constexpr int least_drag = 3;
 constexpr double key_travel = 0.01;
 constexpr double fine = 0.1;
+constexpr int frame_room = 6; // between the curve and the frame around it
+constexpr int grip_size = 8;
+constexpr std::array<int, 8> cycle_choices{1, 2, 3, 4, 6, 8, 12, 16};
+constexpr std::array<double, 4> tolerance_choices{0.005, 0.01, 0.02, 0.05};
 
 } // namespace
 
@@ -126,6 +130,49 @@ std::optional<std::size_t> CurveView::line_at(juce::Point<int> at) const
     return static_cast<std::size_t>(next - points.begin()) - 1;
 }
 
+std::optional<juce::Rectangle<int>> CurveView::frame_bounds() const
+{
+    const auto frame = editor_.frame();
+    if (!frame) {
+        return std::nullopt;
+    }
+    return juce::Rectangle<double>::leftTopRightBottom(
+               x_of(frame->time.from), static_cast<double>(y_of(frame->high)),
+               x_of(frame->time.to), static_cast<double>(y_of(frame->low)))
+        .toNearestInt()
+        .expanded(0, frame_room);
+}
+
+std::vector<CurveView::Grip> CurveView::grips() const
+{
+    const auto frame = frame_bounds();
+    if (!frame) {
+        return {};
+    }
+    const auto at = [](juce::Point<int> centre) {
+        return juce::Rectangle<int>(grip_size, grip_size).withCentre(centre);
+    };
+    using Handle = PointEditor::Handle;
+    return {{Handle::start_corner, "Skew at the start", at(frame->getTopLeft())},
+            {Handle::end_corner, "Skew at the end", at(frame->getTopRight())},
+            {Handle::start, "Stretch at the start",
+             at({frame->getX(), std::max(frame->getCentreY(), frame->getY() + grip_size)})},
+            {Handle::end, "Stretch at the end",
+             at({frame->getRight(), std::max(frame->getCentreY(), frame->getY() + grip_size)})},
+            {Handle::top, "Scale from below", at({frame->getCentreX(), frame->getY()})},
+            {Handle::bottom, "Scale from above", at({frame->getCentreX(), frame->getBottom()})}};
+}
+
+std::optional<CurveView::Grip> CurveView::grip_at(juce::Point<int> at) const
+{
+    for (const Grip& grip : grips()) {
+        if (grip.bounds.expanded(2).contains(at)) {
+            return grip;
+        }
+    }
+    return std::nullopt;
+}
+
 std::string CurveView::text_of(std::size_t point) const
 {
     const engine::AutomationPoint& at = editor_.points()[point];
@@ -210,10 +257,27 @@ void CurveView::paint(juce::Graphics& g)
         } else {
             g.drawEllipse(area.reduced(0.8F), 1.6F);
         }
-        if (editor_.is_selected(n)) {
+        if (editor_.is_selected(n) && !editor_.frame()) { // which is around them
             g.setColour(parts::to_juce(look::ink));
             g.drawRect(area.expanded(3.5F), 1.5F);
         }
+    }
+    if (const auto frame = frame_bounds()) {
+        g.setColour(parts::to_juce(look::ink).withAlpha(0.08F));
+        g.fillRect(frame->getX(), 0, frame->getWidth(), getHeight());
+        g.setColour(parts::to_juce(look::ink));
+        g.drawRect(*frame, 1);
+        for (const Grip& grip : grips()) {
+            g.setColour(parts::to_juce(look::ink));
+            g.fillRect(grip.bounds);
+            g.setColour(parts::to_juce(look::well));
+            g.drawRect(grip.bounds, 1);
+        }
+    } else if (const auto& time = editor_.time()) {
+        g.setColour(parts::to_juce(look::ink).withAlpha(0.08F));
+        g.fillRect(static_cast<float>(x_of(time->from)), 0.0F,
+                   static_cast<float>(x_of(time->to) - x_of(time->from)),
+                   static_cast<float>(getHeight()));
     }
     if (hold_ == Hold::points && pressed_ && !editor_.selected().empty()) {
         // What it is at, beside it.
@@ -253,6 +317,17 @@ std::vector<PaintedPart> CurveView::painted_parts() const
                                   + (point.hold ? juce::String(", holds") : juce::String())
                                   + (point.curve != 0.0 ? ", bent" : ""),
                          .bounds = bounds, .selected = editor_.is_selected(n)});
+    }
+    if (const auto& time = editor_.time()) {
+        const auto left = juce::roundToInt(x_of(time->from));
+        parts.push_back({.role = "time selection", .name = "Time selected",
+                         .value = utf8(with_.position_text(time->from) + " to "
+                                       + with_.position_text(time->to)),
+                         .bounds = {left, 0, juce::roundToInt(x_of(time->to)) - left,
+                                    getHeight()}});
+    }
+    for (const Grip& grip : grips()) {
+        parts.push_back({.role = "handle", .name = grip.name, .value = {}, .bounds = grip.bounds});
     }
     if (shown_.hand) {
         const double travel =
@@ -346,7 +421,86 @@ void CurveView::open_menu(std::optional<std::size_t> point)
             }
         });
     }
+    add_commands(menu);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+}
+
+void CurveView::add_commands(juce::PopupMenu& menu)
+{
+    const juce::Component::SafePointer<CurveView> self(this);
+    const auto add = [&self](juce::PopupMenu& to, const juce::String& name, bool active,
+                             std::function<void(CurveView&)> act) {
+        to.addItem(name, active, false, [self, act = std::move(act)] {
+            if (self != nullptr) {
+                act(*self);
+            }
+        });
+    };
+    const bool any = editor_.copied().has_value();
+    menu.addSeparator();
+    add(menu, "Cut", any, [](CurveView& view) { view.cut(); });
+    add(menu, "Copy", any, [](CurveView& view) { view.copy(); });
+    add(menu, "Paste", with_.copied() != nullptr, [](CurveView& view) { view.paste(); });
+    add(menu, "Duplicate", editor_.time() && any, [](CurveView& view) {
+        view.keep(view.editor_.duplicate(), "Duplicate Points");
+    });
+    menu.addSeparator();
+
+    using Shape = engine::AutomationShape;
+    juce::PopupMenu shapes;
+    const auto fill = [](Shape shape, int cycles) {
+        return [shape, cycles](CurveView& view) {
+            view.keep(view.editor_.insert_shape(shape, cycles), "Insert Shape");
+        };
+    };
+    add(shapes, "Line", true, fill(Shape::line, 1));
+    for (const auto& [shape, name] :
+         {std::pair{Shape::sine, "Sine"}, {Shape::triangle, "Triangle"},
+          {Shape::ramp_up, "Ramp Up"}, {Shape::ramp_down, "Ramp Down"},
+          {Shape::square, "Square"}}) {
+        juce::PopupMenu cycles;
+        for (const int count : cycle_choices) {
+            add(cycles, count == 1 ? juce::String("1 cycle") : juce::String(count) + " cycles",
+                true, fill(shape, count));
+        }
+        shapes.addSubMenu(name, cycles);
+    }
+    // Without a stretch of time there is nothing to fill.
+    menu.addSubMenu("Insert Shape", shapes, editor_.time().has_value());
+    juce::PopupMenu tolerances;
+    for (const double tolerance : tolerance_choices) {
+        add(tolerances, "Within " + juce::String(tolerance * 100.0) + " %", true,
+            [tolerance](CurveView& view) {
+                view.keep(view.editor_.simplify(tolerance), "Simplify");
+            });
+    }
+    menu.addSubMenu("Simplify", tolerances, editor_.points().size() > 1);
+}
+
+void CurveView::copy()
+{
+    if (auto copied = editor_.copied()) {
+        with_.copy(std::move(*copied));
+        with_.say({});
+    } else {
+        with_.say("Select points or time in the lane first.");
+    }
+}
+
+void CurveView::cut()
+{
+    copy();
+    keep(editor_.remove_selected(), "Cut Points");
+}
+
+void CurveView::paste()
+{
+    if (const PointEditor::Copied* const copied = with_.copied()) {
+        const auto& time = editor_.time();
+        keep(editor_.paste(*copied, time ? time->from : with_.position()), "Paste Points");
+    } else {
+        with_.say("No points have been copied yet.");
+    }
 }
 
 void CurveView::type_point(std::size_t point)
@@ -431,6 +585,17 @@ void CurveView::mouseMove(const juce::MouseEvent& event)
         const auto line = event.mods.isAltDown() ? line_at(at) : std::nullopt;
         return line && !editor_.holds(*line);
     };
+    using Handle = PointEditor::Handle;
+    if (with_.draws()) {
+        setMouseCursor(juce::MouseCursor::CrosshairCursor);
+        return;
+    }
+    if (const auto grip = grip_at(at)) {
+        setMouseCursor(grip->handle == Handle::start || grip->handle == Handle::end
+                           ? juce::MouseCursor::LeftRightResizeCursor
+                           : juce::MouseCursor::UpDownResizeCursor);
+        return;
+    }
     setMouseCursor(point_at(at) ? juce::MouseCursor::DraggingHandCursor
                    : on_line()  ? juce::MouseCursor::UpDownResizeCursor
                                 : juce::MouseCursor::NormalCursor);
@@ -456,8 +621,31 @@ void CurveView::mouseDown(const juce::MouseEvent& event)
         open_menu(pressed_);
         return;
     }
-    hold_ = Hold::pressed;
     beginDragAutoRepeat(40); // so that it goes on past the edges
+    if (with_.draws()) {
+        const Tick step = with_.step();
+        editor_.begin_draw(event.mods.isAltDown() || step <= 1 ? std::nullopt
+                                                               : std::optional(step));
+        hold_ = Hold::stroke;
+        draw_to(event);
+        return;
+    }
+    hold_ = Hold::pressed;
+    if (const auto grip = grip_at(from_)) {
+        editor_.begin_frame(grip->handle);
+        const auto& time = *editor_.time();
+        from_tick_ = grip->handle == PointEditor::Handle::start ? time.from : time.to;
+        hold_ = Hold::frame;
+    }
+}
+
+void CurveView::draw_to(const juce::MouseEvent& event)
+{
+    editor_.draw(tick_at(event.x), travel_at(event.y));
+    if (!editor_.dragging()) {
+        hold_ = Hold::none; // it changed underneath
+    }
+    repaint();
 }
 
 void CurveView::mouseDrag(const juce::MouseEvent& event)
@@ -489,6 +677,10 @@ void CurveView::mouseDrag(const juce::MouseEvent& event)
         past != 0 && hold_ != Hold::line) {
         with_.go_along(std::clamp(past, -60, 60));
     }
+    if (hold_ == Hold::stroke) {
+        draw_to(event);
+        return;
+    }
     up_ += travel_in(last_y_ - event.y) * (event.mods.isShiftDown() ? fine : 1.0);
     last_y_ = event.y;
     if (hold_ == Hold::points) {
@@ -504,6 +696,12 @@ void CurveView::mouseDrag(const juce::MouseEvent& event)
         }
     } else if (hold_ == Hold::line) {
         editor_.drag(0, up_);
+    } else if (hold_ == Hold::frame) {
+        const Tick to = tick_at(event.x) - tick_at(from_.x) + from_tick_;
+        editor_.drag((event.mods.isAltDown() ? to : with_.snapped(to)) - from_tick_, up_);
+        if (!editor_.dragging()) {
+            hold_ = Hold::none;
+        }
     } else if (hold_ == Hold::rectangle) {
         to_ = event.getPosition();
     }
@@ -526,19 +724,32 @@ void CurveView::mouseUp(const juce::MouseEvent& event)
         keep(editor_.finish_drag(), "Move Points");
     } else if (held == Hold::line) {
         keep(editor_.finish_drag(), "Bend Line");
+    } else if (held == Hold::frame) {
+        keep(editor_.finish_drag(), "Shape Points");
+    } else if (held == Hold::stroke) {
+        keep(editor_.finish_drag(), "Draw Automation");
     } else if (held == Hold::rectangle) {
         const auto [left, right] = std::minmax(from_.x, to_.x);
         const auto [top, bottom] = std::minmax(from_.y, to_.y);
         editor_.select_within(tick_at(left), tick_at(right), travel_at(bottom), travel_at(top),
                               more || event.mods.isShiftDown());
+        // The time under it too, which can be there without a point.
+        const auto line = [&](int x) {
+            const Tick tick = std::max<Tick>(tick_at(x), 0);
+            return event.mods.isAltDown() ? tick : with_.snapped(tick);
+        };
+        editor_.select_time(line(left), line(right));
     }
     told();
 }
 
 void CurveView::mouseDoubleClick(const juce::MouseEvent& event)
 {
-    if (event.mods.isPopupMenu()) {
+    if (event.mods.isPopupMenu() || with_.draws()) {
         return;
+    }
+    if (hold_ == Hold::frame) {
+        editor_.cancel_drag();
     }
     hold_ = Hold::none; // the button is still down
     const auto at = event.getPosition();
@@ -564,7 +775,7 @@ bool CurveView::keyPressed(const juce::KeyPress& key)
         if (hold_ != Hold::none) {
             hold_ = Hold::none;
             editor_.cancel_drag();
-        } else if (!selected.empty()) {
+        } else if (!selected.empty() || editor_.time()) {
             editor_.clear_selection();
         } else {
             return false;
@@ -578,6 +789,17 @@ bool CurveView::keyPressed(const juce::KeyPress& key)
     if (key == juce::KeyPress('a', juce::ModifierKeys::commandModifier, 0)) {
         editor_.select_all();
         told();
+        return true;
+    }
+    for (const auto& [letter, act] :
+         {std::pair{'c', &CurveView::copy}, {'x', &CurveView::cut}, {'v', &CurveView::paste}}) {
+        if (key == juce::KeyPress(letter, juce::ModifierKeys::commandModifier, 0)) {
+            (this->*act)();
+            return true;
+        }
+    }
+    if (key == juce::KeyPress('d', juce::ModifierKeys::commandModifier, 0)) {
+        keep(editor_.duplicate(), "Duplicate Points");
         return true;
     }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {

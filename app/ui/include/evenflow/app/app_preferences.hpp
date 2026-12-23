@@ -42,6 +42,9 @@ struct AppPreferences {
     // Whether launching the selected Scene selects the one below it (GRID-43).
     bool select_next_scene = false;
 
+    // Whether clips of the Timeline take the automation of their track along (TED-17).
+    bool automation_follows_clips = true;
+
     friend bool operator==(const AppPreferences&, const AppPreferences&) = default;
 };
 

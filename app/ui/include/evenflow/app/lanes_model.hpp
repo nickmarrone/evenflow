@@ -3,6 +3,7 @@
 
 #include <evenflow/app/control_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
+#include <evenflow/app/timeline_views.hpp>
 #include <evenflow/app/project_session.hpp>
 
 #include <evenflow/engine/automation.hpp>
@@ -53,6 +54,15 @@ public:
     [[nodiscard]] bool unfolded(engine::TrackId track) const;
     // Opens every Lane that there is, on all tracks.
     void show_all_automated();
+    // For the computer to remember (UI-125): those that are open or folded away, by text_of(),
+    // and the tracks whose are unfolded. What is not there any more is left out.
+    [[nodiscard]] std::vector<TimelineLook::Lane> remembered();
+    [[nodiscard]] std::vector<std::uint64_t> remembered_unfolded();
+    void open_again(const std::vector<TimelineLook::Lane>& lanes,
+                    const std::vector<std::uint64_t>& unfolded);
+    // A Destination as a word, good for its Project only, and back.
+    [[nodiscard]] static std::string text_of(const Destination& destination);
+    [[nodiscard]] static std::optional<Destination> destination_from(std::string_view text);
     // Where it is: main_track for what is on no track.
     [[nodiscard]] engine::TrackId track_of(const Destination& destination) const;
     // How many parameters of the track have automation.

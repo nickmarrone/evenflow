@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -70,6 +71,18 @@ public:
     [[nodiscard]] Tick snapped(Tick tick, const timeline_layout::Sight& sight) const;
     // To the nearest line only.
     [[nodiscard]] Tick to_line(Tick tick, const timeline_layout::Sight& sight) const;
+
+    // ---- Automation (TED-15 to TED-17) ---------------------------------------------------
+    // What its edits ask of plugins and CV outputs; without it, of none.
+    using Surroundings = std::function<engine::DestinationSurroundings()>;
+    void set_surroundings(Surroundings around) { around_ = std::move(around); }
+    // Whether clips that are moved, copied or duplicated take the automation of their track over
+    // their length along.
+    void set_automation_follows(bool follows) noexcept { follows_ = follows; }
+    [[nodiscard]] bool automation_follows() const noexcept { return follows_; }
+    // Whether the Lane is open: then it is selected with the time on its track.
+    using IsOpen = std::function<bool(const engine::ModulationDestination&)>;
+    void set_open_lanes(IsOpen is_open) { is_open_ = std::move(is_open); }
 
     // ---- Dragging (TED-3 to TED-6) -------------------------------------------------------
     enum class Grip {
@@ -171,6 +184,15 @@ private:
         bool copy = false;
     };
 
+    [[nodiscard]] engine::DestinationSurroundings around() const;
+    // Moves or copies clips, with their automation if it follows them. Within an edit.
+    std::vector<engine::ClipId> carry(const std::vector<engine::Project::ClipMove>& moves,
+                                      bool copy);
+    // Puts automation where it came from, or what every track has onto another one.
+    void put_parts(const std::vector<engine::LanePart>& parts, engine::TrackId from,
+                   engine::TrackId to, Tick start, Tick end);
+    // Whether the time selection has the Lane of one of its tracks.
+    [[nodiscard]] bool takes(const engine::ModulationDestination& lane) const;
     [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
     // By so much what the clip plays can slide, of `by`.
     [[nodiscard]] Tick slides(const engine::TimelineClip& clip, Tick by) const;
@@ -208,6 +230,9 @@ private:
     std::optional<std::size_t> step_;
     std::optional<Drag> drag_;
     std::optional<HeldFade> fade_;
+    Surroundings around_;
+    IsOpen is_open_;
+    bool follows_ = true;
     // A clip was selected: it is what is worked on, whatever was selected in the Grid.
     void show_selected();
     [[nodiscard]] double fade_units_per_tick(const engine::TimelineClip& clip) const;

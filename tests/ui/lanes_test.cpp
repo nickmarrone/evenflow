@@ -55,6 +55,16 @@ Path point(const std::string& at)
     return {"Timeline", "Points: Volume", "point:" + at};
 }
 
+// One of the points there, of which a jump has two, is what `is` says.
+void wait_point(AppWindow& app, const std::string& at, const std::string& what,
+                const std::function<bool(const std::string&)>& is)
+{
+    app.wait_until("a point at " + at + " " + what, [&] {
+        return std::ranges::any_of(app.look().find(point(at)),
+                                   [&](const Part& part) { return is(part.value); });
+    });
+}
+
 } // namespace
 
 TEST_CASE("A lane is opened for any parameter of a track, and its points made with the mouse",
@@ -308,4 +318,147 @@ TEST_CASE("The parameter last moved in a plugin's window has its lane opened fro
     });
     app.pick({"Show Automation of Gain"});
     app.wait_for({"Timeline", "Points: Gain"});
+}
+
+TEST_CASE("Automation is drawn by the grid, and with Alt as the hand goes", "[ui][AUT-14]")
+{
+    AppWindow app(song_with([](auto&) {}));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Bass"});
+    app.click({"Timeline", "Add lane: Bass"});
+    app.pick({"Volume"});
+    const Path draw{"Timeline", "Draw"};
+    app.click(draw);
+    app.wait_until(draw, "is on", [](const Part& part) { return part.on; });
+    app.choose({"Timeline", "Snap"}, "1 bar");
+    app.drag_at(curve, {100, 40}, {170, 20});
+    const auto low = [](const std::string& value) {
+        return value.find("holds") != std::string::npos && decibels(value) < -10.0;
+    };
+    wait_point(app, "5.1", "holds a low value", low);
+    CHECK_FALSE(app.look().find(point("6.1")).empty());
+    wait_point(app, "8.1", "holds a higher one", [](const std::string& value) {
+        return value.find("holds") != std::string::npos && decibels(value) > -10.0;
+    });
+    app.press("ctrl+z"); // it was one step
+    app.wait_value({"Timeline", "lane:Volume"}, "0.0 dB, No automation yet");
+
+    app.drag_at(curve, {100, 40}, {170, 20}, "alt");
+    app.wait_until("there is a line", [&] {
+        const auto points = app.look().find({"Timeline", "Points: Volume", "point:"});
+        return points.size() >= 2 && std::ranges::none_of(points, [](const Part& part) {
+            return part.value.find("holds") != std::string::npos;
+        });
+    });
+}
+
+TEST_CASE("The time selected in a lane is filled, stretched, scaled, copied and simplified",
+          "[ui][AUT-15][AUT-16][AUT-17][AUT-18]")
+{
+    AppWindow app(song_with([](auto& project) {
+        const auto bass = track_named(project, "Bass");
+        project.set_automation(evenflow::engine::TrackVolumeDestination{bass},
+                               {{.tick = 0, .value = -20.0}});
+        project.set_automation(evenflow::engine::TrackPanDestination{bass},
+                               {{.tick = 0, .value = 0.0}});
+    }));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Bass"});
+    app.wait_for(point("1.1"));
+    app.drag_at(curve, {97, 3}, {191, 12}); // bars 5 to 9
+    const Path time{"Timeline", "Points: Volume", "Time selected"};
+    app.wait_value(time, "5.1 to 9.1");
+    app.right_click_at(curve, {140, 3});
+    app.pick({"Insert Shape", "Square", "2 cycles"});
+    app.wait_for(point("6.1"));
+    app.wait_for(point("8.1"));
+    const auto loudest = [](const std::string& value) { return decibels(value) == 6.0; };
+    wait_point(app, "5.1", "is the loudest", loudest);
+
+    const Path volume{"Timeline", "Points: Volume"};
+    app.drag({"Timeline", "Points: Volume", "handle:Stretch at the end"}, 96, 0);
+    app.wait_value(time, "5.1 to 13.1");
+    app.wait_for(point("7.1"));
+    app.wait_for(point("11.1"));
+    app.drag({"Timeline", "Points: Volume", "handle:Scale from below"}, 0, 12);
+    app.wait_until("nothing is so loud", [&] {
+        return std::ranges::none_of(app.look().find(point("5.1")),
+                                    [&](const Part& part) { return loudest(part.value); });
+    });
+
+    // Into the lane of another parameter, by the keys, where the position is.
+    app.press("ctrl+c");
+    app.click({"Timeline", "lane:Pan"});
+    app.press("ctrl+v");
+    const Path pan_time{"Timeline", "Points: Pan", "Time selected"};
+    app.wait_value(pan_time, "1.1 to 9.1");
+    app.press("ctrl+d");
+    app.wait_value(pan_time, "9.1 to 17.1");
+    app.wait_for({"Timeline", "Points: Pan", "point:15.1"});
+
+    app.press("ctrl+a");
+    app.press("delete");
+    app.wait_value({"Timeline", "lane:Pan"}, "0%, No automation yet");
+}
+
+TEST_CASE("A lane is simplified from its menu", "[ui][AUT-17]")
+{
+    AppWindow app(song_with([](auto& project) {
+        evenflow::engine::AutomationPoints points;
+        for (int n = 0; n <= 8; ++n) {
+            points.push_back({.tick = n * song_bar, .value = -6.0 + 0.01 * (n % 2)});
+        }
+        project.set_automation(
+            evenflow::engine::TrackVolumeDestination{track_named(project, "Bass")}, points);
+    }));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Bass"});
+    app.wait_for(point("5.1"));
+    app.right_click_at(curve, {300, 3});
+    app.pick({"Simplify", "Within 1 %"});
+    app.wait_gone(point("5.1"));
+    CHECK(app.shows(point("1.1")));
+}
+
+TEST_CASE("Clips take their automation along until that is switched off", "[ui][TED-17]")
+{
+    AppWindow app(song_with([](auto& project) {
+        project.set_automation(
+            evenflow::engine::TrackVolumeDestination{track_named(project, "Keys")},
+            {{.tick = 0, .value = -20.0, .hold = true},
+             {.tick = 4 * song_bar, .value = -10.0, .hold = true},
+             {.tick = 5 * song_bar, .value = -20.0}});
+    }));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Keys"});
+    app.wait_value(point("5.1"), "-10.0 dB, holds");
+    const Path stabs{"Timeline", "clip:Stabs"};
+    app.drag(stabs, 48, 0);
+    wait_point(app, "7.1", "has come along",
+               [](const std::string& value) { return value == "-10.0 dB, holds"; });
+    CHECK_FALSE(app.shows(point("5.1")));
+    app.press("ctrl+z");
+    app.wait_value(point("5.1"), "-10.0 dB, holds");
+
+    app.pick_from_menu({"Edit", "Clips and Time", "Automation Follows Clips"});
+    const int before = app.part(stabs).x;
+    app.drag(stabs, 48, 0);
+    app.wait_until(stabs, "has moved", [&](const Part& part) { return part.x > before + 40; });
+    CHECK(app.value(point("5.1")) == "-10.0 dB, holds");
+    CHECK_FALSE(app.shows(point("7.1")));
+}
+
+TEST_CASE("The lanes that were open are open again", "[ui][PRJ-44][UI-125]")
+{
+    AppWindow app(song_with([](auto&) {}));
+    open_song(app);
+    app.click({"Timeline", "Lanes: Bass"});
+    app.click({"Timeline", "Add lane: Bass"});
+    app.pick({"Pan"});
+    app.wait_for({"Timeline", "lane:Pan"});
+    app.press("ctrl+q");
+    app.restart_after_quit();
+    app.pick_from_menu({"File", "Open..."});
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    app.wait_for({"Timeline", "lane:Pan"});
 }

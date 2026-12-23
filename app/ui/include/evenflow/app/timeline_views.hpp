@@ -23,6 +23,14 @@ struct TimelineLook {
     // What edits snap to, of TimelineEditor::steps(); none goes by the zoom.
     std::optional<std::size_t> step{};
     std::map<std::uint64_t, int> own_taller{}; // for rows of their own height, by track
+    // The lanes that are open, or were when their track's were folded away (LanesModel).
+    struct Lane {
+        std::string parameter; // LanesModel::text_of()
+        int taller = 0;
+        friend bool operator==(const Lane&, const Lane&) = default;
+    };
+    std::vector<Lane> lanes{};
+    std::vector<std::uint64_t> unfolded{}; // the tracks whose lanes are in sight
     [[nodiscard]] int taller_of(std::uint64_t track) const
     {
         const auto own = own_taller.find(track);

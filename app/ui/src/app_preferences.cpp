@@ -35,6 +35,8 @@ std::string to_text(const AppPreferences& preferences)
     out << "autosave_seconds\t" << preferences.autosave_interval.count() << '\n';
     out << "default_launch_quantization\t"
         << launch_quantization_name(preferences.default_launch_quantization) << '\n';
+    out << "automation_follows_clips\t"
+        << (preferences.automation_follows_clips ? "true" : "false") << '\n';
     out << "select_next_scene\t" << (preferences.select_next_scene ? "true" : "false") << '\n';
     return out.str();
 }
@@ -64,6 +66,10 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
         } else if (key == "select_next_scene") {
             if (word == "true" || word == "false") {
                 preferences.select_next_scene = word == "true";
+            }
+        } else if (key == "automation_follows_clips") {
+            if (word == "true" || word == "false") {
+                preferences.automation_follows_clips = word == "true";
             }
         } else if (key == "autosave_seconds") {
             const auto chosen = std::ranges::find(

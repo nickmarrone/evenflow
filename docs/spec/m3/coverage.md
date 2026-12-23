@@ -61,7 +61,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TED-1 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; lanes not built yet: #425 |
+| TED-1 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-2 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-3 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-4 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
@@ -75,9 +75,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-12 | `engine/timeline_fade_test.cpp` |
 | TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-14 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp` |
-| TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation not built yet: #425 |
-| TED-16 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; automation and tempo changes not built yet: #425 |
-| TED-17 | Not built yet: #425 |
+| TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-16 | `engine/timeline_edit_test.cpp`, `engine/automation_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; tempo changes not built yet: #430 |
+| TED-17 | `app/timeline_editor_test.cpp`, `app/app_preferences_test.cpp`, `engine/automation_edit_test.cpp`, `ui/lanes_test.cpp` |
 | TED-18 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-19 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 
@@ -101,11 +101,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | AUT-11 | `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-12 | `app/point_editor_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-13 | `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
-| AUT-14 | Not built yet: #425 |
-| AUT-15 | Not built yet: #425 |
-| AUT-16 | Not built yet: #425 |
-| AUT-17 | Not built yet: #425 |
-| AUT-18 | Not built yet: #425 |
+| AUT-14 | `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-15 | `engine/automation_edit_test.cpp`, `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-16 | `engine/automation_edit_test.cpp`, `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-17 | `engine/automation_edit_test.cpp`, `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-18 | `engine/automation_edit_test.cpp`, `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-19 | `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-20 | `engine/destination_kinds_test.cpp` |
 
@@ -168,7 +168,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`. Not built yet: #442 |
+| PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp`. Not built yet: #442 |
 | PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
