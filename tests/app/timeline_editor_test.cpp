@@ -52,7 +52,13 @@ struct Rig {
         project.set_midi_clip_loop(clip, false);
         return clip;
     }
-    ClipId put(TrackId track, Tick at) { return project.copy_to_timeline(phrase, track, at); }
+    // A step of its own, so that what is undone is only what came after.
+    ClipId put(TrackId track, Tick at)
+    {
+        ClipId clip;
+        (void)editor.edit("Put", [&] { clip = project.copy_to_timeline(phrase, track, at); });
+        return clip;
+    }
     void ready()
     {
         engine.update(project);
@@ -139,7 +145,6 @@ TEST_CASE("A move keeps the offset from the grid, and is drawn to edges", "[app]
     CHECK(edits.ghosts()[0].start == bar + 100 + 1'234);
     CHECK(edits.finish_drag().empty());
     CHECK(rig.on(rig.keys)[0].first == bar + 1'334);
-    CHECK(rig.editor.history().can_undo());
     REQUIRE(rig.editor.undo());
     CHECK(rig.on(rig.keys)[0].first == bar + 100);
 
@@ -154,7 +159,7 @@ TEST_CASE("A move keeps the offset from the grid, and is drawn to edges", "[app]
     edits.cancel_drag();
     CHECK(edits.ghosts().empty());
     CHECK(rig.on(rig.keys)[0].first == bar + 100);
-    CHECK_FALSE(rig.editor.history().can_undo());
+    CHECK(rig.editor.history().can_redo()); // nothing was edited since
 }
 
 TEST_CASE("Clips are dragged together to tracks of their kind, or copied", "[app][TED-3][TED-4]")
@@ -353,15 +358,14 @@ TEST_CASE("Random edits of the Timeline are undone and redone, and saved as they
 
     // All the way back, and forward again.
     std::vector<std::string> back{documents.back()};
-    while (rig.editor.history().can_undo()) {
+    while (back.back() != documents.front()) {
         REQUIRE(rig.editor.undo());
         if (const std::string now = project_document(rig.project); now != back.back()) {
             back.push_back(now);
         }
     }
     std::ranges::reverse(back);
-    CHECK(back.size() > 40); // the history has an end
-    CHECK(std::ranges::equal(back, std::vector(documents.end() - std::ssize(back), documents.end())));
+    CHECK(back == documents);
     while (rig.editor.history().can_redo()) {
         REQUIRE(rig.editor.redo());
     }
