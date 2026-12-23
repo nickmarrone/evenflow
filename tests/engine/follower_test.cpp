@@ -78,7 +78,7 @@ TEST_CASE("A follower listens to its own track before its effects by default",
     Project project("follower-test", 1);
     const TrackId drums = project.add_audio_track("Drums");
     const Modulator& own = project.modulator(project.add_follower());
-    CHECK(own.name == "Project Follower 1");
+    CHECK(own.name == "Project FOL 1");
     REQUIRE(own.follower() != nullptr);
     CHECK(own.lfo() == nullptr);
     CHECK(own.unipolar());
@@ -97,7 +97,7 @@ TEST_CASE("A follower listens to its own track before its effects by default",
     CHECK_FALSE(settings.delay_synced);
     CHECK(settings.delay_s == 0.0);
     const Modulator& on_track = project.modulator(project.add_follower(drums));
-    CHECK(on_track.name == "Follower 2");
+    CHECK(on_track.name == "FOL 2");
 }
 
 TEST_CASE("A follower's settings are checked", "[engine][FOL-2][FOL-4][FOL-5][FOL-6]")

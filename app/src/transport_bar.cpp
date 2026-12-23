@@ -40,6 +40,11 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
                          .decimals = 0}),
       cable_opacity_({.min = 0.0, .max = 100.0, .default_value = 60.0, .unit = "%", .decimals = 0})
 {
+    record_.onClick = [this] {
+        session_.recorder().toggle();
+        show_state();
+    };
+    addAndMakeVisible(record_);
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
     stop_.onClick = [this] { (void)transport_.stop(); };
@@ -294,20 +299,28 @@ void TransportBar::resized()
     menus_.setBounds(area.removeFromLeft(juce::roundToInt(names)).withSizeKeepingCentre(
         juce::roundToInt(names), 28));
     area.removeFromLeft(4);
+    // Without the number of the metronome's volume, and closer, where there is no room.
+    const bool roomy = getWidth() >= 1400;
+    const int close = roomy ? 0 : 4;
+    // Its room is always the same, so that Play stays where it is.
+    auto record = area.removeFromLeft(roomy ? RecordButton::wide : RecordButton::narrow)
+                      .withSizeKeepingCentre(roomy ? RecordButton::wide : RecordButton::narrow, 36);
+    record_.setBounds(record_.state() == RecordButton::State::off
+                          ? record.removeFromRight(RecordButton::narrow)
+                          : record);
+    area.removeFromLeft(roomy ? 12 : 8);
     place(play_, 46, 4);
-    place(stop_, 46, 10);
-    place(stop_all_sound_, 92, 12);
-    place(position_, 104, 8);
-    place(tempo_, 138, 12);
+    place(stop_, 46, 10 - close);
+    place(stop_all_sound_, 92 - close, 12 - close);
+    place(position_, 104, 8 - close);
+    place(tempo_, 138, 12 - close);
     release_tempo_.setBounds(tempo_.getRight() - 61, tempo_.getY() + 7, 66, 22);
     clock_.setBounds(tempo_.getRight() - 48, tempo_.getY() + 2, 60, 14);
 
-    // Without the number of the metronome's volume, and closer, where there is no room.
-    const bool roomy = getWidth() >= 1400;
     // A setting under its caption.
-    const auto settings = [&area](juce::Label& caption, int width) {
+    const auto settings = [&area, roomy](juce::Label& caption, int width) {
         auto place_of = area.removeFromLeft(width);
-        area.removeFromLeft(8);
+        area.removeFromLeft(roomy ? 8 : 5);
         caption.setBounds(place_of.removeFromTop(20).withTrimmedTop(5));
         return place_of.withHeight(24);
     };
@@ -317,11 +330,11 @@ void TransportBar::resized()
     numerator_.setBounds(signature.removeFromLeft(30));
     over_.setBounds(signature.removeFromLeft(10));
     denominator_.setBounds(signature);
-    quantization_.setBounds(settings(quantization_caption_, roomy ? 92 : 76));
+    quantization_.setBounds(settings(quantization_caption_, roomy ? 92 : 72));
     metronome_volume_.setTextBoxStyle(
         roomy ? juce::Slider::TextBoxRight : juce::Slider::NoTextBox, false, roomy ? 42 : 0,
         roomy ? 24 : 0);
-    auto metronome = settings(metronome_caption_, roomy ? 128 : 84);
+    auto metronome = settings(metronome_caption_, roomy ? 128 : 76);
     metronome_.setBounds(metronome.removeFromLeft(36));
     metronome.removeFromLeft(4);
     metronome_volume_.setBounds(metronome);
@@ -374,6 +387,15 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
+    using Recorder = RecordModel::State;
+    const Recorder records = session_.recorder().state();
+    if (const auto shown = records == Recorder::records ? RecordButton::State::records
+                           : records == Recorder::waits ? RecordButton::State::waits
+                                                        : RecordButton::State::off;
+        shown != record_.state()) {
+        record_.show(shown);
+        resized();
+    }
     lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu
     if (!position_.isBeingEdited()) {
         position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);

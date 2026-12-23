@@ -143,6 +143,7 @@ StatusBar::StatusBar(engine::Engine& engine, ProjectSession& session, StatusMode
              &settings_}) {
         addAndMakeVisible(part);
     }
+    addChildComponent(action_);
     refresh();
     startTimerHz(refreshes_per_second);
 }
@@ -154,7 +155,20 @@ StatusBar::~StatusBar()
 
 void StatusBar::show_message(const std::string& message)
 {
+    action_offered_ = {};
+    action_.setVisible(false);
     show(message_, utf8(message));
+    resized();
+}
+
+void StatusBar::show_message(const std::string& message, const juce::String& action,
+                             std::function<void()> act, std::function<bool()> offered)
+{
+    show_message(message);
+    action_.setButtonText(action);
+    action_.onClick = [act = std::move(act)] { act(); };
+    action_offered_ = std::move(offered);
+    action_.setVisible(action_offered_());
     resized();
 }
 
@@ -195,7 +209,13 @@ void StatusBar::resized()
     const int half = area.getWidth() / 2;
     worst_.setBounds(area.removeFromLeft(
         std::min(problem, std::max(half, area.getWidth() - message))));
-    message_.setBounds(area);
+    if (action_.isVisible()) {
+        const int button = width_of(action_.getButtonText()) + 20;
+        message_.setBounds(area.removeFromLeft(std::min(message, area.getWidth() - button)));
+        action_.setBounds(area.removeFromLeft(button));
+    } else {
+        message_.setBounds(area);
+    }
 }
 
 void StatusBar::timerCallback()
@@ -220,6 +240,9 @@ void StatusBar::refresh()
     dropouts_.show(juce::String(model_.dropouts()));
     cpu_.show(juce::String(juce::roundToInt(engine_.performance().cpu_load() * 100.0)) + "%");
     saved_.show(saved_text(session_.saved_ago()));
+    if (action_.isVisible() && !action_offered_()) {
+        action_.setVisible(false);
+    }
     resized();
 }
 

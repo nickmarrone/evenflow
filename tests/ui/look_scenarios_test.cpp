@@ -205,13 +205,13 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     app.click({"Mixer", "Map Audio 2 volume"});
     app.wait_for({"component:Source", "Destination 1"});
     app.click({"Grid", "track:Audio 1"});
-    add_source(app, "Follower", "Follower 1");
+    add_source(app, "Follower", "FOL 1");
     app.click({"Transport", "Patch view"});
-    app.wait_for({"jack:F1 Follower 1"});
-    app.drag_to({"jack:F1 Follower 1"}, {"Patch view", "jack:Audio 2: Mute"});
+    app.wait_for({"jack:F1 FOL 1"});
+    app.drag_to({"jack:F1 FOL 1"}, {"Patch view", "jack:Audio 2: Mute"});
     app.wait_value({"Patch view", "jack:Audio 2: Mute"}, "F1");
     app.click({"Transport", "Patch view"});
-    app.wait_gone({"jack:F1 Follower 1"});
+    app.wait_gone({"jack:F1 FOL 1"});
 
     // Each is found from somewhere else.
     const auto is_selected = [](const Part& part) { return part.selected; };
@@ -226,8 +226,8 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     app.wait_value({"Chain", "Track"}, "MIDI 1");
     find(app, "L1", "LFO 1, Source L1, Audio 2");
     app.wait_value({"Source name"}, "LFO 1");
-    find(app, "follow", "Follower 1, Source F1, Audio 1");
-    app.wait_value({"Source name"}, "Follower 1");
+    find(app, "follow", "FOL 1, Source F1, Audio 1");
+    app.wait_value({"Source name"}, "FOL 1");
 
     // And it sounds.
     launch(app, {"Grid", "scene:1"});

@@ -20,7 +20,7 @@
 
 namespace evenflow::app {
 
-// The transport bar at the top of the window (UI-56): the menus, Play, Stop and Stop all
+// The transport bar at the top of the window (UI-56): the menus, Record, Play, Stop and Stop all
 // sound, the position as bar.beat.sixteenth, the tempo, which the user can type, drag or
 // step with the wheel (TR-4) unless it follows an incoming clock (SYNC-10), the
 // Project's time signature (TR-5), the global launch quantization (TR-10), the
@@ -77,6 +77,7 @@ private:
     GridModel& grid_;
     engine::Transport& transport_;
     juce::MenuBarComponent menus_;
+    RecordButton record_{"Record"};
     PlayButton play_{"Play"};
     StopButton stop_{"Stop"};
     StopAllSoundButton stop_all_sound_{"Stop all sound"};

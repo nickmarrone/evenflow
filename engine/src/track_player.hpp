@@ -10,6 +10,8 @@
 #include "timeline_runs.hpp"
 #include "track_launches.hpp"
 
+#include <evenflow/engine/recording.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -118,6 +120,7 @@ public:
         EVENFLOW_REALTIME
     {
         sound_.begin_block();
+        had_grid_ = launches_.has_track();
         const bool follows = clips.timeline != nullptr && !launches_.has_track();
         if (follows) {
             timeline_.begin_block(block, *clips.timeline, sound_);
@@ -177,6 +180,59 @@ public:
     [[nodiscard]] bool is_prepared() const noexcept
     {
         return sound_.is_ready(ClipPlayer::jump_place);
+    }
+    // Tells `tell` what the Track does in the block begun, for a recording (REC-2): with `anew`
+    // also how it is as that begins.
+    template <class Tell>
+    void record(const TransportBlock& block, const TrackClips& clips, TrackId track, bool anew,
+                const Tell& tell) const noexcept EVENFLOW_REALTIME
+    {
+        using Kind = RecordedEvent::Kind;
+        const double seconds = 1.0 / static_cast<double>(block.rate().sample_rate());
+        const auto place_of = [&](ClipId clip, double ticks, double frames) noexcept
+            EVENFLOW_REALTIME {
+                const ClipNode* const node = find_clip(clips.grid, clip);
+                const auto* const audio =
+                    node != nullptr ? std::get_if<AudioClipNode>(&node->content) : nullptr;
+                return audio != nullptr && audio->settings.stretch == nullptr ? frames * seconds
+                                                                              : ticks;
+            };
+        bool grid = had_grid_;
+        if (grid && anew) {
+            tell({.kind = Kind::with_grid, .tick = block.first_tick(), .track = track});
+            if (const auto& reached = sound_.reached()) {
+                tell({.kind = Kind::goes_on,
+                      .tick = block.first_tick(),
+                      .track = track,
+                      .clip = reached->clip,
+                      .place = place_of(reached->clip, reached->place, reached->place)});
+            }
+        }
+        if (const auto& nudged = sound_.nudged(); grid && nudged && sound_.playing()) {
+            tell({.kind = Kind::starts,
+                  .tick = block.first_tick(),
+                  .track = track,
+                  .clip = *sound_.playing(),
+                  .place = place_of(*sound_.playing(), nudged->ticks,
+                                    static_cast<double>(nudged->frames))});
+        }
+        for (const ClipPlayer::Change& change : sound_.changes()) {
+            if (!change.grid) {
+                continue;
+            }
+            if (!grid) {
+                tell({.kind = Kind::with_grid, .tick = change.tick, .track = track});
+            }
+            grid = !change.goes_back;
+            tell({.kind = change.goes_back ? Kind::with_timeline
+                          : change.starts  ? Kind::starts
+                                           : Kind::stops,
+                  .tick = change.tick,
+                  .track = track,
+                  .clip = change.clip,
+                  .place = place_of(change.clip, change.into.ticks,
+                                    static_cast<double>(change.into.frames))});
+        }
     }
     // See ClipPlayer.
     void render_midi(const TransportBlock& block, const TrackClips& clips,
@@ -252,6 +308,7 @@ private:
     TimelineFollower timeline_;
     ClipPlayer sound_;
     std::optional<Tick> goes_back_{}; // the tick that something is ready for
+    bool had_grid_ = false;            // as the block began
 };
 static_assert(std::is_trivially_copyable_v<TrackPlayer>);
 

@@ -34,6 +34,10 @@ public:
 
     // What the last action has to say; empty clears it.
     void show_message(const std::string& message);
+    // The same, with a button beside it that does what comes next (UI-130), until the next
+    // message or for as long as `offered` says so.
+    void show_message(const std::string& message, const juce::String& action,
+                      std::function<void()> act, std::function<bool()> offered);
     // What the audio runs on.
     void show_audio(const juce::String& audio);
 
@@ -73,6 +77,8 @@ private:
     ProblemsButton problems_;
     juce::Label worst_;
     juce::Label message_;
+    juce::TextButton action_;
+    std::function<bool()> action_offered_;
     Figure clock_{"Clock out", "Clock out", "The MIDI clock sent to the outputs with Sync on"};
     Figure dropouts_{"Dropouts", "Dropouts", "Buffers that missed their deadline"};
     Figure cpu_{"CPU", "CPU load", "CPU load: time used over time available per buffer"};

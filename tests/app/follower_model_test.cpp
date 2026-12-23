@@ -78,7 +78,7 @@ TEST_CASE("Followers are added to a track and to the Project, and removed",
     CHECK(view.lfos.empty());
     CHECK(view.sequencers.empty());
     REQUIRE(view.followers.size() == 1);
-    CHECK(view.followers[0].name == "Follower 1");
+    CHECK(view.followers[0].name == "FOL 1");
     CHECK(view.followers[0].source_name == "Own track");
     CHECK(view.followers[0].settings().tap == TapPoint::before_effects);
     REQUIRE(view.selected);
@@ -87,7 +87,7 @@ TEST_CASE("Followers are added to a track and to the Project, and removed",
     REQUIRE(rig.modulation.add_follower(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.followers.size() == 2);
-    CHECK(view.followers[0].name == "Project Follower 2");
+    CHECK(view.followers[0].name == "Project FOL 2");
     CHECK(view.followers[0].source_name == "Main");
 
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.followers[0].id).empty());

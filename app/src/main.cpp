@@ -681,6 +681,17 @@ public:
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
+    // What a recording has come to (UI-130).
+    void show_recorded(const RecordModel::Result& result)
+    {
+        if (result.written) {
+            status_.show_message(result.message, "All back to Timeline",
+                                 [this] { session_.grid().all_back_to_timeline(); },
+                                 [this] { return session_.grid().any_can_go_back(); });
+        } else {
+            status_.show_message(result.message);
+        }
+    }
     void take_tempo() { grid_.show_message(timeline_editor_.take_tempo()); }
 
     [[nodiscard]] bool can_copy()
@@ -1311,6 +1322,11 @@ public:
         });
         edits_timer_.start(edits_milliseconds, [this] {
             session_->editor().poll();
+            session_->recorder().poll();
+            if (const auto result = session_->recorder().take_result();
+                result && main_view() != nullptr) {
+                main_view()->show_recorded(*result);
+            }
             follow_actions();
         });
         keep_crash_state();

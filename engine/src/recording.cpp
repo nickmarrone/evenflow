@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/engine/recording.hpp>
+
+#include <evenflow/engine/automation_edit.hpp>
+#include <evenflow/engine/automation_span.hpp>
+#include <evenflow/engine/timeline_edit.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <memory>
+#include <utility>
+
+namespace evenflow::engine {
+namespace {
+
+// The clip as it is now, or nothing if it is gone or how long it is cannot be known.
+std::optional<TimelineClip> clip_of(const Project& project, ClipId id)
+{
+    if (!project.find_clip(id)) {
+        return std::nullopt;
+    }
+    try {
+        return project.as_on_timeline(id);
+    } catch (const std::exception&) {
+        return std::nullopt; // its file is missing: it is silent
+    }
+}
+
+double in_curve_ticks(const TimelineClip& clip, double place)
+{
+    return clip.by_ticks() ? place
+                           : place * static_cast<double>(ClipAutomation::ticks_per_second);
+}
+
+// What a clip that is at `place` comes to be at, `on` ticks of the Timeline later.
+double later(const TimelineClip& clip, double place, Tick from, Tick on, const TempoMap& song)
+{
+    TimelineClip there = clip;
+    there.position = from;
+    return place + path_of(there, song).curve_at(static_cast<double>(on));
+}
+
+// How far a curve of its own length has come when the clip is at `place`.
+Tick gone_round(const TimelineClip& clip, double place, const TempoMap& song)
+{
+    const double gone = place - static_cast<double>(path_of(clip, song).start);
+    return std::max<Tick>(static_cast<Tick>(std::llround(gone)), 0);
+}
+
+// `there` with what was set in the stretch from `from` to `until`; what is after it is as it was,
+// or, if not `returns`, as it was left. `at` makes a change, and `was` says what the song has.
+template <class Change, class Value, class Make, class Was>
+std::vector<Change> with_set(const std::vector<Change>& there,
+                             const std::vector<std::pair<Tick, std::optional<Value>>>& set,
+                             Tick until, std::optional<Tick> returns, const Make& make,
+                             const Was& was)
+{
+    std::vector<Change> changes;
+    const auto put = [&changes](const Change& change) {
+        if (!changes.empty() && changes.back().tick == change.tick) {
+            changes.back() = change;
+        } else {
+            changes.push_back(change);
+        }
+    };
+    const auto keep = [&](Tick from, Tick to) {
+        for (const Change& change : there) {
+            if (change.tick >= from && change.tick < to) {
+                put(change);
+            }
+        }
+    };
+    bool by_hand = false;
+    Tick reached = 0;
+    for (const auto& [tick, value] : set) {
+        if (!by_hand) {
+            keep(reached, tick);
+            if (value && tick > 0) {
+                put(was(tick - 1)); // where a ramp was cut short
+            }
+        }
+        if (value) {
+            put(make(tick, *value));
+        } else if (by_hand) {
+            put(was(tick));
+        }
+        by_hand = value.has_value();
+        reached = tick;
+    }
+    if (!by_hand) {
+        keep(reached, last_tempo_tick + 1);
+    } else if (returns && *returns <= last_tempo_tick) {
+        put(was(std::max(*returns, until)));
+        keep(std::max(*returns, until) + 1, last_tempo_tick + 1);
+    }
+    return changes;
+}
+
+} // namespace
+
+std::optional<TimelineClip> played_part(const TimelineClip& clip, double place, Tick at,
+                                        Tick until, const TempoMap& song)
+{
+    if (until <= at) {
+        return std::nullopt;
+    }
+    TimelineClip part = clip;
+    part.position = at;
+    part.fade_in = {};
+    part.fade_out = {};
+    part.crossfade.reset();
+    for (ClipCurve& curve : part.clip->curves) {
+        if (const Tick by = curve.length ? gone_round(clip, place, song) : 0; by > 0) {
+            curve.points = std::make_shared<const AutomationPoints>(
+                turned_by(*curve.points, ClipCurve::range, *curve.length, by % *curve.length));
+        }
+    }
+    AudioClip* const audio = part.clip.audio();
+    if (!part.by_ticks()) {
+        const double rate = audio->audio ? audio->audio->sample_rate() : 48'000.0;
+        const double frame =
+            std::round(place * rate / static_cast<double>(ClipAutomation::ticks_per_second));
+        audio->start = static_cast<std::size_t>(std::max(frame, 0.0));
+        if (audio->start >= audio->region_end()) {
+            return std::nullopt;
+        }
+        return with_edges(part, at, std::min(until, part.end(song)), song);
+    }
+
+    const ClipPath path = path_of(part, song);
+    auto start = static_cast<Tick>(std::llround(place));
+    const Tick lasts = until - at;
+    if (path.loops) {
+        if (start >= path.loop_end) {
+            start = path.loop_begin
+                    + (start - path.loop_begin) % (path.loop_end - path.loop_begin);
+        }
+        part.length = lasts;
+        // Which else begins where the clip does.
+        part.clip->loop_start = path.loop_begin;
+        part.clip->loop_length = path.loop_end - path.loop_begin;
+    }
+    if (audio != nullptr) {
+        const Tick end = audio->end_tick.value_or(start);
+        audio->start_tick = start;
+        if (!path.loops) {
+            audio->end_tick = std::min(end, start + lasts);
+        }
+        return path.loops || *audio->end_tick > start ? std::optional(std::move(part))
+                                                      : std::nullopt;
+    }
+    MidiClip& midi = *part.clip.midi();
+    const Tick end = midi.region_end();
+    midi.start = start;
+    if (!path.loops) {
+        midi.end = std::min(end, start + lasts);
+        part.length = std::max<Tick>(*midi.end - start, 0);
+    }
+    return path.loops || *midi.end > start ? std::optional(std::move(part)) : std::nullopt;
+}
+
+Recording::Hand* Recording::hand_on(const ModulationDestination& destination)
+{
+    const auto hand = std::find_if(hands_.rbegin(), hands_.rend(), [&](const Hand& each) {
+        return each.destination == destination && !each.until;
+    });
+    return hand != hands_.rend() ? &*hand : nullptr;
+}
+
+void Recording::close_all(Tick at)
+{
+    for (Span& span : spans_) {
+        if (!span.until) {
+            close(span, at);
+            span.until = at;
+        }
+    }
+    for (Hand& hand : hands_) {
+        if (!hand.until) {
+            hand.until = at;
+        }
+    }
+    if (!stretches_.empty() && !stretches_.back().until) {
+        stretches_.back().until = at;
+    }
+}
+
+Recording::Span* Recording::open(TrackId track)
+{
+    const auto span = std::find_if(spans_.rbegin(), spans_.rend(), [track](const Span& each) {
+        return each.track == track && !each.until;
+    });
+    return span != spans_.rend() ? &*span : nullptr;
+}
+
+void Recording::close(Span& span, Tick at)
+{
+    if (!span.pieces.empty() && !span.pieces.back().until) {
+        span.pieces.back().until = at;
+    }
+}
+
+void Recording::start(Span& span, const Project& project, const RecordedEvent& event)
+{
+    close(span, event.tick);
+    std::optional<TimelineClip> clip = clip_of(project, event.clip);
+    if (!clip) {
+        return;
+    }
+    double place = in_curve_ticks(*clip, event.place);
+    if (event.kind == RecordedEvent::Kind::starts) {
+        place += static_cast<double>(path_of(*clip, project.tempo_map()).start);
+    }
+    span.pieces.push_back(
+        {.source = event.clip, .clip = std::move(*clip), .place = place, .from = event.tick});
+}
+
+void Recording::take(const RecordedEvent& event, const Project& project)
+{
+    using Kind = RecordedEvent::Kind;
+    if (ended_ || (!begun_ && event.kind != Kind::begins)) {
+        return; // or it is still of the one before
+    }
+    Span* const span = open(event.track);
+    switch (event.kind) {
+    case Kind::begins:
+        begun_ = true;
+        stretches_.push_back({.from = event.tick});
+        for (std::size_t n = 0, many = hands_.size(); n < many; ++n) {
+            if (hands_[n].goes_on) { // over the jump
+                hands_[n].goes_on = false;
+                hands_.push_back({.stretch = stretches_.size() - 1,
+                                  .destination = hands_[n].destination,
+                                  .moves = {{event.tick, hands_[n].moves.back().second}}});
+            }
+        }
+        break;
+    case Kind::breaks:
+        for (Hand& hand : hands_) {
+            hand.goes_on = !hand.until;
+        }
+        close_all(event.tick);
+        break;
+    case Kind::moves:
+        if (Hand* const hand = hand_on(event.destination)) {
+            if (hand->moves.back().first == event.tick) {
+                hand->moves.back().second = event.value;
+            } else {
+                hand->moves.emplace_back(event.tick, event.value);
+            }
+        } else {
+            hands_.push_back({.stretch = stretches_.size() - 1,
+                              .destination = event.destination,
+                              .moves = {{event.tick, event.value}}});
+        }
+        break;
+    case Kind::lets_go:
+        if (Hand* const hand = hand_on(event.destination)) {
+            hand->until = event.tick;
+        }
+        break;
+    case Kind::tempo: stretches_.back().tempos.emplace_back(event.tick, event.tempo); break;
+    case Kind::signature:
+        stretches_.back().signatures.emplace_back(event.tick, event.signature);
+        break;
+    case Kind::ends: end(event.tick); break;
+    case Kind::with_grid:
+        if (span == nullptr) {
+            spans_.push_back({.stretch = stretches_.size() - 1, .track = event.track, .from = event.tick});
+        }
+        break;
+    case Kind::starts:
+    case Kind::goes_on:
+        if (span != nullptr) {
+            start(*span, project, event);
+        }
+        break;
+    case Kind::stops:
+        if (span != nullptr) {
+            close(*span, event.tick);
+        }
+        break;
+    case Kind::with_timeline:
+        if (span != nullptr) {
+            close(*span, event.tick);
+            span->until = event.tick;
+        }
+        break;
+    }
+}
+
+void Recording::follow(const Project& project, Tick now)
+{
+    for (Span& span : spans_) {
+        if (span.until || span.pieces.empty() || span.pieces.back().until
+            || span.pieces.back().from > now) {
+            continue;
+        }
+        Piece& last = span.pieces.back();
+        std::optional<TimelineClip> clip = clip_of(project, last.source);
+        if (!clip || *clip == last.clip) {
+            continue; // one that is gone is heard to stop
+        }
+        Piece next{.source = last.source, .clip = std::move(*clip), .from = now};
+        const double reached =
+            later(last.clip, last.place, last.from, now - last.from, project.tempo_map());
+        // It is another place in the file, or in the notes, once Stretch is switched.
+        next.place = next.clip.by_ticks() == last.clip.by_ticks()
+                         ? reached
+                         : static_cast<double>(path_of(next.clip, project.tempo_map()).start);
+        if (now == last.from) {
+            last = std::move(next);
+        } else {
+            last.until = now;
+            span.pieces.push_back(std::move(next));
+        }
+    }
+}
+
+void Recording::end(Tick at)
+{
+    close_all(at);
+    ended_ = true;
+}
+
+bool Recording::write_tempo(Project& project, Tick now) const
+{
+    const TempoMap song = project.tempo_map();
+    // While the song has no changes, setting the tempo sets that of all of it. Then what was
+    // set is what it was at first, and it stays as it was left.
+    const auto put = [&](const auto& set_in, bool changes, const auto& there, const auto& make,
+                         const auto& was, const auto& returns, const auto& store) {
+        const bool any = std::ranges::any_of(stretches_, [&](const Stretch& stretch) {
+            const auto& set = set_in(stretch);
+            return changes ? std::ranges::any_of(
+                                 set, [](const auto& each) { return each.second.has_value(); })
+                           : set.size() > 1;
+        });
+        if (!any) {
+            return false;
+        }
+        auto list = there;
+        if (!changes) {
+            for (const Stretch& stretch : stretches_) {
+                if (!set_in(stretch).empty() && set_in(stretch).front().second) {
+                    list = {make(0, *set_in(stretch).front().second)};
+                    break;
+                }
+            }
+        }
+        for (const Stretch& stretch : stretches_) {
+            const Tick until = std::max(stretch.until.value_or(now), stretch.from);
+            const auto before = list;
+            list = with_set(before, set_in(stretch), until,
+                            changes ? std::optional(returns(until)) : std::nullopt, make,
+                            [&](Tick tick) { return was(before, tick); });
+        }
+        store(std::move(list));
+        return true;
+    };
+    const bool tempo = put(
+        [](const Stretch& stretch) -> const Set<Tempo>& { return stretch.tempos; },
+        song.changes_tempo(), song.tempos(),
+        [](Tick tick, Tempo to) { return TempoChange{.tick = tick, .tempo = to}; },
+        [](const std::vector<TempoChange>& list, Tick tick) {
+            const TempoMap map(list, {SignatureChange{}});
+            const auto next = std::ranges::find_if(
+                list, [tick](const TempoChange& each) { return each.tick > tick; });
+            return TempoChange{.tick = tick,
+                               .tempo = map.tempo_at(tick),
+                               .ramps = next != list.begin() && std::prev(next)->ramps};
+        },
+        [](Tick until) { return until; },
+        [&](std::vector<TempoChange> list) { project.set_tempo_changes(std::move(list)); });
+    const bool signature = put(
+        [](const Stretch& stretch) -> const Set<TimeSignature>& { return stretch.signatures; },
+        song.changes_signature(), song.signatures(),
+        [](Tick tick, const TimeSignature& to) {
+            return SignatureChange{.tick = tick, .signature = to};
+        },
+        [](const std::vector<SignatureChange>& list, Tick tick) {
+            const TempoMap map({TempoChange{}}, list);
+            return SignatureChange{.tick = tick, .signature = map.meter_at(tick).signature};
+        },
+        // At a bar line of the song, so that what comes after keeps its bars.
+        [&](Tick until) {
+            const Meter& meter = song.meter_at(until);
+            const Tick bar = meter.signature.ticks_per_bar();
+            return meter.origin + (until - meter.origin + bar - 1) / bar * bar;
+        },
+        [&](std::vector<SignatureChange> list) { project.set_signature_changes(std::move(list)); });
+    return tempo || signature;
+}
+
+void Recording::write_span(Project& project, const DestinationSurroundings& around,
+                           const Span& span, Tick until) const
+{
+    project.clear_timeline(span.track, span.from, until);
+    for (const LanePart& lane : automation_of(project, around, span.track, span.from, until)) {
+        if (const auto reach = destination_reach(project, around, lane.destination)) {
+            put_automation(project, around, lane.destination, span.from, until,
+                           {{.tick = 0, .value = reach->base_value}});
+        }
+    }
+    for (const Piece& piece : span.pieces) {
+        const TempoMap& song = project.tempo_map();
+        auto part = played_part(piece.clip, piece.place, piece.from,
+                                std::min(piece.until.value_or(until), until), song);
+        if (!part) {
+            continue;
+        }
+        for (ClipAutomation& automation : part->clip->automation) {
+            const Tick by = automation.length ? gone_round(piece.clip, piece.place, song) : 0;
+            if (const auto reach =
+                    destination_reach(project, around, automation.curve.destination);
+                reach && by > 0) {
+                automation.curve = {automation.curve.destination,
+                                    turned_by(automation.curve.points(), reach->range,
+                                              *automation.length, by % *automation.length)};
+            }
+        }
+        // What the clip had in its Slot is the Lanes' here (CLA-5).
+        for (const LanePart& lane : automation_in(project, around, *part)) {
+            put_automation(project, around, lane.destination, piece.from, part->end(song),
+                           lane.points);
+        }
+        part->clip->automation.clear();
+        const Tick at = part->position;
+        (void)project.place_clip(span.track, std::move(*part), at);
+    }
+}
+
+void Recording::write_hand(Project& project, const DestinationSurroundings& around,
+                           const Hand& hand, Tick until)
+{
+    const auto reach = destination_reach(project, around, hand.destination);
+    const Tick from = hand.moves.front().first;
+    if (!reach || until <= from) {
+        return;
+    }
+    const TempoMap& song = project.tempo_map();
+    AutomationPoints points;
+    for (std::size_t n = 0; n < hand.moves.size(); ++n) {
+        const auto& [tick, value] = hand.moves[n];
+        const bool rests = n + 1 == hand.moves.size()
+                           || song.seconds_at(static_cast<double>(hand.moves[n + 1].first))
+                                      - song.seconds_at(static_cast<double>(tick))
+                                  > one_movement;
+        points.push_back({.tick = tick - from, .value = value, .hold = rests});
+    }
+    put_automation(project, around, hand.destination, from, until,
+                   simplified(points, reach->range, tolerance, 0, until - from));
+}
+
+Recording::Written Recording::write(Project& project, const DestinationSurroundings& around,
+                                    Tick now) const
+{
+    Written written;
+    const auto add = [&written](TrackId track) {
+        if (std::ranges::find(written.tracks, track) == written.tracks.end()) {
+            written.tracks.push_back(track);
+        }
+    };
+    // Before the clips: how far one without Stretch gets depends on it.
+    written.tempo = write_tempo(project, now);
+    for (std::size_t n = 0; n < stretches_.size(); ++n) {
+        for (const Span& span : spans_) {
+            const Tick until = span.until.value_or(now);
+            if (span.stretch == n && until > span.from
+                && std::ranges::any_of(project.tracks(), [&](const Track& track) {
+                       return track.id == span.track;
+                   })) {
+                write_span(project, around, span, until);
+                add(span.track);
+            }
+        }
+        for (const Hand& hand : hands_) { // which goes before what the clips have
+            const auto track = project.track_of(hand.destination);
+            if (hand.stretch == n && project.has(hand.destination)) {
+                write_hand(project, around, hand, hand.until.value_or(now));
+                add(track.value_or(main_track));
+            }
+        }
+    }
+    return written;
+}
+
+} // namespace evenflow::engine

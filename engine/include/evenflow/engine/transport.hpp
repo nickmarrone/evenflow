@@ -227,6 +227,18 @@ public:
     [[nodiscard]] std::optional<Tick> next_change(const TransportBlock& block) const noexcept
         EVENFLOW_REALTIME;
 
+    // What a Scene or the user has set, where it is that which the block just processed has:
+    // none while the song's own changes count or, for the tempo, a clock source's.
+    [[nodiscard]] std::optional<Tempo> set_by_hand() const noexcept EVENFLOW_REALTIME
+    {
+        return follows_ || tempo_of_song() ? std::nullopt : std::optional(tempo_);
+    }
+    [[nodiscard]] std::optional<TimeSignature> signature_set_by_hand() const noexcept
+        EVENFLOW_REALTIME
+    {
+        return bars_of_song() ? std::nullopt : std::optional(meter_.signature);
+    }
+
     // Where it is to go while it plays, until jump_now().
     [[nodiscard]] std::optional<Tick> jump_waits() const noexcept { return jump_to_; }
     // Before process(): the block it starts plays from there, its first sample on that tick.

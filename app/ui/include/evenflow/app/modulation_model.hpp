@@ -126,7 +126,7 @@ public:
     struct EnvelopeView {
         engine::ModulatorId id{};
         Target target;
-        // "Envelope 1", "Project Envelope 1", ... unless renamed.
+        // "ENV 1", "Project ENV 1", ... unless renamed.
         std::string name;
         engine::Modulator modulator;
         // Its output now, 0 to 1; none until it is heard.
@@ -149,7 +149,7 @@ public:
     struct SequencerView {
         engine::ModulatorId id{};
         Target target;
-        // "Sequencer 1", "Project Sequencer 1", ... unless renamed.
+        // "SEQ 1", "Project SEQ 1", ... unless renamed.
         std::string name;
         engine::Modulator modulator;
         // Its output now, -1 to +1, after Level and Bias; none until it is heard.
@@ -173,7 +173,7 @@ public:
     struct RandomView {
         engine::ModulatorId id{};
         Target target;
-        // "Random 1", "Project Random 1", ... unless renamed.
+        // "RND 1", "Project RND 1", ... unless renamed.
         std::string name;
         engine::Modulator modulator;
         // Its output now, -1 to +1, after Level and Bias; none until it is heard.
@@ -199,7 +199,7 @@ public:
     struct FollowerView {
         engine::ModulatorId id{};
         Target target;
-        // "Follower 1", "Project Follower 1", ... unless renamed.
+        // "FOL 1", "Project FOL 1", ... unless renamed.
         std::string name;
         engine::Modulator modulator;
         // Its output now, 0 to 1, after Level and Bias; none until it is heard.

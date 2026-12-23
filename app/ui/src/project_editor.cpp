@@ -234,6 +234,7 @@ void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
             hand.gesture = Gesture::start();
         }
         hand.held.insert(parameter);
+        hand.own.erase(parameter);
         return;
     }
     if (made.edit.kind == Kind::end) {
@@ -251,6 +252,17 @@ void ProjectEditor::follow_plugin_edit(const engine::DevicePluginEdit& made)
             hand.gesture = Gesture::start();
         }
         hand.last_loose = now;
+    }
+    // Moved while a performance is recorded, it is that, and no edit (REC-4).
+    const engine::PluginParameterDestination moved{made.device, parameter};
+    if (engine_.recording_now() && project_.has(moved)) {
+        if (engine_.held(moved) == nullptr) {
+            hand.own.erase(parameter);
+        }
+        const double own = hand.own.try_emplace(parameter, made.before).first->second;
+        engine_.take_over(moved, made.edit.value);
+        (void)engine_.plugins().set_parameter(made.device, parameter, own);
+        return;
     }
     record_parameter(made.device, parameter, made.before, made.edit.value, hand.gesture);
 }

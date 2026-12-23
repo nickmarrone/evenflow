@@ -4,6 +4,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_editor.hpp>
+#include <evenflow/app/record_model.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
@@ -66,6 +67,9 @@ public:
     [[nodiscard]] const UndoHistory& history() const noexcept { return editor_->history(); }
     // Every edit of the Project goes through it. Replaced with the Project too.
     [[nodiscard]] ProjectEditor& editor() noexcept { return *editor_; }
+    // Record (REC-1). Replaced with the Project.
+    [[nodiscard]] RecordModel& recorder() noexcept { return *recorder_; }
+    [[nodiscard]] const RecordModel& recorder() const noexcept { return *recorder_; }
     // Lock (UI-110), which stays as it is when another Project comes.
     [[nodiscard]] EditLock& edit_lock() noexcept { return edit_lock_; }
 
@@ -237,6 +241,7 @@ private:
     std::unique_ptr<engine::Project> project_;
     EditLock edit_lock_;
     std::unique_ptr<ProjectEditor> editor_;
+    std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     bool untitled_ = true;

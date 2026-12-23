@@ -329,10 +329,10 @@ TEST_CASE("A mapping's strength is moved by a Source picked from a menu", "[ui][
     app.click({"Grid", "track:Audio 1"});
     add_track_lfo(app);
     map(app, "LFO 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
-    add_source(app, "Envelope", "Envelope 1");
+    add_source(app, "Envelope", "ENV 1");
     app.click(listed("LFO 1"));
     app.click(in_view("Move Audio 1: Volume strength"));
-    app.pick({"E1  Envelope 1"});
+    app.pick({"E1  ENV 1"});
     // The one whose mappings show stays, with the tag of what moves its strength.
     app.wait_for(in_view("Moved by E1"));
     app.wait_value({"Source name"}, "LFO 1");
@@ -555,10 +555,10 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
 {
     AppWindow app;
     add_midi_track(app);
-    add_source(app, "Envelope", "Envelope 1");
+    add_source(app, "Envelope", "ENV 1");
     // A MIDI Track's notes start it, until another trigger is picked.
     app.wait_value(in_view("choice:Trigger"), "Notes");
-    app.wait_value(in_view("Envelope name"), "Envelope 1");
+    app.wait_value(in_view("Envelope name"), "ENV 1");
 
     app.set(in_view("slider:Attack"), "0.5");
     app.wait_value(in_view("slider:Attack"), "0.500 s");
@@ -587,12 +587,12 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Envelope"});
-    app.wait_value({"Source name"}, "Project Envelope 2");
-    app.click(listed("Envelope 1"));
-    app.click(in_view("Remove Envelope 1"));
-    app.wait_gone(listed("Envelope 1"));
+    app.wait_value({"Source name"}, "Project ENV 2");
+    app.click(listed("ENV 1"));
+    app.click(in_view("Remove ENV 1"));
+    app.wait_gone(listed("ENV 1"));
     app.press("ctrl+z");
-    app.wait_for(listed("Envelope 1"));
+    app.wait_for(listed("ENV 1"));
 }
 
 TEST_CASE("A Modulator is switched to one for each voice, and its mappings say they are mono",
@@ -624,10 +624,10 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
 {
     AppWindow app;
     add_midi_track(app);
-    add_source(app, "Step sequencer", "Sequencer 1");
+    add_source(app, "Step sequencer", "SEQ 1");
     // Synced to the transport until it is not.
     wait_on(app, in_view("Sync"));
-    app.wait_value(in_view("Sequencer name"), "Sequencer 1");
+    app.wait_value(in_view("Sequencer name"), "SEQ 1");
     const Path display = in_view("Steps");
     const auto step = [](int number) {
         return Path{"component:Source", "Steps", "Step " + std::to_string(number)};
@@ -696,12 +696,12 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Step sequencer"});
-    app.wait_value({"Source name"}, "Project Sequencer 2");
-    app.click(listed("Sequencer 1"));
-    app.click(in_view("Remove Sequencer 1"));
-    app.wait_gone(listed("Sequencer 1"));
+    app.wait_value({"Source name"}, "Project SEQ 2");
+    app.click(listed("SEQ 1"));
+    app.click(in_view("Remove SEQ 1"));
+    app.wait_gone(listed("SEQ 1"));
     app.press("ctrl+z");
-    app.wait_for(listed("Sequencer 1"));
+    app.wait_for(listed("SEQ 1"));
 }
 
 TEST_CASE("Random Modulators are added, set and reseeded from their panel",
@@ -709,9 +709,9 @@ TEST_CASE("Random Modulators are added, set and reseeded from their panel",
 {
     AppWindow app;
     add_midi_track(app);
-    add_source(app, "Random", "Random 1");
+    add_source(app, "Random", "RND 1");
     wait_on(app, in_view("Sync"));
-    app.wait_value(in_view("Random name"), "Random 1");
+    app.wait_value(in_view("Random name"), "RND 1");
     app.wait_value(in_view("choice:Character"), "Drift");
     app.wait_value(in_view("choice:Length"), "1/2");
     // Neither does anything for Drift.
@@ -752,12 +752,12 @@ TEST_CASE("Random Modulators are added, set and reseeded from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Random"});
-    app.wait_value({"Source name"}, "Project Random 2");
-    app.click(listed("Random 1"));
-    app.click(in_view("Remove Random 1"));
-    app.wait_gone(listed("Random 1"));
+    app.wait_value({"Source name"}, "Project RND 2");
+    app.click(listed("RND 1"));
+    app.click(in_view("Remove RND 1"));
+    app.wait_gone(listed("RND 1"));
     app.press("ctrl+z");
-    app.wait_for(listed("Random 1"));
+    app.wait_for(listed("RND 1"));
 }
 
 TEST_CASE("Followers are added and set from their panel",
@@ -765,9 +765,9 @@ TEST_CASE("Followers are added and set from their panel",
 {
     AppWindow app;
     app.click({"Grid", "track:Audio 1"});
-    add_source(app, "Follower", "Follower 1");
+    add_source(app, "Follower", "FOL 1");
     app.wait_value(in_view("choice:Follows"), "Own track");
-    app.wait_value(in_view("Follower name"), "Follower 1");
+    app.wait_value(in_view("Follower name"), "FOL 1");
 
     app.choose(in_view("choice:Follows"), "Main");
     app.wait_value(in_view("choice:Follows"), "Main");
@@ -798,13 +798,13 @@ TEST_CASE("Followers are added and set from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Follower"});
-    app.wait_value({"Source name"}, "Project Follower 2");
+    app.wait_value({"Source name"}, "Project FOL 2");
     app.wait_value(in_view("choice:Follows"), "Main");
-    app.click(listed("Follower 1"));
-    app.click(in_view("Remove Follower 1"));
-    app.wait_gone(listed("Follower 1"));
+    app.click(listed("FOL 1"));
+    app.click(in_view("Remove FOL 1"));
+    app.wait_gone(listed("FOL 1"));
     app.press("ctrl+z");
-    app.wait_for(listed("Follower 1"));
+    app.wait_for(listed("FOL 1"));
 }
 
 TEST_CASE("Clip Modulation is added to a track, set and mapped", "[ui][CLM-1][CLM-2][UI-90]")
@@ -829,8 +829,8 @@ TEST_CASE("A mapping that cannot be in time with its follower says how late it i
 {
     AppWindow app{{.sound = true}};
     app.click({"Grid", "track:Audio 1"});
-    add_source(app, "Follower", "Follower 1");
-    map(app, "Follower 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
+    add_source(app, "Follower", "FOL 1");
+    map(app, "FOL 1", {"Mixer", "Map Audio 1 volume"}, "Audio 1: Volume");
     // Before the strip it moves, it is in time.
     CHECK_FALSE(app.shows(in_view("Audio 1: Volume lateness")));
     app.choose(in_view("choice:Tap point"), "Post");

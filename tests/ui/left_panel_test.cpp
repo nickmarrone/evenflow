@@ -46,15 +46,15 @@ TEST_CASE("The left panel lists the Sources in groups that fold, and adds to the
     app.wait_for(listed("LFO 1")); // which moves the Project's group down
     app.click(in_panel("Add to the Project"));
     app.pick({"Envelope"});
-    app.wait_value({"Source name"}, "Project Envelope 1");
-    app.wait_until(listed("Project Envelope 1"), "is selected",
+    app.wait_value({"Source name"}, "Project ENV 1");
+    app.wait_until(listed("Project ENV 1"), "is selected",
                    [](const Part& part) { return part.on; });
     // Each under its group's head.
     const auto y = [&](const Path& part) { return app.part(part).y; };
     CHECK(y(in_panel("This track")) < y(listed("LFO 1")));
     CHECK(y(listed("LFO 1")) < y(in_panel("Notes and voices")));
     CHECK(y(in_panel("Notes and voices")) < y(listed("Note velocity")));
-    CHECK(y(in_panel("Project")) < y(listed("Project Envelope 1")));
+    CHECK(y(in_panel("Project")) < y(listed("Project ENV 1")));
 
     app.click(in_panel("Notes and voices"));
     app.wait_gone(listed("Note velocity"));
@@ -104,17 +104,17 @@ TEST_CASE("The tag at a control lists what moves it, and leads to each",
     app.click({"component:Source", "button:Map LFO 1"});
     app.click({"Mixer", "Map Audio 1 volume"});
     app.wait_for({"Mixer", "Moved by L1"});
-    add_source(app, "Envelope", "Envelope 1");
-    app.click({"component:Source", "button:Map Envelope 1"});
+    add_source(app, "Envelope", "ENV 1");
+    app.click({"component:Source", "button:Map ENV 1"});
     app.click({"Mixer", "Map Audio 1 volume"});
     app.wait_for({"Mixer", "Moved by L1, E1"});
 
     // From another track, whose Sources these are not.
     add_midi_track(app);
-    app.wait_gone(listed("Envelope 1"));
+    app.wait_gone(listed("ENV 1"));
     app.click({"Mixer", "Moved by L1, E1"});
-    app.pick({"E1  Audio 1: Envelope 1 (Offset)"});
-    app.wait_value({"Source name"}, "Envelope 1");
+    app.pick({"E1  Audio 1: ENV 1 (Offset)"});
+    app.wait_value({"Source name"}, "ENV 1");
     app.wait_for(listed("LFO 1"));
     CHECK(app.part({"Grid", "track:Audio 1"}).selected);
 }

@@ -347,7 +347,12 @@ const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 
 std::string modulator_stem(const ModulatorKind& kind, bool projects)
 {
-    return (projects ? "Project " : "") + std::string(modulator_kind_name(kind)) + " ";
+    const char* const shorter = std::holds_alternative<Envelope>(kind)          ? "ENV"
+                                : std::holds_alternative<StepSequencer>(kind)   ? "SEQ"
+                                : std::holds_alternative<Follower>(kind)        ? "FOL"
+                                : std::holds_alternative<RandomModulator>(kind) ? "RND"
+                                                                       : modulator_kind_name(kind);
+    return (projects ? "Project " : "") + std::string(shorter) + " ";
 }
 
 bool is_named_by_tag(const Modulator& modulator)

@@ -213,7 +213,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (jump_is_ready()) {
         transport_.jump_now();
     }
-    transport_.set_loop(current != nullptr ? current->loop() : std::nullopt);
+    transport_.set_loop(current != nullptr && !records()
+                            ? current->loop()
+                            : std::nullopt);
     transport_.set_song(current != nullptr ? &current->song() : nullptr);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
@@ -531,11 +533,14 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     apply_previews();
     apply_bends();
     apply_retriggers();
-    apply_hands();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
             track.playing.player.begin_block(transport, track.all_clips());
         }
+        record(transport);
+    }
+    apply_hands(transport); // which that tells of
+    if (current != nullptr) {
         prepare_place(transport);
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
@@ -1035,6 +1040,12 @@ void Engine::compile(const Project& project)
     block_renderer_->set_plugin_wait(plugins_.hosting().wait);
     plugins_.begin_compile(project.folder() / "state", device_rate_,
                            static_cast<std::uint32_t>(left_.size()));
+    std::vector<ModulationDestination> by_hand;
+    for (const HeldControl& control : held_) {
+        if (control.alone) {
+            by_hand.push_back(control.destination);
+        }
+    }
     auto graph = std::make_unique<RenderGraph>(
         project,
         [this](const AudioClip& clip) {
@@ -1052,7 +1063,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_);
+        hardware_outputs_, by_hand);
     graph->reserve_block(left_.size(), device_block_frames_);
     for (const HeldControl& control : held_) {
         graph->take_over(control.destination, control.value);
@@ -1356,6 +1367,82 @@ void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
     }
 }
 
+void Engine::set_recording(bool on) noexcept
+{
+    if (!on) {
+        record_requested_.store(0, std::memory_order_release);
+        return;
+    }
+    if (records()) {
+        return;
+    }
+    while (recorded_->try_pop()) {
+        // Of the one before.
+    }
+    recording_overran_.store(false, std::memory_order_relaxed);
+    recordings_ = std::max(recordings_ + 1, 1U);
+    record_requested_.store(recordings_, std::memory_order_release);
+}
+
+void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    const std::uint32_t wanted = record_requested_.load(std::memory_order_acquire);
+    using Kind = RecordedEvent::Kind;
+    // Unless another was asked for meanwhile.
+    const auto switch_off = [&]() noexcept EVENFLOW_REALTIME {
+        std::uint32_t mine = wanted;
+        (void)record_requested_.compare_exchange_strong(mine, 0, std::memory_order_acq_rel);
+    };
+    if (records_from_ && (wanted != records_for_ || !block.playing())) {
+        tell({.kind = Kind::ends, .tick = *records_from_});
+        records_from_.reset();
+        recording_now_.store(false, std::memory_order_release);
+        if (wanted == records_for_) {
+            switch_off(); // the transport has stopped
+            return;
+        }
+    }
+    if (wanted == 0 || !block.playing()) {
+        return;
+    }
+    if (records_for_ != wanted) {
+        records_for_ = wanted;
+        recorded_all_ = true;
+    }
+    const Tick first = block.first_tick();
+    const bool anew = records_from_ != first;
+    if (anew) {
+        if (records_from_) {
+            tell({.kind = Kind::breaks, .tick = *records_from_});
+        }
+        tell({.kind = Kind::begins, .tick = first});
+    }
+    for (const TrackNode& track : graphs_.playing()->tracks()) {
+        track.playing.player.record(block, track.all_clips(), track.id, anew,
+                                    [this](const RecordedEvent& event) noexcept
+                                        EVENFLOW_REALTIME { tell(event); });
+    }
+    if (const auto tempo = transport_.set_by_hand(); anew || tempo != recorded_tempo_) {
+        recorded_tempo_ = tempo;
+        tell({.kind = Kind::tempo, .tick = first, .tempo = tempo});
+    }
+    if (const auto signature = transport_.signature_set_by_hand();
+        anew || signature != recorded_signature_) {
+        recorded_signature_ = signature;
+        tell({.kind = Kind::signature, .tick = first, .signature = signature});
+    }
+    if (recorded_all_) {
+        records_from_ = block.end_tick();
+        recording_now_.store(true, std::memory_order_release);
+        recorded_until_.store(block.end_tick(), std::memory_order_release);
+    } else {
+        records_from_.reset();
+        recording_now_.store(false, std::memory_order_release);
+        recording_overran_.store(true, std::memory_order_release);
+        switch_off();
+    }
+}
+
 void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
     // While launches wait for the clock source, the tracks keep them.
@@ -1517,15 +1604,33 @@ void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
 
 // ---- Controls taken over by hand (MOD-24, MOD-25) -------------------------------
 
+namespace {
+
+bool is_driven(const Project& project, const ModulationDestination& destination)
+{
+    return project.lane(destination) != nullptr || project.amounts_to(destination).range
+           || project.has_clip_automation(destination);
+}
+
+} // namespace
+
 void Engine::take_over(const ModulationDestination& destination, double value)
 {
     if (std::isnan(value)) { // a volume may be at minus infinity
         return;
     }
     const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
-    HeldControl& control = held != held_.end() ? *held : held_.emplace_back();
-    control = {.destination = destination, .value = value};
-    send_hand(control, true);
+    if (held != held_.end()) {
+        held->value = value;
+        send_hand(*held, true);
+        return;
+    }
+    const bool alone = compiled_project_ && !is_driven(*compiled_project_, destination);
+    held_.push_back({.destination = destination, .value = value, .alone = alone});
+    if (alone) {
+        compile(*compiled_project_); // with a place for the hand
+    }
+    send_hand(held_.back(), true);
 }
 
 void Engine::release(const ModulationDestination& destination)
@@ -1555,9 +1660,12 @@ const HeldControl* Engine::held(const ModulationDestination& destination) const 
 
 void Engine::let_go_of_gone(const Project& project)
 {
+    for (HeldControl& control : held_) {
+        control.alone = control.alone && !is_driven(project, control.destination);
+    }
     std::erase_if(held_, [&](const HeldControl& control) {
-        return project.lane(control.destination) == nullptr
-               && !project.amounts_to(control.destination).range;
+        return control.alone ? !project.has(control.destination)
+                             : !is_driven(project, control.destination);
     });
 }
 
@@ -1584,11 +1692,17 @@ void Engine::send_hands()
                         unsent_hands_.begin() + static_cast<std::ptrdiff_t>(sent));
 }
 
-void Engine::apply_hands() noexcept EVENFLOW_REALTIME
+void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
 {
     const auto glide = static_cast<std::size_t>(release_seconds * static_cast<double>(device_rate_));
     while (const auto move = hands_.try_pop()) {
         const HeldControl& control = move->control;
+        if (records_from_) {
+            tell({.kind = move->holds ? RecordedEvent::Kind::moves : RecordedEvent::Kind::lets_go,
+                  .tick = block.first_tick(),
+                  .destination = control.destination,
+                  .value = control.value});
+        }
         // In the graphs that fade out too.
         graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
             if (move->holds) {

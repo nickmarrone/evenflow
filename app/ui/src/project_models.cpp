@@ -10,7 +10,8 @@ namespace evenflow::app {
 
 OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& engine,
                                      ChainModel& chain, PresetsModel& presets)
-    : grid(session.grid()), mixer(session.mixer()), clipboard(session, engine, chain),
+    : grid(session.grid()), mixer(session.mixer()), recorder(session.recorder()),
+      clipboard(session, engine, chain),
       modulation(session, engine,
                  [&chain](const std::optional<std::string>& output) {
                      return chain.cv_span_volts(output);
@@ -21,6 +22,7 @@ OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& en
 {
     const auto surroundings = [this] { return modulation.surroundings(); };
     grid.set_surroundings(surroundings);
+    recorder.set_surroundings(surroundings);
     timeline_editor.set_surroundings(surroundings);
     timeline_editor.set_open_lanes(
         [this](const engine::ModulationDestination& lane) { return lanes.is_open(lane); });
@@ -31,6 +33,7 @@ OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& en
 OpenProjectModels::~OpenProjectModels()
 {
     grid.set_surroundings({}); // the session's, which may stay
+    recorder.set_surroundings({});
 }
 
 ProjectModels::ProjectModels(ProjectSession& of, engine::Engine& with,

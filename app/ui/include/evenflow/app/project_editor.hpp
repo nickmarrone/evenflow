@@ -215,6 +215,8 @@ private:
     // that come without a hold, are.
     struct PluginHand {
         std::set<std::uint32_t> held{};
+        // What those that a recording holds are set to themselves.
+        std::map<std::uint32_t, double> own{};
         Gesture gesture{};
         std::optional<std::chrono::steady_clock::time_point> last_loose{};
         // When it was last sent something from here.

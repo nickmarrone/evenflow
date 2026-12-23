@@ -654,14 +654,16 @@ public:
     // plugin is missing), and an Audio Track's clips in High quality play
     // through the stretchers `stretchers` gives for the track (none: they play
     // with Repitch). A track whose output is a hardware output goes to the one of
-    // `hardware` of that name, and is silent if there is none (TRK-22).
+    // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
+    // those of `by_hand` though nothing drives them.
     // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
                 std::span<const MidiOutputPort> midi_ports = {},
                 std::span<const MidiInputPort> midi_inputs = {}, double sample_rate = 0.0,
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {},
-                std::span<const HardwareOutput> hardware = {});
+                std::span<const HardwareOutput> hardware = {},
+                std::span<const ModulationDestination> by_hand = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).

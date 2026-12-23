@@ -81,6 +81,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |

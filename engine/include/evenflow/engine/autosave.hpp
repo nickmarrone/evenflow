@@ -115,6 +115,9 @@ public:
     // open all the same, it is copied again at the next interval.
     void given_up(Time now);
 
+    // Whether poll() would look at the Project now.
+    [[nodiscard]] bool due(Time now) const noexcept { return folder_ && now >= next_; }
+
     // Call regularly from the UI thread. If an interval has passed since the
     // last autosave and the Project's document or `revision` differs from the last
     // saved or autosaved one, snapshots it and queues the write; returns true then.

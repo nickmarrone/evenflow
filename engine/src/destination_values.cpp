@@ -392,6 +392,13 @@ std::vector<DestinationValues::Index> DestinationValues::add_lane(const Automati
     return places;
 }
 
+void DestinationValues::set_by_hand(const ModulationDestination& destination)
+{
+    for (Destination& each : destinations_) {
+        each.by_hand = each.by_hand || each.id == destination;
+    }
+}
+
 std::vector<DestinationValues::Index>
 DestinationValues::add_clip_automation(const ModulationDestination& destination,
                                        const std::vector<AutomationPlayer::OfClip>& clips)
@@ -2039,7 +2046,7 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
 {
     const Destination& asked = destinations_[destination];
-    return asked.offsets.empty() && !asked.mapping && !asked.lane && !asked.clips
+    return asked.offsets.empty() && !asked.driven()
            && asked.leaving.settled()
            && asked.leaving.value() == 0.0;
 }

@@ -468,7 +468,8 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
                   .starts = true,
                   .tick = at.tick,
                   .clip = clip.id,
-                  .into = into});
+                  .into = into,
+                  .grid = true});
     playing_ = {.clip = clip.id,
                 .part = part_of(clip),
                 .by_frames = plays_by_frames(clip),
@@ -485,10 +486,14 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
     draw(clip, clips);
 }
 
-void TrackLaunches::stop_clip(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+void TrackLaunches::stop_clip(const Due& at, ClipPlayer& sound, bool goes_back) noexcept
+    EVENFLOW_REALTIME
 {
     take_track(at, sound);
-    sound.change({.frame = static_cast<std::uint32_t>(at.frame), .tick = at.tick});
+    sound.change({.frame = static_cast<std::uint32_t>(at.frame),
+                  .tick = at.tick,
+                  .grid = true,
+                  .goes_back = goes_back});
     playing_ = {};
 }
 
@@ -511,7 +516,7 @@ void TrackLaunches::carry_out(const Action& action, const Due& at,
         if (!has_track_) {
             return;
         }
-        stop_clip(at, sound);
+        stop_clip(at, sound, true);
         has_track_ = false;
         changed_at_ = changed_at_ ? std::nullopt : std::optional(at.frame);
         if (timeline.runs != nullptr) {

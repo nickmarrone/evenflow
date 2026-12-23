@@ -1760,7 +1760,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const MidiOutputPort> midi_ports,
                          std::span<const MidiInputPort> midi_inputs, double sample_rate,
                          const PluginResolver& resolve, const StretcherSelector& stretchers,
-                         std::span<const HardwareOutput> hardware)
+                         std::span<const HardwareOutput> hardware,
+                         std::span<const ModulationDestination> by_hand)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
@@ -1868,6 +1869,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             }
         }
     }
+    for (const ModulationDestination& destination : by_hand) {
+        curves.emplace_back(destination, AutomationPoints{{}});
+    }
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
         node.id = track.id;
@@ -1883,7 +1887,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             const ModulationDestination level = SendLevelDestination{track.id, send.to};
             if (send.level_db > MixerStrip::min_volume_db
                 || std::ranges::find(project.amounts(), level, &ModulationAmount::destination)
-                       != project.amounts().end()) {
+                       != project.amounts().end()
+                || std::ranges::find(curves, level, &AutomationLane::destination)
+                       != curves.end()) {
                 sent_to.push_back(send.to);
             }
         }
@@ -2401,6 +2407,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 lanes_.push_back({.track = track, .place = place});
             }
         }
+    }
+    for (const ModulationDestination& destination : by_hand) {
+        destinations_.set_by_hand(destination);
     }
     link_clips(project);
     set_uses();

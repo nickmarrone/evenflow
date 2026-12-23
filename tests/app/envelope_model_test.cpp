@@ -87,20 +87,20 @@ TEST_CASE("Envelopes are added to a track and to the Project, and removed",
     CHECK(view.lfos.empty());
     REQUIRE(view.envelopes.size() == 1);
     const auto& added = view.envelopes[0];
-    CHECK(added.name == "Envelope 1");
+    CHECK(added.name == "ENV 1");
     CHECK(added.target == rig.target(rig.audio));
     CHECK(added.settings().attack_s == Approx(0.005));
     // MOD-21: an audio track's starts with its launches.
     CHECK(added.modulator.trigger.kind == TriggerKind::launches);
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{added.id});
-    CHECK(view.selected_name == "Envelope 1");
+    CHECK(view.selected_name == "ENV 1");
 
     REQUIRE(rig.modulation.add_envelope(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.envelopes.size() == 2);
     // The Project's first, as its LFOs are.
-    CHECK(view.envelopes[0].name == "Project Envelope 2");
+    CHECK(view.envelopes[0].name == "Project ENV 2");
     CHECK(view.envelopes[0].modulator.trigger.kind == TriggerKind::transport);
 
     rig.session.grid().select_track(rig.midi);

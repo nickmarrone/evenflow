@@ -7,10 +7,12 @@
 #include "../engine/wav_writer.hpp"
 #include "playback_support.hpp"
 
+#include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/plugin_parameters.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/sandbox.hpp>
 
 #include "common/plugin_spec.hpp"
@@ -23,6 +25,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -65,6 +68,7 @@ struct Session {
     Engine engine;
     OfflineRenderer renderer{engine, stereo};
     std::vector<PluginEdit> taken;
+    std::function<void(const DevicePluginEdit&)> follow;
 
     explicit Session(tp::Format of)
         : format(of),
@@ -95,6 +99,9 @@ struct Session {
             for (const DevicePluginEdit& each : engine.plugins().take_edits()) {
                 CHECK(each.device == device);
                 taken.push_back(each.edit);
+                if (follow) {
+                    follow(each);
+                }
             }
             std::this_thread::sleep_for(1ms);
         }
@@ -241,6 +248,45 @@ TEST_CASE("Modulation goes around the value the user set in the plugin's editor"
     REQUIRE(now);
     CHECK(*now >= base - reach);
     CHECK(*now <= base + reach);
+}
+
+TEST_CASE("A knob turned in a plugin's own window is recorded, and stays as it was itself",
+          "[engine][app][PLG-22][REC-4][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    INFO((format == tp::Format::clap ? "CLAP" : "VST3"));
+    Session session(format);
+    evenflow::app::ProjectEditor editor(session.project, session.engine);
+    const PluginParameterDestination gain{session.device, tp::param_gain};
+    const double own = session.value(tp::param_gain);
+    session.engine.set_recording(true);
+    REQUIRE(session.engine.transport().play());
+    REQUIRE(session.render_until([&] { return session.engine.recording_now(); }));
+    session.set_mode(1.0); // the plugin turns its knob
+    session.follow = [&](const DevicePluginEdit& made) { editor.follow_plugin_edit(made); };
+    REQUIRE(session.render_until([&] { return session.took(Edit::end); }));
+    const double last = engine_value(format, tp::param_gain, -24.0);
+    REQUIRE(session.engine.held(gain) != nullptr);
+    CHECK(session.engine.held(gain)->value == Approx(last));
+    CHECK(session.value(tp::param_gain) == Approx(own));
+    CHECK(editor.history().position() == 0);
+
+    session.render_for(100ms);
+    session.engine.set_recording(false);
+    (void)session.renderer.render(2 * block);
+    Recording recording;
+    while (const auto event = session.engine.take_recorded()) {
+        recording.take(*event, session.project);
+    }
+    REQUIRE(recording.ended());
+    const DestinationSurroundings around{.plugins = &session.engine.plugins(), .cv_span = {}};
+    CHECK(recording.write(session.project, around, 0).tracks == std::vector{session.track});
+    REQUIRE(session.project.lane(gain) != nullptr);
+    double lowest = own;
+    for (const AutomationPoint& point : session.project.lane(gain)->points()) {
+        lowest = std::min(lowest, point.value);
+    }
+    CHECK(lowest == Approx(last));
 }
 
 TEST_CASE("A value on its way to the plugin outlives what the plugin repeats, not what its user does",
