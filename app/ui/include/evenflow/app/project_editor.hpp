@@ -180,6 +180,10 @@ public:
     bool redo();
     bool go_to(std::size_t position);
 
+    // Gives the engine what is in the Project and in no step, such as the loop's switch
+    // (TR-18).
+    void hand_over() { hand_over_.soon({}); }
+
     // Call regularly: hands over what a drag held back, when it is due, and gives the
     // Project the tempo and the time signature of a Scene that has started (GRID-46), which
     // is no step.
