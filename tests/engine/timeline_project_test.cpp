@@ -248,17 +248,15 @@ TEST_CASE("A missing file used in a Slot and on the Timeline is linked in both a
 {
     Song song;
     const ClipId clip = song.project.copy_to_timeline(song.loop, song.audio, bar);
-    save_project(song.project);
-    const fs::path media = song.folder.path() / song.project.find_clip(clip)->audio->file;
-    fs::rename(media, song.sources.path() / "moved.wav");
-
-    Project opened = open_project(song.folder.path());
+    // In a folder without the file, which Windows does not let go of while it is read.
+    const TempFolder elsewhere;
+    Project opened = read_project_document(project_document(song.project), elsewhere.path());
     REQUIRE(opened.offline_media().size() == 1);
     CHECK(opened.offline_media()[0].clips == std::vector{song.loop, clip});
     // It keeps its place and its length.
     CHECK(opened.find_clip(clip)->timeline->position == bar);
     CHECK(opened.find_clip(clip)->timeline->plays_for() == bar);
-    CHECK(opened.relink_media(opened.offline_media()[0].file, song.sources.path() / "moved.wav")
+    CHECK(opened.relink_media(opened.offline_media()[0].file, song.sources.path() / "loop.wav")
           == 2);
     CHECK_FALSE(opened.find_clip(clip)->audio->offline());
     CHECK(opened.find_clip(clip)->audio->audio == opened.find_clip(song.loop)->audio->audio);
