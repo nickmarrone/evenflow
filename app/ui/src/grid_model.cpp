@@ -780,6 +780,16 @@ void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour
     editor_.edit("Change Scene Colour", [&] { project_.set_scene_colour(scene, colour); });
 }
 
+std::optional<std::size_t> GridModel::scene_of(std::size_t track, engine::ClipId clip) const
+{
+    const auto& slots = project_.tracks().at(track).slots;
+    const auto at = std::ranges::find_if(slots, [clip](const engine::Slot& slot) {
+        return (slot.clip && slot.clip->id == clip) || (slot.midi_clip && slot.midi_clip->id == clip);
+    });
+    return at != slots.end() ? std::optional(static_cast<std::size_t>(at - slots.begin()))
+                             : std::nullopt;
+}
+
 std::string GridModel::scene_name(std::size_t scene) const
 {
     return project_.scenes().at(scene).name;

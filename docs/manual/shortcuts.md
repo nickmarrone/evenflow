@@ -6,6 +6,7 @@
 | --- | --- |
 | Space | Play or stop. Also in the settings, history and parameter windows |
 | Return | Launch the selected clip or Scene. Hold it for a clip's [launch mode](grid.md#what-holding-the-triangle-does) |
+| Ctrl+F | Find a track, Scene, clip or device by part of its name: the arrows choose, Return goes there |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z, Ctrl+Y | Redo |
 | Ctrl+Shift+Left, Ctrl+Shift+Right | Move the playing clip of the selected track back or forward |

@@ -95,6 +95,10 @@ public:
     // The same with a key, which goes down and up (GRID-30).
     void press_launch_selected();
     void release_launch();
+    // Selects and shows a track, unfolding the Groups it is in, or Main; a Scene; a clip.
+    void go_to(engine::TrackId track);
+    void go_to(engine::SceneId scene);
+    void go_to(engine::TrackId track, engine::ClipId clip);
     // Launching a Scene may have selected the next (GRID-43).
     void reveal_selected_scene();
     void focusLost(FocusChangeType cause) override;

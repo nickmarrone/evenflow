@@ -1222,6 +1222,22 @@ std::string ChainModel::remove_instrument_stack(const Target& target)
     });
 }
 
+void ChainModel::go_to(engine::DeviceId device)
+{
+    shown_layer_ = {};
+    const engine::Project& project = session_.project();
+    const engine::Track* const track = project.track_with(device);
+    if (track != nullptr) {
+        engine::for_each_layer(track->devices, [&](const engine::StackDevice&,
+                                                   const engine::Layer& layer) {
+            if (std::ranges::find(layer.devices, device, engine::id_of) != layer.devices.end()) {
+                shown_layer_ = layer.id;
+            }
+        });
+    }
+    selected_from_ = selected_to_ = device;
+}
+
 void ChainModel::select_device(engine::DeviceId device, bool extend)
 {
     if (extend && selected_from_ != engine::DeviceId{}) {

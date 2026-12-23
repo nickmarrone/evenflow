@@ -36,6 +36,7 @@ says "None:" and why.
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
 | `Export Report...` | A report is exported without a crash |
 | `History...` | The history list jumps to any step |
+| `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
@@ -46,6 +47,13 @@ says "None:" and why.
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
+
+## Finding something (`find_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Name`, the field; `Found`, what has it; the arrows, `Return` and `Escape` | Something is found by part of its name, and gone to, with the keyboard alone |
+| A click on what was found | A click goes to what was found, a device in a Stack too |
 
 ## The report window (`report_window`)
 

@@ -39,6 +39,8 @@ public:
     std::function<void(int)> on_height_dragged;
     std::function<void()> on_fill;
     void show_filled(bool filled);
+    // Whatever is selected.
+    void show_chain() { pick(Shown::chain); }
     ~DetailArea() override;
 
     DetailArea(const DetailArea&) = delete;

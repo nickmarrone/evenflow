@@ -69,6 +69,7 @@ add_executable(evenflow_tests
     app/sidechain_model_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
+    app/find_test.cpp
     app/slot_state_test.cpp
     app/status_text_test.cpp
     app/strip_layout_test.cpp
@@ -316,6 +317,7 @@ if(EVENFLOW_WITH_JACK)
         ui/clip_view_test.cpp
         ui/desktop.cpp
         ui/explore.cpp
+        ui/find_test.cpp
         ui/grid_view_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp

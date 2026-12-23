@@ -63,6 +63,8 @@ public:
 
     // Copies a Layer for Paste (PRJ-42).
     std::function<std::string(engine::LayerId)> on_copy_layer;
+    // Shows this Device of the selected track, in the Stack it is in, and selects it.
+    void go_to(engine::DeviceId device);
     // Duplicate, for the devices selected.
     void duplicate_selected();
     // Says why something could not be done, or nothing.

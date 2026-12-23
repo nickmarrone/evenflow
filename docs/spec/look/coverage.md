@@ -37,7 +37,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-74 | `app/grid_model_test.cpp`, `ui/grid_view_test.cpp` |
 | UI-75 | `app/strip_layout_test.cpp`, `ui/mixer_view_test.cpp` |
 | UI-76 | `app/strip_layout_test.cpp`, `app/window_frame_test.cpp`, `ui/mixer_view_test.cpp` |
-| UI-77 | Not built yet: #365 |
+| UI-77 | `app/find_test.cpp`, `ui/find_test.cpp` |
 
 ## The lower area
 
