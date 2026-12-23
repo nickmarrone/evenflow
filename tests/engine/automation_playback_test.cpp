@@ -70,14 +70,22 @@ struct Automated {
     Automated(const DestinationRange& range, const AutomationPoints& points,
               const std::vector<ModulationAmount>& amounts = {}, std::size_t lateness = 0,
               Tempo tempo = Tempo::from_bpm(131.7))
+        : Automated(range,
+                    points.empty() ? std::nullopt : std::optional(AutomationLane(volume, points)),
+                    amounts, lateness, tempo)
+    {
+    }
+    Automated(const DestinationRange& range, const std::optional<AutomationLane>& lane,
+              const std::vector<ModulationAmount>& amounts = {}, std::size_t lateness = 0,
+              Tempo tempo = Tempo::from_bpm(131.7))
         : rate(48'000, tempo)
     {
         values.add_modulator({.id = ModulatorId{1}, .kind = Lfo{.rate_hz = 5.0}});
         index = values.add(volume, range);
         values.set_lateness(index, lateness);
         values.connect(amounts);
-        if (!points.empty()) {
-            REQUIRE(values.add_lane(AutomationLane(volume, points)).size() == 1);
+        if (lane) {
+            REQUIRE(values.add_lane(*lane).size() == 1);
         }
         values.reserve_block(longest);
         values.set_base(index, 3.0);
@@ -248,7 +256,7 @@ TEST_CASE("The Base Value comes from the hand, the Range mapping, the Lane or th
     };
     SECTION("its control")
     {
-        Automated one(ten, {}, amounts);
+        Automated one(ten, std::nullopt, amounts);
         check(one.run(1'000), 0, [](std::size_t) { return 3.0; });
         CHECK_FALSE(one.values.base_setting(volume));
     }
@@ -314,7 +322,8 @@ TEST_CASE("Points that are edited, and a Lane that comes or goes, make no step",
         }
         return after;
     };
-    Automated before(ten, rise);
+    const std::optional<AutomationLane> lane(AutomationLane(volume, rise));
+    Automated before(ten, lane);
     SECTION("other points")
     {
         Automated next(ten, {{.tick = 0, .value = 8.0}});
@@ -322,7 +331,7 @@ TEST_CASE("Points that are edited, and a Lane that comes or goes, make no step",
     }
     SECTION("the same go on as if nothing was")
     {
-        Automated next(ten, rise);
+        Automated next(ten, lane); // whose points every copy of the Project shares
         const std::vector<double> after = smooth_from(next, before);
         for (std::size_t n = 0; n < after.size(); ++n) {
             REQUIRE(after[n]
@@ -332,12 +341,12 @@ TEST_CASE("Points that are edited, and a Lane that comes or goes, make no step",
     }
     SECTION("none, and the control's own value counts")
     {
-        Automated next(ten, {});
+        Automated next(ten, std::nullopt);
         CHECK(smooth_from(next, before).back() == Approx(3.0));
     }
     SECTION("the first ones")
     {
-        Automated none(ten, {});
+        Automated none(ten, std::nullopt);
         Automated next(ten, {{.tick = 0, .value = 8.0}});
         CHECK(smooth_from(next, none).back() == Approx(8.0));
     }
@@ -360,7 +369,8 @@ TEST_CASE("A track's volume is automated in the Project",
     for (AutomationPoint& point : travels) {
         point.value = volume_travel(point.value);
     }
-    const double own = volume_gain_at(volume_travel(0.0));
+    const double own =
+        volume_gain_at(volume_travel(sound.project.track(sound.track).mixer.volume_db));
     for (std::size_t n = 0; n < played.size(); ++n) {
         const double gain =
             volume_gain_at(by_hand(travels, static_cast<std::int64_t>(n), 0, Tempo{})) / own;
