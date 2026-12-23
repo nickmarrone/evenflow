@@ -620,8 +620,8 @@ void FocusMark::globalFocusChanged(juce::Component* focused)
         line_.reset();
         return;
     }
-    if (!control_ && !juce::Component::isMouseButtonDownAnywhere()) {
-        key_mouse::keys_went(); // not a click that brought it, but Tab or F6
+    if (juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::tabKey)) {
+        key_mouse::keys_went(); // not a click that brought it here
     }
     follow();
     startTimerHz(30);

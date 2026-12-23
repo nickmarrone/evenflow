@@ -307,3 +307,18 @@ TEST_CASE("Tracks, places in a waveform and steps are chosen with the keys",
     app.press("shift+up");
     app.wait_value(steps, "Step 2: 10%");
 }
+
+TEST_CASE("A list that a key opens has the keyboard's line around it", "[ui][UI-58][UI-63][TEST-11]")
+{
+    AppWindow app; // without sound, which is a problem
+    const Path button{"Status bar", "Problems"};
+    app.wait_until(button, "can be opened", [](const Part& part) { return part.enabled; });
+    app.press("shift+f6");
+    app.tab_to(button);
+    app.press("return");
+    app.wait_for({"Problem list", "Heading"});
+    app.wait_until("the line is there", [&] {
+        const Part list = app.part({"Problem list"});
+        return app.colour_at({list.x - 4, list.y + list.height / 2}) == "f4e04d";
+    });
+}

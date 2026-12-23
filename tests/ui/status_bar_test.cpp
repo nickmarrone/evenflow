@@ -182,6 +182,10 @@ TEST_CASE("The list of problems opens when asked, and each is dismissed", "[ui][
 
     app.click(problems);
     app.wait_value({"Problem list", "Heading"}, "3 problems, the worst first");
+    // The line of the keyboard is around the list only if a key opened it (UI-63).
+    const Part list = app.part({"Problem list"});
+    const Point beside{list.x - 4, list.y + list.height / 2};
+    CHECK(app.colour_at(beside) != "f4e04d");
     app.click(problems); // which closes it, too
     app.wait_gone(problem_list);
     app.click(problems);
