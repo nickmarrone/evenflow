@@ -350,6 +350,13 @@ std::string modulator_stem(const ModulatorKind& kind, bool projects)
     return (projects ? "Project " : "") + std::string(modulator_kind_name(kind)) + " ";
 }
 
+bool is_named_by_tag(const Modulator& modulator)
+{
+    const std::string number = std::to_string(modulator.tag);
+    return modulator.name == modulator_stem(modulator.kind, false) + number
+           || modulator.name == modulator_stem(modulator.kind, true) + number;
+}
+
 void check_settings(const Modulator& modulator)
 {
     const auto limits = detail::project_limits();

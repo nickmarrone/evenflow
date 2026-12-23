@@ -209,8 +209,8 @@ TEST_CASE("Layers and Modulators are pasted", "[engine][PRJ-42][STK-5][MOD-18]")
 
     const ModulatorId copy = project.paste_modulator(copied, lfo, stack);
     CHECK(project.modulator_owner(copy).stack == stack);
-    CHECK(project.modulator(copy).name == "LFO 1");
-    CHECK(project.modulator(project.paste_modulator(copied, lfo, track)).name == "LFO 1 copy");
+    CHECK(project.modulator(copy).name == "LFO 2"); // after its tag
+    CHECK(project.modulator(project.paste_modulator(copied, lfo, track)).name == "LFO 3");
     // What modulates it came along; what it modulates did not.
     CHECK(amount_to(project, ModulatorSettingDestination{copy, LfoSetting::shape}) != nullptr);
     CHECK(std::ranges::count(project.amounts(),

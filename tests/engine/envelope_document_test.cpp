@@ -43,7 +43,7 @@ TEST_CASE("An envelope starts with its defaults and the trigger of where it is",
     CHECK(project.modulator(project.add_envelope(main_track)).trigger.kind
           == TriggerKind::launches);
     const Modulator& own = project.modulator(project.add_envelope());
-    CHECK(own.name == "Project Envelope 1");
+    CHECK(own.name == "Project Envelope 4");
     CHECK(own.trigger.kind == TriggerKind::transport);
     // An LFO's is the transport, as before triggers.
     CHECK(project.modulator(project.add_lfo(bass)).trigger.kind == TriggerKind::transport);

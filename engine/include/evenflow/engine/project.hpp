@@ -1741,10 +1741,10 @@ private:
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
-    // Puts it at the end of the owner's, with a new id and the first name that is free.
+    // Puts it at the end of the owner's, with a new id, a tag and the name that goes with it.
     ModulatorId add_modulator(const ModulatorOwner& owner, Modulator modulator);
     // Gives each Modulator and Macro without a tag, or with one that another before it has,
-    // the lowest number that its kind has free (MOD-23).
+    // the lowest number that its kind has free, and with that a name if it has none (MOD-23).
     void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these; and the Lanes whose Destination has gone.

@@ -1002,19 +1002,6 @@ void for_each_clip(Track& track, const Body& body)
     std::ranges::for_each(track.timeline, of);
 }
 
-// "LFO 1", "LFO 2", ...: the first that none of `modulators` has.
-std::string first_free_name(const std::vector<Modulator>& modulators, const ModulatorKind& kind,
-                            bool projects)
-{
-    const std::string stem = modulator_stem(kind, projects);
-    for (int n = 1;; ++n) {
-        std::string name = stem + std::to_string(n);
-        if (std::ranges::count(modulators, name, &Modulator::name) == 0) {
-            return name;
-        }
-    }
-}
-
 } // namespace
 
 std::vector<Modulator>& Project::modulators_of(const ModulatorOwner& owner)
@@ -1079,7 +1066,7 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     std::vector<Modulator>& modulators = modulators_of(owner);
     require_room(modulator.kind, owner);
     modulator.id = ModulatorId{new_id()};
-    modulator.name = first_free_name(modulators, modulator.kind, !owner.track && !owner.stack);
+    modulator.name.clear(); // gets one with its tag
     modulator.tag = 0;
     modulators.push_back(std::move(modulator));
     const ModulatorId id = modulators.back().id;
@@ -1092,38 +1079,48 @@ void Project::give_tags()
     // Those of the Macros come after those of the kinds of Modulator.
     constexpr std::size_t macros = std::variant_size_v<ModulatorKind>;
     std::array<std::set<int>, macros + 1> taken;
-    std::vector<std::pair<std::size_t, int*>> without;
-    const auto see = [&](std::size_t kind, int& tag) {
+    struct Without {
+        std::size_t kind;
+        int* tag;
+        Modulator* modulator; // that it is of, or null
+        bool projects;
+    };
+    std::vector<Without> without;
+    const auto see = [&](std::size_t kind, int& tag, Modulator* modulator, bool projects) {
         if (tag < 1 || !taken[kind].insert(tag).second) {
-            without.emplace_back(kind, &tag);
+            without.push_back({kind, &tag, modulator, projects});
         }
     };
-    const auto see_modulators = [&see](std::vector<Modulator>& modulators) {
+    const auto see_modulators = [&see](std::vector<Modulator>& modulators, bool projects) {
         for (Modulator& modulator : modulators) {
-            see(modulator.kind.index(), modulator.tag);
+            see(modulator.kind.index(), modulator.tag, &modulator, projects);
         }
     };
-    see_modulators(modulators_);
+    see_modulators(modulators_, true);
     const auto see_track = [&](Track& track) {
         for_each_modulators(track, [&](std::vector<Modulator>& modulators, const auto&) {
-            see_modulators(modulators);
+            see_modulators(modulators, false);
         });
         for_each_device(track.devices, [&](Device& device) {
             if (auto* const stack = std::get_if<StackDevice>(&device)) {
                 for (Macro& macro : stack->macros) {
-                    see(macros, macro.tag);
+                    see(macros, macro.tag, nullptr, false);
                 }
             }
         });
     };
     std::ranges::for_each(tracks_, see_track);
     see_track(main_);
-    for (const auto& [kind, tag] : without) {
+    for (const Without& each : without) {
         int free = 1;
-        while (!taken[kind].insert(free).second) {
+        while (!taken[each.kind].insert(free).second) {
             ++free;
         }
-        *tag = free;
+        *each.tag = free;
+        if (each.modulator != nullptr && each.modulator->name.empty()) {
+            each.modulator->name =
+                modulator_stem(each.modulator->kind, each.projects) + std::to_string(free);
+        }
     }
 }
 
@@ -1347,7 +1344,11 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     require_room(original->kind, owner);
     Modulator copy = *original;
     copy.id = ModulatorId{new_id()};
-    copy.name += " copy";
+    if (is_named_by_tag(copy)) {
+        copy.name.clear(); // gets one with its tag
+    } else {
+        copy.name += " copy";
+    }
     copy.tag = 0;
     const ModulatorId id = copy.id;
     const bool of_clips = copy.of_clips();
@@ -1416,7 +1417,8 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     std::vector<Modulator>& modulators = modulators_of(owner);
     require_room(from.modulator(modulator).kind, owner);
     std::vector<Modulator> copy{from.modulator(modulator)};
-    if (std::ranges::count(modulators, copy.front().name, &Modulator::name) > 0) {
+    if (!is_named_by_tag(copy.front())
+        && std::ranges::count(modulators, copy.front().name, &Modulator::name) > 0) {
         copy.front().name += " copy";
     }
     RenewedIds renewed;
@@ -2652,6 +2654,9 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
     for (Modulator& modulator : modulators) {
         const ModulatorId was = modulator.id;
         modulator.id = ModulatorId{new_id()};
+        if (is_named_by_tag(modulator)) {
+            modulator.name.clear(); // gets one with its tag
+        }
         modulator.tag = 0;
         renewed.modulators.emplace_back(was, modulator.id);
     }

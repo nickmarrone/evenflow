@@ -109,7 +109,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     CHECK(settings.glide == 0.0);
     CHECK(settings.step_size == 0.25);
     CHECK(own.trigger.kind == TriggerKind::transport);
-    CHECK(project.modulator(project.add_random(bass)).name == "Random 1");
+    CHECK(project.modulator(project.add_random(bass)).name == "Random 2");
 }
 
 TEST_CASE("A random Modulator's settings are checked and set by modulation",

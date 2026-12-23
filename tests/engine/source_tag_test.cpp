@@ -103,3 +103,42 @@ TEST_CASE("Tags are saved, and a Project from before them is given some", "[engi
     CHECK(old.tag_of(kept) == "L1");
     CHECK(old.tag_of(macro) == "M3");
 }
+
+TEST_CASE("A Modulator is named after its tag until the user names it", "[engine][MOD-23]")
+{
+    TempFolder folder;
+    Project project(folder.path());
+    const TrackId bass = project.add_midi_track("Bass");
+    const TrackId drums = project.add_midi_track("Drums");
+    const auto name = [&](ModulatorId id) { return project.modulator(id).name; };
+    const ModulatorId first = project.add_lfo(bass);
+    const ModulatorId second = project.add_lfo(drums);
+    const ModulatorId own = project.add_lfo();
+    CHECK(name(first) == "LFO 1");
+    CHECK(name(second) == "LFO 2");
+    CHECK(name(own) == "Project LFO 3");
+    CHECK(name(project.add_envelope(drums)) == "Envelope 1");
+
+    // A copy after its own, on whatever it is put; what the user named keeps that.
+    const ModulatorId copy = project.duplicate_modulator(first, false);
+    CHECK(project.tag_of(copy) == "L4");
+    CHECK(name(copy) == "LFO 4");
+    const ModulatorId pasted = project.paste_modulator(project, own, bass);
+    CHECK(project.tag_of(pasted) == "L5");
+    CHECK(name(pasted) == "LFO 5");
+    Modulator named = project.modulator(second);
+    named.name = "Wobble";
+    project.set_modulator(named);
+    CHECK(name(project.duplicate_modulator(second, false)) == "Wobble copy");
+    const TrackId twin = project.duplicate_track(drums);
+    std::vector<std::string> names;
+    for (const Modulator& modulator : project.track(twin).modulators) {
+        names.push_back(modulator.name);
+    }
+    CHECK(names == std::vector<std::string>{"Wobble", "Wobble copy", "Envelope 2"});
+
+    // The number that is free again is the next one's.
+    project.remove_modulator(first);
+    CHECK(name(copy) == "LFO 4");
+    CHECK(name(project.add_lfo(drums)) == "LFO 1");
+}
