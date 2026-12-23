@@ -52,7 +52,7 @@ TEST_CASE("Clips are dragged, copied, trimmed and slid, and Esc leaves all as it
     app.drag_to(wash, clip("Stabs"), {}, [&] {
         app.wait_for({"Timeline", "landing:Keys"});
         CHECK(app.value(clip("Chords")) == "notes, off, at 9.1.1");
-        app.press("Escape");
+        app.press("escape");
         app.wait_gone({"Timeline", "landing:Keys"});
     });
     CHECK(app.value(wash) == "notes, at 9.1.1");
@@ -103,7 +103,7 @@ TEST_CASE("Clips and time are selected with the mouse, and clips moved with the 
     app.click(clip("Wash"), "ctrl");
     app.wait_until(clip("Wash"), "is selected too", is_selected);
     CHECK(app.part(clip("Stabs")).selected);
-    app.press("Escape");
+    app.press("escape");
     app.wait_until(clip("Wash"), "is not", [](const Part& part) { return !part.selected; });
     app.click(clip("Stabs"));
     app.click(clip("Wash"), "shift");
@@ -125,12 +125,12 @@ TEST_CASE("Clips and time are selected with the mouse, and clips moved with the 
                 {left + 5 * a_bar, wash.y - all.y + 38});
     app.wait_value(time_selected, "5.1.1 to 10.1.1");
     CHECK_FALSE(app.part(clip("Stabs")).selected);
-    app.press("Delete");
+    app.press("delete");
     app.wait_gone(clip("Stabs"));
     app.wait_value(clip("Wash"), "notes, at 10.1.1");
     app.press("ctrl+z");
     app.wait_for(clip("Stabs"));
-    app.press("Escape");
+    app.press("escape");
     app.wait_gone(time_selected);
 
     // The keys: by a bar, which are the lines in sight, or by what is chosen.
@@ -168,7 +168,7 @@ TEST_CASE("Clips are cut, copied, pasted, duplicated, split and deleted", "[ui][
     app.press("ctrl+x");
     app.wait_gone(clip("Stabs"));
     // With nothing selected Delete does not take the track.
-    app.press("Delete");
+    app.press("delete");
     app.wait_for({"Timeline", "track:Keys"});
     go_to_bar(13);
     app.press("ctrl+v");
