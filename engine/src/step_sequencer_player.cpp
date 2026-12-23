@@ -66,6 +66,13 @@ double StepSequencerPlayer::next() noexcept EVENFLOW_REALTIME
     return output;
 }
 
+void StepSequencerPlayer::run(std::span<double> outputs) noexcept EVENFLOW_REALTIME
+{
+    for (double& output : outputs) {
+        output = next();
+    }
+}
+
 void StepSequencerPlayer::change(const StepSequencer& sequencer) noexcept EVENFLOW_REALTIME
 {
     sequencer_ = sequencer;

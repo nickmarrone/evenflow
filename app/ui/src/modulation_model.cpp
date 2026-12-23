@@ -29,11 +29,23 @@ const char* const only_with_clips =
 const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation Sources.";
 const char* const device_gone = "That device is no longer in the Project.";
 const char* const lfo_gone = "That Modulator is no longer in the Project.";
-const char* const not_lfo = "That Modulator is not an LFO.";
-const char* const not_envelope = "That Modulator is not an envelope.";
-const char* const not_sequencer = "That Modulator is not a step sequencer.";
-const char* const not_random = "That Modulator is not a random one.";
-const char* const not_follower = "That Modulator is not a follower.";
+// Why a Modulator cannot be changed as one of `Kind`.
+template <class Kind>
+const char* is_not()
+{
+    if constexpr (std::is_same_v<Kind, engine::Lfo>) {
+        return "That Modulator is not an LFO.";
+    } else if constexpr (std::is_same_v<Kind, engine::Envelope>) {
+        return "That Modulator is not an envelope.";
+    } else if constexpr (std::is_same_v<Kind, engine::StepSequencer>) {
+        return "That Modulator is not a step sequencer.";
+    } else if constexpr (std::is_same_v<Kind, engine::Follower>) {
+        return "That Modulator is not a follower.";
+    } else {
+        static_assert(std::is_same_v<Kind, engine::RandomModulator>);
+        return "That Modulator is not a random one.";
+    }
+}
 const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const macro_gone = "That Macro is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
@@ -111,7 +123,7 @@ double units_of(ModulationModel::LfoSetting setting) noexcept
 
 // How many of its control's units are 1 of an envelope's setting: seconds for
 // its times, percent for the rest.
-double envelope_units_of(ModulationModel::EnvelopeSetting setting) noexcept
+double units_of(ModulationModel::EnvelopeSetting setting) noexcept
 {
     using enum ModulationModel::EnvelopeSetting;
     switch (setting) {
@@ -133,7 +145,7 @@ double envelope_units_of(ModulationModel::EnvelopeSetting setting) noexcept
 
 // Where the Modulator, an envelope, has a setting.
 template <class Modulator>
-auto& envelope_field_of(Modulator& modulator, ModulationModel::EnvelopeSetting setting) noexcept
+auto& field_of(Modulator& modulator, ModulationModel::EnvelopeSetting setting) noexcept
 {
     using enum ModulationModel::EnvelopeSetting;
     auto& envelope = *modulator.envelope();
@@ -156,14 +168,14 @@ auto& envelope_field_of(Modulator& modulator, ModulationModel::EnvelopeSetting s
 
 // How many of its control's units are 1 of a step sequencer's setting: Hz for
 // its rate, percent for the rest.
-double sequencer_units_of(ModulationModel::SequencerSetting setting) noexcept
+double units_of(ModulationModel::SequencerSetting setting) noexcept
 {
     return setting == ModulationModel::SequencerSetting::rate ? 1.0 : 100.0;
 }
 
 // Where the Modulator, a step sequencer, has a setting.
 template <class Modulator>
-auto& sequencer_field_of(Modulator& modulator, ModulationModel::SequencerSetting setting) noexcept
+auto& field_of(Modulator& modulator, ModulationModel::SequencerSetting setting) noexcept
 {
     using enum ModulationModel::SequencerSetting;
     auto& sequencer = *modulator.step_sequencer();
@@ -178,13 +190,13 @@ auto& sequencer_field_of(Modulator& modulator, ModulationModel::SequencerSetting
 }
 
 // The same for a random Modulator's.
-double random_units_of(ModulationModel::RandomSetting setting) noexcept
+double units_of(ModulationModel::RandomSetting setting) noexcept
 {
     return setting == ModulationModel::RandomSetting::rate ? 1.0 : 100.0;
 }
 
 template <class Modulator>
-auto& random_field_of(Modulator& modulator, ModulationModel::RandomSetting setting) noexcept
+auto& field_of(Modulator& modulator, ModulationModel::RandomSetting setting) noexcept
 {
     using enum ModulationModel::RandomSetting;
     auto& random = *modulator.random();
@@ -826,7 +838,7 @@ ControlSpec control_of(const Seen& seen, const engine::DestinationReach& reach,
         destination);
 }
 
-double control_from_setting(const engine::Project& project,
+double control_of(const engine::Project& project,
                             const engine::ModulationDestination& destination, double setting)
 {
     return std::visit(
@@ -874,7 +886,7 @@ ModulationModel::control(const engine::ModulationDestination& destination) const
         return std::nullopt;
     }
     const auto on_control = [&](double value) {
-        return control_from_setting(project, destination, value);
+        return control_of(project, destination, value);
     };
     ControlView view{.name = destination_name(destination),
                      .control = reach->control,
@@ -923,7 +935,7 @@ double ModulationModel::own_value(const engine::ModulationDestination& destinati
 double ModulationModel::control_value(const engine::ModulationDestination& destination,
                                       double own) const
 {
-    return control_from_setting(session_.project(), destination, own);
+    return control_of(session_.project(), destination, own);
 }
 
 std::optional<ModulationModel::Reach> ModulationModel::reach_of(
@@ -1082,17 +1094,32 @@ ModulationModel::View ModulationModel::view() const
     const auto add = [&](const Target& target, const std::vector<engine::Modulator>& modulators,
                          const std::string& prefix = {}) {
         for (const engine::Modulator& modulator : modulators) {
-            if (const engine::Follower* const follower = modulator.follower()) {
-                FollowerView shown{.id = modulator.id,
-                                   .target = target,
-                                   .name = prefix + modulator.name,
-                                   .modulator = modulator,
-                                   .output = engine_.modulator_output(modulator.id)};
-                for (std::size_t n = 0; n < follower_controls.size(); ++n) {
+            // What every kind's view has, and what it is that moves each of `settings`.
+            const auto show = [&]<class Shown>(std::vector<Shown>& views,
+                                               const auto& settings) -> Shown& {
+                Shown& shown = views.emplace_back();
+                shown.id = modulator.id;
+                shown.target = target;
+                shown.name = prefix + modulator.name;
+                shown.modulator = modulator;
+                shown.output = engine_.modulator_output(modulator.id);
+                for (std::size_t n = 0; n < settings.size(); ++n) {
                     shown.modulation[n] = control_modulation(
                         project, engine_,
-                        engine::ModulatorSettingDestination{modulator.id, follower_controls[n]});
+                        engine::ModulatorSettingDestination{modulator.id,
+                                                            setting_index(settings[n])});
                 }
+                list(modulator.id, shown.name);
+                return shown;
+            };
+            const auto show_triggers = [&](auto& shown) {
+                shown.triggers = triggers_of(target);
+                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
+                                                     &TriggerView::trigger);
+                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
+            };
+            if (const engine::Follower* const follower = modulator.follower()) {
+                FollowerView& shown = show(view.followers, follower_controls);
                 if (!follower->source) {
                     shown.source_name = target.track ? "Own track" : "Main";
                 } else if (*follower->source == engine::main_track) {
@@ -1102,102 +1129,17 @@ ModulationModel::View ModulationModel::view() const
                            track != project.tracks().end()) {
                     shown.source_name = track->name;
                 }
-                view.followers.push_back(std::move(shown));
-                list(modulator.id, view.followers.back().name);
-                continue;
+            } else if (modulator.of_clips()) {
+                show(view.clip_modulations, clip_modulation_controls);
+            } else if (modulator.step_sequencer() != nullptr) {
+                show_triggers(show(view.sequencers, sequencer_settings));
+            } else if (modulator.random() != nullptr) {
+                show_triggers(show(view.randoms, random_settings));
+            } else if (modulator.envelope() != nullptr) {
+                show_triggers(show(view.envelopes, envelope_settings));
+            } else if (modulator.lfo() != nullptr) {
+                show(view.lfos, lfo_settings);
             }
-            if (modulator.of_clips()) {
-                ClipModulationView shown{.id = modulator.id,
-                                         .target = target,
-                                         .name = prefix + modulator.name,
-                                         .modulator = modulator,
-                                         .output = engine_.modulator_output(modulator.id)};
-                for (std::size_t n = 0; n < clip_modulation_controls.size(); ++n) {
-                    shown.modulation[n] = control_modulation(
-                        project, engine_,
-                        engine::ModulatorSettingDestination{modulator.id,
-                                                            clip_modulation_controls[n]});
-                }
-                view.clip_modulations.push_back(std::move(shown));
-                list(modulator.id, view.clip_modulations.back().name);
-                continue;
-            }
-            if (modulator.step_sequencer() != nullptr) {
-                SequencerView shown{.id = modulator.id,
-                                    .target = target,
-                                    .name = prefix + modulator.name,
-                                    .modulator = modulator,
-                                    .output = engine_.modulator_output(modulator.id),
-                                    .triggers = triggers_of(target)};
-                for (std::size_t n = 0; n < sequencer_settings.size(); ++n) {
-                    shown.modulation[n] = control_modulation(
-                        project, engine_,
-                        engine::ModulatorSettingDestination{
-                            modulator.id, setting_index(sequencer_settings[n])});
-                }
-                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
-                                                     &TriggerView::trigger);
-                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
-                view.sequencers.push_back(std::move(shown));
-                list(modulator.id, view.sequencers.back().name);
-                continue;
-            }
-            if (modulator.random() != nullptr) {
-                RandomView shown{.id = modulator.id,
-                                 .target = target,
-                                 .name = prefix + modulator.name,
-                                 .modulator = modulator,
-                                 .output = engine_.modulator_output(modulator.id),
-                                 .triggers = triggers_of(target)};
-                for (std::size_t n = 0; n < random_settings.size(); ++n) {
-                    shown.modulation[n] = control_modulation(
-                        project, engine_,
-                        engine::ModulatorSettingDestination{modulator.id,
-                                                            setting_index(random_settings[n])});
-                }
-                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
-                                                     &TriggerView::trigger);
-                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
-                view.randoms.push_back(std::move(shown));
-                list(modulator.id, view.randoms.back().name);
-                continue;
-            }
-            if (modulator.envelope() != nullptr) {
-                EnvelopeView shown{.id = modulator.id,
-                                   .target = target,
-                                   .name = prefix + modulator.name,
-                                   .modulator = modulator,
-                                   .output = engine_.modulator_output(modulator.id),
-                                   .triggers = triggers_of(target)};
-                for (std::size_t n = 0; n < envelope_settings.size(); ++n) {
-                    shown.modulation[n] = control_modulation(
-                        project, engine_,
-                        engine::ModulatorSettingDestination{
-                            modulator.id, setting_index(envelope_settings[n])});
-                }
-                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
-                                                     &TriggerView::trigger);
-                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
-                view.envelopes.push_back(std::move(shown));
-                list(modulator.id, view.envelopes.back().name);
-                continue;
-            }
-            if (modulator.lfo() == nullptr) {
-                continue;
-            }
-            LfoView shown{.id = modulator.id,
-                          .target = target,
-                          .name = prefix + modulator.name,
-                          .modulator = modulator,
-                          .output = engine_.modulator_output(modulator.id)};
-            for (std::size_t n = 0; n < lfo_settings.size(); ++n) {
-                shown.modulation[n] = control_modulation(
-                    project, engine_,
-                    engine::ModulatorSettingDestination{modulator.id,
-                                                        setting_index(lfo_settings[n])});
-            }
-            view.lfos.push_back(std::move(shown));
-            list(modulator.id, view.lfos.back().name);
         }
     };
     view.project = {session_.generation(), std::nullopt};
@@ -1301,8 +1243,8 @@ ModulationModel::View ModulationModel::view() const
             shown.modulation =
                 control_modulation(project, engine_, engine::AmountDestination{amount.id});
         } else {
-            shown.minimum = control_from_setting(project, amount.destination, amount.minimum);
-            shown.maximum = control_from_setting(project, amount.destination, amount.maximum);
+            shown.minimum = control_of(project, amount.destination, amount.minimum);
+            shown.maximum = control_of(project, amount.destination, amount.maximum);
             const auto reach = reach_of(amount.destination);
             // Of a plugin that is not loaded only the two ends are known.
             shown.minimum_control = shown.maximum_control =
@@ -1341,16 +1283,22 @@ engine::ModulatorId ModulationModel::with_default(engine::ModulatorId added)
     return added;
 }
 
-std::string ModulationModel::add_lfo(const Target& target)
+std::string ModulationModel::add(const Target& target, const char* name,
+                                 engine::ModulatorId (engine::Project::*make)(
+                                     engine::ModulatorOwner))
 {
     if (find(target) == nullptr) {
         return track_gone;
     }
-    return edit("Add LFO", [&]() -> std::string {
-        engine::Project& project = session_.project();
-        select(with_default(project.add_lfo(target.owner())));
+    return edit(name, [&]() -> std::string {
+        select(with_default((session_.project().*make)(target.owner())));
         return {};
     });
+}
+
+std::string ModulationModel::add_lfo(const Target& target)
+{
+    return add(target, "Add LFO", &engine::Project::add_lfo);
 }
 
 std::string ModulationModel::remove_modulator(const Target& target, engine::ModulatorId id)
@@ -1437,16 +1385,14 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
                 modulator.level = value;
             } else if (setting == engine::ModulatorSetting::bias) {
                 modulator.bias = value;
-            } else if (engine::Lfo* const lfo = modulator.lfo()) {
-                engine::set_lfo_setting(*lfo, setting, value);
-            } else if (engine::Envelope* const envelope = modulator.envelope()) {
-                engine::set_envelope_setting(*envelope, setting, value);
-            } else if (engine::StepSequencer* const sequencer = modulator.step_sequencer()) {
-                engine::set_step_sequencer_setting(*sequencer, setting, value);
-            } else if (engine::Follower* const follower = modulator.follower()) {
-                engine::set_follower_setting(*follower, setting, value);
-            } else if (engine::RandomModulator* const random = modulator.random()) {
-                engine::set_random_setting(*random, setting, value);
+            } else {
+                std::visit(
+                    [&]<class Kind>(Kind& kind) {
+                        if constexpr (!std::is_same_v<Kind, engine::ClipModulation>) {
+                            engine::set_modulator_setting(kind, setting, value);
+                        }
+                    },
+                    modulator.kind);
             }
             go_by(modulator, setting);
             return {};
@@ -1460,35 +1406,52 @@ std::string ModulationModel::kind_name(engine::ModulatorId id) const
     return modulator != nullptr ? engine::modulator_kind_name(modulator->kind) : "LFO";
 }
 
-template <class Change>
-std::string ModulationModel::change_envelope(const Target& target, engine::ModulatorId id,
-                                             EditName name, Gesture gesture, Change&& change)
+template <class Kind, class Change>
+std::string ModulationModel::change_kind(const Target& target, engine::ModulatorId id,
+                                         EditName name, Gesture gesture, Change&& change)
 {
     return change_modulator(target, id, std::move(name), gesture,
                             [&](engine::Modulator& modulator) -> std::string {
-                                engine::Envelope* const envelope = modulator.envelope();
-                                return envelope != nullptr
-                                           ? std::forward<Change>(change)(*envelope)
-                                           : std::string(not_envelope);
+                                Kind* const kind = std::get_if<Kind>(&modulator.kind);
+                                return kind != nullptr ? std::forward<Change>(change)(*kind)
+                                                       : std::string(is_not<Kind>());
                             });
 }
 
-template <class Change>
-std::string ModulationModel::change_lfo(const Target& target, engine::ModulatorId id,
-                                        EditName name, Gesture gesture, Change&& change)
+template <class Kind, class Setting>
+std::string ModulationModel::change_setting_of(const Target& target, engine::ModulatorId id,
+                                               Setting setting, double value, Gesture gesture)
 {
-    return change_modulator(target, id, std::move(name), gesture,
-                            [&](engine::Modulator& modulator) -> std::string {
-                                engine::Lfo* const lfo = modulator.lfo();
-                                return lfo != nullptr ? std::forward<Change>(change)(*lfo)
-                                                      : std::string(not_lfo);
-                            });
+    return change_modulator(
+        target, id,
+        played("Change " + std::string(engine::modulator_kind_name(Kind{})) + " "
+               + setting_name(setting)),
+        gesture,
+        [&](engine::Modulator& modulator) -> std::string {
+            Kind* const kind = std::get_if<Kind>(&modulator.kind);
+            if (kind == nullptr) {
+                return is_not<Kind>();
+            }
+            if (std::isnan(value)) {
+                return could_not;
+            }
+            const ControlSpec control = setting_control(setting);
+            field_of(modulator, setting) =
+                std::clamp(value, control.min, control.max) / units_of(setting);
+            if constexpr (requires { Setting::rate; }) {
+                if (setting == Setting::rate) {
+                    kind->synced = false;
+                }
+            }
+            return {};
+        },
+        setting_index(setting));
 }
 
 std::string ModulationModel::set_lfo_rate(const Target& target, engine::ModulatorId id,
                                           double rate_hz, Gesture gesture)
 {
-    return change_lfo(target, id, played("Change LFO Rate"), gesture, [&](engine::Lfo& lfo) -> std::string {
+    return change_kind<engine::Lfo>(target, id, played("Change LFO Rate"), gesture, [&](engine::Lfo& lfo) -> std::string {
         if (std::isnan(rate_hz)) {
             return "That is not a rate.";
         }
@@ -1502,7 +1465,7 @@ std::string ModulationModel::set_lfo_rate(const Target& target, engine::Modulato
 std::string ModulationModel::set_lfo_times_ten(const Target& target, engine::ModulatorId id,
                                                bool times_ten)
 {
-    return change_lfo(target, id, played("Change LFO Rate Range"), {}, [&](engine::Lfo& lfo) -> std::string {
+    return change_kind<engine::Lfo>(target, id, played("Change LFO Rate Range"), {}, [&](engine::Lfo& lfo) -> std::string {
         if (times_ten != lfo.on_times_ten()) {
             constexpr double factor = engine::Lfo::times_ten_factor;
             const ControlSpec control = rate_control(times_ten);
@@ -1517,7 +1480,7 @@ std::string ModulationModel::set_lfo_times_ten(const Target& target, engine::Mod
 std::string ModulationModel::set_lfo_synced(const Target& target, engine::ModulatorId id,
                                             bool synced)
 {
-    return change_lfo(target, id, played(synced ? "Sync LFO" : "Unsync LFO"), {},
+    return change_kind<engine::Lfo>(target, id, played(synced ? "Sync LFO" : "Unsync LFO"), {},
                       [&](engine::Lfo& lfo) -> std::string {
                           lfo.synced = synced;
                           return {};
@@ -1527,7 +1490,7 @@ std::string ModulationModel::set_lfo_synced(const Target& target, engine::Modula
 std::string ModulationModel::set_lfo_cycle(const Target& target, engine::ModulatorId id,
                                            engine::LfoCycle cycle)
 {
-    return change_lfo(target, id, played("Change LFO Rate"), {}, [&](engine::Lfo& lfo) -> std::string {
+    return change_kind<engine::Lfo>(target, id, played("Change LFO Rate"), {}, [&](engine::Lfo& lfo) -> std::string {
         lfo.synced = true;
         lfo.cycle = cycle;
         return {};
@@ -1541,7 +1504,7 @@ std::string ModulationModel::retrigger_lfo(const Target& target, engine::Modulat
     }
     const engine::Lfo* const lfo = session_.project().modulator(id).lfo();
     if (lfo == nullptr) {
-        return not_lfo;
+        return is_not<engine::Lfo>();
     }
     if (lfo->synced) {
         return "A synced LFO follows the transport.";
@@ -1552,28 +1515,28 @@ std::string ModulationModel::retrigger_lfo(const Target& target, engine::Modulat
 std::string ModulationModel::set_lfo_waveform(const Target& target, engine::ModulatorId id,
                                               engine::LfoWaveform waveform)
 {
-    return change_lfo(target, id, played("Change LFO Waveform"), {}, [&](engine::Lfo& lfo) -> std::string {
+    return change_kind<engine::Lfo>(target, id, played("Change LFO Waveform"), {}, [&](engine::Lfo& lfo) -> std::string {
         lfo.waveform = waveform;
         return {};
     });
 }
 
-std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId id,
-                                     LfoSetting setting, double value, Gesture gesture)
+std::string ModulationModel::change_setting(const Target& target, engine::ModulatorId id,
+                                            LfoSetting setting, double value, Gesture gesture)
 {
-    return change_modulator(target, id, played("Change LFO " + lfo_setting_name(setting)), gesture,
+    return change_modulator(target, id, played("Change LFO " + setting_name(setting)), gesture,
                       [&](engine::Modulator& modulator) -> std::string {
                           if (modulator.lfo() == nullptr) {
-                              return not_lfo;
+                              return is_not<engine::Lfo>();
                           }
                           engine::Lfo& lfo = *modulator.lfo();
                           if (!takes(lfo, setting)) {
-                              return "That waveform does not take " + lfo_setting_name(setting) + ".";
+                              return "That waveform does not take " + setting_name(setting) + ".";
                           }
                           if (std::isnan(value)) {
                               return could_not;
                           }
-                          const ControlSpec control = lfo_control(setting);
+                          const ControlSpec control = setting_control(setting);
                           const double clamped = std::clamp(value, control.min, control.max);
                           if (setting == LfoSetting::steps) {
                               const int steps = static_cast<int>(std::lround(clamped));
@@ -1588,7 +1551,7 @@ std::string ModulationModel::set_lfo(const Target& target, engine::ModulatorId i
 
 std::string ModulationModel::set_lfo_hold(const Target& target, engine::ModulatorId id, bool hold)
 {
-    return change_lfo(target, id, played(hold ? "Hold LFO" : "Release LFO"), {},
+    return change_kind<engine::Lfo>(target, id, played(hold ? "Hold LFO" : "Release LFO"), {},
                       [&](engine::Lfo& lfo) -> std::string {
                           lfo.hold = hold;
                           return {};
@@ -1599,40 +1562,19 @@ std::string ModulationModel::set_lfo_hold(const Target& target, engine::Modulato
 
 std::string ModulationModel::add_envelope(const Target& target)
 {
-    if (find(target) == nullptr) {
-        return track_gone;
-    }
-    return edit("Add Envelope", [&]() -> std::string {
-        engine::Project& project = session_.project();
-        select(with_default(project.add_envelope(target.owner())));
-        return {};
-    });
+    return add(target, "Add Envelope", &engine::Project::add_envelope);
 }
 
-std::string ModulationModel::set_envelope(const Target& target, engine::ModulatorId id,
-                                          EnvelopeSetting setting, double value, Gesture gesture)
+std::string ModulationModel::change_setting(const Target& target, engine::ModulatorId id,
+                                            EnvelopeSetting setting, double value, Gesture gesture)
 {
-    return change_modulator(target, id, played("Change Envelope " + envelope_setting_name(setting)),
-                            gesture, [&](engine::Modulator& modulator) -> std::string {
-                                if (modulator.envelope() == nullptr) {
-                                    return not_envelope;
-                                }
-                                if (std::isnan(value)) {
-                                    return could_not;
-                                }
-                                const ControlSpec control = envelope_control(setting);
-                                envelope_field_of(modulator, setting) =
-                                    std::clamp(value, control.min, control.max)
-                                    / envelope_units_of(setting);
-                                return {};
-                            },
-                            setting_index(setting));
+    return change_setting_of<engine::Envelope>(target, id, setting, value, gesture);
 }
 
 std::string ModulationModel::set_envelope_mode(const Target& target, engine::ModulatorId id,
                                                engine::EnvelopeMode mode)
 {
-    return change_envelope(target, id, played("Change Envelope Mode"), {},
+    return change_kind<engine::Envelope>(target, id, played("Change Envelope Mode"), {},
                            [&](engine::Envelope& envelope) -> std::string {
                                envelope.mode = mode;
                                return {};
@@ -1642,7 +1584,7 @@ std::string ModulationModel::set_envelope_mode(const Target& target, engine::Mod
 std::string ModulationModel::set_envelope_from_zero(const Target& target, engine::ModulatorId id,
                                                     bool from_zero)
 {
-    return change_envelope(target, id, played("Change Envelope From Zero"), {},
+    return change_kind<engine::Envelope>(target, id, played("Change Envelope From Zero"), {},
                            [&](engine::Envelope& envelope) -> std::string {
                                envelope.from_zero = from_zero;
                                return {};
@@ -1652,7 +1594,7 @@ std::string ModulationModel::set_envelope_from_zero(const Target& target, engine
 std::string ModulationModel::set_envelope_legato(const Target& target, engine::ModulatorId id,
                                                  bool legato)
 {
-    return change_envelope(target, id, played("Change Envelope Legato"), {},
+    return change_kind<engine::Envelope>(target, id, played("Change Envelope Legato"), {},
                            [&](engine::Envelope& envelope) -> std::string {
                                envelope.legato = legato;
                                return {};
@@ -1661,60 +1603,21 @@ std::string ModulationModel::set_envelope_legato(const Target& target, engine::M
 
 // ---- Step sequencers -------------------------------------------------------------
 
-template <class Change>
-std::string ModulationModel::change_sequencer(const Target& target, engine::ModulatorId id,
-                                              EditName name, Gesture gesture, Change&& change)
-{
-    return change_modulator(target, id, std::move(name), gesture,
-                            [&](engine::Modulator& modulator) -> std::string {
-                                engine::StepSequencer* const sequencer =
-                                    modulator.step_sequencer();
-                                return sequencer != nullptr
-                                           ? std::forward<Change>(change)(*sequencer)
-                                           : std::string(not_sequencer);
-                            });
-}
-
 std::string ModulationModel::add_step_sequencer(const Target& target)
 {
-    if (find(target) == nullptr) {
-        return track_gone;
-    }
-    return edit("Add Sequencer", [&]() -> std::string {
-        engine::Project& project = session_.project();
-        select(with_default(project.add_step_sequencer(target.owner())));
-        return {};
-    });
+    return add(target, "Add Sequencer", &engine::Project::add_step_sequencer);
 }
 
-std::string ModulationModel::set_sequencer(const Target& target, engine::ModulatorId id,
-                                           SequencerSetting setting, double value,
-                                           Gesture gesture)
+std::string ModulationModel::change_setting(const Target& target, engine::ModulatorId id,
+                                            SequencerSetting setting, double value, Gesture gesture)
 {
-    return change_modulator(target, id, played("Change Sequencer " + sequencer_setting_name(setting)),
-                            gesture, [&](engine::Modulator& modulator) -> std::string {
-                                if (modulator.step_sequencer() == nullptr) {
-                                    return not_sequencer;
-                                }
-                                if (std::isnan(value)) {
-                                    return could_not;
-                                }
-                                const ControlSpec control = sequencer_control(setting);
-                                sequencer_field_of(modulator, setting) =
-                                    std::clamp(value, control.min, control.max)
-                                    / sequencer_units_of(setting);
-                                if (setting == SequencerSetting::rate) {
-                                    modulator.step_sequencer()->synced = false;
-                                }
-                                return {};
-                            },
-                            setting_index(setting));
+    return change_setting_of<engine::StepSequencer>(target, id, setting, value, gesture);
 }
 
 std::string ModulationModel::set_sequencer_synced(const Target& target, engine::ModulatorId id,
                                                   bool synced)
 {
-    return change_sequencer(target, id, played(synced ? "Sync Sequencer" : "Unsync Sequencer"), {},
+    return change_kind<engine::StepSequencer>(target, id, played(synced ? "Sync Sequencer" : "Unsync Sequencer"), {},
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 sequencer.synced = synced;
                                 return {};
@@ -1724,7 +1627,7 @@ std::string ModulationModel::set_sequencer_synced(const Target& target, engine::
 std::string ModulationModel::set_sequencer_length(const Target& target, engine::ModulatorId id,
                                                   engine::LfoCycle length)
 {
-    return change_sequencer(target, id, played("Change Sequencer Rate"), {},
+    return change_kind<engine::StepSequencer>(target, id, played("Change Sequencer Rate"), {},
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 sequencer.synced = true;
                                 sequencer.length = length;
@@ -1735,7 +1638,7 @@ std::string ModulationModel::set_sequencer_length(const Target& target, engine::
 std::string ModulationModel::set_sequencer_direction(const Target& target, engine::ModulatorId id,
                                                      engine::StepDirection direction)
 {
-    return change_sequencer(target, id, played("Change Sequencer Direction"), {},
+    return change_kind<engine::StepSequencer>(target, id, played("Change Sequencer Direction"), {},
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 sequencer.direction = direction;
                                 return {};
@@ -1745,7 +1648,7 @@ std::string ModulationModel::set_sequencer_direction(const Target& target, engin
 std::string ModulationModel::set_step_count(const Target& target, engine::ModulatorId id,
                                             int count)
 {
-    return change_sequencer(target, id, played("Change Sequencer Steps"), {},
+    return change_kind<engine::StepSequencer>(target, id, played("Change Sequencer Steps"), {},
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 // The steps beyond it stay in the array, which
                                 // the document does not keep.
@@ -1758,7 +1661,7 @@ std::string ModulationModel::set_step_count(const Target& target, engine::Modula
 std::string ModulationModel::set_step(const Target& target, engine::ModulatorId id, int step,
                                       double value, Gesture gesture)
 {
-    return change_sequencer(target, id, played("Change Sequencer Step"), gesture,
+    return change_kind<engine::StepSequencer>(target, id, played("Change Sequencer Step"), gesture,
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 if (step < 0 || step >= sequencer.count) {
                                     return "That step is not there.";
@@ -1775,7 +1678,7 @@ std::string ModulationModel::set_step(const Target& target, engine::ModulatorId 
 
 std::string ModulationModel::shift_steps(const Target& target, engine::ModulatorId id, int by)
 {
-    return change_sequencer(target, id, played(by < 0 ? "Shift Steps Left" : "Shift Steps Right"), {},
+    return change_kind<engine::StepSequencer>(target, id, played(by < 0 ? "Shift Steps Left" : "Shift Steps Right"), {},
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 const int count = sequencer.count;
                                 const int places = ((by % count) + count) % count;
@@ -1783,12 +1686,6 @@ std::string ModulationModel::shift_steps(const Target& target, engine::Modulator
                                 std::rotate(first, first + (count - places), first + count);
                                 return {};
                             });
-}
-
-std::string ModulationModel::click_sequencer_setting(engine::ModulatorId sequencer,
-                                                     SequencerSetting setting)
-{
-    return click(engine::ModulatorSettingDestination{sequencer, setting_index(setting)});
 }
 
 std::size_t ModulationModel::setting_index(SequencerSetting setting) noexcept
@@ -1804,13 +1701,12 @@ std::size_t ModulationModel::setting_index(SequencerSetting setting) noexcept
     return engine::ModulatorSetting::bias;
 }
 
-double ModulationModel::sequencer_control_from_setting(SequencerSetting setting,
-                                                       double value) noexcept
+double ModulationModel::control_from_setting(SequencerSetting setting, double value) noexcept
 {
-    return value * sequencer_units_of(setting);
+    return value * units_of(setting);
 }
 
-std::string ModulationModel::sequencer_setting_name(SequencerSetting setting)
+std::string ModulationModel::setting_name(SequencerSetting setting)
 {
     using enum SequencerSetting;
     switch (setting) {
@@ -1823,9 +1719,9 @@ std::string ModulationModel::sequencer_setting_name(SequencerSetting setting)
     return "Bias";
 }
 
-ControlSpec ModulationModel::sequencer_control(SequencerSetting setting)
+ControlSpec ModulationModel::setting_control(SequencerSetting setting)
 {
-    const double first = sequencer_control_value(
+    const double first = setting_value(
         engine::Modulator{.kind = engine::StepSequencer{}}, setting);
     if (setting == SequencerSetting::rate) {
         return {.min = engine::StepSequencer::min_rate_hz,
@@ -1842,10 +1738,9 @@ ControlSpec ModulationModel::sequencer_control(SequencerSetting setting)
             .decimals = 0};
 }
 
-double ModulationModel::sequencer_control_value(const engine::Modulator& sequencer,
-                                                SequencerSetting setting)
+double ModulationModel::setting_value(const engine::Modulator& sequencer, SequencerSetting setting)
 {
-    return sequencer_field_of(sequencer, setting) * sequencer_units_of(setting);
+    return field_of(sequencer, setting) * units_of(setting);
 }
 
 ControlSpec ModulationModel::step_control()
@@ -1866,57 +1761,21 @@ std::string ModulationModel::direction_name(engine::StepDirection direction)
 
 // ---- Random Modulators -----------------------------------------------------------
 
-template <class Change>
-std::string ModulationModel::change_random(const Target& target, engine::ModulatorId id,
-                                           EditName name, Gesture gesture, Change&& change)
-{
-    return change_modulator(target, id, std::move(name), gesture,
-                            [&](engine::Modulator& modulator) -> std::string {
-                                engine::RandomModulator* const random = modulator.random();
-                                return random != nullptr ? std::forward<Change>(change)(*random)
-                                                         : std::string(not_random);
-                            });
-}
-
 std::string ModulationModel::add_random(const Target& target)
 {
-    if (find(target) == nullptr) {
-        return track_gone;
-    }
-    return edit("Add Random", [&]() -> std::string {
-        engine::Project& project = session_.project();
-        select(with_default(project.add_random(target.owner())));
-        return {};
-    });
+    return add(target, "Add Random", &engine::Project::add_random);
 }
 
-std::string ModulationModel::set_random(const Target& target, engine::ModulatorId id,
-                                        RandomSetting setting, double value, Gesture gesture)
+std::string ModulationModel::change_setting(const Target& target, engine::ModulatorId id,
+                                            RandomSetting setting, double value, Gesture gesture)
 {
-    return change_modulator(target, id, played("Change Random " + random_setting_name(setting)), gesture,
-                            [&](engine::Modulator& modulator) -> std::string {
-                                if (modulator.random() == nullptr) {
-                                    return not_random;
-                                }
-                                if (std::isnan(value)) {
-                                    return could_not;
-                                }
-                                const ControlSpec control = random_control(setting);
-                                random_field_of(modulator, setting) =
-                                    std::clamp(value, control.min, control.max)
-                                    / random_units_of(setting);
-                                if (setting == RandomSetting::rate) {
-                                    modulator.random()->synced = false;
-                                }
-                                return {};
-                            },
-                            setting_index(setting));
+    return change_setting_of<engine::RandomModulator>(target, id, setting, value, gesture);
 }
 
 std::string ModulationModel::set_random_synced(const Target& target, engine::ModulatorId id,
                                                bool synced)
 {
-    return change_random(target, id, played(synced ? "Sync Random" : "Unsync Random"), {},
+    return change_kind<engine::RandomModulator>(target, id, played(synced ? "Sync Random" : "Unsync Random"), {},
                          [&](engine::RandomModulator& random) -> std::string {
                              random.synced = synced;
                              return {};
@@ -1926,7 +1785,7 @@ std::string ModulationModel::set_random_synced(const Target& target, engine::Mod
 std::string ModulationModel::set_random_length(const Target& target, engine::ModulatorId id,
                                                engine::LfoCycle length)
 {
-    return change_random(target, id, played("Change Random Rate"), {},
+    return change_kind<engine::RandomModulator>(target, id, played("Change Random Rate"), {},
                          [&](engine::RandomModulator& random) -> std::string {
                              random.synced = true;
                              random.length = length;
@@ -1937,7 +1796,7 @@ std::string ModulationModel::set_random_length(const Target& target, engine::Mod
 std::string ModulationModel::set_random_character(const Target& target, engine::ModulatorId id,
                                                   engine::RandomCharacter character)
 {
-    return change_random(target, id, played("Change Random Character"), {},
+    return change_kind<engine::RandomModulator>(target, id, played("Change Random Character"), {},
                          [&](engine::RandomModulator& random) -> std::string {
                              random.character = character;
                              return {};
@@ -1946,7 +1805,7 @@ std::string ModulationModel::set_random_character(const Target& target, engine::
 
 std::string ModulationModel::reseed(const Target& target, engine::ModulatorId id)
 {
-    return change_random(target, id, played("Reseed Random"), {},
+    return change_kind<engine::RandomModulator>(target, id, played("Reseed Random"), {},
                          [&](engine::RandomModulator& random) -> std::string {
                              // Drawn, not counted, so that reseeding after an undo
                              // does not bring back the one just undone.
@@ -1959,12 +1818,6 @@ std::string ModulationModel::reseed(const Target& target, engine::ModulatorId id
                              }
                              return {};
                          });
-}
-
-std::string ModulationModel::click_random_setting(engine::ModulatorId random,
-                                                  RandomSetting setting)
-{
-    return click(engine::ModulatorSettingDestination{random, setting_index(setting)});
 }
 
 std::size_t ModulationModel::setting_index(RandomSetting setting) noexcept
@@ -1998,7 +1851,7 @@ std::string ModulationModel::character_name(engine::RandomCharacter character)
     return "Hold";
 }
 
-std::string ModulationModel::random_setting_name(RandomSetting setting)
+std::string ModulationModel::setting_name(RandomSetting setting)
 {
     using enum RandomSetting;
     switch (setting) {
@@ -2011,10 +1864,10 @@ std::string ModulationModel::random_setting_name(RandomSetting setting)
     return "Bias";
 }
 
-ControlSpec ModulationModel::random_control(RandomSetting setting)
+ControlSpec ModulationModel::setting_control(RandomSetting setting)
 {
     const double first =
-        random_control_value(engine::Modulator{.kind = engine::RandomModulator{}}, setting);
+        setting_value(engine::Modulator{.kind = engine::RandomModulator{}}, setting);
     if (setting == RandomSetting::rate) {
         return {.min = engine::RandomModulator::min_rate_hz,
                 .max = engine::RandomModulator::max_rate_hz,
@@ -2030,15 +1883,14 @@ ControlSpec ModulationModel::random_control(RandomSetting setting)
     return {.min = least, .max = 100.0, .default_value = first, .unit = "%", .decimals = 0};
 }
 
-double ModulationModel::random_control_value(const engine::Modulator& random,
-                                             RandomSetting setting)
+double ModulationModel::setting_value(const engine::Modulator& random, RandomSetting setting)
 {
-    return random_field_of(random, setting) * random_units_of(setting);
+    return field_of(random, setting) * units_of(setting);
 }
 
-double ModulationModel::random_control_from_setting(RandomSetting setting, double value) noexcept
+double ModulationModel::control_from_setting(RandomSetting setting, double value) noexcept
 {
-    return value * random_units_of(setting);
+    return value * units_of(setting);
 }
 
 // ---- Clip Modulation -------------------------------------------------------------
@@ -2076,24 +1928,11 @@ std::string ModulationModel::add_clip_modulation(const Target& target)
     });
 }
 
-std::string ModulationModel::click_clip_modulation_setting(engine::ModulatorId modulator,
-                                                           std::size_t setting)
-{
-    return click(engine::ModulatorSettingDestination{modulator, setting});
-}
-
 // ---- Followers -------------------------------------------------------------------
 
 std::string ModulationModel::add_follower(const Target& target)
 {
-    if (find(target) == nullptr) {
-        return track_gone;
-    }
-    return edit("Add Follower", [&]() -> std::string {
-        engine::Project& project = session_.project();
-        select(with_default(project.add_follower(target.owner())));
-        return {};
-    });
+    return add(target, "Add Follower", &engine::Project::add_follower);
 }
 
 std::string ModulationModel::set_follower(const Target& target, engine::ModulatorId id,
@@ -2107,7 +1946,7 @@ std::string ModulationModel::set_follower(const Target& target, engine::Modulato
         [&](engine::Modulator& modulator) -> std::string {
             engine::Follower* const follower = modulator.follower();
             if (follower == nullptr) {
-                return not_follower;
+                return is_not<engine::Follower>();
             }
             if (std::isnan(value)) {
                 return could_not;
@@ -2119,7 +1958,7 @@ std::string ModulationModel::set_follower(const Target& target, engine::Modulato
             } else if (setting == engine::ModulatorSetting::bias) {
                 modulator.bias = held / follower_units_of(setting);
             } else {
-                engine::set_follower_setting(*follower, setting, held);
+                engine::set_modulator_setting(*follower, setting, held);
             }
             if (setting == engine::FollowerSetting::delay) {
                 follower->delay_synced = false;
@@ -2143,7 +1982,7 @@ std::string ModulationModel::set_follower_source(const Target& target, engine::M
                             [&](engine::Modulator& modulator) -> std::string {
                                 engine::Follower* const follower = modulator.follower();
                                 if (follower == nullptr) {
-                                    return not_follower;
+                                    return is_not<engine::Follower>();
                                 }
                                 follower->source = source;
                                 return {};
@@ -2157,7 +1996,7 @@ std::string ModulationModel::set_follower_tap(const Target& target, engine::Modu
                             [&](engine::Modulator& modulator) -> std::string {
                                 engine::Follower* const follower = modulator.follower();
                                 if (follower == nullptr) {
-                                    return not_follower;
+                                    return is_not<engine::Follower>();
                                 }
                                 follower->tap = tap;
                                 return {};
@@ -2171,12 +2010,6 @@ std::vector<TrackChoice> ModulationModel::follower_sources() const
         choices.push_back({.id = track.id, .name = track.name, .loop = {}});
     }
     return choices;
-}
-
-std::string ModulationModel::click_follower_setting(engine::ModulatorId follower,
-                                                    std::size_t setting)
-{
-    return click(engine::ModulatorSettingDestination{follower, setting});
 }
 
 std::string ModulationModel::follower_setting_name(std::size_t setting)
@@ -2361,17 +2194,6 @@ std::string ModulationModel::move_modulator(const Target& target, engine::Modula
     });
 }
 
-std::string ModulationModel::click_lfo_setting(engine::ModulatorId lfo, LfoSetting setting)
-{
-    return click(engine::ModulatorSettingDestination{lfo, setting_index(setting)});
-}
-
-std::string ModulationModel::click_envelope_setting(engine::ModulatorId envelope,
-                                                    EnvelopeSetting setting)
-{
-    return click(engine::ModulatorSettingDestination{envelope, setting_index(setting)});
-}
-
 std::size_t ModulationModel::setting_index(EnvelopeSetting setting) noexcept
 {
     using enum EnvelopeSetting;
@@ -2392,10 +2214,9 @@ std::size_t ModulationModel::setting_index(EnvelopeSetting setting) noexcept
     return engine::ModulatorSetting::bias;
 }
 
-double ModulationModel::envelope_control_from_setting(EnvelopeSetting setting,
-                                                      double value) noexcept
+double ModulationModel::control_from_setting(EnvelopeSetting setting, double value) noexcept
 {
-    return value * envelope_units_of(setting);
+    return value * units_of(setting);
 }
 
 std::size_t ModulationModel::setting_index(LfoSetting setting) noexcept
@@ -2413,7 +2234,7 @@ std::size_t ModulationModel::setting_index(LfoSetting setting) noexcept
     return engine::LfoSetting::phase;
 }
 
-double ModulationModel::lfo_control_from_setting(LfoSetting setting, double value) noexcept
+double ModulationModel::control_from_setting(LfoSetting setting, double value) noexcept
 {
     if (setting != LfoSetting::steps) {
         return value * units_of(setting);
@@ -3135,7 +2956,7 @@ ControlSpec ModulationModel::rate_control(bool times_ten)
             .decimals = 2};
 }
 
-std::string ModulationModel::lfo_setting_name(LfoSetting setting)
+std::string ModulationModel::setting_name(LfoSetting setting)
 {
     switch (setting) {
     case LfoSetting::shape: return "Shape";
@@ -3149,9 +2970,9 @@ std::string ModulationModel::lfo_setting_name(LfoSetting setting)
     return "Phase";
 }
 
-ControlSpec ModulationModel::lfo_control(LfoSetting setting)
+ControlSpec ModulationModel::setting_control(LfoSetting setting)
 {
-    const double first = lfo_control_value(engine::Modulator{.kind = engine::Lfo{}}, setting);
+    const double first = setting_value(engine::Modulator{.kind = engine::Lfo{}}, setting);
     if (setting == LfoSetting::steps) {
         // The value below the fewest steps there can be is off.
         return {.min = first,
@@ -3172,7 +2993,7 @@ ControlSpec ModulationModel::lfo_control(LfoSetting setting)
             .decimals = 0};
 }
 
-double ModulationModel::lfo_control_value(const engine::Modulator& lfo, LfoSetting setting)
+double ModulationModel::setting_value(const engine::Modulator& lfo, LfoSetting setting)
 {
     if (setting == LfoSetting::steps) {
         return std::max(lfo.lfo()->steps, engine::Lfo::min_steps - 1);
@@ -3201,7 +3022,7 @@ std::string ModulationModel::waveform_name(engine::LfoWaveform waveform)
     return "Random";
 }
 
-std::string ModulationModel::envelope_setting_name(EnvelopeSetting setting)
+std::string ModulationModel::setting_name(EnvelopeSetting setting)
 {
     using enum EnvelopeSetting;
     switch (setting) {
@@ -3221,11 +3042,11 @@ std::string ModulationModel::envelope_setting_name(EnvelopeSetting setting)
     return "Bias";
 }
 
-ControlSpec ModulationModel::envelope_control(EnvelopeSetting setting)
+ControlSpec ModulationModel::setting_control(EnvelopeSetting setting)
 {
     const double first =
-        envelope_control_value(engine::Modulator{.kind = engine::Envelope{}}, setting);
-    if (envelope_units_of(setting) == 1.0) {
+        setting_value(engine::Modulator{.kind = engine::Envelope{}}, setting);
+    if (units_of(setting) == 1.0) {
         // A time: fine at the short end, where most are.
         return {.min = 0.0,
                 .max = engine::Envelope::max_seconds,
@@ -3244,10 +3065,9 @@ ControlSpec ModulationModel::envelope_control(EnvelopeSetting setting)
             .decimals = 0};
 }
 
-double ModulationModel::envelope_control_value(const engine::Modulator& envelope,
-                                               EnvelopeSetting setting)
+double ModulationModel::setting_value(const engine::Modulator& envelope, EnvelopeSetting setting)
 {
-    return envelope_field_of(envelope, setting) * envelope_units_of(setting);
+    return field_of(envelope, setting) * units_of(setting);
 }
 
 std::string ModulationModel::mode_name(engine::EnvelopeMode mode)

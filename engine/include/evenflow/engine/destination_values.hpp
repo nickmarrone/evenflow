@@ -660,15 +660,11 @@ private:
         EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
-    // Runs the LFO's waveform, the envelope, the step sequencer or the random
-    // Modulator over the block, into `values`.
-    void run_lfo(Source& source, double* values, std::size_t frames) noexcept EVENFLOW_REALTIME;
-    void run_envelope(Source& source, double* values, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
-    void run_sequencer(Source& source, double* values, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
-    void run_random(Source& source, double* values, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
+    // Runs the Source's LFO, envelope, step sequencer or random Modulator over the block, into
+    // `values`, with its settings as compiled where nothing moves them.
+    template <typename Player, typename Settings>
+    void run_player(Source& source, Player& player, const Settings& compiled, double* values,
+                    std::size_t frames) noexcept EVENFLOW_REALTIME;
     // What the clips have for it, into `values`; it leaves for each part that starts anew.
     void run_clips(Source& source, double* values, std::size_t frames,
                    std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;

@@ -400,8 +400,8 @@ public:
                                  engine::LfoWaveform waveform);
     // `value` is as its control shows it, and clamped to that. Refused where the
     // waveform does not take the setting (LFO-4).
-    std::string set_lfo(const Target& target, engine::ModulatorId lfo, LfoSetting setting,
-                        double value, Gesture gesture = {});
+    std::string change_setting(const Target& target, engine::ModulatorId lfo, LfoSetting setting,
+                               double value, Gesture gesture = {});
     std::string set_lfo_hold(const Target& target, engine::ModulatorId lfo, bool hold);
 
     // ---- Envelopes (ENV-1 to ENV-7) -----------------------------------------
@@ -410,8 +410,8 @@ public:
     // is (MOD-21), and selects it.
     std::string add_envelope(const Target& target);
     // `value` is as its control shows it, and clamped to that.
-    std::string set_envelope(const Target& target, engine::ModulatorId envelope,
-                             EnvelopeSetting setting, double value, Gesture gesture = {});
+    std::string change_setting(const Target& target, engine::ModulatorId envelope,
+                               EnvelopeSetting setting, double value, Gesture gesture = {});
     std::string set_envelope_mode(const Target& target, engine::ModulatorId envelope,
                                   engine::EnvelopeMode mode);
     std::string set_envelope_from_zero(const Target& target, engine::ModulatorId envelope,
@@ -425,8 +425,8 @@ public:
     std::string add_step_sequencer(const Target& target);
     // `value` is as its control shows it, and clamped to that. A rate makes it
     // run freely (SEQ-2).
-    std::string set_sequencer(const Target& target, engine::ModulatorId sequencer,
-                              SequencerSetting setting, double value, Gesture gesture = {});
+    std::string change_setting(const Target& target, engine::ModulatorId sequencer,
+                               SequencerSetting setting, double value, Gesture gesture = {});
     std::string set_sequencer_synced(const Target& target, engine::ModulatorId sequencer,
                                      bool synced);
     // Syncs it, a step this long.
@@ -444,8 +444,6 @@ public:
     // Moves every step `by` places later, those off the end coming round to the
     // start; a negative `by` moves them earlier.
     std::string shift_steps(const Target& target, engine::ModulatorId sequencer, int by);
-    // The click on one of its settings while mapping (MOD-19).
-    std::string click_sequencer_setting(engine::ModulatorId sequencer, SequencerSetting setting);
 
     // ---- Clip Modulation (CLM-1 to CLM-5) -------------------------------------
 
@@ -454,8 +452,6 @@ public:
     [[nodiscard]] bool can_add_clip_modulation(const Target& target) const;
     // Adds one after the target's others, and selects it.
     std::string add_clip_modulation(const Target& target);
-    // The click on its Level or Bias while mapping (MOD-19).
-    std::string click_clip_modulation_setting(engine::ModulatorId modulator, std::size_t setting);
 
     // ---- Followers (FOL-1 to FOL-8) -------------------------------------------
 
@@ -475,8 +471,6 @@ public:
                                  engine::TapPoint tap);
     // Main, then every track, for set_follower_source().
     [[nodiscard]] std::vector<TrackChoice> follower_sources() const;
-    // The click on one of its settings while mapping (MOD-19).
-    std::string click_follower_setting(engine::ModulatorId follower, std::size_t setting);
 
     // ---- Random Modulators (RND-1 to RND-8) -----------------------------------
 
@@ -484,8 +478,8 @@ public:
     std::string add_random(const Target& target);
     // `value` is as its control shows it, and clamped to that. A rate makes it run
     // freely (RND-2).
-    std::string set_random(const Target& target, engine::ModulatorId random,
-                           RandomSetting setting, double value, Gesture gesture = {});
+    std::string change_setting(const Target& target, engine::ModulatorId random,
+                               RandomSetting setting, double value, Gesture gesture = {});
     std::string set_random_synced(const Target& target, engine::ModulatorId random, bool synced);
     // Syncs it, a step this long.
     std::string set_random_length(const Target& target, engine::ModulatorId random,
@@ -494,19 +488,16 @@ public:
                                      engine::RandomCharacter character);
     // Gives it a new sequence, its settings as they were (RND-8).
     std::string reseed(const Target& target, engine::ModulatorId random);
-    // The click on one of its settings while mapping (MOD-19).
-    std::string click_random_setting(engine::ModulatorId random, RandomSetting setting);
     // Whether the Character goes by it: Glide is Hold's, and Step Size Wander's.
     [[nodiscard]] static bool uses(engine::RandomCharacter character,
                                    RandomSetting setting) noexcept;
     [[nodiscard]] static std::string character_name(engine::RandomCharacter character);
-    [[nodiscard]] static std::string random_setting_name(RandomSetting setting);
-    [[nodiscard]] static ControlSpec random_control(RandomSetting setting);
-    [[nodiscard]] static double random_control_value(const engine::Modulator& random,
-                                                     RandomSetting setting);
+    [[nodiscard]] static std::string setting_name(RandomSetting setting);
+    [[nodiscard]] static ControlSpec setting_control(RandomSetting setting);
+    [[nodiscard]] static double setting_value(const engine::Modulator& random,
+                                              RandomSetting setting);
     // What its control shows for the engine's value of it.
-    [[nodiscard]] static double random_control_from_setting(RandomSetting setting,
-                                                            double value) noexcept;
+    [[nodiscard]] static double control_from_setting(RandomSetting setting, double value) noexcept;
 
     // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
 
@@ -537,24 +528,28 @@ public:
     // To the end of another owner's, with its mappings.
     std::string move_modulator(const Target& target, engine::ModulatorId modulator,
                                const Target& to);
-    // The click on one of an LFO's settings while mapping (MOD-19): the same as
-    // the others. Refused on the Source's own: it would follow itself.
-    std::string click_lfo_setting(engine::ModulatorId lfo, LfoSetting setting);
-    // The same on an envelope's.
-    std::string click_envelope_setting(engine::ModulatorId envelope, EnvelopeSetting setting);
-    // Where an LFO's or an envelope's setting is in its kind's table, as a
-    // Destination.
+    // The click on one of a Modulator's settings while mapping (MOD-19), by its kind's
+    // names or by its place. Refused on the Source's own: it would follow itself.
+    template <class Setting>
+    std::string click_setting(engine::ModulatorId modulator, Setting setting)
+    {
+        return click(engine::ModulatorSettingDestination{modulator, setting_index(setting)});
+    }
+    // Where a setting is in its kind's table, as a Destination.
+    [[nodiscard]] static std::size_t setting_index(std::size_t setting) noexcept
+    {
+        return setting;
+    }
     [[nodiscard]] static std::size_t setting_index(LfoSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(EnvelopeSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(SequencerSetting setting) noexcept;
     [[nodiscard]] static std::size_t setting_index(RandomSetting setting) noexcept;
     // What its control shows for the value its Destination has (MOD-6).
-    [[nodiscard]] static double lfo_control_from_setting(LfoSetting setting,
-                                                         double value) noexcept;
-    [[nodiscard]] static double envelope_control_from_setting(EnvelopeSetting setting,
-                                                              double value) noexcept;
-    [[nodiscard]] static double sequencer_control_from_setting(SequencerSetting setting,
-                                                               double value) noexcept;
+    [[nodiscard]] static double control_from_setting(LfoSetting setting, double value) noexcept;
+    [[nodiscard]] static double control_from_setting(EnvelopeSetting setting,
+                                                     double value) noexcept;
+    [[nodiscard]] static double control_from_setting(SequencerSetting setting,
+                                                     double value) noexcept;
     // The Modulator's output as the engine last played it, -1 to +1 (UI-34).
     [[nodiscard]] std::optional<double> modulator_output(engine::ModulatorId modulator) const
     {
@@ -766,25 +761,24 @@ public:
     [[nodiscard]] static ControlSpec rate_control(bool times_ten = false);
     // An LFO's other settings: the name of each, its control, the value the control
     // shows, and whether the LFO's waveform takes it.
-    [[nodiscard]] static std::string lfo_setting_name(LfoSetting setting);
-    [[nodiscard]] static ControlSpec lfo_control(LfoSetting setting);
-    [[nodiscard]] static double lfo_control_value(const engine::Modulator& lfo,
-                                                  LfoSetting setting);
+    [[nodiscard]] static std::string setting_name(LfoSetting setting);
+    [[nodiscard]] static ControlSpec setting_control(LfoSetting setting);
+    [[nodiscard]] static double setting_value(const engine::Modulator& lfo, LfoSetting setting);
     [[nodiscard]] static bool takes(const engine::Lfo& lfo, LfoSetting setting) noexcept;
     // "Ramp up".
     [[nodiscard]] static std::string waveform_name(engine::LfoWaveform waveform);
     // An envelope's settings likewise: times in seconds, the rest in percent.
-    [[nodiscard]] static std::string envelope_setting_name(EnvelopeSetting setting);
-    [[nodiscard]] static ControlSpec envelope_control(EnvelopeSetting setting);
-    [[nodiscard]] static double envelope_control_value(const engine::Modulator& envelope,
-                                                       EnvelopeSetting setting);
+    [[nodiscard]] static std::string setting_name(EnvelopeSetting setting);
+    [[nodiscard]] static ControlSpec setting_control(EnvelopeSetting setting);
+    [[nodiscard]] static double setting_value(const engine::Modulator& envelope,
+                                              EnvelopeSetting setting);
     // "Held", "Once", "Loop".
     [[nodiscard]] static std::string mode_name(engine::EnvelopeMode mode);
     // A step sequencer's settings likewise: its rate in Hz, the rest in percent.
-    [[nodiscard]] static std::string sequencer_setting_name(SequencerSetting setting);
-    [[nodiscard]] static ControlSpec sequencer_control(SequencerSetting setting);
-    [[nodiscard]] static double sequencer_control_value(const engine::Modulator& sequencer,
-                                                        SequencerSetting setting);
+    [[nodiscard]] static std::string setting_name(SequencerSetting setting);
+    [[nodiscard]] static ControlSpec setting_control(SequencerSetting setting);
+    [[nodiscard]] static double setting_value(const engine::Modulator& sequencer,
+                                              SequencerSetting setting);
     // A step's value, in percent from -100 to +100.
     [[nodiscard]] static ControlSpec step_control();
     // "Forward", "Backward", "There and back", "Random".
@@ -820,25 +814,22 @@ private:
     std::string change_modulator(const Target& target, engine::ModulatorId modulator,
                                  EditName name, Gesture gesture, Change&& change,
                                  std::optional<std::size_t> setting = std::nullopt);
-    // The same for what it does to its envelope's settings.
-    template <class Change>
-    std::string change_envelope(const Target& target, engine::ModulatorId envelope,
-                                EditName name, Gesture gesture, Change&& change);
-    // The same for what it does to its step sequencer's settings.
-    template <class Change>
-    std::string change_sequencer(const Target& target, engine::ModulatorId sequencer,
-                                 EditName name, Gesture gesture, Change&& change);
-    template <class Change>
-    std::string change_random(const Target& target, engine::ModulatorId random,
-                              EditName name, Gesture gesture, Change&& change);
+    // The same for what it does to a Modulator of one kind.
+    template <class Kind, class Change>
+    std::string change_kind(const Target& target, engine::ModulatorId modulator, EditName name,
+                            Gesture gesture, Change&& change);
+    // Sets one of the settings of a kind whose every setting is a number, clamped to what
+    // its control shows. A rate makes it run freely.
+    template <class Kind, class Setting>
+    std::string change_setting_of(const Target& target, engine::ModulatorId modulator,
+                                  Setting setting, double value, Gesture gesture);
+    // Adds what `make` does after the target's others, and selects it.
+    std::string add(const Target& target, const char* name,
+                    engine::ModulatorId (engine::Project::*make)(engine::ModulatorOwner));
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;
-    // The same for what it does to its LFO's settings.
-    template <class Change>
-    std::string change_lfo(const Target& target, engine::ModulatorId lfo, EditName name,
-                           Gesture gesture, Change&& change);
     // The target's Modulators; null if it is gone.
     [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.

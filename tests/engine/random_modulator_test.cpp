@@ -145,9 +145,9 @@ TEST_CASE("A random Modulator's settings are checked and set by modulation",
         CAPTURE(n);
         const EffectSetting& setting = modulator_settings(modulator.kind)[n];
         CHECK(modulator_setting(modulator, n) == Approx(setting.initial));
-        set_random_setting(*modulator.random(), n, 1.0e9);
+        set_modulator_setting(*modulator.random(), n, 1.0e9);
         CHECK(modulator_setting(modulator, n) == Approx(setting.max));
-        set_random_setting(*modulator.random(), n, std::numeric_limits<double>::quiet_NaN());
+        set_modulator_setting(*modulator.random(), n, std::numeric_limits<double>::quiet_NaN());
         CHECK(modulator_setting(modulator, n) == Approx(setting.min));
     }
 }

@@ -478,7 +478,7 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
     }
 }
 
-void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME
+void set_modulator_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME
 {
     switch (setting) {
     case LfoSetting::waveform:
@@ -505,7 +505,7 @@ void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENF
     }
 }
 
-void set_envelope_setting(Envelope& envelope, std::size_t setting, double value) noexcept
+void set_modulator_setting(Envelope& envelope, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME
 {
     constexpr double most = Envelope::max_seconds;
@@ -532,8 +532,8 @@ void set_envelope_setting(Envelope& envelope, std::size_t setting, double value)
     }
 }
 
-void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
-                                double value) noexcept EVENFLOW_REALTIME
+void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
+                           double value) noexcept EVENFLOW_REALTIME
 {
     switch (setting) {
     case StepSequencerSetting::rate:
@@ -553,7 +553,7 @@ void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
     }
 }
 
-void set_random_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME
 {
     switch (setting) {
@@ -577,7 +577,7 @@ void set_random_setting(RandomModulator& random, std::size_t setting, double val
     }
 }
 
-void set_follower_setting(Follower& follower, std::size_t setting, double value) noexcept
+void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME
 {
     switch (setting) {

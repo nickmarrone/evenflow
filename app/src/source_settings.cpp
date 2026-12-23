@@ -230,6 +230,25 @@ private:
     int column_ = 0;
 };
 
+// The control of a setting of the Modulator shown, with what moves it. `settings` are those
+// of its kind, as its view has them.
+template <class Shown, class Settings, class Setting>
+void add_number(Table& table, const Shown& shown, const Settings& settings, Setting setting)
+{
+    ModulationModel& model = table.model;
+    const auto id = shown.id;
+    table.number(ModulationModel::setting_name(setting), ModulationModel::setting_control(setting),
+                 ModulationModel::setting_value(shown.modulator, setting), tooltip(setting),
+                 [&model, target = shown.target, id, setting](double value, Gesture gesture) {
+                     return model.change_setting(target, id, setting, value, gesture);
+                 });
+    const auto place = std::ranges::find(settings, setting) - settings.begin();
+    table.moved(
+        shown.modulation[static_cast<std::size_t>(place)],
+        [setting](double now) { return ModulationModel::control_from_setting(setting, now); },
+        [&model, id, setting] { return model.click_setting(id, setting); });
+}
+
 void add_lfo(Table& table, const ModulationModel::LfoView& lfo, bool per_voice)
 {
     using enum ModulationModel::LfoSetting;
@@ -238,18 +257,7 @@ void add_lfo(Table& table, const ModulationModel::LfoView& lfo, bool per_voice)
     const auto target = lfo.target;
     const auto id = lfo.id;
     const auto number = [&](ModulationModel::LfoSetting setting) {
-        table.number(ModulationModel::lfo_setting_name(setting),
-                     ModulationModel::lfo_control(setting),
-                     ModulationModel::lfo_control_value(lfo.modulator, setting), tooltip(setting),
-                     [&model, target, id, setting](double value, Gesture gesture) {
-                         return model.set_lfo(target, id, setting, value, gesture);
-                     });
-        const auto place = std::ranges::find(ModulationModel::lfo_settings, setting)
-                           - ModulationModel::lfo_settings.begin();
-        table.moved(
-            lfo.modulation[static_cast<std::size_t>(place)],
-            [setting](double now) { return ModulationModel::lfo_control_from_setting(setting, now); },
-            [&model, id, setting] { return model.click_lfo_setting(id, setting); });
+        add_number(table, lfo, ModulationModel::lfo_settings, setting);
         // LFO-4: not every waveform takes them all.
         table.enable(ModulationModel::takes(settings, setting));
     };
@@ -328,24 +336,11 @@ void add_envelope(Table& table, const ModulationModel::EnvelopeView& envelope, b
                      return model.set_envelope_legato(target, id, on >= 0.5);
                  });
     table.enable(!per_voice);
-    for (std::size_t n = 0; n < ModulationModel::envelope_settings.size(); ++n) {
-        const auto setting = ModulationModel::envelope_settings[n];
+    for (const auto setting : ModulationModel::envelope_settings) {
         if (setting == delay || setting == release || setting == level) {
             table.column();
         }
-        table.number(ModulationModel::envelope_setting_name(setting),
-                     ModulationModel::envelope_control(setting),
-                     ModulationModel::envelope_control_value(envelope.modulator, setting),
-                     tooltip(setting),
-                     [&model, target, id, setting](double value, Gesture gesture) {
-                         return model.set_envelope(target, id, setting, value, gesture);
-                     });
-        table.moved(
-            envelope.modulation[n],
-            [setting](double now) {
-                return ModulationModel::envelope_control_from_setting(setting, now);
-            },
-            [&model, id, setting] { return model.click_envelope_setting(id, setting); });
+        add_number(table, envelope, ModulationModel::envelope_settings, setting);
     }
 }
 
@@ -357,21 +352,7 @@ void add_sequencer(Table& table, const ModulationModel::SequencerView& sequencer
     const auto target = sequencer.target;
     const auto id = sequencer.id;
     const auto number = [&](ModulationModel::SequencerSetting setting) {
-        table.number(ModulationModel::sequencer_setting_name(setting),
-                     ModulationModel::sequencer_control(setting),
-                     ModulationModel::sequencer_control_value(sequencer.modulator, setting),
-                     tooltip(setting),
-                     [&model, target, id, setting](double value, Gesture gesture) {
-                         return model.set_sequencer(target, id, setting, value, gesture);
-                     });
-        const auto place = std::ranges::find(ModulationModel::sequencer_settings, setting)
-                           - ModulationModel::sequencer_settings.begin();
-        table.moved(
-            sequencer.modulation[static_cast<std::size_t>(place)],
-            [setting](double now) {
-                return ModulationModel::sequencer_control_from_setting(setting, now);
-            },
-            [&model, id, setting] { return model.click_sequencer_setting(id, setting); });
+        add_number(table, sequencer, ModulationModel::sequencer_settings, setting);
     };
     table.toggle("Sync", settings.synced,
                  "Keeps the steps in step with the transport, each a note value or bars long",
@@ -419,21 +400,7 @@ void add_random(Table& table, const ModulationModel::RandomView& random, bool pe
     const auto target = random.target;
     const auto id = random.id;
     const auto number = [&](ModulationModel::RandomSetting setting) {
-        table.number(ModulationModel::random_setting_name(setting),
-                     ModulationModel::random_control(setting),
-                     ModulationModel::random_control_value(random.modulator, setting),
-                     tooltip(setting),
-                     [&model, target, id, setting](double value, Gesture gesture) {
-                         return model.set_random(target, id, setting, value, gesture);
-                     });
-        const auto place = std::ranges::find(ModulationModel::random_settings, setting)
-                           - ModulationModel::random_settings.begin();
-        table.moved(
-            random.modulation[static_cast<std::size_t>(place)],
-            [setting](double now) {
-                return ModulationModel::random_control_from_setting(setting, now);
-            },
-            [&model, id, setting] { return model.click_random_setting(id, setting); });
+        add_number(table, random, ModulationModel::random_settings, setting);
         // Glide and Step Size do nothing for some Characters, and say so.
         table.enable(ModulationModel::uses(settings.character, setting));
     };
@@ -508,7 +475,7 @@ void add_follower(Table& table, const ModulationModel::FollowerView& follower)
             [setting](double now) {
                 return ModulationModel::follower_control_from_setting(setting, now);
             },
-            [&model, id, setting] { return model.click_follower_setting(id, setting); });
+            [&model, id, setting] { return model.click_setting(id, setting); });
     };
     const auto list = [&](std::size_t setting, double chosen, const char* tip) {
         table.list(ModulationModel::follower_setting_name(setting),
@@ -599,7 +566,7 @@ void add_clip_modulation(Table& table, const ModulationModel::ClipModulationView
                 return model.set_setting(id, setting, value / 100.0, gesture);
             });
         table.moved(shown.modulation[n], units, [&model, id, setting] {
-            return model.click_clip_modulation_setting(id, setting);
+            return model.click_setting(id, setting);
         });
         table.column();
     }

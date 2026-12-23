@@ -155,7 +155,7 @@ TEST_CASE("A step sequencer's rate, direction, glide and randomness are set",
     Rig rig;
     REQUIRE(rig.modulation.add_step_sequencer(rig.target()).empty());
     const auto id = rig.sequencer().id;
-    REQUIRE(rig.modulation.set_sequencer(rig.target(), id, SequencerSetting::rate, 100.0).empty());
+    REQUIRE(rig.modulation.change_setting(rig.target(), id, SequencerSetting::rate, 100.0).empty());
     CHECK(rig.sequencer().settings().rate_hz == 40.0);
     CHECK_FALSE(rig.sequencer().settings().synced);
     REQUIRE(rig.modulation.set_sequencer_length(rig.target(), id, LfoCycle{.bars = 0, .note = 8})
@@ -173,24 +173,23 @@ TEST_CASE("A step sequencer's rate, direction, glide and randomness are set",
     CHECK(rig.sequencer().settings().direction == StepDirection::there_and_back);
     CHECK(ModulationModel::direction_name(StepDirection::there_and_back) == "There and back");
 
-    REQUIRE(rig.modulation.set_sequencer(rig.target(), id, SequencerSetting::glide, 40.0).empty());
+    REQUIRE(rig.modulation.change_setting(rig.target(), id, SequencerSetting::glide, 40.0).empty());
     CHECK(rig.sequencer().settings().glide == Approx(0.4));
     CHECK(rig.session.history().undo_name() == "Change Sequencer Glide");
     REQUIRE(
-        rig.modulation.set_sequencer(rig.target(), id, SequencerSetting::randomness, 150.0)
+        rig.modulation.change_setting(rig.target(), id, SequencerSetting::randomness, 150.0)
             .empty());
     CHECK(rig.sequencer().settings().randomness == 1.0);
-    CHECK(ModulationModel::sequencer_control_value(rig.sequencer().modulator,
-                                                   SequencerSetting::randomness)
-          == 100.0);
+    CHECK(ModulationModel::setting_value(rig.sequencer().modulator,
+                                         SequencerSetting::randomness) == 100.0);
 
     // Its settings can be mapped from another Modulator, but not from itself.
     REQUIRE(rig.modulation.add_lfo(rig.target()).empty());
     const auto lfo = rig.modulation.view().lfos.at(0).id;
     rig.modulation.start_mapping(ModulationSource{id});
-    CHECK_FALSE(rig.modulation.click_sequencer_setting(id, SequencerSetting::glide).empty());
+    CHECK_FALSE(rig.modulation.click_setting(id, SequencerSetting::glide).empty());
     rig.modulation.start_mapping(ModulationSource{lfo});
-    REQUIRE(rig.modulation.click_sequencer_setting(id, SequencerSetting::glide).empty());
+    REQUIRE(rig.modulation.click_setting(id, SequencerSetting::glide).empty());
     CHECK(rig.sequencer().modulation[1].modulated);
 
     // An LFO is not a step sequencer.

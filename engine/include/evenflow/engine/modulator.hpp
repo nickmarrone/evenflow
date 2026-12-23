@@ -249,18 +249,18 @@ struct RandomSetting {
 [[nodiscard]] double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept;
 // Sets one of an LFO's own settings from such a value: a list or a switch to its
 // nearest step. Level and Bias are the Modulator's.
-void set_lfo_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME;
+void set_modulator_setting(Lfo& lfo, std::size_t setting, double value) noexcept EVENFLOW_REALTIME;
 // The same for an envelope's.
-void set_envelope_setting(Envelope& envelope, std::size_t setting, double value) noexcept
+void set_modulator_setting(Envelope& envelope, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // And for a step sequencer's.
-void set_step_sequencer_setting(StepSequencer& sequencer, std::size_t setting,
-                                double value) noexcept EVENFLOW_REALTIME;
+void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
+                           double value) noexcept EVENFLOW_REALTIME;
 // And for a follower's.
-void set_follower_setting(Follower& follower, std::size_t setting, double value) noexcept
+void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // And for a random Modulator's.
-void set_random_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine
