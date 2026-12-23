@@ -163,7 +163,6 @@ The drawings are generated: `draw/frame.py` lays a window out at any size, `draw
 ```sh
 python3 docs/design/draw/build.py --check   # only measures
 python3 docs/design/draw/build.py ~/evenflow-drawings   # draws there, through FigCraft's command line
-python3 docs/design/draw/places.py          # every control of tests/ui/controls.md has a place
 ```
 
 The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures. Cables are not measured: they lie over the names, which is what their opacity is for. When the pictures are drawn, it also compares every two states of a kind on the grey sheet, point by point, and fails when they hardly differ.

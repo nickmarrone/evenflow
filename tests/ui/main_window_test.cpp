@@ -455,7 +455,8 @@ TEST_CASE("Without a screen to open a window on, the app says so and ends", "[ui
     CHECK_FALSE(std::filesystem::exists(folder.path() / ".config" / "Evenflow"));
 }
 
-TEST_CASE("The window answers within a frame while the engine plays", "[ui][UI-23][serial]")
+TEST_CASE("The window answers within a frame while the engine plays, in both layouts and Patch view",
+          "[ui][UI-23][TEST-12][serial]")
 {
 #ifdef NDEBUG
     constexpr std::chrono::milliseconds frame{50};
@@ -479,19 +480,38 @@ TEST_CASE("The window answers within a frame while the engine plays", "[ui][UI-2
     launch(app, {"Grid", "scene:1"});
     app.wait_until({"Grid", "slot:Audio 6, 1"}, "plays", is_on);
 
+    app.click({"Grid", "track:Audio 6"});
+    add_source(app, "LFO", "LFO 1");
+    app.click({"component:Source", "button:Map LFO 1"});
+    app.click({"Mixer", "Map Audio 6 volume"});
+    app.wait_for({"component:Source", "Destination 1"});
+
     // The app describes its window between two frames, so what a description
     // takes to come is what a click would wait.
-    std::vector<std::chrono::steady_clock::duration> waits;
-    for (int n = 0; n < 100; ++n) {
-        const auto asked = std::chrono::steady_clock::now();
-        REQUIRE_FALSE(app.look().parts().empty());
-        waits.push_back(std::chrono::steady_clock::now() - asked);
-        std::this_thread::sleep_for(std::chrono::milliseconds(7));
-    }
-    std::ranges::sort(waits);
-    const auto in_ms = [](auto wait) {
-        return std::chrono::duration<double, std::milli>(wait).count();
+    const auto measure = [&](const char* what) {
+        INFO(what);
+        std::vector<std::chrono::steady_clock::duration> waits;
+        for (int n = 0; n < 100; ++n) {
+            const auto asked = std::chrono::steady_clock::now();
+            REQUIRE_FALSE(app.look().parts().empty());
+            waits.push_back(std::chrono::steady_clock::now() - asked);
+            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+        }
+        std::ranges::sort(waits);
+        const auto in_ms = [](auto wait) {
+            return std::chrono::duration<double, std::milli>(wait).count();
+        };
+        INFO("median " << in_ms(waits[50]) << " ms, longest " << in_ms(waits.back()) << " ms");
+        CHECK(waits[94] < frame);
     };
-    INFO("median " << in_ms(waits[50]) << " ms, longest " << in_ms(waits.back()) << " ms");
-    CHECK(waits[94] < frame);
+    measure("Build");
+    app.click({"Transport", "Patch view"});
+    app.wait_for({"cable:L1 to Audio 6: Volume"});
+    measure("Build with Patch view");
+    app.click({"Transport", "button:Perform"});
+    wait_on(app, {"Transport", "button:Perform"});
+    measure("Perform with Patch view");
+    app.click({"Transport", "Patch view"});
+    app.wait_gone({"cable:L1 to Audio 6: Volume"});
+    measure("Perform");
 }

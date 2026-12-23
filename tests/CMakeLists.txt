@@ -330,6 +330,7 @@ if(EVENFLOW_WITH_JACK)
         ui/left_panel_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
+        ui/look_scenarios_test.cpp
         ui/lock_test.cpp
         ui/keyboard_test.cpp
         ui/perform_test.cpp
