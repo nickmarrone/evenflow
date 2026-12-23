@@ -18,10 +18,7 @@ namespace evenflow::engine {
 
 void check_settings(const Envelope& envelope)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
-    Envelope::describe(envelope, limits);
+    detail::check_for_project(envelope);
 }
 
 EnvelopePlayer::EnvelopePlayer(const Envelope& envelope) noexcept : envelope_(envelope) {}

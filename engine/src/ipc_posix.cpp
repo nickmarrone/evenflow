@@ -10,6 +10,8 @@
 
 #include <evenflow/engine/ipc.hpp>
 
+#include "process.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -27,7 +29,6 @@
 #include <unistd.h>
 
 #if defined(__APPLE__)
-#include <crt_externs.h>
 #if __has_include(<os/os_sync_wait_on_address.h>) && __has_include(<os/clock.h>)
 #include <os/clock.h>
 #include <os/os_sync_wait_on_address.h>
@@ -35,7 +36,6 @@
 #endif
 #else
 #include <semaphore.h>
-extern char** environ;
 #endif
 
 namespace evenflow::engine::ipc {
@@ -45,15 +45,6 @@ namespace {
 std::string error_text(int error)
 {
     return std::strerror(error);
-}
-
-char** process_environment()
-{
-#if defined(__APPLE__)
-    return *_NSGetEnviron();
-#else
-    return environ;
-#endif
 }
 
 } // namespace
@@ -366,7 +357,7 @@ ChildProcess ChildProcess::start(const std::filesystem::path& executable,
     posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     pid_t child = 0;
     const int error = ::posix_spawn(&child, storage[0].c_str(), &actions, nullptr, argv.data(),
-                                    process_environment());
+                                    detail::process_environment());
     posix_spawn_file_actions_destroy(&actions);
     if (error != 0) {
         throw IpcError("cannot start " + storage[0] + ": " + error_text(error));

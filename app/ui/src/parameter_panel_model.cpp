@@ -2,10 +2,11 @@
 
 #include <evenflow/app/parameter_panel_model.hpp>
 
+#include "plain_text.hpp"
+
 #include <evenflow/engine/plugin_parameters.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <exception>
 #include <sstream>
@@ -14,14 +15,6 @@
 namespace evenflow::app {
 
 namespace {
-
-std::string lower(std::string_view text)
-{
-    std::string result(text);
-    std::ranges::transform(result, result.begin(),
-                           [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return result;
-}
 
 std::vector<std::string> words_of(const std::string& text)
 {

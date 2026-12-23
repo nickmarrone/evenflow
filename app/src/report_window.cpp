@@ -7,6 +7,7 @@
 #include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/crash_report.hpp>
 
@@ -83,7 +84,7 @@ void ReportPage::resized()
 void ReportPage::show_report()
 {
     shown_ = report_text(report_, names_.getToggleState());
-    text_.setText(juce::String::fromUTF8(shown_.c_str()), false);
+    text_.setText(utf8(shown_), false);
 }
 
 void ReportPage::choose_file()

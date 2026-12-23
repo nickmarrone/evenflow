@@ -5,6 +5,7 @@
 #include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
+#include "track_text.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -89,11 +90,11 @@ private:
 
     void port_row(std::size_t index, const MidiPortSettingsModel::Row& port, int& y)
     {
-        const auto title = juce::String::fromUTF8(port.port.c_str());
+        const auto title = utf8(port.port);
         const int name_width = width_ - offset_width - 2 * switch_width;
         auto& name = make<juce::Label>(
             0, y, name_width, juce::String(),
-            juce::String::fromUTF8(port.port.c_str())
+            utf8(port.port)
                 + (port.connected ? "" : "   (not connected)"));
         if (!port.connected) {
             name.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
@@ -185,7 +186,7 @@ void MidiPortSettingsPage::refresh()
 
 void MidiPortSettingsPage::say(const std::string& message)
 {
-    note_.setText(juce::String::fromUTF8(message.c_str()), juce::dontSendNotification);
+    note_.setText(utf8(message), juce::dontSendNotification);
 }
 
 template <class Action>

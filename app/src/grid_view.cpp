@@ -7,6 +7,7 @@
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
 #include "slot_painter.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -48,11 +49,6 @@ std::optional<juce::Colour> colour_of_part(const std::optional<engine::Colour>& 
 {
     return colour ? std::optional(juce::Colour(colour->red, colour->green, colour->blue))
                   : std::nullopt;
-}
-
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
 }
 
 juce::String kind_of(const GridModel& model, std::size_t track)
@@ -285,14 +281,14 @@ public:
                 parts.push_back({.role = "timeline",
                                  .name = place.picture.name,
                                  .value = place.side.plays.empty() ? "nothing plays"
-                                                                   : text_of(place.side.plays),
+                                                                   : utf8(place.side.plays),
                                  .bounds = side_bounds(place)});
             }
             if (place.waiting) {
                 parts.push_back({.role = "next action",
                                  .name = place.picture.name,
-                                 .value = text_of(place.waiting->left) + " "
-                                          + text_of(place.waiting->coming),
+                                 .value = utf8(place.waiting->left) + " "
+                                          + utf8(place.waiting->coming),
                                  .bounds = waiting_bounds(place)});
             }
         }
@@ -349,15 +345,11 @@ public:
 
     void mouseDrag(const juce::MouseEvent& event) override
     {
-        if (owner_.drag_.kind != Drag::Kind::track) {
-            return;
+        if (owner_.goes_far_enough(Drag::Kind::track, event)) {
+            owner_.drag_.active = true;
+            owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
+            repaint();
         }
-        if (!owner_.drag_.active && event.getDistanceFromDragStart() < drag_threshold) {
-            return;
-        }
-        owner_.drag_.active = true;
-        owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
-        repaint();
     }
 
     void mouseUp(const juce::MouseEvent& event) override
@@ -412,7 +404,7 @@ private:
         g.fillRect(x + 1.0F, y + 3.0F, 6.0F, 2.0F);
         g.setFont(parts::font(owner_.large() ? 17.0F : look::usual_text,
                               parts::Weight::semi_bold));
-        g.drawText(plays ? text_of(place.side.plays) : juce::String("-"),
+        g.drawText(plays ? utf8(place.side.plays) : juce::String("-"),
                    area.withTrimmedLeft(25).withTrimmedRight(3), juce::Justification::centredLeft,
                    true);
     }
@@ -431,16 +423,16 @@ private:
         }
         g.setColour(parts::to_juce(look::ink));
         g.setFont(parts::font(20.0F, parts::Weight::bold));
-        g.drawText(text_of(place.waiting->left), area.removeFromTop(24),
+        g.drawText(utf8(place.waiting->left), area.removeFromTop(24),
                    juce::Justification::centredLeft, false);
         g.setFont(parts::font(15.0F));
-        g.drawText(text_of(place.waiting->coming), area, juce::Justification::centredLeft, true);
+        g.drawText(utf8(place.waiting->coming), area, juce::Justification::centredLeft, true);
     }
 
     [[nodiscard]] parts::HeadPicture picture_of(std::size_t track) const
     {
         parts::HeadPicture picture;
-        picture.name = text_of(owner_.model_.track_name(track));
+        picture.name = utf8(owner_.model_.track_name(track));
         picture.colour = owner_.model_.track_colour(track).value_or(look::muted);
         picture.selected = owner_.model_.is_track_selected(track);
         return picture;
@@ -533,7 +525,7 @@ public:
         const std::size_t count = drag.clips.count();
         paint_ghost(g, point, parts::to_juce(look::muted),
                     "+ " + (count > 1 ? juce::String(count) + " clips"
-                                      : text_of(first.midi_clip ? first.midi_clip->name
+                                      : utf8(first.midi_clip ? first.midi_clip->name
                                                              : first.clip->name)));
     }
 
@@ -553,10 +545,10 @@ public:
                 const auto slot = model.slot(track, scene);
                 PaintedPart part;
                 part.role = "slot";
-                part.name = text_of(model.track_name(track)) + ", "
-                            + text_of(model.scene_label(scene));
+                part.name = utf8(model.track_name(track)) + ", "
+                            + utf8(model.scene_label(scene));
                 if (slot.filled) {
-                    part.value = text_of(slot.name) + (slot.offline ? " (offline)" : "");
+                    part.value = utf8(slot.name) + (slot.offline ? " (offline)" : "");
                     if (slot.launch_mode != engine::LaunchMode::trigger) {
                         part.value << ", " << juce::String(launch_mode_name(slot.launch_mode));
                     }
@@ -654,10 +646,7 @@ public:
 
     void mouseDrag(const juce::MouseEvent& event) override
     {
-        if (owner_.drag_.kind != Drag::Kind::clip) {
-            return;
-        }
-        if (!owner_.drag_.active && event.getDistanceFromDragStart() < drag_threshold) {
+        if (!owner_.goes_far_enough(Drag::Kind::clip, event)) {
             return;
         }
         if (!owner_.drag_.active) {
@@ -730,12 +719,12 @@ public:
         for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
             parts::ScenePicture picture;
             picture.number = juce::String(scene + 1);
-            picture.name = text_of(model.scene_name(scene));
-            picture.time = text_of(model.scene_time_label(scene));
+            picture.name = utf8(model.scene_name(scene));
+            picture.time = utf8(model.scene_time_label(scene));
             picture.colour = model.scene_colour(scene);
             picture.plays = model.scene_plays(scene);
             picture.waits = model.scene_pending(scene);
-            picture.left = text_of(model.scene_pending_left(scene));
+            picture.left = utf8(model.scene_pending_left(scene));
             picture.selected = selection.kind == GridModel::Selection::Kind::scene
                                && selection.scene == scene;
             pictures.push_back(std::move(picture));
@@ -801,9 +790,9 @@ public:
         for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
             PaintedPart part;
             part.role = "scene";
-            part.name = text_of(model.scene_label(scene));
-            part.value = text_of(model.scene_name(scene));
-            if (const auto time = text_of(model.scene_time_label(scene)); time.isNotEmpty()) {
+            part.name = utf8(model.scene_label(scene));
+            part.value = utf8(model.scene_name(scene));
+            if (const auto time = utf8(model.scene_time_label(scene)); time.isNotEmpty()) {
                 part.value << (part.value.isEmpty() ? "" : ", ") << time;
             }
             part.bounds = bounds_of(scene);
@@ -850,15 +839,11 @@ public:
 
     void mouseDrag(const juce::MouseEvent& event) override
     {
-        if (owner_.drag_.kind != Drag::Kind::scene) {
-            return;
+        if (owner_.goes_far_enough(Drag::Kind::scene, event)) {
+            owner_.drag_.active = true;
+            owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
+            repaint();
         }
-        if (!owner_.drag_.active && event.getDistanceFromDragStart() < drag_threshold) {
-            return;
-        }
-        owner_.drag_.active = true;
-        owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
-        repaint();
     }
 
     void mouseUp(const juce::MouseEvent& event) override
@@ -1272,7 +1257,7 @@ void GridView::show_overview()
 {
     std::vector<GridOverview::Track> tracks;
     for (std::size_t n = 0; n < model_.track_count() && !model_.is_return(n); ++n) {
-        tracks.push_back({.name = text_of(model_.track_name(n)),
+        tracks.push_back({.name = utf8(model_.track_name(n)),
                           .colour = colour_or(model_.track_colour(n), parts::to_juce(look::muted)),
                           .group = model_.is_group(n),
                           .plays = model_.track_plays(n),
@@ -1472,12 +1457,12 @@ void GridView::name_buttons()
     // What a screen reader says of them follows the track's name.
     for (const auto& [id, button] : stop_buttons_) {
         if (const auto track = model_.track_position(id)) {
-            button->show(text_of(model_.track_name(*track)), model_.is_track_selected(*track));
+            button->show(utf8(model_.track_name(*track)), model_.is_track_selected(*track));
         }
     }
     for (const auto& [id, button] : back_buttons_) {
         if (const auto track = model_.track_position(id)) {
-            button->show(text_of(model_.track_name(*track)), model_.side(*track), large());
+            button->show(utf8(model_.track_name(*track)), model_.side(*track), large());
         }
     }
     if (const bool any = model_.any_can_go_back(); any != all_back_.isVisible()) {
@@ -1486,7 +1471,7 @@ void GridView::name_buttons()
     }
     for (const auto& [id, button] : fold_buttons_) {
         if (const auto track = model_.track_position(id)) {
-            button->show(text_of(model_.track_name(*track)), model_.is_folded(*track),
+            button->show(utf8(model_.track_name(*track)), model_.is_folded(*track),
                          model_.is_track_selected(*track));
         }
     }
@@ -1668,6 +1653,12 @@ void GridView::drag_scroll()
 }
 
 // ---- Dragging ----------------------------------------------------------------
+
+bool GridView::goes_far_enough(Drag::Kind kind, const juce::MouseEvent& event) const
+{
+    return drag_.kind == kind
+           && (drag_.active || event.getDistanceFromDragStart() >= drag_threshold);
+}
 
 void GridView::end_drag()
 {
@@ -2039,7 +2030,7 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         const engine::SceneId scene = model_.scene_id(selected.scene);
         const bool filled = selected.kind == Kind::clip;
         const bool midi = model_.is_midi_track(selected.track);
-        if (filled) {
+        const auto add_launch = [&] {
             menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
                              view.model_.launch(cell.track, cell.scene);
                          }));
@@ -2048,6 +2039,9 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                                  view.model_.cancel_launch(cell.track);
                              }));
             }
+        };
+        if (filled) {
+            add_launch();
             menu.addItem("Rename clip...", [self, track, scene] {
                 if (self != nullptr) {
                     self->begin_rename({RenameTarget::Kind::clip, track, scene});
@@ -2108,14 +2102,7 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         }
         if (model_.is_group(selected.track)) {
             // It has no clips (GRP-3), but launches those of its tracks (GRP-6).
-            menu.addItem("Launch", with_slot(track, scene, [](GridView& view, Cell cell) {
-                             view.model_.launch(cell.track, cell.scene);
-                         }));
-            if (model_.slot(selected.track, selected.scene).pending) {
-                menu.addItem("Cancel launch", with_slot(track, scene, [](GridView& view, Cell cell) {
-                                 view.model_.cancel_launch(cell.track);
-                             }));
-            }
+            add_launch();
             break;
         }
         if (!filled) {
@@ -2253,7 +2240,7 @@ std::optional<PaintedPart> GridView::selected_part() const
     const auto selection = model_.selection();
     // Of several tracks it is the one whose chain is shown.
     const juce::String track = selection.kind == GridModel::Selection::Kind::track
-                                   ? text_of(model_.track_name(selection.track))
+                                   ? utf8(model_.track_name(selection.track))
                                    : juce::String();
     std::optional<PaintedPart> found;
     const auto look_in = [&](const juce::Component& in, const PaintsParts& painter) {

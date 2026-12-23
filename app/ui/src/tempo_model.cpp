@@ -2,6 +2,8 @@
 
 #include <evenflow/app/tempo_model.hpp>
 
+#include "plain_text.hpp"
+
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/timeline_layout.hpp>
 
@@ -40,15 +42,6 @@ std::string text_of(const TempoChange& change)
 std::string text_of(const SignatureChange& change)
 {
     return time_signature_name(change.signature);
-}
-
-std::string_view trimmed(std::string_view text)
-{
-    const auto first = text.find_first_not_of(' ');
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    return text.substr(first, text.find_last_not_of(' ') - first + 1);
 }
 
 std::optional<std::int32_t> whole(std::string_view text)

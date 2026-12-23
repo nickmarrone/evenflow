@@ -349,6 +349,18 @@ protected:
     [[nodiscard]] ChainModel& model() const { return owner_.model_; }
     [[nodiscard]] ModulationModel& modulation() const { return owner_.modulation_; }
     void done(std::string message) { owner_.done(std::move(message)); }
+    // Puts what `action` does to `box` in its menu, while the box is there.
+    template <class Box, class Action>
+    static void add_action(Box& box, juce::PopupMenu& menu, const juce::String& text,
+                           bool enabled, Action action)
+    {
+        menu.addItem(text, enabled, false,
+                     [self = juce::Component::SafePointer<Box>(&box), action] {
+                         if (self != nullptr) {
+                             self->done(action(*self));
+                         }
+                     });
+    }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
     void show_parameters(engine::DeviceId device, const std::string& title)
     {
@@ -1756,6 +1768,31 @@ private:
     std::array<bool, engine::ParametricEqSetting::band_count> on_{};
 };
 
+// Puts the buttons of a card's head side by side, from its right end.
+class HeadRow {
+public:
+    HeadRow(const juce::Component& card, bool open)
+        : open_(open), left_(card.getLocalBounds()
+                                 .removeFromTop(card_head_height)
+                                 .withTrimmedRight(36)
+                                 .reduced(0, 3))
+    {
+    }
+    // `before` is the room before it. A folded card shows none.
+    void put(juce::Component& part, int width, bool shown, int before)
+    {
+        part.setVisible(open_ && shown);
+        if (open_ && shown) {
+            part.setBounds(left_.removeFromRight(width));
+            left_.removeFromRight(before);
+        }
+    }
+
+private:
+    bool open_;
+    juce::Rectangle<int> left_;
+};
+
 // The card of an Instrument or an effect, a plugin or one of Evenflow's own (UI-81..UI-83).
 class DeviceBox final : public Card {
 public:
@@ -1911,19 +1948,12 @@ public:
             further_.place_fold(plan.folds.back());
         }
         // The head, from its right end.
-        auto head = getLocalBounds().removeFromTop(card_head_height).withTrimmedRight(36).reduced(0, 3);
-        const auto put = [&](juce::Component& part, int width, bool shown, int before) {
-            part.setVisible(open && shown);
-            if (open && shown) {
-                part.setBounds(head.removeFromRight(width));
-                head.removeFromRight(before);
-            }
-        };
-        put(menu_, menu_width, true, 4);
-        put(presets_, presets_width, true, gap);
-        put(state_b_, state_width, true, 0);
-        put(state_a_, state_width, true, gap);
-        put(replace_, replace_width, instrument_, gap);
+        HeadRow head(*this, open);
+        head.put(menu_, menu_width, true, 4);
+        head.put(presets_, presets_width, true, gap);
+        head.put(state_b_, state_width, true, 0);
+        head.put(state_a_, state_width, true, gap);
+        head.put(replace_, replace_width, instrument_, gap);
         face_.keep_head(open ? head_width() : 0);
 
         auto column = rectangle(plan.buttons);
@@ -2176,13 +2206,8 @@ private:
     void show_menu()
     {
         juce::PopupMenu menu;
-        const juce::Component::SafePointer<DeviceBox> self(this);
         const auto add = [&](const juce::String& text, bool enabled, auto action) {
-            menu.addItem(text, enabled, false, [self, action] {
-                if (self != nullptr) {
-                    self->done(action(*self));
-                }
-            });
+            add_action(*this, menu, text, enabled, action);
         };
         add("Copy to the other state", true, [](DeviceBox& box) {
             return box.model().copy_to_other_state(box.target_, box.device_);
@@ -2881,17 +2906,10 @@ public:
     {
         const bool open = !folded_;
         face_.setBounds(getLocalBounds());
-        auto head = getLocalBounds().removeFromTop(card_head_height).withTrimmedRight(36).reduced(0, 3);
-        const auto put = [&](juce::Component& part, int width, bool shown, int before) {
-            part.setVisible(open && shown);
-            if (open && shown) {
-                part.setBounds(head.removeFromRight(width));
-                head.removeFromRight(before);
-            }
-        };
-        put(menu_, menu_width, true, 4);
-        put(presets_, presets_width, true, gap);
-        put(replace_, replace_width, instrument_, gap);
+        HeadRow head(*this, open);
+        head.put(menu_, menu_width, true, 4);
+        head.put(presets_, presets_width, true, gap);
+        head.put(replace_, replace_width, instrument_, gap);
         face_.keep_head(open ? head_width() : 0);
         auto column = rectangle(plan.buttons);
         open_.setVisible(open);
@@ -2992,13 +3010,8 @@ private:
     void show_menu()
     {
         juce::PopupMenu menu;
-        const juce::Component::SafePointer<StackBox> self(this);
         const auto add = [&](const juce::String& text, bool enabled, auto action) {
-            menu.addItem(text, enabled, false, [self, action] {
-                if (self != nullptr) {
-                    self->done(action(*self));
-                }
-            });
+            add_action(*this, menu, text, enabled, action);
         };
         // Puts what a Stack with one Layer holds back into the chain (STK-2).
         add("Unstack", layers_.size() == 1, [](StackBox& box) {
@@ -3633,7 +3646,7 @@ void ChainView::show_plugins(juce::Component& under, const ChainModel::Target& t
         const bool current = !current_id.empty() && choice.id == current_id;
         // A plugin may be installed in both formats, under one name.
         const bool clap = choice.format == engine::PluginFormat::clap;
-        menu.addItem(juce::String::fromUTF8(choice.name.c_str()) + (clap ? " (CLAP)" : " (VST3)"),
+        menu.addItem(utf8(choice.name) + (clap ? " (CLAP)" : " (VST3)"),
                      true, current, [self, target, choice, chosen] {
                          if (self != nullptr) {
                              self->done(chosen(target, choice));

@@ -13,10 +13,7 @@ namespace evenflow::engine {
 
 void check_settings(const Follower& follower)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
-    Follower::describe(follower, limits);
+    detail::check_for_project(follower);
 }
 
 double follower_scaled(const Follower& follower, double level) noexcept EVENFLOW_REALTIME

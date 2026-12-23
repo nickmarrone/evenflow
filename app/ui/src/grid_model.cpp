@@ -5,6 +5,8 @@
 
 #include "timeline_loop.hpp"
 
+#include "positions.hpp"
+
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/audio_file.hpp>
@@ -751,42 +753,22 @@ engine::SceneId GridModel::scene_id(std::size_t scene) const
 
 std::vector<engine::TrackId> GridModel::track_ids() const
 {
-    std::vector<engine::TrackId> ids;
-    ids.reserve(project_.tracks().size());
-    for (const engine::Track& track : project_.tracks()) {
-        ids.push_back(track.id);
-    }
-    return ids;
+    return ids_of(project_.tracks());
 }
 
 std::vector<engine::SceneId> GridModel::scene_ids() const
 {
-    std::vector<engine::SceneId> ids;
-    ids.reserve(project_.scenes().size());
-    for (const engine::Scene& scene : project_.scenes()) {
-        ids.push_back(scene.id);
-    }
-    return ids;
+    return ids_of(project_.scenes());
 }
 
 std::optional<std::size_t> GridModel::track_position(engine::TrackId track) const
 {
-    const auto& tracks = project_.tracks();
-    const auto found = std::ranges::find(tracks, track, &engine::Track::id);
-    if (found == tracks.end()) {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(found - tracks.begin());
+    return position_of(project_.tracks(), track);
 }
 
 std::optional<std::size_t> GridModel::scene_position(engine::SceneId scene) const
 {
-    const auto& scenes = project_.scenes();
-    const auto found = std::ranges::find(scenes, scene, &engine::Scene::id);
-    if (found == scenes.end()) {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(found - scenes.begin());
+    return position_of(project_.scenes(), scene);
 }
 
 std::optional<engine::Colour> GridModel::track_colour(std::size_t track) const

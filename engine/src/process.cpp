@@ -176,8 +176,6 @@ ProcessOutcome run_process(const std::filesystem::path& executable,
 
 #else
 
-namespace {
-
 char** process_environment()
 {
 #ifdef __APPLE__
@@ -186,8 +184,6 @@ char** process_environment()
     return environ;
 #endif
 }
-
-} // namespace
 
 ProcessOutcome run_process(const std::filesystem::path& executable,
                            const std::vector<std::filesystem::path>& arguments,

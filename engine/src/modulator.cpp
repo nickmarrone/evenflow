@@ -352,9 +352,7 @@ std::string modulator_stem(const ModulatorKind& kind, bool projects)
 
 void check_settings(const Modulator& modulator)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
+    const auto limits = detail::project_limits();
     Modulator::describe(modulator, limits);
     if (modulator.name.empty()) {
         throw std::invalid_argument("Project: a Modulator has a name");

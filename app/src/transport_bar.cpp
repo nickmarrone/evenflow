@@ -2,6 +2,8 @@
 
 #include "transport_bar.hpp"
 #include "parts.hpp"
+#include "tempo_controls.hpp"
+#include "track_text.hpp"
 #include <evenflow/app/look.hpp>
 
 #include <evenflow/app/status_text.hpp>
@@ -29,16 +31,8 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
                            juce::MenuBarModel& menu)
     : engine_(engine), session_(session), project_(session.project()), grid_(grid),
       transport_(engine.transport()), menus_(&menu),
-      tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
-              .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
-              .default_value = engine::Tempo{}.bpm(),
-              .unit = "BPM",
-              .decimals = 2}),
-      numerator_({.min = engine::TimeSignature::min_numerator,
-                  .max = engine::TimeSignature::max_numerator,
-                  .default_value = static_cast<double>(engine::TimeSignature{}.numerator),
-                  .unit = "",
-                  .decimals = 0}),
+      tempo_(tempo_control()),
+      numerator_(beats_control()),
       metronome_volume_({.min = 0.0,
                          .max = 100.0,
                          .default_value = engine::Metronome::default_volume * 100.0,
@@ -167,7 +161,7 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     for (std::size_t i = 0; i < quantizations_.size(); ++i) {
         const std::string name = launch_quantization_name(quantizations_[i]);
         // ComboBox ids start at 1.
-        quantization_.addItem(juce::String::fromUTF8(name.c_str()), static_cast<int>(i) + 1);
+        quantization_.addItem(utf8(name), static_cast<int>(i) + 1);
     }
     quantization_.setTooltip("Global launch quantization");
     quantization_.on_choice = [this] {

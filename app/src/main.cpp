@@ -36,6 +36,7 @@
 #include "window_probe.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "parts_sheet.hpp"
+#include "track_text.hpp"
 #endif
 #endif
 
@@ -330,8 +331,7 @@ public:
         }
         for (const ControlModulation::From& from : modulation.sources) {
             juce::PopupMenu::Item item(juce::String(from.tag) + "  "
-                                       + juce::String::fromUTF8(
-                                           modulation_model_.name_of(from.source).c_str())
+                                       + utf8(modulation_model_.name_of(from.source))
                                        + (from.range ? " (Range)" : " (Offset)"));
             item.setColour(parts::to_juce(look::source_colour(from.kind)))
                 .setAction([self, source = from.source] {
@@ -1210,7 +1210,7 @@ public:
     void show_title()
     {
         const auto title =
-            juce::String::fromUTF8(session_.title().c_str()) + " - " + application_name;
+            utf8(session_.title()) + " - " + application_name;
         setName(title);
         setTitle(title); // for screen readers
     }
@@ -2277,7 +2277,7 @@ private:
                         juce::MessageBoxOptions()
                             .withIconType(juce::MessageBoxIconType::QuestionIcon)
                             .withTitle("Save changes?")
-                            .withMessage("The Project \"" + juce::String::fromUTF8(title.c_str())
+                            .withMessage("The Project \"" + utf8(title)
                                          + "\" has changes that are not saved.")
                             .withButton("Save", 1)
                             .withButton("Don't save", 2)
@@ -2300,7 +2300,7 @@ private:
                         juce::MessageBoxOptions()
                             .withIconType(juce::MessageBoxIconType::QuestionIcon)
                             .withTitle("Save over the older document?")
-                            .withMessage("The Project \"" + juce::String::fromUTF8(title.c_str())
+                            .withMessage("The Project \"" + utf8(title)
                                          + "\" was saved by an older version of Evenflow "
                                            "(document version " + juce::String(from_version)
                                          + "). Saving writes it in the current format, which "

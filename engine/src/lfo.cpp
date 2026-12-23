@@ -17,10 +17,7 @@ namespace evenflow::engine {
 
 void check_settings(const Lfo& lfo)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
-    Lfo::describe(lfo, limits);
+    detail::check_for_project(lfo);
 }
 
 double bent(double output, double curve) noexcept EVENFLOW_REALTIME

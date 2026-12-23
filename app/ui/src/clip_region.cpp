@@ -2,6 +2,8 @@
 
 #include <evenflow/app/clip_region.hpp>
 
+#include "plain_text.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -14,17 +16,6 @@ namespace evenflow::app::clip_region {
 namespace {
 
 using engine::Tick;
-
-std::string_view trimmed(std::string_view text)
-{
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
 
 bool all_digits(std::string_view text)
 {

@@ -7,6 +7,7 @@
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/path_text.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -35,6 +36,13 @@ inline std::string display_name(const std::filesystem::path& path)
 {
     fail(path, "has " + std::to_string(channels)
                    + " channels. Evenflow imports mono and stereo files only.");
+}
+
+// Whether the bytes at `b` are the name `tag`, of a chunk or a page.
+[[nodiscard]] inline bool tag_is(const std::uint8_t* b, std::string_view tag) noexcept
+{
+    return std::equal(tag.begin(), tag.end(), b,
+                      [](char c, std::uint8_t x) { return static_cast<std::uint8_t>(c) == x; });
 }
 
 // A floating-point sample of a file as Evenflow holds it. One that is no number, is

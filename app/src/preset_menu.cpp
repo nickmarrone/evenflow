@@ -2,6 +2,8 @@
 
 #include "preset_menu.hpp"
 
+#include "track_text.hpp"
+
 #include <memory>
 #include <utility>
 
@@ -10,11 +12,6 @@ namespace evenflow::app {
 namespace {
 
 using Owner = juce::Component::SafePointer<juce::Component>;
-
-juce::String text(const std::string& utf8)
-{
-    return juce::String::fromUTF8(utf8.c_str());
-}
 
 void ask_name(const Owner& owner, PresetsModel& model, const PresetsModel::Subject& subject,
               const PresetDone& done)
@@ -41,7 +38,7 @@ void ask_name(const Owner& owner, PresetsModel& model, const PresetsModel::Subje
             const auto options = juce::MessageBoxOptions()
                                      .withIconType(juce::MessageBoxIconType::QuestionIcon)
                                      .withTitle("Replace the preset?")
-                                     .withMessage("There is a preset \"" + text(name)
+                                     .withMessage("There is a preset \"" + utf8(name)
                                                   + "\" already. Saving replaces it.")
                                      .withButton("Replace", 1)
                                      .withButton("Cancel", 0);
@@ -63,7 +60,7 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
     juce::PopupMenu menu;
     juce::PopupMenu built_in;
     for (const std::string& name : model.built_in_for(subject)) {
-        built_in.addItem(text(name), [safe, &model, subject, done, name] {
+        built_in.addItem(utf8(name), [safe, &model, subject, done, name] {
             if (safe != nullptr) {
                 done(model.load_built_in(subject, name));
             }
@@ -74,7 +71,7 @@ void show_presets(juce::Component& under, juce::Component& owner, PresetsModel& 
     }
     for (const engine::PresetEntry& entry : model.presets_for(subject)) {
         const bool readable = entry.unreadable.empty();
-        menu.addItem(text(readable ? entry.name : entry.name + ": " + entry.unreadable), readable,
+        menu.addItem(utf8(readable ? entry.name : entry.name + ": " + entry.unreadable), readable,
                      false, [safe, &model, subject, done, name = entry.name] {
                          if (safe != nullptr) {
                              done(model.load(subject, name));
@@ -113,7 +110,7 @@ void add_preset_menu(juce::PopupMenu& menu, juce::Component& owner, PresetsModel
         juce::PopupMenu names;
         juce::PopupMenu built_in;
         for (const std::string& name : group.built_in) {
-            built_in.addItem(text(name), [safe, &model, target, done, kind = group.kind, name] {
+            built_in.addItem(utf8(name), [safe, &model, target, done, kind = group.kind, name] {
                 if (safe != nullptr) {
                     done(model.add_built_in(target, kind, name));
                 }
@@ -123,14 +120,14 @@ void add_preset_menu(juce::PopupMenu& menu, juce::Component& owner, PresetsModel
             names.addSubMenu("Evenflow", built_in);
         }
         for (const engine::PresetEntry& entry : group.presets) {
-            names.addItem(text(entry.name),
+            names.addItem(utf8(entry.name),
                           [safe, &model, target, done, kind = group.kind, name = entry.name] {
                               if (safe != nullptr) {
                                   done(model.add(target, kind, name));
                               }
                           });
         }
-        all.addSubMenu(text(group.name), names);
+        all.addSubMenu(utf8(group.name), names);
     }
     if (all.getNumItems() > 0) {
         menu.addSubMenu("From Preset", all);

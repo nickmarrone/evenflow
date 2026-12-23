@@ -6,6 +6,7 @@
 #include "keyboard_focus.hpp"
 #include "modulated_control.hpp"
 #include "parts.hpp"
+#include "track_text.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/look.hpp>
@@ -32,11 +33,6 @@ constexpr float name_size = 16.0F;
 constexpr float value_size = 18.0F;
 constexpr int groove_height = 8;
 constexpr int release_width = 72;
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 void paint_tile(juce::Graphics& g, const juce::Component& of, bool over)
 {

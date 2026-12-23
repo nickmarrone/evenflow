@@ -3,6 +3,7 @@
 #include "patch_view.hpp"
 
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 
@@ -23,11 +24,6 @@ constexpr int drag_from = 4;
 constexpr int label_height = 26;
 constexpr int label_gap = 8;
 constexpr int label_ends = 50; // its plug and the sign after its name
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 juce::Rectangle<float> around(juce::Point<int> at, float size)
 {

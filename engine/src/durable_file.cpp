@@ -28,13 +28,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-void notify(const DurableObserver& observer, DurableStep step, const fs::path& path)
-{
-    if (observer) {
-        observer(step, path);
-    }
-}
-
 // The folder holding `path`: its parent, or the current folder for a bare name.
 fs::path folder_of(const fs::path& path)
 {

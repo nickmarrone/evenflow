@@ -946,7 +946,7 @@ void MixerView::show_state()
         }
         const auto view = model_.strip(*position);
         Strip& strip = *strips_[n];
-        const auto name = juce::String::fromUTF8(view.name.c_str());
+        const auto name = utf8(view.name);
         name_controls(strip, name);
         const ControlModulation pan = view.pan_modulation.in_units(
             [](double at) { return MixerModel::control_from_pan(at); });

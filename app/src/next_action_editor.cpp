@@ -5,6 +5,7 @@
 #include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/clip_region.hpp>
 
@@ -117,7 +118,7 @@ void NextActionEditor::show_choice(ChoiceBox& box, const engine::NextAction::Cho
 {
     juce::StringArray names;
     for (const auto& item : items_) {
-        names.add(juce::String::fromUTF8(item.name.c_str()));
+        names.add(utf8(item.name));
     }
     const auto found = std::ranges::find(items_, choice, &GridModel::NextChoiceItem::choice);
     if (found != items_.end()) {

@@ -5,6 +5,7 @@
 #include "keyboard_focus.hpp"
 #include "look_and_feel.hpp"
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 
@@ -18,8 +19,6 @@ constexpr int margin = 6;
 constexpr int field_height = 30;
 constexpr int row_height = 26;
 constexpr int most_rows = 10; // in sight
-
-juce::String text(const std::string& utf8) { return juce::String::fromUTF8(utf8.c_str()); }
 
 } // namespace
 
@@ -149,7 +148,7 @@ juce::String FindPanel::getNameForRow(int row)
         return {};
     }
     const Found& one = found_[static_cast<std::size_t>(row)];
-    return text(one.name + ", " + one.what + (one.where.empty() ? "" : ", " + one.where));
+    return utf8(one.name + ", " + one.what + (one.where.empty() ? "" : ", " + one.where));
 }
 
 void FindPanel::paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool chosen)
@@ -165,14 +164,14 @@ void FindPanel::paintListBoxItem(int row, juce::Graphics& g, int width, int heig
     auto area = juce::Rectangle<int>(width, height).reduced(8, 0);
     g.setFont(parts::font(look::smallest_text));
     g.setColour(parts::to_juce(chosen ? look::ink_on_light : look::muted));
-    g.drawText(text(one.what), area.removeFromRight(76), juce::Justification::centredRight, true);
+    g.drawText(utf8(one.what), area.removeFromRight(76), juce::Justification::centredRight, true);
     area.removeFromRight(8);
     const auto name_font = parts::font(look::usual_text, parts::Weight::semi_bold);
-    const auto name = text(one.name);
+    const auto name = utf8(one.name);
     const int name_width =
         std::min(area.getWidth(), static_cast<int>(parts::width_of(name, name_font)) + 12);
     auto name_area = area.removeFromLeft(name_width);
-    g.drawText(text(one.where), area, juce::Justification::centredLeft, true);
+    g.drawText(utf8(one.where), area, juce::Justification::centredLeft, true);
     g.setFont(name_font);
     g.setColour(parts::to_juce(chosen ? look::ink_on_light : look::ink));
     g.drawText(name, name_area, juce::Justification::centredLeft, true);
