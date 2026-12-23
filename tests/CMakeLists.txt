@@ -209,6 +209,7 @@ add_executable(evenflow_tests
     engine/problem_test.cpp
     engine/project_file_test.cpp
     engine/project_snapshot_test.cpp
+    engine/timeline_project_test.cpp
     engine/project_test.cpp
     engine/quantized_launch_test.cpp
     engine/track_launch_test.cpp
@@ -330,6 +331,7 @@ if(EVENFLOW_WITH_JACK)
         ui/left_panel_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
+        ui/look_scenarios_test.cpp
         ui/lock_test.cpp
         ui/keyboard_test.cpp
         ui/perform_test.cpp
@@ -422,7 +424,7 @@ set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
 
 # Every requirement and acceptance scenario of a milestone must say what checks
 # it in the milestone's coverage.md, and the tests it names must be there.
-foreach(milestone IN ITEMS m1 m2 look)
+foreach(milestone IN ITEMS m1 m2 look m3)
     add_test(NAME spec.coverage.${milestone}
         COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             "-DMILESTONE=${milestone}"

@@ -361,7 +361,7 @@ struct Played {
     {
         const ClipId clip = project.create_midi_clip(keys, 0).id;
         for (const MidiNote& each : notes) {
-            project.add_midi_note(keys, 0, each);
+            project.add_midi_note(project.clip_at(keys, 0), each);
         }
         engine.update(project);
         REQUIRE(engine.launch_clip(keys, clip));

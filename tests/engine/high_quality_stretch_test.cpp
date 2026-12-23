@@ -114,7 +114,7 @@ struct HighQuality {
         project.set_launch_quantization(LaunchQuantization::none());
         const auto file = sources.write("bar.wav", float_wav_file(rate, {source}));
         clip = project.import_audio_clip(track, 0, file, true).id;
-        project.set_clip_stretch_mode(track, 0, StretchMode::high_quality);
+        project.set_clip_stretch_mode(project.clip_at(track, 0), StretchMode::high_quality);
         engine.transport().set_tempo(Tempo::from_bpm(100.0));
         engine.update(project);
     }
@@ -186,7 +186,7 @@ TEST_CASE("High quality changes the timing and keeps the pitch; Repitch changes 
     // A quarter of a second: 55 cycles at 220 Hz.
     CHECK(std::abs(upward_crossings(grid.heard, 24'000, 36'000) - 55) <= 1);
 
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::repitch);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
     grid.edited();
     grid.take(48'000);
     // Tape slowed down by 1.2: 183 Hz, 46 cycles.
@@ -198,17 +198,19 @@ TEST_CASE("Switching a playing clip between Stretch modes makes no click",
 {
     // A low tone, whose own steps from frame to frame are small (under 0.015).
     HighQuality grid(tone(220.0, bar_frames));
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::repitch);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
     grid.edited();
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     grid.take(24'000);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::high_quality);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0),
+        StretchMode::high_quality);
     grid.edited();
     grid.take(24'000);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::repitch);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
     grid.edited();
     grid.take(24'000);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::high_quality);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0),
+        StretchMode::high_quality);
     grid.edited();
     grid.take(24'000);
 
@@ -256,10 +258,11 @@ TEST_CASE("A High quality clip stays in time when its loop is edited while it pl
     // In beat 3, the loop becomes beats 1 and 2 (it now lies before the
     // position, which wraps into it), and later the whole bar again.
     grid.take(2 * slow_beat_frames + 10'000);
-    grid.project.set_clip_loop(grid.track, 0, true, 0, 2 * evenflow::engine::ticks_per_quarter_note);
+    grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0),
+        true, 0, 2 * evenflow::engine::ticks_per_quarter_note);
     grid.edited();
     grid.take(3 * slow_beat_frames);
-    grid.project.set_clip_loop(grid.track, 0, true);
+    grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), true);
     grid.edited();
     grid.take(6 * slow_beat_frames);
     // Every beat of the bar sounds the same, so whichever the loop plays, a

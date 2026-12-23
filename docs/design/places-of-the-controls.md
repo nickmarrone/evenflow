@@ -1,8 +1,6 @@
 # Where the controls are in the new window
 
-Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place in the [drawings](README.md). The names at the left are copied from there. "Unchanged" means that the new look alone reaches it, such as a dialog. Menus are not drawn; the table names the one that has the control.
-
-`python3 docs/design/draw/places.py` fails when a row of that file has no place here, or the other way round.
+Every row of [tests/ui/controls.md](../../tests/ui/controls.md), with its place in the [drawings](README.md). The names at the left were copied from there before the new window was built, to plan that nothing would be lost; what there is now, and what tests it, is in that file. "Unchanged" means that the new look alone reaches it, such as a dialog. Menus are not drawn; the table names the one that has the control.
 
 ## The main window, its menus and dialogs (`main`)
 

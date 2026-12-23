@@ -2,7 +2,7 @@
 
 As for [milestone 2](../m2/coverage.md): each requirement and each [scenario](06-acceptance.md#scenarios), with the files that test it, under `tests/`, or what does where no test can tell. What is not built yet names the ticket that will build it, and that ticket puts its tests here.
 
-The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have. The look is accepted (#377) once no row says *Not built yet*.
+The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if a row names a file without a test tagged for it, or if a row is for something the spec does not have. The look is accepted once #377 is done.
 
 ## The window
 
@@ -24,7 +24,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-63 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp` |
 | UI-64 | `app/note_editor_model_test.cpp`, `ui/keyboard_test.cpp` |
 | UI-65 | `ui/keyboard_test.cpp` |
-| UI-66 | Not built yet: #377 |
+| UI-66 | `app/window_controls_test.cpp` |
 
 ## Grid and mixer
 
@@ -87,9 +87,9 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 |---|---|
 | TEST-10 | `app/look_test.cpp`, and `ui/parts_sheet_test.cpp`, which keeps a picture of every state to compare by eye |
 | TEST-11 | `ui/keyboard_test.cpp`; and every window test fails where it sees a control that Tab does not reach or that has no name |
-| TEST-12 | Not built yet: #377 |
-| 24 | Not built yet: #377 |
-| 25 | Not built yet: #377 |
+| TEST-12 | `ui/main_window_test.cpp`; the benchmarks with the window open are part of #377 |
+| 24 | `ui/look_scenarios_test.cpp`; a person goes through it for #377 |
+| 25 | `ui/look_scenarios_test.cpp`; a person goes through it for #377 |
 | 26 | `ui/status_bar_test.cpp` |
 | 27 | `ui/perform_test.cpp`: that all goes on; no layout calls the engine, which is why the sound is the same |
 | 28 | `app/milestone_2_project_test.cpp` |

@@ -211,21 +211,24 @@ struct FullProject {
             keys,
             MidiInputSource{.port = "Keys \"A\" ü", .channel = 10, .monitor = MidiMonitor::on});
         (void)project.create_midi_clip(keys, 1);
-        project.add_midi_note(keys, 1, MidiNote{.pitch = 60, .start = 0, .length = 20'160, .velocity = 90});
-        project.add_midi_note(keys, 1, MidiNote{.pitch = 64, .start = 20'160, .length = 80'640, .velocity = 1});
-        project.add_midi_note(keys, 1, MidiNote{.pitch = 127, .start = 100'000, .length = 7, .velocity = 127});
-        project.set_midi_clip_length(keys, 1, 2 * 4 * ticks_per_quarter_note);
-        project.set_midi_clip_region(keys, 1, 10, 300'000);
-        project.set_midi_clip_loop(keys, 1, true, 5'000, 160'000);
-        project.set_midi_clip_name(keys, 1, "riff \"x\"");
-        project.set_midi_clip_colour(keys, 1, Colour{.red = 9, .green = 8, .blue = 7});
-        project.set_midi_clip_time_signature(keys, 1, TimeSignature{.numerator = 5, .denominator = 4});
-        project.set_midi_clip_launch_quantization(
-            keys, 1, LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
-        project.set_midi_clip_launch_mode(keys, 1, LaunchMode::toggle);
-        project.set_midi_clip_legato(keys, 1, true);
-        project.set_midi_clip_next_action(
-            keys, 1,
+        project.add_midi_note(project.clip_at(keys, 1),
+            MidiNote{.pitch = 60, .start = 0, .length = 20'160, .velocity = 90});
+        project.add_midi_note(project.clip_at(keys, 1),
+            MidiNote{.pitch = 64, .start = 20'160, .length = 80'640, .velocity = 1});
+        project.add_midi_note(project.clip_at(keys, 1),
+            MidiNote{.pitch = 127, .start = 100'000, .length = 7, .velocity = 127});
+        project.set_midi_clip_length(project.clip_at(keys, 1), 2 * 4 * ticks_per_quarter_note);
+        project.set_midi_clip_region(project.clip_at(keys, 1), 10, 300'000);
+        project.set_midi_clip_loop(project.clip_at(keys, 1), true, 5'000, 160'000);
+        project.set_clip_name(project.clip_at(keys, 1), "riff \"x\"");
+        project.set_clip_colour(project.clip_at(keys, 1), Colour{.red = 9, .green = 8, .blue = 7});
+        project.set_clip_time_signature(project.clip_at(keys, 1),
+            TimeSignature{.numerator = 5, .denominator = 4});
+        project.set_clip_launch_quantization(project.clip_at(keys, 1),
+            LaunchQuantization{.grid = QuantizationGrid::half_note, .triplet = true});
+        project.set_clip_launch_mode(project.clip_at(keys, 1), LaunchMode::toggle);
+        project.set_clip_legato(project.clip_at(keys, 1), true);
+        project.set_clip_next_action(project.clip_at(keys, 1),
             {.on = true,
              .a = {.what = NextChoice::jump, .scene = project.scenes().at(2).id},
              .b = {.what = NextChoice::other},
@@ -233,46 +236,48 @@ struct FullProject {
              .times = 4});
         project.set_next_actions(false);
         (void)project.create_midi_clip(keys, 3);
-        project.set_midi_clip_active(keys, 3, false);
-        project.set_midi_clip_loop(keys, 3, false);
+        project.set_clip_active(project.clip_at(keys, 3), false);
+        project.set_midi_clip_loop(project.clip_at(keys, 3), false);
 
         project.set_stop_mark(drums, 1, false);
         project.set_stop_mark(keys, 0, false);
         (void)project.import_audio_clip(drums, 0, kick);
         (void)project.import_audio_clip(drums, 2, kick);
-        project.set_clip_region(drums, 2, 1, 3);
-        project.set_clip_gain_db(drums, 2, minus_infinity);
-        project.set_clip_declick(drums, 2, false);
-        project.set_clip_active(drums, 2, false);
-        project.set_clip_name(drums, 2, "kick \"tight\"");
-        project.set_clip_colour(drums, 2, Colour{.red = 0, .green = 255, .blue = 16});
-        project.set_clip_time_signature(drums, 2, TimeSignature{.numerator = 3, .denominator = 4});
-        project.set_clip_launch_quantization(drums, 2, LaunchQuantization::none());
-        project.set_clip_launch_mode(drums, 2, LaunchMode::gate);
-        project.set_clip_legato(drums, 2, true);
-        project.set_clip_next_action(
-            drums, 2, {.a = {.what = NextChoice::stop}, .fixed = true, .length = 12'345});
-        project.set_clip_launch_mode(drums, 0, LaunchMode::repeat);
+        project.set_clip_region(project.clip_at(drums, 2), 1, 3);
+        project.set_clip_gain_db(project.clip_at(drums, 2), minus_infinity);
+        project.set_clip_declick(project.clip_at(drums, 2), false);
+        project.set_clip_active(project.clip_at(drums, 2), false);
+        project.set_clip_name(project.clip_at(drums, 2), "kick \"tight\"");
+        project.set_clip_colour(project.clip_at(drums, 2),
+            Colour{.red = 0, .green = 255, .blue = 16});
+        project.set_clip_time_signature(project.clip_at(drums, 2),
+            TimeSignature{.numerator = 3, .denominator = 4});
+        project.set_clip_launch_quantization(project.clip_at(drums, 2), LaunchQuantization::none());
+        project.set_clip_launch_mode(project.clip_at(drums, 2), LaunchMode::gate);
+        project.set_clip_legato(project.clip_at(drums, 2), true);
+        project.set_clip_next_action(project.clip_at(drums, 2),
+            {.a = {.what = NextChoice::stop}, .fixed = true, .length = 12'345});
+        project.set_clip_launch_mode(project.clip_at(drums, 0), LaunchMode::repeat);
         (void)project.import_audio_clip(pads, 3, pad);
-        project.set_clip_gain_db(pads, 3, 1.5);
-        project.set_clip_region(pads, 3, 0, std::nullopt);
-        project.set_clip_launch_quantization(
-            pads, 3, LaunchQuantization{.grid = QuantizationGrid::eight_bars, .triplet = false});
+        project.set_clip_gain_db(project.clip_at(pads, 3), 1.5);
+        project.set_clip_region(project.clip_at(pads, 3), 0, std::nullopt);
+        project.set_clip_launch_quantization(project.clip_at(pads, 3),
+            LaunchQuantization{.grid = QuantizationGrid::eight_bars, .triplet = false});
         // Stretch (AUD-10, AUD-26): three Anchors, a region with a lead-in
         // before the loop, and another clip with a single Anchor.
-        project.set_clip_stretch(pads, 3, true);
-        project.set_clip_anchors(pads, 3, {{.sample = 0, .tick = 0},
+        project.set_clip_stretch(project.clip_at(pads, 3), true);
+        project.set_clip_anchors(project.clip_at(pads, 3), {{.sample = 0, .tick = 0},
                                            {.sample = 1, .tick = 40'000},
                                            {.sample = 3, .tick = 200'000}});
-        project.set_clip_tick_region(pads, 3, 10, 150'000);
-        project.set_clip_loop(pads, 3, true, 20, 5'000);
-        project.set_clip_stretch_mode(pads, 3, StretchMode::high_quality);
-        project.set_clip_transpose(pads, 3, -19);
-        project.set_clip_detune_cents(pads, 3, 12.5);
-        project.set_clip_preserve_formants(pads, 3, true);
-        project.set_clip_stretch(drums, 0, true);
-        project.set_clip_anchors(drums, 0, {{.sample = 1, .tick = 500}});
-        project.set_clip_tick_region(drums, 0, 0, 1'000);
+        project.set_clip_tick_region(project.clip_at(pads, 3), 10, 150'000);
+        project.set_clip_loop(project.clip_at(pads, 3), true, 20, 5'000);
+        project.set_clip_stretch_mode(project.clip_at(pads, 3), StretchMode::high_quality);
+        project.set_clip_transpose(project.clip_at(pads, 3), -19);
+        project.set_clip_detune_cents(project.clip_at(pads, 3), 12.5);
+        project.set_clip_preserve_formants(project.clip_at(pads, 3), true);
+        project.set_clip_stretch(project.clip_at(drums, 0), true);
+        project.set_clip_anchors(project.clip_at(drums, 0), {{.sample = 1, .tick = 500}});
+        project.set_clip_tick_region(project.clip_at(drums, 0), 0, 1'000);
     }
 };
 
@@ -1184,7 +1189,7 @@ TEST_CASE("Names keep quotes, control characters and any Unicode", "[engine][PRJ
     const TrackId track = project.add_audio_track(name);
     project.rename_scene(0, name);
     (void)project.import_audio_clip(track, 1, file);
-    project.set_clip_name(track, 1, name);
+    project.set_clip_name(project.clip_at(track, 1), name);
     save_project(project);
 
     const std::string text = text_of(document_in(folder.path()));
@@ -1484,8 +1489,10 @@ TEST_CASE("MIDI clips are saved with their track, one note to a line (MID-3, PRJ
     Project project(folder.path(), 2);
     const TrackId keys = project.add_midi_track("Keys");
     (void)project.create_midi_clip(keys, 0);
-    project.add_midi_note(keys, 0, MidiNote{.pitch = 60, .start = 0, .length = 80'640, .velocity = 100});
-    project.add_midi_note(keys, 0, MidiNote{.pitch = 62, .start = 80'640, .length = 40'320, .velocity = 64});
+    project.add_midi_note(project.clip_at(keys, 0),
+        MidiNote{.pitch = 60, .start = 0, .length = 80'640, .velocity = 100});
+    project.add_midi_note(project.clip_at(keys, 0),
+        MidiNote{.pitch = 62, .start = 80'640, .length = 40'320, .velocity = 64});
     project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth", .channel = 3});
     const std::string document = project_document(project);
 
@@ -1575,8 +1582,10 @@ TEST_CASE("A document with a broken MIDI clip or MIDI output is refused, saying 
     Project project(folder.path(), 1);
     const TrackId keys = project.add_midi_track("Keys");
     (void)project.create_midi_clip(keys, 0);
-    project.add_midi_note(keys, 0, MidiNote{.pitch = 60, .start = 0, .length = 100, .velocity = 100});
-    project.add_midi_note(keys, 0, MidiNote{.pitch = 62, .start = 200, .length = 100, .velocity = 100});
+    project.add_midi_note(project.clip_at(keys, 0),
+        MidiNote{.pitch = 60, .start = 0, .length = 100, .velocity = 100});
+    project.add_midi_note(project.clip_at(keys, 0),
+        MidiNote{.pitch = 62, .start = 200, .length = 100, .velocity = 100});
     project.set_track_midi_output(keys, MidiOutputTarget{.port = "Synth", .channel = 3});
     const std::string good = project_document(project);
     CHECK_NOTHROW((void)read_project_document(good, folder.path()));

@@ -349,7 +349,6 @@ public:
 private:
     struct Place {
         engine::TrackId track{};
-        std::size_t scene = 0;
         const engine::MidiClip* clip = nullptr;
     };
     struct Key {

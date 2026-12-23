@@ -61,15 +61,15 @@ void use_everything(Project& project, const std::filesystem::path& file)
     // Clips and Scenes.
     (void)project.import_audio_clip(drums, 0, file);
     (void)project.import_audio_clip(bass, 1, file);
-    project.set_clip_launch_mode(drums, 0, LaunchMode::toggle);
-    project.set_clip_legato(bass, 1, true);
+    project.set_clip_launch_mode(project.clip_at(drums, 0), LaunchMode::toggle);
+    project.set_clip_legato(project.clip_at(bass, 1), true);
     project.set_stop_mark(bass, 0, false);
-    project.set_clip_next_action(
-        drums, 0,
+    project.set_clip_next_action(project.clip_at(drums, 0),
         {.on = true, .a = {.what = NextChoice::again}, .b = {.what = NextChoice::stop},
          .chance = 80, .times = 3});
     (void)project.create_midi_clip(keys, 0);
-    project.add_midi_note(keys, 0, {.pitch = 60, .start = 0, .length = 40'000, .velocity = 90});
+    project.add_midi_note(project.clip_at(keys, 0),
+        {.pitch = 60, .start = 0, .length = 40'000, .velocity = 90});
     project.set_scene_tempo(1, Tempo::from_bpm(90.0));
     project.set_scene_time_signature(1, TimeSignature{.numerator = 3, .denominator = 4});
     project.set_scene_next_action(0, {.on = true,

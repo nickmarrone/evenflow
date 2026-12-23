@@ -835,19 +835,14 @@ void Engine::convert_clips(const Project& project)
         return;
     }
     std::vector<std::shared_ptr<const AudioData>> sources;
-    for (const Track& track : project.tracks()) {
-        for (const Slot& slot : track.slots) {
-            if (!slot.clip || !slot.clip->audio
-                || slot.clip->audio->sample_rate() == device_rate_) {
-                continue;
-            }
-            const std::shared_ptr<const AudioData>& audio = slot.clip->audio;
-            if (std::ranges::find(converted_, audio, &Converted::source) == converted_.end()
-                && std::ranges::find(sources, audio) == sources.end()) {
-                sources.push_back(audio);
-            }
+    for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
+        const std::shared_ptr<const AudioData>& audio = clip.audio;
+        if (audio && audio->sample_rate() != device_rate_
+            && std::ranges::find(converted_, audio, &Converted::source) == converted_.end()
+            && std::ranges::find(sources, audio) == sources.end()) {
+            sources.push_back(audio);
         }
-    }
+    });
     std::vector<std::shared_ptr<const AudioData>> results = resample_all(sources, device_rate_);
     for (std::size_t n = 0; n < sources.size(); ++n) {
         converted_.push_back(Converted{

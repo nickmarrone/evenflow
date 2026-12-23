@@ -163,7 +163,8 @@ TEST_CASE("Stop all sound drops gates, holds pitches, and tells every MIDI outpu
                     .output_channels = 4,
                     .midi_output_ports = 2});
     const ClipId clip = project.create_midi_clip(track, 0).id;
-    project.add_midi_note(track, 0, {.pitch = 72, .start = 0, .length = 240'000, .velocity = 100});
+    project.add_midi_note(project.clip_at(track, 0),
+        {.pitch = 72, .start = 0, .length = 240'000, .velocity = 100});
     engine.update(project);
     REQUIRE(engine.launch_clip(track, clip));
 

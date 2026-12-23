@@ -157,7 +157,7 @@ TEST_CASE("Clips play and clock goes out at the tempo followed", "[engine][midi]
     const TrackId track = rig.project.add_midi_track("Notes");
     rig.project.set_track_midi_output(track, MidiOutputTarget{.port = "Out", .channel = 1});
     const ClipId clip = rig.project.create_midi_clip(track, 0).id;
-    rig.project.add_midi_note(track, 0,
+    rig.project.add_midi_note(rig.project.clip_at(track, 0),
                               MidiNote{.pitch = 60,
                                        .start = 2 * ticks_per_quarter_note,
                                        .length = ticks_per_quarter_note,

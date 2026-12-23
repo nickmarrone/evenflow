@@ -175,11 +175,10 @@ TEST_CASE("A Project that uses everything opens as it was saved, and plays the s
     const auto bar = everywhere.sources.write(
         "bar.wav", float_wav_file(48000, {std::vector<float>(96'000, 0.25f)}));
     (void)project.import_audio_clip(loop, 0, bar, true);
-    project.set_clip_stretch_mode(loop, 0, StretchMode::high_quality);
+    project.set_clip_stretch_mode(project.clip_at(loop, 0), StretchMode::high_quality);
     const TrackId voices = project.add_midi_track("Voices");
     (void)project.create_midi_clip(voices, 0);
-    project.add_midi_note(
-        voices, 0,
+    project.add_midi_note(project.clip_at(voices, 0),
         MidiNote{.pitch = 60, .start = 0, .length = ticks_per_quarter_note, .velocity = 100});
     (void)project.add_device(voices, PitchGateDevice{});
     (void)project.add_device(loop, ClockDevice{.output = "Clock"});

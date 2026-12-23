@@ -116,7 +116,8 @@ TEST_CASE("A Scene's clips of different lengths start on the same sample",
 {
     SceneGrid grid;
     // Per-clip quantization must not split the Scene across boundaries.
-    grid.project.set_clip_launch_quantization(grid.tracks[1], 1, LaunchQuantization::none());
+    grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.tracks[1], 1),
+        LaunchQuantization::none());
     grid.start();
     (void)grid.render_until(30'000);
 
@@ -171,7 +172,7 @@ TEST_CASE("A Scene launch skips MIDI Tracks and leaves a track with an inactive 
 {
     SceneGrid grid;
     (void)grid.project.add_midi_track("MIDI");
-    grid.project.set_clip_active(grid.tracks[2], 1, false);
+    grid.project.set_clip_active(grid.project.clip_at(grid.tracks[2], 1), false);
     grid.start();
     REQUIRE(grid.engine.launch_scene(grid.project.scenes()[1].id));
     const auto played = grid.render_until(bar_frames + 1000);
@@ -203,7 +204,8 @@ TEST_CASE("A Group's Slot launches the Slots of its tracks on the same sample, a
     const ClipId third = grid.import(2, 0, "third", 400'000, 0.25f);
     const ClipId fourth = grid.import(3, 0, "fourth", 900'000, 0.5f);
     grid.project.remove_clip(grid.tracks[2], 1);
-    grid.project.set_clip_launch_quantization(grid.tracks[1], 1, LaunchQuantization::none());
+    grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.tracks[1], 1),
+        LaunchQuantization::none());
     grid.start();
     const SceneId scene = grid.project.scenes()[1].id;
 

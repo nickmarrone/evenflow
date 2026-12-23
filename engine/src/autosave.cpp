@@ -115,6 +115,19 @@ void Autosaver::saved(std::string saved_document, Time now, std::uint64_t revisi
     }
 }
 
+void Autosaver::given_up(Time now)
+{
+    states_held_.clear();
+    next_ = now + interval_;
+    clear_error();
+    if (folder_) {
+        // Behind any write still pending, which could still say that it failed.
+        worker_.post([folder = *folder_] { discard_recovery(folder); });
+        wait_idle();
+        failed_ = true; // so the next poll writes, though nothing has changed since
+    }
+}
+
 bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& states,
                      std::uint64_t revision)
 {

@@ -37,7 +37,7 @@ TEST_CASE("Part of a name finds what has it, without regard to case", "[app][UI-
     const auto bass = project.add_midi_track("Bass");
     project.add_return("Drum room");
     project.create_midi_clip(bass, 1);
-    project.set_midi_clip_name(bass, 1, "Conundrum");
+    project.set_clip_name(project.clip_at(bass, 1), "Conundrum");
     project.rename_scene(2, "Big drums");
 
     CHECK(find_in(project, "").empty());
@@ -99,4 +99,37 @@ TEST_CASE("Devices are found, those in Stacks too, with the way to them", "[app]
     REQUIRE(space.size() == 1);
     CHECK(space[0].what == "Stack");
     CHECK(space[0].device == stack);
+}
+
+TEST_CASE("Modulators are found by their name or their tag, wherever they are", "[app][UI-77]")
+{
+    const evenflow::test::TempFolder folder;
+    engine::Project project{folder.path()};
+    const auto pad = project.add_audio_track("Pad");
+    const auto bass = project.add_audio_track("Bass");
+    const auto on_pad = project.add_lfo(pad);
+    const auto on_bass = project.add_lfo(bass);
+    const auto stack =
+        project.add_device(bass, engine::StackDevice::of(engine::StackRole::effect));
+    const auto in_stack = project.add_lfo(stack);
+    const auto of_project = project.add_lfo();
+
+    const auto found = find_in(project, "lfo");
+    REQUIRE(found.size() == 4);
+    CHECK(found[0].kind == Found::Kind::source);
+    CHECK(found[0].modulator == on_pad);
+    CHECK(found[0].what == "Source L1");
+    CHECK(found[0].where == "Pad");
+    CHECK(found[0].track == pad);
+    CHECK(found[1].modulator == on_bass);
+    CHECK(found[2].modulator == in_stack);
+    CHECK(found[2].where == "Bass > Effect Stack");
+    CHECK(find_in(project, "project lfo").front().modulator == of_project);
+    CHECK(find_in(project, "project lfo").front().where == "Project");
+
+    // The tag is taken as a whole, so that a letter does not list them all.
+    const auto second = find_in(project, "l2");
+    REQUIRE(second.size() == 1);
+    CHECK(second[0].modulator == on_bass);
+    CHECK(find_in(project, "L9").empty());
 }

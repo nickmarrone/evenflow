@@ -87,7 +87,8 @@ struct Rig {
     void set_gain(double db, Gesture gesture = {}, Delivery delivery = {})
     {
         editor.edit(
-            "Change Clip Gain", [&] { project.set_clip_gain_db(track, 0, db); }, gesture, delivery);
+            "Change Clip Gain", [&] { project.set_clip_gain_db(project.clip_at(track, 0),
+                db); }, gesture, delivery);
     }
 };
 
@@ -132,7 +133,9 @@ TEST_CASE("An edit that fails half way leaves the Project as it was", "[app][PRJ
     const std::string before = project_document(rig.project);
     CHECK_THROWS_AS(rig.editor.edit("Two Things",
                                     [&] {
-                                        rig.project.set_clip_gain_db(rig.track, 0, -20.0);
+                                        rig.project.set_clip_gain_db(
+                                            rig.project.clip_at(rig.track, 0),
+                                            -20.0);
                                         throw std::runtime_error("the second thing");
                                     }),
                     std::runtime_error);

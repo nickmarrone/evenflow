@@ -35,10 +35,10 @@ constexpr Tick bar = 4 * ticks_per_quarter_note;
 struct Notes {
     explicit Notes(bool loop)
     {
-        project.set_midi_clip_length(track, 0, bar);
-        project.set_midi_clip_loop(track, 0, loop);
+        project.set_midi_clip_length(project.clip_at(track, 0), bar);
+        project.set_midi_clip_loop(project.clip_at(track, 0), loop);
         for (int beat = 0; beat < 4; ++beat) {
-            project.add_midi_note(track, 0,
+            project.add_midi_note(project.clip_at(track, 0),
                                   {.pitch = static_cast<std::uint8_t>(40 + beat),
                                    .start = beat * ticks_per_quarter_note,
                                    .length = ticks_per_quarter_note / 2,

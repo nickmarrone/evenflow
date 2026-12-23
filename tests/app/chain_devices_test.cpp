@@ -865,8 +865,8 @@ TEST_CASE("The notes of a MIDI Track reach the MIDI port and channel chosen for 
     const auto target = rig.select_midi();
     const TrackId track = target.track;
     REQUIRE(rig.session.grid().create_midi_clip(rig.midi, 0).empty());
-    rig.session.project().add_midi_note(
-        track, 0, MidiNote{.pitch = 64, .start = 0, .length = ticks_per_quarter_note, .velocity = 90});
+    rig.session.project().add_midi_note(rig.session.project().clip_at(track, 0),
+        MidiNote{.pitch = 64, .start = 0, .length = ticks_per_quarter_note, .velocity = 90});
     REQUIRE(rig.chain.set_midi_port(target, "Drums").empty());
     REQUIRE(rig.chain.set_midi_channel(target, 10).empty());
     rig.engine.update(rig.session.project());

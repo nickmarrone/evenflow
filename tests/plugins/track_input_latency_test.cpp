@@ -158,7 +158,7 @@ TEST_CASE("A MIDI Track can be taken in before its effects, as its Instrument pl
         const TrackId notes = project.add_midi_track("Notes");
         (void)project.set_instrument(notes, found_plugin(tp::Kind::recorder_instrument));
         (void)project.create_midi_clip(notes, 0);
-        project.add_midi_note(notes, 0,
+        project.add_midi_note(project.clip_at(notes, 0),
                               MidiNote{.pitch = 60,
                                        .start = 0,
                                        .length = ticks_per_quarter_note,

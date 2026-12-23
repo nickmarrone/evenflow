@@ -346,7 +346,7 @@ TEST_CASE("A switched-off Instrument plays nothing and is not given notes or blo
     const TrackId midi = rig.project.add_midi_track("Notes");
     const DeviceId instrument = rig.project.set_instrument(midi, recorder_instrument());
     (void)rig.project.create_midi_clip(midi, 0);
-    rig.project.add_midi_note(midi, 0, MidiNote{.pitch = 69,
+    rig.project.add_midi_note(rig.project.clip_at(midi, 0), MidiNote{.pitch = 69,
                                                 .start = 0,
                                                 .length = 64 * ticks_per_quarter_note,
                                                 .velocity = 100});
@@ -388,7 +388,7 @@ TEST_CASE("Notes for a switched-off Instrument go to no other device",
     (void)rig.project.add_plugin_effect(midi, recorder_effect());
     rig.project.set_device(midi, instrument, &PluginDevice::enabled, false);
     (void)rig.project.create_midi_clip(midi, 0);
-    rig.project.add_midi_note(midi, 0, MidiNote{.pitch = 69,
+    rig.project.add_midi_note(rig.project.clip_at(midi, 0), MidiNote{.pitch = 69,
                                                 .start = 0,
                                                 .length = ticks_per_quarter_note / 16,
                                                 .velocity = 100});

@@ -172,7 +172,7 @@ struct Rig {
     {
         const ClipId id = project.create_midi_clip(track, scene).id;
         for (const MidiNote& n : notes) {
-            project.add_midi_note(track, scene, n);
+            project.add_midi_note(project.clip_at(track, scene), n);
         }
         return id;
     }
@@ -580,7 +580,7 @@ TEST_CASE("Whatever ends a clip ends its notes in the Instrument",
     }
     SECTION("making the clip inactive")
     {
-        rig.project.set_midi_clip_active(rig.track, 0, false);
+        rig.project.set_clip_active(rig.project.clip_at(rig.track, 0), false);
         rig.update();
         rig.run(64);
     }
@@ -793,7 +793,7 @@ TEST_CASE("More notes than an Instrument takes in a block are left out whole, ne
         }
     }
     const ClipId clip = rig.clip(0, notes);
-    rig.project.set_midi_clip_loop(rig.track, 0, true, 0, loop);
+    rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0), true, 0, loop);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(16 * 256);
@@ -854,7 +854,7 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
     // stopped; another comes and goes meanwhile; the clip then ends.
     const ClipId clip =
         rig.clip(0, {note(60, 0, quarter), note(64, 2 * quarter, quarter / 2)});
-    rig.project.set_midi_clip_loop(rig.track, 0, false);
+    rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0), false);
     const ClipId later = rig.clip(1, {note(60, 0, quarter)});
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
@@ -927,7 +927,7 @@ struct SharedRig : Rig {
     {
         const ClipId id = project.create_midi_clip(on, 0).id;
         for (const MidiNote& n : notes) {
-            project.add_midi_note(on, 0, n);
+            project.add_midi_note(project.clip_at(on, 0), n);
         }
         update();
         REQUIRE(engine.launch_clip(on, id));

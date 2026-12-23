@@ -115,7 +115,7 @@ TEST_CASE("A stretched clip follows the Project tempo", "[engine][AUD-10][AUD-30
     constexpr std::size_t frames = 192'000;
     const Samples source = ramp(frames);
     Stretched grid(source, 48000);
-    grid.project.set_clip_loop(grid.track, 0, false);
+    grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
 
     SECTION("at its own tempo it plays the file exactly as stored")
@@ -187,7 +187,7 @@ TEST_CASE("A clip with a loop start and length plays its lead-in once, then loop
     }
     SECTION("a lead-in of one beat, then a loop of two")
     {
-        grid.project.set_clip_loop(grid.track, 0, true, beat, 2 * beat);
+        grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), true, beat, 2 * beat);
         grid.edited();
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
         const auto played = renderer.render(10 * beat_frames);
@@ -199,8 +199,9 @@ TEST_CASE("A clip with a loop start and length plays its lead-in once, then loop
     }
     SECTION("playback begins at the start marker, before the loop")
     {
-        grid.project.set_clip_tick_region(grid.track, 0, 2 * beat, std::nullopt);
-        grid.project.set_clip_loop(grid.track, 0, true, 4 * beat, beat);
+        grid.project.set_clip_tick_region(grid.project.clip_at(grid.track, 0),
+            2 * beat, std::nullopt);
+        grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), true, 4 * beat, beat);
         grid.edited();
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
         const auto played = renderer.render(6 * beat_frames);
@@ -215,8 +216,8 @@ TEST_CASE("A clip with a loop start and length plays its lead-in once, then loop
     }
     SECTION("without a loop it plays from the start marker to the end marker and stops")
     {
-        grid.project.set_clip_loop(grid.track, 0, false);
-        grid.project.set_clip_tick_region(grid.track, 0, beat, 3 * beat);
+        grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), false);
+        grid.project.set_clip_tick_region(grid.project.clip_at(grid.track, 0), beat, 3 * beat);
         grid.edited();
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
         const auto played = renderer.render(4 * beat_frames);
@@ -274,7 +275,7 @@ TEST_CASE("Stretch can be turned on and off while a clip plays", "[engine][AUD-1
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     (void)renderer.render(1000);
     // Stretch on: the clip that played stops, fading out, with no step.
-    grid.project.set_clip_stretch(grid.track, 0, true);
+    grid.project.set_clip_stretch(grid.project.clip_at(grid.track, 0), true);
     grid.edited();
     const auto after = renderer.render(2000);
     CHECK(after[0][1500] == 0.0f);

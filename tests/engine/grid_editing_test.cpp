@@ -256,12 +256,14 @@ TEST_CASE("Clips are renamed, coloured, copied, duplicated, moved and deleted",
 {
     Playing p;
     Project& project = p.project;
-    project.set_clip_name(p.a, 0, "Lead");
-    project.set_clip_colour(p.a, 0, Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
+    project.set_clip_name(project.clip_at(p.a, 0), "Lead");
+    project.set_clip_colour(project.clip_at(p.a, 0),
+        Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
     CHECK(project.track(p.a).slots[0].clip->name == "Lead");
     CHECK(project.track(p.a).slots[0].clip->colour == Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
-    CHECK_THROWS_AS(project.set_clip_name(p.a, 5, "x"), std::invalid_argument); // empty Slot
-    CHECK_THROWS_AS(project.set_clip_name(p.a, 99, "x"), std::out_of_range);
+    CHECK_THROWS_AS(project.set_clip_name(project.clip_at(p.a, 5),
+        "x"), std::invalid_argument); // empty Slot
+    CHECK_THROWS_AS(project.set_clip_name(project.clip_at(p.a, 99), "x"), std::out_of_range);
 
     // Copying: a new id, the same audio and settings, the source stays.
     const auto& copy = project.copy_clip(p.a, 0, p.b, 5);
@@ -335,8 +337,9 @@ TEST_CASE("Edits that touch neither playing clip leave both sample-continuous",
              p.project.set_track_colour(p.b, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
              p.project.rename_scene(0, "x");
              p.project.set_scene_colour(1, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
-             p.project.set_clip_name(p.a, 0, "x");
-             p.project.set_clip_colour(p.b, 1, Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
+             p.project.set_clip_name(p.project.clip_at(p.a, 0), "x");
+             p.project.set_clip_colour(p.project.clip_at(p.b, 1),
+                 Colour{.red = 0x11, .green = 0x22, .blue = 0x33});
          }},
         {"duplicate the playing tracks",
          [](Playing& p) {
@@ -443,4 +446,37 @@ TEST_CASE("Duplicating a soloed track does not solo the copy", "[engine][GRID-6]
     CHECK(project.track(soloed).mixer.solo);
     CHECK_FALSE(project.track(copy).mixer.solo);
     CHECK(project.track(copy).mixer.volume_db == -6.0);
+}
+
+TEST_CASE("A clip is found by its id wherever it is, and edited there", "[engine][GRID-6]")
+{
+    TempFolder folder;
+    Project project{folder.path()};
+    const TrackId a = project.add_midi_track("A");
+    const TrackId b = project.add_midi_track("B");
+    const ClipId clip = project.create_midi_clip(a, 1).id;
+    CHECK(project.clip_at(a, 1) == clip);
+    const auto before = project.find_clip(clip);
+    REQUIRE(before);
+    CHECK(before->track == a);
+    CHECK(before->scene == 1);
+    CHECK(before->audio == nullptr);
+    CHECK(before->id() == clip);
+
+    project.move_clip(a, 1, b, 2);
+    project.set_clip_name(clip, "Riff");
+    project.add_midi_note(clip, {.pitch = 60, .start = 0, .length = 100, .velocity = 90});
+    const auto after = project.find_clip(clip);
+    REQUIRE(after);
+    CHECK(after->track == b);
+    CHECK(after->scene == 2);
+    CHECK(after->midi->name == "Riff");
+    CHECK(after->midi->notes.size() == 1);
+
+    CHECK_THROWS_AS((void)project.clip_at(a, 1), std::invalid_argument);
+    CHECK_THROWS_AS((void)project.clip_at(a, 99), std::out_of_range);
+    CHECK_THROWS_AS(project.set_clip_gain_db(clip, 0.0), std::invalid_argument); // no audio
+    project.remove_clip(b, 2);
+    CHECK_FALSE(project.find_clip(clip));
+    CHECK_THROWS_AS(project.set_clip_name(clip, "Gone"), std::out_of_range);
 }

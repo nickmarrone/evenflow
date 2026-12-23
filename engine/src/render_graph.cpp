@@ -809,7 +809,7 @@ void RenderGraph::press_triggers(std::size_t first, std::size_t frames) noexcept
             continue;
         }
         // A clip that starts lets go of the one before; one that stops, of itself.
-        for (const TrackPlayer::Change& change : link.track->playing.player.changes()) {
+        for (const ClipPlayer::Change& change : link.track->playing.player.changes()) {
             if (change.frame < first || change.frame >= end) {
                 continue;
             }

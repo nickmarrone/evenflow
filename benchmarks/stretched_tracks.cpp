@@ -34,7 +34,7 @@ std::vector<engine::TrackId> add_loops(engine::Project& project, const WorkFolde
         const engine::TrackId track = tracks.emplace_back(project.add_audio_track("Loop"));
         project.set_track_volume(track, -24.0);
         (void)project.import_audio_clip(track, 0, file, true);
-        project.set_clip_stretch_mode(track, 0, engine::StretchMode::high_quality);
+        project.set_clip_stretch_mode(project.clip_at(track, 0), engine::StretchMode::high_quality);
         progress.update(0.2 * static_cast<double>(t) / static_cast<double>(count));
     }
     return tracks;

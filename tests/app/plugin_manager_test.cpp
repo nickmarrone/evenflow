@@ -49,7 +49,7 @@ void save_song(const fs::path& folder, bool with_instrument)
         (void)project.set_instrument(track, found_plugin(Kind::recorder_instrument));
     }
     (void)project.create_midi_clip(track, 0);
-    project.add_midi_note(track, 0,
+    project.add_midi_note(project.clip_at(track, 0),
                           MidiNote{.pitch = 69, .start = 0, .length = 8 * ticks_per_quarter_note,
                                    .velocity = 127});
     save_project_as(project, folder);
@@ -228,7 +228,7 @@ TEST_CASE("Choosing an instrument in the picker makes the track play through it,
     (void)rig.session.grid().create_midi_clip(midi, 0);
     const TrackId midi_id = rig.session.grid().track_id(midi);
     rig.session.project().add_midi_note(
-        midi_id, 0, MidiNote{.pitch = 69, .start = 0, .length = 16 * ticks_per_quarter_note,
+        rig.session.project().clip_at(midi_id, 0), MidiNote{.pitch = 69, .start = 0, .length = 16 * ticks_per_quarter_note,
                              .velocity = 127});
     rig.engine.update(rig.session.project());
     const ClipId clip = rig.session.project().tracks().at(midi).slots.at(0).midi_clip->id;

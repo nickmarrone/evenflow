@@ -68,15 +68,11 @@ std::optional<NoteEditorModel::Place> NoteEditorModel::find(const Target& target
     if (target.project != session_.generation()) {
         return std::nullopt;
     }
-    for (const engine::Track& track : session_.project().tracks()) {
-        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
-            const engine::Slot& slot = track.slots[scene];
-            if (slot.midi_clip && slot.midi_clip->id == target.clip) {
-                return Place{.track = track.id, .scene = scene, .clip = &*slot.midi_clip};
-            }
-        }
+    const auto place = session_.project().find_clip(target.clip);
+    if (!place || place->midi == nullptr) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    return Place{.track = place->track, .clip = place->midi};
 }
 
 const MidiClip* NoteEditorModel::clip_now() const
@@ -604,7 +600,7 @@ NoteEditorModel::Result NoteEditorModel::remove_note(const Place& place, std::si
     Rect dirty = box_of(note).rect;
     dirty.width = std::max(dirty.width, min_note_width);
     session_.editor().edit("Delete Note", [&] {
-        session_.project().remove_midi_note(place.track, place.scene, index);
+        session_.project().remove_midi_note(place.clip->id, index);
     });
     return changed(dirty);
 }
@@ -648,7 +644,7 @@ NoteEditorModel::Result NoteEditorModel::add_note(const Place& place, int pitch,
                         .length = length,
                         .velocity = default_velocity};
     session_.editor().edit(
-        "Add Note", [&] { session_.project().add_midi_note(place.track, place.scene, note); });
+        "Add Note", [&] { session_.project().add_midi_note(place.clip->id, note); });
     audition(place.track, note);
     Rect dirty = box_of(note).rect;
     dirty.width = std::max(dirty.width, min_note_width);
@@ -1038,7 +1034,7 @@ NoteEditorModel::Result NoteEditorModel::apply(const Place& place, const Change&
     session_.editor().edit(
         copy ? "Copy Notes" : change.kind == Gesture::Kind::move ? "Move Notes" : "Resize Notes",
         [&] {
-            session_.project().place_midi_notes(place.track, place.scene, placements, copy);
+            session_.project().place_midi_notes(place.clip->id, placements, copy);
         });
     audition(place.track, placements);
     selection_.clear();
@@ -1227,7 +1223,7 @@ NoteEditorModel::Result NoteEditorModel::finish_velocity(const Place& place, int
         return whole_area(); // nothing changed; the preview goes
     }
     session_.editor().edit("Change Velocity", [&] {
-        session_.project().place_midi_notes(place.track, place.scene, placements, false);
+        session_.project().place_midi_notes(place.clip->id, placements, false);
     });
     audition(place.track, placements);
     return whole_area();
@@ -1255,7 +1251,7 @@ NoteEditorModel::Result NoteEditorModel::set_velocity(const Target& target, int 
             return {};
         }
         session_.editor().edit("Change Velocity", [&] {
-            session_.project().place_midi_notes(place->track, place->scene, placements, false);
+            session_.project().place_midi_notes(place->clip->id, placements, false);
         });
         audition(place->track, placements);
         return whole_area();
@@ -1360,7 +1356,7 @@ NoteEditorModel::Result NoteEditorModel::delete_selected(const Target& target)
             return {};
         }
         session_.editor().edit("Delete Notes", [&] {
-            session_.project().remove_midi_notes(place->track, place->scene, indices);
+            session_.project().remove_midi_notes(place->clip->id, indices);
         });
         selection_.clear();
         return whole_area();

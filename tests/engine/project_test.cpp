@@ -210,15 +210,18 @@ TEST_CASE("A clip follows the global launch quantization until given its own",
     REQUIRE(clip.has_value());
     CHECK_FALSE(clip->launch_quantization.has_value()); // Global
 
-    project.set_clip_launch_quantization(track, 1, LaunchQuantization::none());
+    project.set_clip_launch_quantization(project.clip_at(track, 1), LaunchQuantization::none());
     CHECK(clip->launch_quantization == LaunchQuantization::none());
-    project.set_clip_launch_quantization(track, 1, std::nullopt);
+    project.set_clip_launch_quantization(project.clip_at(track, 1), std::nullopt);
     CHECK_FALSE(clip->launch_quantization.has_value());
 
-    CHECK_THROWS_AS(project.set_clip_launch_quantization(track, 0, LaunchQuantization{}),
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(project.clip_at(track, 0),
+        LaunchQuantization{}),
                     std::invalid_argument);
-    CHECK_THROWS_AS(project.set_clip_launch_quantization(track, 99, LaunchQuantization{}),
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(project.clip_at(track, 99),
+        LaunchQuantization{}),
                     std::out_of_range);
-    CHECK_THROWS_AS(project.set_clip_launch_quantization(TrackId{999}, 1, LaunchQuantization{}),
+    CHECK_THROWS_AS(project.set_clip_launch_quantization(project.clip_at(TrackId{999}, 1),
+        LaunchQuantization{}),
                     std::out_of_range);
 }

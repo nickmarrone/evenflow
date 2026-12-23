@@ -94,9 +94,10 @@ RenderedChannels render_session(std::size_t threads)
         const bool stretched = t % 12 == 5 || t % 12 == 7;
         clips.push_back(project.import_audio_clip(tracks.back(), 0, file, stretched).id);
         if (t % 12 == 5) {
-            project.set_clip_stretch_mode(tracks.back(), 0, StretchMode::high_quality);
+            project.set_clip_stretch_mode(project.clip_at(tracks.back(), 0),
+                StretchMode::high_quality);
         } else if (t % 12 == 7) {
-            project.set_clip_stretch_mode(tracks.back(), 0, StretchMode::repitch);
+            project.set_clip_stretch_mode(project.clip_at(tracks.back(), 0), StretchMode::repitch);
         }
         project.set_track_volume(tracks.back(), -static_cast<double>(random.below(240)) / 10.0);
         project.set_track_pan(tracks.back(), static_cast<double>(random.below(201)) / 100.0 - 1.0);

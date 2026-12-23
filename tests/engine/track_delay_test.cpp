@@ -58,7 +58,7 @@ struct Rig {
         }
         project.set_track_midi_output(notes, MidiOutputTarget{.port = "Port", .channel = 1});
         launches.emplace_back(notes, project.create_midi_clip(notes, 0).id);
-        project.add_midi_note(notes, 0, MidiNote{.pitch = 60,
+        project.add_midi_note(project.clip_at(notes, 0), MidiNote{.pitch = 60,
                                                  .start = ticks_per_quarter_note,
                                                  .length = ticks_per_quarter_note / 4,
                                                  .velocity = 100});

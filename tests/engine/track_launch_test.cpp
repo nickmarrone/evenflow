@@ -66,21 +66,13 @@ struct Rig {
     }
     void set_active(std::size_t scene, bool active)
     {
-        if (kind == TrackKind::midi) {
-            project.set_midi_clip_active(track, scene, active);
-        } else {
-            project.set_clip_active(track, scene, active);
-        }
+        project.set_clip_active(project.clip_at(track, scene), active);
         engine.update(project);
     }
     void set_quantization(std::size_t scene, QuantizationGrid grid)
     {
-        if (kind == TrackKind::midi) {
-            project.set_midi_clip_launch_quantization(track, scene,
-                                                      LaunchQuantization{.grid = grid});
-        } else {
-            project.set_clip_launch_quantization(track, scene, LaunchQuantization{.grid = grid});
-        }
+        project.set_clip_launch_quantization(project.clip_at(track, scene),
+            LaunchQuantization{.grid = grid});
         engine.update(project);
     }
     void run_to(std::size_t frame)
@@ -298,8 +290,8 @@ TEST_CASE("Progress runs through the part of a clip that plays, the same for eit
     const Tick bar_ticks = rig.project.time_signature().ticks_per_bar();
     const bool midi = rig.kind == TrackKind::midi;
     if (midi) {
-        rig.project.set_midi_clip_length(rig.track, 0, bar_ticks);
-        rig.project.set_midi_clip_loop(rig.track, 0, false);
+        rig.project.set_midi_clip_length(rig.project.clip_at(rig.track, 0), bar_ticks);
+        rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0), false);
     }
     CHECK(rig.now().progress == 0.0);
 
@@ -313,9 +305,10 @@ TEST_CASE("Progress runs through the part of a clip that plays, the same for eit
     SECTION("from its start marker")
     {
         if (midi) {
-            rig.project.set_midi_clip_region(rig.track, 0, bar_ticks / 2, std::nullopt);
+            rig.project.set_midi_clip_region(rig.project.clip_at(rig.track, 0),
+                bar_ticks / 2, std::nullopt);
         } else {
-            rig.project.set_clip_region(rig.track, 0, bar / 2, std::nullopt);
+            rig.project.set_clip_region(rig.project.clip_at(rig.track, 0), bar / 2, std::nullopt);
         }
         rig.engine.update(rig.project);
         REQUIRE(rig.engine.launch_clip(rig.track, rig.first));
@@ -326,11 +319,14 @@ TEST_CASE("Progress runs through the part of a clip that plays, the same for eit
     {
         // Plays the first three quarter notes, then loops the third.
         if (midi) {
-            rig.project.set_midi_clip_loop(rig.track, 0, true, bar_ticks / 2, bar_ticks / 4);
+            rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0),
+                true, bar_ticks / 2, bar_ticks / 4);
         } else {
-            rig.project.set_clip_stretch(rig.track, 0, true);
-            rig.project.set_clip_stretch_mode(rig.track, 0, StretchMode::repitch);
-            rig.project.set_clip_loop(rig.track, 0, true, bar_ticks / 2, bar_ticks / 4);
+            rig.project.set_clip_stretch(rig.project.clip_at(rig.track, 0), true);
+            rig.project.set_clip_stretch_mode(rig.project.clip_at(rig.track, 0),
+                StretchMode::repitch);
+            rig.project.set_clip_loop(rig.project.clip_at(rig.track, 0),
+                true, bar_ticks / 2, bar_ticks / 4);
         }
         rig.engine.update(rig.project);
         REQUIRE(rig.engine.launch_clip(rig.track, rig.first));

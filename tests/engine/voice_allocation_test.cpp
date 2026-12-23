@@ -94,7 +94,7 @@ struct Rig {
     {
         const ClipId clip = project.create_midi_clip(track, 0).id;
         for (const MidiNote& one : notes) {
-            project.add_midi_note(track, 0, one);
+            project.add_midi_note(project.clip_at(track, 0), one);
         }
         engine.update(project);
         REQUIRE(engine.launch_clip(track, clip));

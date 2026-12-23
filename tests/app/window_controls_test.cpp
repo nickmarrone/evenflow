@@ -225,7 +225,7 @@ std::set<std::string> test_titles()
 
 } // namespace
 
-TEST_CASE("Every control of the window has a test", "[app][UI-20]")
+TEST_CASE("Every control of the window has a test", "[app][UI-20][UI-66]")
 {
     const auto tables = listed();
     std::map<std::string, std::set<std::string>> in_source;

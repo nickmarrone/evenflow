@@ -44,6 +44,7 @@ void UnsavedChangesGuard::answered(Answer answer, std::function<void()> proceed)
         finish(false, proceed);
         return;
     case Answer::discard:
+        session_.give_up_changes();
         finish(true, proceed);
         return;
     case Answer::save:

@@ -122,6 +122,11 @@ bool ProjectSession::has_recovery(const std::filesystem::path& folder)
     return engine::recovery_available(folder);
 }
 
+void ProjectSession::give_up_changes()
+{
+    autosaver_.given_up(clock_());
+}
+
 void ProjectSession::open(const std::filesystem::path& folder)
 {
     // Read first, so a Project that cannot be opened changes nothing.

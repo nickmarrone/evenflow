@@ -254,12 +254,7 @@ public:
 
 private:
     // Where the clip is now.
-    struct Place {
-        engine::TrackId track{};
-        std::size_t scene = 0;
-        const engine::AudioClip* audio = nullptr; // or:
-        const engine::MidiClip* midi = nullptr;
-    };
+    using Place = engine::ClipPlace;
     [[nodiscard]] std::optional<Place> find(const Target& target) const;
     [[nodiscard]] engine::TimeSignature signature_of(const Place& place) const;
     [[nodiscard]] static bool musical(const Place& place);

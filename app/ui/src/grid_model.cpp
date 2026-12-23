@@ -176,12 +176,8 @@ std::vector<GridModel::SceneEffect> GridModel::scene_effects(std::size_t scene) 
         const engine::Track& column = project_.tracks()[track];
         SceneEffect effect{.track = track};
         if (const auto playing = engine_.playback(column.id).clip) {
-            for (const engine::Slot& slot : column.slots) {
-                if (slot.midi_clip && slot.midi_clip->id == *playing) {
-                    effect.now = slot.midi_clip->name;
-                } else if (slot.clip && slot.clip->id == *playing) {
-                    effect.now = slot.clip->name;
-                }
+            if (const auto place = project_.find_clip(*playing)) {
+                effect.now = place->midi != nullptr ? place->midi->name : place->audio->name;
             }
         }
         const bool plays = !effect.now.empty();
@@ -396,7 +392,8 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
                     column.id, scene, file, true,
                     reference_media_in_place_ ? engine::MediaStorage::reference
                                               : engine::MediaStorage::copy);
-                project_.set_clip_stretch_mode(column.id, scene, default_stretch_mode_);
+                project_.set_clip_stretch_mode(project_.clip_at(column.id, scene),
+                    default_stretch_mode_);
             }
         });
     } catch (const engine::MidiFileError& error) {
@@ -823,21 +820,12 @@ bool GridModel::any_clip_plays() const
 std::optional<std::size_t> GridModel::capture_playing_clips()
 {
     // As it is now: what plays may change while the Project is edited.
-    struct Playing {
-        engine::TrackId track{};
-        std::size_t scene = 0;
-        bool midi = false;
-    };
-    std::vector<Playing> playing;
+    std::vector<engine::ClipPlace> playing;
     for (const engine::Track& track : project_.tracks()) {
         const std::optional<engine::ClipId> clip = engine_.playback(track.id).clip;
-        for (std::size_t scene = 0; clip && scene < track.slots.size(); ++scene) {
-            const engine::Slot& slot = track.slots[scene];
-            if (slot.midi_clip && slot.midi_clip->id == *clip) {
-                playing.push_back({track.id, scene, true});
-            } else if (slot.clip && slot.clip->id == *clip) {
-                playing.push_back({track.id, scene, false});
-            }
+        const auto place = clip ? project_.find_clip(*clip) : std::nullopt;
+        if (place && place->timeline == nullptr && place->track == track.id) {
+            playing.push_back(*place);
         }
     }
     if (playing.empty() || editor_.holds_back()) {
@@ -850,9 +838,9 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
     const std::size_t added = below ? selected.scene + 1 : project_.scene_count();
     editor_.edit("Capture Playing Clips", [&] {
         (void)project_.add_scene({}, added);
-        for (const Playing& one : playing) {
+        for (const engine::ClipPlace& one : playing) {
             const std::size_t from = one.scene + (one.scene >= added ? 1 : 0);
-            if (one.midi) {
+            if (one.midi != nullptr) {
                 (void)project_.copy_midi_clip(one.track, from, one.track, added);
             } else {
                 (void)project_.copy_clip(one.track, from, one.track, added);
@@ -902,11 +890,7 @@ void GridModel::move_scene(std::size_t scene, std::size_t to)
 void GridModel::rename_clip(std::size_t track, std::size_t scene, const std::string& name)
 {
     editor_.edit("Rename Clip", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_name(track_id(track), scene, name);
-        } else {
-            project_.set_clip_name(track_id(track), scene, name);
-        }
+        project_.set_clip_name(project_.clip_at(track_id(track), scene), name);
     });
 }
 
@@ -914,11 +898,7 @@ void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
                                 std::optional<engine::Colour> colour)
 {
     editor_.edit("Change Clip Colour", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_colour(track_id(track), scene, colour);
-        } else {
-            project_.set_clip_colour(track_id(track), scene, colour);
-        }
+        project_.set_clip_colour(project_.clip_at(track_id(track), scene), colour);
     });
 }
 
@@ -1600,11 +1580,7 @@ void GridModel::set_clip_launch_mode(std::size_t track, std::size_t scene,
                                      engine::LaunchMode mode)
 {
     editor_.edit("Change Launch Mode", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_launch_mode(track_id(track), scene, mode);
-        } else {
-            project_.set_clip_launch_mode(track_id(track), scene, mode);
-        }
+        project_.set_clip_launch_mode(project_.clip_at(track_id(track), scene), mode);
     });
 }
 
@@ -1625,11 +1601,8 @@ void GridModel::set_clip_launch_quantization(
     std::size_t track, std::size_t scene, std::optional<engine::LaunchQuantization> quantization)
 {
     editor_.edit("Change Clip Launch Quantization", [&] {
-        if (project_.tracks().at(track).slots.at(scene).midi_clip) {
-            project_.set_midi_clip_launch_quantization(track_id(track), scene, quantization);
-        } else {
-            project_.set_clip_launch_quantization(track_id(track), scene, quantization);
-        }
+        project_.set_clip_launch_quantization(project_.clip_at(track_id(track), scene),
+            quantization);
     });
 }
 

@@ -113,11 +113,25 @@ public:
                 clip(track.slots[n].clip);
                 clip(track.slots[n].midi_clip);
             }
+            for (const engine::TimelineClip& placed : track.timeline) {
+                add({.kind = Found::Kind::clip,
+                     .name = placed.clip ? placed.clip->name : placed.midi_clip->name,
+                     .what = "Clip",
+                     .where = track.name + ", Timeline",
+                     .track = track.id, .clip = placed.id()});
+            }
         }
         for (const engine::Track& track : project_.tracks()) {
             devices(track.devices, track.id, track.name);
         }
         devices(project_.main().devices, engine::main_track, "Main");
+        for (const engine::Track& track : project_.tracks()) {
+            modulators(track, track.id, track.name);
+        }
+        modulators(project_.main(), engine::main_track, "Main");
+        for (const engine::Modulator& modulator : project_.modulators()) {
+            add_source(modulator, "Project", {});
+        }
         std::ranges::stable_sort(found_, {}, &Ranked::rank);
         std::vector<Found> found;
         for (Ranked& each : found_) {
@@ -137,6 +151,33 @@ private:
         if (const auto rank = how_well(found.name, wanted_)) {
             found_.push_back({*rank, std::move(found)});
         }
+    }
+
+    // By its name or, whole, by its tag, which is what the window shows of it elsewhere.
+    void add_source(const engine::Modulator& modulator, const std::string& where,
+                    engine::TrackId track)
+    {
+        const std::string tag = project_.tag_of(modulator.id);
+        Found found{.kind = Found::Kind::source, .name = modulator.name, .what = "Source " + tag,
+                    .where = where, .track = track, .modulator = modulator.id};
+        if (without_case(tag) == wanted_) {
+            found_.push_back({0, std::move(found)});
+        } else {
+            add(std::move(found));
+        }
+    }
+
+    void modulators(const auto& track, engine::TrackId id, const std::string& name)
+    {
+        engine::for_each_modulators(track, [&](const auto& all, const auto& stack) {
+            std::string where = name;
+            if (stack) {
+                where = joined(name, device_name(*track.device(*stack)));
+            }
+            for (const engine::Modulator& modulator : all) {
+                add_source(modulator, where, id);
+            }
+        });
     }
 
     [[nodiscard]] std::string groups_over(const engine::Track& track) const

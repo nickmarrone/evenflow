@@ -145,11 +145,11 @@ TEST_CASE("Taken notes play along with the track's own clip", "[engine][TRK-26][
     rig.take(rig.b, rig.a);
     const Tick quarter = ticks_per_quarter_note;
     const ClipId from = rig.project.create_midi_clip(rig.a, 0).id;
-    rig.project.add_midi_note(
-        rig.a, 0, MidiNote{.pitch = 60, .start = 0, .length = quarter, .velocity = 90});
+    rig.project.add_midi_note(rig.project.clip_at(rig.a, 0),
+        MidiNote{.pitch = 60, .start = 0, .length = quarter, .velocity = 90});
     const ClipId own = rig.project.create_midi_clip(rig.b, 0).id;
-    rig.project.add_midi_note(
-        rig.b, 0, MidiNote{.pitch = 48, .start = quarter, .length = quarter, .velocity = 80});
+    rig.project.add_midi_note(rig.project.clip_at(rig.b, 0),
+        MidiNote{.pitch = 48, .start = quarter, .length = quarter, .velocity = 80});
     rig.engine.update(rig.project);
     REQUIRE(rig.engine.launch_clip(rig.a, from));
     REQUIRE(rig.engine.launch_clip(rig.b, own));

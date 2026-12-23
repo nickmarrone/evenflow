@@ -91,7 +91,7 @@ struct Song {
     }
     void add_note(int pitch, Tick start, Tick length)
     {
-        project.add_midi_note(track, 0, note(pitch, start, length));
+        project.add_midi_note(project.clip_at(track, 0), note(pitch, start, length));
     }
     DeviceId add_stack()
     {
@@ -225,7 +225,7 @@ TEST_CASE("Another track's notes play the Instrument of every Layer",
     const TrackId other = song.project.add_midi_track("Other");
     song.project.set_track_midi_output(other, MidiOutputTarget::to_track(song.track, 1));
     const ClipId clip = song.project.create_midi_clip(other, 0).id;
-    song.project.add_midi_note(other, 0, note(60, 0, 2 * quarter));
+    song.project.add_midi_note(song.project.clip_at(other, 0), note(60, 0, 2 * quarter));
     song.add_note(60, 0, quarter);
     song.launch();
     REQUIRE(song.engine.launch_clip(other, clip));

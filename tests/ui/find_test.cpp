@@ -101,3 +101,17 @@ TEST_CASE("A click goes to what was found, a device in a Stack too", "[ui][UI-77
     app.wait_value({"Chain", "Track"}, "Audio 1");
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Delay");
 }
+
+TEST_CASE("A Source on another track is found by its tag", "[ui][UI-77]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_source(app, "LFO", "LFO 1");
+    add_midi_track(app);
+    app.wait_gone(listed("LFO 1"));
+    open_and_type(app, "l1");
+    app.click({"Find", "LFO 1, Source L1, Audio 1"});
+    app.wait_gone(field);
+    app.wait_until({"Grid", "track:Audio 1"}, "is selected", is_selected);
+    app.wait_value({"Source name"}, "LFO 1");
+}

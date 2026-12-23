@@ -139,10 +139,10 @@ struct Rig {
         const TrackId target = on_track == TrackId{} ? track : on_track;
         const ClipId id = project.create_midi_clip(target, scene).id;
         if (length != 0) {
-            project.set_midi_clip_length(target, scene, length);
+            project.set_midi_clip_length(project.clip_at(target, scene), length);
         }
         for (const MidiNote& n : notes) {
-            project.add_midi_note(target, scene, n);
+            project.add_midi_note(project.clip_at(target, scene), n);
         }
         return id;
     }
@@ -315,7 +315,7 @@ TEST_CASE("Without a loop a clip plays once, ends its notes at its end, and goes
 {
     Rig rig;
     const ClipId clip = rig.clip(0, {note(60, quarter, 6 * quarter), note(62, 3 * quarter, quarter / 2)});
-    rig.project.set_midi_clip_loop(rig.track, 0, false);
+    rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0), false);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(static_cast<std::size_t>(frame_of(3 * bar)));
@@ -334,7 +334,7 @@ TEST_CASE("The start marker is where a clip begins, and its end and loop bound t
     const ClipId clip = rig.clip(0, {note(60, 0, quarter), note(62, 2 * quarter, quarter),
                                      note(64, 3 * quarter, quarter)});
     // Plays from the second half of the bar to its third beat, looping there.
-    rig.project.set_midi_clip_region(rig.track, 0, 2 * quarter, 3 * quarter);
+    rig.project.set_midi_clip_region(rig.project.clip_at(rig.track, 0), 2 * quarter, 3 * quarter);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(static_cast<std::size_t>(frame_of(3 * quarter)) + 10);
@@ -355,7 +355,8 @@ TEST_CASE("A loop inside a clip is entered from the lead-in before it", "[engine
     Rig rig;
     const ClipId clip = rig.clip(0, {note(60, 0, quarter / 2), note(62, 2 * quarter, quarter / 2),
                                      note(64, 3 * quarter, quarter / 2)});
-    rig.project.set_midi_clip_loop(rig.track, 0, true, 2 * quarter, 2 * quarter);
+    rig.project.set_midi_clip_loop(rig.project.clip_at(rig.track, 0),
+        true, 2 * quarter, 2 * quarter);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(static_cast<std::size_t>(frame_of(bar + 2 * quarter)) + 10);
@@ -473,7 +474,7 @@ TEST_CASE("An inactive clip does not play when launched", "[engine][AUD-46][MID-
 {
     Rig rig;
     const ClipId clip = rig.clip(0, {note(60, 0, quarter)});
-    rig.project.set_midi_clip_active(rig.track, 0, false);
+    rig.project.set_clip_active(rig.project.clip_at(rig.track, 0), false);
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.track, clip));
     rig.run(20'000);
@@ -565,7 +566,7 @@ TEST_CASE("Edits reach a playing clip: new notes are heard, and removing the cli
     REQUIRE(rig.synth().size() == 1);
 
     // A note added ahead of the playhead is heard when the playhead gets there.
-    rig.project.add_midi_note(rig.track, 0, note(65, quarter, quarter));
+    rig.project.add_midi_note(rig.project.clip_at(rig.track, 0), note(65, quarter, quarter));
     rig.update();
     rig.run(40'000);
     CHECK(rig.synth() == std::vector<Ev>{on(frame_of(0), 2, 60), on(frame_of(quarter), 2, 65),

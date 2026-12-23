@@ -283,6 +283,32 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
+// A clip on a track's Timeline (TLN-1, TLN-2): an audio clip or a MIDI clip, as in a Slot, and
+// where it is. It starts at `position`. Without a loop it plays the part of it that plays,
+// once; with one it goes on for `length` ticks, whatever that is of a pass (TLN-4).
+//
+// Its launch settings do nothing here: they are kept for when it is copied to a Slot. An
+// audio clip here has its end written down, `end` or `end_tick`, so that its length is known
+// also while its file is missing.
+struct TimelineClip {
+    Tick position = 0;
+    Tick length = 0; // counts while the loop is on; above 0
+    std::optional<AudioClip> clip{};
+    std::optional<MidiClip> midi_clip{};
+
+    [[nodiscard]] ClipId id() const noexcept { return midi_clip ? midi_clip->id : clip->id; }
+    // Whether its length is in ticks: a MIDI clip's and a stretched one's (TLN-3).
+    [[nodiscard]] bool by_ticks() const noexcept { return midi_clip || clip->stretch; }
+    [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
+    // How long it plays: in ticks if by_ticks(), else in frames of its file.
+    [[nodiscard]] std::int64_t plays_for() const noexcept;
+    // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
+    // that is missing and not stretched counts as one of 48 kHz.
+    [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+
+    friend bool operator==(const TimelineClip&, const TimelineClip&) = default;
+};
+
 // A Group holds other tracks and sums what they put out (GRP-1). A Return sums
 // what Sends bring it (SEND-1).
 enum class TrackKind : std::uint8_t { audio, midi, group, return_track };
@@ -448,6 +474,9 @@ struct Track {
     std::string name;
     std::optional<Colour> colour{};
     std::vector<Slot> slots;
+    // Its clips on the Timeline, in order of position, no two at the same one (TLN-1). Only an
+    // Audio Track and a MIDI Track have some, of their own kind.
+    std::vector<TimelineClip> timeline{};
     // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
     MixerStrip mixer;
     // The track's Devices in chain order (TRK-1, TRK-2), as Project keeps them:
@@ -520,6 +549,25 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
+// Calls `visit` with each audio clip of the tracks, in Slots and on the Timeline: track by
+// track, its Slots first.
+template <typename Tracks, typename Visit>
+void for_each_audio_clip(Tracks& tracks, Visit&& visit)
+{
+    for (auto& track : tracks) {
+        for (auto& slot : track.slots) {
+            if (slot.clip) {
+                visit(*slot.clip);
+            }
+        }
+        for (auto& placed : track.timeline) {
+            if (placed.clip) {
+                visit(*placed.clip);
+            }
+        }
+    }
+}
+
 // Calls `visit` with the Modulators of the track, and with those of each Stack in its
 // chain, to any depth: visit(modulators, stack), with no `stack` for the track's own.
 template <typename OfTrack, typename Visit>
@@ -571,6 +619,18 @@ struct Scene {
     friend bool operator==(const Scene&, const Scene&) = default;
 };
 
+// A clip and where it is: its track, its Scene or the Timeline, and itself, of one kind or
+// the other.
+struct ClipPlace {
+    TrackId track{};
+    std::size_t scene = 0; // if it is in a Slot
+    const TimelineClip* timeline = nullptr; // else
+    const AudioClip* audio = nullptr; // or:
+    const MidiClip* midi = nullptr;
+
+    [[nodiscard]] ClipId id() const noexcept { return midi != nullptr ? midi->id : audio->id; }
+};
+
 class Project;
 
 // The document of a Project at one moment, kept for undo (PRJ-30): its tracks,
@@ -603,10 +663,11 @@ public:
 private:
     friend class Project;
 
-    // A track without its Slots, and the Slots, each shared.
+    // A track without its Slots and its Timeline, and those, each clip shared.
     struct TrackPart {
         Track head;
         std::vector<std::shared_ptr<const Slot>> slots;
+        std::vector<std::shared_ptr<const TimelineClip>> timeline;
     };
 
     std::vector<Scene> scenes_;
@@ -683,72 +744,91 @@ public:
     [[nodiscard]] bool next_actions() const noexcept { return next_actions_; }
     void set_next_actions(bool on) noexcept { next_actions_ = on; }
 
-    // Sets the launch quantization of the clip in the Slot of `track` in
-    // Scene `scene` (TR-11): empty for Global. Throws std::out_of_range if
-    // there is no such track or Scene, and std::invalid_argument if the Slot
-    // is empty.
-    void set_clip_launch_quantization(TrackId track, std::size_t scene,
-                                      std::optional<LaunchQuantization> quantization);
-    // The Slot's stop mark (GRID-40). Throws std::out_of_range if there is no such track
+    // Where the clip is now; empty if there is none with that id. What it points to is good
+    // until the next edit.
+    [[nodiscard]] std::optional<ClipPlace> find_clip(ClipId id) const;
+    // The clip in the Slot of `track` in Scene `scene`. Throws std::out_of_range if there is
+    // no such track or Scene, and std::invalid_argument if the Slot is empty.
+    [[nodiscard]] ClipId clip_at(TrackId track, std::size_t scene) const;
+
+    // ---- The Timeline (TLN-1 to TLN-5) ---------------------------------------
+
+    // Copies a clip, from a Slot or the Timeline, to the Timeline of `track`, at `position`,
+    // and returns the copy's id. From a Slot it is as long as one pass of what it plays
+    // (TED-19). Throws std::out_of_range if there is no such clip or track, IncompatibleSlot
+    // if the track does not take clips of its kind, and std::invalid_argument for a position
+    // below 0 or where another clip is, or for a clip whose length is not known because its
+    // file is missing.
+    ClipId copy_to_timeline(ClipId clip, TrackId track, Tick position);
+    // How long a clip that loops plays on the Timeline, in ticks above 0. Throws
+    // std::out_of_range if there is no such clip there, and std::invalid_argument for one
+    // that does not loop or would run into the next.
+    void set_timeline_length(ClipId clip, Tick length);
+    // Takes the clip away, from a Slot or the Timeline. Throws std::out_of_range if there is
+    // none with that id.
+    void remove_clip(ClipId clip);
+
+    // Every edit of a clip goes by its id, wherever the clip is, and throws
+    // std::out_of_range if there is none with that id.
+
+    // The launch quantization of an audio or MIDI clip (TR-11): empty for Global.
+    void set_clip_launch_quantization(ClipId id, std::optional<LaunchQuantization> quantization);
+    // Its launch mode (GRID-30).
+    void set_clip_launch_mode(ClipId id, LaunchMode mode);
+    // Legato (GRID-36).
+    void set_clip_legato(ClipId id, bool legato);
+    // Its Next Action (NEXT-1). Throws std::invalid_argument unless it is valid().
+    void set_clip_next_action(ClipId id, const NextAction& action);
+    // The stop mark of a Slot (GRID-40). Throws std::out_of_range if there is no such track
     // or Scene.
     void set_stop_mark(TrackId track, std::size_t scene, bool on);
-    // The same for its launch mode (GRID-30).
-    void set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
-    // And for Legato (GRID-36).
-    void set_clip_legato(TrackId track, std::size_t scene, bool legato);
-    // And for its Next Action (NEXT-1). Throws std::invalid_argument also unless it is valid().
-    void set_clip_next_action(TrackId track, std::size_t scene, const NextAction& action);
 
-    // Properties of the clip in the Slot of `track` in Scene `scene`. All
-    // throw std::out_of_range if there is no such track or Scene, and
-    // std::invalid_argument if the Slot is empty or the value is not valid
-    // (the clip is then unchanged). Engine::update() hands them to the
+    // Properties of an audio clip. All throw std::invalid_argument for a MIDI clip or if
+    // the value is not valid (the clip is then unchanged). Engine::update() hands them to the
     // engine; a playing clip takes them up within one block without a click
     // (AUD-48).
     //
     // The region (AUD-40) of an unstretched clip, in frames of the file:
     // `start` must be before `end`, and `end` no later than the file's
     // length; an empty `end` is the file's end.
-    void set_clip_region(TrackId track, std::size_t scene, std::size_t start,
-                         std::optional<std::size_t> end);
+    void set_clip_region(ClipId id, std::size_t start, std::optional<std::size_t> end);
     // Stretch on or off (AUD-10). Turning it on for a clip with no Anchors
     // yet fits it as an import does (AUD-20), to the Project's tempo and time
     // signature. Turning it off ends the clip's loop (AUD-12).
-    void set_clip_stretch(TrackId track, std::size_t scene, bool stretch);
-    void set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode);
+    void set_clip_stretch(ClipId id, bool stretch);
+    void set_clip_stretch_mode(ClipId id, StretchMode mode);
     // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
     // either way. Throws std::invalid_argument outside that, or if the clip is
     // not stretched in High quality (AUD-30).
-    void set_clip_transpose(TrackId track, std::size_t scene, int semitones);
+    void set_clip_transpose(ClipId id, int semitones);
     // Detunes by `cents`, within AudioClip::max_detune_cents either way; same
     // requirements.
-    void set_clip_detune_cents(TrackId track, std::size_t scene, double cents);
-    void set_clip_preserve_formants(TrackId track, std::size_t scene, bool preserve);
+    void set_clip_detune_cents(ClipId id, double cents);
+    void set_clip_preserve_formants(ClipId id, bool preserve);
     // Replaces the Anchors (AUD-21, AUD-26): see valid_anchors(). The clip's
     // region and loop stay where they are in ticks.
-    void set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors);
+    void set_clip_anchors(ClipId id, std::vector<Anchor> anchors);
     // The speed of a clip with one Anchor (AUD-23); with more, the Anchors
     // give the speed and this is only kept in step with them.
-    void set_clip_source_tempo(TrackId track, std::size_t scene, Tempo tempo);
+    void set_clip_source_tempo(ClipId id, Tempo tempo);
     // The region of a stretched clip in ticks (AUD-11, AUD-40): `start` must
     // be before `end`; an empty `end` is where the audio ends.
-    void set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
-                              std::optional<Tick> end);
+    void set_clip_tick_region(ClipId id, Tick start, std::optional<Tick> end);
     // Loop on or off, with a loop start and length in ticks (AUD-41); empty
     // is the clip's whole region. Throws unless the clip is stretched, when
     // turning the loop on (AUD-12), and unless `length` is positive.
-    void set_clip_loop(TrackId track, std::size_t scene, bool loop,
+    void set_clip_loop(ClipId id, bool loop,
                        std::optional<Tick> loop_start = std::nullopt,
                        std::optional<Tick> loop_length = std::nullopt);
     // -infinity up to AudioClip::max_gain_db (AUD-42).
-    void set_clip_gain_db(TrackId track, std::size_t scene, double gain_db);
-    void set_clip_declick(TrackId track, std::size_t scene, bool declick);
-    void set_clip_active(TrackId track, std::size_t scene, bool active);
+    void set_clip_gain_db(ClipId id, double gain_db);
+    void set_clip_declick(ClipId id, bool declick);
+    // This and the three after it are for a clip of either kind.
+    void set_clip_active(ClipId id, bool active);
     // Never renames the file (AUD-45).
-    void set_clip_name(TrackId track, std::size_t scene, std::string name);
-    void set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
-    void set_clip_time_signature(TrackId track, std::size_t scene,
-                                 std::optional<TimeSignature> signature);
+    void set_clip_name(ClipId id, std::string name);
+    void set_clip_colour(ClipId id, std::optional<Colour> colour);
+    void set_clip_time_signature(ClipId id, std::optional<TimeSignature> signature);
 
     // ---- Mixer (MIX-1..4, MIX-7) -----------------------------------------
     //
@@ -945,8 +1025,8 @@ public:
     //
     // These change the Project only; the engine plays them once handed the
     // Project with Engine::update(). Each throws std::out_of_range if there is
-    // no such track or Scene, IncompatibleSlot if the track is not a MIDI
-    // Track, and std::invalid_argument if the Slot holds no MIDI clip or a
+    // no such track, Scene or clip, IncompatibleSlot if the track is not a MIDI
+    // Track or the clip is an audio clip, and std::invalid_argument if a
     // value is not valid (the clip is then unchanged).
 
     // Where a MIDI Track sends its notes (TRK-12); empty for nowhere. Throws
@@ -984,43 +1064,30 @@ public:
                                          const std::filesystem::path& file);
 
     // Adds a note, keeping the clip's notes free of overlaps (MID-3, MID-25).
-    void add_midi_note(TrackId track, std::size_t scene, const MidiNote& note);
+    void add_midi_note(ClipId id, const MidiNote& note);
     // Moves, resizes or copies several notes in one change (MID-23..25): see
     // place_notes(). Throws what it does, and for a clip that is not there as
     // add_midi_note() does; the clip is then unchanged.
-    void place_midi_notes(TrackId track, std::size_t scene,
-                          std::span<const NotePlacement> placements, bool copy);
+    void place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy);
     // Removes the notes at `indices` in the clip's notes, all or none. Throws
     // std::out_of_range for an index past the last note and
     // std::invalid_argument for one given twice.
-    void remove_midi_notes(TrackId track, std::size_t scene,
-                           std::span<const std::size_t> indices);
+    void remove_midi_notes(ClipId id, std::span<const std::size_t> indices);
     // Removes the note at `index` in the clip's notes. Throws std::out_of_range
     // for an index past the last.
-    void remove_midi_note(TrackId track, std::size_t scene, std::size_t index);
+    void remove_midi_note(ClipId id, std::size_t index);
 
     // The clip's length in ticks, above 0, and at least as far as its region
     // reaches.
-    void set_midi_clip_length(TrackId track, std::size_t scene, Tick length);
+    void set_midi_clip_length(ClipId id, Tick length);
     // The part that plays (MID-10): `start` from 0, before `end`; `end` within
     // the clip's length, empty for the length.
-    void set_midi_clip_region(TrackId track, std::size_t scene, Tick start,
-                              std::optional<Tick> end);
+    void set_midi_clip_region(ClipId id, Tick start, std::optional<Tick> end);
     // Loop on or off, with a loop start and length in ticks; empty is the
     // clip's region (MID-10). `length` must be positive.
-    void set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
+    void set_midi_clip_loop(ClipId id, bool loop,
                             std::optional<Tick> loop_start = std::nullopt,
                             std::optional<Tick> loop_length = std::nullopt);
-    void set_midi_clip_active(TrackId track, std::size_t scene, bool active);
-    void set_midi_clip_name(TrackId track, std::size_t scene, std::string name);
-    void set_midi_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour);
-    void set_midi_clip_time_signature(TrackId track, std::size_t scene,
-                                      std::optional<TimeSignature> signature);
-    void set_midi_clip_launch_quantization(TrackId track, std::size_t scene,
-                                           std::optional<LaunchQuantization> quantization);
-    void set_midi_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode);
-    void set_midi_clip_legato(TrackId track, std::size_t scene, bool legato);
-    void set_midi_clip_next_action(TrackId track, std::size_t scene, const NextAction& action);
 
     // ---- Devices (TRK-1, TRK-2, TRK-3, CV-10, CV-20, CV-30) -------------------
     //
@@ -1492,11 +1559,24 @@ private:
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);
-    MidiClip& midi_clip_in(TrackId track, std::size_t scene);
+    TimelineClip copy_of(const TimelineClip& placed);
+    MidiClip& midi_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.
     void fit(AudioClip& clip, const FileTempo& metadata) const;
-    AudioClip& clip_in(TrackId track, std::size_t scene);
+    // The place of a clip; throws std::out_of_range if there is no such clip.
+    [[nodiscard]] ClipPlace where_is(ClipId id) const;
+    // The clip on the Timeline, or null if it is in a Slot; throws as where_is() does.
+    TimelineClip* placed(ClipId id);
+    // After a change of what the clip plays: on the Timeline its end is written down.
+    void pin_end(ClipId id);
+    // Before a change of a clip's loop to `loop`: on the Timeline it stays as long as it is.
+    void keep_length(ClipId id, bool loop);
+    AudioClip& clip_in(ClipId id);
+    // Changes the clip, whichever kind it is, by a call of `change` with it. Throws as
+    // where_is() does.
+    template <typename Change>
+    void change_clip(ClipId id, Change change);
     const AudioClip* loaded(const std::filesystem::path& file) const;
     // Gives a clip read from a document the audio of its file (relative to
     // the folder, or absolute), as an import does: shared with a clip that

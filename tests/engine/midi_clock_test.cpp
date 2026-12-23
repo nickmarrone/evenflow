@@ -261,7 +261,7 @@ TEST_CASE("A clock leaves before the notes of its tick", "[engine][SYNC-1][MID-1
     const TrackId track = rig.project.add_midi_track("Synth");
     rig.project.set_track_midi_output(track, MidiOutputTarget{.port = "Synced", .channel = 1});
     const auto clip = rig.project.create_midi_clip(track, 0).id;
-    rig.project.add_midi_note(track, 0, MidiNote{.pitch = 60,
+    rig.project.add_midi_note(rig.project.clip_at(track, 0), MidiNote{.pitch = 60,
                                                  .start = 0,
                                                  .length = ticks_per_quarter_note / 24,
                                                  .velocity = 100});

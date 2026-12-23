@@ -38,9 +38,9 @@ Result voice_modulators(const Options& options, JobProgress& progress)
     (void)project.create_midi_clip(keys, 0);
     // Held for longer than the benchmark plays.
     const engine::Tick length = 400 * 4 * engine::ticks_per_quarter_note;
-    project.set_midi_clip_length(keys, 0, length);
+    project.set_midi_clip_length(project.clip_at(keys, 0), length);
     for (std::size_t n = 0; n < voices; ++n) {
-        project.add_midi_note(keys, 0,
+        project.add_midi_note(project.clip_at(keys, 0),
                               {.pitch = static_cast<std::uint8_t>(32 + n),
                                .start = 0,
                                .length = length,

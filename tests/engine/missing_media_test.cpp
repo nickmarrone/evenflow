@@ -83,21 +83,21 @@ struct Saved {
         (void)project.import_audio_clip(drums, 1, loop, true);
         (void)project.import_audio_clip(pads, 0, pad, false);
         // Stretched and looped, with pitch (AUD-43).
-        project.set_clip_stretch_mode(drums, 0, StretchMode::high_quality);
-        project.set_clip_transpose(drums, 0, 3);
-        project.set_clip_detune_cents(drums, 0, -12.5);
-        project.set_clip_preserve_formants(drums, 0, true);
-        project.set_clip_gain_db(drums, 0, -6.5);
-        project.set_clip_tick_region(drums, 0, 40'320, 4 * ticks_per_quarter_note);
-        project.set_clip_loop(drums, 0, true, 80'640, 161'280);
-        project.set_clip_name(drums, 0, "Loop \"A\"");
-        project.set_clip_colour(drums, 0, Colour{.red = 1, .green = 2, .blue = 3});
+        project.set_clip_stretch_mode(project.clip_at(drums, 0), StretchMode::high_quality);
+        project.set_clip_transpose(project.clip_at(drums, 0), 3);
+        project.set_clip_detune_cents(project.clip_at(drums, 0), -12.5);
+        project.set_clip_preserve_formants(project.clip_at(drums, 0), true);
+        project.set_clip_gain_db(project.clip_at(drums, 0), -6.5);
+        project.set_clip_tick_region(project.clip_at(drums, 0), 40'320, 4 * ticks_per_quarter_note);
+        project.set_clip_loop(project.clip_at(drums, 0), true, 80'640, 161'280);
+        project.set_clip_name(project.clip_at(drums, 0), "Loop \"A\"");
+        project.set_clip_colour(project.clip_at(drums, 0), Colour{.red = 1, .green = 2, .blue = 3});
         // Not stretched, a region in frames of the file (AUD-40).
-        project.set_clip_stretch(drums, 1, false);
-        project.set_clip_region(drums, 1, 1000, 20'000);
-        project.set_clip_declick(drums, 1, false);
-        project.set_clip_active(drums, 1, false);
-        project.set_clip_region(pads, 0, 100, 9000);
+        project.set_clip_stretch(project.clip_at(drums, 1), false);
+        project.set_clip_region(project.clip_at(drums, 1), 1000, 20'000);
+        project.set_clip_declick(project.clip_at(drums, 1), false);
+        project.set_clip_active(project.clip_at(drums, 1), false);
+        project.set_clip_region(project.clip_at(pads, 0), 100, 9000);
         save_project(project);
         finish_overviews();
     }
@@ -281,7 +281,7 @@ TEST_CASE("An offline clip plays silence while another clip sounds", "[engine][A
     fs::remove(saved.media("loop.wav"));
     Project opened = saved.reopen();
     // The clip that is offline is not stretched in Scene 1, and active in 0.
-    opened.set_clip_active(saved.drums, 1, true);
+    opened.set_clip_active(opened.clip_at(saved.drums, 1), true);
     const ClipId offline = clip_at(opened, 0, 1).id;
     const ClipId sounding = clip_at(opened, 1, 0).id;
     Engine engine;
@@ -317,7 +317,7 @@ TEST_CASE("An offline clip plays on, and its launch stays queued, through an edi
     Saved saved;
     fs::remove(saved.media("loop.wav"));
     Project opened = saved.reopen();
-    opened.set_clip_active(saved.drums, 1, true);
+    opened.set_clip_active(opened.clip_at(saved.drums, 1), true);
     const ClipId offline = clip_at(opened, 0, 1).id;
     Engine engine;
     engine.update(opened);
@@ -328,7 +328,7 @@ TEST_CASE("An offline clip plays on, and its launch stays queued, through an edi
         REQUIRE(engine.launch_clip(saved.drums, offline));
         (void)renderer.render(2000);
         REQUIRE(engine.playback(saved.drums).clip == offline);
-        opened.set_clip_gain_db(saved.pads, 0, -3.0);
+        opened.set_clip_gain_db(opened.clip_at(saved.pads, 0), -3.0);
         engine.update(opened);
         (void)renderer.render(2000);
         CHECK(engine.playback(saved.drums).clip == offline);
@@ -342,7 +342,7 @@ TEST_CASE("An offline clip plays on, and its launch stays queued, through an edi
         REQUIRE(engine.launch_clip(saved.drums, offline));
         (void)renderer.render(200);
         REQUIRE(engine.playback(saved.drums).pending == offline);
-        opened.set_clip_gain_db(saved.pads, 0, -3.0);
+        opened.set_clip_gain_db(opened.clip_at(saved.pads, 0), -3.0);
         engine.update(opened);
         (void)renderer.render(200);
         CHECK(engine.playback(saved.drums).pending == offline);
@@ -355,7 +355,7 @@ TEST_CASE("A file that one clip has loaded and another finds unfitting", "[engin
     Saved saved;
     // Scene 1: no Anchors, so only its region has to be inside the file.
     (void)saved.project.import_audio_clip(saved.drums, 1, saved.sources.path() / "loop.wav", false);
-    saved.project.set_clip_region(saved.drums, 1, 1000, 20'000);
+    saved.project.set_clip_region(saved.project.clip_at(saved.drums, 1), 1000, 20'000);
     save_project(saved.project);
     saved.finish_overviews();
     const Bytes whole = evenflow::test::read_file(saved.media("loop.wav"));
@@ -563,14 +563,17 @@ TEST_CASE("An offline clip refuses the edits that need its file", "[engine][AUD-
     Project opened = saved.reopen();
     const std::string before = project_document(opened);
 
-    CHECK_THROWS_AS(opened.set_clip_region(saved.drums, 1, 0, 100), std::invalid_argument);
-    CHECK_THROWS_AS(opened.set_clip_anchors(saved.drums, 0, {{.sample = 0, .tick = 0}}),
+    CHECK_THROWS_AS(opened.set_clip_region(opened.clip_at(saved.drums, 1),
+        0, 100), std::invalid_argument);
+    CHECK_THROWS_AS(opened.set_clip_anchors(opened.clip_at(saved.drums, 0),
+        {{.sample = 0, .tick = 0}}),
                     std::invalid_argument);
     // One with no Anchors would have to be fitted to a length it cannot see.
     saved.finish_overviews();
     fs::remove(saved.media("pad.wav"));
     Project both = saved.reopen();
-    CHECK_THROWS_AS(both.set_clip_stretch(saved.pads, 0, true), std::invalid_argument);
+    CHECK_THROWS_AS(both.set_clip_stretch(both.clip_at(saved.pads, 0),
+        true), std::invalid_argument);
     CHECK(project_document(both) == before);
 }
 
@@ -585,7 +588,7 @@ TEST_CASE("Undo and redo of a relink put the clips offline and back", "[engine][
     (void)opened.relink_media(fs::path("media") / "loop.wav", replacement);
     const ProjectSnapshot linked = opened.snapshot(&offline);
     // Another edit after the relink.
-    opened.set_clip_name(saved.drums, 0, "Renamed");
+    opened.set_clip_name(opened.clip_at(saved.drums, 0), "Renamed");
     const ProjectSnapshot edited = opened.snapshot(&linked);
 
     CHECK_FALSE(offline == linked);

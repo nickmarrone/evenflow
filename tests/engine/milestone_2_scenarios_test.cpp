@@ -300,15 +300,14 @@ TEST_CASE("Four Scenes play by themselves for ten minutes, and the same again",
         project.set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 1});
         for (std::size_t scene = 0; scene < 4; ++scene) {
             (void)project.create_midi_clip(track, scene);
-            project.set_midi_clip_length(track, scene, beat);
-            project.add_midi_note(track, scene,
+            project.set_midi_clip_length(project.clip_at(track, scene), beat);
+            project.add_midi_note(project.clip_at(track, scene),
                                   {.pitch = static_cast<std::uint8_t>(60 + scene),
                                    .start = 0,
                                    .length = beat / 4,
                                    .velocity = 100});
             // On to the next clip, or this one again.
-            project.set_midi_clip_next_action(
-                track, scene,
+            project.set_clip_next_action(project.clip_at(track, scene),
                 {.on = true,
                  .a = {.what = NextChoice::next},
                  .b = {.what = NextChoice::again},
@@ -372,11 +371,11 @@ TEST_CASE("Scenes at 90 BPM in 3/4 and 120 BPM in 4/4 change everything on the s
     const auto file = sources.write("clicks.wav", float_wav_file(48'000, {clicks}));
     for (std::size_t scene = 0; scene < 2; ++scene) {
         (void)project.import_audio_clip(audio, scene, file);
-        project.set_clip_source_tempo(audio, scene, Tempo::from_bpm(120.0));
-        project.set_clip_stretch(audio, scene, true);
-        project.set_clip_stretch_mode(audio, scene, StretchMode::repitch);
-        project.set_clip_loop(audio, scene, true);
-        project.set_clip_declick(audio, scene, false);
+        project.set_clip_source_tempo(project.clip_at(audio, scene), Tempo::from_bpm(120.0));
+        project.set_clip_stretch(project.clip_at(audio, scene), true);
+        project.set_clip_stretch_mode(project.clip_at(audio, scene), StretchMode::repitch);
+        project.set_clip_loop(project.clip_at(audio, scene), true);
+        project.set_clip_declick(project.clip_at(audio, scene), false);
     }
     project.set_scene_tempo(0, Tempo::from_bpm(90.0));
     project.set_scene_time_signature(0, TimeSignature{.numerator = 3, .denominator = 4});
