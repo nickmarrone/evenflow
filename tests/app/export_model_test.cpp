@@ -209,7 +209,8 @@ TEST_CASE("An export rests the engine, writes its files and gives all back as it
     rig.model.cancel();
     rig.finish();
     CHECK(rig.model.result()->state == TimelineExport::State::cancelled);
-    CHECK(std::filesystem::last_write_time(rig.out.path() / file.name) == before);
+    // The brackets keep Catch2 from printing the times: on macOS they count in 128 bits.
+    CHECK((std::filesystem::last_write_time(rig.out.path() / file.name) == before));
     (void)rig.renderer.render(4800);
     REQUIRE(rig.engine.transport().play());
     (void)rig.renderer.render(480);
