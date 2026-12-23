@@ -5,7 +5,6 @@
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
-#include <evenflow/engine/audio_file_writer.hpp>
 #include <evenflow/engine/timeline_export.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -69,7 +68,7 @@ struct Song : Sound {
     }
     [[nodiscard]] ExportSettings settings(Tick from, Tick to) const
     {
-        return {.file = out.path() / "Main.wav", .from = from, .to = to,
+        return {.files = {{out.path() / "Main.wav"}}, .from = from, .to = to,
                 .sample_rate = static_cast<std::uint32_t>(rate), .block_frames = block};
     }
     [[nodiscard]] std::size_t files_left() const
@@ -161,7 +160,7 @@ TEST_CASE("An export that cannot be written says so and leaves nothing", "[engin
 {
     const Song song;
     ExportSettings settings = song.settings(0, bar);
-    settings.file = song.out.path() / "gone" / "Main.wav";
+    settings.files[0].path = song.out.path() / "gone" / "Main.wav";
     TimelineExport made(song.project, settings);
     wait_for(made);
     CHECK(made.state() == TimelineExport::State::failed);
@@ -169,10 +168,139 @@ TEST_CASE("An export that cannot be written says so and leaves nothing", "[engin
     CHECK(song.files_left() == 0);
 
     CHECK_THROWS_AS(TimelineExport(song.project, song.settings(bar, bar)), std::invalid_argument);
-    // 4 GB of a WAV file are six hours.
-    CHECK_THROWS_AS(AudioFileWriter(song.out.path() / "long.wav", 48'000, 540'000'000),
-                    std::runtime_error);
-    CHECK(song.files_left() == 0);
+}
+
+TEST_CASE("The files of the tracks add up to Main's, and start on the same sample",
+          "[engine][EXP-3][EXP-4][EXP-5][TEST-15][acceptance]")
+{
+    Song song;
+    Project& project = song.project;
+    // Two tracks in a Group whose filter is late by nothing, one with a delay of its own, one
+    // that is muted, and one that has a hardware output.
+    const auto another = [&](const std::string& name) {
+        const TrackId made = evenflow::test::add_unity_track(project, name);
+        project.place_clip(made, song.clip, bar);
+        return made;
+    };
+    const TrackId one = another("One");
+    const TrackId two = another("Two");
+    const TrackId group = project.group_tracks({one, two}, "Both");
+    project.set_track_volume(group, -6.0);
+    project.set_track_pan(two, 0.5);
+    project.set_track_mute(another("Muted"), true);
+    const TrackId out = another("Out");
+    project.set_track_output(out, AudioOutput{.kind = AudioOutput::Kind::hardware,
+                                              .hardware = "Phones"});
+
+    CHECK(tracks_to_export(project, true).size() == 7);
+    ExportSettings settings = song.settings(quarter, 4 * bar);
+    settings.hardware = {{.name = "Phones", .left = 0, .right = 1}};
+    for (const TrackId track : tracks_to_export(project, false)) {
+        settings.files.push_back(
+            {song.out.path() / (project.track(track).name + ".wav"), track});
+    }
+    REQUIRE(settings.files.size() == 6);
+    TimelineExport made(project, settings);
+    wait_for(made);
+    REQUIRE(made.state() == TimelineExport::State::done);
+
+    const AudioData main = read_audio_file(settings.files[0].path);
+    std::vector<double> sum(main.frames());
+    for (std::size_t n = 1; n < settings.files.size(); ++n) {
+        const AudioData file = read_audio_file(settings.files[n].path);
+        REQUIRE(file.frames() == main.frames());
+        const auto samples = file.channel(0);
+        const bool sounds = std::ranges::any_of(samples, [](float each) { return each != 0.0F; });
+        CHECK(sounds == (project.track(*settings.files[n].track).name != "Muted"));
+        if (settings.files[n].track != out) {
+            for (std::size_t at = 0; at < samples.size(); ++at) {
+                sum[at] += static_cast<double>(samples[at]);
+            }
+        }
+    }
+    double most = 0.0;
+    for (std::size_t at = 0; at < sum.size(); ++at) {
+        most = std::max(most, std::abs(sum[at] - static_cast<double>(main.channel(0)[at])));
+    }
+    CHECK(most < 1e-6); // -120 dBFS
+}
+
+TEST_CASE("An export goes on until all is quiet, or to the end of its tail with a fade",
+          "[engine][EXP-9][TEST-15]")
+{
+    Song song;
+    const Tick to = 5 * bar;
+    ExportSettings settings = song.settings(4 * bar + 2 * quarter, to);
+    const auto rendered = [&](std::optional<double> tail) {
+        settings.tail = tail;
+        TimelineExport made(song.project, settings);
+        wait_for(made);
+        REQUIRE(made.state() == TimelineExport::State::done);
+        return read_audio_file(settings.files[0].path);
+    };
+    const AudioData plain = rendered(std::nullopt);
+    const AudioData whole = rendered(30.0);
+    const AudioData cut = rendered(0.25);
+    const auto second = static_cast<std::size_t>(rate);
+    REQUIRE(whole.frames() > plain.frames() + second);
+    CHECK(whole.frames() < plain.frames() + 30 * second);
+    CHECK(std::ranges::equal(whole.channel(0).first(plain.frames()), plain.channel(0)));
+    const auto loud = [](float sample) { return std::abs(sample) >= 3.17e-5F; };
+    CHECK(std::ranges::none_of(whole.channel(0).last(second), loud));
+    const std::size_t before = whole.frames() - second - 1;
+    CHECK((std::abs(whole.channel(0)[before]) >= 3.16e-5F
+           || std::abs(whole.channel(1)[before]) >= 3.16e-5F));
+
+    REQUIRE(cut.frames() == plain.frames() + second / 4);
+    const std::size_t fades = cut.frames() - second / 100;
+    CHECK(std::ranges::equal(cut.channel(0).first(fades), whole.channel(0).first(fades)));
+    CHECK(cut.channel(0).back() == 0.0F);
+}
+
+TEST_CASE("A loop begins with what still sounds from its end", "[engine][EXP-1][EXP-10][TEST-15]")
+{
+    Sound sound;
+    Project& project = sound.project;
+    // One hit at the start, whose reverb is longer than the loop.
+    TimelineClip clip = project.as_on_timeline(sound.source);
+    project.remove_clip(sound.source);
+    const ClipId placed = project.place_clip(sound.track, clip, 0);
+    project.clear_timeline(sound.track, quarter / 4, 2 * bar);
+    (void)placed;
+    project.add_device(sound.track, EffectDevice::of(EffectKind::reverb));
+    const evenflow::test::TempFolder out;
+    ExportSettings settings{.files = {{out.path() / "Loop.wav"}},
+                            .from = 0,
+                            .to = 2 * quarter,
+                            .as_loop = true,
+                            .sample_rate = static_cast<std::uint32_t>(rate),
+                            .block_frames = block};
+    TimelineExport made(project, settings);
+    wait_for(made);
+    REQUIRE(made.state() == TimelineExport::State::done);
+    const AudioData loop = read_audio_file(settings.files[0].path);
+    CHECK(loop.frames() == static_cast<std::size_t>(rate)); // two beats at 120 BPM
+
+    // The same played twice in a row by hand is what the second time round has.
+    Project twice = project;
+    twice.place_clip(sound.track, twice.track(sound.track).timeline.front(), 2 * quarter);
+    TimelineExport by_hand(twice, {.files = {{out.path() / "Twice.wav"}},
+                                   .from = 0,
+                                   .to = 4 * quarter,
+                                   .sample_rate = static_cast<std::uint32_t>(rate),
+                                   .block_frames = block});
+    wait_for(by_hand);
+    REQUIRE(by_hand.state() == TimelineExport::State::done);
+    const AudioData both = read_audio_file(out.path() / "Twice.wav");
+    double most = 0.0;
+    double tail = 0.0;
+    for (std::size_t n = 0; n < loop.frames(); ++n) {
+        const auto heard = static_cast<double>(loop.channel(0)[n]);
+        most = std::max(most, std::abs(heard - static_cast<double>(both.channel(0)[loop.frames() + n])));
+        tail = std::max(tail, std::abs(heard - static_cast<double>(both.channel(0)[n])));
+    }
+    CHECK(most < 1e-4);
+    CHECK(tail > 1e-3); // which the first time round does not have
 }
 
 #ifndef _WIN32

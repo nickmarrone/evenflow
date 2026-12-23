@@ -20,6 +20,8 @@ namespace {
 
 constexpr std::uint32_t header_bytes = 58;
 constexpr std::uint32_t frame_bytes = 8;
+static_assert(AudioFileWriter::most_frames
+              <= (std::numeric_limits<std::uint32_t>::max() - header_bytes) / frame_bytes);
 
 // Little-endian, on any machine.
 class Bytes {
@@ -63,15 +65,11 @@ std::string header(std::uint32_t sample_rate, std::uint32_t frames)
 
 } // namespace
 
-AudioFileWriter::AudioFileWriter(std::filesystem::path file, std::uint32_t sample_rate,
-                                 std::uint64_t frames)
-    : file_(std::move(file)), temporary_(temporary_name_for(file_)), left_to_write_(frames)
+AudioFileWriter::AudioFileWriter(std::filesystem::path file, std::uint32_t sample_rate)
+    : file_(std::move(file)), temporary_(temporary_name_for(file_)), sample_rate_(sample_rate)
 {
-    if (frames > (std::numeric_limits<std::uint32_t>::max() - header_bytes) / frame_bytes) {
-        throw std::runtime_error("It would be longer than a WAV file can be (4 GB).");
-    }
     out_.open(temporary_, std::ios::binary | std::ios::trunc);
-    const std::string begin = header(sample_rate, static_cast<std::uint32_t>(frames));
+    const std::string begin = header(sample_rate, 0);
     out_.write(begin.data(), static_cast<std::streamsize>(begin.size()));
     if (!out_) {
         out_.close();
@@ -100,8 +98,9 @@ void AudioFileWriter::fail() const
 void AudioFileWriter::write(std::span<const float> left, std::span<const float> right)
 {
     const std::size_t frames = std::min(left.size(), right.size());
-    if (frames > left_to_write_) {
-        throw std::logic_error("AudioFileWriter: more frames than it was made for");
+    if (frames > most_frames - frames_) {
+        throw std::runtime_error("\"" + utf8(file_.filename())
+                                 + "\" would be longer than a WAV file can be (4 GB).");
     }
     std::string bytes(frames * frame_bytes, '\0');
     char* to = bytes.data();
@@ -117,20 +116,34 @@ void AudioFileWriter::write(std::span<const float> left, std::span<const float> 
     if (!out_) {
         fail();
     }
-    left_to_write_ -= frames;
+    frames_ += frames;
 }
 
-void AudioFileWriter::finish()
+void AudioFileWriter::complete()
 {
-    if (left_to_write_ != 0) {
-        throw std::logic_error("AudioFileWriter: fewer frames than it was made for");
+    if (complete_) {
+        return;
     }
+    // Now it is known how long it is.
+    const std::string begin = header(sample_rate_, static_cast<std::uint32_t>(frames_));
+    out_.seekp(0);
+    out_.write(begin.data(), static_cast<std::streamsize>(begin.size()));
     out_.close();
     if (!out_) {
         fail();
     }
     try {
         flush_file(temporary_);
+    } catch (const std::filesystem::filesystem_error&) {
+        fail();
+    }
+    complete_ = true;
+}
+
+void AudioFileWriter::finish()
+{
+    complete();
+    try {
         replace_file(temporary_, file_);
     } catch (const std::filesystem::filesystem_error&) {
         fail();

@@ -288,6 +288,23 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
             scenes_->follow(transport, scenes);
             continue; // a range is longer than a few samples
         }
+        if (stop_at_ && transport.playing() && transport.contains(*stop_at_)
+            && (!turn || turn->tick >= *stop_at_) && (!change || *change >= *stop_at_)) {
+            const bool sounds = transport.sample_offset(*stop_at_) > 0;
+            transport = transport_.end_before(transport, *stop_at_);
+            if (sounds) {
+                render();
+            }
+            transport_.stop_here();
+            transport = transport_.process_rest(block.frames - from);
+            scenes_->reset();
+            if (current != nullptr) {
+                for (TrackNode& track : current->tracks()) {
+                    track.playing.player.follow_transport(transport);
+                }
+            }
+            break;
+        }
         // Where the song has another tempo or time signature, another part begins too (TMP-3).
         if (change && (!turn || *change <= turn->tick)) {
             transport = transport_.end_before(transport, *change);
@@ -635,6 +652,12 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         // The tracks' own hardware outputs add to what is there (TRK-21).
         if (current != nullptr && capacity != 0) {
             current->add_hardware(block.outputs, done, count);
+            for (const TrackOutput& output : track_outputs_) {
+                if (output.left < block.outputs.size() && output.right < block.outputs.size()) {
+                    current->add_track(output.track, block.outputs[output.left] + done,
+                                       block.outputs[output.right] + done, count);
+                }
+            }
         }
         silence_outputs(block, done, count);
         // CV outputs carry only their voltage, whatever else was written there
@@ -898,6 +921,12 @@ bool Engine::poll_plugins()
     return true;
 }
 
+std::size_t Engine::output_latency(TrackId track) const
+{
+    const auto found = output_latencies_.find(track);
+    return found != output_latencies_.end() ? found->second : 0;
+}
+
 bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -1079,6 +1108,10 @@ void Engine::compile(const Project& project)
     std::erase_if(converted_, [](const Converted& entry) { return !entry.used; });
     reclaim();
     compensated_latency_ = graph->latency();
+    output_latencies_.clear();
+    for (const TrackOutput& output : track_outputs_) {
+        output_latencies_[output.track] = graph->output_latency(output.track);
+    }
     graphs_.offer(std::move(graph));
 }
 

@@ -147,16 +147,16 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| EXP-1 | Not built yet: #435 |
+| EXP-1 | `engine/timeline_export_test.cpp`. Not built yet: #437 |
 | EXP-2 | `engine/timeline_export_test.cpp` |
 | EXP-3 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
-| EXP-4 | Not built yet: #435 |
-| EXP-5 | Not built yet: #435 |
+| EXP-4 | `engine/timeline_export_test.cpp` |
+| EXP-5 | `engine/timeline_export_test.cpp` |
 | EXP-6 | Not built yet: #436 |
 | EXP-7 | Not built yet: #436 |
 | EXP-8 | Not built yet: #436 |
-| EXP-9 | Not built yet: #435 |
-| EXP-10 | Not built yet: #435 |
+| EXP-9 | `engine/timeline_export_test.cpp` |
+| EXP-10 | `engine/timeline_export_test.cpp` |
 | EXP-11 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
 | EXP-12 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp`. Not built yet: #437 |
 | EXP-13 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
@@ -210,9 +210,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 |---|---|
 | TEST-13 | `engine/timeline_playback_test.cpp` |
 | TEST-14 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp` |
-| TEST-15 | Not built yet: #435 |
+| TEST-15 | `engine/timeline_export_test.cpp`. Not built yet: #436 |
 | TEST-16 | Not built yet: #440 |
-| TEST-17 | `plugins/plugin_transport_test.cpp`. Not built yet: #434 |
+| TEST-17 | `plugins/plugin_transport_test.cpp`, `plugins/export_plugins_test.cpp` |
 | 29 | Not built yet: #442 |
 | 30 | Not built yet: #442 |
 | 31 | Not built yet: #442 |

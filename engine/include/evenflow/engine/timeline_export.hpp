@@ -11,17 +11,30 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace evenflow::engine {
 
+// One file: Main's (EXP-5), or what a track sends on after its strip (EXP-4).
+struct ExportFile {
+    std::filesystem::path path;
+    std::optional<TrackId> track = {}; // none for Main
+};
+
 struct ExportSettings {
-    std::filesystem::path file;
+    std::vector<ExportFile> files;
     // The part of the Timeline, `to` after `from`.
     Tick from = 0;
     Tick to = 0;
+    // How long rendering goes on after `to` at most, in seconds, with nothing new played: until
+    // all files are below -90 dBFS for a second (EXP-9). None: the files end there.
+    std::optional<double> tail = {};
+    // The files are to be played round and round: what still sounds at their end is in their
+    // beginning, and `tail` does not count (EXP-10).
+    bool as_loop = false;
     std::uint32_t sample_rate = 48'000;
     // As long as the device's blocks, which is what a loop of Sends takes (EXP-13).
     std::uint32_t block_frames = 512;
@@ -35,20 +48,25 @@ struct ExportSettings {
     std::chrono::nanoseconds plugin_limit = std::chrono::seconds(10);
 };
 
-// Renders the Timeline into a stereo WAV file of 32-bit floats: what Main puts out when it
-// plays from `from`, with nothing held and no Clip of the Grid (EXP-2), without the latency
-// that is compensated (EXP-3).
+// All tracks for an export: every track and Group that is in no Group, and every Return, in the
+// Project's order; with `inside_groups` those in Groups too (EXP-4).
+[[nodiscard]] std::vector<TrackId> tracks_to_export(const Project& project, bool inside_groups);
+
+// Renders the Timeline into stereo WAV files of 32-bit floats, in one pass: what Main and the
+// tracks put out when it plays from `from`, with nothing held and no Clip of the Grid (EXP-2),
+// without the latency that is compensated (EXP-3).
 //
 // It has an Engine and Sandboxes of its own, on a thread of its own, so that nothing of it is
-// heard and what plays the Project is as it was (EXP-12). Until it is complete, the file has
-// another name (EXP-11).
+// heard and what plays the Project is as it was (EXP-12). Until they are complete, the files have
+// other names (EXP-11).
 //
 // Made and asked by one thread, never the audio thread.
 class TimelineExport {
 public:
     enum class State : std::uint8_t { loading, rendering, done, cancelled, failed };
 
-    // Begins. Throws std::invalid_argument without a range, a rate or a block.
+    // Begins. Throws std::invalid_argument without a file, a range, a rate or a block, and for
+    // a loop that is shorter than one can be (LoopRange::valid()).
     TimelineExport(Project project, ExportSettings settings);
     // Cancels it if it still runs, and waits for its end.
     ~TimelineExport();
@@ -65,7 +83,7 @@ public:
     {
         return state() == State::loading || state() == State::rendering;
     }
-    // How much of it is rendered, from 0 to 1.
+    // How much of it is rendered, from 0 to 1, without the tail.
     [[nodiscard]] double progress() const noexcept
     {
         return progress_.load(std::memory_order_relaxed);

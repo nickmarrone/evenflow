@@ -66,7 +66,7 @@ struct Rig {
     }
     [[nodiscard]] ExportSettings settings(Tick to) const
     {
-        return {.file = out.path() / "Main.wav", .to = to, .block_frames = block,
+        return {.files = {{out.path() / "Main.wav"}}, .to = to, .block_frames = block,
                 .hosting = hosting};
     }
     [[nodiscard]] std::size_t logged(const char* kind) const
@@ -86,7 +86,7 @@ void wait_for(const TimelineExport& made)
 
 TEST_CASE("An export has the plugins as they are, tells them that they run offline and takes "
           "their latency off",
-          "[engine][EXP-3][EXP-12][EXP-13][EXP-14][test_plugins][TEST-5]")
+          "[engine][EXP-3][EXP-12][EXP-13][EXP-14][test_plugins][TEST-5][TEST-17]")
 {
     const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
     Rig rig(found_plugin(tp::Kind::latent_effect, format));
@@ -114,7 +114,7 @@ TEST_CASE("An export has the plugins as they are, tells them that they run offli
     REQUIRE(rig.engine.transport().play());
     const std::size_t late = rig.engine.compensated_latency();
     REQUIRE(late > 0);
-    const AudioData file = read_audio_file(settings.file);
+    const AudioData file = read_audio_file(settings.files[0].path);
     RenderedChannels heard = renderer.render(file.frames() + late);
     for (std::size_t channel = 0; channel < 2; ++channel) {
         CHECK(std::ranges::equal(file.channel(channel),

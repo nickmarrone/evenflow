@@ -208,6 +208,9 @@ public:
     // with its next start.
     void stop_at_once() noexcept EVENFLOW_REALTIME { stops_at_once_ = true; }
 
+    // After end_before(): the rest of the block has it stopped there, by itself.
+    void stop_here() noexcept EVENFLOW_REALTIME { halt(); }
+
     // The range to go round in, from here on (TR-18), which does nothing while a clock is
     // followed (SYNC-15). The end of the range is where a block ends too: when end_before()
     // has been called for it, go_round() is, and process_rest().

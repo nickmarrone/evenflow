@@ -13,18 +13,23 @@ namespace evenflow::engine {
 // was there before; without finish() nothing is left. Any thread but the audio thread.
 class AudioFileWriter {
 public:
-    // Throws std::runtime_error, saying why, if it cannot be written there or would be longer
-    // than such a file can be.
-    AudioFileWriter(std::filesystem::path file, std::uint32_t sample_rate, std::uint64_t frames);
+    // Throws std::runtime_error, saying why, if it cannot be written there.
+    AudioFileWriter(std::filesystem::path file, std::uint32_t sample_rate);
     ~AudioFileWriter();
     AudioFileWriter(const AudioFileWriter&) = delete;
     AudioFileWriter& operator=(const AudioFileWriter&) = delete;
     AudioFileWriter(AudioFileWriter&&) = delete;
     AudioFileWriter& operator=(AudioFileWriter&&) = delete;
 
-    // As many of one as of the other. Throws std::runtime_error if there is no room.
+    // How many frames there can be: 4 GB of them.
+    static constexpr std::uint64_t most_frames = 536'870'000;
+
+    // As many of one as of the other. Throws std::runtime_error if there is no room, or are
+    // more than most_frames.
     void write(std::span<const float> left, std::span<const float> right);
-    // Once all the frames are written. Throws as write() does.
+    // Once all is written: what is left to do is no more than a new name. Throws as write() does.
+    void complete();
+    // Completes it if need be, and puts the file in its place. Throws as write() does.
     void finish();
 
 private:
@@ -33,7 +38,9 @@ private:
     std::filesystem::path file_;
     std::filesystem::path temporary_;
     std::ofstream out_;
-    std::uint64_t left_to_write_ = 0;
+    std::uint32_t sample_rate_ = 0;
+    std::uint64_t frames_ = 0;
+    bool complete_ = false;
     bool finished_ = false;
 };
 

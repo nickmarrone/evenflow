@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -313,6 +314,21 @@ public:
     {
         return hardware_outputs_;
     }
+
+    // What a track sends on, after its volume, pan and Mute, on two channels of the device that
+    // nothing else goes to, whether or not it is in a Group (EXP-4). It adds to what is there.
+    struct TrackOutput {
+        TrackId track{};
+        std::uint32_t left = 0;
+        std::uint32_t right = 0;
+    };
+    // Before prepare(), for an export.
+    void set_track_outputs(std::vector<TrackOutput> outputs) { track_outputs_ = std::move(outputs); }
+    // How many frames late that comes, for what is compensated for; as update() left it.
+    [[nodiscard]] std::size_t output_latency(TrackId track) const;
+    // The transport stops by itself where it comes to this tick, on the sample. Before
+    // prepare(), for an export.
+    void stop_at(Tick tick) noexcept { stop_at_ = tick; }
 
     // Holds the CV output `name` at the raw voltage `volts`, calibration not
     // applied, whatever the Project asks, for the calibration flow (CV-3); an
@@ -754,6 +770,9 @@ private:
     SpscQueue<SceneChange, 16> scene_changes_;
     static constexpr std::size_t recorded_capacity = 4096;
     SpscQueue<RecordedEvent, recorded_capacity> recorded_;
+    std::vector<TrackOutput> track_outputs_;
+    std::map<TrackId, std::size_t> output_latencies_; // of those
+    std::optional<Tick> stop_at_;
     // Which recording is wanted, or 0 for none.
     std::atomic<std::uint32_t> record_requested_{0};
     std::uint32_t recordings_ = 0; // UI thread: how many there were
