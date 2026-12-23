@@ -21,6 +21,7 @@ says "None:" and why.
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
+| `All Back to Timeline` in the menu *Edit* | All tracks go back to the Timeline together, or those that are selected |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
@@ -110,6 +111,8 @@ says "None:" and why.
 | `Link the missing file...` | A clip's menu links its missing file |
 | `Next`, the panel beside it | The next change is shown, with how the selected clip is launched |
 | `Grid` and `Timeline`, the switch (`Show Grid`, `Show Timeline`) | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
+| `Back`, under the name of a track (`Back to Timeline: <track>`) | A launched clip takes its track to the Grid, and Back to Timeline brings it back; All tracks go back to the Timeline together, or those that are selected |
+| `All back to Timeline`; `Back to Timeline` in the menu of tracks and Groups | All tracks go back to the Timeline together, or those that are selected |
 
 ## The next change (`next_panel`)
 
@@ -147,6 +150,12 @@ says "None:" and why.
 | A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
+## Back to Timeline (`back_button`)
+
+| Control | Test |
+| --- | --- |
+| `Back to Timeline: <track>` | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
+
 ## Volume, Mute and Solo of a track (`level_controls`)
 
 | Control | Test |
@@ -170,6 +179,7 @@ says "None:" and why.
 | `Show all`; the wheel, with Ctrl and with Shift | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Rows`, the scroll bar, and the wheel | In the smallest window four rows are in sight, and any is brought there |
 | `Time`, the scroll bar | The Timeline is zoomed and scrolled, and the Project's view is remembered |
+| `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
 
 ## The detail area (`detail_area`)
 

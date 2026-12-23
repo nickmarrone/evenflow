@@ -157,6 +157,7 @@ public:
         juce::Rectangle<int> bounds;
         parts::HeadPicture picture;
         std::optional<GridModel::WaitingAction> waiting; // under it, in Perform (UI-101)
+        GridModel::Side side{};
         friend bool operator==(const Place&, const Place&) = default;
     };
 
@@ -193,7 +194,8 @@ public:
                          owner_.sizes_.head_height},
                         picture_of(track),
                         owner_.sizes_.waiting_height > 0 ? model.waiting_action(track)
-                                                         : std::nullopt};
+                                                         : std::nullopt,
+                        model.side(track)};
             const auto next = column + 1 < columns.size()
                                   ? model.groups_over(columns[column + 1])
                                   : std::vector<std::size_t>{};
@@ -226,6 +228,7 @@ public:
         for (const Place& place : places()) {
             if (place.bounds.expanded(layout::track_gap, 0).intersects(g.getClipBounds())) {
                 parts::paint_head(g, place.bounds.toFloat(), place.picture, owner_.large());
+                paint_side(g, place);
                 paint_waiting(g, place);
             }
         }
@@ -278,6 +281,13 @@ public:
             }
             part.selected = place.picture.selected;
             parts.push_back(part);
+            if (says_side(place)) {
+                parts.push_back({.role = "timeline",
+                                 .name = place.picture.name,
+                                 .value = place.side.plays.empty() ? "nothing plays"
+                                                                   : text_of(place.side.plays),
+                                 .bounds = side_bounds(place)});
+            }
             if (place.waiting) {
                 parts.push_back({.role = "next action",
                                  .name = place.picture.name,
@@ -367,8 +377,44 @@ public:
 private:
     [[nodiscard]] juce::Rectangle<int> waiting_bounds(const Place& place) const
     {
-        return place.bounds.withY(place.bounds.getBottom())
+        return place.bounds.withY(place.bounds.getBottom() + owner_.sizes_.timeline_height)
             .withHeight(std::max(0, owner_.sizes_.waiting_height - layout::gap));
+    }
+    [[nodiscard]] juce::Rectangle<int> side_bounds(const Place& place) const
+    {
+        return place.bounds.withY(place.bounds.getBottom())
+            .withHeight(std::max(0, owner_.sizes_.timeline_height - layout::gap));
+    }
+    // Whether it plays its Timeline. One that is with the Grid has a button there instead.
+    [[nodiscard]] bool says_side(const Place& place) const
+    {
+        return !pinned_ && owner_.sizes_.timeline_height > 0 && place.track
+               && !owner_.model_.is_group(*place.track) && place.side.on_timeline
+               && !place.side.with_grid;
+    }
+    void paint_side(juce::Graphics& g, const Place& place) const
+    {
+        if (pinned_ || owner_.sizes_.timeline_height == 0) {
+            return;
+        }
+        auto area = side_bounds(place);
+        parts::paint_shape(g, area.toFloat(), {.fill = look::bar}, 0.0F);
+        if (!says_side(place)) {
+            return;
+        }
+        // Clips along the time.
+        const bool plays = !place.side.plays.empty();
+        g.setColour(parts::to_juce(plays ? look::ink : look::muted));
+        const auto x = static_cast<float>(area.getX() + 7);
+        const auto y = static_cast<float>(area.getCentreY());
+        g.fillRect(x, y - 5.0F, 7.0F, 2.0F);
+        g.fillRect(x + 4.0F, y - 1.0F, 9.0F, 2.0F);
+        g.fillRect(x + 1.0F, y + 3.0F, 6.0F, 2.0F);
+        g.setFont(parts::font(owner_.large() ? 17.0F : look::usual_text,
+                              parts::Weight::semi_bold));
+        g.drawText(plays ? text_of(place.side.plays) : juce::String("-"),
+                   area.withTrimmedLeft(25).withTrimmedRight(3), juce::Justification::centredLeft,
+                   true);
     }
     void paint_waiting(juce::Graphics& g, const Place& place) const
     {
@@ -818,6 +864,12 @@ GridView::GridView(GridModel& model, ClipModel& clips, SharedScroll& scroll)
     }
     grid_shown_.setToggleState(true, juce::dontSendNotification);
 
+    all_back_.setTitle("All back to Timeline");
+    all_back_.setTooltip("Brings all tracks back from the Grid to their Timeline, on the next "
+                         "boundary of the launch quantization");
+    all_back_.onClick = [this] { model_.all_back_to_timeline(); };
+    addChildComponent(all_back_);
+
     add_.setTooltip("Adds an Audio or MIDI Track, a Group or a Return");
     add_.setMouseClickGrabsKeyboardFocus(false);
     add_.onClick = [this] {
@@ -974,13 +1026,20 @@ void GridView::paint(juce::Graphics& g)
     if (large()) {
         g.setFont(parts::font(15.0F));
         g.drawText("Next Actions",
-                   scenes.withY(scenes.getBottom())
+                   scenes.withY(scenes.getBottom() + sizes_.timeline_height)
                        .withHeight(sizes_.waiting_height)
                        .withTrimmedLeft(10),
                    juce::Justification::centredLeft, false);
         g.setFont(parts::font(16.0F));
     }
     g.drawText("Scenes", scenes.withTrimmedLeft(10), juce::Justification::centredLeft, false);
+    if (sizes_.timeline_height > 0) {
+        g.drawText("On the Timeline",
+                   scenes.withY(scenes.getBottom())
+                       .withHeight(sizes_.timeline_height)
+                       .withTrimmedLeft(10),
+                   juce::Justification::centredLeft, true);
+    }
     g.setColour(parts::to_juce(look::line));
     g.fillRect(plan_.pinned_x - 7, layout::head_y, 1, getHeight() - layout::head_y);
     if (returns_bar_.isVisible()) {
@@ -1001,7 +1060,7 @@ void GridView::show_layout(WindowLayout wanted)
     const int pitch = sizes_.slot_height + layout::gap;
     const auto top = static_cast<std::size_t>(scroll_y_ / pitch);
     layout_ = wanted;
-    sizes_ = large() ? layout::perform_sizes : layout::build_sizes;
+    sizes_ = layout::sizes_for(large(), sizes_.timeline_height > 0);
     scroll_y_ = layout::row_y(top, sizes_.slot_height) - layout::gap;
     finish_rename(false);
     next_.show_large(large());
@@ -1027,8 +1086,12 @@ void GridView::update_layout()
     grid_shown_.setBounds(plan_.scenes_x, layout::overview_y, half - 8, layout::overview_height);
     timeline_shown_.setBounds(grid_shown_.getRight(), layout::overview_y, half + 8,
                               layout::overview_height);
-    overview_.setBounds(plan_.tracks_x, layout::overview_y,
-                        std::max(0, getWidth() - plan_.tracks_x - button_width - 12),
+    // It takes its room from the strip of all tracks while it is there.
+    const int all_back = all_back_.isVisible() ? BackButton::width_for(all_back_.getName()) : 0;
+    all_back_.setBounds(plan_.tracks_x, layout::overview_y, all_back, layout::overview_height);
+    const int overview_x = plan_.tracks_x + (all_back > 0 ? all_back + 6 : 0);
+    overview_.setBounds(overview_x, layout::overview_y,
+                        std::max(0, getWidth() - overview_x - button_width - 12),
                         layout::overview_height);
     add_.setBounds(getWidth() - button_width - 6, layout::overview_y, button_width,
                    layout::overview_height);
@@ -1066,6 +1129,11 @@ void GridView::update_layout()
         const std::size_t column = column_of_id(track);
         button->setBounds(columns_.x(column) + columns_.width(column) - stop_width, 0, stop_width,
                           sizes_.head_height);
+    }
+    for (const auto& [track, button] : back_buttons_) {
+        const std::size_t column = column_of_id(track);
+        button->setBounds(columns_.x(column), sizes_.head_height, columns_.width(column),
+                          std::max(0, sizes_.timeline_height - layout::gap));
     }
     for (const auto& [group, button] : fold_buttons_) {
         button->setBounds(columns_.x(column_of_id(group)), 0, fold_width, sizes_.head_height);
@@ -1124,6 +1192,15 @@ void GridView::show_timeline(bool shown)
     }
     update_layout();
     repaint();
+}
+
+void GridView::selected_back_to_timeline()
+{
+    for (const std::size_t track : model_.selected_tracks()) {
+        if (model_.side(track).can_go_back()) {
+            model_.back_to_timeline(track);
+        }
+    }
 }
 
 void GridView::leave_timeline()
@@ -1345,6 +1422,15 @@ void GridView::name_buttons()
             button->show(text_of(model_.track_name(*track)), model_.is_track_selected(*track));
         }
     }
+    for (const auto& [id, button] : back_buttons_) {
+        if (const auto track = model_.track_position(id)) {
+            button->show(text_of(model_.track_name(*track)), model_.side(*track), large());
+        }
+    }
+    if (const bool any = model_.any_can_go_back(); any != all_back_.isVisible()) {
+        all_back_.setVisible(any);
+        update_layout();
+    }
     for (const auto& [id, button] : fold_buttons_) {
         if (const auto track = model_.track_position(id)) {
             button->show(text_of(model_.track_name(*track)), model_.is_folded(*track),
@@ -1366,18 +1452,37 @@ void GridView::sync_structure()
         returns += model_.is_return(track) ? 1U : 0U;
     }
     const auto scenes = model_.scene_ids();
+    // The line for the Timeline comes and goes with what is on that.
+    const auto sizes = layout::sizes_for(large(), model_.uses_timeline());
+    const bool same_sizes = std::exchange(sizes_, sizes) == sizes;
     if (tracks == tracks_ && scenes == scenes_ && returns == returns_) {
+        if (!same_sizes) {
+            update_layout();
+        }
         return;
     }
     model_.select_shown();
     // The buttons stay with their tracks; new columns get theirs, gone ones lose them.
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> folds;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<TrackStop>>> buttons;
+    std::erase_if(back_buttons_, [&tracks](const auto& one) {
+        return std::ranges::find(tracks, one.first) == tracks.end();
+    });
     for (const engine::TrackId id : tracks) {
         const std::size_t track = model_.track_position(id).value();
         const bool group = model_.is_group(track);
         if (group) {
             folds.emplace_back(id, take_fold_button(id));
+        } else if (std::ranges::find(back_buttons_, id, &decltype(back_buttons_)::value_type::first)
+                   == back_buttons_.end()) {
+            auto back = std::make_unique<BackButton>("Back");
+            back->onClick = [this, id] {
+                if (const auto position = model_.track_position(id)) {
+                    model_.back_to_timeline(*position);
+                }
+            };
+            header_->addChildComponent(*back);
+            back_buttons_.emplace_back(id, std::move(back));
         }
         const auto old = std::ranges::find(stop_buttons_, id, &decltype(stop_buttons_)::value_type::first);
         if (old != stop_buttons_.end()) {
@@ -1727,6 +1832,12 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             };
         };
         menu.addItem("Clear sound", with_selection(&GridView::clear_sound_of_selected));
+        const auto picked = model_.selected_tracks();
+        menu.addItem("Back to Timeline",
+                     std::ranges::any_of(picked, [this](std::size_t track) {
+                         return model_.side(track).can_go_back();
+                     }),
+                     false, with_selection(&GridView::selected_back_to_timeline));
         menu.addSeparator();
         menu.addItem("Group tracks", model_.can_group(), false,
                      with_selection(&GridView::group_selected));

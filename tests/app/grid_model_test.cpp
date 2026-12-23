@@ -28,6 +28,9 @@ using evenflow::app::GridModel;
 using evenflow::app::ProjectEditor;
 using evenflow::app::launch_quantization_choices;
 using evenflow::app::launch_quantization_name;
+using evenflow::engine::ClipId;
+using evenflow::engine::Tick;
+using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
@@ -1558,4 +1561,126 @@ TEST_CASE("What plays and what comes is told for the next change and for each Ne
     // With all of them off there is none.
     grid.set_next_actions(false);
     CHECK_FALSE(grid.waiting_action(bass).has_value());
+}
+
+TEST_CASE("A track says whether it is with the Grid, and goes back to the Timeline",
+          "[app][UI-123][GRID-63]")
+{
+    App app;
+    const TrackId bass_id = app.project.add_midi_track("Bass");
+    const TrackId keys_id = app.project.add_midi_track("Keys");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    constexpr Tick bar = 4 * ticks_per_quarter_note;
+    CHECK_FALSE(grid.uses_timeline());
+    const ClipId phrase = app.project.create_midi_clip(bass_id, 0).id;
+    app.project.set_midi_clip_length(phrase, 8 * bar);
+    app.project.set_clip_name(phrase, "Root");
+    const ClipId placed = app.project.copy_to_timeline(phrase, bass_id, 0);
+    app.project.set_clip_name(placed, "Song root");
+    (void)app.project.create_midi_clip(keys_id, 0);
+    (void)app.project.group_tracks({bass_id, keys_id}, "All");
+    app.engine.update(app.project);
+    grid.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    const std::size_t group = grid.track_position(bass_id).value() - 1;
+    const std::size_t bass = grid.track_position(bass_id).value();
+    const std::size_t keys = grid.track_position(keys_id).value();
+    OfflineRenderer renderer(app.engine, stereo);
+
+    REQUIRE(app.engine.transport().play());
+    (void)renderer.render(24'000); // a beat
+    CHECK(grid.uses_timeline());
+    CHECK(grid.side(bass) == GridModel::Side{.on_timeline = true, .plays = "Song root"});
+    CHECK(grid.side(keys) == GridModel::Side{});
+    CHECK_FALSE(grid.any_can_go_back());
+
+    // A launch waits, and then takes the track along. One without a Timeline has nowhere to go.
+    grid.launch(bass, 0);
+    grid.launch(keys, 0);
+    (void)renderer.render(24'000);
+    CHECK_FALSE(grid.side(bass).with_grid);
+    (void)renderer.render(72'000);
+    CHECK(grid.side(bass).can_go_back());
+    CHECK(grid.side(bass).plays == "Root");
+    CHECK(grid.side(keys).with_grid);
+    CHECK_FALSE(grid.side(keys).can_go_back());
+    CHECK(grid.side(group).can_go_back());
+    CHECK(grid.any_can_go_back());
+
+    grid.back_to_timeline(bass);
+    (void)renderer.render(24'000);
+    REQUIRE(grid.side(bass).back_left.has_value());
+    CHECK(*grid.side(bass).back_left == "0.2.0");
+    CHECK(grid.side(group).back_left == grid.side(bass).back_left);
+    CHECK(grid.track_waits(bass));
+    CHECK(grid.side(bass).with_grid);
+    (void)renderer.render(72'000);
+    CHECK(grid.side(bass) == GridModel::Side{.on_timeline = true, .plays = "Song root"});
+    CHECK_FALSE(grid.any_can_go_back());
+
+    // Stopped, all go at once.
+    grid.stop_all();
+    (void)renderer.render(120'000);
+    CHECK(grid.side(bass).can_go_back());
+    REQUIRE(app.engine.transport().stop());
+    (void)renderer.render(4'800);
+    grid.all_back_to_timeline();
+    (void)renderer.render(4'800);
+    CHECK_FALSE(grid.side(bass).with_grid);
+}
+
+TEST_CASE("The next change counts clips that start on the Timeline, and tracks that go back",
+          "[app][UI-128]")
+{
+    App app;
+    const TrackId bass_id = app.project.add_midi_track("Bass");
+    const TrackId keys_id = app.project.add_midi_track("Keys");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    constexpr Tick bar = 4 * ticks_per_quarter_note;
+    const ClipId phrase = app.project.create_midi_clip(bass_id, 0).id;
+    app.project.set_midi_clip_length(phrase, bar);
+    app.project.set_clip_name(phrase, "Root");
+    (void)app.project.copy_to_timeline(phrase, bass_id, 0);
+    const ClipId off = app.project.copy_to_timeline(phrase, bass_id, bar);
+    app.project.set_clip_active(off, false);
+    const ClipId later = app.project.copy_to_timeline(phrase, bass_id, 2 * bar);
+    app.project.set_clip_name(later, "Walk");
+    const ClipId stabs = app.project.create_midi_clip(keys_id, 0).id;
+    app.project.set_clip_name(app.project.copy_to_timeline(stabs, keys_id, 2 * bar), "Stabs");
+    app.engine.update(app.project);
+    grid.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    const std::size_t bass = grid.track_position(bass_id).value();
+    OfflineRenderer renderer(app.engine, stereo);
+    (void)renderer.render(4'800);
+    CHECK_FALSE(grid.next_change().has_value()); // it does not play
+
+    REQUIRE(app.engine.transport().play());
+    (void)renderer.render(24'000);
+    auto next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == bass);
+    CHECK(next->what == "Walk");
+    CHECK(next->left == "1.3.0");
+    CHECK(next->others == 1);
+    CHECK(next->playing == "Root");
+
+    // Round the loop the first is next again.
+    app.project.set_loop_range({0, bar});
+    app.project.set_loops(true);
+    app.engine.update(app.project);
+    (void)renderer.render(24'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->what == "Root");
+    CHECK(next->left == "0.2.0");
+
+    grid.stop(bass);
+    (void)renderer.render(72'000);
+    CHECK_FALSE(grid.next_change().has_value());
+    grid.back_to_timeline(bass);
+    (void)renderer.render(24'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->what == "Back to Timeline");
 }

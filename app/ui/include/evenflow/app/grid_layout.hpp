@@ -19,13 +19,18 @@ inline constexpr int scrollbar_width = 10;
 // What is larger in the one layout of the window than in the other (UI-51, UI-100).
 struct GridSizes {
     int head_height = 0;
+    // The line that says what plays from the Timeline, once anything is on it (UI-123).
+    int timeline_height = 0;
     int waiting_height = 0; // the row that says what each track's Next Action does (UI-101)
     int slot_height = 0;
     int scenes_width = 0;
     int column = 0;            // the least width of a track,
     int returns_column = 0;    // and of a Return and Main
     int next_change_width = 0; // the panel under the names of the Returns
-    [[nodiscard]] constexpr int slots_y() const { return head_y + head_height + waiting_height; }
+    [[nodiscard]] constexpr int slots_y() const
+    {
+        return head_y + head_height + timeline_height + waiting_height;
+    }
     friend bool operator==(const GridSizes&, const GridSizes&) = default;
 };
 inline constexpr GridSizes build_sizes{.head_height = 30,
@@ -41,6 +46,13 @@ inline constexpr GridSizes perform_sizes{.head_height = 38,
                                          .column = 116,
                                          .returns_column = 94,
                                          .next_change_width = 290};
+
+[[nodiscard]] constexpr GridSizes sizes_for(bool large, bool timeline) noexcept
+{
+    GridSizes sizes = large ? perform_sizes : build_sizes;
+    sizes.timeline_height = !timeline ? 0 : large ? 36 : 26;
+    return sizes;
+}
 
 // Where a Scene's row starts under those, and how high all are, with Slots this high.
 [[nodiscard]] constexpr int row_y(std::size_t scene, int slot_height) noexcept

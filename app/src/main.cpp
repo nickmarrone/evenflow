@@ -820,6 +820,7 @@ enum CommandId : juce::CommandID {
     play_stop_command,
     launch_command,
     stop_all_command,
+    all_back_command,
     stop_all_sound_command,
     cancel_launches_command,
     nudge_back_command,
@@ -877,6 +878,7 @@ public:
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
             menu.addCommandItem(&commands_, stop_all_command);
+            menu.addCommandItem(&commands_, all_back_command);
             menu.addCommandItem(&commands_, stop_all_sound_command);
             menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, nudge_back_command);
@@ -1209,7 +1211,7 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
-                           launch_command, stop_all_command, stop_all_sound_command,
+                           launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
@@ -1366,6 +1368,11 @@ public:
                          "Edit", 0);
             info.addDefaultKeypress('.', command);
             info.setActive(session_ != nullptr);
+            break;
+        case all_back_command:
+            info.setInfo("All Back to Timeline",
+                         "Brings all tracks back from the Grid to their Timeline", "Edit", 0);
+            info.setActive(session_ != nullptr && session_->grid().any_can_go_back());
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
@@ -1545,6 +1552,11 @@ public:
         case copy_command:
         case paste_command:
             return copy_or_paste(info.commandID == copy_command);
+        case all_back_command:
+            if (session_ != nullptr) {
+                session_->grid().all_back_to_timeline();
+            }
+            return true;
         case stop_all_command:
             if (session_ != nullptr) {
                 session_->grid().stop_all();
@@ -1905,7 +1917,8 @@ private:
             main_view()->duplicate_in_detail();
             return true;
         }
-        if (info.commandID == launch_command && !info.isKeyDown) {
+        if (info.commandID == launch_command && !info.isKeyDown
+            && info.invocationMethod == InvocationInfo::fromKeyPress) {
             grid->release_launch();
             return true;
         }
