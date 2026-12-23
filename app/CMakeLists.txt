@@ -13,6 +13,7 @@ add_library(evenflow_app_ui
     ui/src/plugin_state_copies.cpp
     ui/src/preset_use.cpp
     ui/src/presets_model.cpp
+    ui/src/project_models.cpp
     ui/src/clip_model.cpp
     ui/src/clip_region.cpp
     ui/src/control_model.cpp

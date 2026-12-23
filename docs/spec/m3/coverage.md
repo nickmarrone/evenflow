@@ -75,11 +75,11 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-12 | `engine/timeline_fade_test.cpp` |
 | TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-14 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp` |
-| TED-15 | `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-15 | `app/project_models_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-16 | `engine/timeline_edit_test.cpp`, `engine/automation_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; tempo changes not built yet: #430 |
-| TED-17 | `app/timeline_editor_test.cpp`, `app/app_preferences_test.cpp`, `engine/automation_edit_test.cpp`, `ui/lanes_test.cpp` |
+| TED-17 | `app/project_models_test.cpp`, `app/timeline_editor_test.cpp`, `app/app_preferences_test.cpp`, `engine/automation_edit_test.cpp`, `ui/lanes_test.cpp` |
 | TED-18 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
-| TED-19 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
+| TED-19 | `app/project_models_test.cpp`, `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 
 ## Automation
 
