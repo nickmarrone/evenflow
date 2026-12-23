@@ -151,6 +151,18 @@ JackClient::Impl::~Impl()
     if (!active) {
         return;
     }
+    // A workaround, to be removed once PipeWire has the fault fixed and the versions without
+    // the fix are no longer about: its libjack (seen in 1.6.2 and in master of 2026-12-22) can
+    // hang for good in jack_deactivate() if another client that is linked to this one leaves
+    // at that moment. Without links that cannot happen, and each of these calls waits until
+    // what the server sent before has been dealt with. It takes about 0.1 ms a port, and only
+    // here.
+    for (const auto* const ports :
+         {&input_ports, &output_ports, &midi_input_ports, &midi_output_ports}) {
+        for (jack_port_t* const port : *ports) {
+            jack_port_disconnect(client.get(), port);
+        }
+    }
     // Returns once the process callback has finished and will not run again.
     jack_deactivate(client.get());
     client.reset();

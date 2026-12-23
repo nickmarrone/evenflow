@@ -97,7 +97,7 @@ TEST_CASE("A follower listens to its own track before its effects by default",
     CHECK_FALSE(settings.delay_synced);
     CHECK(settings.delay_s == 0.0);
     const Modulator& on_track = project.modulator(project.add_follower(drums));
-    CHECK(on_track.name == "Follower 1");
+    CHECK(on_track.name == "Follower 2");
 }
 
 TEST_CASE("A follower's settings are checked", "[engine][FOL-2][FOL-4][FOL-5][FOL-6]")

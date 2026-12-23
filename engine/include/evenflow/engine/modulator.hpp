@@ -163,6 +163,9 @@ struct Modulator {
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
 [[nodiscard]] std::string modulator_stem(const ModulatorKind& kind, bool projects);
+// Whether its name is still the one it got with its tag, and so follows that (MOD-23): "LFO 2"
+// for L2.
+[[nodiscard]] bool is_named_by_tag(const Modulator& modulator);
 
 // Throws std::invalid_argument, saying which, if a setting is outside its limits.
 void check_settings(const Modulator& modulator);

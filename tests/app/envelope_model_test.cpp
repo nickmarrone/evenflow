@@ -100,7 +100,7 @@ TEST_CASE("Envelopes are added to a track and to the Project, and removed",
     view = rig.modulation.view();
     REQUIRE(view.envelopes.size() == 2);
     // The Project's first, as its LFOs are.
-    CHECK(view.envelopes[0].name == "Project Envelope 1");
+    CHECK(view.envelopes[0].name == "Project Envelope 2");
     CHECK(view.envelopes[0].modulator.trigger.kind == TriggerKind::transport);
 
     rig.session.grid().select_track(rig.midi);

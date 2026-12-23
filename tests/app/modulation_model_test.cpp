@@ -134,7 +134,7 @@ TEST_CASE("The Sources are listed by group, with their tags and how much they mo
     CHECK(shown[0].target == rig.target(rig.first));
     REQUIRE(shown[0].items.size() == 2);
     CHECK(shown[0].items[0].tag == "L2");
-    CHECK(shown[0].items[0].name == "LFO 1");
+    CHECK(shown[0].items[0].name == "LFO 2");
     CHECK(shown[0].items[0].mappings == 1);
     CHECK(shown[0].items[1].tag == "E1");
     CHECK(shown[0].items[1].mappings == 0);
@@ -211,7 +211,7 @@ TEST_CASE("The Project's LFOs are shown with any track selected and with none",
     REQUIRE(rig.modulation.add_lfo(rig.modulation.view().project).empty());
     auto view = rig.modulation.view();
     REQUIRE(view.lfos.size() == 1);
-    CHECK(view.lfos[0].name == "Project LFO 1");
+    CHECK(view.lfos[0].name == "Project LFO 2");
     CHECK(view.lfos[0].target == rig.the_project());
     CHECK(view.selected == ModulationSource{view.lfos[0].id});
     const auto lfo = view.lfos[0].id;
@@ -276,7 +276,7 @@ TEST_CASE("An LFO of one track is mapped to another while that one is shown",
     // A Project LFO names itself.
     REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
     rig.modulation.start_mapping(rig.modulation.view().lfos.at(0).id);
-    CHECK(rig.modulation.view().mapping_source == "Project LFO 1");
+    CHECK(rig.modulation.view().mapping_source == "Project LFO 2");
 }
 
 TEST_CASE("Mapping can be cancelled", "[app][MOD-10]")
@@ -1245,7 +1245,7 @@ TEST_CASE("An LFO is mapped to the strength of another's mapping", "[app][MOD-7]
     auto view = rig.modulation.view();
     REQUIRE(view.amounts.size() == 2);
     CHECK(view.amounts[0].destination == "Bass: Volume");
-    CHECK(view.amounts[1].destination == "Strength on a strength (Project LFO 1)");
+    CHECK(view.amounts[1].destination == "Strength on a strength (Project LFO 2)");
     rig.modulation.select(other);
     view = rig.modulation.view();
     REQUIRE(view.amounts.size() == 1);

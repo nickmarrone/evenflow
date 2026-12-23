@@ -60,7 +60,7 @@ TEST_CASE("LFOs are added to a track and to the Project, and removed", "[ui][LFO
     add_track_lfo(app);
     app.click({"+ Source"});
     app.pick({"Project", "LFO"});
-    app.wait_value({"Source name"}, "Project LFO 1");
+    app.wait_value({"Source name"}, "Project LFO 2");
     // A click on a Source shows its mappings.
     app.click(listed("LFO 1"));
     app.wait_value(in_view("Mappings title"), "Moves nothing yet");
@@ -69,7 +69,7 @@ TEST_CASE("LFOs are added to a track and to the Project, and removed", "[ui][LFO
     add_midi_track(app);
     show_source(app);
     app.wait_gone(listed("LFO 1"));
-    CHECK(app.shows(listed("Project LFO 1")));
+    CHECK(app.shows(listed("Project LFO 2")));
     app.click({"Grid", "track:Audio 1"});
     show_source(app);
     app.wait_for(listed("LFO 1"));
@@ -77,11 +77,11 @@ TEST_CASE("LFOs are added to a track and to the Project, and removed", "[ui][LFO
     app.click(listed("LFO 1"));
     app.click(in_view("Remove LFO 1"));
     app.wait_gone(listed("LFO 1"));
-    app.click(listed("Project LFO 1"));
-    app.click(in_view("Remove Project LFO 1"));
-    app.wait_gone(listed("Project LFO 1"));
+    app.click(listed("Project LFO 2"));
+    app.click(in_view("Remove Project LFO 2"));
+    app.wait_gone(listed("Project LFO 2"));
     app.press("ctrl+z");
-    app.wait_for(listed("Project LFO 1"));
+    app.wait_for(listed("Project LFO 2"));
 }
 
 TEST_CASE("An LFO's settings are set from its row and its panel",
@@ -587,7 +587,7 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Envelope"});
-    app.wait_value({"Source name"}, "Project Envelope 1");
+    app.wait_value({"Source name"}, "Project Envelope 2");
     app.click(listed("Envelope 1"));
     app.click(in_view("Remove Envelope 1"));
     app.wait_gone(listed("Envelope 1"));
@@ -696,7 +696,7 @@ TEST_CASE("Step sequencers are added, drawn and set from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Step sequencer"});
-    app.wait_value({"Source name"}, "Project Sequencer 1");
+    app.wait_value({"Source name"}, "Project Sequencer 2");
     app.click(listed("Sequencer 1"));
     app.click(in_view("Remove Sequencer 1"));
     app.wait_gone(listed("Sequencer 1"));
@@ -752,7 +752,7 @@ TEST_CASE("Random Modulators are added, set and reseeded from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Random"});
-    app.wait_value({"Source name"}, "Project Random 1");
+    app.wait_value({"Source name"}, "Project Random 2");
     app.click(listed("Random 1"));
     app.click(in_view("Remove Random 1"));
     app.wait_gone(listed("Random 1"));
@@ -798,7 +798,7 @@ TEST_CASE("Followers are added and set from their panel",
 
     app.click({"+ Source"});
     app.pick({"Project", "Follower"});
-    app.wait_value({"Source name"}, "Project Follower 1");
+    app.wait_value({"Source name"}, "Project Follower 2");
     app.wait_value(in_view("choice:Follows"), "Main");
     app.click(listed("Follower 1"));
     app.click(in_view("Remove Follower 1"));
@@ -998,7 +998,7 @@ TEST_CASE("An LFO is moved to a Stack, which is copied with it", "[ui][STK-30][S
     app.click({"Chain", "component:Effect 1", "Device menu"});
     app.pick({"Duplicate"});
     show_source(app);
-    app.wait_for(listed("Effect Stack copy: LFO 1"));
-    app.click(listed("Effect Stack copy: LFO 1"));
+    app.wait_for(listed("Effect Stack copy: LFO 2"));
+    app.click(listed("Effect Stack copy: LFO 2"));
     app.wait_value(in_view("Destination 1"), "Audio 1: Layer 1 Volume");
 }

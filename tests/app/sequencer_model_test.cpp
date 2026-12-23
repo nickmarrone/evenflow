@@ -89,7 +89,7 @@ TEST_CASE("Step sequencers are added to a track and to the Project, and removed"
     REQUIRE(rig.modulation.add_step_sequencer(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.sequencers.size() == 2);
-    CHECK(view.sequencers[0].name == "Project Sequencer 1");
+    CHECK(view.sequencers[0].name == "Project Sequencer 2");
 
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.sequencers[0].id).empty());
     CHECK(rig.session.history().undo_name() == "Remove Sequencer");

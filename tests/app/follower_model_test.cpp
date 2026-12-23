@@ -87,7 +87,7 @@ TEST_CASE("Followers are added to a track and to the Project, and removed",
     REQUIRE(rig.modulation.add_follower(rig.the_project()).empty());
     view = rig.modulation.view();
     REQUIRE(view.followers.size() == 2);
-    CHECK(view.followers[0].name == "Project Follower 1");
+    CHECK(view.followers[0].name == "Project Follower 2");
     CHECK(view.followers[0].source_name == "Main");
 
     REQUIRE(rig.modulation.remove_modulator(rig.the_project(), view.followers[0].id).empty());

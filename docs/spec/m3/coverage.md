@@ -141,7 +141,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TMP-10 | `engine/tempo_changes_test.cpp`, `app/tempo_model_test.cpp`, `ui/tempo_rows_test.cpp` |
 | TMP-11 | `engine/tempo_changes_test.cpp`, `app/tempo_model_test.cpp`, `ui/tempo_rows_test.cpp` |
 | TMP-12 | `app/tempo_model_test.cpp`, `ui/tempo_rows_test.cpp` |
-| TMP-13 | Not built yet: #431 |
+| TMP-13 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/tempo_rows_test.cpp` |
 
 ## Export
 

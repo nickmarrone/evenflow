@@ -158,3 +158,17 @@ TEST_CASE("A tempo typed against the Timeline is held until its release",
     app.click({"Release all"});
     app.wait_gone({"Transport", "Release tempo"});
 }
+
+TEST_CASE("The tempo is taken from a clip, by the menu", "[ui][TMP-13]")
+{
+    AppWindow app(with_song());
+    open_rows(app);
+    write_tone(app.home() / "Tone.wav", 48.0);
+    app.drop_file(app.home() / "Tone.wav", {"Timeline", "clip:Stabs"});
+    app.wait_for({"Timeline", "clip:Tone"});
+    app.click({"Timeline", "clip:Tone"});
+    app.pick_from_menu({"Edit", "Clips and Time", "Take the Tempo from This Clip"});
+    app.wait_for(tempo_at("5.1"));
+    app.pick_from_menu({"Edit", "Undo Take Tempo from Clip"});
+    app.wait_gone(tempo_at("5.1"));
+}

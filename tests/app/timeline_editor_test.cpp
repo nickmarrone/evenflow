@@ -655,6 +655,35 @@ bool near(double a, double b)
 
 } // namespace
 
+TEST_CASE("The tempo is taken from the selected clip in one step", "[app][TMP-13]")
+{
+    Rig rig;
+    TempFolder sources;
+    const auto file = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(192'000, 0.5F)}));
+    TimelineEditor& edits = rig.edits;
+    CHECK_FALSE(edits.take_tempo().empty()); // nothing is selected
+    edits.select(rig.put(rig.keys, 0));
+    CHECK_FALSE(edits.take_tempo().empty()); // it has no audio
+    CHECK(edits.import({file}, rig.sound, 2 * bar).empty());
+    const ClipId clip = edits.clips().front();
+    rig.project.set_clip_stretch(clip, true);
+    // Four seconds: a bar in the first one and a half, a bar in the rest.
+    rig.project.set_clip_anchors(clip, {{.sample = 0, .tick = 0},
+                                        {.sample = 72'000, .tick = bar},
+                                        {.sample = 192'000, .tick = 2 * bar}});
+    rig.project.set_clip_tick_region(clip, 0, 2 * bar);
+    const TempoMap before = rig.project.tempo_map();
+    CHECK(edits.take_tempo().empty());
+    const auto& changes = rig.project.tempo_map().tempos();
+    REQUIRE(changes.size() == 4);
+    CHECK(changes[1] == TempoChange{.tick = 2 * bar, .tempo = Tempo::from_bpm(160.0)});
+    CHECK(changes[2] == TempoChange{.tick = 3 * bar, .tempo = Tempo::from_bpm(96.0)});
+    CHECK(changes[3] == TempoChange{.tick = 4 * bar, .tempo = before.tempo_at(0)});
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.project.tempo_map() == before);
+}
+
 TEST_CASE("A moved clip has its automation with it, or not, by the switch", "[app][TED-17]")
 {
     Automated rig;

@@ -573,6 +573,20 @@ std::string TimelineEditor::reverse()
     });
 }
 
+std::string TimelineEditor::take_tempo()
+{
+    const TimelineClip* const clip = clips().size() == 1 ? find(clips().front()) : nullptr;
+    if (clip == nullptr) {
+        return "Select one audio clip to take its tempo.";
+    }
+    engine::TakenTempo taken = engine::tempo_taken_from(*clip, project_.tempo_map());
+    if (!taken.refusal.empty()) {
+        return taken.refusal;
+    }
+    return editor_.edit("Take Tempo from Clip",
+                        [&] { project_.set_tempo_changes(std::move(taken.changes)); });
+}
+
 // ---- Keys and commands -------------------------------------------------------------------
 
 std::string TimelineEditor::move_by(int steps, int rows, const timeline_layout::Sight& sight)

@@ -341,7 +341,7 @@ TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GR
     REQUIRE(project.track(copy).modulators.size() == 1);
     const Modulator& copied = project.track(copy).modulators[0];
     CHECK(copied.id != lfo);
-    CHECK(copied.name == "LFO 1");
+    CHECK(copied.name == "LFO 2"); // after its tag
     CHECK(copied.lfo()->rate_hz == 3.0);
     REQUIRE(project.amounts().size() == 2);
     const ModulationAmount& amount = project.amounts()[1];
@@ -1058,7 +1058,7 @@ TEST_CASE("A Modulator's name, colour and switch are saved and opened", "[engine
     const TrackId track = project.add_audio_track("Drums");
     const ModulatorId lfo = project.add_lfo(track);
     const ModulatorId own = project.add_lfo();
-    CHECK(project.modulator(own).name == "Project LFO 1");
+    CHECK(project.modulator(own).name == "Project LFO 2");
     Modulator changed = project.modulator(lfo);
     CHECK(changed.on);
     CHECK_FALSE(changed.colour);
@@ -1096,11 +1096,11 @@ TEST_CASE("A Modulator is duplicated with or without its Amounts", "[engine][MOD
     CAPTURE(with_amounts);
     const ModulatorId copy = project.duplicate_modulator(lfo, with_amounts);
     CHECK(copy != lfo);
-    // Right after the original, named for it.
+    // Right after the original.
     REQUIRE(project.track(track).modulators.size() == 3);
     const Modulator& copied = project.track(track).modulators[1];
     CHECK(copied.id == copy);
-    CHECK(copied.name == "LFO 1 copy");
+    CHECK(copied.name == "LFO 3"); // after its tag
     CHECK(project.lfo(copy) == project.lfo(lfo));
     if (!with_amounts) {
         CHECK(project.amounts().size() == before);
