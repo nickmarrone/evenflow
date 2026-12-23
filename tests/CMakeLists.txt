@@ -141,6 +141,7 @@ add_executable(evenflow_tests
     engine/launch_mode_test.cpp
     engine/stop_all_sound_test.cpp
     engine/clear_sound_test.cpp
+    engine/perform_controls_test.cpp
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp

@@ -896,7 +896,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
     for (std::optional<TrackId>* const source : followers) {
         *source = copy_among(tracks, **source).value_or(**source);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from.amounts_, copies);
     std::vector<TrackId> ids;
     for (const TrackId track : outermost) {
         ids.push_back(*copy_among(tracks, track));
@@ -1336,6 +1336,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
     const auto moved = std::ranges::find(from, modulator, &Modulator::id);
     to.push_back(std::move(*moved));
     from.erase(moved);
+    settle_perform_controls();
 }
 
 namespace {
@@ -1885,6 +1886,109 @@ void Project::drop_loose_amounts()
          found = std::ranges::find_if(amounts_, loose)) {
         amounts_.erase(found);
     }
+    settle_perform_controls();
+}
+
+std::optional<TrackId>
+Project::track_of(const ModulationDestination& destination) const noexcept
+{
+    const auto id_of_track = [](const Track* track) {
+        return track != nullptr ? std::optional(track->id) : std::nullopt;
+    };
+    // A strength can move another's, and those can go round.
+    const ModulationDestination* at = &destination;
+    for (std::size_t steps = 0; steps <= amounts_.size(); ++steps) {
+        const auto* const strength = std::get_if<AmountDestination>(at);
+        if (strength == nullptr) {
+            break;
+        }
+        const auto moved = std::ranges::find(amounts_, strength->amount, &ModulationAmount::id);
+        if (moved == amounts_.end()) {
+            return std::nullopt;
+        }
+        at = &moved->destination;
+    }
+    if (!has(*at)) {
+        return std::nullopt;
+    }
+    return std::visit(
+        [&]<class To>(const To& to) -> std::optional<TrackId> {
+            if constexpr (requires { to.track; }) {
+                return to.track;
+            } else if constexpr (requires { to.device; }) {
+                return id_of_track(track_with(to.device));
+            } else if constexpr (requires { to.stack; }) {
+                return id_of_track(track_with(to.stack));
+            } else if constexpr (requires { to.layer; }) {
+                return id_of_track(track_with(to.layer));
+            } else if constexpr (requires { to.macro; }) {
+                return id_of_track(track_with(to.macro));
+            } else if constexpr (requires { to.modulator; }) {
+                return modulator_track(to.modulator);
+            } else {
+                return std::nullopt; // strengths that go round
+            }
+        },
+        *at);
+}
+
+bool Project::shown_in_perform(const ModulationDestination& destination) const noexcept
+{
+    const auto has_it = [&destination](const Track& track) {
+        return std::ranges::find(track.perform_controls, destination)
+               != track.perform_controls.end();
+    };
+    return has_it(main_) || std::ranges::any_of(tracks_, has_it);
+}
+
+void Project::show_in_perform(TrackId track, const ModulationDestination& destination)
+{
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    if (std::holds_alternative<VoicePitchDestination>(destination)) {
+        throw std::invalid_argument("Project: the pitch of a voice has no control");
+    }
+    const TrackId on = track_of(destination).value_or(track);
+    Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+    if (shown_in_perform(destination)) {
+        return;
+    }
+    if (owner.perform_controls.size() >= max_perform_controls) {
+        throw std::invalid_argument("Project: a track shows at most 16 controls in Perform");
+    }
+    owner.perform_controls.push_back(destination);
+}
+
+void Project::hide_in_perform(const ModulationDestination& destination)
+{
+    for_each_chain_owner(
+        [&destination](Track& track) { std::erase(track.perform_controls, destination); });
+}
+
+void Project::settle_perform_controls()
+{
+    std::vector<ModulationDestination> moved;
+    for_each_chain_owner([&](Track& track) {
+        std::erase_if(track.perform_controls, [&](const ModulationDestination& shown) {
+            if (!has(shown)) {
+                return true;
+            }
+            const auto on = track_of(shown);
+            if (!on || *on == track.id) {
+                return false;
+            }
+            moved.push_back(shown);
+            return true;
+        });
+    });
+    for (const ModulationDestination& shown : moved) {
+        const TrackId on = *track_of(shown);
+        Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+        if (owner.perform_controls.size() < max_perform_controls) {
+            owner.perform_controls.push_back(shown);
+        }
+    }
 }
 
 ModulationAmount& Project::amount(AmountId amount)
@@ -2175,7 +2279,8 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
 }
 
 void Project::copy_amounts(const RenewedIds& renewed,
-                           const std::vector<ModulationAmount>& originals)
+                           const std::vector<ModulationAmount>& originals,
+                           std::span<Track> copies)
 {
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
@@ -2220,6 +2325,15 @@ void Project::copy_amounts(const RenewedIds& renewed,
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    for (Track& copy : copies) {
+        std::vector<ModulationDestination> own;
+        for (const ModulationDestination& shown : copy.perform_controls) {
+            if (const auto on_copy = redirected(shown)) {
+                own.push_back(*on_copy);
+            }
+        }
+        copy.perform_controls = std::move(own);
+    }
 }
 
 DeviceId Project::add_device(TrackId track, Device device)
@@ -3308,7 +3422,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators, sends, audio_output, audio_input, delay] = track;
+                 modulators, sends, audio_output, audio_input, delay, perform_controls] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -3324,7 +3438,8 @@ Track head_of(const Track& track)
                  .sends = sends,
                  .audio_output = audio_output,
                  .audio_input = audio_input,
-                 .delay = delay};
+                 .delay = delay,
+                 .perform_controls = perform_controls};
 }
 
 // The id of the clip in the Slot, if it holds one.

@@ -1522,6 +1522,11 @@ struct ProjectFileAccess {
                 }
             }
         }
+        if (root.find("perform_controls") != nullptr) {
+            for (const Value& entry : array(root, "perform_controls")) {
+                read_shown(entry, project);
+            }
+        }
 
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
@@ -2319,6 +2324,23 @@ private:
                 "\"voice_velocity\", \"note_velocity\", \"note_pitch\" or \"note_random\"");
     }
 
+    // A control shown in Perform (PRJ-43).
+    static void read_shown(const Value& value, Project& project)
+    {
+        const TrackId track = value.find("track") != nullptr
+                                  ? TrackId{whole_number(value, "track")}
+                                  : main_track;
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        try {
+            project.show_in_perform(track, destination);
+        } catch (const std::logic_error&) {
+            invalid(member(value, "destination"),
+                    "a track shows at most 16 controls in Perform, which are there");
+        }
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
@@ -2618,6 +2640,23 @@ std::string project_document(const Project& project)
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
         }
+    }
+    // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's
+    // name no track.
+    Value shown = Value::array();
+    const auto add_shown = [&](const Track& track) {
+        for (const ModulationDestination& destination : track.perform_controls) {
+            Value& entry = shown.push(Value::object(true));
+            if (track.id != main_track) {
+                entry.add("track", id_value(track.id));
+            }
+            add_destination(entry, project, destination);
+        }
+    };
+    add_shown(project.main());
+    std::ranges::for_each(project.tracks(), add_shown);
+    if (!shown.items().empty()) {
+        root.add("perform_controls", std::move(shown));
     }
     return json::write(root);
 }

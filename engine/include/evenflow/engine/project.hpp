@@ -479,6 +479,8 @@ struct Track {
     AudioInput audio_input;
     // How late or early all it sends out leaves (TRK-30).
     TrackDelay delay;
+    // What the user chose for Controls in Perform, in the order chosen (PRJ-43).
+    std::vector<ModulationDestination> perform_controls{};
 
     // The Device with this id, in its chain or in a Stack there, or null if the track
     // has none. These pointers
@@ -1368,6 +1370,23 @@ public:
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
 
+    // ---- Controls in Perform (PRJ-43) ---------------------------------------
+
+    static constexpr std::size_t max_perform_controls = 16;
+
+    // Puts the control of `destination` last among those of its own track, or, where it is on
+    // none, as a Modulator of the Project's, of `track`. Does nothing if it is there already.
+    // Throws std::out_of_range if either is not there, and std::invalid_argument if the track
+    // has as many as it can, or for the pitch of a voice, which has no control.
+    void show_in_perform(TrackId track, const ModulationDestination& destination);
+    // Takes it out of the track it is in, if it is in any.
+    void hide_in_perform(const ModulationDestination& destination);
+    [[nodiscard]] bool shown_in_perform(const ModulationDestination& destination) const noexcept;
+    // The track that the Destination is on, perhaps Main: that of what is mapped, for a
+    // strength. None for what is the Project's, or not there.
+    [[nodiscard]] std::optional<TrackId>
+    track_of(const ModulationDestination& destination) const noexcept;
+
     // ---- Undo (PRJ-30) ------------------------------------------------------
 
     // The document as it is now. Each track and Slot that is as `previous`
@@ -1446,7 +1465,9 @@ private:
     // originals' Sources do to anything else is not copied, so that a copy never moves
     // something else's controls (STK-31, MOD-11).
     // `amounts` are those of the Project that the originals are in.
-    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts);
+    // What the `copies` show in Perform goes to their own controls.
+    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts,
+                      std::span<Track> copies = {});
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
@@ -1458,6 +1479,16 @@ private:
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these.
     void drop_loose_amounts();
+    // The same for what is shown in Perform; what has moved to another track goes there.
+    void settle_perform_controls();
+    template <class Visit>
+    void for_each_chain_owner(Visit&& visit)
+    {
+        visit(main_);
+        for (Track& track : tracks_) {
+            visit(track);
+        }
+    }
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);
