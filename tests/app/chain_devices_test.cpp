@@ -325,8 +325,8 @@ TEST_CASE("A modulated level is marked, shows its value moving, and shows when i
     CHECK(rig.chain.view().cv_devices.at(0).clipping);
 }
 
-TEST_CASE("A level with a Range mapping is shown as driven and cannot be moved",
-          "[app][MOD-5][MOD-6][CV-4][CV-20]")
+TEST_CASE("A level with a Range mapping is shown as driven, and moving it takes it over",
+          "[app][MOD-5][MOD-6][MOD-24][CV-4][CV-20]")
 {
     Rig rig;
     auto& project = rig.session.project();
@@ -348,8 +348,11 @@ TEST_CASE("A level with a Range mapping is shown as driven and cannot be moved",
     CHECK_FALSE(driven.clipping); // the control's own level plays no part
     REQUIRE(driven.modulation.now);
     CHECK(*driven.modulation.now == Approx(1.0));
-    CHECK_FALSE(rig.level(target, device, 3.0).empty());
+    CHECK(rig.level(target, device, 3.0).empty());
     CHECK(rig.chain.view().cv_devices.at(0).level_volts == 12.0);
+    CHECK(rig.chain.view().cv_devices.at(0).modulation.shown(12.0) == 3.0);
+    (void)renderer.render(4800);
+    CHECK(rig.chain.view().cv_devices.at(0).modulation.now.value() == Approx(3.0));
 
     project.remove_amount(amount);
     CHECK(rig.level(target, device, 3.0).empty());
@@ -1095,8 +1098,8 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     CHECK_FALSE(row(0).modulation.modulated);
     CHECK_FALSE(row(0).modulation.now);
 
-    // As a Range mapping it covers what it covered, in the plugin's units, and the
-    // control does nothing.
+    // As a Range mapping it covers what it covered, in the plugin's units, and a hand on
+    // the control takes it over (MOD-24), which is no edit of the Project.
     const std::string named =
         rig.audio_track().name + ": Tone (" + choice_of(Kind::recorder_effect).name + ")";
     CHECK(modulation.view().amounts.at(0).destination == named);
@@ -1108,8 +1111,14 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     REQUIRE(modulation.set_maximum(amount, 7.0).empty());
     CHECK(amounts[0].maximum == 1.0);
     CHECK(row(1).modulation.driven);
-    CHECK_FALSE(panel.set_value(tp::param_tone, 0.1).empty());
-    CHECK(row(1).value == 0.5);
+    CHECK_FALSE(row(1).modulation.held);
+    const auto edits = rig.session.history().undo_name();
+    REQUIRE(panel.set_value(tp::param_tone, 0.1).empty());
+    CHECK(row(1).modulation.held);
+    CHECK(row(1).modulation.base == 0.1);
+    CHECK(rig.session.history().undo_name() == edits);
+    modulation.release(PluginParameterDestination{device, tp::param_tone});
+    CHECK_FALSE(row(1).modulation.held);
 
     // A parameter that the plugin hides, and one there is not.
     for (const std::uint32_t parameter : {tp::param_hidden, std::uint32_t{999}}) {

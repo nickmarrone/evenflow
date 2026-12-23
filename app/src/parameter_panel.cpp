@@ -98,7 +98,7 @@ public:
 
     void show(const ParameterPanelModel::Row& row)
     {
-        slider_.follow(row.value);
+        slider_.follow(row.modulation.shown(row.value));
         chosen_.setToggleState(row.chosen, juce::dontSendNotification);
         // MOD-6: the mark, and the value moving. VOX-5: what a voice gets, said before it
         // is mapped.

@@ -172,8 +172,9 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
 
 std::string MixerModel::set_volume_db(std::size_t track, double volume_db, Gesture gesture)
 {
-    if (std::string refused = refusal_while_driven(project_, engine::TrackVolumeDestination{id(track)}); !refused.empty()) {
-        return refused;
+    if (take_over(project_, engine_, engine::TrackVolumeDestination{id(track)},
+                  volume_db)) {
+        return {};
     }
     editor_.edit(
         "Change Volume", [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
@@ -183,8 +184,9 @@ std::string MixerModel::set_volume_db(std::size_t track, double volume_db, Gestu
 
 std::string MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
 {
-    if (std::string refused = refusal_while_driven(project_, engine::TrackPanDestination{id(track)}); !refused.empty()) {
-        return refused;
+    if (take_over(project_, engine_, engine::TrackPanDestination{id(track)},
+                  pan)) {
+        return {};
     }
     editor_.edit(
         "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
@@ -282,8 +284,9 @@ void MixerModel::set_delay_unit(std::size_t track, engine::TrackDelay::Unit unit
 
 std::string MixerModel::set_mute(std::size_t track, bool mute)
 {
-    if (std::string refused = refusal_while_driven(project_, engine::TrackMuteDestination{id(track)}); !refused.empty()) {
-        return refused;
+    if (take_over(project_, engine_, engine::TrackMuteDestination{id(track)},
+                  mute ? 1.0 : 0.0)) {
+        return {};
     }
     editor_.edit(
         mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
@@ -294,8 +297,9 @@ std::string MixerModel::set_mute(std::size_t track, bool mute)
 std::string MixerModel::set_send_level(std::size_t track, engine::TrackId to, double level_db,
                                        Gesture gesture)
 {
-    if (std::string refused = refusal_while_driven(project_, engine::SendLevelDestination{id(track), to}); !refused.empty()) {
-        return refused;
+    if (take_over(project_, engine_, engine::SendLevelDestination{id(track), to},
+                  level_db)) {
+        return {};
     }
     editor_.edit(
         "Change Send", [&] { project_.set_send_level(id(track), to, level_db); }, gesture,

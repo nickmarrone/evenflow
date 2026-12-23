@@ -101,8 +101,8 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Each of
-    // these changes nothing while a Range mapping sets it (MOD-5), and says so:
-    // refusal_while_driven(). Otherwise they give an empty string.
+    // these takes the control over while a Range mapping sets it (MOD-24), which is no
+    // edit of the Project.
     std::string set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
     // Pan from -1 to +1 (MIX-2).
     std::string set_pan(std::size_t track, double pan, Gesture gesture = {});

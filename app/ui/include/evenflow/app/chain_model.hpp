@@ -462,7 +462,7 @@ public:
     // Sets the setting at this place of an effect that comes with Evenflow, as
     // its control shows it, held to what the control covers; a switch or a list
     // goes to the nearest choice. Heard at once, so a drag needs no interval.
-    // Refused while a Range mapping drives it (MOD-5).
+    // Taken over while a Range mapping drives it (MOD-24).
     std::string set_effect_setting(const Target& target, engine::DeviceId device,
                                    std::size_t setting, double value, Gesture gesture = {});
     // The control of a setting: its range, default and unit (UI-21), and how its
@@ -475,10 +475,11 @@ public:
     // Moves a band of a parametric EQ on its picture (PEQ-7): its frequency, gain
     // and Q, in the effect's units, each held to what its control covers, and
     // switches it on. A band that has no gain keeps the one it has. The moves of
-    // one drag, passed with its Gesture, are one undo step. Refused while a Range
-    // mapping drives one of them (MOD-5).
+    // one drag, passed with its Gesture, are one undo step. One that is not given
+    // stays as it is; one that a Range mapping drives is taken over (MOD-24).
     std::string set_band(const Target& target, engine::DeviceId device, std::size_t band,
-                         double frequency, double gain, double q, Gesture gesture = {});
+                         std::optional<double> frequency, std::optional<double> gain,
+                         std::optional<double> q, Gesture gesture = {});
     // Whether the parametric EQ's spectrum shows the sound going in or coming out.
     // A choice of the panel's, not of the Project: no undo step.
     std::string show_spectrum_of(const Target& target, engine::DeviceId device,
@@ -641,7 +642,7 @@ public:
                               const std::optional<std::string>& output);
     // The level, in volts, as its slider moves. The Project has it at once; the
     // engine is given it at most every level_interval, because each change
-    // compiles the Project. Refused while a Range mapping drives it (MOD-5).
+    // compiles the Project. Taken over while a Range mapping drives it (MOD-24).
     std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
                              Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};

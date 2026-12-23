@@ -47,11 +47,17 @@ Each line on the right is a **mapping** from the LFO to one control.
 
 | | **Offset** | **Range** |
 | --- | --- | --- |
-| What it does | Adds to the control, which you can still move | Sets the control between two values. The control then cannot be moved by hand |
+| What it does | Adds to the control, which you can still move | Sets the control between two values, until you [take it over](#taking-a-control-over) |
 | What you set | The strength, from −100 to +100 % of the control's way | The minimum and the maximum. Swap them to turn the movement round |
 | How many on a control | As many as you like | One, and Offsets on top of it |
 
 Click **Offset** or **Range** to change from one to the other. The sound stays the same until you change something.
+
+### Taking a control over
+
+Move a control that a **Range** sets, with the mouse, the wheel, the keyboard or a typed value, and it is yours: it starts from where it is at that moment, and the mapping waits. The Range is drawn dashed until you click **Release** on the control, which gives it back to the mapping without a click in the sound. In the mixer, where there is less room, **Release** is in the place of the Source's tag, and on **M** the tag itself is on a light field. **Release all**, at the right of the tabs, gives back everything you hold.
+
+Offsets on the control go on while you hold it. Stopping does not release it. What you hold is not saved with the Project, and Undo does not touch it.
 
 - The small slider is the **curve**: above 0, the LFO gets to its ends sooner; below 0, later.
 - **Bipolar** moves the control both ways from where it is. Click it for **Unipolar**, which moves it one way only.

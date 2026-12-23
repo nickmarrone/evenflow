@@ -820,6 +820,24 @@ public:
     {
         destinations_.retrigger(modulator, held);
     }
+    // The same for a control taken over from its Range mapping by hand, and given back
+    // (MOD-24, MOD-25); also before the graph is handed over.
+    void take_over(const ModulationDestination& destination, AmountId mapping,
+                   double setting) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.take_over(destination, mapping, setting);
+    }
+    void release(const ModulationDestination& destination, AmountId mapping,
+                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.release(destination, mapping, glide_frames);
+    }
+    // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
+    [[nodiscard]] std::optional<double>
+    base_setting(const ModulationDestination& destination) const noexcept
+    {
+        return destinations_.base_setting(destination);
+    }
     // Any thread: a Destination's value at the last frame run, as it is
     // rendered (a volume as a gain), or nothing while no modulation moves it
     // (MOD-6).

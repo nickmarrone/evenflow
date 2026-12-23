@@ -48,7 +48,30 @@ void ValueSlider::mouseDown(const juce::MouseEvent& event)
         return;
     }
     drag_.start(event, event.position);
+    pressed_only_ = getSliderStyle() != IncDecButtons;
     juce::Slider::mouseDown(event);
+}
+
+void ValueSlider::follow(double value)
+{
+    // Another number in the box would close its editor, and lose what is being typed.
+    for (const juce::Component* const child : getChildren()) {
+        if (const auto* box = dynamic_cast<const juce::Label*>(child);
+            box != nullptr && box->isBeingEdited()) {
+            return;
+        }
+    }
+    if (isMouseButtonDown()) {
+        if (!pressed_only_ || mark_.kind != look::Mark::range) {
+            return;
+        }
+        // JUCE counts the drag from the value at the press.
+        const auto way = static_cast<float>(
+            full_drag_pixels
+            * (valueToProportionOfLength(value) - valueToProportionOfLength(getValue())));
+        drag_.shift(isVertical() ? juce::Point<float>(0.0F, -way) : juce::Point<float>(way, 0.0F));
+    }
+    setValue(value, juce::dontSendNotification);
 }
 
 void ValueSlider::mouseUp(const juce::MouseEvent& event)
@@ -107,6 +130,7 @@ void ValueSlider::mouseDrag(const juce::MouseEvent& event)
     if (menu_open_) {
         return;
     }
+    pressed_only_ = false;
     // The buttons only start to drag some way off, which Shift is not to lengthen.
     const bool begins = getSliderStyle() == IncDecButtons && event.getDistanceFromDragStart() < 10;
     juce::Slider::mouseDrag(event.withNewPosition(drag_.move(event, !begins)));

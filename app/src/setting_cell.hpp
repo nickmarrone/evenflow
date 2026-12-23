@@ -87,14 +87,12 @@ public:
             list_->setTooltip(tip);
         }
     }
-    // Whether it does anything now. For one that a Range sets, show() has said it.
+    // Whether it does anything now.
     void show_in_use(bool in_use)
     {
-        if (!driven_) {
-            control().setEnabled(in_use);
-            if (number_) {
-                number_->setEnabled(in_use);
-            }
+        control().setEnabled(in_use);
+        if (number_) {
+            number_->setEnabled(in_use);
         }
     }
 
@@ -103,18 +101,17 @@ public:
         const bool mappable = mapping && setting.modulatable;
         const NowText text = [&](double value) { return text_of(setting, value); };
         bool moved = false;
-        driven_ = setting.modulation.driven;
+        const double value = setting.modulation.shown(setting.value);
         if (number_) {
-            number_->follow(setting.value);
+            number_->follow(value);
             moved = show_modulation(number_->slider(), modulated_.now, setting.modulation, text);
             number_->show_sources(setting.modulation);
             number_->offer_mapping(mappable);
-            number_->setEnabled(number_->slider().isEnabled());
         } else {
             if (toggle_) {
-                toggle_->setToggleState(setting.value >= 0.5, juce::dontSendNotification);
+                toggle_->setToggleState(value >= 0.5, juce::dontSendNotification);
             } else {
-                list_->follow(static_cast<int>(setting.value) + 1);
+                list_->follow(static_cast<int>(value) + 1);
             }
             moved = modulated_.show(control(), setting.modulation, text, mappable);
         }
@@ -173,7 +170,6 @@ private:
                                                : juce::String();
     }
 
-    bool driven_ = false;
     std::unique_ptr<ControlCell> number_;
     std::unique_ptr<juce::ToggleButton> toggle_;
     std::unique_ptr<ChoiceBox> list_;

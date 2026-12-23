@@ -52,27 +52,35 @@ const Envelope lines{.attack_s = 0.1,
                      .decay_curve = 0.0,
                      .release_curve = 0.0};
 
+const ModulationAmount offset{.source = envelope, .destination = volume, .strength = 0.5};
+const ModulationAmount whole_range{.source = envelope,
+                                   .destination = volume,
+                                   .mode = ModulationMode::range,
+                                   .minimum = -1.0,
+                                   .maximum = 1.0};
+
 // One per-voice Source, whose whole output is added to a Destination at -1 on a range
 // that is as wide, so that the Destination shows what one value for all notes gets.
 struct Rig {
-    explicit Rig(const Modulator& modulator)
+    explicit Rig(const Modulator& modulator, const ModulationAmount& amount = offset)
     {
         source = values.add_modulator(modulator);
-        finish(modulator.id);
+        finish(modulator.id, amount);
     }
     explicit Rig(NoteValue value)
     {
         const NoteValueSource of{.track = TrackId{1}, .value = value};
         source = values.add_note_value(of);
-        finish(of);
+        finish(of, offset);
     }
 
-    void finish(const ModulationSource& from)
+    void finish(const ModulationSource& from, ModulationAmount amount)
     {
         values.set_voices(source, voices);
         index = values.add(volume, {.min = -1.0, .max = 1.0, .smoothed = false});
-        values.connect({{.id = AmountId{9}, .source = from, .destination = volume,
-                         .strength = 0.5}});
+        amount.id = AmountId{9};
+        amount.source = from;
+        values.connect({amount});
         values.reserve_block(block);
         values.set_base(index, 0.0);
     }
@@ -142,6 +150,33 @@ TEST_CASE("Two notes at once have an envelope each, from its own start", "[engin
         CHECK(rig.last[0][240] == Approx(0.95).margin(3e-4));
         CHECK(rig.last[1][479] == 1.0);
     }
+}
+
+TEST_CASE("A control held by hand is where the hand has it for every note",
+          "[engine][VOX-6][MOD-24][MOD-25]")
+{
+    Rig rig(per_voice(lines), whole_range);
+    rig.next([](NoteVoices& voices) { voices.note_on(0, 60, 127, 0); });
+    rig.pass(4);
+    rig.next([](NoteVoices& voices) { voices.note_on(0, 64, 127, 0); });
+    const auto voice = [&rig](std::size_t number, std::size_t frame) {
+        return rig.values.voice_at(rig.index, rig.voices.track(), number, frame);
+    };
+    CHECK(voice(0, 400) > voice(1, 400) + 0.5);
+
+    rig.values.take_over(volume, AmountId{9}, 0.25);
+    rig.pass(2);
+    for (const std::size_t frame : {std::size_t{0}, std::size_t{200}, block - 1}) {
+        CHECK(voice(0, frame) == Approx(0.25));
+        CHECK(voice(1, frame) == Approx(0.25));
+    }
+    // Given back, each goes to its own in two blocks, the first of them half-way.
+    rig.values.release(volume, AmountId{9}, 2 * block);
+    rig.pass();
+    CHECK(voice(0, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[0][block - 1] - 1.0)));
+    CHECK(voice(1, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[1][block - 1] - 1.0)));
+    rig.pass();
+    CHECK(voice(1, block - 1) == Approx(2.0 * rig.last[1][block - 1] - 1.0));
 }
 
 TEST_CASE("An LFO per voice starts its cycle with each note", "[engine][VOX-1]")

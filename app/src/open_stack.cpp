@@ -158,7 +158,7 @@ public:
         for (std::size_t n = 0; n < steps_.size(); ++n) {
             changed = steps_[n]->show(view.path[n]) || changed;
         }
-        selector_.follow(view.stack->selector);
+        selector_.follow(view.stack->selector_modulation.shown(view.stack->selector));
         if (modulated_.show(selector_, view.stack->selector_modulation,
                             [this](double value) { return selector_.getTextFromValue(value); },
                             desk_.modulation.mapping())
@@ -381,7 +381,8 @@ public:
         };
         set_up_button(*this, mute_, "Silences this Layer", "Mute");
         mute_.onClick = [this] {
-            desk_.done(desk_.chain.set_layer_mute(target_, layer, !shown_.mute));
+            desk_.done(desk_.chain.set_layer_mute(
+                target_, layer, shown_.mute_modulation.shown(shown_.mute ? 1.0 : 0.0) < 0.5));
         };
         set_up_button(*this, solo_,
                       "Hears this Layer, and the other soloed ones, alone in its Stack", "Solo");
@@ -425,26 +426,21 @@ public:
         }
         name_.setFont(parts::font(look::usual_text,
                                   view.shown ? parts::Weight::semi_bold : parts::Weight::regular));
-        volume_.follow(MixerModel::control_from_volume(view.volume_db));
-        pan_.follow(MixerModel::control_from_pan(view.pan));
+        const ControlModulation volume = view.volume_modulation.in_units(
+            [](double db) { return MixerModel::control_from_volume(db); });
+        const ControlModulation pan = view.pan_modulation.in_units(
+            [](double at) { return MixerModel::control_from_pan(at); });
+        volume_.follow(volume.shown(MixerModel::control_from_volume(view.volume_db)));
+        pan_.follow(pan.shown(MixerModel::control_from_pan(view.pan)));
 
         const bool mapping = desk_.modulation.mapping();
         bool moved = volume_modulation_.show(
-            volume_, view.volume_modulation,
-            [this](double db) {
-                return volume_.getTextFromValue(MixerModel::control_from_volume(db));
-            },
-            mapping);
+            volume_, volume, [this](double db) { return volume_.getTextFromValue(db); }, mapping);
         moved = pan_modulation_.show(
-                    pan_, view.pan_modulation,
-                    [this](double pan) {
-                        return pan_.getTextFromValue(MixerModel::control_from_pan(pan));
-                    },
-                    mapping)
+                    pan_, pan, [this](double at) { return pan_.getTextFromValue(at); }, mapping)
                 || moved;
         // Mute shows whether it is on now, and by its colour that something moves it.
         const ControlModulation& muted = view.mute_modulation;
-        mute_.setEnabled(!muted.driven);
         mute_.setToggleState(muted.now ? *muted.now >= 0.5 : view.mute, juce::dontSendNotification);
         mute_.setColour(juce::TextButton::buttonColourId,
                         parts::to_juce(muted.any() ? look::mix(look::field, look::meter, 0.4)
@@ -1198,9 +1194,11 @@ public:
         if (view.default_value != value_.model().spec().default_value) {
             value_.set_spec(ModulationModel::macro_control(view.default_value));
         }
-        value_.follow(view.value);
-        if (modulated_.show(value_, view.modulation,
-                            [this](double now) { return value_.getTextFromValue(100.0 * now); },
+        const ControlModulation moved =
+            view.modulation.in_units([](double value) { return 100.0 * value; });
+        value_.follow(moved.shown(view.value));
+        if (modulated_.show(value_, moved,
+                            [this](double now) { return value_.getTextFromValue(now); },
                             desk_.modulation.mapping())) {
             resized();
         }

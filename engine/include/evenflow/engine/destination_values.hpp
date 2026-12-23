@@ -226,6 +226,14 @@ public:
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
     // The same by hand, at the first frame of the next run(), if it is here.
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
+    // A hand takes the Destination over from this Range mapping (MOD-24), or moves it on:
+    // its Base Value goes to `setting`, in the Destination's own units, from where it is,
+    // and the mapping waits. Its further readings with it. Nothing if it is not here.
+    void take_over(const ModulationDestination& destination, AmountId mapping,
+                   double setting) noexcept EVENFLOW_REALTIME;
+    // Gives it back: the mapping has it again `glide_frames` frames later (MOD-25).
+    void release(const ModulationDestination& destination, AmountId mapping,
+                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME;
     // Whether the value will be the control's alone from the next run() on: no
     // Amount moves it, and none that an edit took away is still fading out. For
     // the block last run, see DestinationBlock::modulated.
@@ -269,6 +277,10 @@ public:
     // along a volume's curve in decibels rather than as a gain.
     [[nodiscard]] std::optional<double>
     modulated_setting(const ModulationDestination& destination) const noexcept;
+    // Any thread: the Base Value there, before the Offsets, in the Destination's own units,
+    // as its Range mapping or the hand that has taken it over sets it; nothing without one.
+    [[nodiscard]] std::optional<double>
+    base_setting(const ModulationDestination& destination) const noexcept;
     // Any thread: the Modulator's output at the last frame run, -1 to +1, for
     // what shows it (UI-34); nothing if it is not here or has not run.
     // Of one that is per voice, that of the voice heard in what has one value.
@@ -467,6 +479,32 @@ private:
         double added = 0.0;
     };
 
+    // The hand that takes a Destination over from its Range mapping (MOD-24).
+    struct Hand {
+        bool holds = false;
+        double at = 0.0; // where it puts the Base Value, on the travel
+        std::size_t glide_frames = 0; // for giving it back
+        // Where it is on its way there, and how much of the Base Value it sets: 1 while
+        // it holds, and on its way to 0 once it has let go.
+        GainRamp ramp{};
+        GainRamp share{};
+        // Both before the block last run, for what a voice has within it.
+        double ramp_before = 0.0;
+        double share_before = 0.0;
+        // The Base Value at the last frame run, which the hand starts from; NaN before one.
+        double last = std::numeric_limits<double>::quiet_NaN();
+
+        void take(double travel) noexcept EVENFLOW_REALTIME;
+        void take_over_from(const Hand& previous) noexcept EVENFLOW_REALTIME;
+        [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME
+        {
+            return !holds && share.settled() && share.value() == 0.0;
+        }
+        // What it makes of the Base Value in the frame of a block that has been run.
+        [[nodiscard]] double of(double travel, std::size_t frame, std::size_t frames) const
+            noexcept EVENFLOW_REALTIME;
+    };
+
     // A Range mapping (MOD-3): from `low` to `high` on the travel as the Source's
     // output goes from its lowest to its highest. An end may be beyond the range:
     // the value is clamped, as an Offset's is.
@@ -487,6 +525,9 @@ private:
         // How far from the control's value it put the Base Value at the last
         // frame run.
         double added = 0.0;
+        Hand hand{};
+        // For base_setting(): NaN until it has run.
+        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
     };
 
     struct Destination {

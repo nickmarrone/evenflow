@@ -136,6 +136,7 @@ says "None:" and why.
 | --- | --- |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `Release all` | What a Range sets is taken over by hand and released |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
 
 ## The left panel (`left_panel`)
@@ -297,6 +298,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
+| `Release <tag>` (`Release`, or the tag where there is no room) | What a Range sets is taken over by hand and released |
 | `Map here` | An LFO is mapped to the mixer, and the mappings are set |
 | `Tag` | None: only a sign before the name |
 
@@ -372,7 +374,8 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Release`, `Release <setting>`, `Map <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
+| `Release <setting>` (`Release`) | What a Range sets is taken over by hand and released |
+| `Map <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
 
 ## A setting in its cell (`setting_cell`)
 

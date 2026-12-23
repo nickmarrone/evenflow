@@ -796,12 +796,11 @@ void ModulationView::show_amounts()
             row.strength->setTitle(destination + " strength");
             row.moved.map.setTitle("Map " + destination + " strength");
             row.plus.setTitle("Move " + destination + " strength");
-            row.strength->follow(ModulationModel::control_from_strength(amount.strength));
             // MOD-6: the mark, and the value moving.
-            ControlModulation moves = amount.modulation;
-            if (moves.now) {
-                moves.now = ModulationModel::control_from_strength(*moves.now);
-            }
+            const ControlModulation moves = amount.modulation.in_units(
+                [](double value) { return ModulationModel::control_from_strength(value); });
+            row.strength->follow(
+                moves.shown(ModulationModel::control_from_strength(amount.strength)));
             relaid = row.moved.show(
                          *row.strength, moves,
                          [&row](double value) { return row.strength->getTextFromValue(value); },

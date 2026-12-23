@@ -1558,6 +1558,61 @@ void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVE
     }
 }
 
+void DestinationValues::Hand::take(double travel) noexcept EVENFLOW_REALTIME
+{
+    at = travel;
+    if (!holds) {
+        holds = true;
+        ramp = {};
+        ramp.set_target(std::isnan(last) ? travel : last, 0);
+        share = {};
+        share.set_target(1.0, 0);
+    }
+}
+
+void DestinationValues::Hand::take_over_from(const Hand& previous) noexcept EVENFLOW_REALTIME
+{
+    const bool held_here = holds;
+    const double here = at;
+    *this = previous;
+    if (held_here) {
+        take(here); // from where it is, if it was not held there yet
+    } else if (holds) {
+        holds = false;
+        glide_frames = 0; // released while no audio ran
+    }
+}
+
+double DestinationValues::Hand::of(double travel, std::size_t frame, std::size_t frames) const
+    noexcept EVENFLOW_REALTIME
+{
+    const double part = static_cast<double>(frame + 1) / static_cast<double>(frames);
+    const double to = ramp_before + part * (ramp.value() - ramp_before);
+    const double much = share_before + part * (share.value() - share_before);
+    return travel + much * (to - travel);
+}
+
+void DestinationValues::take_over(const ModulationDestination& destination, AmountId mapping,
+                                  double setting) noexcept EVENFLOW_REALTIME
+{
+    for (Destination& each : destinations_) {
+        if (each.id == destination && each.mapping && each.mapping->id == mapping) {
+            each.mapping->hand.take(std::clamp(each.range.travel_of_setting(setting), 0.0, 1.0));
+        }
+    }
+}
+
+void DestinationValues::release(const ModulationDestination& destination, AmountId mapping,
+                                std::size_t glide_frames) noexcept EVENFLOW_REALTIME
+{
+    for (Destination& each : destinations_) {
+        if (each.id == destination && each.mapping && each.mapping->id == mapping) {
+            each.mapping->hand.holds = false;
+            each.mapping->hand.glide_frames = glide_frames;
+        }
+    }
+}
+
 void DestinationValues::run(std::size_t frames, const ModulationTime& time,
                             std::size_t ramp_frames, std::size_t first) noexcept
     EVENFLOW_REALTIME
@@ -1675,6 +1730,19 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             const double share = mapping.share.next() * source.presence_at(n);
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
         }
+        Hand& hand = mapping.hand;
+        hand.ramp_before = hand.ramp.value();
+        hand.share_before = hand.share.value();
+        if (!hand.idle()) {
+            hand.ramp.set_target(hand.at, range.smoothed ? ramp_frames : 0);
+            hand.share.set_target(hand.holds ? 1.0 : 0.0, hand.holds ? 0 : hand.glide_frames);
+            for (std::size_t n = 0; n < frames; ++n) {
+                const double share = hand.share.next();
+                values[n] += share * (hand.ramp.next() - values[n]);
+            }
+        }
+        hand.last = values[frames - 1];
+        mapping.shown.publish(range.value_at(std::clamp(hand.last, 0.0, 1.0)));
         mapping.added = values[frames - 1] - control;
     }
     for (Offset& offset : destination.offsets) {
@@ -1785,6 +1853,9 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
             mapping.share.value() * sources_[mapping.source].presence_at(frame);
         travel += share * (low + part * (mapping.high_ramp.value() - low) - travel);
     }
+    if (destination.mapping && !destination.mapping->hand.idle()) {
+        travel = destination.mapping->hand.of(travel, frame, frames_);
+    }
     for (const Offset& offset : destination.offsets) {
         if (left_out(offset.source)) {
             continue;
@@ -1887,6 +1958,8 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             mapping->shape.take_over_from(old.shape);
             mapping->low_ramp = old.low_ramp;
             mapping->high_ramp = old.high_ramp;
+            mapping->hand.take_over_from(old.hand);
+            mapping->shown = old.shown;
         }
         if (mapping && mapping->id == old.id && in_time) {
             mapping->share = old.share;
@@ -1923,6 +1996,21 @@ DestinationValues::modulated_setting(const ModulationDestination& destination) c
     return destinations_[place].range.curve == DestinationRange::Curve::volume
                ? gain_to_db(value)
                : value;
+}
+
+std::optional<double>
+DestinationValues::base_setting(const ModulationDestination& destination) const noexcept
+{
+    const std::size_t place = find_from(destinations_, destination, 0);
+    if (place == destinations_.size() || !destinations_[place].mapping) {
+        return std::nullopt;
+    }
+    const double value = destinations_[place].mapping->shown.read();
+    if (std::isnan(value)) {
+        return std::nullopt;
+    }
+    return destinations_[place].range.curve == DestinationRange::Curve::volume ? gain_to_db(value)
+                                                                               : value;
 }
 
 std::optional<double> DestinationValues::output_of(ModulatorId modulator) const noexcept
