@@ -472,9 +472,11 @@ TEST_CASE("A fader follows its Lane, is taken over from it by hand, and given ba
                        const auto folder = window.home() / "Song";
                        write_song(folder);
                        evenflow::engine::Project project = evenflow::engine::open_project(folder);
-                       const evenflow::engine::ModulationDestination volume =
-                           evenflow::engine::TrackVolumeDestination{project.tracks()[0].id};
-                       project.set_automation(volume, {{.tick = 0, .value = -20.0}});
+                       const auto kick = std::ranges::find(project.tracks(), "Kick",
+                                                           &evenflow::engine::Track::name);
+                       project.set_automation(
+                           evenflow::engine::TrackVolumeDestination{kick->id},
+                           {{.tick = 0, .value = -20.0}});
                        evenflow::engine::save_project(project);
                    }});
     open_song(app);
