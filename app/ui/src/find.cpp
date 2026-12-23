@@ -113,6 +113,13 @@ public:
                 clip(track.slots[n].clip);
                 clip(track.slots[n].midi_clip);
             }
+            for (const engine::TimelineClip& placed : track.timeline) {
+                add({.kind = Found::Kind::clip,
+                     .name = placed.clip ? placed.clip->name : placed.midi_clip->name,
+                     .what = "Clip",
+                     .where = track.name + ", Timeline",
+                     .track = track.id, .clip = placed.id()});
+            }
         }
         for (const engine::Track& track : project_.tracks()) {
             devices(track.devices, track.id, track.name);

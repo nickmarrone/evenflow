@@ -283,6 +283,32 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
+// A clip on a track's Timeline (TLN-1, TLN-2): an audio clip or a MIDI clip, as in a Slot, and
+// where it is. It starts at `position`. Without a loop it plays the part of it that plays,
+// once; with one it goes on for `length` ticks, whatever that is of a pass (TLN-4).
+//
+// Its launch settings do nothing here: they are kept for when it is copied to a Slot. An
+// audio clip here has its end written down, `end` or `end_tick`, so that its length is known
+// also while its file is missing.
+struct TimelineClip {
+    Tick position = 0;
+    Tick length = 0; // counts while the loop is on; above 0
+    std::optional<AudioClip> clip{};
+    std::optional<MidiClip> midi_clip{};
+
+    [[nodiscard]] ClipId id() const noexcept { return midi_clip ? midi_clip->id : clip->id; }
+    // Whether its length is in ticks: a MIDI clip's and a stretched one's (TLN-3).
+    [[nodiscard]] bool by_ticks() const noexcept { return midi_clip || clip->stretch; }
+    [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
+    // How long it plays: in ticks if by_ticks(), else in frames of its file.
+    [[nodiscard]] std::int64_t plays_for() const noexcept;
+    // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
+    // that is missing and not stretched counts as one of 48 kHz.
+    [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+
+    friend bool operator==(const TimelineClip&, const TimelineClip&) = default;
+};
+
 // A Group holds other tracks and sums what they put out (GRP-1). A Return sums
 // what Sends bring it (SEND-1).
 enum class TrackKind : std::uint8_t { audio, midi, group, return_track };
@@ -448,6 +474,9 @@ struct Track {
     std::string name;
     std::optional<Colour> colour{};
     std::vector<Slot> slots;
+    // Its clips on the Timeline, in order of position, no two at the same one (TLN-1). Only an
+    // Audio Track and a MIDI Track have some, of their own kind.
+    std::vector<TimelineClip> timeline{};
     // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
     MixerStrip mixer;
     // The track's Devices in chain order (TRK-1, TRK-2), as Project keeps them:
@@ -520,6 +549,25 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
+// Calls `visit` with each audio clip of the tracks, in Slots and on the Timeline: track by
+// track, its Slots first.
+template <typename Tracks, typename Visit>
+void for_each_audio_clip(Tracks& tracks, Visit&& visit)
+{
+    for (auto& track : tracks) {
+        for (auto& slot : track.slots) {
+            if (slot.clip) {
+                visit(*slot.clip);
+            }
+        }
+        for (auto& placed : track.timeline) {
+            if (placed.clip) {
+                visit(*placed.clip);
+            }
+        }
+    }
+}
+
 // Calls `visit` with the Modulators of the track, and with those of each Stack in its
 // chain, to any depth: visit(modulators, stack), with no `stack` for the track's own.
 template <typename OfTrack, typename Visit>
@@ -571,10 +619,12 @@ struct Scene {
     friend bool operator==(const Scene&, const Scene&) = default;
 };
 
-// A clip and where it is: its track, its Scene, and itself, of one kind or the other.
+// A clip and where it is: its track, its Scene or the Timeline, and itself, of one kind or
+// the other.
 struct ClipPlace {
     TrackId track{};
-    std::size_t scene = 0;
+    std::size_t scene = 0; // if it is in a Slot
+    const TimelineClip* timeline = nullptr; // else
     const AudioClip* audio = nullptr; // or:
     const MidiClip* midi = nullptr;
 
@@ -613,10 +663,11 @@ public:
 private:
     friend class Project;
 
-    // A track without its Slots, and the Slots, each shared.
+    // A track without its Slots and its Timeline, and those, each clip shared.
     struct TrackPart {
         Track head;
         std::vector<std::shared_ptr<const Slot>> slots;
+        std::vector<std::shared_ptr<const TimelineClip>> timeline;
     };
 
     std::vector<Scene> scenes_;
@@ -699,6 +750,23 @@ public:
     // The clip in the Slot of `track` in Scene `scene`. Throws std::out_of_range if there is
     // no such track or Scene, and std::invalid_argument if the Slot is empty.
     [[nodiscard]] ClipId clip_at(TrackId track, std::size_t scene) const;
+
+    // ---- The Timeline (TLN-1 to TLN-5) ---------------------------------------
+
+    // Copies a clip, from a Slot or the Timeline, to the Timeline of `track`, at `position`,
+    // and returns the copy's id. From a Slot it is as long as one pass of what it plays
+    // (TED-19). Throws std::out_of_range if there is no such clip or track, IncompatibleSlot
+    // if the track does not take clips of its kind, and std::invalid_argument for a position
+    // below 0 or where another clip is, or for a clip whose length is not known because its
+    // file is missing.
+    ClipId copy_to_timeline(ClipId clip, TrackId track, Tick position);
+    // How long a clip that loops plays on the Timeline, in ticks above 0. Throws
+    // std::out_of_range if there is no such clip there, and std::invalid_argument for one
+    // that does not loop or would run into the next.
+    void set_timeline_length(ClipId clip, Tick length);
+    // Takes the clip away, from a Slot or the Timeline. Throws std::out_of_range if there is
+    // none with that id.
+    void remove_clip(ClipId clip);
 
     // Every edit of a clip goes by its id, wherever the clip is, and throws
     // std::out_of_range if there is none with that id.
@@ -1491,12 +1559,19 @@ private:
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);
+    TimelineClip copy_of(const TimelineClip& placed);
     MidiClip& midi_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.
     void fit(AudioClip& clip, const FileTempo& metadata) const;
     // The place of a clip; throws std::out_of_range if there is no such clip.
     [[nodiscard]] ClipPlace where_is(ClipId id) const;
+    // The clip on the Timeline, or null if it is in a Slot; throws as where_is() does.
+    TimelineClip* placed(ClipId id);
+    // After a change of what the clip plays: on the Timeline its end is written down.
+    void pin_end(ClipId id);
+    // Before a change of a clip's loop to `loop`: on the Timeline it stays as long as it is.
+    void keep_length(ClipId id, bool loop);
     AudioClip& clip_in(ClipId id);
     // Changes the clip, whichever kind it is, by a call of `change` with it. Throws as
     // where_is() does.

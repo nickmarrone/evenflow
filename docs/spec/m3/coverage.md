@@ -8,10 +8,10 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| TLN-1 | Not built yet: #406 |
-| TLN-2 | Not built yet: #406, #418 |
+| TLN-1 | `engine/timeline_project_test.cpp` |
+| TLN-2 | `engine/timeline_project_test.cpp`. Not built yet: #418 |
 | TLN-3 | Not built yet: #408 |
-| TLN-4 | Not built yet: #406 |
+| TLN-4 | `engine/timeline_project_test.cpp` |
 | TLN-5 | Not built yet: #408 |
 | TLN-6 | Not built yet: #408 |
 | TLN-7 | Not built yet: #408 |
@@ -168,9 +168,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-44 | Not built yet: #406, #442 |
-| PRJ-45 | Not built yet: #406, #421 |
-| PRJ-46 | Not built yet: #406 |
+| PRJ-44 | `engine/timeline_project_test.cpp`. Not built yet: #442 |
+| PRJ-45 | `engine/timeline_project_test.cpp`. Not built yet: #421 |
+| PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | Not built yet: #407 |
 | PERF-8 | Not built yet: #441 |
 | PERF-9 | Not built yet: #441 |

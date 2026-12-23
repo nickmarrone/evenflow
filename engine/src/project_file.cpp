@@ -175,11 +175,28 @@ void add_next_action(Value& clip, const NextAction& action, const NextAction& as
     value.add("length", tick_value(action.length));
 }
 
-Value clip_value(const AudioClip& clip, SceneId scene)
+// Where the clip is comes first in it: its Scene, or its position on the Timeline and how
+// long it goes on looping there.
+using Placed = std::variant<SceneId, const TimelineClip*>;
+
+void add_place(Value& value, const Placed& placed)
+{
+    if (const SceneId* const scene = std::get_if<SceneId>(&placed)) {
+        value.add("scene", id_value(*scene));
+        return;
+    }
+    const TimelineClip& on = *std::get<const TimelineClip*>(placed);
+    value.add("position", Value::integer(static_cast<std::uint64_t>(on.position)));
+    if (on.loops()) {
+        value.add("plays_for", Value::integer(static_cast<std::uint64_t>(on.length)));
+    }
+}
+
+Value clip_value(const AudioClip& clip, const Placed& placed)
 {
     Value value = Value::object();
     value.add("id", id_value(clip.id));
-    value.add("scene", id_value(scene));
+    add_place(value, placed);
     value.add("name", Value::string(clip.name));
     value.add("file", path_value(clip.file));
     value.add("start", Value::integer(clip.start));
@@ -223,11 +240,11 @@ Value clip_value(const AudioClip& clip, SceneId scene)
 
 // A MIDI clip: its properties, one key per line, then its notes, one to a
 // line (PRJ-3). It keeps no file (MID-2).
-Value midi_clip_value(const MidiClip& clip, SceneId scene)
+Value midi_clip_value(const MidiClip& clip, const Placed& placed)
 {
     Value value = Value::object();
     value.add("id", id_value(clip.id));
-    value.add("scene", id_value(scene));
+    add_place(value, placed);
     value.add("name", Value::string(clip.name));
     value.add("length", Value::integer(static_cast<std::uint64_t>(clip.length)));
     value.add("start", Value::integer(static_cast<std::uint64_t>(clip.start)));
@@ -785,6 +802,14 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         }
         if (track.slots[n].midi_clip) {
             clips.push(midi_clip_value(*track.slots[n].midi_clip, scenes[n].id));
+        }
+    }
+    // Those on the Timeline (PRJ-45), only when there are some.
+    if (!track.timeline.empty()) {
+        Value& timeline = value.add("timeline", Value::array());
+        for (const TimelineClip& placed : track.timeline) {
+            timeline.push(placed.clip ? clip_value(*placed.clip, &placed)
+                                      : midi_clip_value(*placed.midi_clip, &placed));
         }
     }
     // Those without their stop mark (GRID-40), by Scene.
@@ -1530,13 +1555,7 @@ struct ProjectFileAccess {
 
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
-        for (Track& track : project.tracks_) {
-            for (Slot& slot : track.slots) {
-                if (slot.clip) {
-                    load(project, *slot.clip);
-                }
-            }
-        }
+        for_each_audio_clip(project.tracks_, [&](AudioClip& clip) { load(project, clip); });
         return project;
     }
 
@@ -1881,7 +1900,37 @@ private:
                 track.slots[row].clip = read_clip(clip, ids);
             }
         }
+        if (value.find("timeline") != nullptr) {
+            for (const Value& entry : array(value, "timeline")) {
+                read_placed(entry, track, ids);
+            }
+        }
         return track;
+    }
+
+    // A clip on the Timeline (PRJ-45), which goes after those of the track read before it.
+    static void read_placed(const Value& entry, Track& track, Ids& ids)
+    {
+        if (sums_tracks(track.kind)) {
+            invalid(entry, "a Group and a Return have no clips on the Timeline");
+        }
+        TimelineClip placed;
+        placed.position = tick(entry, "position");
+        if (accepts_midi_clips(track.kind)) {
+            placed.midi_clip = read_midi_clip(entry, ids);
+        } else {
+            placed.clip = read_clip(entry, ids);
+        }
+        if (!track.timeline.empty() && placed.position <= track.timeline.back().position) {
+            invalid(member(entry, "position"), "the clips of a Timeline go by their position");
+        }
+        if (placed.loops()) {
+            placed.length = tick(entry, "plays_for");
+        }
+        if (placed.plays_for() <= 0) {
+            invalid(entry, "a clip on the Timeline lasts longer than nothing");
+        }
+        track.timeline.push_back(std::move(placed));
     }
 
     // The "mixer" of a track or a Layer.
@@ -2776,58 +2825,53 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
         // The files that a clip has loaded. They must be copied, even if a
         // clip that is offline names them too (AUD-50).
         std::set<fs::path> needed;
-        for (const Track& track : project.tracks()) {
-            for (const Slot& slot : track.slots) {
-                if (slot.clip && !slot.clip->offline()) {
-                    needed.insert(slot.clip->file);
+        for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
+            if (!clip.offline()) {
+                needed.insert(clip.file);
+            }
+        });
+        for_each_audio_clip(project.tracks(), [&](const AudioClip& clip) {
+            if (clip.file.is_absolute() || !copied.insert(clip.file).second) {
+                return;
+            }
+            const fs::path from = project.folder() / clip.file;
+            const fs::path to = folder / clip.file;
+            // A clip that is offline keeps its reference whether or not
+            // there is anything to copy (AUD-50): a file that is not
+            // there, or that cannot be copied, is left, and the clip is
+            // still offline in the new folder.
+            const bool optional = !needed.contains(clip.file);
+            if (optional) {
+                std::error_code absent;
+                if (!fs::is_regular_file(from, absent)) {
+                    return;
                 }
             }
-        }
-        for (const Track& track : project.tracks()) {
-            for (const Slot& slot : track.slots) {
-                if (!slot.clip || slot.clip->file.is_absolute() ||
-                    !copied.insert(slot.clip->file).second) {
-                    continue;
+            try {
+                make_folders_durably(to.parent_path(), observer);
+                media_folders.insert(to.parent_path());
+                std::error_code link_error;
+                fs::create_hard_link(from, to, link_error);
+                if (!link_error) {
+                    notify(observer, DurableStep::media_linked, to);
+                    return;
                 }
-                const fs::path from = project.folder() / slot.clip->file;
-                const fs::path to = folder / slot.clip->file;
-                // A clip that is offline keeps its reference whether or not
-                // there is anything to copy (AUD-50): a file that is not
-                // there, or that cannot be copied, is left, and the clip is
-                // still offline in the new folder.
-                const bool optional = !needed.contains(slot.clip->file);
-                if (optional) {
-                    std::error_code absent;
-                    if (!fs::is_regular_file(from, absent)) {
-                        continue;
-                    }
+                fs::copy_file(from, to);
+                // Writable, so that it can be flushed on every platform.
+                fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
+                notify(observer, DurableStep::media_copied, to);
+                flush_file(to);
+                notify(observer, DurableStep::file_flushed, to);
+            } catch (const fs::filesystem_error&) {
+                if (!optional) {
+                    throw;
                 }
-                try {
-                    make_folders_durably(to.parent_path(), observer);
-                    media_folders.insert(to.parent_path());
-                    std::error_code link_error;
-                    fs::create_hard_link(from, to, link_error);
-                    if (!link_error) {
-                        notify(observer, DurableStep::media_linked, to);
-                        continue;
-                    }
-                    fs::copy_file(from, to);
-                    // Writable, so that it can be flushed on every platform.
-                    fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
-                    notify(observer, DurableStep::media_copied, to);
-                    flush_file(to);
-                    notify(observer, DurableStep::file_flushed, to);
-                } catch (const fs::filesystem_error&) {
-                    if (!optional) {
-                        throw;
-                    }
-                    // A file that is offline and cannot be copied stays
-                    // where it is; nothing partial is left in the new folder.
-                    std::error_code ignored_error;
-                    fs::remove(to, ignored_error);
-                }
+                // A file that is offline and cannot be copied stays
+                // where it is; nothing partial is left in the new folder.
+                std::error_code ignored_error;
+                fs::remove(to, ignored_error);
             }
-        }
+        });
         for (const fs::path& media_folder : media_folders) {
             flush_folder(media_folder);
             notify(observer, DurableStep::folder_flushed, media_folder);

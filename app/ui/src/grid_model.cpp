@@ -824,7 +824,7 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
     for (const engine::Track& track : project_.tracks()) {
         const std::optional<engine::ClipId> clip = engine_.playback(track.id).clip;
         const auto place = clip ? project_.find_clip(*clip) : std::nullopt;
-        if (place && place->track == track.id) {
+        if (place && place->timeline == nullptr && place->track == track.id) {
             playing.push_back(*place);
         }
     }
