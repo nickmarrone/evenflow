@@ -343,6 +343,7 @@ if(EVENFLOW_WITH_JACK)
         ui/lock_test.cpp
         ui/keyboard_test.cpp
         ui/perform_test.cpp
+        ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp
         ui/patch_view_test.cpp
         ui/note_editor_test.cpp

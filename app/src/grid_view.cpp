@@ -800,6 +800,8 @@ GridView::GridView(GridModel& model, ClipModel& clips, SharedScroll& scroll)
     next_.setTitle("Next");
     next_.on_message = [this](const std::string& message) { show_message(message); };
 
+    grid_shown_.setTitle("Show Grid");
+    timeline_shown_.setTitle("Show Timeline");
     for (const auto& [button, tip, timeline] :
          {std::tuple{&grid_shown_, "Shows the Grid: the clips to launch (Ctrl+T)", false},
           {&timeline_shown_, "Shows the Timeline: the clips along the time (Ctrl+T)", true}}) {
