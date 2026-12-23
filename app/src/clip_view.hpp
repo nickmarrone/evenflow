@@ -38,7 +38,7 @@ namespace evenflow::app {
 class ClipView final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
     // The least height that shows every setting.
-    static constexpr int preferred_height = 232;
+    static constexpr int preferred_height = 224;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
     ~ClipView() override;

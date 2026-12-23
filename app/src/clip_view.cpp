@@ -23,8 +23,9 @@ constexpr int margin = 6;
 constexpr int padding = 12;
 constexpr int gap = 6;
 constexpr int column_gap = 16;
-constexpr int heading_height = 26;
+constexpr int heading_height = 24;
 constexpr int row_height = 28;
+constexpr int cell_height = 32;
 constexpr int button_height = 26;
 constexpr int message_height = 34;
 // The columns of settings; the waveform or the note editor has the rest.
@@ -823,7 +824,7 @@ void ClipView::resized()
         fit_.setBounds(row.removeFromLeft(80).reduced(0, 1));
         row.removeFromLeft(gap);
         formants_.setBounds(row);
-        stack(column, {&transpose_, &detune_, &gain_}, ControlCell::height);
+        stack(column, {&transpose_, &detune_, &gain_}, cell_height);
     }
     column = next_column(launch_width);
     stack(column, {&launch_mode_row_, &quantization_row_});

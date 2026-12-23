@@ -298,7 +298,7 @@ TEST_CASE("The grid step is chosen, or follows the zoom", "[ui][MID-20][MID-26]"
 
     // Closer, around the pointer; the step gets shorter with it.
     const int before = app.part(in_editor("note:C4 at 1.33")).width;
-    app.scroll(notes, 6, "ctrl");
+    app.scroll(notes, 3, "ctrl");
     app.wait_until("the notes are wider", [&] {
         const Look now = app.look();
         const std::vector<Part> note = now.find(in_editor("note:C4 at 1.33"));

@@ -170,7 +170,7 @@ TEST_CASE("A clip's gain, pitch and Stretch mode are set",
         CHECK(app.value(slider) == setting.start);
         app.set(slider, setting.typed);
         app.wait_value(slider, setting.shown);
-        app.double_click_at(slider, {20, 13});
+        app.double_click_at(slider, {20, 6});
         app.wait_value(slider, setting.start);
     }
     app.click(in_clip("Keep formants"));
