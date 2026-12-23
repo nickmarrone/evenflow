@@ -171,7 +171,7 @@ std::vector<float> rendered(const Project& project, std::uint32_t block, Tick fr
 } // namespace
 
 TEST_CASE("Notes and MIDI clocks fall on the sample that the changing tempo gives them",
-          "[engine][TMP-1][TMP-2][TMP-3][TMP-6][RT-1]")
+          "[engine][TMP-1][TMP-2][TMP-3][TMP-6][RT-1][scenario-38]")
 {
     const std::uint32_t block = GENERATE(16U, 480U, 4096U);
     const Tick from = GENERATE(as<Tick>{}, 0, 5 * bar + 77);
@@ -233,7 +233,7 @@ TEST_CASE("Notes and MIDI clocks fall on the sample that the changing tempo give
     device.stop();
 }
 
-TEST_CASE("The metronome counts from the last change of the time signature", "[engine][TMP-6][TMP-8]")
+TEST_CASE("The metronome counts from the last change of the time signature", "[engine][TMP-6][TMP-8][scenario-38]")
 {
     const std::uint32_t block = GENERATE(64U, 1024U);
     const Tick from = GENERATE(as<Tick>{}, 0, 8 * bar);
@@ -270,7 +270,7 @@ TEST_CASE("The metronome counts from the last change of the time signature", "[e
     }
 }
 
-TEST_CASE("A launch waits for the bar that the song has there", "[engine][TMP-8]")
+TEST_CASE("A launch waits for the bar that the song has there", "[engine][TMP-8][scenario-38]")
 {
     Song song;
     const TrackId grid = song.project.add_midi_track("Grid");
@@ -349,7 +349,7 @@ TEST_CASE("A stretched clip keeps to its ticks through a steep ramp", "[engine][
 }
 
 TEST_CASE("Playing from any bar gives what playing through gives there",
-          "[engine][TMP-3][TMP-5][TMP-8]")
+          "[engine][TMP-3][TMP-5][TMP-8][scenario-38]")
 {
     const int kind = GENERATE(0, 1, 2);
     CAPTURE(kind);
@@ -451,7 +451,7 @@ TEST_CASE("Changing the tempos moves no clip, and they are saved", "[engine][TMP
 }
 
 TEST_CASE("What follows the tempo sounds the same wherever the blocks end",
-          "[engine][TMP-3][TMP-6][TMP-8][RT-1]")
+          "[engine][TMP-3][TMP-6][TMP-8][RT-1][scenario-38]")
 {
     Song song;
     // A steady signal under a square LFO of a bar, a synced delay on a track of clicks, and

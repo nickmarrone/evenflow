@@ -56,6 +56,7 @@ add_executable(evenflow_tests
     app/clip_modulation_model_test.cpp
     app/follower_model_test.cpp
     app/milestone_2_project_test.cpp
+    app/milestone_3_project_test.cpp
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
@@ -165,6 +166,7 @@ add_executable(evenflow_tests
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
+    engine/milestone_3_scenarios_test.cpp
     engine/next_action_test.cpp
     engine/nudge_test.cpp
     engine/scene_tempo_test.cpp
@@ -260,6 +262,7 @@ add_executable(evenflow_tests
     engine/worker_pool_test.cpp
     plugins/acceptance_test.cpp
     plugins/milestone_2_scenarios_test.cpp
+    plugins/milestone_3_scenarios_test.cpp
     plugins/chain_test.cpp
     plugins/clap_plugins_test.cpp
     plugins/crash_plugins_test.cpp

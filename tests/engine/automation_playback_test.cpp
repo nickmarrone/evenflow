@@ -421,7 +421,7 @@ TEST_CASE("A track's Lanes rest while it is with the Grid, from the sample on, a
     CHECK(*even < 1'000);
 }
 
-TEST_CASE("A jump in the Lane of a CV output is on its sample", "[engine][AUT-5][CV-5]")
+TEST_CASE("A jump in the Lane of a CV output is on its sample", "[engine][AUT-5][CV-5][scenario-40]")
 {
     constexpr double span = 10.0;
     const std::uint32_t block = GENERATE(64U, 512U);

@@ -76,7 +76,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-14 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp` |
 | TED-15 | `app/project_models_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
-| TED-16 | `engine/timeline_edit_test.cpp`, `engine/automation_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp`; tempo changes not built yet: #430 |
+| TED-16 | `engine/tempo_map_test.cpp`, `engine/timeline_edit_test.cpp`, `engine/automation_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-17 | `app/project_models_test.cpp`, `app/timeline_editor_test.cpp`, `app/app_preferences_test.cpp`, `engine/automation_edit_test.cpp`, `ui/lanes_test.cpp` |
 | TED-18 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-19 | `app/project_models_test.cpp`, `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
@@ -92,7 +92,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | AUT-4 | `engine/destination_kinds_test.cpp`, two points at a tick; `engine/automation_playback_test.cpp` |
 | AUT-5 | `engine/automation_playback_test.cpp`, `plugins/parameter_modulation_test.cpp` |
 | AUT-6 | `plugins/parameter_modulation_test.cpp` |
-| AUT-7 | `engine/automation_playback_test.cpp`. Clip Automation: not built yet: #426 |
+| AUT-7 | `engine/automation_playback_test.cpp`, `engine/clip_automation_test.cpp` |
 | AUT-8 | `engine/automation_playback_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-9 | `engine/automation_playback_test.cpp` |
 | AUT-10 | `app/control_modulation_test.cpp`, `app/point_editor_test.cpp`, `ui/timeline_view_test.cpp` |
@@ -168,7 +168,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp`. Not built yet: #442 |
+| PRJ-44 | `engine/timeline_project_test.cpp`, `engine/loop_range_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp`, `app/milestone_3_project_test.cpp` |
 | PRJ-45 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
 | PRJ-46 | `engine/timeline_project_test.cpp` |
 | PRJ-47 | `engine/timeline_project_test.cpp`, `engine/destination_kinds_test.cpp` |
@@ -213,18 +213,18 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TEST-15 | `engine/audio_file_writer_test.cpp`, `engine/timeline_export_test.cpp` |
 | TEST-16 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
 | TEST-17 | `plugins/plugin_transport_test.cpp`, `plugins/export_plugins_test.cpp` |
-| 29 | Not built yet: #442 |
-| 30 | Not built yet: #442 |
-| 31 | Not built yet: #442 |
+| 29 | `engine/milestone_3_scenarios_test.cpp` |
+| 30 | `engine/grid_or_timeline_test.cpp` |
+| 31 | `engine/grid_or_timeline_test.cpp` |
 | 32 | `engine/recording_moves_test.cpp` |
-| 33 | Not built yet: #442 |
-| 34 | Not built yet: #442 |
-| 35 | Not built yet: #442 |
-| 36 | Not built yet: #442 |
-| 37 | Not built yet: #442 |
-| 38 | Not built yet: #442 |
-| 39 | Not built yet: #442 |
-| 40 | Not built yet: #442 |
-| 41 | Not built yet: #442 |
-| 42 | Not built yet: #442 |
-| 43 | Not built yet: #442 |
+| 33 | `engine/loop_range_test.cpp`, `engine/clock_output_test.cpp`, `engine/midi_clock_test.cpp` |
+| 34 | `engine/milestone_3_scenarios_test.cpp` |
+| 35 | `plugins/milestone_3_scenarios_test.cpp` |
+| 36 | `engine/automation_playback_test.cpp` |
+| 37 | `engine/clip_automation_test.cpp`, `engine/clip_modulation_test.cpp` |
+| 38 | `engine/tempo_changes_test.cpp` |
+| 39 | `engine/milestone_3_scenarios_test.cpp` |
+| 40 | `engine/automation_playback_test.cpp` |
+| 41 | `plugins/milestone_3_scenarios_test.cpp` |
+| 42 | `app/milestone_3_project_test.cpp` |
+| 43 | `plugins/milestone_3_scenarios_test.cpp` |

@@ -65,7 +65,7 @@ TEST_CASE("A loop range is a sixteenth note long at least", "[engine][TR-18]")
 }
 
 TEST_CASE("The end of the loop range plays its start, and a thousand passes stay in time",
-          "[engine][TR-19][TR-16]")
+          "[engine][TR-19][TR-16][scenario-33]")
 {
     struct Case {
         std::uint32_t block;
