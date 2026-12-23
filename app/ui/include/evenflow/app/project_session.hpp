@@ -183,6 +183,9 @@ public:
     // document (PRJ-21): the app then offers to restore it, open the saved
     // version, or show both, before calling open() or open_recovered().
     [[nodiscard]] static bool has_recovery(const std::filesystem::path& folder);
+    // The user chose not to save the changes: their recovery copy goes too, so that it is
+    // not offered when the Project is next opened (PRJ-21).
+    void give_up_changes();
     // Opens the recovery copy of the Project in `folder`, as open() does. The
     // saved document is left as it is (PRJ-22): the restored Project has
     // unsaved changes until the user saves.

@@ -110,6 +110,11 @@ public:
     // recovery copy is stale and is removed (after any write still pending).
     void saved(std::string saved_document, Time now, std::uint64_t revision = 0);
 
+    // The user gave up what is not saved: the recovery copy is removed (after any write
+    // still pending), so that it is not offered again (PRJ-21). Should the Project stay
+    // open all the same, it is copied again at the next interval.
+    void given_up(Time now);
+
     // Call regularly from the UI thread. If an interval has passed since the
     // last autosave and the Project's document or `revision` differs from the last
     // saved or autosaved one, snapshots it and queues the write; returns true then.
