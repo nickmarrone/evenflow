@@ -156,6 +156,28 @@ TEST_CASE("The modulated voltage goes through the output's calibration", "[engin
     }
 }
 
+TEST_CASE("The engine tells the voltage at each CV output now, with its calibration",
+          "[engine][UI-59][CV-3]")
+{
+    const CvCalibration calibration{.offset_volts = 0.25, .gain = 0.95};
+    Rig rig(20.0, calibration);
+    CHECK_FALSE(rig.engine.cv_volts(3)); // nothing plays yet
+    (void)rig.level(-2.0);
+    rig.engine.update(rig.project);
+    rig.run(3000);
+    REQUIRE(rig.engine.cv_volts(3));
+    CHECK(*rig.engine.cv_volts(3) == Approx(-2.0).margin(1e-5));
+    CHECK_FALSE(rig.engine.cv_volts(0)); // not a CV output
+
+    // Modulated, that of the last frame rendered.
+    Rig moving(20.0, calibration);
+    (void)moving.map(moving.level(-2.0), 0.1);
+    moving.engine.update(moving.project);
+    moving.run(3000);
+    const std::size_t last = moving.tap.heard[3].size() - 1;
+    CHECK(*moving.engine.cv_volts(3) == Approx(-2.0 + 2.0 * sine(20.0, last)).margin(1e-5));
+}
+
 TEST_CASE("An LFO that asks a CV output for too much is clamped, and the output shows it clips",
           "[engine][CV-4][MOD-1]")
 {

@@ -374,7 +374,11 @@ public:
     // problem of kind cv_clipping, its subject the channel, is posted when an
     // output starts to clip.
     [[nodiscard]] bool cv_clipping(std::uint32_t channel) const noexcept;
-    // The same for the CV output a CV level device sends to, with everything
+    // The voltage at the CV output on `channel` as of the last block, with its
+    // calibration (CV-3), for the UI (UI-59). None where there is no CV output, or
+    // before anything plays.
+    [[nodiscard]] std::optional<double> cv_volts(std::uint32_t channel) const noexcept;
+    // The same as cv_clipping() for the CV output a CV level device sends to, with everything
     // else that goes there. False for a device that sends to none there is.
     [[nodiscard]] bool cv_level_clipping(DeviceId device) const noexcept;
 

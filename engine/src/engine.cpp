@@ -750,6 +750,17 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
     return false;
 }
 
+std::optional<double> Engine::cv_volts(std::uint32_t channel) const noexcept
+{
+    const RenderGraph* graph = graphs_.seen_playing();
+    if (graph == nullptr) {
+        return std::nullopt;
+    }
+    const auto& lines = graph->cv_lines();
+    const auto found = std::ranges::find(lines, channel, &CvLine::channel);
+    return found != lines.end() ? std::optional(found->volts_now()) : std::nullopt;
+}
+
 bool Engine::cv_level_clipping(DeviceId device) const noexcept
 {
     const RenderGraph* graph = graphs_.seen_playing();
