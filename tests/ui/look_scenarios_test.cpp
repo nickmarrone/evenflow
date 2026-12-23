@@ -157,6 +157,8 @@ TEST_CASE("Scenario 24: a set is played in Perform", "[ui][acceptance][scenario-
     };
     clear("Reverb");
     wait_off(app, {"Perform", "button:Reverb Freeze"});
+    // The other moves up as its row goes, perhaps away from under the mouse.
+    app.wait_until("one is left", [&] { return rows() == 1; });
     clear("Delay");
     app.wait_until({"Mixer", "Audio 2 level", "meter:Peak"}, "is silent", is_silent);
 }
