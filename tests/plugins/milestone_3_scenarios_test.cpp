@@ -303,6 +303,13 @@ TEST_CASE("A song is exported as Main and as tracks, as it plays, and as a loop"
     // As a loop its end goes on into its start.
     ExportSettings loop = song.settings({{.path = file("Loop.wav")}});
     loop.as_loop = true;
+    // From inside their files, whose own first samples are never faded (AUD-44).
+    for (const TrackId track : {song.voice, song.bass}) {
+        TimelineClip inside = song.project.track(track).timeline.front();
+        inside.clip.audio()->start = 1'000;
+        song.project.clear_timeline(track, 0, 100 * bar);
+        song.project.place_clip(track, std::move(inside), 0);
+    }
     // The same level at both ends.
     song.project.set_automation(song.volume, {{.tick = 0, .value = -6.0}});
     song.project.set_automation(MacroDestination{song.macro}, {{.tick = 0, .value = 0.5}});

@@ -2807,6 +2807,9 @@ void RenderGraph::add_track(TrackId id, float* left, float* right, std::size_t f
         }
     };
     if (before_strip) {
+        if (!track->block.sounds) {
+            return; // what is there is from a block before
+        }
         const auto as_it_is = [](std::size_t) noexcept EVENFLOW_REALTIME { return 1.0; };
         add(as_it_is, as_it_is);
     } else {

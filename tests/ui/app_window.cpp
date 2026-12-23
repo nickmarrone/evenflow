@@ -938,8 +938,8 @@ void AppWindow::pick_from_menu(const std::vector<std::string>& items)
     const Path menu{"menu bar:", "menu item:" + items.front()};
     click(menu);
     // A click that comes while the last menu still goes away lights the bar and opens nothing.
-    const Path first{"menu item:" + items.at(1)};
-    for (int again = 0; again < 3 && !support::wait_until([&] { return shows(first); }, 2s);
+    const Path opened{"menu:"};
+    for (int again = 0; again < 3 && !support::wait_until([&] { return shows(opened); }, 2s);
          ++again) {
         click(menu);
     }

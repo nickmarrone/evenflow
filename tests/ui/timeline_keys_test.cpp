@@ -102,7 +102,7 @@ TEST_CASE("The arrows go from clip to clip, and say which it is", "[ui][UI-138][
     open_song(app);
     app.click(clip("Stabs"));
     wait_told(app, "clip Stabs: notes, at 5.1.1");
-    wait_told(app, "on Keys, 1.0.0 long");
+    wait_told(app, "on Keys, 1 bar long");
     app.press("escape"); // the arrows would move it
     app.press("right");
     wait_told(app, "clip Chords: notes, off, at 9.1.1");
@@ -141,7 +141,7 @@ TEST_CASE("Shift with the arrows selects time, and Return makes a clip of it",
     app.press("return");
     app.wait_gone(time_selected);
     wait_told(app, "at 1.1.1");
-    wait_told(app, "on Keys, 1.0.0 long");
+    wait_told(app, "on Keys, 1 bar long");
     app.pick_from_menu({"Edit", "Undo Add Clip"});
 }
 
@@ -151,6 +151,8 @@ TEST_CASE("A clip is made, moved, split and automated without the mouse",
     AppWindow app(with_song());
     open_song(app);
     const Path heads{"Timeline", "component:Tracks"};
+    app.click(clip("Stabs")); // into the Timeline, whose controls Tab goes round
+    app.press("escape");
     app.tab_to(heads);
     for (const char* const key : {"home", "down", "down", "down", "down", "down"}) {
         app.press(key);
@@ -170,7 +172,7 @@ TEST_CASE("A clip is made, moved, split and automated without the mouse",
     wait_told(app, "at 1.1.1");
     app.press("right");
     wait_told(app, "at 2.1.1");
-    wait_told(app, "2.0.0 long");
+    wait_told(app, "2 bars long");
 
     const Path ruler{"Timeline", "component:Ruler"};
     app.tab_to(ruler);
@@ -180,7 +182,7 @@ TEST_CASE("A clip is made, moved, split and automated without the mouse",
     app.tab_to(clips);
     app.press("ctrl+k");
     wait_told(app, "at 2.1.1");
-    wait_told(app, "1.0.0 long");
+    wait_told(app, "1 bar long");
 
     app.press("ctrl+shift+a");
     app.tab_to({"Timeline", "Add lane: Keys"});

@@ -52,6 +52,7 @@ Everything use_everything(Project& project, const std::filesystem::path& file)
 
     // Clips of each kind: with fades, a crossfade, a loop, backwards, off, not stretched.
     const ClipId sound = project.import_audio_clip(audio, 0, file).id;
+    project.set_clip_stretch(sound, true);
     const ClipId first = copy_to_timeline(project, sound, audio, 0);
     project.set_clip_loop(first, true, 0, bar);
     set_timeline_length(project, first, 2 * bar);

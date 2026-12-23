@@ -187,7 +187,10 @@ TEST_CASE("Cut in ten places a clip sounds the same, and joined again, and turne
     REQUIRE(project.track(sound.track).timeline.size() == 1);
     const std::vector<float> after = sound.render(frames, 256);
     float apart = 0.0F;
-    for (std::size_t n = 0; n < frames; ++n) {
+    // Up to the end of it: that its last sample rings on for some frames more in the resampler
+    // is after the time that was made one.
+    const auto end = static_cast<std::size_t>(frame_of(2 * bar, 0, project.tempo()));
+    for (std::size_t n = 0; n < end; ++n) {
         if (std::abs(after[n] - before[n]) > apart) {
             apart = std::abs(after[n] - before[n]);
             UNSCOPED_INFO("frame " << n << ": " << before[n] << " and " << after[n]);

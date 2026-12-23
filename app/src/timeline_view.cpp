@@ -2353,6 +2353,8 @@ void TimelineView::filesDropped(const juce::StringArray& files, int x, int y)
         paths.push_back(path_of(juce::File(file)));
     }
     say(edits_.import(paths, drop->track, drop->at));
+    // As after a click: Delete and the like are for the new clips, not for their track.
+    clips_->grabKeyboardFocus();
     clips_->repaint();
 }
 

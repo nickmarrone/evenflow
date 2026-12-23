@@ -297,8 +297,10 @@ TEST_CASE("Files are dropped on the Timeline, and a double-click makes a clip",
     app.drop_file(app.home() / "Tone.wav", clip("Stabs")); // a MIDI Track, and none for audio below
     app.wait_for({"Timeline", "track:Tone"});
     app.wait_until(clip("Tone"), "is selected", is_selected);
-    app.press("ctrl+d"); // the commands are for it at once
-    app.pick_from_menu({"Edit", "Undo Duplicate Clip"});
+    app.press("delete"); // which is for it at once, and not for its track
+    app.wait_gone(clip("Tone"));
+    CHECK(app.shows({"Timeline", "track:Tone"}));
+    app.pick_from_menu({"Edit", "Undo Delete Clip"});
     app.pick_from_menu({"Edit", "Undo Import File"});
     app.wait_gone({"Timeline", "track:Tone"});
     app.drop_file(app.home() / "Tune.mid", clip("Stabs"));
