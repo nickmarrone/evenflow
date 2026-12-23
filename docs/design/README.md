@@ -57,7 +57,7 @@
 
 ## The Timeline (#413)
 
-**These are proposed. The user has not approved them yet.** `timeline.figcraft` holds them.
+The user approved these on 2026-12-23. `timeline.figcraft` holds them.
 
 | Picture | Shows |
 | --- | --- |
