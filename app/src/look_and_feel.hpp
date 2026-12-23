@@ -4,6 +4,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <optional>
 
 namespace evenflow::app {
 
@@ -56,6 +57,12 @@ public:
     void drawTabAreaBehindFrontButton(juce::TabbedButtonBar& bar, juce::Graphics& g, int width,
                                       int height) override;
 
+    // Names the fields of JUCE's own file chooser, for screen readers.
+    void layoutFileBrowserComponent(juce::FileBrowserComponent& browser,
+                                    juce::DirectoryContentsDisplayComponent* list,
+                                    juce::FilePreviewComponent* preview, juce::ComboBox* path,
+                                    juce::TextEditor* name, juce::Button* up) override;
+
     juce::Font getPopupMenuFont() override;
     void drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
                                     const juce::String& name) override;
@@ -71,10 +78,11 @@ public:
 };
 
 // A button of a row of tabs: one of them is chosen, and is joined to what is under
-// it.
+// it. The left and right arrows go to the next one and choose it (UI-64).
 class TabButton final : public juce::TextButton {
 public:
     using juce::TextButton::TextButton;
+    bool keyPressed(const juce::KeyPress& key) override;
 };
 
 // A field is light while it is typed in, so that it is not taken for one that only
@@ -82,9 +90,10 @@ public:
 void dress_field(juce::TextEditor& editor, bool typed_in);
 
 // Shows where the keys go (UI-63): draws the yellow line around whichever of the
-// app's controls has the keyboard focus. A view that has the focus itself and moves
-// a selection inside it is not marked.
-class FocusMark final : private juce::FocusChangeListener {
+// app's controls has the keyboard focus. In a view that paints its parts itself
+// (HasFocusWithin) it is around the part the keys are on. Around a view it is there only once
+// keys were used: with the mouse one sees where one clicks.
+class FocusMark final : private juce::FocusChangeListener, private juce::Timer {
 public:
     FocusMark();
     ~FocusMark() override;
@@ -95,8 +104,17 @@ public:
 
 private:
     void globalFocusChanged(juce::Component* focused) override;
+    void timerCallback() override;
 
-    std::unique_ptr<juce::FocusOutline> outline_;
+    // Draws it where it belongs now: what is marked can move, and be scrolled out of sight.
+    void follow();
+
+    // The line, over everything in the window: in the parent of what it is around, that
+    // would cut it off.
+    class Line;
+    std::unique_ptr<Line> line_;
+    juce::Component::SafePointer<juce::Component> focused_; // what it is around, or a part of it
+    bool control_ = false; // and not a view
     juce::Component::SafePointer<juce::TextEditor> typed_in_;
 };
 

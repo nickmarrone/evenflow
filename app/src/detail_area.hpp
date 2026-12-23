@@ -84,6 +84,7 @@ private:
         void paint(juce::Graphics& g) override;
         void mouseDown(const juce::MouseEvent& event) override;
         void mouseDrag(const juce::MouseEvent& event) override;
+        bool keyPressed(const juce::KeyPress& key) override; // up and down
 
     private:
         DetailArea& area_;

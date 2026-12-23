@@ -19,6 +19,7 @@
 #include "left_panel.hpp"
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
+#include "part_keys.hpp"
 #include "patch_view.hpp"
 #include "modulation_view.hpp"
 #include "report_window.hpp"
@@ -67,6 +68,7 @@
 #include <sys/utsname.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -414,6 +416,17 @@ public:
         if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
             return true;
         }
+        const auto shift = juce::ModifierKeys::shiftModifier;
+        if (key == juce::KeyPress(juce::KeyPress::F6Key)
+            || key == juce::KeyPress(juce::KeyPress::F6Key, shift, 0)) {
+            next_area(key.getModifiers().isShiftDown());
+            return true;
+        }
+        if (auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+            is_menu_key(key) && isParentOf(focused)) {
+            key_mouse::open_menu(*focused, focused->getLocalBounds().getCentre());
+            return true;
+        }
         if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
             return false;
         }
@@ -427,6 +440,45 @@ public:
             keys_from_->removeKeyListener(this);
         }
         keys_from_ = nullptr;
+    }
+
+    static constexpr std::size_t area_count = 7;
+    [[nodiscard]] std::array<juce::Component*, area_count> areas()
+    {
+        return {&transport_bar_, &left_, &grid_, &mixer_, &detail_, &status_, &problems_};
+    }
+    // From area to area, in the order they are read (UI-64). In one that was left before,
+    // the keys go back to where they were.
+    void next_area(bool back)
+    {
+        const auto all = areas();
+        const auto count = static_cast<int>(all.size());
+        const auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+        int at = back ? count : -1; // of the area that has the keys now
+        for (int n = 0; n < count; ++n) {
+            const auto* const area = all[static_cast<std::size_t>(n)];
+            if (focused != nullptr && (area == focused || area->isParentOf(focused))) {
+                at = n;
+            }
+        }
+        for (int step = 1; step <= count; ++step) {
+            const int to = ((at + (back ? -step : step)) % count + count) % count;
+            juce::Component& area = *all[static_cast<std::size_t>(to)];
+            if (!area.isShowing()) {
+                continue;
+            }
+            auto* const before = left_at_[static_cast<std::size_t>(to)].getComponent();
+            auto* const into = before != nullptr && before->isShowing() && before->isEnabled()
+                                   ? before
+                               : area.getWantsKeyboardFocus()
+                                   ? &area
+                                   : juce::KeyboardFocusTraverser().getDefaultComponent(&area);
+            if (into != nullptr) {
+                key_mouse::keys_went();
+                into->grabKeyboardFocus();
+                return;
+            }
+        }
     }
 
     // The lower area fills the window, or gives the Grid its place back (UI-54).
@@ -611,6 +663,36 @@ private:
     void globalFocusChanged(juce::Component* focused) override
     {
         part_ = part_with(focused).value_or(part_);
+        if (focused == nullptr || !isParentOf(focused)) {
+            return;
+        }
+        const auto all = areas();
+        for (std::size_t n = 0; n < all.size(); ++n) {
+            if (all[n] == focused || all[n]->isParentOf(focused)) {
+                left_at_[n] = focused;
+            }
+        }
+        // What Tab goes to is brought into sight; what is clicked is there already.
+        if (juce::Component::isMouseButtonDownAnywhere()) {
+            return;
+        }
+        for (auto* part = focused; part != nullptr && part != this;) {
+            auto* const view = part->findParentComponentOfClass<juce::Viewport>();
+            if (view == nullptr || view->getViewedComponent() == nullptr) {
+                break;
+            }
+            const auto bounds =
+                view->getViewedComponent()->getLocalArea(focused, focused->getLocalBounds())
+                    .expanded(8);
+            const auto seen = view->getViewArea();
+            const auto along = [](int from, int size, int least, int most) {
+                return least < from ? least : most > from + size ? std::min(least, most - size) : from;
+            };
+            view->setViewPosition(
+                along(seen.getX(), seen.getWidth(), bounds.getX(), bounds.getRight()),
+                along(seen.getY(), seen.getHeight(), bounds.getY(), bounds.getBottom()));
+            part = view;
+        }
     }
 
     // The part clicked last. The call above comes some time after the focus moved, and a key
@@ -637,6 +719,8 @@ private:
     }
 
     Part part_ = Part::grid;
+    // Where the keys were last in each area (next_area()).
+    std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
@@ -1688,7 +1772,7 @@ private:
         if (info.invocationMethod == InvocationInfo::fromKeyPress) {
             auto* focused = juce::Component::getCurrentlyFocusedComponent();
             if (focused == nullptr || (focused != grid && !grid->isParentOf(focused))) {
-                return false;
+                return true; // the key is not for the Grid, and there is nothing to do
             }
         }
         switch (info.commandID) {

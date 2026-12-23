@@ -83,6 +83,9 @@ public:
     // click elsewhere; Escape does not.
     void type_value();
 
+    // The arrows move it by a hundredth of its travel, or by what the wheel does, and with
+    // Shift by a tenth of that; Return types a value, and Delete goes back to the default.
+    bool keyPressed(const juce::KeyPress& key) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void resized() override;

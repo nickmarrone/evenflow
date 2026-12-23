@@ -3,6 +3,8 @@
 #include "look_and_feel.hpp"
 
 #include "choice_box.hpp"
+#include "control_cell.hpp"
+#include "part_keys.hpp"
 #include "parts.hpp"
 #include "typing.hpp"
 #include "value_slider.hpp"
@@ -468,22 +470,24 @@ void AppLookAndFeel::drawMenuBarBackground(juce::Graphics& g, int width, int hei
     g.fillRect(0, 0, width, height);
 }
 
+void AppLookAndFeel::layoutFileBrowserComponent(juce::FileBrowserComponent& browser,
+                                                juce::DirectoryContentsDisplayComponent* list,
+                                                juce::FilePreviewComponent* preview,
+                                                juce::ComboBox* path, juce::TextEditor* name,
+                                                juce::Button* up)
+{
+    if (path != nullptr) {
+        path->setTitle("Folder");
+    }
+    if (name != nullptr) {
+        name->setTitle("File name");
+    }
+    LookAndFeel_V4::layoutFileBrowserComponent(browser, list, preview, path, name, up);
+}
+
 // ---- The keyboard focus -------------------------------------------------------------
 
 namespace {
-
-struct FocusLine final : juce::FocusOutline::OutlineWindowProperties {
-    juce::Rectangle<int> getOutlineBounds(juce::Component& control) override
-    {
-        return control.getScreenBounds().expanded(parts::focus_room);
-    }
-    void drawOutline(juce::Graphics& g, int width, int height) override
-    {
-        parts::paint_focus(g, juce::Rectangle<int>(width, height)
-                                  .reduced(parts::focus_room)
-                                  .toFloat());
-    }
-};
 
 // The control that `focused` is, or is a part of; none if it is no control.
 juce::Component* control_of(juce::Component* focused)
@@ -501,7 +505,12 @@ juce::Component* control_of(juce::Component* focused)
     const bool control = dynamic_cast<juce::Button*>(focused) != nullptr
                          || dynamic_cast<juce::Slider*>(focused) != nullptr
                          || dynamic_cast<juce::ComboBox*>(focused) != nullptr;
-    return control ? focused : nullptr;
+    if (!control) {
+        return nullptr;
+    }
+    // A setting is marked with its name and its value.
+    auto* const cell = dynamic_cast<ControlCell*>(focused->getParentComponent());
+    return cell != nullptr && focused == &cell->slider() ? cell : focused;
 }
 
 } // namespace
@@ -514,6 +523,63 @@ void dress_field(juce::TextEditor& editor, bool typed_in)
     editor.setColour(juce::TextEditor::textColourId, to_juce(style.text.value_or(look::ink)));
     editor.applyColourToAllText(to_juce(style.text.value_or(look::ink)));
 }
+
+bool TabButton::keyPressed(const juce::KeyPress& key)
+{
+    const bool left = key == juce::KeyPress::leftKey;
+    if ((!left && key != juce::KeyPress::rightKey) || getParentComponent() == nullptr) {
+        return juce::TextButton::keyPressed(key);
+    }
+    TabButton* next = nullptr;
+    for (auto* const each : getParentComponent()->getChildren()) {
+        auto* const tab = dynamic_cast<TabButton*>(each);
+        if (tab == nullptr || !tab->isVisible() || (left ? tab->getX() >= getX() : tab->getX() <= getX())) {
+            continue;
+        }
+        if (next == nullptr || (left ? tab->getX() > next->getX() : tab->getX() < next->getX())) {
+            next = tab;
+        }
+    }
+    if (next != nullptr) {
+        next->grabKeyboardFocus();
+        next->triggerClick();
+    }
+    return true;
+}
+
+class FocusMark::Line final : public juce::Component {
+public:
+    Line()
+    {
+        setInterceptsMouseClicks(false, false);
+        setAccessible(false);
+    }
+    // `around` and what is in sight of it, on the screen; `over` is what it is drawn on.
+    void show(juce::Component& over, juce::Rectangle<int> around, juce::Rectangle<int> sight)
+    {
+        if (getParentComponent() != &over) {
+            over.addAndMakeVisible(this);
+        }
+        if (over.getChildComponent(over.getNumChildComponents() - 1) != this) {
+            toFront(false);
+        }
+        const auto bounds = over.getLocalArea(nullptr, around).expanded(parts::focus_room);
+        const auto seen = over.getLocalArea(nullptr, sight) - bounds.getPosition();
+        if (bounds != getBounds() || seen != seen_) {
+            setBounds(bounds);
+            seen_ = seen;
+            repaint();
+        }
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.reduceClipRegion(seen_);
+        parts::paint_focus(g, getLocalBounds().reduced(parts::focus_room).toFloat());
+    }
+
+private:
+    juce::Rectangle<int> seen_;
+};
 
 FocusMark::FocusMark()
 {
@@ -538,15 +604,61 @@ void FocusMark::globalFocusChanged(juce::Component* focused)
         dress_field(*editor, true);
         typed_in_ = editor;
     }
+    // JUCE does not say what the field is for that a label or a slider opens.
+    if (editor != nullptr && editor->getTitle().isEmpty()) {
+        if (const auto* const label = dynamic_cast<juce::Label*>(editor->getParentComponent())) {
+            const auto* const of = label->getParentComponent();
+            editor->setTitle(label->getTitle().isNotEmpty() || of == nullptr ? label->getTitle()
+                                                                             : of->getTitle());
+        }
+    }
     auto* const control = control_of(focused);
-    if (control == nullptr) {
-        outline_.reset();
+    control_ = control != nullptr;
+    focused_ = control_ ? control : focused != nullptr && !focused->isOnDesktop() ? focused : nullptr;
+    if (focused_ == nullptr) {
+        stopTimer();
+        line_.reset();
         return;
     }
-    if (outline_ == nullptr) {
-        outline_ = std::make_unique<juce::FocusOutline>(std::make_unique<FocusLine>());
+    if (!control_ && !juce::Component::isMouseButtonDownAnywhere()) {
+        key_mouse::keys_went(); // not a click that brought it, but Tab or F6
     }
-    outline_->setOwner(control);
+    follow();
+    startTimerHz(30);
+}
+
+void FocusMark::timerCallback()
+{
+    follow();
+}
+
+void FocusMark::follow()
+{
+    if (focused_ == nullptr || !focused_->isShowing() || !(control_ || key_mouse::keys_lead())) {
+        line_.reset();
+        return;
+    }
+    const auto* const view = dynamic_cast<const HasFocusWithin*>(focused_.getComponent());
+    const auto part = view != nullptr ? view->focus_within() : std::nullopt;
+    const auto around = focused_->localAreaToGlobal(part.value_or(focused_->getLocalBounds()));
+    // What the window holds, and what of it the lists on the way there let through.
+    juce::Component* over = focused_;
+    auto sight = around.expanded(parts::focus_room);
+    do {
+        over = over->getParentComponent();
+        if (const auto* const list = dynamic_cast<const juce::Viewport*>(over)) {
+            sight = sight.getIntersection(list->getScreenBounds());
+        }
+    } while (over != nullptr && !over->isOnDesktop() && over->getParentComponent() != nullptr
+             && !over->getParentComponent()->isOnDesktop());
+    if (over == nullptr || dynamic_cast<const juce::ResizableWindow*>(over) != nullptr) {
+        line_.reset(); // it fills the window
+        return;
+    }
+    if (line_ == nullptr) {
+        line_ = std::make_unique<Line>();
+    }
+    line_->show(*over, around, sight);
 }
 
 } // namespace evenflow::app

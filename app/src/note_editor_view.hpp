@@ -2,6 +2,7 @@
 #pragma once
 
 #include "painted_parts.hpp"
+#include "part_keys.hpp"
 
 #include <evenflow/app/note_editor_model.hpp>
 
@@ -46,7 +47,8 @@ namespace evenflow::app {
 // The model must outlive the view.
 class NoteEditorView final : public juce::Component,
                              public juce::SettableTooltipClient,
-                             public PaintsParts {
+                             public PaintsParts,
+                             public HasFocusWithin {
 public:
     static constexpr int keyboard_width = 52;
     static constexpr int toolbar_height = 30;
@@ -70,7 +72,12 @@ public:
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseMove(const juce::MouseEvent& event) override;
+    // The arrows move the notes chosen, or choose the first; with Ctrl they choose the next
+    // one, and with Alt they make them longer and shorter. Ctrl+Return adds one, Alt+Return
+    // plays from the one chosen, and Ctrl with + and - zooms.
     bool keyPressed(const juce::KeyPress& key) override;
+    [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 

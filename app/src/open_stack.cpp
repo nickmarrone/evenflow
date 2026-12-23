@@ -352,6 +352,8 @@ public:
     LayerRow(const Desk& desk, const ChainModel::Target& target, engine::LayerId of)
         : layer(of), desk_(desk), target_(target)
     {
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(false);
         name_.setTitle("Layer name");
         name_.setTooltip("Click to show the Layer's chain, double-click to name it");
         name_.setEditable(false, true, false);
@@ -515,13 +517,27 @@ public:
     {
         if (event.mods.isPopupMenu()) {
             show_menu();
-        } else if (!shown_.shown) {
+        } else {
+            go_to();
+        }
+    }
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (key != juce::KeyPress::returnKey) {
+            return false;
+        }
+        go_to();
+        return true;
+    }
+
+private:
+    void go_to()
+    {
+        if (!shown_.shown) {
             desk_.chain.show_layer(layer);
             desk_.done({});
         }
     }
-
-private:
     [[nodiscard]] juce::Rectangle<int> stripe() const
     {
         return getLocalBounds().reduced(2).removeFromLeft(4);

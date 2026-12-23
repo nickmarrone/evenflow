@@ -103,6 +103,9 @@ bool SourceTag::show(const ControlModulation& modulation)
 
 void SourceTag::show(look::Source kind, const juce::String& tag, int more)
 {
+    if (getTitle().isEmpty()) {
+        setTitle("Tag");
+    }
     kind_ = kind;
     tag_ = tag;
     more_ = more;

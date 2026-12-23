@@ -188,6 +188,22 @@ public:
     // The Device it is the card of, which a click on the card selects; none for others.
     [[nodiscard]] virtual engine::DeviceId device() const { return {}; }
 
+    // Return selects it, as a click does, with Shift those up to it.
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (!key.isKeyCode(juce::KeyPress::returnKey) || key.getModifiers().isCommandDown()
+            || device() == engine::DeviceId{}) {
+            return false;
+        }
+        model().select_device(device(), key.getModifiers().isShiftDown());
+        done({});
+        return true;
+    }
+    void parentHierarchyChanged() override
+    {
+        setWantsKeyboardFocus(device() != engine::DeviceId{});
+        setMouseClickGrabsKeyboardFocus(false);
+    }
     void mouseDown(const juce::MouseEvent& event) override
     {
         if (event.mods.isLeftButtonDown() && device() != engine::DeviceId{}) {
@@ -529,7 +545,6 @@ public:
         keep_focus_away(gain_.slider());
         fold_.onClick = [this] { fold(key_, !folded_); };
         fold_.setMouseClickGrabsKeyboardFocus(false);
-        fold_.setWantsKeyboardFocus(false);
         for (juce::Component* const part :
              std::initializer_list<juce::Component*>{&settings_, &source_row_, &tap_row_, &gain_, &fold_}) {
             addAndMakeVisible(part);
@@ -1156,7 +1171,6 @@ public:
         add_.onClick = [this] { done(model().add_output_tracks(target_, device_)); };
         fold_.onClick = [this] { fold(key_, true); };
         fold_.setMouseClickGrabsKeyboardFocus(false);
-        fold_.setWantsKeyboardFocus(false);
         fold_.show("Outputs", false);
         addAndMakeVisible(fold_);
         start_folded(key_, true);

@@ -562,6 +562,40 @@ bool NoteEditorView::keyPressed(const juce::KeyPress& key)
         apply(model_.delete_selected(target));
         return true;
     }
+    const auto way = arrow_of(key);
+    if (way || key.isKeyCode(juce::KeyPress::returnKey)) {
+        key_mouse::keys_went();
+    }
+    if (way && (mods == juce::ModifierKeys(juce::ModifierKeys::commandModifier)
+                || (plain && model_.selected_count() == 0))) {
+        apply(model_.select_next(target, way->x < 0 || way->y > 0));
+        return true;
+    }
+    if (way && way->x != 0 && mods == juce::ModifierKeys(juce::ModifierKeys::altModifier)) {
+        apply(model_.lengthen(target, way->x));
+        return true;
+    }
+    if (key == juce::KeyPress(juce::KeyPress::returnKey, juce::ModifierKeys::commandModifier, 0)) {
+        apply(model_.add_next(target));
+        return true;
+    }
+    if (key == juce::KeyPress(juce::KeyPress::returnKey, juce::ModifierKeys::altModifier, 0)) {
+        if (const auto part = focus_within(); part && model_.selected_count() > 0) {
+            const auto result = model_.play_from(target, part->getX() - notes_area().getX(), false);
+            apply(result);
+        }
+        return true;
+    }
+    if (mods.isCommandDown()) {
+        const juce::juce_wchar typed = key.getTextCharacter();
+        const bool closer = typed == '+' || typed == '=' || key.isKeyCode('=') || key.isKeyCode('+');
+        if (closer || typed == '-' || key.isKeyCode('-')) {
+            if (model_.wheel(closer ? 1.0 : -1.0, false, true, notes_area().getWidth() / 2)) {
+                repaint();
+            }
+            return true;
+        }
+    }
     if ((plain || shift_only) && model_.selected_count() > 0) {
         const int octave = shift_only ? 12 : 1;
         if (key.getKeyCode() == juce::KeyPress::leftKey) {
@@ -582,6 +616,21 @@ bool NoteEditorView::keyPressed(const juce::KeyPress& key)
         }
     }
     return false;
+}
+
+std::optional<juce::Rectangle<int>> NoteEditorView::focus_within() const
+{
+    for (const PaintedPart& part : painted_parts()) {
+        if (part.selected && part.role == "note" && !part.bounds.isEmpty()) {
+            return part.bounds;
+        }
+    }
+    return notes_area();
+}
+
+std::unique_ptr<juce::AccessibilityHandler> NoteEditorView::createAccessibilityHandler()
+{
+    return handler_for_parts(*this, [this] { return selection_text_; });
 }
 
 void NoteEditorView::mouseDoubleClick(const juce::MouseEvent& event)

@@ -31,6 +31,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    // Return clears it too; Tab comes here only while there is something to clear.
+    bool keyPressed(const juce::KeyPress& key) override;
     // The peak, and on once it has clipped.
     [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
 

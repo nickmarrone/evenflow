@@ -271,6 +271,8 @@ void DetailArea::show_filled(bool filled)
 DetailArea::Edge::Edge(DetailArea& area) : area_(area)
 {
     setTitle("Height of the lower area");
+    setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
 }
 
@@ -298,6 +300,16 @@ void DetailArea::Edge::mouseDrag(const juce::MouseEvent& event)
         // On the screen, since the edge moves with the area.
         area_.on_height_dragged(height_ + from_ - event.getScreenY());
     }
+}
+
+bool DetailArea::Edge::keyPressed(const juce::KeyPress& key)
+{
+    constexpr int step = 10;
+    if ((key != juce::KeyPress::upKey && key != juce::KeyPress::downKey) || !area_.on_height_dragged) {
+        return false;
+    }
+    area_.on_height_dragged(area_.getHeight() + (key == juce::KeyPress::upKey ? step : -step));
+    return true;
 }
 
 } // namespace evenflow::app

@@ -347,7 +347,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| The steps, and `Note` | The history list jumps to any step |
+| The steps (`Steps`), and `Note` | The history list jumps to any step |
 
 ## The status bar (`status_bar`)
 
@@ -444,3 +444,9 @@ It is there for the tests only.
 | Control | Test |
 | --- | --- |
 | `Type a value...` in the menu of one without a number; the field it opens (`Value`) | A strip's volume and pan are typed, dragged and reset |
+
+## The file chooser (`look_and_feel`)
+
+| Control | Test |
+| --- | --- |
+| `Folder`, `File name` | A Project is saved as a new folder, saved again and opened |

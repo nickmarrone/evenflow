@@ -28,6 +28,11 @@ SettingsPages::SettingsPages(std::unique_ptr<AudioSettingsPage> audio,
     addTab("MIDI", colour, midi.release(), true);
     addTab("Plugins", colour, plugins.release(), true);
     addTab("General", colour, general.release(), true);
+    // JUCE leaves them out of what Tab goes to.
+    getTabbedButtonBar().setFocusContainerType(FocusContainerType::none);
+    for (int tab = 0; tab < getNumTabs(); ++tab) {
+        getTabbedButtonBar().getTabButton(tab)->setWantsKeyboardFocus(true);
+    }
     setSize(width, height + getTabBarDepth());
 }
 

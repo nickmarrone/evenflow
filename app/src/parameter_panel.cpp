@@ -190,7 +190,7 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
     addAndMakeVisible(said_);
 
     list_.setRowHeight(row_height);
-    keep_focus_away(list_);
+    list_.setMouseClickGrabsKeyboardFocus(false); // the arrows go along the rows
     addAndMakeVisible(list_);
     setSize(preferred_width, preferred_height);
     update();

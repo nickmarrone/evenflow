@@ -19,6 +19,8 @@ ValueSlider::ValueSlider(ControlSpec spec) : model_(ControlSpec{})
     setMouseDragSensitivity(full_drag_pixels);
     // No key makes a drag go by its speed.
     setVelocityModeParameters(1.0, 1, 0.0, false);
+    // JUCE leaves sliders out of what Tab goes to (UI-64).
+    setWantsKeyboardFocus(true);
 }
 
 void ValueSlider::set_spec(ControlSpec spec)
@@ -78,6 +80,41 @@ void ValueSlider::follow(double value)
         drag_.shift(isVertical() ? juce::Point<float>(0.0F, -way) : juce::Point<float>(way, 0.0F));
     }
     setValue(value, juce::dontSendNotification);
+}
+
+bool ValueSlider::keyPressed(const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isAltDown() || !isEnabled()) {
+        return false;
+    }
+    const bool more = key.isKeyCode(juce::KeyPress::upKey) || key.isKeyCode(juce::KeyPress::rightKey);
+    if (more || key.isKeyCode(juce::KeyPress::downKey) || key.isKeyCode(juce::KeyPress::leftKey)) {
+        const double fine = mods.isShiftDown() ? static_cast<double>(FineDrag::fine) : 1.0;
+        const double now = getValue();
+        const double way = more ? 1.0 : -1.0;
+        double to = now + way * wheel_step_ * fine;
+        if (wheel_step_ <= 0.0) {
+            const double travel = valueToProportionOfLength(now) + way * 0.01 * fine;
+            to = proportionOfLengthToValue(std::clamp(travel, 0.0, 1.0));
+        }
+        // No less than what its number shows.
+        const double least = std::pow(10.0, -model_.spec().decimals);
+        if (std::abs(to - now) < least) {
+            to = now + way * least;
+        }
+        setValue(to, juce::sendNotificationSync);
+        return true;
+    }
+    if (key == juce::KeyPress::returnKey) {
+        type_value();
+        return true;
+    }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
+        setValue(model_.spec().default_value, juce::sendNotificationSync);
+        return true;
+    }
+    return false;
 }
 
 void ValueSlider::mouseUp(const juce::MouseEvent& event)

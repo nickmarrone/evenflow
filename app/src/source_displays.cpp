@@ -127,6 +127,7 @@ StepDisplay::StepDisplay()
 {
     setTitle("Steps");
     setTooltip("Steps: drag across them to draw, click one to type its value below");
+    setWantsKeyboardFocus(true);
     setMouseClickGrabsKeyboardFocus(false);
 }
 
@@ -243,6 +244,42 @@ std::vector<PaintedPart> StepDisplay::painted_parts() const
                          .selected = step == picked_});
     }
     return parts;
+}
+
+bool StepDisplay::keyPressed(const juce::KeyPress& key)
+{
+    const auto way = arrow_of(key);
+    const auto mods = key.getModifiers();
+    if (!way || mods.isCommandDown() || mods.isAltDown()) {
+        return false;
+    }
+    key_mouse::keys_went();
+    if (way->x != 0 && on_pick) {
+        on_pick(std::clamp(picked_ + way->x, 0, count_ - 1));
+    }
+    if (way->y != 0 && on_draw) {
+        const double value = std::round(steps_[static_cast<std::size_t>(picked_)] * 100.0)
+                             - way->y * (mods.isShiftDown() ? 10.0 : 1.0);
+        on_draw(picked_, std::clamp(value, -100.0, 100.0), Gesture::start());
+    }
+    if (auto* const handler = getAccessibilityHandler()) {
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+    return true;
+}
+
+std::optional<juce::Rectangle<int>> StepDisplay::focus_within() const
+{
+    return bounds_of(picked_);
+}
+
+std::unique_ptr<juce::AccessibilityHandler> StepDisplay::createAccessibilityHandler()
+{
+    return handler_for_parts(*this, [this] {
+        const auto parts = painted_parts();
+        const PaintedPart& step = parts.at(static_cast<std::size_t>(picked_));
+        return step.name + ": " + step.value;
+    });
 }
 
 // ---- EnvelopeShape ------------------------------------------------------------------

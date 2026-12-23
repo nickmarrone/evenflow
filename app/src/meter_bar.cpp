@@ -31,6 +31,7 @@ void MeterBar::show(const MeterModel::View& view)
         return;
     }
     view_ = view;
+    setWantsKeyboardFocus(view_.clipped);
     repaint();
 }
 
@@ -39,6 +40,15 @@ void MeterBar::mouseDown(const juce::MouseEvent&)
     if (on_clear_clip) {
         on_clear_clip();
     }
+}
+
+bool MeterBar::keyPressed(const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress::returnKey || !on_clear_clip) {
+        return false;
+    }
+    on_clear_clip();
+    return true;
 }
 
 std::vector<PaintedPart> MeterBar::painted_parts() const

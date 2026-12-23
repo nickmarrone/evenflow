@@ -2,6 +2,7 @@
 #pragma once
 
 #include "painted_parts.hpp"
+#include "part_keys.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
 
@@ -50,7 +51,8 @@ private:
 // Each step is a part the window's tests can read.
 class StepDisplay final : public juce::Component,
                           public juce::SettableTooltipClient,
-                          public PaintsParts {
+                          public PaintsParts,
+                          public HasFocusWithin {
 public:
     StepDisplay();
     // A step's value is from -100 to +100, as step_control() shows it.
@@ -63,6 +65,10 @@ public:
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     [[nodiscard]] std::vector<PaintedPart> painted_parts() const override;
+    // Left and right pick a step, up and down change it by 1 %, with Shift by 10.
+    bool keyPressed(const juce::KeyPress& key) override;
+    [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
     [[nodiscard]] juce::Rectangle<int> bounds_of(int step) const;
