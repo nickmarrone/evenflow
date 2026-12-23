@@ -268,7 +268,7 @@ TEST_CASE("A crossfade goes when its clips no longer touch, and stays when they 
     const ClipId b = put(sound, Kind::repitch, bar, 0, bar);
     const Crossfade faded{.length = quarter};
     const auto move = [&](ClipId clip, Tick to) {
-        return ClipMove{.clip = clip, .track = sound.track, .position = to};
+        return Project::ClipMove{.clip = clip, .track = sound.track, .position = to};
     };
     const auto crossfades = [&] {
         return std::ranges::count_if(project.track(sound.track).timeline,
