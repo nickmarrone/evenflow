@@ -1656,7 +1656,6 @@ public:
 private:
     static constexpr double top_db = 18.0;
     static constexpr double spectrum_bottom_db = -90.0;
-    static constexpr int buttons_width = 72;
 
     [[nodiscard]] juce::Rectangle<int> buttons_area() const
     {
