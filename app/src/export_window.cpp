@@ -72,7 +72,7 @@ ExportPage::Row::Row()
     }
     size.setJustificationType(juce::Justification::centredRight);
     note.setJustificationType(juce::Justification::centredRight);
-    note.setColour(juce::Label::textColourId, parts::dim());
+    note.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     keep_focus_away(*this);
 }
 
@@ -92,7 +92,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     const std::array names{"What", "Range", "Files", "Sound", "Tail", "Groups", "Folder"};
     for (std::size_t n = 0; n < captions_.size(); ++n) {
         captions_[n].setText(names[n], juce::dontSendNotification);
-        captions_[n].setColour(juce::Label::textColourId, parts::dim());
+        captions_[n].setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     }
     const auto group = [this](std::array<juce::TextButton, 3>& buttons,
                               const std::array<const char*, 3>& texts, auto pick) {
@@ -155,7 +155,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
         });
     };
     tail_note_.setText("s at most, until it is below -90 dBFS", juce::dontSendNotification);
-    tail_note_.setColour(juce::Label::textColourId, parts::dim());
+    tail_note_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     inside_groups_.onClick = [this] {
         change([this](ExportChoices& choices) {
             choices.inside_groups = inside_groups_.getToggleState();
@@ -173,7 +173,7 @@ ExportPage::ExportPage(ExportModel& model) : model_(model)
     percent_.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
     percent_.setJustificationType(juce::Justification::centredRight);
     progress_note_.setTitle("Progress");
-    progress_note_.setColour(juce::Label::textColourId, parts::dim());
+    progress_note_.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     progress_note_.setJustificationType(juce::Justification::topLeft);
     list_.setViewedComponent(&rows_, false);
     list_.setScrollBarsShown(true, false);

@@ -115,12 +115,12 @@ TEST_CASE("The Timeline is exported, with a word on what is missing", "[ui][UI-1
     app.wait_until(in_window("button:Export"), "can be pressed",
                    [](const Part& part) { return part.enabled; });
     app.click(in_window("button:Export"));
-    app.wait_for({"window:Replace files?"});
-    app.click({"window:Replace files?", "button:Cancel"});
-    app.wait_gone({"window:Replace files?"});
+    app.wait_for({"dialog:Replace files?"});
+    app.click({"dialog:Replace files?", "button:Cancel"});
+    app.wait_gone({"dialog:Replace files?"});
     CHECK(app.shows(in_window("button:Export")));
     app.click(in_window("button:Export"));
-    app.click({"window:Replace files?", "button:Replace"});
+    app.click({"dialog:Replace files?", "button:Replace"});
     app.wait_for(in_window("button:Close"));
     app.click(in_window("button:Close"));
     app.wait_gone(window);

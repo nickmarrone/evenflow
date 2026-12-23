@@ -1013,6 +1013,7 @@ std::string TimelineEditor::import(const std::vector<std::filesystem::path>& fil
     if (!made.empty()) {
         time_.reset();
         clips_ = std::move(made);
+        show_selected();
     }
     return messages;
 }
