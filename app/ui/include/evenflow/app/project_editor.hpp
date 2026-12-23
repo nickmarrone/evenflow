@@ -59,6 +59,43 @@ private:
     bool settle_ = false;
 };
 
+// What an edit is called in the history, and whether it goes on under Lock.
+struct EditName {
+    EditName(std::string name) : text(std::move(name)) {} // NOLINT: a name is one
+    EditName(const char* name) : text(name) {}            // NOLINT
+
+    std::string text;
+    bool plays = false;
+};
+// The name of an edit that is part of playing, which Lock never holds back (UI-111).
+[[nodiscard]] inline EditName played(std::string name)
+{
+    EditName edit(std::move(name));
+    edit.plays = true;
+    return edit;
+}
+
+// The switch against accidental edits (UI-110). It outlives the Project, and is not in it.
+class EditLock {
+public:
+    static constexpr const char* message = "Lock is on: nothing was changed.";
+
+    void set(bool on) noexcept { on_ = on; }
+    [[nodiscard]] bool on() const noexcept { return on_; }
+    // Says so, if it is on. For what leads to an edit, such as typing a name.
+    bool holds_back() const
+    {
+        if (on_ && on_held_back) {
+            on_held_back();
+        }
+        return on_;
+    }
+    std::function<void()> on_held_back;
+
+private:
+    bool on_ = false;
+};
+
 // The one way to edit the open Project. An edit happens whole or not at all:
 //
 // - what changed the document is handed to the engine and is a step of the undo
@@ -71,6 +108,9 @@ private:
 // of a drag may be handed over now and then (Delivery). There is one schedule
 // for all edits: handing one over takes with it whatever was held back.
 //
+// Under Lock it refuses every edit whose name does not say that it is played(), and to
+// undo and redo.
+//
 // UI thread only. The Project and the engine must outlive it.
 class ProjectEditor {
 public:
@@ -78,7 +118,9 @@ public:
 
     // Edits `project` from as it is now, with an empty history. The engine is
     // given nothing until the first edit.
-    ProjectEditor(engine::Project& project, engine::Engine& engine, Clock clock = {});
+    // `lock` must outlive it; none is one that is off.
+    ProjectEditor(engine::Project& project, engine::Engine& engine, Clock clock = {},
+                  const EditLock* lock = nullptr);
 
     ProjectEditor(const ProjectEditor&) = delete;
     ProjectEditor& operator=(const ProjectEditor&) = delete;
@@ -87,16 +129,19 @@ public:
     [[nodiscard]] UndoHistory& history() noexcept { return history_; }
     [[nodiscard]] const UndoHistory& history() const noexcept { return history_; }
 
+    // Lock is on, and has said so.
+    [[nodiscard]] bool holds_back() const { return lock_ != nullptr && lock_->holds_back(); }
+
     // Runs `make`, which edits the Project, and commits what it did as the step
     // `name`; the edits of one `gesture` are one step. `make` returns nothing, or
     // why it refused, having changed nothing (empty if it did not refuse), which
-    // is returned. Throws what `make` or the hand-over throws. References into
+    // is returned, as is what Lock says. Throws what `make` or the hand-over throws. References into
     // the Project from before a call that throws may dangle.
     template <class Make>
-    auto edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {})
+    std::string edit(EditName name, Make&& make, Gesture gesture = {}, Delivery delivery = {})
     {
         if constexpr (std::is_void_v<std::invoke_result_t<Make&>>) {
-            (void)commit(
+            return commit(
                 std::move(name),
                 [&make] {
                     make();
@@ -145,7 +190,7 @@ public:
     }
 
 private:
-    std::string commit(std::string name, const std::function<std::string()>& make,
+    std::string commit(EditName name, const std::function<std::string()>& make,
                        Gesture gesture, Delivery delivery);
     void deliver(Delivery delivery);
     void follow_scenes();
@@ -160,6 +205,7 @@ private:
     engine::Engine& engine_;
     UndoHistory history_;
     EngineHandOver hand_over_;
+    const EditLock* lock_ = nullptr;
 
     // The controls held in the editor of a plugin, and the gesture that they, or the values
     // that come without a hold, are.

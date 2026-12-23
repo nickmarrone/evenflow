@@ -152,6 +152,9 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
     next_actions_.onClick = [this] { grid_.set_next_actions(next_actions_.getToggleState()); };
     addAndMakeVisible(next_actions_);
 
+    lock_.setTooltip("Holds back edits by accident; playing goes on");
+    lock_.onClick = [this] { session_.edit_lock().set(lock_.getToggleState()); };
+    addAndMakeVisible(lock_);
     patch_view_.setTooltip("Shows the mappings as cables, to patch by hand");
     patch_view_.onClick = [this] {
         change_patch({patch_view_.getToggleState(), patch_.all, patch_.opacity});
@@ -256,7 +259,12 @@ void TransportBar::resized()
     over_.setBounds(signature.removeFromLeft(10));
     denominator_.setBounds(signature);
     quantization_.setBounds(settings(quantization_caption_, 92));
-    auto metronome = settings(metronome_caption_, 128);
+    // Without the number of its volume where there is no room for it.
+    const bool roomy = getWidth() >= 1400;
+    metronome_volume_.setTextBoxStyle(
+        roomy ? juce::Slider::TextBoxRight : juce::Slider::NoTextBox, false, roomy ? 42 : 0,
+        roomy ? 24 : 0);
+    auto metronome = settings(metronome_caption_, roomy ? 128 : 92);
     metronome_.setBounds(metronome.removeFromLeft(36));
     metronome.removeFromLeft(4);
     metronome_volume_.setBounds(metronome);
@@ -264,6 +272,8 @@ void TransportBar::resized()
 
     // From the right: how the window is used.
     auto right = getLocalBounds().withTrimmedRight(8);
+    lock_.setBounds(right.removeFromRight(62).withSizeKeepingCentre(62, 32));
+    right.removeFromRight(6);
     patch_view_.setBounds(right.removeFromRight(96).withSizeKeepingCentre(96, 32));
     right.removeFromRight(8);
     auto cables = right.removeFromRight(122);
@@ -283,6 +293,7 @@ void TransportBar::show_state()
 {
     const auto state = transport_.state();
     play_.setToggleState(state.playing, juce::dontSendNotification);
+    lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu
     position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);
 
     // An undo or a redo can change the tempo and the time signature under the

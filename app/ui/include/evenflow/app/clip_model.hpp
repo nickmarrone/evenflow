@@ -270,11 +270,11 @@ private:
     // ProjectEditor::edit() on the clip, if it is still there; what throws
     // becomes a message.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+    std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
-    std::string edit_anchors(const Target& target, std::string name, Make&& make,
+    std::string edit_anchors(const Target& target, EditName name, Make&& make,
                              Gesture gesture = {});
     // Re-stretches to `bpm`, which the edit has checked is a tempo.
     std::string restretch(const Place& place, double bpm);

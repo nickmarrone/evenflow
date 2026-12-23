@@ -110,6 +110,41 @@ private:
     }
 };
 
+// A padlock, open or closed, and its name (UI-110).
+class LockButton final : public juce::Button {
+public:
+    LockButton() : juce::Button("Lock") { setClickingTogglesState(true); }
+
+private:
+    void paintButton(juce::Graphics& g, bool, bool) override
+    {
+        const bool on = getToggleState();
+        const auto area = getLocalBounds().toFloat();
+        g.setColour(parts::to_juce(on ? look::ink : look::field));
+        g.fillRoundedRectangle(area, 3.0F);
+        if (!on) {
+            g.setColour(parts::to_juce(look::edge));
+            g.drawRoundedRectangle(area.reduced(0.5F), 3.0F, 1.0F);
+        }
+        g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
+        const float y = area.getCentreY();
+        g.fillRoundedRectangle(9.0F, y - 1.0F, 14.0F, 10.0F, 1.0F);
+        juce::Path shackle;
+        shackle.startNewSubPath(12.0F, y);
+        shackle.lineTo(12.0F, y - 4.0F);
+        shackle.addCentredArc(16.0F, y - 4.0F, 4.0F, 4.0F, 0.0F,
+                              -juce::MathConstants<float>::halfPi,
+                              on ? juce::MathConstants<float>::halfPi : 1.0F);
+        if (on) {
+            shackle.lineTo(20.0F, y);
+        }
+        g.strokePath(shackle, juce::PathStrokeType(2.0F));
+        g.setFont(parts::font());
+        g.drawText(getButtonText(), area.withTrimmedLeft(28.0F), juce::Justification::centredLeft,
+                   false);
+    }
+};
+
 // Says On or Off, so that its colour is not all that tells (UI-61).
 class OnOffButton final : public juce::TextButton {
 public:

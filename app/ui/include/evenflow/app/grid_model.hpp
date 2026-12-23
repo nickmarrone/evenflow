@@ -222,6 +222,9 @@ public:
     // Empties a Slot; a clip playing there fades out.
     void remove_clip(std::size_t track, std::size_t scene);
 
+    // Lock is on (UI-110), and has said so: for what only leads to an edit.
+    [[nodiscard]] bool held_back() const { return editor_.holds_back(); }
+
     // Editing (GRID-6). Tracks and Scenes are addressed by position. Each
     // edit reaches the engine as a new render graph, so it works while
     // playing: clips it does not touch play on, and what it removes fades

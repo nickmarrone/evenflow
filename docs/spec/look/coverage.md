@@ -78,8 +78,8 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | PRJ-43 | Not built yet: #375 |
 | UI-104 | Not built yet: #375 |
 | UI-105 | Not built yet: #376 |
-| UI-110 | Not built yet: #373 |
-| UI-111 | Not built yet: #373 |
+| UI-110 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
+| UI-111 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
 
 ## Acceptance
 

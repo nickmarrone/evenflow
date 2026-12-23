@@ -293,7 +293,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     while (engine_.take_scene_change()) {
         // Of the Project before.
     }
-    editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_);
+    editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_, &edit_lock_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
@@ -309,12 +309,13 @@ std::optional<engine::PluginParameterDestination> ProjectSession::touched() cons
 void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
 {
     editor_->edit(
-        "Change Tempo", [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
+        played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
 }
 
 void ProjectSession::set_time_signature(engine::TimeSignature signature)
 {
-    editor_->edit("Change Time Signature", [&] { project_->set_time_signature(signature); });
+    editor_->edit(played("Change Time Signature"),
+                  [&] { project_->set_time_signature(signature); });
 }
 
 } // namespace evenflow::app
