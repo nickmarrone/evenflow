@@ -227,6 +227,10 @@ TEST_CASE("A clip in a Slot is reversed while it plays, without a click", "[engi
     REQUIRE(engine.launch_clip(track, clip));
     const auto second = static_cast<std::size_t>(device_rate);
     std::vector<float> heard = renderer.render(second)[0];
+    const auto more = [&] {
+        const std::vector<float> next = renderer.render(second)[0];
+        heard.insert(heard.end(), next.begin(), next.end());
+    };
     const auto level = [&](std::size_t from) {
         float most = 0.0F;
         for (std::size_t n = from; n < from + second / 20; ++n) {
@@ -238,9 +242,7 @@ TEST_CASE("A clip in a Slot is reversed while it plays, without a click", "[engi
 
     project.reverse_clip(clip);
     engine.update(project);
-    for (const float sample : renderer.render(second)[0]) {
-        heard.push_back(sample);
-    }
+    more();
     CHECK(engine.playback(track).clip == clip);
     // One second in from the end, and going down.
     CHECK(std::abs(level(second * 11 / 10) - 0.34F) < 0.015F);
@@ -248,9 +250,7 @@ TEST_CASE("A clip in a Slot is reversed while it plays, without a click", "[engi
 
     project.reverse_clip(clip);
     engine.update(project);
-    for (const float sample : renderer.render(second)[0]) {
-        heard.push_back(sample);
-    }
+    more();
     // Forwards again, two seconds in.
     CHECK(std::abs(level(second * 29 / 10) - 0.343F) < 0.015F);
     // No step but the tone's own.
