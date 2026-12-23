@@ -320,18 +320,15 @@ TEST_CASE("A plugin with a Lane crashes in the song: the others play on, and rel
         const auto file = sources.write(
             "tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(400'000, 0.25F)}));
         const TrackId other = evenflow::test::add_unity_track(project, "Other");
-        const TrackId doomed = evenflow::test::add_unity_track(project, "Doomed");
-        for (const TrackId track : {other, doomed}) {
-            const ClipId clip = project.import_audio_clip(track, 0, file).id;
-            project.set_clip_stretch(clip, false);
-            project.set_clip_loop(clip, false);
-            project.place_clip(track, project.as_on_timeline(clip), 0);
-        }
-        project.set_track_mute(doomed, true); // so that the other is heard alone
+        const ClipId clip = project.import_audio_clip(other, 0, file).id;
+        project.set_clip_stretch(clip, false);
+        project.set_clip_loop(clip, false);
+        project.place_clip(other, project.as_on_timeline(clip), 0);
+        const TrackId doomed = project.add_midi_track("Doomed"); // without a note
         if (!with_crash) {
             return DeviceId{};
         }
-        const DeviceId crash = project.add_plugin_effect(doomed, found_plugin(tp::Kind::crash));
+        const DeviceId crash = project.set_instrument(doomed, found_plugin(tp::Kind::crash));
         // Up to a quarter of the way it goes, and then it does not.
         project.set_automation(PluginParameterDestination{crash, tp::param_crash},
                                {{.tick = 0, .value = 0.0},

@@ -294,7 +294,11 @@ TEST_CASE("Under Lock nothing on the Timeline is edited, and it says so", "[app]
         {"a ramp", [](Song& s) { (void)s.open().tempo.set_ramps(0, true); }},
         {"a change removed",
          [](Song& s) { (void)s.open().tempo.remove(TempoRow::tempo, 16 * quarter); }},
-        {"a Source for clips", [](Song& s) { (void)s.open().curves.add_source(); }},
+        {"a Source for clips", [](Song& s) {
+             s.session.grid().select_track(*s.session.grid().track_position(s.sound));
+             (void)s.with_clip();
+             (void)s.open().curves.add_source();
+         }},
         {"recording",
          [](Song& s) {
              s.session.recorder().toggle();

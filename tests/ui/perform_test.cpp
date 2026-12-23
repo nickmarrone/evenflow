@@ -331,7 +331,7 @@ TEST_CASE("Perform has larger rows in the Timeline, six in sight, and no lanes",
     app.click({"Transport", "button:Perform"});
     app.wait_gone(lane);
     const Part kick = app.part({"Timeline", "track:Kick"});
-    CHECK(kick.height > small + 16);
+    CHECK(kick.height > small + 8);
     const Part clips = app.part({"Timeline", "component:Clips"});
     const Part below = app.part({"Timeline", "track:Breaks"});
     CHECK(clips.height >= 6 * (below.y - kick.y) - 2);

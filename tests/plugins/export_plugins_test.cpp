@@ -126,7 +126,9 @@ TEST_CASE("A plugin that crashes ends an export, which names it",
           "[engine][EXP-11][EXP-14][test_plugins][TEST-5]")
 {
     Rig rig(found_plugin(tp::Kind::crash));
-    const DeviceId crash = rig.project.add_plugin_effect(rig.track, rig.hosting.plugins[0]);
+    // An instrument.
+    const DeviceId crash =
+        rig.project.set_instrument(rig.project.add_midi_track("Keys"), rig.hosting.plugins[0]);
     rig.project.set_automation(PluginParameterDestination{crash, tp::param_crash},
                                {{.tick = 0, .value = 0.0},
                                 {.tick = bar / 2, .value = 0.0},
@@ -138,6 +140,6 @@ TEST_CASE("A plugin that crashes ends an export, which names it",
     CHECK(rig.logged("crash") == 1);
     REQUIRE(made.state() == TimelineExport::State::failed);
     CHECK(made.failure()
-          == "\"" + rig.hosting.plugins[0].name + "\" on \"Voice\" crashed or did not answer.");
+          == "\"" + rig.hosting.plugins[0].name + "\" on \"Keys\" crashed or did not answer.");
     CHECK(std::filesystem::is_empty(rig.out.path()));
 }

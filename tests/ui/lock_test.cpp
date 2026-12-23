@@ -83,7 +83,7 @@ TEST_CASE("Lock holds back edits of the Timeline, and lets it be played and look
     app.click({"Timeline", "button:Follow"});
     app.wait_until({"Timeline", "button:Follow"}, "is switched",
                    [follows](const Part& part) { return part.on != follows; });
-    app.press("ctrl+=");
+    app.press("ctrl+equal");
     app.wait_until(stabs, "is wider", [](const Part& part) { return part.width > 30; });
     app.pick_from_menu({"File", "Export..."});
     app.wait_for({"window:Export"});

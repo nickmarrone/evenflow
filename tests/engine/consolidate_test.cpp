@@ -113,6 +113,7 @@ TEST_CASE("A consolidated clip sounds as those before it did", "[engine][TED-9][
     const ClipId second = project.place_clip(rig.track, own, 2 * bar);
     project.set_clip_fade_in(second, {.length = 20'000, .curve = 0.5});
     const ClipId third = project.place_clip(rig.track, whole, 4 * bar);
+    project.set_clip_stretch_mode(third, StretchMode::high_quality);
     project.set_clip_transpose(third, 3);
     TimelineClip turned = whole;
     turned.clip->loop = true;

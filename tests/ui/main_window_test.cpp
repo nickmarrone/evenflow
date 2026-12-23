@@ -263,7 +263,7 @@ TEST_CASE("The menus hold every command", "[ui][UI-20]")
     app.wait_for({"menu:", "menu item:Quit"});
     CHECK(items_of_the_open_menu(app)
           == std::vector<std::string>{"New", "Open...", "Save", "Save As...",
-                                      "Collect Files Into Project", "Settings...",
+                                      "Collect Files Into Project", "Export...", "Settings...",
                                       "Export Report...", "Quit"});
     app.press("escape");
     app.wait_gone({"menu:"});

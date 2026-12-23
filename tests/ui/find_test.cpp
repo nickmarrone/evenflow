@@ -124,7 +124,7 @@ TEST_CASE("A clip on the Timeline is found, and gone to there", "[ui][UI-134]")
     }});
     open_song(app);
     for (int n = 0; n < 4; ++n) {
-        app.press("ctrl+="); // so that it is out of sight
+        app.press("ctrl+equal"); // so that it is out of sight
     }
     app.press("ctrl+t");
     app.wait_for({"Grid", "slot:Pad, 1"});

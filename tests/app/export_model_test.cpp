@@ -102,9 +102,10 @@ TEST_CASE("The export window lists the files to come", "[app][EXP-1][EXP-4][EXP-
         choices.kind = AudioFileKind::flac;
     });
     CHECK(rig.names()
-          == std::vector<std::string>{"Untitled Break_ 1_2.flac", "Untitled Group.flac"});
+          == std::vector<std::string>{"Untitled Audio 1.flac", "Untitled Break_ 1_2.flac",
+                                    "Untitled Group.flac"});
     rig.change([](ExportChoices& choices) { choices.inside_groups = true; });
-    CHECK(rig.names().size() == 3);
+    CHECK(rig.names().size() == 4);
     rig.change([](ExportChoices& choices) { choices.what = ExportChoices::What::chosen_tracks; });
     CHECK(rig.model.refusal() == "No track is chosen.");
     rig.model.choose(rig.inside, true);
@@ -189,7 +190,7 @@ TEST_CASE("An export rests the engine, writes its files and gives all back as it
     CHECK(rig.model.result()->state == TimelineExport::State::done);
     CHECK(rig.model.result()->failure.empty());
     REQUIRE(rig.model.result()->files.size() == 1);
-    const auto& file = rig.model.result()->files[0];
+    const auto file = rig.model.result()->files[0];
     CHECK(file.clipped > 0);
     CHECK(file.over_db > 0.0);
     CHECK(read_audio_file(rig.out.path() / file.name).frames() == 288'000);
