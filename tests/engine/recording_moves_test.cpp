@@ -284,13 +284,14 @@ TEST_CASE("Acceptance scenario 32: a performance becomes a song",
         device.step(441);
         look(engine, again);
     }
-    std::vector<std::pair<std::int64_t, int>> notes_heard;
-    std::vector<std::pair<std::int64_t, int>> notes_again;
-    const auto collect = [](LoopbackDevice& of, std::vector<std::pair<std::int64_t, int>>& into) {
+    std::vector<std::pair<std::int64_t, std::int64_t>> notes_heard;
+    std::vector<std::pair<std::int64_t, std::int64_t>> notes_again;
+    const auto collect = [](LoopbackDevice& of, std::vector<std::pair<std::int64_t, std::int64_t>>& into) {
         for (const auto& event : of.midi_events(0)) {
             if (event.message.is_note_on()
                 && event.frame < static_cast<std::uint64_t>(blocks) * 441) {
-                into.emplace_back(event.message.data1, static_cast<std::int64_t>(event.frame));
+                into.emplace_back(event.message.data1,
+                                  static_cast<std::int64_t>(event.frame));
             }
         }
         std::ranges::sort(into);
