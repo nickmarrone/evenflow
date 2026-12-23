@@ -1653,6 +1653,11 @@ private:
                                                    std::optional<TrackId> into = {}) const;
     // Whether the sound of some track comes back to it.
     [[nodiscard]] bool has_loop() const;
+    // Makes the document whole again, by all the rules below. Every edit that adds, takes away
+    // or moves a track, a Device, a Layer, a Macro, a Modulator or an Amount ends with it, so
+    // that none has to know which of them it needs. Crossfades are not in it: they go with
+    // the edits of a Timeline, and stay when only the tempo moves their clips apart.
+    void make_whole();
     // Forgets the outputs and inputs that lead to tracks there are no longer.
     void drop_loose_routes();
     [[nodiscard]] bool is_plugin_on(TrackId track, DeviceId device) const;
