@@ -17,6 +17,7 @@ bool UnsavedChangesGuard::request(std::function<void()> proceed)
     if (waiting_) {
         return false;
     }
+    session_.recorder().finish(); // what was played so far is a change too
     if (!session_.has_unsaved_changes()) {
         proceed();
         return true;

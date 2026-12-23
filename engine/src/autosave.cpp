@@ -131,7 +131,7 @@ void Autosaver::given_up(Time now)
 bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& states,
                      std::uint64_t revision)
 {
-    if (!folder_ || now < next_) {
+    if (!due(now)) {
         return false;
     }
     next_ = now + interval_;

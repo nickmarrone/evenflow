@@ -213,7 +213,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (jump_is_ready()) {
         transport_.jump_now();
     }
-    transport_.set_loop(current != nullptr ? current->loop() : std::nullopt);
+    transport_.set_loop(current != nullptr && !records()
+                            ? current->loop()
+                            : std::nullopt);
     transport_.set_song(current != nullptr ? &current->song() : nullptr);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
@@ -536,6 +538,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         for (TrackNode& track : current->tracks()) {
             track.playing.player.begin_block(transport, track.all_clips());
         }
+        record(transport);
         prepare_place(transport);
     }
     for (std::size_t port = 0; port < live_midi_->ports(); ++port) {
@@ -1353,6 +1356,69 @@ void Engine::post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME
 {
     if (!problems_.try_push(problem)) {
         dropped_problems_.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void Engine::set_recording(bool on) noexcept
+{
+    if (!on) {
+        record_requested_.store(0, std::memory_order_release);
+        return;
+    }
+    if (records()) {
+        return;
+    }
+    while (recorded_.try_pop()) {
+        // Of the one before.
+    }
+    recording_overran_.store(false, std::memory_order_relaxed);
+    recordings_ = std::max(recordings_ + 1, 1U);
+    record_requested_.store(recordings_, std::memory_order_release);
+}
+
+void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    const std::uint32_t wanted = record_requested_.load(std::memory_order_acquire);
+    using Kind = RecordedEvent::Kind;
+    bool room = true;
+    const auto tell = [&](const RecordedEvent& event) noexcept EVENFLOW_REALTIME {
+        room = room && recorded_.try_push(event);
+    };
+    // Unless another was asked for meanwhile.
+    const auto switch_off = [&]() noexcept EVENFLOW_REALTIME {
+        std::uint32_t mine = wanted;
+        (void)record_requested_.compare_exchange_strong(mine, 0, std::memory_order_acq_rel);
+    };
+    if (records_from_ && (wanted != records_for_ || !block.playing())) {
+        tell({.kind = Kind::ends, .tick = *records_from_});
+        records_from_.reset();
+        if (wanted == records_for_) {
+            switch_off(); // the transport has stopped
+            return;
+        }
+    }
+    if (wanted == 0 || !block.playing()) {
+        return;
+    }
+    records_for_ = wanted;
+    const Tick first = block.first_tick();
+    const bool anew = records_from_ != first;
+    if (anew) {
+        if (records_from_) {
+            tell({.kind = Kind::breaks, .tick = *records_from_});
+        }
+        tell({.kind = Kind::begins, .tick = first});
+    }
+    for (const TrackNode& track : graphs_.playing()->tracks()) {
+        track.playing.player.record(block, track.all_clips(), track.id, anew, tell);
+    }
+    if (room) {
+        records_from_ = block.end_tick();
+        recorded_until_.store(block.end_tick(), std::memory_order_release);
+    } else {
+        records_from_.reset();
+        recording_overran_.store(true, std::memory_order_release);
+        switch_off();
     }
 }
 

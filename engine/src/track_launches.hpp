@@ -248,7 +248,7 @@ private:
     void start_clip(const ClipNode& clip, std::optional<double> place, const Due& at,
                     std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
         EVENFLOW_REALTIME;
-    void stop_clip(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    void stop_clip(const Due& at, ClipPlayer& sound, bool goes_back = false) noexcept EVENFLOW_REALTIME;
     // The Timeline of the Track in a block, for when it goes back.
     struct Timeline {
         const TransportBlock& block;

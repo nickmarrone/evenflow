@@ -92,6 +92,10 @@ public:
         ClipId clip{};       // the one that starts,
         Into into{};         // and how far in
         TakeOver over{};     // from the one before it
+        // For a recording (REC-2): it is the Grid's, and not the Timeline's, and with it the
+        // track goes back to that.
+        bool grid = false;
+        bool goes_back = false;
     };
 
     void begin_block() noexcept EVENFLOW_REALTIME;
@@ -122,6 +126,8 @@ public:
         nudged_ = into;
         places_.nudge(into, by);
     }
+    // Where that is, in the block begun, until its notes are rendered.
+    [[nodiscard]] const std::optional<Into>& nudged() const noexcept { return nudged_; }
     // Those of the block begun, in their order.
     [[nodiscard]] std::span<const Change> changes() const noexcept EVENFLOW_REALTIME
     {

@@ -255,7 +255,11 @@ void ProjectSession::watch_for_autosave()
 void ProjectSession::poll_autosave()
 {
     if (!untitled_) {
-        (void)autosaver_.poll(*project_, clock_(), plugin_states(),
+        const engine::Autosaver::Time now = clock_();
+        // With what is being recorded (REC-6).
+        const std::optional<engine::Project> so_far =
+            autosaver_.due(now) ? recorder_->project_so_far() : std::nullopt;
+        (void)autosaver_.poll(so_far ? *so_far : *project_, now, plugin_states(),
                               history().plugin_revision());
     }
 }
@@ -284,6 +288,8 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     // replaced. The history starts empty (PRJ-31).
     mixer_.reset();
     grid_.reset();
+    recorder_.reset();
+    engine_.set_recording(false);
     editor_.reset();
     project_ = std::move(project);
     ++generation_;
@@ -300,6 +306,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
         // Of the Project before.
     }
     editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_, &edit_lock_);
+    recorder_ = std::make_unique<RecordModel>(*editor_, engine_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);

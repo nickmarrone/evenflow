@@ -81,6 +81,7 @@ add_executable(evenflow_tests
     app/status_text_test.cpp
     app/strip_layout_test.cpp
     app/lanes_model_test.cpp
+    app/record_model_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
     app/timeline_editor_test.cpp
@@ -230,6 +231,7 @@ add_executable(evenflow_tests
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
     engine/timeline_edit_test.cpp
+    engine/recording_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
     engine/whole_document_test.cpp
@@ -362,6 +364,7 @@ if(EVENFLOW_WITH_JACK)
         ui/perform_test.cpp
         ui/timeline_edit_test.cpp
         ui/lanes_test.cpp
+    ui/record_test.cpp
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp

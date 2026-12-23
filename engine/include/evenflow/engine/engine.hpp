@@ -19,6 +19,7 @@
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
 
@@ -501,6 +502,32 @@ public:
     // plays: the Project is to have it too (GRID-46).
     [[nodiscard]] std::optional<SceneChange> take_scene_change() noexcept;
 
+    // Records what the tracks do in the Grid (REC-1), from now on or from when the transport
+    // plays, until this is called with false or the transport stops; then the last of what
+    // take_recorded() gives is that it ends. While it is on, the loop range does nothing
+    // (REC-8). UI thread, as are those below.
+    void set_recording(bool on) noexcept;
+    // Whether it is on, or waits for the transport.
+    [[nodiscard]] bool records() const noexcept
+    {
+        return record_requested_.load(std::memory_order_acquire) != 0;
+    }
+    [[nodiscard]] std::optional<RecordedEvent> take_recorded() noexcept
+    {
+        return recorded_.try_pop();
+    }
+    // The tick up to which it is recorded.
+    [[nodiscard]] Tick recorded_until() const noexcept
+    {
+        return recorded_until_.load(std::memory_order_acquire);
+    }
+    // Whether the recording has ended by itself because take_recorded() did not keep up
+    // (REC-9): it is good up to recorded_until(). Until the next begins.
+    [[nodiscard]] bool recording_overran() const noexcept
+    {
+        return recording_overran_.load(std::memory_order_acquire);
+    }
+
     // Plays `pitch` at `velocity` on the MIDI Track `track` for preview_seconds
     // (MID-28), through the track's Instrument or out of its MIDI output
     // port, as the track's clips would, but whether or not the transport runs
@@ -662,6 +689,8 @@ private:
                                                     const RenderGraph* graph) noexcept
         EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
+    // What the tracks do in the block begun.
+    void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
@@ -710,6 +739,16 @@ private:
     SpscQueue<ClipCommand, command_capacity> commands_;
     // And back.
     SpscQueue<SceneChange, 16> scene_changes_;
+    static constexpr std::size_t recorded_capacity = 4096;
+    SpscQueue<RecordedEvent, recorded_capacity> recorded_;
+    // Which recording is wanted, or 0 for none.
+    std::atomic<std::uint32_t> record_requested_{0};
+    std::uint32_t recordings_ = 0; // UI thread: how many there were
+    std::atomic<bool> recording_overran_{false};
+    std::atomic<Tick> recorded_until_{0};
+    // Audio thread only: the tick after the last one recorded, while it records.
+    std::optional<Tick> records_from_{};
+    std::uint32_t records_for_ = 0; // which recording that is
     // UI thread: the last tempo and time signature the Transport was given, or gave.
     Tempo known_tempo_;
     TimeSignature known_signature_;

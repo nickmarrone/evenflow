@@ -47,15 +47,15 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | GRID-69 | `engine/grid_or_timeline_test.cpp` |
 | GRID-70 | `app/grid_model_test.cpp` |
 | GRID-71 | `engine/grid_or_timeline_test.cpp` |
-| REC-1 | Not built yet: #432 |
-| REC-2 | Not built yet: #432 |
-| REC-3 | Not built yet: #432 |
+| REC-1 | `engine/recording_test.cpp`, `app/record_model_test.cpp`, `ui/record_test.cpp` |
+| REC-2 | `engine/recording_test.cpp` |
+| REC-3 | `engine/recording_test.cpp` |
 | REC-4 | Not built yet: #433 |
 | REC-5 | Not built yet: #433 |
-| REC-6 | Not built yet: #432 |
-| REC-7 | Not built yet: #432 |
-| REC-8 | Not built yet: #432 |
-| REC-9 | Not built yet: #432 |
+| REC-6 | `engine/recording_test.cpp`, `app/record_model_test.cpp` |
+| REC-7 | `engine/recording_test.cpp` |
+| REC-8 | `engine/recording_test.cpp` |
+| REC-9 | `engine/recording_test.cpp`, `app/record_model_test.cpp` |
 
 ## Editing in the Timeline
 
@@ -193,7 +193,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-127 | `ui/lanes_test.cpp` |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-129 | `app/clip_model_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
-| UI-130 | Not built yet: #432 |
+| UI-130 | `app/record_model_test.cpp`, `ui/record_test.cpp` |
 | UI-131 | Not built yet: #439 |
 | UI-132 | Not built yet: #439 |
 | UI-133 | Not built yet: #439 |

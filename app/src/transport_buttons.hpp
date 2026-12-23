@@ -34,6 +34,80 @@ private:
     }
 };
 
+// Record (UI-130): its sign alone while it is off, with a word and a dashed outline while it waits
+// for the transport, and with a word on red while it records. The word is beside the sign, or
+// under it where the button is narrow.
+class RecordButton final : public juce::Button {
+public:
+    enum class State : std::uint8_t { off, waits, records };
+    static constexpr int narrow = 50;
+    static constexpr int wide = 104; // with a word beside the sign
+
+    explicit RecordButton(const juce::String& name) : juce::Button(name)
+    {
+        setTooltip(tip(state_));
+    }
+
+    void show(State state)
+    {
+        if (state != state_) {
+            state_ = state;
+            setToggleState(state != State::off, juce::dontSendNotification);
+            setTooltip(tip(state));
+            repaint();
+        }
+    }
+    [[nodiscard]] State state() const noexcept { return state_; }
+
+private:
+    [[nodiscard]] static const char* tip(State state)
+    {
+        return state == State::waits     ? "Waits for the transport to run; click to switch it off"
+               : state == State::records ? "Records what the Grid plays; click to end the recording"
+                                         : "Records what the Grid plays into the Timeline";
+    }
+    [[nodiscard]] juce::String word() const
+    {
+        return state_ == State::waits ? "Waiting" : state_ == State::records ? "Records" : "";
+    }
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        auto style = look::button(false);
+        if (state_ == State::records) {
+            style.fill = look::stop_all;
+            style.outline = look::ink;
+            style.line_width = 1.5F;
+        } else if (state_ == State::waits) {
+            style.fill.reset();
+            style.outline = look::ink;
+            style.line_width = 1.5F;
+            style.dashed = true;
+        }
+        parts::paint_shape(g, area, style);
+        const juce::String words = word();
+        const bool beside = getWidth() > narrow;
+        const float size = words.isEmpty() || beside ? 18.0F : 14.0F;
+        const juce::Point<float> centre =
+            words.isEmpty() ? area.getCentre()
+            : beside        ? juce::Point<float>(20.0F, area.getCentreY())
+                            : juce::Point<float>(area.getCentreX(), 11.0F);
+        g.setColour(parts::to_juce(state_ == State::off && (over || down) ? look::live : look::ink));
+        g.drawEllipse(juce::Rectangle<float>(size, size).withCentre(centre), 2.0F);
+        g.fillEllipse(juce::Rectangle<float>(size * 0.45F, size * 0.45F).withCentre(centre));
+        g.setFont(parts::font(beside ? look::usual_text : look::smallest_text, parts::Weight::bold));
+        if (beside) {
+            g.drawText(words, getLocalBounds().withTrimmedLeft(36), juce::Justification::centredLeft,
+                       false);
+        } else {
+            g.drawText(words, getLocalBounds().withTrimmedTop(19), juce::Justification::centred,
+                       false);
+        }
+    }
+
+    State state_ = State::off;
+};
+
 class StopButton final : public juce::Button {
 public:
     explicit StopButton(const juce::String& name) : juce::Button(name) {}
