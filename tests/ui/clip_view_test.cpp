@@ -27,7 +27,7 @@ void import_tone(AppWindow& app)
     import_file(app, app.home() / "tone.wav", "Audio 1, 1");
     app.wait_value(in_clip("editor:Name"), "tone");
     app.wait_value({"component:Clip", "Waveform", "wave:Peaks"},
-                   "716 of 716"); // the whole file is drawn
+                   "668 of 668"); // the whole file is drawn
 }
 
 void enter_and_wait(AppWindow& app, const std::string& field, const std::string& typed,
@@ -36,6 +36,13 @@ void enter_and_wait(AppWindow& app, const std::string& field, const std::string&
     INFO(field);
     app.enter(in_clip("editor:" + field), typed);
     app.wait_value(in_clip("editor:" + field), shown);
+}
+
+void choose_for(AppWindow& app, const std::string& list, const std::string& item)
+{
+    INFO(list);
+    app.choose(in_clip(list), item);
+    app.wait_value(in_clip(list), item);
 }
 
 void pick_for(AppWindow& app, const std::string& button, const std::string& item,
@@ -79,21 +86,21 @@ TEST_CASE("A clip's name, colour and launch settings are set", "[ui][AUD-40][AUD
     app.wait_value(in_clip("editor:Name"), "tone");
 
     pick_for(app, "Colour", "Teal", "Teal");
-    pick_for(app, "Colour", "Track's colour", "Colour");
-    CHECK(app.value(in_clip("button:Launch mode")) == "Trigger");
-    pick_for(app, "Launch mode", "Repeat", "Repeat");
+    pick_for(app, "Colour", "Track's colour", "Track's");
+    CHECK(app.value(in_clip("choice:Launch mode")) == "Trigger");
+    choose_for(app, "choice:Launch mode", "Repeat");
     app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone, Repeat");
     app.press("ctrl+z");
-    app.wait_value(in_clip("button:Launch mode"), "Trigger");
+    app.wait_value(in_clip("choice:Launch mode"), "Trigger");
     app.wait_value({"Grid", "slot:Audio 1, 1"}, "tone");
     app.click(in_clip("Legato"));
     wait_on(app, in_clip("Legato"));
     app.press("ctrl+z");
     wait_off(app, in_clip("Legato"));
-    pick_for(app, "Launch quantization", "1/4", "Launch: 1/4");
-    pick_for(app, "Launch quantization", "Global", "Launch: Global");
-    pick_for(app, "Time signature", "3/4", "3/4");
-    pick_for(app, "Time signature", "Project's", "Project's");
+    choose_for(app, "choice:Launch quantization", "1/4");
+    choose_for(app, "choice:Launch quantization", "Global");
+    choose_for(app, "choice:Time signature", "3/4");
+    choose_for(app, "choice:Time signature", "Project's");
 
     app.click(in_clip("Active"));
     wait_off(app, in_clip("Active"));
@@ -170,14 +177,14 @@ TEST_CASE("A clip's gain, pitch and Stretch mode are set",
     wait_on(app, in_clip("Keep formants"));
 
     // Repitch has the tempo move the pitch, so there is no other way to.
-    pick_for(app, "Stretch mode", "Repitch", "Repitch");
+    choose_for(app, "choice:Stretch mode", "Repitch");
     for (const char* part : {"slider:Transpose", "slider:Detune", "Keep formants"}) {
         app.wait_until(in_clip(part), "is off", is_disabled);
     }
-    pick_for(app, "Stretch mode", "High quality", "High quality");
+    choose_for(app, "choice:Stretch mode", "High quality");
     app.wait_until(in_clip("slider:Transpose"), "is on", is_enabled);
     app.click(in_clip("Stretch"));
-    app.wait_until(in_clip("button:Stretch mode"), "is off", is_disabled);
+    app.wait_until(in_clip("choice:Stretch mode"), "is off", is_disabled);
     app.wait_until(in_clip("slider:Transpose"), "is off", is_disabled);
 }
 
@@ -207,7 +214,7 @@ TEST_CASE("Anchors are added, slid, moved and deleted on the waveform",
     AppWindow app;
     import_tone(app);
     // The places below are points of a waveform 596 wide.
-    app.resize_window("Untitled - Evenflow", {1320, 900});
+    app.resize_window("Untitled - Evenflow", {1368, 900});
     app.wait_value({"component:Clip", "Waveform", "wave:Peaks"}, "596 of 596");
     app.double_click_at(waveform, {150, 150});
     app.wait_for(anchor(3));
@@ -251,6 +258,91 @@ TEST_CASE("Anchors are added, slid, moved and deleted on the waveform",
     CHECK(app.value(in_clip("editor:Start")) == "1.1");
 }
 
+TEST_CASE("The Anchor chosen is worked on with the buttons over the waveform",
+          "[ui][UI-85][AUD-22][AUD-24]")
+{
+    AppWindow app;
+    import_tone(app);
+    app.wait_value({"Clip shown"}, "tone");
+    app.wait_value({"Kind of clip"}, "Audio clip");
+    const Path add = in_clip("button:Add Anchor here");
+    const Path remove = in_clip("button:Delete Anchor");
+    const Path place = in_clip("Place chosen");
+    app.wait_value(place, "Anchor 1 of 2, at 1.1.1");
+    CHECK_FALSE(app.part(add).enabled);
+    CHECK(app.look().find({"component:Clip", "Waveform", "time:1.2"}).size() == 1);
+
+    // Between two of them, where there is none.
+    app.click_at(waveform, {334, 120});
+    app.wait_value(place, "No Anchor at 2.1.1");
+    CHECK_FALSE(app.part(remove).enabled);
+    app.click(add);
+    app.wait_value(place, "Anchor 2 of 3, at 2.1.1");
+    app.click_at(waveform, {667, 120});
+    app.wait_value(place, "Anchor 3 of 3, at 3.1.1");
+    app.click_at(waveform, {335, 120});
+    app.wait_value(place, "Anchor 2 of 3, at 2.1.1");
+    app.click(remove);
+    app.wait_value(place, "No Anchor at 2.1.1");
+    app.press("ctrl+z");
+    app.wait_value(place, "Anchor 2 of 3, at 2.1.1");
+
+    app.click(in_clip("button:Set downbeat here"));
+    app.wait_value(anchor(1), "50.0 %");
+    app.wait_value(place, "Anchor 1 of 2, at 1.1.1");
+
+    // The waveform uses the height.
+    const int before = app.part(waveform).height;
+    app.click({"Fill the window"});
+    app.wait_until(waveform, "is tall",
+                   [before](const Part& part) { return part.height > before + 300; });
+    app.click(in_clip("Stretch"));
+    app.wait_value(place, "No Anchors: Stretch is off");
+    CHECK_FALSE(app.part(in_clip("button:Set downbeat here")).enabled);
+}
+
+TEST_CASE("The Scene tab sets a Scene, launches it and says what that does",
+          "[ui][UI-86][GRID-10][serial]")
+{
+    AppWindow app{{.sound = true}};
+    app.choose({"Transport", "Launch quantization"}, "None");
+    write_tone(app.home() / "tone.wav", 64.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 1");
+    add_midi_track(app);
+    app.double_click({"Grid", "slot:MIDI 1, 2"});
+    app.wait_value({"Grid", "slot:MIDI 1, 2"}, "MIDI clip");
+    const auto in_scene = [](const std::string& part) { return Path{"component:Scene", part}; };
+    const auto does = [](const std::string& track) {
+        return Path{"component:Launching it does this", "text:" + track};
+    };
+    app.click({"Grid", "scene:1"});
+    show_scene(app);
+    app.wait_value(in_scene("Scene shown"), "Scene 1");
+    app.enter(in_scene("editor:Scene name"), "Intro");
+    app.wait_for({"Grid", "scene:1  Intro"});
+    app.wait_value(in_scene("Scene shown"), "Intro");
+    app.click(in_scene("button:Scene colour"));
+    app.pick({"Teal"});
+    app.wait_value(in_scene("button:Scene colour"), "Teal");
+    app.press("ctrl+z");
+    app.wait_value(in_scene("button:Scene colour"), "Default");
+
+    app.wait_value(does("Audio 1"), "starts tone");
+    app.wait_value(does("MIDI 1"), "stays silent");
+    CHECK_FALSE(app.part(in_scene("button:Capture playing clips")).enabled);
+    app.click(in_scene("button:Launch the Scene"));
+    app.wait_value(does("Audio 1"), "starts tone, now tone");
+    // Another Scene, which has a stop mark there.
+    app.click({"Grid", "scene:2"});
+    app.wait_value(does("Audio 1"), "stops, now tone");
+    app.wait_value(does("MIDI 1"), "starts MIDI clip");
+
+    // What plays, as a Scene of its own below this one.
+    app.click(in_scene("button:Capture playing clips"));
+    app.wait_value(in_scene("Scene shown"), "Scene 3");
+    app.wait_value({"Grid", "slot:Audio 1, 3"}, "tone");
+}
+
 TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID-51][GRID-52][serial]")
 {
     AppWindow app{{.sound = true}};
@@ -275,6 +367,7 @@ TEST_CASE("A clip is played from a place in it, and nudged", "[ui][GRID-50][GRID
     between(played, 50.0, 60.0);
     app.click_at(wave, {width / 4, 60}, "ctrl");
     between(played, 25.0, 35.0);
+    app.wait_for({"component:Clip", "Waveform", "marker:Playing"});
 
     // By eight bars, 16 s of the 64.
     app.choose({"Transport", "Launch quantization"}, "8 bars");
@@ -360,7 +453,7 @@ TEST_CASE("A Scene's Next Action is set and carried out", "[ui][UI-36][NEXT-10][
     const auto in_scene = [](const std::string& part) { return Path{"component:Scene", part}; };
     app.click({"Grid", "scene:1"});
     show_scene(app);
-    app.wait_value(in_scene("Scene shown"), "1");
+    app.wait_value(in_scene("Scene shown"), "Scene 1");
     app.click(in_scene("toggle:Next Action"));
     app.wait_value({"Grid", "scene:1"}, "Next Action");
     app.wait_value(in_scene("Next Action time"), "After");

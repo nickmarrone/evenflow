@@ -48,8 +48,8 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-82 | `plugins/chain_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-83 | `ui/mixer_view_test.cpp`, `ui/modulation_view_test.cpp` |
 | UI-84 | Not built yet: #367 |
-| UI-85 | Not built yet: #368 |
-| UI-86 | Not built yet: #368 |
+| UI-85 | `app/clip_model_test.cpp`, `ui/clip_view_test.cpp`, `ui/note_editor_test.cpp` |
+| UI-86 | `app/grid_model_test.cpp`, `ui/clip_view_test.cpp` |
 
 ## Sources, Patch view and taking over
 

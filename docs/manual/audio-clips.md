@@ -10,7 +10,7 @@ Click an empty Slot of an Audio Track, or drop a file on it. Evenflow reads WAV,
 
 ## Stretch
 
-With **Stretch** on, the clip follows the tempo of the Project. The button beside it chooses how:
+With **Stretch** on, the clip follows the tempo of the Project. The list under it chooses how:
 
 - **High quality** keeps the pitch. Use it for most things.
 - **Repitch** plays faster or slower like a tape, so the pitch changes with the tempo. It costs almost nothing.
@@ -29,15 +29,16 @@ If the clip runs at the wrong speed:
 
 ## Anchors
 
-An **Anchor** ties a moment of the sound to a beat. Between two Anchors the sound is stretched evenly. They are the orange lines with a triangle on the waveform, and every clip has at least one. Add more to straighten out a recording that was not played to a click.
+An **Anchor** ties a moment of the sound to a beat. Between two Anchors the sound is stretched evenly. They are the lines with a triangle on the waveform, and every clip has at least one. Add more to straighten out a recording that was not played to a click.
 
 | To | Do this on the waveform |
 | --- | --- |
-| Add an Anchor | Double-click an empty place |
+| Choose an Anchor, or a place between them | Click it. It is named above the waveform, and the three buttons there work on it |
+| Add an Anchor | Double-click an empty place, or choose it and click **Add Anchor here** |
 | Slide the sound under an Anchor, so that another moment falls on its beat | Drag the Anchor |
 | Move the Anchor to another beat | Drag it with Shift. It snaps to beats, unless you hold Ctrl too |
-| Delete it | Right-click it, **Delete Anchor** |
-| Say where bar 1 starts | Right-click the place, **Set downbeat here** |
+| Delete it | Choose it and click **Delete Anchor** |
+| Say where bar 1 starts | Choose the place and click **Set downbeat here** |
 
 For example, to straighten a drummer who drifts: choose **Set downbeat here** on the first hit of the first bar. Then go through the file, and where a hit should be on a beat but is not, double-click it and Shift+drag the Anchor to the beat.
 

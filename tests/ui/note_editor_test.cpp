@@ -108,7 +108,7 @@ TEST_CASE("Notes are added and deleted in the note editor", "[ui][MID-20][MID-21
     wait_notes(app, {"E4 at 2.50: 100 for 0.25"});
 }
 
-TEST_CASE("Notes are selected by clicks, a rectangle and the keys", "[ui][MID-22][UI-20]")
+TEST_CASE("Notes are selected by clicks, a rectangle and the keys", "[ui][MID-22][UI-20][UI-85]")
 {
     AppWindow app;
     make_clip(app);
@@ -126,6 +126,7 @@ TEST_CASE("Notes are selected by clicks, a rectangle and the keys", "[ui][MID-22
     wait_notes(app, {c + " *", d, e});
     app.click_at(notes, at(app, "E4", 2.1), "shift");
     wait_notes(app, {c + " *", d, e + " *"});
+    app.wait_value({"component:Notes", "Notes chosen"}, "2 notes chosen: C4 and E4");
     app.click_at(notes, at(app, "C4", 0.1), "shift");
     wait_notes(app, {c, d, e + " *"});
     app.click_at(notes, at(app, "D4", 1.1));
@@ -281,11 +282,11 @@ TEST_CASE("The grid step is chosen, or follows the zoom", "[ui][MID-20][MID-26]"
     AppWindow app;
     make_clip(app);
     const Path step = in_editor("button:Grid step");
-    CHECK(app.value(step) == "Grid: Follow zoom");
+    CHECK(app.value(step) == "Follow zoom");
     const auto choose = [&](const std::string& item) {
         app.click(step);
         app.pick({item});
-        app.wait_value(step, "Grid: " + item);
+        app.wait_value(step, item);
     };
     choose("1/8T");
     add_note(app, "C4", 1.4);

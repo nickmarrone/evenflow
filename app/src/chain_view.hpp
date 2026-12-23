@@ -3,6 +3,7 @@
 
 #include "painted_parts.hpp"
 #include "parameter_panel.hpp"
+#include "tab_head.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -96,7 +97,6 @@ public:
     // The row of cards and what is on it; only chain_view.cpp knows them.
     class Card;
     class Strip;
-    class Head;
     class Tools;
     class Scroll;
 
@@ -162,7 +162,7 @@ private:
     juce::TextButton stack_these_{"Stack these"};
     std::unique_ptr<Scroll> viewport_;
     std::unique_ptr<Strip> strip_;
-    std::unique_ptr<Head> head_;
+    std::unique_ptr<TabHead> head_;
     std::unique_ptr<Tools> tools_;
 };
 
