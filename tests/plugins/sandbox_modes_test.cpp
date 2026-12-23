@@ -9,7 +9,8 @@
 // are set on the PluginInfo each test builds: the engine groups by what the
 // scan found, so no extra plugin binaries are needed (TEST-5).
 
-#include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
+#include "clip_session.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
 
@@ -39,12 +40,13 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
-using evenflow::test::float_wav_file;
+using evenflow::test::ClipSession;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
 using evenflow::test::problems_of;
+using evenflow::test::recorder_effect;
 using evenflow::test::same_bits;
-using evenflow::test::TempFolder;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -90,42 +92,14 @@ PluginHosting hosting(const Plugins& plugins, SandboxMode mode = SandboxMode::sh
                          .run_alone = std::move(alone)};
 }
 
-bool silent(const std::vector<float>& samples)
-{
-    return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
-}
-
 // Audio Tracks playing one clip from their first Slot, with effects, and
 // a MIDI Track with the instrument; launches take effect at once.
-struct Session {
+struct Logged {
     tp::ScopedLog log; // before the Sandboxes start
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path(), 1};
-    Engine engine;
-    std::vector<TrackId> tracks;
-    std::vector<ClipId> clips;
-    std::filesystem::path file;
+};
 
-    explicit Session(std::size_t clip_frames = 8 * block)
-    {
-        project.set_launch_quantization(LaunchQuantization::none());
-        file = sources.write("clip.wav", float_wav_file(48000, test_clip(clip_frames)));
-    }
-
-    TrackId add_track()
-    {
-        tracks.push_back(project.add_audio_track("track " + std::to_string(tracks.size())));
-        clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
-        return tracks.back();
-    }
-
-    void launch_all()
-    {
-        for (std::size_t t = 0; t < tracks.size(); ++t) {
-            REQUIRE(engine.launch_clip(tracks[t], clips[t]));
-        }
-    }
+struct Session : Logged, ClipSession {
+    explicit Session(std::size_t clip_frames = 8 * block) : ClipSession(test_clip(clip_frames)) {}
 
     // The processes the plugins' `open` events name, and which each plugin id
     // opened in, in the order the instances were opened.

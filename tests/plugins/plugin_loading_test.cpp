@@ -8,6 +8,7 @@
 // (tests/test_plugins/common/recorder_log.hpp).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -31,9 +32,11 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
-using evenflow::test::TempFolder;
+using evenflow::test::recorder_effect;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -43,7 +46,6 @@ constexpr std::uint32_t block = 512;
 
 using evenflow::test_plugins::ScopedEnvironment;
 
-PluginInfo recorder_effect() { return found_plugin(tp::Kind::recorder_effect); }
 PluginInfo recorder_instrument() { return found_plugin(tp::Kind::recorder_instrument); }
 
 // A Project with Audio Tracks that each play the same clip, and an engine run
@@ -148,13 +150,6 @@ bool same_bits(const std::vector<float>& a, const std::vector<float>& b, std::si
 {
     return a.size() >= to && b.size() >= to
            && std::memcmp(a.data() + from, b.data() + from, (to - from) * sizeof(float)) == 0;
-}
-
-bool silent(const std::vector<float>& samples, std::size_t from, std::size_t to)
-{
-    return std::all_of(samples.begin() + static_cast<std::ptrdiff_t>(from),
-                       samples.begin() + static_cast<std::ptrdiff_t>(to),
-                       [](float s) { return s == 0.0f; });
 }
 
 } // namespace

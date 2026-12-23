@@ -5,6 +5,8 @@
 // (TRK-20), and the loops neither may close (TRK-27). How it plays is in
 // tests/engine/track_input_playback_test.cpp.
 
+#include "reopened.hpp"
+
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -21,13 +23,9 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::MessageMatches;
+using evenflow::test::reopened;
 
 namespace {
-
-Project reopened(const Project& project)
-{
-    return read_project_document(project_document(project), project.folder());
-}
 
 // kick, bass, Drums {snare}, echo (a Return)
 struct Tracks {

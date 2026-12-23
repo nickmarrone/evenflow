@@ -4,6 +4,7 @@
 // which ways through the mixer stay open while something is soloed. What a Solo
 // button does to the other tracks is in mixer_test.cpp.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -27,8 +28,9 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -112,17 +114,6 @@ struct Mix {
         return static_cast<double>(renderer.render(64)[0].back());
     }
 };
-
-// The largest step between two samples in a row, the first after `before`.
-float largest_step(const std::vector<float>& samples, float before)
-{
-    float largest = 0.0f;
-    for (const float sample : samples) {
-        largest = std::max(largest, std::abs(sample - before));
-        before = sample;
-    }
-    return largest;
-}
 
 } // namespace
 

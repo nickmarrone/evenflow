@@ -3,6 +3,7 @@
 // Moving a clip that plays against the transport, and playing one from a place in it
 // (GRID-50 to GRID-52).
 
+#include "../support/samples.hpp"
 #include "stretch_rig.hpp"
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
@@ -22,8 +23,9 @@
 #include <vector>
 
 using namespace evenflow::engine;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step_within;
 
 namespace {
 
@@ -106,15 +108,6 @@ struct Ramp {
     OfflineRenderer renderer{
         engine, {.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2}};
 };
-
-double largest_step(const std::vector<float>& sound, std::size_t from)
-{
-    double largest = 0.0;
-    for (std::size_t n = std::max<std::size_t>(from, 1); n < sound.size(); ++n) {
-        largest = std::max(largest, std::abs(static_cast<double>(sound[n]) - static_cast<double>(sound[n - 1])));
-    }
-    return largest;
-}
 
 } // namespace
 
@@ -218,7 +211,7 @@ TEST_CASE("A clip that is not stretched is nudged and played from a place withou
     auto heard = rig.render(12'800);
     CHECK(heard[5'000] == rig.samples[12'800 + 24'000 + 5'000]);
     CHECK(std::abs(heard.front() - before.back()) < 0.002f);
-    CHECK(largest_step(heard, 1) < 0.002);
+    CHECK(largest_step_within(heard, 1, heard.size()) < 0.002f);
 
     REQUIRE(rig.engine.nudge(rig.track, -1));
     heard = rig.render(6'400);
@@ -229,7 +222,7 @@ TEST_CASE("A clip that is not stretched is nudged and played from a place withou
     heard = rig.render(25'600);
     CHECK(heard[15'000] == rig.samples[32'000 + 15'000]);
     CHECK(heard[20'000] == rig.samples[96'000 + 4'000]);
-    CHECK(largest_step(heard, 1) < 0.002);
+    CHECK(largest_step_within(heard, 1, heard.size()) < 0.002f);
 
     // Launched again, from its start.
     REQUIRE(rig.engine.launch_clip(rig.track, rig.clip));
@@ -257,7 +250,7 @@ TEST_CASE("A stretched loop that is nudged is exactly a step further on",
     rig.play(100, [&](Tick) { rig.player.nudge(-3, beat); });
     CHECK(std::abs(rig.player.progress({.grid = rig.clips}) - place(700, -2)) < 1.0e-6);
     // A tone of 220 Hz at a half steps by 0.0144 from one sample to the next.
-    CHECK(largest_step(rig.heard, 1'000) < 0.03);
+    CHECK(largest_step_within(rig.heard, 1'000, rig.heard.size()) < 0.03f);
     // And launched again it starts from its start.
     rig.play(100, [&](Tick now) {
         rig.player.launch(rig.clips[0], now, LaunchQuantization::none());

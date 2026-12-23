@@ -3,6 +3,7 @@
 // The random Modulator (RND-1 to RND-8): how each Character moves, synced to the
 // transport or running freely, and what stays the same when it is played again.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/project.hpp>
@@ -28,6 +29,7 @@ using Catch::Approx;
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using evenflow::test::TempFolder;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -78,21 +80,6 @@ std::vector<double> from_start(const RandomModulator& settings, std::size_t fram
     RandomPlayer player(settings, TimeSignature{}.ticks_per_bar(), seed);
     At at{.playing = true, .starts = true};
     return run(player, frames, at);
-}
-
-double largest_step(const std::vector<double>& values, double before)
-{
-    double largest = 0.0;
-    for (const double value : values) {
-        largest = std::max(largest, std::abs(value - before));
-        before = value;
-    }
-    return largest;
-}
-
-double largest_step(const std::vector<double>& values)
-{
-    return largest_step(values, values.front());
 }
 
 bool within_range(const std::vector<double>& values)

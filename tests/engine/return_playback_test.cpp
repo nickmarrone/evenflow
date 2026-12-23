@@ -6,6 +6,7 @@
 // return_test.cpp.
 
 #include "../../engine/src/render_graph.hpp"
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -32,8 +33,10 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step;
+using evenflow::test::silent;
 
 namespace {
 
@@ -117,17 +120,6 @@ struct Mix {
         return settled();
     }
 };
-
-// The largest step between two samples in a row, the first after `before`.
-float largest_step(const std::vector<float>& samples, float before)
-{
-    float largest = 0.0f;
-    for (const float sample : samples) {
-        largest = std::max(largest, std::abs(sample - before));
-        before = sample;
-    }
-    return largest;
-}
 
 // The frames at which there is any sound.
 std::vector<std::size_t> sounding(const std::vector<float>& samples)

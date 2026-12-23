@@ -5,7 +5,8 @@
 // their latency compensated (LAT-1) and the metronome kept out of them. How the
 // Project holds them is in tests/engine/main_effects_test.cpp.
 
-#include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
+#include "clip_session.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
 
@@ -37,12 +38,15 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
-using evenflow::test::float_wav_file;
+using evenflow::test::ClipSession;
+using evenflow::test::constant;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
+using evenflow::test::largest_step;
 using evenflow::test::problems_of;
+using evenflow::test::recorder_effect;
 using evenflow::test::same_bits;
-using evenflow::test::TempFolder;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -52,11 +56,6 @@ constexpr std::size_t block = 512;
 // What the latent effect reports unless told otherwise.
 constexpr std::size_t latency = 256;
 const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
-
-PluginInfo recorder_effect(tp::Format format = tp::Format::clap)
-{
-    return found_plugin(tp::Kind::recorder_effect, format);
-}
 
 PluginInfo latent_effect()
 {
@@ -76,53 +75,21 @@ PluginHosting hosting(std::optional<std::chrono::nanoseconds> wait = 10s,
 
 // Audio Tracks each playing the same clip from their first Slot; launches take
 // effect at once. Each has its own pan, so that the mix is not twice one track.
-struct Session {
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path(), 1};
-    Engine engine;
-    std::vector<TrackId> tracks;
-    std::vector<ClipId> clips;
-    std::filesystem::path file;
-
+struct Session : ClipSession {
     explicit Session(const std::vector<std::vector<float>>& clip, std::size_t count = 2)
+        : ClipSession(clip)
     {
-        project.set_launch_quantization(LaunchQuantization::none());
-        file = sources.write("clip.wav", float_wav_file(48000, clip));
         engine.plugins().set_hosting(hosting());
         for (std::size_t n = 0; n < count; ++n) {
-            tracks.push_back(project.add_audio_track("track " + std::to_string(n)));
-            clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
-            project.set_track_pan(tracks.back(), n % 2 == 0 ? 0.25 : -0.5);
+            add_track(n % 2 == 0 ? 0.25 : -0.5);
         }
     }
 
-    void launch_all()
-    {
-        for (std::size_t t = 0; t < tracks.size(); ++t) {
-            REQUIRE(engine.launch_clip(tracks[t], clips[t]));
-        }
-    }
-
-    // All from the start.
     RenderedChannels play(std::size_t frames, const AudioFormat& format = stereo)
     {
-        OfflineRenderer renderer(engine, format);
-        engine.update(project);
-        launch_all();
-        return renderer.render(frames);
+        return ClipSession::play(frames, format);
     }
 };
-
-std::vector<std::vector<float>> constant(std::size_t frames, float value)
-{
-    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
-}
-
-bool silent(const std::vector<float>& samples)
-{
-    return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
-}
 
 std::vector<float> delayed(const std::vector<float>& samples, std::size_t frames)
 {
@@ -130,16 +97,6 @@ std::vector<float> delayed(const std::vector<float>& samples, std::size_t frames
     std::copy(samples.begin(), samples.end() - static_cast<std::ptrdiff_t>(frames),
               late.begin() + static_cast<std::ptrdiff_t>(frames));
     return late;
-}
-
-// The largest step between two samples in a row.
-float largest_step(const std::vector<float>& samples)
-{
-    float largest = 0.0f;
-    for (std::size_t n = 1; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
 }
 
 std::set<std::int64_t> processes(const std::filesystem::path& log)

@@ -44,6 +44,18 @@ inline engine::PluginInfo found_plugin(test_plugins::Kind kind,
     return info;
 }
 
+inline engine::PluginInfo recorder_effect(
+    test_plugins::Format format = test_plugins::Format::clap)
+{
+    return found_plugin(test_plugins::Kind::recorder_effect, format);
+}
+
+// Stereo, one value throughout.
+inline std::vector<std::vector<float>> constant(std::size_t frames, float value)
+{
+    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
+}
+
 // Stereo samples spread over the range, all exactly floats, different on each
 // side. The same every time.
 inline std::vector<std::vector<float>> test_clip(std::size_t frames)

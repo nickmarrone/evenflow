@@ -3,6 +3,7 @@
 // Stop all sound (TR-14): whatever sounds is silent at once and stays so, gates fall,
 // pitches hold, and MIDI outputs are told.
 
+#include "../support/samples.hpp"
 #include "device_helpers.hpp"
 #include "wav_writer.hpp"
 
@@ -35,17 +36,6 @@ float loudest(const RenderedChannels& heard)
     for (const std::vector<float>& side : heard) {
         for (const float sample : side) {
             most = std::max(most, std::abs(sample));
-        }
-    }
-    return most;
-}
-
-float largest_step(const RenderedChannels& heard)
-{
-    float most = 0.0f;
-    for (const std::vector<float>& side : heard) {
-        for (std::size_t n = 1; n < side.size(); ++n) {
-            most = std::max(most, std::abs(side[n] - side[n - 1]));
         }
     }
     return most;
@@ -88,7 +78,7 @@ TEST_CASE("Stop all sound silences a runaway delay and a frozen reverb, and they
 
     engine.stop_all_sound();
     const RenderedChannels fading = renderer.render(960); // 20 ms
-    CHECK(largest_step(fading) < 1.5f * largest_step(before));
+    CHECK(largest_step_of_any(fading) < 1.5f * largest_step_of_any(before));
     CHECK(loudest(renderer.render(48000 * 3)) == 0.0f);
     CHECK_FALSE(engine.transport().state().playing);
     CHECK_FALSE(engine.playback(track).clip.has_value());

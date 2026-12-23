@@ -5,6 +5,7 @@
 // playing clip changes mode without a click (AUD-48). Rendered offline
 // through the engine.
 
+#include "../support/samples.hpp"
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
 
@@ -31,8 +32,9 @@ using evenflow::engine::QuantizationGrid;
 using evenflow::engine::StretchMode;
 using evenflow::engine::Tempo;
 using evenflow::engine::TrackId;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -82,16 +84,6 @@ int upward_crossings(const Samples& samples, std::size_t from, std::size_t to)
         }
     }
     return crossings;
-}
-
-// The largest step from one frame to the next.
-float largest_step(const Samples& samples)
-{
-    float largest = 0.0f;
-    for (std::size_t n = 1; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
 }
 
 // One Audio Track holding one bar of `source` at 120 BPM, fitted (so
