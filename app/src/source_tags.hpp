@@ -43,10 +43,12 @@ public:
     [[nodiscard]] virtual bool shows_jacks(const juce::Component& part) const = 0;
     // Gives a control that a hand has taken over back to its Range (MOD-25).
     virtual void release(const engine::ModulationDestination& destination) = 0;
-    // Adds *Show in Perform* to the menu of a control, ticked while it is shown there
-    // (PRJ-43); nothing, for one that cannot be.
-    virtual void add_perform_item(juce::PopupMenu& menu,
-                                  const engine::ModulationDestination& destination) = 0;
+    // Opens the Lane of a control in the Timeline (AUT-11, UI-127).
+    virtual void show_lane(const engine::ModulationDestination& destination) = 0;
+    // Adds what the menu of every control has: *Show Automation* (AUT-11), and *Show in
+    // Perform*, ticked while it is shown there (PRJ-43); nothing, for one that cannot be.
+    virtual void add_control_items(juce::PopupMenu& menu,
+                                   const engine::ModulationDestination& destination) = 0;
 
 private:
     static inline SourceGuide* current_ = nullptr;
@@ -67,13 +69,15 @@ private:
 };
 
 // The tag of the first Source that moves a control, in its colour, and how many more there
-// are (UI-92). A click lists them all. While a hand holds the control it is the button that
+// are (UI-92). A click lists them all. Before it a bent line says that the control has
+// automation, faint while that does not set it; a click there opens the Lane (UI-127). While a hand holds the control it is the button that
 // releases it instead (MOD-25), unless something else beside it is. In Patch view it keeps
 // the room for the jack, which the PatchView paints over it, whether anything moves the
 // control or not.
 class SourceTag final : public juce::Button {
 public:
     static constexpr int jack_width = 26;
+    static constexpr int sign_width = 16; // of the bent line
 
     SourceTag();
     ~SourceTag() override;
@@ -88,7 +92,7 @@ public:
     void set_small(bool small) { small_ = small; }
     void set_releases(bool releases) { releases_ = releases; }
 
-    // Hidden when nothing moves the control, but for a jack. True when the room it wants has changed.
+    // Hidden when nothing moves the control and it has no automation, but for a jack. True when the room it wants has changed.
     bool show(const ControlModulation& modulation);
     // Only a picture of one, for the sheet of parts.
     void show(look::Source kind, const juce::String& tag, int more);

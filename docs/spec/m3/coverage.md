@@ -93,20 +93,20 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | AUT-5 | `engine/automation_playback_test.cpp`, `plugins/parameter_modulation_test.cpp` |
 | AUT-6 | `plugins/parameter_modulation_test.cpp` |
 | AUT-7 | `engine/automation_playback_test.cpp`. Clip Automation: not built yet: #426 |
-| AUT-8 | `engine/automation_playback_test.cpp`. That the lane says so: not built yet: #424 |
+| AUT-8 | `engine/automation_playback_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-9 | `engine/automation_playback_test.cpp` |
-| AUT-10 | `app/control_modulation_test.cpp`, `ui/timeline_view_test.cpp`. The first point: not built yet: #424 |
+| AUT-10 | `app/control_modulation_test.cpp`, `app/point_editor_test.cpp`, `ui/timeline_view_test.cpp` |
 | MOD-26 | `engine/automation_playback_test.cpp`; in the window `ui/timeline_view_test.cpp` |
 | MOD-27 | `engine/automation_playback_test.cpp` |
-| AUT-11 | Not built yet: #424 |
-| AUT-12 | Not built yet: #424 |
-| AUT-13 | Not built yet: #424 |
+| AUT-11 | `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-12 | `app/point_editor_test.cpp`, `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
+| AUT-13 | `app/point_editor_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-14 | Not built yet: #425 |
 | AUT-15 | Not built yet: #425 |
 | AUT-16 | Not built yet: #425 |
 | AUT-17 | Not built yet: #425 |
 | AUT-18 | Not built yet: #425 |
-| AUT-19 | Not built yet: #424 |
+| AUT-19 | `app/lanes_model_test.cpp`, `ui/lanes_test.cpp` |
 | AUT-20 | `engine/destination_kinds_test.cpp` |
 
 ## Clip Automation and Clip Modulation
@@ -189,8 +189,8 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-123 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-124 | `app/timeline_layout_test.cpp`, `app/timeline_model_test.cpp`, `app/status_text_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-125 | `app/timeline_layout_test.cpp`, `app/timeline_views_test.cpp`, `ui/timeline_view_test.cpp` |
-| UI-126 | Not built yet: #424 |
-| UI-127 | Not built yet: #424 |
+| UI-126 | `app/lanes_model_test.cpp`, `app/timeline_layout_test.cpp`, `ui/lanes_test.cpp` |
+| UI-127 | `ui/lanes_test.cpp` |
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-129 | `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp`; curves not built yet: #428 |
 | UI-130 | Not built yet: #432 |

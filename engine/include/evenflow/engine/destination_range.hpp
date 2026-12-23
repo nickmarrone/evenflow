@@ -104,6 +104,8 @@ struct DestinationRange {
     // [0, 1]: the nearest step, where there are steps.
     [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
+
+    friend bool operator==(const DestinationRange&, const DestinationRange&) = default;
 };
 
 } // namespace evenflow::engine

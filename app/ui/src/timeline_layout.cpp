@@ -183,12 +183,12 @@ std::string time_text(Tick tick, engine::Tempo tempo)
     return text.data();
 }
 
-Rows::Rows(std::vector<int> heights) : heights_(std::move(heights))
+Rows::Rows(std::vector<int> heights, const std::vector<int>& under) : heights_(std::move(heights))
 {
     int y = 0;
-    for (const int height : heights_) {
+    for (std::size_t n = 0; n < heights_.size(); ++n) {
         starts_.push_back(y);
-        y += height + row_gap;
+        y += heights_[n] + row_gap + (n < under.size() ? under[n] : 0);
     }
     starts_.push_back(y);
 }

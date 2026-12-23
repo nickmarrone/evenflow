@@ -11,8 +11,8 @@
 
 namespace evenflow::app {
 
-// A control that a Source can move, which has *Show in Perform* in its right-click menu
-// (PRJ-43). It learns what it is a control of with each showing of its modulation.
+// A control that a Source can move, which has *Show Automation* and *Show in Perform* in its
+// right-click menu (AUT-11, PRJ-43). It learns what it is a control of with each showing of its modulation.
 class HasControlMenu {
 public:
     HasControlMenu() = default;
@@ -35,18 +35,18 @@ public:
     }
 
 protected:
-    void add_perform_item(juce::PopupMenu& menu) const
+    void add_control_items(juce::PopupMenu& menu) const
     {
         auto* const guide = SourceGuide::current();
         if (guide != nullptr && destination_) {
-            guide->add_perform_item(menu, *destination_);
+            guide->add_control_items(menu, *destination_);
         }
     }
     // The menu, at the pointer, for a control that has nothing else in it.
     void open_control_menu(juce::Component& at) const
     {
         juce::PopupMenu menu;
-        add_perform_item(menu);
+        add_control_items(menu);
         if (menu.getNumItems() > 0) {
             menu.showMenuAsync(
                 juce::PopupMenu::Options().withTargetComponent(&at).withMousePosition());

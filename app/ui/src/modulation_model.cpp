@@ -877,7 +877,9 @@ ModulationModel::control(const engine::ModulationDestination& destination) const
                      .control = reach->control,
                      .value = on_control(reach->setting),
                      .modulation = control_modulation(project, engine_, destination)
-                                       .in_units(on_control)};
+                                       .in_units(on_control),
+                     .range = reach->range,
+                     .own = reach->setting};
     view.value = view.modulation.shown(view.value);
     // "Bass: Feedback (Delay)": its place says the rest.
     if (const auto on = project.track_of(destination);
@@ -913,6 +915,12 @@ double ModulationModel::own_value(const engine::ModulationDestination& destinati
                                   double value) const
 {
     return setting_from_control(session_.project(), destination, value);
+}
+
+double ModulationModel::control_value(const engine::ModulationDestination& destination,
+                                      double own) const
+{
+    return control_from_setting(session_.project(), destination, own);
 }
 
 std::optional<ModulationModel::Reach> ModulationModel::reach_of(

@@ -130,6 +130,10 @@ SliderStyle slider(Mark mark, Source source, bool in_use) noexcept
     case Mark::held:
         style.mark = PartStyle{.outline = colour, .line_width = 1.5F, .dashed = true};
         break;
+    case Mark::lane:
+        style.mark = PartStyle{.outline = ink, .line_width = 2.0F, .dashed = true};
+        style.place = true;
+        break;
     }
     return style;
 }

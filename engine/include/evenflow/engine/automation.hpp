@@ -4,6 +4,7 @@
 // Automation (AUT-1): the Base Value of a Destination over the time of the Timeline, as the
 // document has it. A Lane holds that of one Destination, and a Project at most one Lane for each.
 
+#include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
@@ -67,6 +68,15 @@ private:
 // Whether a Destination of this kind can have a Lane (AUT-2): not a voice's pitch, which has no
 // value of its own.
 [[nodiscard]] bool can_be_automated(const ModulationDestination& destination) noexcept;
+
+// Whether the value stays after the point until the next one.
+[[nodiscard]] bool holds_after(const AutomationPoint& point,
+                               const DestinationRange& range) noexcept;
+
+// Where the points have it at `tick`, as a travel from 0 to 1 (AUT-3, AUT-4); at a jump, where
+// it jumps to. There is at least one. Not for the audio thread, which has AutomationPlayer.
+[[nodiscard]] double travel_at(const AutomationPoints& points, const DestinationRange& range,
+                               Tick tick) noexcept;
 
 // Why these cannot be the points of its Lane; none where they can. The Destination is in the
 // Project.

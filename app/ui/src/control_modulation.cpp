@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/app/control_modulation.hpp>
 
+#include <evenflow/engine/destination_kinds.hpp>
+
 #include <algorithm>
 #include <variant>
 
@@ -33,10 +35,22 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
         !amounts.range && project.lane(destination) != nullptr
             ? held != nullptr ? std::optional(held->value) : engine.driven_base(destination)
             : std::nullopt;
+    const engine::AutomationLane* const lane = project.lane(destination);
+    std::optional<double> lane_at;
+    if (automated && held != nullptr) {
+        const auto reach =
+            engine::destination_reach(project, {.plugins = &engine.plugins(), .cv_span = {}}, destination);
+        if (reach) {
+            lane_at = reach->range.setting_at(engine::travel_at(
+                lane->points(), reach->range, engine.transport().state().tick));
+        }
+    }
     if (!amounts.any()) {
         return {.held = held != nullptr,
                 .base = automated,
                 .automated = automated.has_value(),
+                .lane = lane != nullptr,
+                .lane_at = lane_at,
                 .destination = project.has(destination) ? std::optional(destination)
                                                         : std::nullopt};
     }
@@ -46,6 +60,8 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
                             .held = held != nullptr,
                             .base = automated,
                             .automated = automated.has_value(),
+                            .lane = lane != nullptr,
+                            .lane_at = lane_at,
                             .destination = destination};
     for (const engine::ModulationAmount& amount : project.amounts()) {
         if (amount.destination == destination) {

@@ -40,6 +40,10 @@ struct ControlModulation {
     double high = 0.0;
     // Its Lane sets it now (AUT-10), at `base`: no Range mapping does, and the Lane counts.
     bool automated = false;
+    // It has a Lane, whether that counts or not; and where that is while a hand holds the
+    // control against it, in the same units.
+    bool lane = false;
+    std::optional<double> lane_at = std::nullopt;
     // Which it is, also with nothing mapped to it; none if it is not in the Project.
     std::optional<engine::ModulationDestination> destination = std::nullopt;
     // All its mappings: a Range first, as it sets the control, then the Offsets as they
@@ -59,6 +63,9 @@ struct ControlModulation {
         }
         if (in.base) {
             in.base = convert(*in.base);
+        }
+        if (in.lane_at) {
+            in.lane_at = convert(*in.lane_at);
         }
         if (driven) {
             in.low = convert(low);

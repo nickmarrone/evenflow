@@ -5,6 +5,7 @@
 #include "Fonts.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace evenflow::app::parts {
@@ -155,6 +156,18 @@ void paint_switch(juce::Graphics& g, juce::Rectangle<float> area, const look::Pa
     }
 }
 
+void paint_bent_line(juce::Graphics& g, juce::Rectangle<float> area, engine::Colour colour)
+{
+    juce::Path path;
+    path.startNewSubPath(area.getBottomLeft());
+    path.lineTo(area.getX() + area.getWidth() * 0.15F, area.getBottom());
+    path.cubicTo(area.getCentreX(), area.getBottom(), area.getCentreX(), area.getY(),
+                 area.getRight() - area.getWidth() * 0.15F, area.getY());
+    path.lineTo(area.getTopRight());
+    g.setColour(to_juce(colour));
+    g.strokePath(path, juce::PathStrokeType(1.8F));
+}
+
 void paint_slider(juce::Graphics& g, juce::Rectangle<float> area, const look::SliderStyle& style,
                   const SliderPicture& picture)
 {
@@ -181,6 +194,15 @@ void paint_slider(juce::Graphics& g, juce::Rectangle<float> area, const look::Sl
             g.fillRect(at(from, to, 4.0F));
             g.fillRect(at(from - 1.5F, from + 1.5F, 14.0F));
             g.fillRect(at(to - 1.5F, to + 1.5F, 14.0F));
+        } else if (style.place) {
+            const auto across = at(from - 1.0F, from + 1.0F, up ? 24.0F : 16.0F);
+            constexpr std::array<float, 2> dashes{3.0F, 2.0F};
+            g.setColour(to_juce(*style.mark->outline));
+            g.drawDashedLine(up ? juce::Line<float>(across.getX(), across.getCentreY(),
+                                                    across.getRight(), across.getCentreY())
+                                : juce::Line<float>(across.getCentreX(), across.getY(),
+                                                    across.getCentreX(), across.getBottom()),
+                             dashes.data(), 2, style.mark->line_width);
         } else {
             paint_shape(g, at(from, to, 12.0F), *style.mark, 0.0F);
         }

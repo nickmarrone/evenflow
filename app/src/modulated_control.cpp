@@ -38,6 +38,10 @@ bool show_modulation(ValueSlider& control, juce::Label& now, const ControlModula
         mark.kind = modulation.held ? look::Mark::held : look::Mark::range;
         mark.from = control.valueToProportionOfLength(modulation.low);
         mark.to = control.valueToProportionOfLength(modulation.high);
+    } else if (modulation.lane_at) {
+        mark.kind = look::Mark::lane;
+        mark.from = control.valueToProportionOfLength(*modulation.lane_at);
+        mark.to = mark.from;
     } else if (modulation.modulated && modulation.now) {
         mark.kind = look::Mark::offset;
         mark.from = control.valueToProportionOfLength(control.getValue());

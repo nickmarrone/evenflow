@@ -2199,6 +2199,20 @@ private:
                 return box.model().duplicate_selected(box.target_);
             });
         }
+        // The way to a parameter that is only in the plugin's own window (AUT-11).
+        const auto touched = parameter_source().touched().parameter;
+        const auto control = touched && touched->device == device_
+                                 ? modulation().control(*touched)
+                                 : std::nullopt;
+        if (control) {
+            add("Show Automation of " + utf8(control->name), true,
+                [destination = *touched](DeviceBox&) {
+                    if (auto* const guide = SourceGuide::current()) {
+                        guide->show_lane(destination);
+                    }
+                    return std::string();
+                });
+        }
         add("Remove", true, [](DeviceBox& box) {
             return box.instrument_ ? box.model().remove_instrument(box.target_)
                                    : box.model().remove_effect(box.target_, box.device_);

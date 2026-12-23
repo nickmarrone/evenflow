@@ -114,3 +114,15 @@ TEST_CASE("Rows have heights of their own", "[app][UI-121]")
     CHECK_FALSE(rows.at(-1));
     CHECK_FALSE(Rows().at(0));
 }
+
+TEST_CASE("Rows have room under them for their lanes", "[app][UI-121][UI-126]")
+{
+    const Rows without({48, 100, 60});
+    const Rows rows({48, 100, 60}, {0, 90, 0});
+    CHECK(rows.y(1) == without.y(1));
+    CHECK(rows.height(1) == 100);
+    CHECK(rows.y(2) == without.y(2) + 90);
+    CHECK(rows.content_height() == without.content_height() + 90);
+    CHECK(rows.at(rows.y(2) - 10) == 1U); // the room belongs to the row before
+    CHECK(Rows({48, 100, 60}, {0, 0, 0}) == without);
+}

@@ -133,7 +133,7 @@ public:
     void double_click(const Path& path);
     // A click at a place in the part, from its top left corner.
     void click_at(const Path& path, Point offset, const std::string& held = {});
-    void double_click_at(const Path& path, Point offset);
+    void double_click_at(const Path& path, Point offset, const std::string& held = {});
     void right_click_at(const Path& path, Point offset);
     // Drags the part's middle by so much, or to the middle of another.
     void drag(const Path& path, int dx, int dy, const std::string& held = {});
