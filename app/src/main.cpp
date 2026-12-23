@@ -644,6 +644,7 @@ public:
     void remove_time() { grid_.show_message(timeline_editor_.remove_time()); }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
+    void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
 
     [[nodiscard]] bool can_copy()
     {
@@ -962,6 +963,7 @@ enum CommandId : juce::CommandID {
     paste_command,
     split_command,
     crossfade_command,
+    reverse_command,
     crop_command,
     insert_time_command,
     remove_time_command,
@@ -1026,6 +1028,7 @@ public:
             menu.addCommandItem(&commands_, duplicate_command);
             menu.addCommandItem(&commands_, split_command);
             menu.addCommandItem(&commands_, crossfade_command);
+            menu.addCommandItem(&commands_, reverse_command);
             menu.addCommandItem(&commands_, crop_command);
             menu.addCommandItem(&commands_, insert_time_command);
             menu.addCommandItem(&commands_, remove_time_command);
@@ -1358,7 +1361,8 @@ public:
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
-                           split_command, crossfade_command, crop_command, insert_time_command,
+                           split_command, crossfade_command, reverse_command, crop_command,
+                           insert_time_command,
                            remove_time_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -1579,6 +1583,13 @@ public:
                          "Edit", 0);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case reverse_command:
+            info.setInfo("Reverse",
+                         "Plays the selected audio clips of the Timeline backwards, or forwards "
+                         "again",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
         case crop_command:
             info.setInfo("Crop",
                          "Trims the clips in a time selection to it, or a clip to what is "
@@ -1765,6 +1776,11 @@ public:
         case crossfade_command:
             if (main_view() != nullptr) {
                 main_view()->crossfade_clips();
+            }
+            return true;
+        case reverse_command:
+            if (main_view() != nullptr) {
+                main_view()->reverse_clips();
             }
             return true;
         case copy_command:

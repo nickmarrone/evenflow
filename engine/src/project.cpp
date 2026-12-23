@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/reverse.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
@@ -3723,6 +3724,16 @@ void Project::set_clip_gain_db(ClipId id, double gain_db)
 void Project::set_clip_declick(ClipId id, bool declick)
 {
     clip_in(id).declick = declick;
+}
+
+void Project::reverse_clip(ClipId id)
+{
+    AudioClip& clip = clip_in(id);
+    if (TimelineClip* const there = placed(id)) {
+        reverse(*there);
+        return;
+    }
+    reverse(clip);
 }
 
 void Project::set_clip_active(ClipId id, bool active)

@@ -90,6 +90,7 @@ struct ClipSettings {
 struct AudioClipNode {
     // Keeps the samples alive for as long as any graph holding them does.
     std::shared_ptr<const AudioData> audio;
+    const AudioData* turned = nullptr; // SelectedAudio::turned
     ClipSettings settings;
     // What settings.stretch points to, if the clip is stretched.
     std::shared_ptr<const StretchPlan> plan;
@@ -307,8 +308,10 @@ private:
     // Fades out the stretched clip playing while the same clip fades in from
     // where it is, played as `settings` now say (another Stretch mode, or in
     // High quality other Anchors or another loop).
-    void crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
-        EVENFLOW_REALTIME;
+    void crossfade_playing(const AudioClipNode& clip, double tick,
+                           std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // The clip is reversed now, or no longer (TED-10): goes on as far in as it is.
+    void turn_round(const AudioClipNode& clip, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 
     // A clip to start, silent till then; what is left to do for it, about,
     // and the frames until the next bit of that.

@@ -1197,3 +1197,20 @@ TEST_CASE("A clip on the Timeline plays from a place in it, and shows where it i
     REQUIRE(rig.clips.view().playing);
     CHECK(*rig.clips.view().playing == Approx(0.5).margin(0.2));
 }
+
+TEST_CASE("A clip is reversed in a Slot or on the Timeline, one without a file not",
+          "[app][TED-10]")
+{
+    PlacedRig rig;
+    ClipModel& clips = rig.clips;
+    const auto target = rig.select(rig.tone);
+    CHECK_FALSE(clips.view().reversed);
+    CHECK(clips.set_reversed(target, true).empty());
+    CHECK(clips.view().reversed);
+    CHECK(clips.set_reversed(target, true).empty()); // as it is
+    CHECK(clips.view().reversed);
+    CHECK_FALSE(rig.audio().reversed); // the Slot's is another
+    CHECK(clips.set_reversed(target, false).empty());
+    CHECK_FALSE(clips.view().reversed);
+    CHECK_FALSE(clips.set_reversed(rig.select(rig.notes), true).empty());
+}

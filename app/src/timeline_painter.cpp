@@ -144,6 +144,11 @@ void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
                    ring.getY() + 2.2F, 1.8F);
         text.removeFromLeft(15.0F);
     }
+    if (clip.reversed && text.getWidth() > 14.0F) {
+        g.setColour(to_juce(ink));
+        paint_reversed_sign(g, {text.getX(), middle});
+        text.removeFromLeft(15.0F);
+    }
     if (text.getWidth() > 14.0F) {
         g.setColour(to_juce(ink));
         g.setFont(font(large ? 22.0F : look::usual_text,

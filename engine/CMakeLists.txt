@@ -90,6 +90,7 @@ add_library(evenflow_engine
     src/project_file.cpp
     src/track_notes.cpp
     src/next_action_node.cpp
+    src/reverse.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp

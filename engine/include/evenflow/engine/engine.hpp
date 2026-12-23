@@ -624,8 +624,13 @@ public:
 private:
     // UI thread. Compiles `project` for the device rate and hands it over.
     void compile(const Project& project);
+    struct Converted;
     // UI thread. The audio a clip holding `audio` plays at the device rate.
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
+    // The same, backwards (TED-10): shared too by the clips that play it.
+    std::shared_ptr<const AudioData> backwards(const std::shared_ptr<const AudioData>& audio);
+    // Its copy that is there already, or none.
+    Converted* converted(const std::shared_ptr<const AudioData>& audio, bool reversed);
     // Converts the audio of every clip that at_device_rate() will be asked for and
     // has no copy of, several at a time: a Project may open with hundreds.
     void convert_clips(const Project& project);
@@ -718,6 +723,7 @@ private:
     struct Converted {
         std::shared_ptr<const AudioData> source; // keeps the key's address unique
         std::shared_ptr<const AudioData> audio;
+        bool reversed = false;
         bool used = false;
     };
     std::optional<Project> compiled_project_;

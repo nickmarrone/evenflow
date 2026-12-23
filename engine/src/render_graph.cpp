@@ -2042,7 +2042,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         const auto audio_of = [&](const AudioClip& clip) {
             // The clip's region is in frames of its file; the audio the
             // graph plays may be at another rate.
-            const auto audio = select(clip.audio);
+            const auto [audio, turned] = select(clip);
             const AudioData& played = *audio;
             const auto frames_here = [&](std::size_t frames) {
                 return frames_at_rate(frames, clip.audio->sample_rate(), played.sample_rate(),
@@ -2075,6 +2075,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .pitch_scale = clip.sounding_pitch_scale()});
             }
             return AudioClipNode{.audio = audio,
+                                 .turned = turned,
                                  .settings = {.start = frames_here(clip.start),
                                               .end = frames_here(clip.region_end()),
                                               .gain = db_to_gain(clip.gain_db),

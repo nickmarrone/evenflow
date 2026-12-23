@@ -75,6 +75,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
         } else {
             common(*placed->clip);
             view.offline = placed->clip->offline();
+            view.reversed = placed->clip->reversed.has_value();
         }
         if (placed->clip) {
             const double per_tick =
@@ -209,13 +210,20 @@ std::vector<engine::Peak> TimelineModel::sound(engine::ClipId clip, double from,
         if (into + ticks <= 0.0) {
             continue;
         }
-        const double begin = frame_at(std::max(into, 0.0));
+        double begin = frame_at(std::max(into, 0.0));
         double end = frame_at(std::max(into, 0.0) + ticks);
         if (end < begin) {
             end = begin + 1.0; // the loop comes round in it
         }
         if (begin < 0.0 || (!map && begin >= last_frame)) {
             continue;
+        }
+        if (audio.reversed) {
+            // The peaks are the file's, from its start (TED-10).
+            const auto frames = static_cast<double>(audio.audio->frames());
+            const double from_start = std::max(frames - end, 0.0);
+            end = std::max(frames - begin, 0.0);
+            begin = from_start;
         }
         const auto first = static_cast<std::size_t>(begin / per_peak);
         const auto last = std::min(ready, static_cast<std::size_t>(end / per_peak) + 1);

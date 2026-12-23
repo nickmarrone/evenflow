@@ -208,6 +208,18 @@ void add_place(Value& value, const Placed& placed)
     }
 }
 
+void add_anchors(Value& value, const std::vector<Anchor>& all)
+{
+    // One Anchor to a line (PRJ-3).
+    Value& anchors = value.add("anchors", Value::array());
+    for (const Anchor& anchor : all) {
+        Value item = Value::object(true);
+        item.add("sample", Value::integer(anchor.sample));
+        item.add("tick", Value::integer(static_cast<std::uint64_t>(anchor.tick)));
+        anchors.push(std::move(item));
+    }
+}
+
 Value clip_value(const AudioClip& clip, const Placed& placed)
 {
     Value value = Value::object();
@@ -238,19 +250,24 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
-    // One Anchor to a line (PRJ-3).
-    Value& anchors = value.add("anchors", Value::array());
-    for (const Anchor& anchor : clip.anchors) {
-        Value item = Value::object(true);
-        item.add("sample", Value::integer(anchor.sample));
-        item.add("tick", Value::integer(static_cast<std::uint64_t>(anchor.tick)));
-        anchors.push(std::move(item));
-    }
+    add_anchors(value, clip.anchors);
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
     value.add("end_tick", tick_value(clip.end_tick));
     value.add("loop", Value::boolean(clip.loop));
     value.add("loop_start", tick_value(clip.loop_start));
     value.add("loop_length", tick_value(clip.loop_length));
+    if (clip.reversed) {
+        // Where all is before it is turned round (TED-10).
+        const ClipPositions& before = *clip.reversed;
+        Value& turned = value.add("reversed", Value::object());
+        turned.add("start", Value::integer(before.start));
+        turned.add("end", before.end ? Value::integer(*before.end) : Value{});
+        add_anchors(turned, before.anchors);
+        turned.add("start_tick", Value::integer(static_cast<std::uint64_t>(before.start_tick)));
+        turned.add("end_tick", tick_value(before.end_tick));
+        turned.add("loop_start", tick_value(before.loop_start));
+        turned.add("loop_length", tick_value(before.loop_length));
+    }
     return value;
 }
 
@@ -2616,15 +2633,7 @@ private:
             invalid(member(value, "source_tempo"), "the source tempo must be from 20 to 999 BPM");
         }
         clip.source_tempo = Tempo::from_bpm(bpm);
-        for (const Value& anchor : array(value, "anchors")) {
-            const Anchor read{.sample = static_cast<std::size_t>(whole_number(anchor, "sample")),
-                              .tick = tick(anchor, "tick")};
-            if (!clip.anchors.empty() && (read.sample <= clip.anchors.back().sample ||
-                                          read.tick <= clip.anchors.back().tick)) {
-                invalid(anchor, "Anchors must follow each other in the file and in the clip");
-            }
-            clip.anchors.push_back(read);
-        }
+        clip.anchors = anchors(value);
         clip.start_tick = tick(value, "start_tick");
         clip.end_tick = optional_tick(value, "end_tick");
         clip.loop = boolean(value, "loop");
@@ -2636,7 +2645,34 @@ private:
         if (clip.loop && !clip.stretch) {
             invalid(member(value, "loop"), "only a stretched clip can loop");
         }
+        if (const Value* const turned = value.find("reversed")) {
+            clip.reversed = ClipPositions{
+                .start = static_cast<std::size_t>(whole_number(*turned, "start")),
+                .end = member(*turned, "end").is_null()
+                           ? std::nullopt
+                           : std::optional(static_cast<std::size_t>(whole_number(*turned, "end"))),
+                .anchors = anchors(*turned),
+                .start_tick = tick(*turned, "start_tick"),
+                .end_tick = optional_tick(*turned, "end_tick"),
+                .loop_start = optional_tick(*turned, "loop_start"),
+                .loop_length = optional_tick(*turned, "loop_length")};
+        }
         return clip;
+    }
+
+    static std::vector<Anchor> anchors(const Value& value)
+    {
+        std::vector<Anchor> all;
+        for (const Value& anchor : array(value, "anchors")) {
+            const Anchor read{.sample = static_cast<std::size_t>(whole_number(anchor, "sample")),
+                              .tick = tick(anchor, "tick")};
+            if (!all.empty()
+                && (read.sample <= all.back().sample || read.tick <= all.back().tick)) {
+                invalid(anchor, "Anchors must follow each other in the file and in the clip");
+            }
+            all.push_back(read);
+        }
+        return all;
     }
 
     // Gives the clip its audio, or, if its file cannot be used, leaves it

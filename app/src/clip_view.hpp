@@ -122,6 +122,7 @@ private:
         std::optional<double> selects_from_; // while the mouse selects
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
+        bool reversed_ = false; // the overview is the file's, from its start
         // Why the clip's file is offline, or empty (AUD-50): there is no
         // waveform to draw then.
         std::string offline_;
@@ -206,6 +207,7 @@ private:
     NamedRow signature_row_{"Signature", signature_};
     juce::ToggleButton active_{"Active"};
     juce::ToggleButton declick_{"Declick"};
+    juce::ToggleButton reversed_{"Reversed"};
 
     TextField start_{"Start"};
     TextField end_{"End"};

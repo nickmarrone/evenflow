@@ -94,10 +94,15 @@ void ClipView::Waveform::show(const ClipModel::View& view)
         }
         playing_x_ = playing;
     }
+    if (view.reversed != reversed_) {
+        reversed_ = view.reversed;
+        repaint();
+    }
     if (overview_) {
         if (const auto changed = trace_.update(*overview_)) {
-            repaint(static_cast<int>(changed->first), 0,
-                    static_cast<int>(changed->last - changed->first), getHeight());
+            const auto from = static_cast<int>(changed->first);
+            const auto to = static_cast<int>(changed->last);
+            repaint(reversed_ ? getWidth() - to : from, 0, to - from, getHeight());
         }
     }
 }
@@ -151,11 +156,16 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     const float middle = static_cast<float>(area.getY()) + static_cast<float>(area.getHeight()) / 2.0f;
     const float scale = static_cast<float>(area.getHeight()) / 2.0f - 2.0f;
     const auto& columns = trace_.columns();
-    const auto last = std::min(trace_.drawn(), static_cast<std::size_t>(std::max(0, clip.getRight())));
+    const auto last = std::min(static_cast<int>(columns.size()), clip.getRight());
     g.setColour(parts::to_juce(colour_.value_or(look::muted)));
-    for (auto x = static_cast<std::size_t>(std::max(0, clip.getX())); x < last; ++x) {
-        const float top = middle - std::clamp(columns[x].max, -1.0f, 1.0f) * scale;
-        const float bottom = middle - std::clamp(columns[x].min, -1.0f, 1.0f) * scale;
+    for (int x = std::max(0, clip.getX()); x < last; ++x) {
+        const auto column = reversed_ ? columns.size() - 1 - static_cast<std::size_t>(x)
+                                      : static_cast<std::size_t>(x);
+        if (column >= trace_.drawn()) {
+            continue;
+        }
+        const float top = middle - std::clamp(columns[column].max, -1.0f, 1.0f) * scale;
+        const float bottom = middle - std::clamp(columns[column].min, -1.0f, 1.0f) * scale;
         // At least a pixel high, so silence is a line.
         g.fillRect(static_cast<float>(x), top, 1.0f, std::max(1.0f, bottom - top));
     }
@@ -619,6 +629,10 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     stretch_.onClick = [this] { done(model_.set_stretch(view_.target, stretch_.getToggleState())); };
     add_button(declick_, "Short fades where the clip is cut");
     declick_.onClick = [this] { done(model_.set_declick(view_.target, declick_.getToggleState())); };
+    add_button(reversed_, "Plays the clip backwards; its file stays as it is");
+    reversed_.onClick = [this] {
+        done(model_.set_reversed(view_.target, reversed_.getToggleState()));
+    };
 
     add_cell(gain_, "Gain", "The clip's gain", [this](const ClipModel::Target& target, double value, Gesture gesture) {
         return model_.set_gain_db(target, ClipModel::gain_from_control(value), gesture);
@@ -792,7 +806,7 @@ void ClipView::refresh()
         component->setVisible(placed && audio);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &declick_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_, &formants_,
+             &declick_, &reversed_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_, &formants_,
              &transpose_, &detune_, &gain_, &waveform_}) {
         component->setVisible(audio);
     }
@@ -862,6 +876,7 @@ void ClipView::refresh()
         mode_.show_text(mode_name(view_.stretch_mode));
         mode_.setEnabled(view_.stretch);
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
+        reversed_.setToggleState(view_.reversed, juce::dontSendNotification);
         gain_.follow(ClipModel::control_from_gain(view_.gain_db));
         // Pitch moves only in High quality, with Stretch on (AUD-30).
         for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -1018,7 +1033,7 @@ void ClipView::resized()
         }
     };
     auto column = next_column(clip_width);
-    stack(column, {&name_.row, &colour_row_, &signature_row_, &active_, &declick_});
+    stack(column, {&name_.row, &colour_row_, &signature_row_, &active_, &declick_, &reversed_});
     column = next_column(plays_width);
     stack(column, {&start_.row, &end_.row, &loop_, &loop_start_.row, &loop_length_.row});
     if (!midi) {

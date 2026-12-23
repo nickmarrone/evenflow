@@ -52,6 +52,7 @@ says "None:" and why.
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
 | `Crossfade` in the menu *Edit* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
+| `Reverse` in the menu *Edit* | A clip is reversed from the menu, and in its tab |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
@@ -302,6 +303,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Reversed` | A clip is reversed from the menu, and in its tab |
 | Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
 | Of a clip on the Timeline: `Position`, `Length`, `Fade in`, `Fade out`, their curves, `Crossfade`, `Crossfade shape` (`Equal power`, `Equal gain`) | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |

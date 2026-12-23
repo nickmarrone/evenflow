@@ -70,7 +70,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TED-7 | `engine/timeline_edit_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-8 | `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `app/note_editor_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | TED-9 | Not built yet: #438 |
-| TED-10 | Not built yet: #420 |
+| TED-10 | `engine/reverse_test.cpp`; in the window `app/clip_model_test.cpp`, `app/timeline_editor_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-11 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |
 | TED-12 | `engine/timeline_fade_test.cpp` |
 | TED-13 | `engine/timeline_fade_test.cpp`, `app/timeline_editor_test.cpp`, `app/clip_model_test.cpp`, `ui/timeline_edit_test.cpp` |

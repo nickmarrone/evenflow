@@ -117,6 +117,8 @@ public:
     // Gives each two selected audio clips that touch a crossfade, a beat long; takes them all
     // away if all have one. Of a single clip, with the one that touches its end.
     std::string crossfade();
+    // Turns each selected audio clip round, to play backwards or forwards again (TED-10).
+    std::string reverse();
 
     // ---- Keys and commands ---------------------------------------------------------------
     // By steps in time, and by tracks of the same kind.

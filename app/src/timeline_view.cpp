@@ -738,6 +738,9 @@ public:
                 if (clip.offline) {
                     says.add("missing");
                 }
+                if (clip.reversed) {
+                    says.add("reversed");
+                }
                 if (clip.with_grid) {
                     says.add("waits, as its track is with the Grid");
                 }

@@ -365,6 +365,7 @@ ClipModel::View ClipModel::view() const
     const engine::AudioClip& clip = *place.audio;
     view.gain_db = clip.gain_db;
     view.declick = clip.declick;
+    view.reversed = clip.reversed.has_value();
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
     view.transpose = clip.transpose;
@@ -832,6 +833,22 @@ std::string ClipModel::set_declick(const Target& target, bool declick)
             return not_audio;
         }
         session_.project().set_clip_declick(place.id(), declick);
+        return {};
+    });
+}
+
+std::string ClipModel::set_reversed(const Target& target, bool reversed)
+{
+    return edit(target, "Reverse Clip", [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        if (place.audio->offline()) {
+            return "A clip whose file is missing cannot be reversed.";
+        }
+        if (place.audio->reversed.has_value() != reversed) {
+            session_.project().reverse_clip(place.id());
+        }
         return {};
     });
 }

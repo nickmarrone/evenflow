@@ -457,6 +457,11 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
 {
     Voice& voice = playing_;
     const ClipSettings& settings = clip.settings;
+    if (voice.audio != nullptr && voice.audio == clip.turned
+        && (voice.plan != nullptr) == (settings.stretch != nullptr)) {
+        turn_round(clip, fade_frames);
+        return;
+    }
     // A clip with other audio than when it started stops, and fades out; so does
     // one that has become stretched, or no longer is.
     if (voice.audio != clip.audio.get()
@@ -472,7 +477,7 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;
         if (has != settings.stretch->stretchers.get()
             || (voice.stretcher != nullptr && !voice.plan->plays_as(*settings.stretch))) {
-            crossfade_playing(settings, fade_frames);
+            crossfade_playing(clip, stretched_tick(voice), fade_frames);
             return;
         }
         // Moves on through the clip with its new Anchors, region and loop; the
@@ -554,13 +559,49 @@ void AudioPlayer::stop(std::size_t fade_frames, const TakeOver& over) noexcept E
     playing_ = Voice{};
 }
 
-void AudioPlayer::crossfade_playing(const ClipSettings& settings, std::size_t fade_frames) noexcept
+void AudioPlayer::turn_round(const AudioClipNode& clip, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
     const Voice old = playing_;
-    const double tick = stretched_tick(old);
+    const ClipSettings& settings = clip.settings;
+    if (const StretchPlan* const plan = settings.stretch) {
+        // As far in as it is. Of a loop this knows how far into a pass, which is enough.
+        double into = stretched_tick(old) - old.plan->start_tick;
+        if (into < 0.0 && plan->loop) {
+            const double pass = plan->loop_end_tick - plan->loop_start_tick;
+            into += std::ceil(-into / pass) * pass;
+        }
+        crossfade_playing(clip, plan->start_tick + into, fade_frames);
+        return;
+    }
     stop(fade_frames);
-    playing_ = Voice{.audio = old.audio,
+    const std::size_t frames = clip.audio->frames();
+    const std::size_t end = std::min(settings.end, frames);
+    const std::size_t start = std::min(settings.start, end);
+    const std::size_t position = start + (old.position - std::min(old.position, old.start));
+    if (position >= end) {
+        return;
+    }
+    playing_ = Voice{.audio = clip.audio.get(),
+                     .clip = old.clip,
+                     .position = position,
+                     .start = start,
+                     .end = end,
+                     .fade_out = settings.declick_out && end < frames ? fade_frames : 0,
+                     .gain = 0.0,
+                     .gain_target = 0.0};
+    playing_.fades = settings.fades;
+    playing_.since = old.since;
+    playing_.set_gain_target(settings.gain, fade_frames);
+}
+
+void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
+                                    std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    const Voice old = playing_;
+    const ClipSettings& settings = clip.settings;
+    stop(fade_frames);
+    playing_ = Voice{.audio = clip.audio.get(),
                      .clip = old.clip,
                      .gain = 0.0,
                      .gain_target = 0.0,

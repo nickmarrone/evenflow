@@ -70,6 +70,7 @@ public:
         double progress = 0.0; // 0 to 1 through the clip while playing
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger; // the clip's
         bool next_action = false; // the clip has one that is on (UI-35)
+        bool reversed = false;    // the clip plays backwards (TED-10)
         // While it plays, how long until that is due, as bars and beats: "1.2".
         std::string next_left{};
         // The clip's own colour, else its track's (AUD-45); empty for neither.

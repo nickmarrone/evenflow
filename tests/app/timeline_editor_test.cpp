@@ -581,3 +581,28 @@ TEST_CASE("Audio clips that touch are crossfaded, and that taken away", "[app][T
     REQUIRE(rig.editor.undo());
     CHECK(crossfade());
 }
+
+TEST_CASE("The selected audio clips are reversed, and turned back", "[app][TED-10]")
+{
+    Rig rig;
+    TempFolder sources;
+    const auto file = sources.write(
+        "Tone.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(192'000, 0.5F)}));
+    TimelineEditor& edits = rig.edits;
+    edits.select(rig.put(rig.keys, 0));
+    CHECK_FALSE(edits.reverse().empty()); // it has no audio
+    CHECK(edits.import({file}, rig.sound, 0).empty());
+    const ClipId clip = edits.clips().front();
+    const auto second = rig.project.split_clip(clip, bar);
+    REQUIRE(second);
+    edits.select(*second, true);
+    const auto before = rig.project.track(rig.sound).timeline;
+    CHECK(edits.reverse().empty());
+    for (const TimelineModel::ClipView& shown : rig.timeline.clips(1, 0, 9 * bar)) {
+        CHECK(shown.reversed);
+    }
+    CHECK(edits.reverse().empty());
+    CHECK(rig.project.track(rig.sound).timeline == before);
+    REQUIRE(rig.editor.undo());
+    CHECK(rig.timeline.clips(1, 0, 9 * bar).front().reversed);
+}

@@ -560,6 +560,9 @@ public:
                     if (slot.launch_mode != engine::LaunchMode::trigger) {
                         part.value << ", " << juce::String(launch_mode_name(slot.launch_mode));
                     }
+                    if (slot.reversed) {
+                        part.value << ", reversed";
+                    }
                     if (slot.next_action) {
                         part.value << ", Next Action";
                     }

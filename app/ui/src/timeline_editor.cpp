@@ -489,6 +489,25 @@ std::string TimelineEditor::crossfade()
     });
 }
 
+std::string TimelineEditor::reverse()
+{
+    std::vector<ClipId> turned;
+    for (const ClipId id : clips()) {
+        if (const TimelineClip* const clip = find(id);
+            clip != nullptr && clip->clip && !clip->clip->offline()) {
+            turned.push_back(id);
+        }
+    }
+    if (turned.empty()) {
+        return "Select audio clips to reverse them.";
+    }
+    return editor_.edit("Reverse Clip", [&] {
+        for (const ClipId clip : turned) {
+            project_.reverse_clip(clip);
+        }
+    });
+}
+
 // ---- Keys and commands -------------------------------------------------------------------
 
 std::string TimelineEditor::move_by(int steps, int rows, const timeline_layout::Sight& sight)

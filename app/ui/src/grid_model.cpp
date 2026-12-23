@@ -240,6 +240,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
         view = {.filled = true, .name = clip->name, .colour = clip->colour};
         view.launch_mode = clip->launch_mode;
         view.next_action = clip->next_action.on;
+        view.reversed = clip->reversed.has_value();
         view.active = clip->active;
         id = clip->id;
         if (clip->offline()) {

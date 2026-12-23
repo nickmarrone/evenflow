@@ -106,6 +106,7 @@ public:
         // Audio clips only.
         double gain_db = 0.0;
         bool declick = true;
+        bool reversed = false; // it plays backwards (TED-10)
         bool stretch = false;
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
         // Pitch (AUD-43): semitones and cents, whether the formants are kept,
@@ -203,6 +204,7 @@ public:
 
     // Audio clips only.
     std::string set_declick(const Target& target, bool declick);
+    std::string set_reversed(const Target& target, bool reversed);
     std::string set_stretch(const Target& target, bool stretch);
     std::string set_stretch_mode(const Target& target, engine::StretchMode mode);
     // Gain, as its slider moves. The Project has it at once; the engine is

@@ -372,3 +372,20 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     app.pick_from_menu({"Edit", "Crossfade"});
     app.wait_value(field("Crossfade"), "0");
 }
+
+TEST_CASE("A clip is reversed from the menu, and in its tab", "[ui][TED-10][UI-122]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    write_tone(app.home() / "Tone.wav", 48.0);
+    app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
+    app.click(clip("Tone"));
+    app.pick_from_menu({"Edit", "Reverse"});
+    app.wait_value(clip("Tone"), "audio, reversed, at 5.1.1");
+    const Path reversed{"component:Clip", "Reversed"};
+    app.wait_until(reversed, "is on", [](const Part& part) { return part.on; });
+    app.click(reversed);
+    app.wait_value(clip("Tone"), "audio, at 5.1.1");
+    app.pick_from_menu({"Edit", "Undo Reverse Clip"});
+    app.wait_value(clip("Tone"), "audio, reversed, at 5.1.1");
+}

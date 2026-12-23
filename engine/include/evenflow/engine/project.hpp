@@ -68,6 +68,19 @@ struct MediaFault {
     friend bool operator==(const MediaFault&, const MediaFault&) = default;
 };
 
+// Where the parts of an audio clip are in its file and in time; each as in AudioClip.
+struct ClipPositions {
+    std::size_t start = 0;
+    std::optional<std::size_t> end{};
+    std::vector<Anchor> anchors{};
+    Tick start_tick = 0;
+    std::optional<Tick> end_tick{};
+    std::optional<Tick> loop_start{};
+    std::optional<Tick> loop_length{};
+
+    friend bool operator==(const ClipPositions&, const ClipPositions&) = default;
+};
+
 // A clip of audio in a Slot.
 struct AudioClip {
     // The loudest gain a clip can have, in decibels (AUD-42).
@@ -157,6 +170,10 @@ struct AudioClip {
     int transpose = 0;
     double detune_cents = 0.0;
     bool preserve_formants = false;
+
+    // It plays backwards (TED-10, reverse.hpp): every frame above counts from the end of the
+    // file. This is where all was before, for when it is turned round again.
+    std::optional<ClipPositions> reversed{};
 
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
@@ -918,6 +935,9 @@ public:
     // -infinity up to AudioClip::max_gain_db (AUD-42).
     void set_clip_gain_db(ClipId id, double gain_db);
     void set_clip_declick(ClipId id, bool declick);
+    // Turns an audio clip round (TED-10): see reverse(). Throws std::invalid_argument if it is
+    // offline.
+    void reverse_clip(ClipId id);
     // This and the three after it are for a clip of either kind.
     void set_clip_active(ClipId id, bool active);
     // Never renames the file (AUD-45).

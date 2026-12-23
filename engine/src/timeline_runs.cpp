@@ -53,7 +53,8 @@ bool goes_on(const MidiClip& clip, Tick plays_for, const MidiClip& next)
 // Whether `next` goes on with the audio of `clip`, with the same settings.
 bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& next)
 {
-    if (clip.audio != next.audio || clip.stretch != next.stretch || clip.gain_db != next.gain_db
+    if (clip.audio != next.audio || clip.reversed.has_value() != next.reversed.has_value()
+        || clip.stretch != next.stretch || clip.gain_db != next.gain_db
         || clip.declick != next.declick) {
         return false;
     }
