@@ -20,13 +20,12 @@ constexpr int row = 27;
 constexpr int field_height = 24;
 constexpr int button_height = 26;
 constexpr int names_width = 80;
-constexpr int rows = 2 + NextActionEditor::stacked_rows;
+constexpr int rows = 2 + NextActionEditor::wide_rows;
 
 } // namespace
 
 NextPanel::NextPanel(GridModel& grid, ClipModel& clips) : grid_(grid), clips_(clips)
 {
-    next_action_.set_stacked(true);
     for (const auto& [label, text] :
          {std::pair{&mode_name_, "Launch"}, {&quantization_name_, "At"}}) {
         label->setText(text, juce::dontSendNotification);
@@ -145,7 +144,7 @@ void NextPanel::resized()
         name->setBounds(place.removeFromLeft(names_width));
         field->setBounds(place);
     }
-    next_action_.setBounds(area.removeFromTop(NextActionEditor::stacked_rows * row));
+    next_action_.setBounds(area.removeFromTop(NextActionEditor::wide_rows * row));
     show_state();
 }
 

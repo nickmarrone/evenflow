@@ -119,7 +119,7 @@ TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
     app.wait_value({"Chain", "Hint"}, "Select a track, or Main, to see its chain.");
     CHECK(app.part({"Show the chain"}).on);
     app.click({"Show the Scene"});
-    app.wait_value({"component:Scene", "Scene shown"}, "2");
+    app.wait_value({"component:Scene", "Scene shown"}, "Scene 2");
     CHECK_FALSE(app.shows({"Chain"}));
 
     // A Source shows its tab, also when it was selected already.

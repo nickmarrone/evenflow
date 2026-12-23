@@ -164,6 +164,7 @@ if(EVENFLOW_WITH_JACK)
         src/left_panel.cpp
         src/next_action_editor.cpp
         src/scene_view.cpp
+    src/tab_head.cpp
         src/note_editor_view.cpp
         src/parameter_panel.cpp
         src/parts.cpp

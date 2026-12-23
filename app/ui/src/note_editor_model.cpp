@@ -118,6 +118,7 @@ bool NoteEditorModel::refresh()
         view.region_end = clip.region_end();
         view.signature = clip.time_signature.value_or(session_.project().time_signature());
         view.note_count = clip.notes.size();
+        view.colour = clip.colour ? clip.colour : tracks[selection.track].colour;
         print = fingerprint(clip);
         if (!view_.shown || view_.target != view.target) {
             view_ = view; // the area is for the new clip from here
@@ -1164,6 +1165,51 @@ NoteEditorModel::Result NoteEditorModel::set_velocity(const Target& target, int 
     } catch (const std::exception&) {
         return refused("That cannot be done to this clip.");
     }
+}
+
+std::optional<int> NoteEditorModel::playing_x() const
+{
+    const MidiClip* const clip = clip_now();
+    const GridModel::Selection selection = session_.grid().selection();
+    if (clip == nullptr || selection.kind != GridModel::Selection::Kind::clip) {
+        return std::nullopt;
+    }
+    const GridModel::SlotView slot = session_.grid().slot(selection.track, selection.scene);
+    if (!slot.playing) {
+        return std::nullopt;
+    }
+    // Its progress is through what plays: to the loop's end, if it loops.
+    const Tick end = clip->loop ? clip->loop_end() : clip->region_end();
+    return x_of(view_.region_start
+                + static_cast<Tick>(std::llround(slot.progress
+                                                 * static_cast<double>(end - view_.region_start))));
+}
+
+std::string NoteEditorModel::selection_text() const
+{
+    constexpr std::size_t most_named = 4;
+    const MidiClip* const clip = clip_now();
+    if (clip == nullptr || selection_.empty()) {
+        return {};
+    }
+    std::set<int> pitches;
+    for (const MidiNote& note : clip->notes) {
+        if (selection_.contains(key_of(note))) {
+            pitches.insert(note.pitch);
+        }
+    }
+    std::string text = std::to_string(selection_.size())
+                       + (selection_.size() == 1 ? " note chosen" : " notes chosen");
+    if (pitches.empty() || pitches.size() > most_named) {
+        return text;
+    }
+    std::size_t n = 0;
+    for (const int pitch : pitches) {
+        text += n == 0 ? ": " : n + 1 == pitches.size() ? " and " : ", ";
+        text += pitch_name(pitch);
+        ++n;
+    }
+    return text;
 }
 
 std::optional<int> NoteEditorModel::selected_velocity() const

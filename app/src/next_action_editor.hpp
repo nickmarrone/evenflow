@@ -16,15 +16,14 @@
 
 namespace evenflow::app {
 
-// A row of controls for a Next Action (NEXT-1): whether it is on, its two choices with the
-// chance of the first, and when it is due. It says what the user made of it and otherwise
+// The controls for a Next Action (NEXT-1): whether it is on, its two choices with the
+// chance of the first, and when it is due, in three rows, or in four where it is narrow. It says what the user made of it and otherwise
 // shows what it is told.
 class NextActionEditor final : public juce::Component {
 public:
-    static constexpr int preferred_width = 566;
-    // Under one another instead, where there is no such width.
-    static constexpr int stacked_rows = 3;
-    void set_stacked(bool stacked);
+    static constexpr int wide_rows = 3;
+    static constexpr int narrow_rows = 4;
+    void set_narrow(bool narrow);
 
     // Called with the whole of it as changed, during a drag with the drag's gesture.
     using Apply = std::function<void(const engine::NextAction&, Gesture)>;
@@ -38,6 +37,7 @@ public:
               int default_bars,
               std::vector<GridModel::NextChoiceItem> items, Apply apply);
 
+    void paint(juce::Graphics& g) override;
     void resized() override;
 
 private:
@@ -47,7 +47,7 @@ private:
     [[nodiscard]] engine::NextAction::Choice chosen(const ChoiceBox& box,
                                                     const engine::NextAction::Choice& before) const;
 
-    bool stacked_ = false;
+    bool narrow_ = false;
     engine::NextAction action_;
     engine::TimeSignature signature_{};
     int default_bars_ = 1;

@@ -10,6 +10,7 @@
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -18,21 +19,37 @@ namespace evenflow::app {
 namespace {
 
 constexpr int refreshes_per_second = 20;
-constexpr int margin = 8;
-constexpr int row_height = 26;
-constexpr int row_gap = 4;
-constexpr int item_gap = 8;
-constexpr int message_height = 18;
-// The properties' columns; the waveform has the rest.
-constexpr int properties_width = 660;
+constexpr int margin = 6;
+constexpr int padding = 12;
+constexpr int gap = 6;
+constexpr int column_gap = 16;
+constexpr int heading_height = 24;
+constexpr int row_height = 28;
+constexpr int cell_height = 32;
+constexpr int button_height = 26;
+constexpr int message_height = 34;
+// The columns of settings; the waveform or the note editor has the rest.
+constexpr int clip_width = 140;
+constexpr int plays_width = 120;
+constexpr int stretch_width = 182;
+constexpr int launch_width = 184;
+// Over the waveform: the ruler, and the strip that shows what loops.
+constexpr int ruler_height = 18;
+constexpr int loop_height = 10;
 // How near a click must be to an Anchor line to take hold of it, in pixels.
 constexpr int anchor_grab = 5;
-
-const juce::Colour wave_colour = parts::to_juce(look::muted);
 
 juce::String mode_name(engine::StretchMode mode)
 {
     return mode == engine::StretchMode::high_quality ? "High quality" : "Repitch";
+}
+
+constexpr std::array stretch_modes{engine::StretchMode::repitch, engine::StretchMode::high_quality};
+
+int settings_width(bool midi)
+{
+    return 2 * padding + clip_width + plays_width + launch_width + 2 * column_gap
+           + (midi ? 0 : stretch_width + column_gap);
 }
 
 } // namespace
@@ -53,11 +70,28 @@ void ClipView::Waveform::show(const ClipModel::View& view)
                      overview_ ? overview_->peak_count() : 0, width);
         repaint();
     }
-    if (!(view.markers == markers_) || view.loop != loop_ || view.anchors != anchors_) {
+    const auto chosen = owner_.chosen_ ? std::optional(owner_.chosen_->position) : std::nullopt;
+    if (!(view.markers == markers_) || view.loop != loop_ || view.anchors != anchors_
+        || view.seen_colour != colour_ || chosen != chosen_) {
         markers_ = view.markers;
         loop_ = view.loop;
         anchors_ = view.anchors;
+        colour_ = view.seen_colour;
+        chosen_ = chosen;
         repaint();
+    }
+    if (auto ruler = owner_.model_.ruler(view.target, getWidth()); ruler != ruler_) {
+        ruler_ = std::move(ruler);
+        repaint();
+    }
+    const auto playing = view.playing ? std::optional(x_of(*view.playing)) : std::nullopt;
+    if (playing != playing_x_) {
+        for (const auto& x : {playing, playing_x_}) {
+            if (x) {
+                repaint(*x - 2, 0, 5, getHeight());
+            }
+        }
+        playing_x_ = playing;
     }
     if (overview_) {
         if (const auto changed = trace_.update(*overview_)) {
@@ -65,6 +99,11 @@ void ClipView::Waveform::show(const ClipModel::View& view)
                     static_cast<int>(changed->last - changed->first), getHeight());
         }
     }
+}
+
+juce::Rectangle<int> ClipView::Waveform::wave_area() const
+{
+    return getLocalBounds().withTrimmedTop(ruler_height + loop_height);
 }
 
 int ClipView::Waveform::x_of(double position) const
@@ -75,23 +114,44 @@ int ClipView::Waveform::x_of(double position) const
 void ClipView::Waveform::paint(juce::Graphics& g)
 {
     const auto clip = g.getClipBounds();
-    g.fillAll(parts::to_juce(look::well));
     if (!offline_.empty()) {
         // Nothing of the file is known (AUD-50): say what is wrong, in the
         // place where the waveform would be.
         g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(
                              offline_ + "\nThis clip plays silence until its file is linked."),
-                         getLocalBounds().reduced(12, 4).withTrimmedBottom(row_height + 8),
+                         getLocalBounds().reduced(padding, 4).withTrimmedBottom(getHeight() / 2),
                          juce::Justification::centred, 3);
         return;
     }
 
-    const float middle = static_cast<float>(getHeight()) / 2.0f;
-    const float scale = middle - 2.0f;
+    // The ruler, and under it a bar as long as what loops.
+    g.setColour(parts::to_juce(look::well));
+    g.fillRect(getLocalBounds().removeFromTop(ruler_height));
+    g.setFont(parts::font(look::smallest_text));
+    for (const ClipModel::RulerMark& mark : ruler_) {
+        const int x = std::min(x_of(mark.position), getWidth() - 1);
+        const int tick = mark.major ? ruler_height : ruler_height / 2;
+        g.setColour(parts::to_juce(mark.major ? look::ink : look::muted));
+        g.fillRect(x, ruler_height - tick, 1, tick);
+        g.drawText(juce::String(mark.label), x + 4, 0, 48, ruler_height - 2,
+                   juce::Justification::centredLeft, false);
+    }
+    if (loop_) {
+        const int from = x_of(markers_.loop_start);
+        const int to = x_of(markers_.loop_end);
+        g.setColour(parts::to_juce(look::ink));
+        g.fillRect(from, ruler_height + 2, std::max(1, to - from), loop_height - 4);
+    }
+
+    const auto area = wave_area();
+    g.setColour(parts::to_juce(look::well));
+    g.fillRect(area);
+    const float middle = static_cast<float>(area.getY()) + static_cast<float>(area.getHeight()) / 2.0f;
+    const float scale = static_cast<float>(area.getHeight()) / 2.0f - 2.0f;
     const auto& columns = trace_.columns();
     const auto last = std::min(trace_.drawn(), static_cast<std::size_t>(std::max(0, clip.getRight())));
-    g.setColour(wave_colour);
+    g.setColour(parts::to_juce(colour_.value_or(look::muted)));
     for (auto x = static_cast<std::size_t>(std::max(0, clip.getX())); x < last; ++x) {
         const float top = middle - std::clamp(columns[x].max, -1.0f, 1.0f) * scale;
         const float bottom = middle - std::clamp(columns[x].min, -1.0f, 1.0f) * scale;
@@ -103,26 +163,38 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     const int start = x_of(markers_.start);
     const int end = x_of(markers_.end);
     g.setColour(parts::dim());
-    g.fillRect(0, 0, start, getHeight());
-    g.fillRect(end, 0, getWidth() - end, getHeight());
+    g.fillRect(area.withWidth(start));
+    g.fillRect(area.withLeft(end));
     g.setColour(parts::to_juce(look::ink));
-    g.fillRect(std::min(start, getWidth() - 1), 0, 1, getHeight());
-    g.fillRect(std::max(0, end - 1), 0, 1, getHeight());
-    if (loop_) {
-        const int from = x_of(markers_.loop_start);
-        const int to = x_of(markers_.loop_end);
-        g.setColour(parts::to_juce(look::live));
-        g.fillRect(from, 0, std::max(1, to - from), 4);
+    g.fillRect(area.withX(std::min(start, getWidth() - 1)).withWidth(1));
+    g.fillRect(area.withX(std::max(0, end - 1)).withWidth(1));
+
+    // The place chosen, where no Anchor is.
+    if (chosen_) {
+        const int x = std::min(x_of(*chosen_), getWidth() - 1);
+        g.setColour(parts::to_juce(look::ink));
+        for (int y = area.getY(); y < area.getBottom(); y += 6) {
+            g.fillRect(x, y, 1, 3);
+        }
     }
-    // Where the audio is pinned to the music (AUD-22).
-    for (const auto& anchor : anchors_) {
-        const int x = x_of(anchor.position);
-        g.setColour(parts::to_juce(look::warning));
-        g.fillRect(std::min(x, getWidth() - 1), 0, 1, getHeight());
+    // Where the audio is pinned to the music (AUD-22); the chosen Anchor is filled.
+    const auto top = static_cast<float>(area.getY());
+    for (std::size_t n = 0; n < anchors_.size(); ++n) {
+        const bool chosen = owner_.chosen_ && owner_.chosen_->anchor == n;
+        const int x = std::min(x_of(anchors_[n].position), getWidth() - 1);
+        g.setColour(parts::to_juce(chosen ? look::ink : look::muted));
+        g.fillRect(chosen ? x - 1 : x, area.getY(), chosen ? 3 : 1, area.getHeight());
+        const auto middle_x = static_cast<float>(x) + 0.5F;
         juce::Path handle;
-        handle.addTriangle(static_cast<float>(x) - 5.0f, 0.0f, static_cast<float>(x) + 5.0f, 0.0f,
-                           static_cast<float>(x), 8.0f);
+        handle.addTriangle(middle_x - 7.0F, top, middle_x + 7.0F, top, middle_x, top + 11.0F);
+        g.setColour(parts::to_juce(chosen ? look::ink : look::well));
         g.fillPath(handle);
+        g.setColour(parts::to_juce(look::ink));
+        g.strokePath(handle, juce::PathStrokeType(1.4F));
+    }
+    if (playing_x_) {
+        g.setColour(parts::to_juce(look::live));
+        g.fillRect(std::min(*playing_x_, getWidth() - 1), area.getY(), 2, area.getHeight());
     }
 }
 
@@ -132,18 +204,30 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
         return {{.role = "text",
                  .name = "Offline",
                  .value = juce::String(offline_),
-                 .bounds = getLocalBounds().withTrimmedBottom(row_height + 8)}};
+                 .bounds = getLocalBounds().withTrimmedBottom(getHeight() / 2)}};
     }
-    const auto line = [this](int x) {
-        return juce::Rectangle<int>(std::clamp(x, 0, std::max(0, getWidth() - 1)), 0, 1,
-                                    getHeight());
+    const auto area = wave_area();
+    const auto line = [this, area](int x) {
+        return area.withX(std::clamp(x, 0, std::max(0, getWidth() - 1))).withWidth(1);
     };
     const auto percent = [](double position) { return juce::String(100.0 * position, 1) + " %"; };
     std::vector<PaintedPart> parts;
     parts.push_back({.role = "wave",
                      .name = "Peaks",
                      .value = juce::String(trace_.drawn()) + " of " + juce::String(trace_.width()),
-                     .bounds = getLocalBounds()});
+                     .bounds = area});
+    for (const ClipModel::RulerMark& mark : ruler_) {
+        parts.push_back({.role = "time",
+                         .name = juce::String(mark.label),
+                         .value = percent(mark.position),
+                         .bounds = {x_of(mark.position), 0, 1, ruler_height}});
+    }
+    if (playing_x_) {
+        parts.push_back({.role = "marker",
+                         .name = "Playing",
+                         .value = percent(static_cast<double>(*playing_x_) / std::max(1, getWidth())),
+                         .bounds = line(*playing_x_)});
+    }
     parts.push_back({.role = "marker",
                      .name = "Start",
                      .value = percent(markers_.start),
@@ -157,13 +241,15 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
         parts.push_back({.role = "marker",
                          .name = "Loop",
                          .value = percent(markers_.loop_start) + " to " + percent(markers_.loop_end),
-                         .bounds = {from, 0, std::max(1, x_of(markers_.loop_end) - from), 4}});
+                         .bounds = {from, ruler_height, std::max(1, x_of(markers_.loop_end) - from),
+                                    loop_height}});
     }
     for (std::size_t n = 0; n < anchors_.size(); ++n) {
         parts.push_back({.role = "anchor",
                          .name = "Anchor " + juce::String(n + 1),
                          .value = percent(anchors_[n].position),
-                         .bounds = line(x_of(anchors_[n].position))});
+                         .bounds = line(x_of(anchors_[n].position)),
+                         .selected = owner_.chosen_ && owner_.chosen_->anchor == n});
     }
     return parts;
 }
@@ -200,9 +286,14 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
         owner_.done(owner_.model_.play_from(target, position_of(event.x)));
         return;
     }
-    if (!at || !event.mods.isLeftButtonDown()) {
+    if (!event.mods.isLeftButtonDown()) {
         return;
     }
+    if (!at) {
+        owner_.choose_place(position_of(event.x));
+        return;
+    }
+    owner_.choose_anchor(*at);
     Drag drag{.index = *at,
               .move = event.mods.isShiftDown(),
               .gesture = Gesture::start(),
@@ -268,9 +359,6 @@ void ClipView::Waveform::mouseDoubleClick(const juce::MouseEvent& event)
 
 ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     : model_(model),
-      gain_(ClipModel::gain_control()),
-      transpose_(ClipModel::transpose_control()),
-      detune_(ClipModel::detune_control()),
       waveform_(*this),
       editor_(notes)
 {
@@ -279,19 +367,19 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
             return model_.set_position(target, field, text);
         };
     };
-    add_field(name_, "Name", "Name", "The clip's name; the file keeps its own",
+    add_field(name_, "Name", "The clip's name; the file keeps its own",
               [this](const ClipModel::Target& target, const std::string& text) {
                   return model_.set_name(target, text);
               });
-    add_field(start_, "Start", "Start", "Where the clip starts playing",
+    add_field(start_, "Start", "Where the clip starts playing",
               position(ClipModel::Field::start));
-    add_field(end_, "End", "End", "Where the clip stops playing", position(ClipModel::Field::end));
-    add_field(loop_start_, "from", "Loop start", "Where the loop starts",
+    add_field(end_, "End", "Where the clip stops playing", position(ClipModel::Field::end));
+    add_field(loop_start_, "Loop start", "Where the loop starts",
               position(ClipModel::Field::loop_start));
-    add_field(loop_length_, "for", "Loop length", "How long the loop is",
+    add_field(loop_length_, "Loop length", "How long the loop is",
               position(ClipModel::Field::loop_length));
 
-    add_field(tempo_, "Tempo", "Source tempo",
+    add_field(tempo_, "Source tempo",
               "The tempo the clip's Anchors imply, in BPM; type one to re-stretch",
               [this](const ClipModel::Target& target, const std::string& text) {
                   return model_.set_source_tempo(target, text);
@@ -303,101 +391,99 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
     add_button(fit_, "Replace the Anchors with one at the start and one a number of bars later");
     fit_.onClick = [this] { show_fits(); };
 
+    add_button(add_anchor_, "Pins the audio at the place chosen, so that nothing is heard to change");
+    add_anchor_.onClick = [this] {
+        if (chosen_) {
+            done(model_.add_anchor(view_.target, chosen_->tick));
+        }
+    };
+    add_button(downbeat_, "Makes the place chosen the clip's start; what is before it goes");
+    downbeat_.onClick = [this] {
+        if (chosen_) {
+            const engine::Tick tick = chosen_->tick;
+            chosen_.reset(); // the first Anchor, which will be there
+            done(model_.set_downbeat(view_.target, tick));
+        }
+    };
+    add_button(delete_anchor_, "Takes the Anchor chosen away; a clip keeps at least one");
+    delete_anchor_.onClick = [this] {
+        if (chosen_ && chosen_->anchor) {
+            done(model_.delete_anchor(view_.target, *chosen_->anchor));
+        }
+    };
+
     halve_.setTitle("Halve the tempo");
     double_.setTitle("Double the tempo");
-    signature_.setTitle("Time signature");
-    launch_mode_.setTitle("Launch mode");
-    quantization_.setTitle("Launch quantization");
-    mode_.setTitle("Stretch mode");
-    gain_.setTitle("Gain");
-    transpose_.setTitle("Transpose");
-    detune_.setTitle("Detune");
     waveform_.setTitle("Waveform");
     waveform_.setTooltip("Ctrl-click to play from there");
     editor_.setTitle("Notes");
-    add_button(colour_, "The clip's colour");
+    colour_.setTooltip("The clip's colour");
+    keep_focus_away(colour_);
     colour_.setTitle("Colour");
     colour_.onClick = [this] { show_colours(); };
-    add_button(signature_, "The clip's time signature, for display");
-    signature_.onClick = [this] { show_signatures(); };
-    add_button(launch_mode_, "What pressing and releasing the clip's launch control does");
-    launch_mode_.onClick = [this] { show_launch_modes(); };
+    juce::StringArray signatures{"Project's"};
+    for (const engine::TimeSignature& signature : time_signature_choices()) {
+        signatures.add(juce::String(time_signature_name(signature)));
+    }
+    add_list(signature_, "Time signature", "The clip's time signature, for display", signatures,
+             [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_time_signature(
+                     target, item == 0 ? std::nullopt
+                                       : std::optional(time_signature_choices().at(item - 1)));
+             });
+    juce::StringArray launch_modes;
+    for (const engine::LaunchMode mode : launch_mode_choices) {
+        launch_modes.add(juce::String(launch_mode_name(mode)));
+    }
+    add_list(launch_mode_, "Launch mode",
+             "What pressing and releasing the clip's launch control does", launch_modes,
+             [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_launch_mode(target, launch_mode_choices.at(item));
+             });
+    juce::StringArray quantizations{"Global"};
+    for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
+        quantizations.add(juce::String(launch_quantization_name(choice)));
+    }
+    add_list(quantization_, "Launch quantization", "When a launch of this clip takes effect",
+             quantizations, [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_launch_quantization(
+                     target, item == 0 ? std::nullopt
+                                       : std::optional(launch_quantization_choices().at(item - 1)));
+             });
+    add_list(mode_, "Stretch mode", "How the clip is stretched to the tempo",
+             {mode_name(stretch_modes[0]), mode_name(stretch_modes[1])},
+             [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_stretch_mode(target, stretch_modes.at(item));
+             });
     add_button(legato_, "Starts as far in as the clip it replaces is");
     legato_.onClick = [this] { done(model_.set_legato(view_.target, legato_.getToggleState())); };
-    add_button(quantization_, "When a launch of this clip takes effect");
-    quantization_.onClick = [this] { show_quantizations(); };
-    add_button(mode_, "How the clip is stretched to the tempo");
-    mode_.onClick = [this] { show_modes(); };
 
     add_button(active_, "An inactive clip does not play when launched");
     active_.onClick = [this] { done(model_.set_active(view_.target, active_.getToggleState())); };
     add_button(loop_, "Plays the loop over and over; needs Stretch");
     loop_.onClick = [this] { done(model_.set_loop(view_.target, loop_.getToggleState())); };
+    stretch_.setTitle("Stretch");
     add_button(stretch_, "Follows the tempo; off, the file plays at its own speed");
     stretch_.onClick = [this] { done(model_.set_stretch(view_.target, stretch_.getToggleState())); };
     add_button(declick_, "Short fades where the clip is cut");
     declick_.onClick = [this] { done(model_.set_declick(view_.target, declick_.getToggleState())); };
 
-    gain_caption_.setText("Gain", juce::dontSendNotification);
-    gain_caption_.setJustificationType(juce::Justification::centredRight);
-    addChildComponent(gain_caption_);
-    gain_.setSliderStyle(juce::Slider::LinearHorizontal);
-    gain_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 70, row_height);
-    gain_.setMouseClickGrabsKeyboardFocus(false);
-    gain_.setTooltip("The clip's gain");
-    gain_.onDragStart = [this] { gain_target_ = view_.target; };
-    gain_.onValueChange = [this] {
-        const bool dragged = gain_.isMouseButtonDown();
-        const std::string message =
-            model_.set_gain_db(dragged ? gain_target_ : view_.target,
-                               ClipModel::gain_from_control(gain_.getValue()),
-                               dragged ? gain_.gesture() : Gesture{});
-        if (message != message_) {
-            done(message);
-        }
-    };
-    addChildComponent(gain_);
-
-    transpose_caption_.setText("Transpose", juce::dontSendNotification);
-    transpose_caption_.setJustificationType(juce::Justification::centredRight);
-    addChildComponent(transpose_caption_);
-    transpose_.setSliderStyle(juce::Slider::LinearHorizontal);
-    transpose_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, row_height);
-    transpose_.setMouseClickGrabsKeyboardFocus(false);
-    transpose_.setRange(transpose_.getMinimum(), transpose_.getMaximum(), 1.0);
-    transpose_.setTooltip("Moves the pitch in semitones, keeping the timing; needs High quality");
-    transpose_.onDragStart = [this] { transpose_target_ = view_.target; };
-    transpose_.onValueChange = [this] {
-        const bool dragged = transpose_.isMouseButtonDown();
-        const std::string message =
-            model_.set_transpose(dragged ? transpose_target_ : view_.target,
-                                 static_cast<int>(std::lround(transpose_.getValue())),
-                                 dragged ? transpose_.gesture() : Gesture{});
-        if (message != message_) {
-            done(message);
-        }
-    };
-    addChildComponent(transpose_);
-
-    detune_caption_.setText("Detune", juce::dontSendNotification);
-    detune_caption_.setJustificationType(juce::Justification::centredRight);
-    addChildComponent(detune_caption_);
-    detune_.setSliderStyle(juce::Slider::LinearHorizontal);
-    detune_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, row_height);
-    detune_.setMouseClickGrabsKeyboardFocus(false);
-    detune_.setTooltip("Moves the pitch in cents, keeping the timing; needs High quality");
-    detune_.onDragStart = [this] { detune_target_ = view_.target; };
-    detune_.onValueChange = [this] {
-        const bool dragged = detune_.isMouseButtonDown();
-        const std::string message =
-            model_.set_detune_cents(dragged ? detune_target_ : view_.target, detune_.getValue(),
-                                    dragged ? detune_.gesture() : Gesture{});
-        if (message != message_) {
-            done(message);
-        }
-    };
-    addChildComponent(detune_);
-
+    add_cell(gain_, "Gain", "The clip's gain", [this](const ClipModel::Target& target, double value, Gesture gesture) {
+        return model_.set_gain_db(target, ClipModel::gain_from_control(value), gesture);
+    });
+    transpose_.slider().setRange(transpose_.slider().getMinimum(),
+                                 transpose_.slider().getMaximum(), 1.0);
+    add_cell(transpose_, "Transpose",
+             "Moves the pitch in semitones, keeping the timing; needs High quality",
+             [this](const ClipModel::Target& target, double value, Gesture gesture) {
+                 return model_.set_transpose(target, static_cast<int>(std::lround(value)),
+                                             gesture);
+             });
+    add_cell(detune_, "Detune", "Moves the pitch in cents, keeping the timing; needs High quality",
+             [this](const ClipModel::Target& target, double value, Gesture gesture) {
+                 return model_.set_detune_cents(target, value, gesture);
+             });
+    formants_.setTitle("Keep formants");
     add_button(formants_, "Keeps the timbre of a voice where it was when the pitch moves");
     formants_.onClick = [this] {
         done(model_.set_preserve_formants(view_.target, formants_.getToggleState()));
@@ -420,7 +506,13 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes)
             done(std::move(message));
         }
     };
+    next_action_.set_narrow(true);
+    for (juce::Component* const row : std::initializer_list<juce::Component*>{
+             &colour_row_, &signature_row_, &launch_mode_row_, &quantization_row_}) {
+        addChildComponent(row);
+    }
     addChildComponent(next_action_);
+    legato_.toFront(false); // it is in the first row of the Next Action's
     addChildComponent(editor_);
 
     refresh();
@@ -433,13 +525,9 @@ ClipView::~ClipView()
 }
 
 void ClipView::add_field(
-    TextField& field, const juce::String& caption, const juce::String& title,
-    const juce::String& tooltip,
+    TextField& field, const juce::String& title, const juce::String& tooltip,
     std::function<std::string(const ClipModel::Target&, const std::string&)> set)
 {
-    field.caption.setText(caption, juce::dontSendNotification);
-    field.caption.setJustificationType(juce::Justification::centredRight);
-    field.caption.setInterceptsMouseClicks(false, false);
     field.text.setTitle(title);
     field.text.setTooltip(tooltip);
     // Click to type; Return or a click elsewhere keeps what was typed, Escape
@@ -450,8 +538,46 @@ void ClipView::add_field(
     field.text.onTextChange = [this, &field, set = std::move(set)] {
         done(set(field.target, field.text.getText().trim().toStdString()));
     };
-    addChildComponent(field.caption);
-    addChildComponent(field.text);
+    addChildComponent(field.row);
+}
+
+void ClipView::add_list(ChoiceBox& list, const juce::String& title, const juce::String& tooltip,
+                        const juce::StringArray& items,
+                        std::function<std::string(const ClipModel::Target&, std::size_t)> choose)
+{
+    list.setTitle(title);
+    list.setTooltip(tooltip);
+    (void)list.offer(items, 1);
+    // What is chosen is for the clip that was shown as the list opened.
+    const auto opened_on = std::make_shared<ClipModel::Target>();
+    list.on_open = [this, opened_on] { *opened_on = view_.target; };
+    list.on_choice = [this, &list, opened_on, choose = std::move(choose)] {
+        if (list.getSelectedId() > 0) {
+            done(choose(*opened_on, static_cast<std::size_t>(list.getSelectedId() - 1)));
+        }
+    };
+    if (list.getParentComponent() == nullptr) {
+        addChildComponent(list);
+    }
+}
+
+void ClipView::add_cell(ControlCell& cell, const juce::String& title, const juce::String& tooltip,
+                        std::function<std::string(const ClipModel::Target&, double, Gesture)> set)
+{
+    cell.slider().setTitle(title);
+    cell.slider().setTooltip(tooltip + "; double-click for the default");
+    // A drag is for the clip that it began on.
+    const auto dragged = std::make_shared<ClipModel::Target>();
+    cell.slider().onDragStart = [this, dragged] { *dragged = view_.target; };
+    cell.on_change = [this, &cell, dragged, set = std::move(set)] {
+        const bool drag = cell.slider().isMouseButtonDown();
+        std::string message = set(drag ? *dragged : view_.target, cell.slider().getValue(),
+                                  drag ? cell.slider().gesture() : Gesture{});
+        if (message != message_) {
+            done(std::move(message));
+        }
+    };
+    addChildComponent(cell);
 }
 
 void ClipView::add_button(juce::Button& button, const juce::String& tooltip)
@@ -492,27 +618,32 @@ void ClipView::refresh()
 
     const bool shown = view_.shown;
     const bool audio = shown && !view_.midi;
+    const bool offline = audio && view_.offline;
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &name_.caption, &name_.text, &start_.caption, &start_.text, &end_.caption,
-             &end_.text, &loop_, &loop_start_.caption, &loop_start_.text, &loop_length_.caption,
-             &loop_length_.text, &colour_, &signature_, &launch_mode_,
-             &quantization_, &legato_, &next_action_, &active_}) {
+             &name_.row, &colour_row_, &signature_row_, &active_, &start_.row, &end_.row, &loop_,
+             &loop_start_.row, &loop_length_.row, &launch_mode_row_, &quantization_row_, &legato_,
+             &next_action_}) {
         component->setVisible(shown);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &stretch_, &mode_, &declick_, &gain_caption_, &gain_, &transpose_caption_, &transpose_, &detune_caption_,
-             &detune_, &formants_, &waveform_, &tempo_.caption,
-             &tempo_.text, &halve_, &double_, &fit_}) {
+             &declick_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_, &formants_,
+             &transpose_, &detune_, &gain_, &waveform_}) {
         component->setVisible(audio);
     }
+    for (juce::Component* component :
+         std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_}) {
+        component->setVisible(audio && !offline);
+    }
     editor_.setVisible(shown && view_.midi);
-    const bool offline = audio && view_.offline;
     link_file_.setVisible(offline);
     search_folder_.setVisible(offline);
     if (layout) {
+        chosen_.reset();
         resized();
         repaint();
     }
+    head_.show(shown ? juce::String(view_.name) : juce::String("No clip is selected"),
+               !shown ? "" : view_.midi ? "MIDI clip" : "Audio clip", view_.seen_colour);
     if (!shown) {
         return;
     }
@@ -532,24 +663,21 @@ void ClipView::refresh()
     active_.setToggleState(view_.active, juce::dontSendNotification);
     loop_.setToggleState(view_.loop, juce::dontSendNotification);
     show_colour();
-    signature_.setButtonText(view_.time_signature
-                                 ? juce::String(time_signature_name(*view_.time_signature))
-                                 : juce::String("Project's"));
-    launch_mode_.setButtonText(juce::String(launch_mode_name(view_.launch_mode)));
+    signature_.show_text(view_.time_signature ? juce::String(time_signature_name(*view_.time_signature))
+                                              : juce::String("Project's"));
+    launch_mode_.show_text(juce::String(launch_mode_name(view_.launch_mode)));
     legato_.setToggleState(view_.legato, juce::dontSendNotification);
     next_action_.show(view_.next_action, view_.signature, 1, model_.next_choices(),
                       [this, target = view_.target](const engine::NextAction& action,
                                                     Gesture gesture) {
                           done(model_.set_next_action(target, action, gesture));
                       });
-    quantization_.setButtonText(
-        "Launch: "
-        + (view_.launch_quantization
-                   ? juce::String(launch_quantization_name(*view_.launch_quantization))
-                                     : juce::String("Global")));
+    quantization_.show_text(
+        view_.launch_quantization ? juce::String(launch_quantization_name(*view_.launch_quantization))
+                                  : juce::String("Global"));
     if (audio) {
         stretch_.setToggleState(view_.stretch, juce::dontSendNotification);
-        mode_.setButtonText(mode_name(view_.stretch_mode));
+        mode_.show_text(mode_name(view_.stretch_mode));
         mode_.setEnabled(view_.stretch);
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
         gain_.follow(ClipModel::control_from_gain(view_.gain_db));
@@ -561,6 +689,7 @@ void ClipView::refresh()
         transpose_.follow(view_.transpose);
         detune_.follow(view_.detune_cents);
         formants_.setToggleState(view_.preserve_formants, juce::dontSendNotification);
+        follow_chosen();
         waveform_.show(view_);
         show_text(tempo_, view_.source_tempo);
         for (juce::Component* component : std::initializer_list<juce::Component*>{
@@ -570,14 +699,86 @@ void ClipView::refresh()
     }
 }
 
+void ClipView::choose_place(double position)
+{
+    const auto tick = model_.tick_at(view_.target, position);
+    if (!tick) {
+        return; // there are no Anchors
+    }
+    chosen_ = Chosen{.position = position, .tick = *tick,
+                     .anchor = std::nullopt, .anchors = view_.anchors.size()};
+    refresh();
+}
+
+void ClipView::choose_anchor(std::size_t anchor)
+{
+    const auto& at = view_.anchors.at(anchor);
+    chosen_ = Chosen{.position = at.position,
+                     .tick = at.tick,
+                     .anchor = anchor,
+                     .anchors = view_.anchors.size()};
+    refresh();
+}
+
+void ClipView::follow_chosen()
+{
+    const auto& anchors = view_.anchors;
+    const std::optional<Chosen> before = chosen_;
+    if (anchors.empty()) {
+        chosen_.reset();
+    } else if (!chosen_) {
+        chosen_.emplace().anchor = 0;
+    } else if (chosen_->anchors != anchors.size()) {
+        // One came or went: whichever is at the place now, if any.
+        const double frame = chosen_->position * static_cast<double>(view_.frames);
+        const auto at = std::ranges::find_if(anchors, [frame](const auto& anchor) {
+            return std::abs(static_cast<double>(anchor.sample) - frame) <= 2.0;
+        });
+        chosen_->anchor = at != anchors.end()
+                              ? std::optional(static_cast<std::size_t>(at - anchors.begin()))
+                              : std::nullopt;
+    }
+    if (chosen_) {
+        chosen_->anchors = anchors.size();
+        if (chosen_->anchor) {
+            chosen_->position = anchors[*chosen_->anchor].position;
+            chosen_->tick = anchors[*chosen_->anchor].tick;
+        } else {
+            chosen_->tick = model_.tick_at(view_.target, chosen_->position).value_or(chosen_->tick);
+        }
+    }
+    add_anchor_.setEnabled(chosen_ && !chosen_->anchor);
+    downbeat_.setEnabled(chosen_.has_value());
+    delete_anchor_.setEnabled(chosen_ && chosen_->anchor && anchors.size() > 1);
+    const bool moved = before.has_value() != chosen_.has_value()
+                       || (chosen_ && (before->tick != chosen_->tick
+                                       || before->anchor != chosen_->anchor
+                                       || before->anchors != chosen_->anchors));
+    if (moved) {
+        repaint();
+        waveform_.repaint();
+    }
+}
+
+juce::String ClipView::chosen_text() const
+{
+    if (!chosen_) {
+        return "No Anchors: Stretch is off";
+    }
+    const juce::String at(model_.position_text(view_.target, chosen_->tick));
+    return chosen_->anchor ? "Anchor " + juce::String(*chosen_->anchor + 1) + " of "
+                                 + juce::String(view_.anchors.size()) + ", at " + at
+                           : "No Anchor at " + at;
+}
+
 void ClipView::show_colour()
 {
-    juce::String name = "Colour";
+    juce::String name = "Track's";
     juce::Colour back = getLookAndFeel().findColour(juce::TextButton::buttonColourId);
     juce::Colour text = getLookAndFeel().findColour(juce::TextButton::textColourOffId);
     if (view_.colour) {
         const auto named = std::ranges::find(colour_choices(), *view_.colour, &NamedColour::colour);
-        name = named != colour_choices().end() ? juce::String(named->name) : name;
+        name = named != colour_choices().end() ? juce::String(named->name) : juce::String("Its own");
         back = parts::to_juce(*view_.colour);
         text = parts::to_juce(look::text_on(*view_.colour));
     }
@@ -588,107 +789,117 @@ void ClipView::show_colour()
 
 void ClipView::resized()
 {
-    auto area = getLocalBounds().reduced(margin, margin / 2);
+    auto area = getLocalBounds().reduced(margin, margin - 2);
     const bool midi = view_.shown && view_.midi;
-    // The message goes at the bottom, and a MIDI clip's editor takes what is
-    // under its rows of properties, across the whole width: two of them, where the second has
-    // room for the Next Action.
-    constexpr int region_width = 676;
-    const bool two_rows = area.getWidth() >= region_width + NextActionEditor::preferred_width;
-    auto editor_area = area.withTrimmedBottom(message_height);
-    editor_area.removeFromTop((two_rows ? 2 : 3) * (row_height + row_gap));
-    editor_.setBounds(midi ? editor_area : juce::Rectangle<int>());
-    auto left = midi ? area : area.removeFromLeft(std::min(properties_width, area.getWidth()));
-    area.removeFromLeft(item_gap);
-    waveform_.setBounds(area);
-    // Over the foot of the waveform, where an offline clip needs them.
-    auto buttons = area.removeFromBottom(row_height + 4).reduced(4, 2);
-    link_file_.setBounds(buttons.removeFromLeft(110));
-    buttons.removeFromLeft(item_gap);
-    search_folder_.setBounds(buttons.removeFromLeft(150));
+    auto settings = area.removeFromLeft(settings_width(midi)).reduced(padding, 6);
+    area.removeFromLeft(gap);
 
-    const auto next_row = [&left] {
-        const auto row = left.removeFromTop(row_height);
-        left.removeFromTop(row_gap);
-        return row;
+    const auto next_column = [&settings](int width) {
+        const auto column = settings.removeFromLeft(width);
+        settings.removeFromLeft(column_gap);
+        return column.withTrimmedTop(heading_height);
     };
-    const auto place = [](juce::Rectangle<int>& row, juce::Component& component, int width) {
-        component.setBounds(row.removeFromLeft(width));
-        row.removeFromLeft(item_gap);
+    const auto stack = [](juce::Rectangle<int>& column,
+                          std::initializer_list<juce::Component*> rows, int height = row_height) {
+        for (juce::Component* const row : rows) {
+            row->setBounds(column.removeFromTop(height));
+        }
     };
-    const auto place_field = [&place](juce::Rectangle<int>& row, TextField& field, int caption,
-                                      int width) {
-        field.caption.setBounds(row.removeFromLeft(caption));
-        place(row, field.text, width);
-    };
-
-    auto row = next_row();
-    // What launching the clip does is together (UI-36): after the rest of a MIDI clip's
-    // first row, which has the whole width, and in the last row of an audio clip's.
-    const auto place_launching = [&](juce::Rectangle<int>& in) {
-        place(in, launch_mode_, 76);
-        place(in, quantization_, 130);
-        place(in, legato_, 76);
-    };
-    place_field(row, name_, 48, 190);
-    place(row, colour_, 70);
-    place(row, signature_, 80);
-    place(row, active_, 80);
-    if (midi) {
-        place_launching(row);
+    auto column = next_column(clip_width);
+    stack(column, {&name_.row, &colour_row_, &signature_row_, &active_, &declick_});
+    column = next_column(plays_width);
+    stack(column, {&start_.row, &end_.row, &loop_, &loop_start_.row, &loop_length_.row});
+    if (!midi) {
+        const auto whole = settings.withWidth(stretch_width);
+        stretch_.setBounds(whole.withHeight(heading_height).removeFromRight(30));
+        column = next_column(stretch_width);
+        mode_.setBounds(column.removeFromTop(row_height).reduced(0, 1));
+        auto row = column.removeFromTop(row_height);
+        double_.setBounds(row.removeFromRight(30).reduced(0, 1));
+        row.removeFromRight(4);
+        halve_.setBounds(row.removeFromRight(30).reduced(0, 1));
+        row.removeFromRight(4);
+        tempo_.row.setBounds(row);
+        row = column.removeFromTop(row_height);
+        fit_.setBounds(row.removeFromLeft(80).reduced(0, 1));
+        row.removeFromLeft(gap);
+        formants_.setBounds(row);
+        stack(column, {&transpose_, &detune_, &gain_}, cell_height);
     }
+    column = next_column(launch_width);
+    stack(column, {&launch_mode_row_, &quantization_row_});
+    legato_.setBounds(column.withHeight(row_height - 3).withWidth(74));
+    next_action_.setBounds(column.withHeight(row_height * NextActionEditor::narrow_rows));
 
-    row = next_row();
-    place_field(row, start_, 48, 100);
-    place_field(row, end_, 36, 100);
-    place(row, loop_, 70);
-    place_field(row, loop_start_, 40, 100);
-    place_field(row, loop_length_, 32, 110);
-
-    if (midi) {
-        next_action_.setBounds(two_rows ? row : next_row());
-        return;
+    auto right = area.reduced(padding - 4, 6);
+    editor_.setBounds(midi ? right : juce::Rectangle<int>());
+    // Offline, what is wrong has the whole of it, and the buttons are in its middle.
+    auto links = right.withTrimmedTop(right.getHeight() / 2 + 8)
+                     .withHeight(button_height)
+                     .withSizeKeepingCentre(std::min(right.getWidth(), 300), button_height);
+    link_file_.setBounds(links.removeFromLeft((links.getWidth() - gap) * 2 / 5));
+    links.removeFromLeft(gap);
+    search_folder_.setBounds(links);
+    auto bar = right.removeFromTop(button_height + 4).withTrimmedBottom(4);
+    for (const auto& [button, width] :
+         {std::pair{&delete_anchor_, 104}, {&downbeat_, 128}, {&add_anchor_, 122}}) {
+        button->setBounds(bar.removeFromRight(width));
+        bar.removeFromRight(gap);
     }
-    row = next_row();
-    row.removeFromLeft(4);
-    place(row, stretch_, 84);
-    place(row, mode_, 110);
-    place(row, declick_, 84);
-    gain_caption_.setBounds(row.removeFromLeft(44));
-    gain_.setBounds(row);
-
-    row = next_row();
-    transpose_caption_.setBounds(row.removeFromLeft(70));
-    place(row, transpose_, 200);
-    detune_caption_.setBounds(row.removeFromLeft(50));
-    place(row, detune_, 160);
-    place(row, formants_, 110);
-
-    row = next_row();
-    place_field(row, tempo_, 52, 80);
-    place(row, halve_, 36);
-    place(row, double_, 36);
-    place(row, fit_, 100);
-    place_launching(row);
-    next_action_.setBounds(next_row());
+    waveform_.setBounds(right);
 }
 
 void ClipView::paint(juce::Graphics& g)
 {
-    g.fillAll(parts::to_juce(look::bar));
-    g.setFont(parts::font(look::usual_text));
+    g.fillAll(parts::to_juce(look::ground));
+    auto area = getLocalBounds().reduced(margin, margin - 2);
+    const look::PartStyle panel{.fill = look::panel};
     if (!view_.shown) {
+        parts::paint_shape(g, area.toFloat(), panel, 4.0F);
+        g.setFont(parts::font(look::usual_text));
         g.setColour(parts::to_juce(look::muted));
-        g.drawText("Select a clip to see its properties.", getLocalBounds().reduced(margin * 2, 0),
+        g.drawText("Select a clip to see its properties.", area.reduced(padding, 0),
                    juce::Justification::centredLeft);
         return;
     }
-    if (!message_.empty()) {
-        g.setColour(parts::to_juce(look::warning));
-        g.drawFittedText(juce::String(message_),
-                         getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height),
-                         juce::Justification::centredLeft, 1);
+    const auto settings = area.removeFromLeft(settings_width(view_.midi));
+    parts::paint_shape(g, settings.toFloat(), panel, 4.0F);
+    area.removeFromLeft(gap);
+    parts::paint_shape(g, area.toFloat(), panel, 4.0F);
+
+    g.setColour(parts::to_juce(look::ink));
+    g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
+    const auto heading = [&](const char* text, const juce::Component& first) {
+        g.drawText(text, first.getX(), settings.getY() + 6, first.getWidth(), heading_height,
+                   juce::Justification::centredLeft, true);
+    };
+    heading("Clip", name_.row);
+    heading("Plays", start_.row);
+    heading("Launch", launch_mode_row_);
+    if (!view_.midi) {
+        heading("Stretch", mode_);
+        if (!view_.offline) {
+            g.drawText(chosen_text(), chosen_area(), juce::Justification::centredLeft, true);
+        }
     }
+    if (!message_.empty()) {
+        g.setFont(parts::font(look::smallest_text));
+        g.setColour(parts::to_juce(look::warning));
+        g.drawFittedText(juce::String(message_), message_area(), juce::Justification::centredLeft, 2);
+    }
+}
+
+juce::Rectangle<int> ClipView::chosen_area() const
+{
+    return {waveform_.getX(), add_anchor_.getY(),
+            std::max(0, add_anchor_.getX() - gap - waveform_.getX()), add_anchor_.getHeight()};
+}
+
+juce::Rectangle<int> ClipView::message_area() const
+{
+    // Under the two columns that are the shortest.
+    return {name_.row.getX(), loop_length_.row.getBottom() + 4,
+            start_.row.getRight() - name_.row.getX(), message_height};
 }
 
 std::vector<PaintedPart> ClipView::painted_parts() const
@@ -699,13 +910,18 @@ std::vector<PaintedPart> ClipView::painted_parts() const
                  .value = "Select a clip to see its properties.",
                  .bounds = getLocalBounds()}};
     }
-    if (message_.empty()) {
-        return {};
+    std::vector<PaintedPart> told;
+    if (!view_.midi && !view_.offline) {
+        told.push_back(
+            {.role = "text", .name = "Place chosen", .value = chosen_text(), .bounds = chosen_area()});
     }
-    return {{.role = "text",
-             .name = "Message",
-             .value = juce::String(message_),
-             .bounds = getLocalBounds().reduced(margin * 2, 2).removeFromBottom(message_height)}};
+    if (!message_.empty()) {
+        told.push_back({.role = "text",
+                        .name = "Message",
+                        .value = juce::String(message_),
+                        .bounds = message_area()});
+    }
+    return told;
 }
 
 // ---- Menus ---------------------------------------------------------------------
@@ -735,60 +951,6 @@ void ClipView::show_colours()
         menu.addItem(item);
     }
     show_menu(menu, colour_);
-}
-
-void ClipView::show_signatures()
-{
-    juce::Component::SafePointer<ClipView> self(this);
-    const auto choose = [self, target = view_.target](std::optional<engine::TimeSignature> signature) {
-        return [self, target, signature] {
-            if (self != nullptr) {
-                self->done(self->model_.set_time_signature(target, signature));
-            }
-        };
-    };
-    juce::PopupMenu menu;
-    menu.addItem("Project's", true, !view_.time_signature.has_value(), choose(std::nullopt));
-    for (const engine::TimeSignature& signature : time_signature_choices()) {
-        menu.addItem(juce::String(time_signature_name(signature)), true,
-                     view_.time_signature == signature, choose(signature));
-    }
-    show_menu(menu, signature_);
-}
-
-void ClipView::show_launch_modes()
-{
-    juce::Component::SafePointer<ClipView> self(this);
-    juce::PopupMenu menu;
-    for (const engine::LaunchMode mode : launch_mode_choices) {
-        menu.addItem(juce::String(launch_mode_name(mode)), true, view_.launch_mode == mode,
-                     [self, mode, target = view_.target] {
-                         if (self != nullptr) {
-                             self->done(self->model_.set_launch_mode(target, mode));
-                         }
-                     });
-    }
-    show_menu(menu, launch_mode_);
-}
-
-void ClipView::show_quantizations()
-{
-    juce::Component::SafePointer<ClipView> self(this);
-    const auto choose =
-        [self, target = view_.target](std::optional<engine::LaunchQuantization> quantization) {
-            return [self, target, quantization] {
-                if (self != nullptr) {
-                    self->done(self->model_.set_launch_quantization(target, quantization));
-                }
-            };
-        };
-    juce::PopupMenu menu;
-    menu.addItem("Global", true, !view_.launch_quantization.has_value(), choose(std::nullopt));
-    for (const engine::LaunchQuantization choice : launch_quantization_choices()) {
-        menu.addItem(juce::String(launch_quantization_name(choice)), true,
-                     view_.launch_quantization == choice, choose(choice));
-    }
-    show_menu(menu, quantization_);
 }
 
 void ClipView::show_fits()
@@ -844,21 +1006,6 @@ void ClipView::show_anchor_menu(double position, std::optional<std::size_t> at)
     }
     menu.addSubMenu("Fit to", fits);
     show_menu(menu, waveform_);
-}
-
-void ClipView::show_modes()
-{
-    juce::Component::SafePointer<ClipView> self(this);
-    juce::PopupMenu menu;
-    for (const auto mode : {engine::StretchMode::repitch, engine::StretchMode::high_quality}) {
-        menu.addItem(mode_name(mode), true, view_.stretch_mode == mode,
-                     [self, mode, target = view_.target] {
-                         if (self != nullptr) {
-                             self->done(self->model_.set_stretch_mode(target, mode));
-                         }
-                     });
-    }
-    show_menu(menu, mode_);
 }
 
 } // namespace evenflow::app

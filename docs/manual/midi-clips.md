@@ -24,7 +24,7 @@ Pitch goes up, time goes to the right, and the handles at the bottom are the vel
 | Move notes | Drag them, or use the arrow keys: left and right by a grid step, up and down by a semitone, or by an octave with Shift |
 | Copy notes | Drag them while holding Ctrl |
 | Make a note longer or shorter | Drag its left or right edge |
-| Change how hard notes are played | Drag a handle at the bottom, drag a note up or down with Shift+Alt, or type 1 to 127 in the velocity box and press Return. This changes all the selected notes |
+| Change how hard notes are played | Drag a handle at the bottom, drag a note up or down with Shift+Alt, or type 1 to 127 in **Velocity**, over the notes, and press Return. This changes all the selected notes |
 | See other pitches or times | Turn the wheel, or Shift with the wheel |
 | Zoom | Ctrl with the wheel |
 

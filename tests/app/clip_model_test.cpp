@@ -591,6 +591,44 @@ TEST_CASE("A point on the waveform is a position in the clip", "[app][AUD-22]")
     CHECK_FALSE(rig.clips.tick_at(target, 0.5).has_value());
 }
 
+TEST_CASE("The waveform's ruler has bars, and beats where there is room", "[app][UI-85][AUD-22]")
+{
+    Rig rig;
+    const auto target = rig.select_audio();
+    CHECK(rig.clips.position_text(target, 5 * q) == "2.2.1");
+    CHECK(rig.clips.position_text(target, 5 * q - 1) == "2.2.1"); // as near as a frame
+    CHECK(rig.clips.position_text(target, 5 * q + q / 2) == "2.2.3");
+    using Marks = std::vector<ClipModel::RulerMark>;
+    CHECK(rig.clips.ruler(target, 100) == Marks{{0.0, true, "1"}, {0.5, true, "2"}});
+    const Marks beats = rig.clips.ruler(target, 800);
+    REQUIRE(beats.size() == 8);
+    CHECK(beats[1] == ClipModel::RulerMark{0.125, false, "1.2"});
+    CHECK(beats[4] == ClipModel::RulerMark{0.5, true, "2"});
+    // It follows the Anchors: the first bar now takes three quarters of the file.
+    REQUIRE(rig.clips.add_anchor(target, 4 * q).empty());
+    REQUIRE(rig.clips.slide_anchor(target, 1, file_frames * 3 / 4).empty());
+    CHECK(rig.clips.ruler(target, 800)[4].position == Approx(0.75));
+    CHECK(rig.clips.ruler(target, 60).size() == 1); // no room for both bars
+
+    (void)rig.clips.set_stretch(target, false);
+    const Marks seconds = rig.clips.ruler(target, 800);
+    REQUIRE(seconds.size() == 4);
+    CHECK(seconds[1] == ClipModel::RulerMark{0.25, true, "1 s"});
+    CHECK(rig.clips.ruler(rig.select_midi(), 800).empty());
+}
+
+TEST_CASE("Where a clip plays is shown on its waveform", "[app][UI-85]")
+{
+    Rig rig;
+    (void)rig.select_audio();
+    CHECK_FALSE(rig.clips.view().playing.has_value());
+    OfflineRenderer renderer(rig.engine, stereo);
+    rig.session.grid().launch(0, 0);
+    (void)renderer.render(48000);
+    REQUIRE(rig.clips.view().playing.has_value());
+    CHECK(*rig.clips.view().playing == Approx(0.25).margin(0.01));
+}
+
 TEST_CASE("An Anchor can be added where the audio is, moved, slid and deleted",
           "[app][AUD-22]")
 {

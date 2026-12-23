@@ -25,7 +25,7 @@ namespace evenflow::app {
 //
 // Velocity (MID-27): drag the handle at the top of a note's bar in the lane (the
 // selected notes change together), or Shift+Alt-drag a note itself, or type a
-// value 1 to 127 in the field in the lane's left strip and press Return (it sets
+// value 1 to 127 in the field in the toolbar and press Return (it sets
 // the selected notes; it shows their velocity when they share one).
 //
 // It only draws and forwards: NoteEditorModel decides where things are and
@@ -49,7 +49,7 @@ class NoteEditorView final : public juce::Component,
                              public PaintsParts {
 public:
     static constexpr int keyboard_width = 52;
-    static constexpr int toolbar_height = 24;
+    static constexpr int toolbar_height = 30;
     static constexpr int ruler_height = 18;
     static constexpr int lane_height = 44;
 
@@ -94,6 +94,10 @@ private:
     juce::ToggleButton snap_button_{"Snap"};
     juce::ToggleButton preview_button_{"Preview"};
     juce::TextEditor velocity_field_;
+    // What is painted beside them: what the button and the field are, and what is selected.
+    [[nodiscard]] juce::Rectangle<int> selection_area() const;
+    juce::String selection_text_;
+    std::optional<int> playing_x_;
 };
 
 } // namespace evenflow::app

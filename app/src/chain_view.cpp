@@ -12,6 +12,7 @@
 #include "fold_button.hpp"
 #include "keyboard_focus.hpp"
 #include "meter_bar.hpp"
+#include "named_row.hpp"
 #include "painted_parts.hpp"
 #include "tap_points.hpp"
 #include "track_text.hpp"
@@ -400,53 +401,6 @@ std::string key_of(engine::DeviceId device)
 {
     return std::to_string(static_cast<std::uint64_t>(device));
 }
-
-// A row of a card: a name at the left, and a control that fills what is left of it.
-class NamedRow final : public juce::Component {
-public:
-    NamedRow(const juce::String& name, juce::Component& control, int width = 0)
-        : name_(name), control_(control), width_(width)
-    {
-        setInterceptsMouseClicks(false, true);
-        addAndMakeVisible(control_);
-    }
-
-    // Takes the control, for one that was made part of the card after this.
-    void adopt() { addAndMakeVisible(control_); }
-
-    // Room at the right end for something else.
-    void keep(int room)
-    {
-        if (room != room_) {
-            room_ = room;
-            resized();
-        }
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        g.setFont(parts::font());
-        g.setColour(parts::to_juce(look::muted));
-        g.drawText(name_, name_area_, juce::Justification::centredLeft, true);
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().withTrimmedRight(room_);
-        const int name = juce::roundToInt(parts::width_of(name_, parts::font())) + 6;
-        const int most = std::max(0, area.getWidth() - (width_ > 0 ? width_ : 64));
-        name_area_ = area.removeFromLeft(std::min(name, most));
-        const auto control = width_ > 0 ? area.removeFromRight(width_) : area;
-        control_.setBounds(control.withSizeKeepingCentre(control.getWidth(), 26));
-    }
-
-private:
-    juce::String name_;
-    juce::Rectangle<int> name_area_;
-    juce::Component& control_;
-    int width_;
-    int room_ = 0;
-};
 
 // One setting of an effect of Evenflow's own (FX-8), in a cell: a slider with its value over
 // it, a switch or a list, made from the effect's table.
@@ -4071,60 +4025,6 @@ private:
     bool empty_ = true;
 };
 
-// What stands in the row of the tabs while the chain is shown (UI-82): the track's name at
-// its left end; and the strip of the whole chain, with the buttons that add to it.
-class ChainView::Head final : public juce::Component, public PaintsParts {
-public:
-    Head()
-    {
-        setInterceptsMouseClicks(false, true);
-        setTitle("Chain");
-    }
-
-    void show(const juce::String& name, const juce::String& kind)
-    {
-        if (name != name_ || kind != kind_) {
-            name_ = name;
-            kind_ = kind;
-            repaint();
-        }
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        const auto font = parts::font(17.0F, parts::Weight::semi_bold);
-        g.setFont(font);
-        g.setColour(parts::to_juce(look::ink));
-        g.drawText(name_, name_area(), juce::Justification::centredLeft, true);
-        g.setFont(parts::font(look::smallest_text));
-        g.setColour(parts::to_juce(look::muted));
-        g.drawText(kind_, kind_area(), juce::Justification::centredLeft, true);
-    }
-
-    std::vector<PaintedPart> painted_parts() const override
-    {
-        if (name_.isEmpty()) {
-            return {};
-        }
-        return {{.role = "text", .name = "Track", .value = name_, .bounds = name_area()},
-                {.role = "text", .name = "Kind of track", .value = kind_, .bounds = kind_area()}};
-    }
-
-private:
-    [[nodiscard]] juce::Rectangle<int> name_area() const
-    {
-        const int width = juce::roundToInt(parts::width_of(name_, parts::font(17.0F, parts::Weight::semi_bold))) + 8;
-        return getLocalBounds().withWidth(std::min(width, getWidth() * 2 / 3));
-    }
-    [[nodiscard]] juce::Rectangle<int> kind_area() const
-    {
-        return getLocalBounds().withTrimmedLeft(name_area().getRight());
-    }
-
-    juce::String name_;
-    juce::String kind_;
-};
-
 class ChainView::Tools final : public juce::Component, public PaintsParts {
 public:
     Tools(juce::TextButton& stack_these, juce::TextButton& add)
@@ -4278,7 +4178,7 @@ ChainView::ChainView(ChainModel& model, ModulationModel& modulation, PluginEdito
       parameters_(modulation.parameter_source()),
       viewport_(std::make_unique<Scroll>()),
       strip_(std::make_unique<Strip>()),
-      head_(std::make_unique<Head>()),
+      head_(std::make_unique<TabHead>("Chain", "Track", "Kind of track")),
       tools_(std::make_unique<Tools>(stack_these_, add_))
 {
     setWantsKeyboardFocus(true);

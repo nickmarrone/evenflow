@@ -53,7 +53,9 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& 
     addChildComponent(chain_.tools());
     addChildComponent(modulation_);
     addChildComponent(clip_);
+    addChildComponent(clip_.head());
     addChildComponent(scene_);
+    addChildComponent(scene_.head());
     show(selection_.kind == GridModel::Selection::Kind::clip    ? Shown::clip
          : selection_.kind == GridModel::Selection::Kind::scene ? Shown::scene
                                                                 : Shown::chain);
@@ -75,7 +77,9 @@ void DetailArea::show(Shown shown)
     light(scene_button_, Shown::scene);
     light(source_button_, Shown::source);
     clip_.setVisible(shown == Shown::clip);
+    clip_.head().setVisible(shown == Shown::clip);
     scene_.setVisible(shown == Shown::scene);
+    scene_.head().setVisible(shown == Shown::scene);
     chain_.setVisible(shown == Shown::chain);
     chain_.head().setVisible(shown == Shown::chain);
     chain_.tools().setVisible(shown == Shown::chain);
@@ -124,7 +128,10 @@ void DetailArea::resized()
 {
     auto area = getLocalBounds();
     auto buttons = area.removeFromTop(buttons_height).reduced(6, 4);
-    chain_.head().setBounds(buttons.removeFromLeft(head_width));
+    const auto head = buttons.removeFromLeft(head_width);
+    chain_.head().setBounds(head);
+    clip_.head().setBounds(head);
+    scene_.head().setBounds(head);
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));

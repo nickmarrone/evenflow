@@ -149,6 +149,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Scene`, `Sets the tempo` (`Tempo`), `Scene tempo`; `Sets the time signature` (`Time signature`), `Scene beats in a bar`, `Scene beat length`; `Scene shown` | A Scene sets the tempo and the time signature as it starts |
+| `Scene name`, `Scene colour` (`Default`), `Launch` (`Launch the Scene`), `Capture playing clips`; `Launching it does this` | The Scene tab sets a Scene, launches it and says what that does |
 | `Scene tempo ignored` | None: it needs a MIDI clock; "While a MIDI clock is followed a Scene's tempo is ignored" checks when it shows |
 
 ## The chain (`chain_view`)
@@ -210,12 +211,13 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Name, `Colour` (`Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
+| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
-| `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
+| `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Formants` (`Keep formants`) | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
 | `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
+| `Add Anchor here`, `Set downbeat here`, `Delete Anchor` as buttons, for the place chosen | The Anchor chosen is worked on with the buttons over the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 

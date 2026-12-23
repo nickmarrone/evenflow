@@ -36,7 +36,7 @@ A clip that plays has a green frame, and a line that runs along its lower edge. 
 
 The box **Launch** in the transport bar says what launches and track stops wait for: the next bar (the default), the next 2, 4 or 8 bars, a note value from 1/2 to 1/32, also as triplets, or nothing (*None*). It counts from the start of the song, so clips launched at different moments still start on the same grid.
 
-A clip can have a launch quantization of its own: right-click it and open **Launch quantization**, or use the button **Launch** in the [clip view](audio-clips.md#every-setting). *Global* follows the transport bar.
+A clip can have a launch quantization of its own: right-click it and open **Launch quantization**, or choose it at **At** in the [clip view](audio-clips.md#every-setting). *Global* follows the transport bar.
 
 ### Stop and cancel
 
@@ -124,7 +124,7 @@ A new Project has eight. The **+** over the Scenes adds one at the end. Select, 
 
 Right-click a Scene and choose **Capture playing clips** to add a Scene below it with a copy of every clip that plays now.
 
-Select a Scene to see what it sets as it starts: tick **Tempo** or **Time signature**, and choose the value. The Grid shows it beside the Scene's name. The song then keeps that tempo until something else changes it. While Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock), a Scene's tempo is ignored.
+Select a Scene to see what it sets as it starts: switch on **Sets the tempo** or **Sets the time signature**, and choose the value. *Launching it does this* lists for each track which clip starts, or whether it stops, plays on or stays silent. The Grid shows it beside the Scene's name. The song then keeps that tempo until something else changes it. While Evenflow [follows a MIDI clock](cv-and-sync.md#midi-clock), a Scene's tempo is ignored.
 
 To step through a set with one key, choose *Selects the next Scene* in the [general settings](settings.md#general): each press of Return then launches a Scene and selects the one below.
 

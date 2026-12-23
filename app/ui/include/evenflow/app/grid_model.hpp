@@ -94,6 +94,21 @@ public:
         friend bool operator==(const NextChange&, const NextChange&) = default;
     };
 
+    // What launching a Scene would do to a track now (GRID-10, UI-86).
+    struct SceneEffect {
+        enum class Does {
+            starts, // the Scene's clip; again, if it is the one that plays
+            stops,
+            plays_on, // its empty Slot has no stop mark, or its clip is not active
+            stays_silent,
+        };
+        std::size_t track = 0;
+        Does does = Does::stays_silent;
+        std::string clip{}; // that starts
+        std::string now{};  // that plays now
+        friend bool operator==(const SceneEffect&, const SceneEffect&) = default;
+    };
+
     // What is selected, as positions at this moment (an edit can move it, see
     // selection()). The detail area shows the clip, or the selected track's or
     // Main's chain, from this.
@@ -133,6 +148,8 @@ public:
     void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<NextChange> next_change() const;
+    // For each track that has Slots of its own, in their order.
+    [[nodiscard]] std::vector<SceneEffect> scene_effects(std::size_t scene) const;
     [[nodiscard]] std::optional<engine::Colour> track_colour(std::size_t track) const;
     [[nodiscard]] std::optional<engine::Colour> scene_colour(std::size_t scene) const;
 
