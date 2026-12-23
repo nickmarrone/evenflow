@@ -5,6 +5,7 @@
 // is in tests/engine/track_input_playback_test.cpp.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -27,10 +28,12 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
+using evenflow::test::heard_at;
 using evenflow::test::problems_of;
-using evenflow::test::TempFolder;
+using evenflow::test::same_sound;
 using namespace std::chrono_literals;
 
 namespace {
@@ -80,28 +83,6 @@ struct Session {
         return renderer.render(frames);
     }
 };
-
-std::vector<std::size_t> heard_at(const std::vector<float>& samples)
-{
-    std::vector<std::size_t> frames;
-    for (std::size_t n = 0; n < samples.size(); ++n) {
-        if (samples[n] != 0.0f) {
-            frames.push_back(n);
-        }
-    }
-    return frames;
-}
-
-bool same_sound(const std::vector<float>& late, const std::vector<float>& samples,
-                std::size_t frames, float gain = 1.0f)
-{
-    for (std::size_t n = 0; n < late.size(); ++n) {
-        if (std::abs(late[n] - (n < frames ? 0.0f : gain * samples[n - frames])) > 2.0e-6f) {
-            return false;
-        }
-    }
-    return true;
-}
 
 } // namespace
 

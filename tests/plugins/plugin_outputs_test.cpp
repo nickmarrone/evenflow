@@ -6,6 +6,7 @@
 // tests/engine/track_input_test.cpp.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -31,9 +32,11 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::TempFolder;
 using evenflow::test::found_plugin;
 using evenflow::test::problems_of;
-using evenflow::test::TempFolder;
+using evenflow::test::recorder_effect;
+using evenflow::test::same_sound;
 using namespace std::chrono_literals;
 
 namespace {
@@ -91,17 +94,6 @@ struct Session {
         REQUIRE(engine.launch_clip(notes, slot.midi_clip->id));
     }
 };
-
-bool same_sound(const std::vector<float>& late, const std::vector<float>& samples,
-                std::size_t frames, float gain)
-{
-    for (std::size_t n = 0; n < late.size(); ++n) {
-        if (std::abs(late[n] - (n < frames ? 0.0f : gain * samples[n - frames])) > 2.0e-6f) {
-            return false;
-        }
-    }
-    return true;
-}
 
 float loudest(const std::vector<float>& samples)
 {

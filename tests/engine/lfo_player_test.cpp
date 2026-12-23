@@ -2,6 +2,8 @@
 
 // An LFO as it runs: smoothed, at its Level and Bias, held, and across edits.
 
+#include "../support/samples.hpp"
+
 #include <evenflow/engine/lfo_player.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -16,6 +18,7 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -65,15 +68,6 @@ LfoPlayer edited(const LfoPlayer& player, const Lfo& lfo)
     LfoPlayer after(lfo);
     after.take_over_from(player);
     return after;
-}
-
-double largest_step(const std::vector<double>& values)
-{
-    double largest = 0.0;
-    for (std::size_t n = 1; n < values.size(); ++n) {
-        largest = std::max(largest, std::abs(values[n] - values[n - 1]));
-    }
-    return largest;
 }
 
 } // namespace

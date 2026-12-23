@@ -6,6 +6,8 @@
 // length as an engine may, and compares what comes out with the numbers of the
 // spec. It needs no engine, device or window, so it runs everywhere CI does.
 
+#include "../support/samples.hpp"
+
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -220,16 +222,6 @@ inline Tone tone(const std::vector<double>& signal, double hz, double rate)
 inline double decibels(double gain)
 {
     return 20.0 * std::log10(gain);
-}
-
-// The largest step between two samples in a row.
-inline double largest_step(const std::vector<double>& signal)
-{
-    double largest = 0.0;
-    for (std::size_t n = 1; n < signal.size(); ++n) {
-        largest = std::max(largest, std::abs(signal[n] - signal[n - 1]));
-    }
-    return largest;
 }
 
 } // namespace evenflow::test

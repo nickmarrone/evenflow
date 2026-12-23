@@ -5,6 +5,8 @@
 // the sound is in utility_effect_test.cpp, eq_effect_test.cpp and
 // effect_playback_test.cpp.
 
+#include "reopened.hpp"
+
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/project.hpp>
@@ -29,6 +31,7 @@ using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 using Catch::Approx;
+using evenflow::test::reopened;
 
 namespace {
 
@@ -37,11 +40,6 @@ constexpr double silent = -std::numeric_limits<double>::infinity();
 Project empty_project()
 {
     return Project(std::filesystem::temp_directory_path(), 1);
-}
-
-Project reopened(const Project& project)
-{
-    return read_project_document(project_document(project), project.folder());
 }
 
 // Whether two are the same, as far as a document tells.

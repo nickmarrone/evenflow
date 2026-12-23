@@ -2,6 +2,7 @@
 
 // Audio clips played backwards (TED-10), against the noise they hold turned round by hand.
 
+#include "../support/samples.hpp"
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/project_file.hpp>
@@ -59,15 +60,6 @@ void check_same(const std::vector<float>& heard, const std::vector<float>& wante
             FAIL("frame " << n << ": " << heard[n] << ", not " << wanted[n]);
         }
     }
-}
-
-float largest_step(const std::vector<float>& samples)
-{
-    float largest = 0.0F;
-    for (std::size_t n = 1; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
 }
 
 } // namespace

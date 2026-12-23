@@ -75,6 +75,14 @@ private:
     [[nodiscard]] double settling_time(std::size_t side) const noexcept EVENFLOW_REALTIME;
     void set_fade_mode(bool fade) noexcept EVENFLOW_REALTIME;
     void set_freeze(bool freeze) noexcept EVENFLOW_REALTIME;
+    // Sets out for what the switches and the times say.
+    void go_by(const Values& values, double ticks_per_frame) noexcept EVENFLOW_REALTIME;
+    // The sides as much changed over as Ping Pong is on.
+    [[nodiscard]] std::array<double, 2> crossed(const std::array<double, 2>& sound,
+                                                double ping_pong) const noexcept
+        EVENFLOW_REALTIME;
+    // Puts a frame into the lines, and goes on to the next.
+    void write(const std::array<double, 2>& sound) noexcept EVENFLOW_REALTIME;
     // What a side wrote so many frames ago.
     [[nodiscard]] double sample_back(std::size_t side, std::size_t frames) const noexcept
         EVENFLOW_REALTIME;

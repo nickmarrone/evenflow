@@ -7,6 +7,7 @@
 // plugins are in
 // tests/plugins/effect_chain_test.cpp.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/destination_range.hpp>
@@ -37,8 +38,9 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step_of_any;
 
 namespace {
 
@@ -115,17 +117,6 @@ struct Song {
     }
 };
 
-float largest_step(const RenderedChannels& heard)
-{
-    float largest = 0.0f;
-    for (const std::vector<float>& side : heard) {
-        for (std::size_t n = 1; n < side.size(); ++n) {
-            largest = std::max(largest, std::abs(side[n] - side[n - 1]));
-        }
-    }
-    return largest;
-}
-
 // Where an effect can be, and how to make the place in a Song.
 struct Place {
     const char* name;
@@ -170,7 +161,7 @@ TEST_CASE("An effect with neutral settings changes nothing, bit for bit, whereve
                 heard[with ? 1 : 0] = song.render(9600);
             }
             CHECK(heard[0] == heard[1]);
-            CHECK(largest_step(heard[0]) > 0.01f);
+            CHECK(largest_step_of_any(heard[0]) > 0.01f);
         }
     }
 }
@@ -234,7 +225,7 @@ TEST_CASE("A control of an effect moves without a new graph and without clicks",
     song.engine.update_mixer(song.project);
     const RenderedChannels heard = song.render(settled_after);
     CHECK(std::abs(static_cast<double>(heard[0].back()) - before) > 0.1);
-    CHECK(largest_step(heard) < 0.005f);
+    CHECK(largest_step_of_any(heard) < 0.005f);
 }
 
 TEST_CASE("A parametric EQ works in a chain and follows its controls",
@@ -279,7 +270,7 @@ TEST_CASE("A parametric EQ works in a chain and follows its controls",
     CHECK(cut < boosted * 0.5);
     // The sine's own largest step at 500 Hz, with the +12 dB boost, is about
     // 0.1; a click would be much larger.
-    CHECK(largest_step(heard) < 0.2f);
+    CHECK(largest_step_of_any(heard) < 0.2f);
 }
 
 TEST_CASE("A parametric EQ lets its panel read what goes in and comes out",
@@ -451,7 +442,7 @@ TEST_CASE("Switching an effect off lets its input through, and fades", "[engine]
         const RenderedChannels heard = song.render(settled_after);
         CHECK(static_cast<double>(heard[0].back())
               == Approx(enabled ? turned_down : 0.5 * centre));
-        CHECK(largest_step(heard) < 0.005f);
+        CHECK(largest_step_of_any(heard) < 0.005f);
     }
 }
 
@@ -468,7 +459,7 @@ TEST_CASE("An effect plays on through an edit elsewhere, and a new one fades in"
     {
         (void)song.project.add_audio_track("Another");
         song.engine.update(song.project);
-        CHECK(largest_step(song.render(settled_after)) == 0.0f);
+        CHECK(largest_step_of_any(song.render(settled_after)) == 0.0f);
         CHECK(song.settled().first == before);
     }
     SECTION("an edit in the middle of a change")
@@ -478,7 +469,7 @@ TEST_CASE("An effect plays on through an edit elsewhere, and a new one fades in"
         (void)song.render(192);
         (void)song.project.add_audio_track("Another");
         song.engine.update(song.project);
-        CHECK(largest_step(song.render(settled_after)) < 0.005f);
+        CHECK(largest_step_of_any(song.render(settled_after)) < 0.005f);
         CHECK(song.settled().first == Approx(-before));
     }
     SECTION("a new effect")
@@ -487,7 +478,7 @@ TEST_CASE("An effect plays on through an edit elsewhere, and a new one fades in"
         quiet.values[UtilitySetting::gain] = -20.0;
         (void)song.project.add_device(song.track, quiet);
         song.engine.update(song.project);
-        CHECK(largest_step(song.render(settled_after)) < 0.005f);
+        CHECK(largest_step_of_any(song.render(settled_after)) < 0.005f);
         CHECK(song.settled().first == Approx(before * db_to_gain(-20.0)));
     }
 }
@@ -642,7 +633,7 @@ TEST_CASE("A delay switched off dies away within a few seconds, whatever its fee
     song.project.set_device(song.track, delay, &EffectDevice::enabled, false);
     song.engine.update(song.project);
     const RenderedChannels after = song.render(48000);
-    CHECK(largest_step(after) < 1.5f * largest_step(before)); // no click
+    CHECK(largest_step_of_any(after) < 1.5f * largest_step_of_any(before)); // no click
     (void)song.render(48000 * 6);
     CHECK(level(song.render(48000 * 2)) < running - 60.0);
 
@@ -741,7 +732,7 @@ TEST_CASE("Switching a delay off and on makes no click", "[engine][FX-6][FX-2]")
         song.project.set_device(song.track, delay, &EffectDevice::enabled, enabled);
         song.engine.update(song.project);
         const RenderedChannels heard = song.render(settled_after);
-        CHECK(largest_step(heard) < 0.005f);
+        CHECK(largest_step_of_any(heard) < 0.005f);
     }
 }
 
@@ -769,6 +760,6 @@ TEST_CASE("An effect goes from state A to B and back without a click", "[engine]
         switch_state();
         const RenderedChannels heard = song.render(settled_after);
         CHECK(static_cast<double>(heard[0].back()) == Approx(expected));
-        CHECK(largest_step(heard) < 0.005f);
+        CHECK(largest_step_of_any(heard) < 0.005f);
     }
 }

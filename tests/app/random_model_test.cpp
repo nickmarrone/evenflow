@@ -98,7 +98,7 @@ TEST_CASE("A random Modulator's Character, rate, Glide and Step Size are set",
     CHECK_FALSE(ModulationModel::uses(RandomCharacter::hold, RandomSetting::step_size));
     CHECK(ModulationModel::uses(RandomCharacter::turbulence, RandomSetting::level));
 
-    REQUIRE(rig.modulation.set_random(rig.target(), id, RandomSetting::rate, 100.0).empty());
+    REQUIRE(rig.modulation.change_setting(rig.target(), id, RandomSetting::rate, 100.0).empty());
     CHECK(rig.random().settings().rate_hz == 20.0);
     CHECK_FALSE(rig.random().settings().synced);
     REQUIRE(rig.modulation.set_random_length(rig.target(), id, LfoCycle{.bars = 2}).empty());
@@ -107,9 +107,9 @@ TEST_CASE("A random Modulator's Character, rate, Glide and Step Size are set",
     CHECK(rig.random().settings().rate_hz == 20.0);
     REQUIRE(rig.modulation.set_random_synced(rig.target(), id, false).empty());
     CHECK(rig.session.history().undo_name() == "Unsync Random");
-    REQUIRE(rig.modulation.set_random(rig.target(), id, RandomSetting::glide, 40.0).empty());
+    REQUIRE(rig.modulation.change_setting(rig.target(), id, RandomSetting::glide, 40.0).empty());
     CHECK(rig.random().settings().glide == Approx(0.4));
-    REQUIRE(rig.modulation.set_random(rig.target(), id, RandomSetting::step_size, 0.0).empty());
+    REQUIRE(rig.modulation.change_setting(rig.target(), id, RandomSetting::step_size, 0.0).empty());
     CHECK(rig.random().settings().step_size == Approx(0.01));
     CHECK(rig.session.history().undo_name() == "Change Random Step Size");
 
@@ -117,9 +117,9 @@ TEST_CASE("A random Modulator's Character, rate, Glide and Step Size are set",
     REQUIRE(rig.modulation.add_lfo(rig.target()).empty());
     const auto lfo = rig.modulation.view().lfos.at(0).id;
     rig.modulation.start_mapping(ModulationSource{id});
-    CHECK_FALSE(rig.modulation.click_random_setting(id, RandomSetting::glide).empty());
+    CHECK_FALSE(rig.modulation.click_setting(id, RandomSetting::glide).empty());
     rig.modulation.start_mapping(ModulationSource{lfo});
-    REQUIRE(rig.modulation.click_random_setting(id, RandomSetting::glide).empty());
+    REQUIRE(rig.modulation.click_setting(id, RandomSetting::glide).empty());
     CHECK(rig.random().modulation[1].modulated);
 
     // An LFO is not a random Modulator.

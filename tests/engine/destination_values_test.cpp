@@ -3,6 +3,8 @@
 // One module works out every Destination's value before anything uses it
 // (ADR 0010), tested without rendering any audio.
 
+#include "../support/samples.hpp"
+
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
 
@@ -20,6 +22,7 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -106,15 +109,6 @@ Modulator lfo(std::uint64_t id, double rate_hz)
 Modulator first_lfo(const Lfo& lfo)
 {
     return {.id = ModulatorId{1}, .kind = lfo};
-}
-
-double largest_step(const std::vector<double>& values)
-{
-    double largest = 0.0;
-    for (std::size_t n = 1; n < values.size(); ++n) {
-        largest = std::max(largest, std::abs(values[n] - values[n - 1]));
-    }
-    return largest;
 }
 
 } // namespace

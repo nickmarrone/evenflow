@@ -3,6 +3,7 @@
 // Launching and stopping audio clips from Slots, and edits to the Project
 // while they play, rendered offline through the engine.
 
+#include "../support/samples.hpp"
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
 
@@ -34,8 +35,10 @@ using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::RenderedChannels;
 using evenflow::engine::TrackId;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step_within;
+using evenflow::test::silent;
 
 namespace {
 
@@ -61,24 +64,6 @@ std::vector<float> sine(std::size_t frames, double frequency, double amplitude)
             amplitude * std::sin(2.0 * std::numbers::pi * frequency * static_cast<double>(n) / sample_rate));
     }
     return samples;
-}
-
-// The largest jump between neighbouring samples in [from, to): a click is a
-// jump far larger than the signal's own.
-float largest_step(const std::vector<float>& samples, std::size_t from, std::size_t to)
-{
-    float largest = 0.0f;
-    for (std::size_t n = std::max<std::size_t>(from, 1); n < std::min(to, samples.size()); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
-}
-
-bool silent(const std::vector<float>& samples, std::size_t from, std::size_t to)
-{
-    return std::all_of(samples.begin() + static_cast<std::ptrdiff_t>(from),
-                       samples.begin() + static_cast<std::ptrdiff_t>(std::min(to, samples.size())),
-                       [](float sample) { return sample == 0.0f; });
 }
 
 std::vector<float> joined(const std::vector<float>& a, const std::vector<float>& b)
@@ -179,7 +164,7 @@ TEST_CASE("Stopping a track silences its clip after a short fade", "[engine][GRI
 
     const auto both = joined(playing[0], stopped[0]);
     // No click: a fade, not a cut from 0.5 to 0.
-    CHECK(largest_step(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(stopped[0][0] < 0.5f);
     CHECK(silent(stopped[0], silent_after, 2000));
     CHECK(silent(stopped[1], silent_after, 2000));
@@ -279,7 +264,7 @@ TEST_CASE("Removing the playing clip fades it out without a click", "[engine][RT
     const float largest_fade_step = 0.5f / static_cast<float>(fade_frames) * 1.01f;
     for (std::size_t c = 0; c < 2; ++c) {
         const auto played = joined(before[c], after[c]);
-        CHECK(largest_step(played, 999, 3000) <= largest_fade_step);
+        CHECK(largest_step_within(played, 999, 3000) <= largest_fade_step);
         CHECK(silent(after[c], silent_after, 2000));
     }
     CHECK(std::abs(after[0][0]) > 0.4f); // it fades, rather than vanishing at once
@@ -315,7 +300,7 @@ TEST_CASE("Transport Stop stops every clip; they stay stopped on Play", "[engine
 
     REQUIRE(grid.engine.transport().stop());
     const auto stopped = renderer.render(1000);
-    CHECK(largest_step(joined(before[0], stopped[0]), 999, 2000)
+    CHECK(largest_step_within(joined(before[0], stopped[0]), 999, 2000)
           <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(silent(stopped[0], silent_after, 1000));
     CHECK_FALSE(grid.engine.playback(grid.track).clip.has_value());

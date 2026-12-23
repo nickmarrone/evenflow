@@ -8,6 +8,7 @@
 
 #include "../engine/midi_bytes.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
 
@@ -43,12 +44,14 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::MidiTrackBytes;
+using evenflow::test::TempFolder;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
 using evenflow::test::midi_file_bytes;
-using evenflow::test::MidiTrackBytes;
 using evenflow::test::problems_of;
-using evenflow::test::TempFolder;
+using evenflow::test::recorder_effect;
+using evenflow::test::silent;
 using namespace std::chrono_literals;
 
 namespace {
@@ -80,8 +83,6 @@ PluginInfo recorder(tp::Format format = tp::Format::clap)
     return found_plugin(tp::Kind::recorder_instrument, format);
 }
 PluginInfo other_instrument() { return found_plugin(tp::Kind::crash); }
-PluginInfo recorder_effect() { return found_plugin(tp::Kind::recorder_effect); }
-
 // Hosting with the test plugins installed, waiting `wait` at most per block.
 PluginHosting hosting(std::chrono::nanoseconds wait = 10s)
 {
@@ -269,13 +270,6 @@ std::set<std::int64_t> check_note_ids(const std::vector<Heard>& heard)
         left.insert(key);
     }
     return left;
-}
-
-bool silent(const std::vector<float>& samples, std::uint64_t from, std::uint64_t to)
-{
-    return std::all_of(samples.begin() + static_cast<std::ptrdiff_t>(from),
-                       samples.begin() + static_cast<std::ptrdiff_t>(to),
-                       [](float s) { return s == 0.0f; });
 }
 
 // The recorder instrument's sound `n` frames into a note: a sine.

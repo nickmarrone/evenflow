@@ -126,34 +126,34 @@ TEST_CASE("An envelope's settings are changed through their controls",
     const auto id = rig.envelope().id;
 
     // ENV-2: the times in seconds, the sustain level in percent.
-    const ControlSpec attack = ModulationModel::envelope_control(EnvelopeSetting::attack);
+    const ControlSpec attack = ModulationModel::setting_control(EnvelopeSetting::attack);
     CHECK(attack.min == 0.0);
     CHECK(attack.max == 60.0);
     CHECK(attack.unit == "s");
     CHECK(attack.default_value == Approx(0.005));
-    CHECK(ModulationModel::envelope_control(EnvelopeSetting::sustain).max == 100.0);
-    CHECK(ModulationModel::envelope_control(EnvelopeSetting::decay_curve).min == -100.0);
+    CHECK(ModulationModel::setting_control(EnvelopeSetting::sustain).max == 100.0);
+    CHECK(ModulationModel::setting_control(EnvelopeSetting::decay_curve).min == -100.0);
 
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::attack, 0.25).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::attack, 0.25).empty());
     CHECK(rig.envelope().settings().attack_s == 0.25);
     CHECK(rig.session.history().undo_name() == "Change Envelope Attack");
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::sustain, 50.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::sustain, 50.0).empty());
     CHECK(rig.envelope().settings().sustain == 0.5);
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::release_curve, -40.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::release_curve, -40.0).empty());
     CHECK(rig.envelope().settings().release_curve == Approx(-0.4));
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::velocity, 100.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::velocity, 100.0).empty());
     CHECK(rig.envelope().settings().velocity == 1.0);
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::level, 30.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::level, 30.0).empty());
     CHECK(rig.envelope().modulator.level == Approx(0.3));
     for (const auto setting : ModulationModel::envelope_settings) {
-        REQUIRE(rig.modulation.set_envelope(target, id, setting, 0.0).empty());
-        CHECK(ModulationModel::envelope_control_value(rig.envelope().modulator, setting) == 0.0);
+        REQUIRE(rig.modulation.change_setting(target, id, setting, 0.0).empty());
+        CHECK(ModulationModel::setting_value(rig.envelope().modulator, setting) == 0.0);
     }
     // Held to what there is.
-    REQUIRE(rig.modulation.set_envelope(target, id, EnvelopeSetting::delay, 500.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, id, EnvelopeSetting::delay, 500.0).empty());
     CHECK(rig.envelope().settings().delay_s == 60.0);
     CHECK_FALSE(
-        rig.modulation.set_envelope(target, id, EnvelopeSetting::delay, std::nan("")).empty());
+        rig.modulation.change_setting(target, id, EnvelopeSetting::delay, std::nan("")).empty());
 
     REQUIRE(rig.modulation.set_envelope_mode(target, id, EnvelopeMode::loop).empty());
     CHECK(rig.envelope().settings().mode == EnvelopeMode::loop);
@@ -165,7 +165,7 @@ TEST_CASE("An envelope's settings are changed through their controls",
     CHECK(rig.session.history().undo_name() == "Change Envelope Legato");
 
     // What is only an LFO's is refused, and does not end the app.
-    CHECK_FALSE(rig.modulation.set_lfo(target, id, ModulationModel::LfoSetting::shape, 0.0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, id, ModulationModel::LfoSetting::shape, 0.0).empty());
     CHECK_FALSE(rig.modulation.set_lfo_rate(target, id, 1.0).empty());
     CHECK_FALSE(rig.modulation.retrigger_lfo(target, id).empty());
 
@@ -174,7 +174,7 @@ TEST_CASE("An envelope's settings are changed through their controls",
     CHECK(rig.session.history().undo_name() == "Rename Envelope");
 
     REQUIRE(rig.modulation.remove_modulator(target, id).empty());
-    CHECK_FALSE(rig.modulation.set_envelope(target, id, EnvelopeSetting::attack, 1.0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, id, EnvelopeSetting::attack, 1.0).empty());
 }
 
 TEST_CASE("An envelope's trigger is picked from what can start it", "[app][MOD-21][UI-5]")
@@ -266,11 +266,11 @@ TEST_CASE("An envelope's settings are Destinations of other Sources", "[app][MOD
     const auto lfo = rig.modulation.view().lfos.at(0).id;
 
     rig.modulation.start_mapping(ModulationSource{envelope});
-    CHECK_FALSE(rig.modulation.click_envelope_setting(envelope, EnvelopeSetting::attack).empty());
+    CHECK_FALSE(rig.modulation.click_setting(envelope, EnvelopeSetting::attack).empty());
     CHECK_FALSE(rig.modulation.mapping());
 
     rig.modulation.start_mapping(ModulationSource{lfo});
-    REQUIRE(rig.modulation.click_envelope_setting(envelope, EnvelopeSetting::decay).empty());
+    REQUIRE(rig.modulation.click_setting(envelope, EnvelopeSetting::decay).empty());
     const auto& amount = rig.session.project().amounts().back();
     CHECK(amount.destination
           == evenflow::engine::ModulationDestination{evenflow::engine::ModulatorSettingDestination{

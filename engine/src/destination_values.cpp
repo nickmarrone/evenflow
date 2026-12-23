@@ -885,7 +885,7 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
             ModulationTime own = time;
             own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
             source.sequencer->start_block(own);
-            run_sequencer(source, raw_.data(), frames);
+            run_player(source, *source.sequencer, *source.sequencer_settings, raw_.data(), frames);
         } else if (source.random) {
             // What is synced has no trigger but the transport.
             ModulationTime own = time;
@@ -893,17 +893,17 @@ void DestinationValues::run(Source& source, std::size_t frames, const Modulation
                          && (source.random_settings->synced
                              || source.trigger.kind == TriggerKind::transport);
             source.random->start_block(own, ramp_frames);
-            run_random(source, raw_.data(), frames);
+            run_player(source, *source.random, *source.random_settings, raw_.data(), frames);
         } else if (source.lfo) {
             // Only the transport starts it from where it would be if it had not
             // run before (MOD-21).
             ModulationTime own = time;
             own.starts = own.starts && source.trigger.kind == TriggerKind::transport;
             source.lfo->start_block(own, ramp_frames);
-            run_lfo(source, raw_.data(), frames);
+            run_player(source, *source.lfo, *source.settings, raw_.data(), frames);
         } else {
             source.envelope->start_block(time);
-            run_envelope(source, raw_.data(), frames);
+            run_player(source, *source.envelope, *source.envelope_settings, raw_.data(), frames);
         }
         const double low = source.unipolar ? 0.0 : -1.0;
         const auto level_at = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
@@ -968,51 +968,27 @@ void DestinationValues::run_between_presses(Source& source, std::size_t frames,
     source.press_count = 0;
 }
 
-void DestinationValues::run_lfo(Source& source, double* values, std::size_t frames) noexcept
-    EVENFLOW_REALTIME
+template <typename Player, typename Settings>
+void DestinationValues::run_player(Source& source, Player& player, const Settings& compiled,
+                                   double* values, std::size_t frames) noexcept EVENFLOW_REALTIME
 {
-    LfoPlayer& lfo = *source.lfo;
     const bool moves = std::ranges::any_of(
         source.links,
         [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
     if (!moves) {
-        lfo.change(*source.settings); // back to its own, where modulation stopped
+        player.change(compiled); // back to its own, where modulation stopped
     }
     run_between_presses(source, frames, moves ? setting_frames : frames,
                         [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
                             if (moves) {
-                                Lfo settings = *source.settings;
+                                Settings settings = compiled;
                                 for (const SettingLink& link : source.links) {
-                                    set_lfo_setting(settings, link.setting,
-                                                    setting_at(link, from));
+                                    set_modulator_setting(settings, link.setting,
+                                                          setting_at(link, from));
                                 }
-                                lfo.change(settings);
+                                player.change(settings);
                             }
-                            lfo.run({values + from, to - from});
-                        });
-}
-
-void DestinationValues::run_envelope(Source& source, double* values, std::size_t frames) noexcept
-    EVENFLOW_REALTIME
-{
-    EnvelopePlayer& envelope = *source.envelope;
-    const bool moves = std::ranges::any_of(
-        source.links,
-        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
-    if (!moves) {
-        envelope.change(*source.envelope_settings);
-    }
-    run_between_presses(source, frames, moves ? setting_frames : frames,
-                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
-                            if (moves) {
-                                Envelope settings = *source.envelope_settings;
-                                for (const SettingLink& link : source.links) {
-                                    set_envelope_setting(settings, link.setting,
-                                                         setting_at(link, from));
-                                }
-                                envelope.change(settings);
-                            }
-                            envelope.run({values + from, to - from});
+                            player.run({values + from, to - from});
                         });
 }
 
@@ -1049,56 +1025,6 @@ void DestinationValues::run_clips(Source& source, double* values, std::size_t fr
         source.by_clips = value + source.clips_leaving.next() * (source.clips_left - value);
         values[n] = source.by_clips;
     }
-}
-
-void DestinationValues::run_sequencer(Source& source, double* values, std::size_t frames) noexcept
-    EVENFLOW_REALTIME
-{
-    StepSequencerPlayer& sequencer = *source.sequencer;
-    const bool moves = std::ranges::any_of(
-        source.links,
-        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
-    if (!moves) {
-        sequencer.change(*source.sequencer_settings);
-    }
-    run_between_presses(source, frames, moves ? setting_frames : frames,
-                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
-                            if (moves) {
-                                StepSequencer settings = *source.sequencer_settings;
-                                for (const SettingLink& link : source.links) {
-                                    set_step_sequencer_setting(settings, link.setting,
-                                                               setting_at(link, from));
-                                }
-                                sequencer.change(settings);
-                            }
-                            for (std::size_t n = from; n < to; ++n) {
-                                values[n] = sequencer.next();
-                            }
-                        });
-}
-
-void DestinationValues::run_random(Source& source, double* values, std::size_t frames) noexcept
-    EVENFLOW_REALTIME
-{
-    RandomPlayer& random = *source.random;
-    const bool moves = std::ranges::any_of(
-        source.links,
-        [this](const SettingLink& link) noexcept EVENFLOW_REALTIME { return setting_moves(link); });
-    if (!moves) {
-        random.change(*source.random_settings);
-    }
-    run_between_presses(source, frames, moves ? setting_frames : frames,
-                        [&](std::size_t from, std::size_t to) noexcept EVENFLOW_REALTIME {
-                            if (moves) {
-                                RandomModulator settings = *source.random_settings;
-                                for (const SettingLink& link : source.links) {
-                                    set_random_setting(settings, link.setting,
-                                                       setting_at(link, from));
-                                }
-                                random.change(settings);
-                            }
-                            random.run({values + from, to - from});
-                        });
 }
 
 std::size_t DestinationValues::delay_frames(const Source& source, const Follower& settings) const
@@ -1187,38 +1113,23 @@ double DestinationValues::setting_for(const Source& source, std::size_t voice,
 void DestinationValues::set_copy(const Source& source, std::size_t voice, VoiceCopy& copy,
                                  std::size_t frame, bool moves) const noexcept EVENFLOW_REALTIME
 {
+    const auto set = [&](auto& player, auto settings) noexcept EVENFLOW_REALTIME {
+        if (moves) {
+            for (const SettingLink& link : source.links) {
+                set_modulator_setting(settings, link.setting,
+                                      setting_for(source, voice, link, frame));
+            }
+        }
+        player.change(settings);
+    };
     if (copy.lfo) {
-        Lfo settings = *source.settings;
-        for (const SettingLink& link : source.links) {
-            if (moves) {
-                set_lfo_setting(settings, link.setting, setting_for(source, voice, link, frame));
-            }
-        }
-        copy.lfo->change(settings);
+        set(*copy.lfo, *source.settings);
     } else if (copy.envelope) {
-        Envelope settings = *source.envelope_settings;
-        for (const SettingLink& link : source.links) {
-            if (moves) {
-                set_envelope_setting(settings, link.setting, setting_for(source, voice, link, frame));
-            }
-        }
-        copy.envelope->change(settings);
+        set(*copy.envelope, *source.envelope_settings);
     } else if (copy.sequencer) {
-        StepSequencer settings = *source.sequencer_settings;
-        for (const SettingLink& link : source.links) {
-            if (moves) {
-                set_step_sequencer_setting(settings, link.setting, setting_for(source, voice, link, frame));
-            }
-        }
-        copy.sequencer->change(settings);
+        set(*copy.sequencer, *source.sequencer_settings);
     } else if (copy.random) {
-        RandomModulator settings = *source.random_settings;
-        for (const SettingLink& link : source.links) {
-            if (moves) {
-                set_random_setting(settings, link.setting, setting_for(source, voice, link, frame));
-            }
-        }
-        copy.random->change(settings);
+        set(*copy.random, *source.random_settings);
     }
 }
 
@@ -1299,9 +1210,7 @@ void DestinationValues::run_copy(Source& source, std::size_t voice, std::size_t 
         } else if (copy.envelope) {
             copy.envelope->run(outputs);
         } else if (copy.sequencer) {
-            for (double& output : outputs) {
-                output = copy.sequencer->next();
-            }
+            copy.sequencer->run(outputs);
         } else if (copy.random) {
             copy.random->run(outputs);
         } else {
@@ -1443,7 +1352,7 @@ void DestinationValues::run_follower(Source& source, double* values, std::size_t
         if (moves) {
             settings = *source.follower_settings;
             for (const SettingLink& link : source.links) {
-                set_follower_setting(settings, link.setting, setting_at(link, from));
+                set_modulator_setting(settings, link.setting, setting_at(link, from));
             }
             follower.change(settings);
         }

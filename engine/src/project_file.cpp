@@ -220,17 +220,10 @@ void add_anchors(Value& value, const std::vector<Anchor>& all)
     }
 }
 
-Value clip_value(const AudioClip& clip, const Placed& placed)
+// What a clip of either kind has for its place in a Slot: how it looks and how it starts.
+template <class Clip>
+void add_launching(Value& value, const Clip& clip)
 {
-    Value value = Value::object();
-    value.add("id", id_value(clip.id));
-    add_place(value, placed);
-    value.add("name", Value::string(clip.name));
-    value.add("file", path_value(clip.file));
-    value.add("start", Value::integer(clip.start));
-    value.add("end", clip.end ? Value::integer(*clip.end) : Value{});
-    value.add("gain_db", decibels_value(clip.gain_db));
-    value.add("declick", Value::boolean(clip.declick));
     value.add("active", Value::boolean(clip.active));
     value.add("colour", colour_value(clip.colour));
     value.add("time_signature",
@@ -242,6 +235,20 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
         value.add("legato", Value::boolean(true));
     }
     add_next_action(value, clip.next_action);
+}
+
+Value clip_value(const AudioClip& clip, const Placed& placed)
+{
+    Value value = Value::object();
+    value.add("id", id_value(clip.id));
+    add_place(value, placed);
+    value.add("name", Value::string(clip.name));
+    value.add("file", path_value(clip.file));
+    value.add("start", Value::integer(clip.start));
+    value.add("end", clip.end ? Value::integer(*clip.end) : Value{});
+    value.add("gain_db", decibels_value(clip.gain_db));
+    value.add("declick", Value::boolean(clip.declick));
+    add_launching(value, clip);
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
                                                 ? "high_quality"
@@ -285,17 +292,7 @@ Value midi_clip_value(const MidiClip& clip, const Placed& placed)
     value.add("loop", Value::boolean(clip.loop));
     value.add("loop_start", tick_value(clip.loop_start));
     value.add("loop_length", tick_value(clip.loop_length));
-    value.add("active", Value::boolean(clip.active));
-    value.add("colour", colour_value(clip.colour));
-    value.add("time_signature",
-              clip.time_signature ? time_signature_value(*clip.time_signature) : Value{});
-    value.add("launch_quantization",
-              clip.launch_quantization ? quantization_value(*clip.launch_quantization) : Value{});
-    add_launch_mode(value, clip.launch_mode);
-    if (clip.legato) {
-        value.add("legato", Value::boolean(true));
-    }
-    add_next_action(value, clip.next_action);
+    add_launching(value, clip);
     Value& notes = value.add("notes", Value::array());
     for (const MidiNote& note : clip.notes) {
         Value& item = notes.push(Value::object(true));
@@ -2720,6 +2717,19 @@ private:
         return amount;
     }
 
+    // The reverse of add_launching().
+    template <class Clip>
+    static void read_launching(const Value& value, Clip& clip)
+    {
+        clip.active = boolean(value, "active");
+        clip.colour = colour(value, "colour");
+        clip.time_signature = time_signature(value, "time_signature");
+        clip.launch_quantization = quantization(value, "launch_quantization");
+        clip.launch_mode = launch_mode(value);
+        clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
+        clip.next_action = next_action(value);
+    }
+
     static MidiClip read_midi_clip(const Value& value, Ids& ids)
     {
         MidiClip clip;
@@ -2731,13 +2741,7 @@ private:
         clip.loop = boolean(value, "loop");
         clip.loop_start = optional_tick(value, "loop_start");
         clip.loop_length = optional_tick(value, "loop_length");
-        clip.active = boolean(value, "active");
-        clip.colour = colour(value, "colour");
-        clip.time_signature = time_signature(value, "time_signature");
-        clip.launch_quantization = quantization(value, "launch_quantization");
-        clip.launch_mode = launch_mode(value);
-        clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
-        clip.next_action = next_action(value);
+        read_launching(value, clip);
         if (clip.length <= 0) {
             invalid(member(value, "length"), "a clip's \"length\" must be above 0");
         }
@@ -2787,13 +2791,7 @@ private:
         }
         clip.gain_db = decibels(value, "gain_db", AudioClip::max_gain_db);
         clip.declick = boolean(value, "declick");
-        clip.active = boolean(value, "active");
-        clip.colour = colour(value, "colour");
-        clip.time_signature = time_signature(value, "time_signature");
-        clip.launch_quantization = quantization(value, "launch_quantization");
-        clip.launch_mode = launch_mode(value);
-        clip.legato = value.find("legato") != nullptr && boolean(value, "legato");
-        clip.next_action = next_action(value);
+        read_launching(value, clip);
         clip.stretch = boolean(value, "stretch");
         if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
             clip.stretch_mode = StretchMode::repitch;

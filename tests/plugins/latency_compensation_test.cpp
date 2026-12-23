@@ -5,7 +5,8 @@
 // report, and so do the Modulators (MOD-14). The latent effect's output is its
 // input, as late as it says.
 
-#include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
+#include "clip_session.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/effects.hpp>
@@ -29,11 +30,12 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
-using evenflow::test::float_wav_file;
+using evenflow::test::ClipSession;
+using evenflow::test::constant;
 using evenflow::test::found_plugin;
+using evenflow::test::largest_step;
 using evenflow::test::problems_of;
 using evenflow::test::same_bits;
-using evenflow::test::TempFolder;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -59,34 +61,10 @@ PluginHosting hosting()
 
 // Audio Tracks each playing the same clip from their first Slot; launches take
 // effect at once.
-struct Session {
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path(), 1};
-    Engine engine;
-    std::vector<TrackId> tracks;
-    std::vector<ClipId> clips;
-    std::filesystem::path file;
-
-    explicit Session(const std::vector<std::vector<float>>& clip)
+struct Session : ClipSession {
+    explicit Session(const std::vector<std::vector<float>>& clip) : ClipSession(clip)
     {
-        project.set_launch_quantization(LaunchQuantization::none());
-        file = sources.write("clip.wav", float_wav_file(48000, clip));
         engine.plugins().set_hosting(hosting());
-    }
-
-    TrackId add_track()
-    {
-        tracks.push_back(project.add_audio_track("track " + std::to_string(tracks.size())));
-        clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
-        return tracks.back();
-    }
-
-    void launch_all()
-    {
-        for (std::size_t t = 0; t < tracks.size(); ++t) {
-            REQUIRE(engine.launch_clip(tracks[t], clips[t]));
-        }
     }
 };
 
@@ -96,21 +74,6 @@ std::vector<float> delayed(const std::vector<float>& samples, std::size_t frames
     std::copy(samples.begin(), samples.end() - static_cast<std::ptrdiff_t>(frames),
               late.begin() + static_cast<std::ptrdiff_t>(frames));
     return late;
-}
-
-std::vector<std::vector<float>> constant(std::size_t frames, float value)
-{
-    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
-}
-
-// The largest step between two samples in a row.
-float largest_step(const std::vector<float>& samples)
-{
-    float largest = 0.0f;
-    for (std::size_t n = 1; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
 }
 
 // Where the sound begins.

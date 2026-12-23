@@ -3,6 +3,7 @@
 // Groups as the Project holds them, saves them and takes them back (GRP-1,
 // GRP-3). How they play is in tests/engine/group_playback_test.cpp.
 
+#include "reopened.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
@@ -42,11 +43,6 @@ Project new_project()
     return Project(std::filesystem::temp_directory_path(), 2);
 }
 
-Project reopened(const Project& project)
-{
-    return read_project_document(project_document(project), project.folder());
-}
-
 // The tracks in order, each after as many dots as there are Groups around it.
 std::vector<std::string> outline(const Project& project)
 {
@@ -63,6 +59,7 @@ std::vector<std::string> outline(const Project& project)
 }
 
 using Outline = std::vector<std::string>;
+using evenflow::test::reopened;
 
 // kick, Drums {snare, Hats {hat}}, bass
 struct Nested {

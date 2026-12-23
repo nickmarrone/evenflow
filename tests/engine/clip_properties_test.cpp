@@ -3,6 +3,7 @@
 // Clip region and properties (AUD-40, AUD-42, AUD-44..48), rendered offline
 // through the engine.
 
+#include "../support/samples.hpp"
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
 
@@ -32,8 +33,10 @@ using evenflow::engine::OfflineRenderer;
 using evenflow::engine::Project;
 using evenflow::engine::TimeSignature;
 using evenflow::engine::TrackId;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step_within;
+using evenflow::test::silent;
 
 namespace {
 
@@ -51,22 +54,6 @@ Samples ramp(std::size_t frames)
         samples[n] = static_cast<float>(n + 1) / 65536.0f;
     }
     return samples;
-}
-
-float largest_step(const Samples& samples, std::size_t from, std::size_t to)
-{
-    float largest = 0.0f;
-    for (std::size_t n = std::max<std::size_t>(from, 1); n < std::min(to, samples.size()); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
-}
-
-bool silent(const Samples& samples, std::size_t from, std::size_t to)
-{
-    return std::all_of(samples.begin() + static_cast<std::ptrdiff_t>(from),
-                       samples.begin() + static_cast<std::ptrdiff_t>(std::min(to, samples.size())),
-                       [](float sample) { return sample == 0.0f; });
 }
 
 Samples joined(const Samples& a, const Samples& b)
@@ -253,7 +240,7 @@ TEST_CASE("Gain changes on a playing clip are smooth and take effect at once",
     // Within one 64-frame block it has started to move...
     CHECK(after[0][63] < 0.5f);
     // ...with no step: no sample jumps more than the ramp's slope...
-    CHECK(largest_step(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     // ...and a fade later it has settled.
     const auto target = static_cast<float>(0.5 * std::pow(10.0, -12.0 / 20.0));
     CHECK(after[0][fade_frames + 64] == Catch::Approx(target).epsilon(1e-6));
@@ -280,7 +267,7 @@ TEST_CASE("Declick fades the clip in and out where it starts and ends inside the
     CHECK(played[0][3999 - fade_frames] == 0.5f);
     CHECK(played[0][3999] == 0.0f);
     CHECK(silent(played[0], 4000, 7000));
-    CHECK(largest_step(played[0], 0, 7000) <= 0.5f / length * 1.01f);
+    CHECK(largest_step_within(played[0], 0, 7000) <= 0.5f / length * 1.01f);
 }
 
 TEST_CASE("With declick off a clip starts and ends on its markers as stored", "[engine][AUD-44]")
@@ -359,7 +346,7 @@ TEST_CASE("Making a playing clip inactive fades it out", "[engine][AUD-46][AUD-4
     const auto after = renderer.render(2000);
 
     const auto both = joined(before[0], after[0]);
-    CHECK(largest_step(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 999, 3000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(after[0][0] < 0.5f);
     CHECK(silent(after[0], 480, 2000));
     CHECK_FALSE(grid.engine.playback(grid.track).clip.has_value());
@@ -398,7 +385,7 @@ TEST_CASE("Moving the end behind the play position fades the clip out", "[engine
     const auto after = renderer.render(2000);
 
     const auto both = joined(before[0], after[0]);
-    CHECK(largest_step(both, 4999, 7000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 4999, 7000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(after[0][0] < 0.5f);
     CHECK(silent(after[0], 480, 2000));
     CHECK_FALSE(grid.engine.playback(grid.track).clip.has_value());
@@ -418,7 +405,7 @@ TEST_CASE("Moving the end ahead of the position shortens the clip without a clic
     const auto after = renderer.render(3000);
 
     const auto both = joined(before[0], after[0]);
-    CHECK(largest_step(both, 4999, 8000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 4999, 8000) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(after[0][100] == 0.5f);
     CHECK(silent(after[0], 1000, 3000));
 }
@@ -439,7 +426,7 @@ TEST_CASE("Moving the end into the final fade of a playing clip does not step",
     const auto after = renderer.render(2000);
 
     const auto both = joined(before[0], after[0]);
-    CHECK(largest_step(both, 1, both.size()) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
+    CHECK(largest_step_within(both, 1, both.size()) <= 0.5f / static_cast<float>(fade_frames) * 1.01f);
     CHECK(after[0].back() == 0.5f);
 }
 

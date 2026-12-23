@@ -7,7 +7,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace evenflow::app {
@@ -60,12 +59,8 @@ public:
     [[nodiscard]] std::optional<MediaSearchOutcome> take_result();
 
 private:
-    struct State;
-
-    void join();
-
-    std::shared_ptr<State> state_;
-    std::thread thread_; // last: starts when everything above exists
+    struct Job;
+    std::unique_ptr<Job> job_;
 };
 
 } // namespace evenflow::app

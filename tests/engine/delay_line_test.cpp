@@ -2,6 +2,8 @@
 
 // The delay that latency compensation puts on a path (LAT-1, LAT-2).
 
+#include "../support/samples.hpp"
+
 #include <evenflow/engine/delay_line.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,6 +15,8 @@
 #include <vector>
 
 using evenflow::engine::DelayLine;
+using evenflow::test::largest_step;
+using evenflow::test::silent;
 
 namespace {
 
@@ -35,16 +39,6 @@ std::vector<double> through(DelayLine<1>& line, std::vector<double> sound, std::
         line.process({sound.data() + done}, std::min(block, sound.size() - done), fade);
     }
     return sound;
-}
-
-double largest_step(std::span<const double> sound, double before)
-{
-    double largest = 0.0;
-    for (const double sample : sound) {
-        largest = std::max(largest, std::abs(sample - before));
-        before = sample;
-    }
-    return largest;
 }
 
 } // namespace

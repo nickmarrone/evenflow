@@ -5,6 +5,7 @@
 // tests of where the mix sends them: what each output settles at tells which tracks
 // are heard there, and how many times.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -132,17 +133,6 @@ inline bool near(const std::vector<double>& played, const std::vector<double>& e
         }
     }
     return true;
-}
-
-// The largest step between two samples in a row, the first after `before`.
-inline float largest_step(const std::vector<float>& samples, float before)
-{
-    float largest = 0.0f;
-    for (const float sample : samples) {
-        largest = std::max(largest, std::abs(sample - before));
-        before = sample;
-    }
-    return largest;
 }
 
 } // namespace evenflow::test

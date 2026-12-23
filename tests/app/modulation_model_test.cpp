@@ -554,21 +554,21 @@ TEST_CASE("An LFO's settings can be changed",
     REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::triangle).empty());
     CHECK(shown().waveform == LfoWaveform::triangle);
     CHECK(rig.session.history().undo_name() == "Change LFO Waveform");
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, -50.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, -50.0).empty());
     CHECK(shown().shape == -0.5);
     CHECK(rig.session.history().undo_name() == "Change LFO Shape");
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 8).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 8).empty());
     CHECK(shown().steps == 8);
     CHECK(rig.session.history().undo_name() == "Change LFO Steps");
 
     for (const auto setting :
          {LfoSetting::jitter, LfoSetting::smooth, LfoSetting::level, LfoSetting::bias,
           LfoSetting::phase}) {
-        REQUIRE(rig.modulation.set_lfo(target, lfo, setting, 25.0).empty());
-        CHECK(ModulationModel::lfo_control_value(rig.modulation.view().lfos.at(0).modulator, setting)
+        REQUIRE(rig.modulation.change_setting(target, lfo, setting, 25.0).empty());
+        CHECK(ModulationModel::setting_value(rig.modulation.view().lfos.at(0).modulator, setting)
               == 25.0);
         CHECK(rig.session.history().undo_name()
-              == "Change LFO " + ModulationModel::lfo_setting_name(setting));
+              == "Change LFO " + ModulationModel::setting_name(setting));
     }
     CHECK(shown().jitter == 0.25);
     CHECK(shown().smooth == 0.25);
@@ -583,12 +583,12 @@ TEST_CASE("An LFO's settings can be changed",
     CHECK(rig.session.history().undo_name() == "Release LFO");
 
     // Held to what there is.
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 700.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 700.0).empty());
     CHECK(shown().shape == 1.0);
-    CHECK_FALSE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, std::nan("")).empty());
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 100).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, std::nan("")).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 100).empty());
     CHECK(shown().steps == 24);
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 1).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 1).empty());
     CHECK(shown().steps == 0);
 
     // What is set already is no step of the history.
@@ -597,8 +597,8 @@ TEST_CASE("An LFO's settings can be changed",
 
     REQUIRE(rig.modulation.remove_lfo(target, lfo).empty());
     CHECK_FALSE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::sine).empty());
-    CHECK_FALSE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 0.0).empty());
-    CHECK_FALSE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 0.0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 0).empty());
 }
 
 TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
@@ -611,19 +611,19 @@ TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
     const auto lfo = rig.modulation.view().lfos.at(0).id;
     CHECK(takes_shape(shown().waveform));
     CHECK(takes_steps(shown().waveform));
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 50.0).empty());
-    REQUIRE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 4).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 50.0).empty());
+    REQUIRE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 4).empty());
 
     REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::square).empty());
     CHECK(takes_shape(shown().waveform));
     CHECK_FALSE(takes_steps(shown().waveform));
-    CHECK(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 25.0).empty());
-    CHECK_FALSE(rig.modulation.set_lfo(target, lfo, LfoSetting::steps, 5).empty());
+    CHECK(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 25.0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::steps, 5).empty());
 
     REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::random).empty());
     CHECK_FALSE(takes_shape(shown().waveform));
     CHECK_FALSE(takes_steps(shown().waveform));
-    CHECK_FALSE(rig.modulation.set_lfo(target, lfo, LfoSetting::shape, 0.0).empty());
+    CHECK_FALSE(rig.modulation.change_setting(target, lfo, LfoSetting::shape, 0.0).empty());
 
     // They are there again with a waveform that takes them.
     REQUIRE(rig.modulation.set_lfo_waveform(target, lfo, LfoWaveform::ramp_up).empty());
@@ -634,7 +634,7 @@ TEST_CASE("An LFO offers shape and steps only where its waveform takes them",
 TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO-6][UI-21]")
 {
     const auto control = [](LfoSetting setting) {
-        return ControlModel(ModulationModel::lfo_control(setting));
+        return ControlModel(ModulationModel::setting_control(setting));
     };
     for (const auto setting : {LfoSetting::shape, LfoSetting::bias}) {
         CHECK(control(setting).spec().min == -100.0);
@@ -656,7 +656,7 @@ TEST_CASE("The LFO's controls go by their conventions", "[app][LFO-4][LFO-5][LFO
 
     const ControlModel steps = control(LfoSetting::steps);
     CHECK(steps.display() == "Off");
-    CHECK(steps.display(ModulationModel::lfo_control_value(evenflow::engine::Modulator{.kind = evenflow::engine::Lfo{.steps = 2}},
+    CHECK(steps.display(ModulationModel::setting_value(evenflow::engine::Modulator{.kind = evenflow::engine::Lfo{.steps = 2}},
                                                                  LfoSetting::steps)) == "2");
     CHECK(steps.display(steps.spec().max) == "24");
 
@@ -1451,7 +1451,7 @@ TEST_CASE("A per-voice Source says it is per voice on the setting of another per
     const ModulationSource velocity = rig.modulation.view().notes.at(0).source;
     rig.modulation.start_mapping(velocity);
     REQUIRE(
-        rig.modulation.click_lfo_setting(lfo, ModulationModel::LfoSetting::level).empty());
+        rig.modulation.click_setting(lfo, ModulationModel::LfoSetting::level).empty());
     // The LFO is one for all notes until it is switched.
     CHECK(rig.modulation.view().amounts.at(0).voices == "Mono");
     REQUIRE(rig.modulation.set_per_voice(target, lfo, true).empty());

@@ -3,6 +3,7 @@
 // The effects on Main, as the Project holds them, saves them and takes them
 // back (MIX-7, TRK-1). How they play is in tests/plugins/main_effects_playback_test.cpp.
 
+#include "reopened.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
@@ -19,6 +20,7 @@
 
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
+using evenflow::test::reopened;
 
 namespace {
 
@@ -45,11 +47,6 @@ std::vector<std::string> names_of(const Project& project)
         names.push_back(effect->name);
     }
     return names;
-}
-
-Project reopened(const Project& project)
-{
-    return read_project_document(project_document(project), project.folder());
 }
 
 } // namespace

@@ -3,6 +3,7 @@
 // Returns and Sends as the Project holds them, saves them and takes them back
 // (SEND-1..4). How they play is in tests/engine/return_playback_test.cpp.
 
+#include "reopened.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
@@ -39,12 +40,8 @@ PluginInfo plugin(std::string id, std::string feature = "audio-effect")
     return info;
 }
 
-Project reopened(const Project& project)
-{
-    return read_project_document(project_document(project), project.folder());
-}
-
 using Names = std::vector<std::string>;
+using evenflow::test::reopened;
 
 Names names(const Project& project)
 {

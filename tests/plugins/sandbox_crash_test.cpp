@@ -6,6 +6,7 @@
 // the plugins the repo's own, one of which crashes when told to (TEST-5).
 
 #include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
 #include "playback_support.hpp"
 #include "plugin_state_support.hpp"
 #include "process_support.hpp"
@@ -34,12 +35,14 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
+using evenflow::test::TempFolder;
 using evenflow::test::float_wav_file;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
 using evenflow::test::problems_of;
+using evenflow::test::recorder_effect;
 using evenflow::test::same_bits;
-using evenflow::test::TempFolder;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using evenflow::test::plugin_state::gain_of;
 using evenflow::test::plugin_state::write_state_file;
@@ -60,11 +63,6 @@ PluginHosting hosting(SandboxMode mode, std::chrono::nanoseconds wait = 10s,
                          .wait = wait,
                          .loading = loading,
                          .sandbox_mode = mode};
-}
-
-bool silent(const std::vector<float>& samples)
-{
-    return std::ranges::all_of(samples, [](float s) { return s == 0.0f; });
 }
 
 // Two Audio Tracks playing a clip of `seconds` once, hard left and hard right, and a MIDI

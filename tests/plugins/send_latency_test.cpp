@@ -7,7 +7,8 @@
 // loops leave behind, are in latency_compensation_test.cpp; Groups alone in
 // group_effects_playback_test.cpp.
 
-#include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
+#include "clip_session.hpp"
 #include "playback_support.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -30,10 +31,14 @@
 
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
-using evenflow::test::float_wav_file;
+using evenflow::test::ClipSession;
+using evenflow::test::constant;
 using evenflow::test::found_plugin;
+using evenflow::test::heard_at;
+using evenflow::test::largest_step;
 using evenflow::test::problems_of;
-using evenflow::test::TempFolder;
+using evenflow::test::same_sound;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -53,14 +58,7 @@ PluginInfo latent_effect()
 // to Main, one through two Groups, and one only through a Return; the last one is in
 // a Group that sends to another Return, and that to the first. Launches take effect
 // at once.
-struct Session {
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path(), 1};
-    Engine engine;
-    std::filesystem::path file;
-    std::vector<TrackId> tracks;
-    std::vector<ClipId> clips;
+struct Session : ClipSession {
     TrackId direct{};
     TrackId outer{};
     TrackId inner{};
@@ -71,14 +69,12 @@ struct Session {
     TrackId first{};
     TrackId second{};
 
-    explicit Session(const std::vector<std::vector<float>>& clip)
+    explicit Session(const std::vector<std::vector<float>>& clip) : ClipSession(clip)
     {
-        project.set_launch_quantization(LaunchQuantization::none());
         engine.plugins().set_hosting(PluginHosting{.sandbox = EVENFLOW_SANDBOX,
                                                    .plugins = {latent_effect()},
                                                    .wait = 10s,
                                                    .loading = PluginLoading::blocking});
-        file = sources.write("clip.wav", float_wav_file(48000, clip));
         direct = add_track(0.25);
         outer = project.add_group("outer");
         inner = project.add_group("inner");
@@ -97,13 +93,6 @@ struct Session {
         project.set_send_level(first, second, -6.0);
     }
 
-    TrackId add_track(double pan)
-    {
-        tracks.push_back(project.add_audio_track("track " + std::to_string(tracks.size())));
-        clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
-        project.set_track_pan(tracks.back(), pan);
-        return tracks.back();
-    }
     // Its sound goes nowhere else.
     void send_only(TrackId from, TrackId to)
     {
@@ -119,26 +108,11 @@ struct Session {
         }
         return last;
     }
-    void launch_all()
-    {
-        for (std::size_t n = 0; n < tracks.size(); ++n) {
-            REQUIRE(engine.launch_clip(tracks[n], clips[n]));
-        }
-    }
-    // All from the start.
     RenderedChannels play(std::size_t frames, const AudioFormat& format = stereo)
     {
-        OfflineRenderer renderer(engine, format);
-        engine.update(project);
-        launch_all();
-        return renderer.render(frames);
+        return ClipSession::play(frames, format);
     }
 };
-
-std::vector<std::vector<float>> constant(std::size_t frames, float value)
-{
-    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
-}
 
 // A clip that is silent but for one frame.
 std::vector<std::vector<float>> impulse(std::size_t at)
@@ -146,40 +120,6 @@ std::vector<std::vector<float>> impulse(std::size_t at)
     std::vector<std::vector<float>> clip = constant(at + 1, 0.0f);
     clip[0][at] = clip[1][at] = 0.5f;
     return clip;
-}
-
-// Whether `late` is `samples`, `frames` later, from its frame `from` on, but for the
-// rounding to 32 bits on the way through a plugin.
-bool same_sound(const std::vector<float>& late, const std::vector<float>& samples,
-                std::size_t frames, std::size_t from = 0)
-{
-    for (std::size_t n = from; n < late.size(); ++n) {
-        if (std::abs(late[n] - (n < frames ? 0.0f : samples[n - frames])) > 2.0e-6f) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// The frames that are not silent.
-std::vector<std::size_t> heard_at(const std::vector<float>& samples)
-{
-    std::vector<std::size_t> frames;
-    for (std::size_t n = 0; n < samples.size(); ++n) {
-        if (samples[n] != 0.0f) {
-            frames.push_back(n);
-        }
-    }
-    return frames;
-}
-
-float largest_step(const std::vector<float>& samples)
-{
-    float largest = 0.0f;
-    for (std::size_t n = 1; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
 }
 
 void append(RenderedChannels& to, const RenderedChannels& more)
@@ -317,8 +257,8 @@ TEST_CASE("A plugin that changes its latency while it plays lines up every way a
     const std::size_t total = where == 3 ? changed + latency : std::max(changed, latency);
     CHECK(session.engine.compensated_latency() == total);
     const RenderedChannels dry = Session(clip).play(mix[0].size());
-    CHECK(same_sound(mix[0], dry[0], total, settled));
-    CHECK(same_sound(mix[1], dry[1], total, settled));
+    CHECK(same_sound(mix[0], dry[0], total, 1.0f, settled));
+    CHECK(same_sound(mix[1], dry[1], total, 1.0f, settled));
 }
 
 TEST_CASE("What modulates a track's strip is in time with its sound in each Send",

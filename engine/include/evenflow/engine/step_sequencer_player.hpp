@@ -10,6 +10,7 @@
 #include <evenflow/engine/step_sequencer.hpp>
 
 #include <cstdint>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -25,6 +26,8 @@ public:
     void start_block(const ModulationTime& time) noexcept EVENFLOW_REALTIME;
     // The output for the next frame, from -1 to +1.
     [[nodiscard]] double next() noexcept EVENFLOW_REALTIME;
+    // The same for as many frames as `outputs` has.
+    void run(std::span<double> outputs) noexcept EVENFLOW_REALTIME;
 
     // Runs on from the next frame with these settings, which modulation moves
     // (MOD-19).

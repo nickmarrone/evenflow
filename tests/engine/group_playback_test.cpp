@@ -5,6 +5,7 @@
 // from one to another is not heard as a click. How the Project holds them is in
 // group_test.cpp; their effects are in tests/plugins/group_effects_playback_test.cpp.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/engine.hpp>
@@ -30,8 +31,9 @@
 
 using Catch::Approx;
 using namespace evenflow::engine;
-using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::float_wav_file;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -121,17 +123,6 @@ std::vector<float> rounded(const std::vector<double>& samples)
         narrow.push_back(static_cast<float>(sample));
     }
     return narrow;
-}
-
-// The largest step between two samples in a row, the first after `before`.
-float largest_step(const std::vector<float>& samples, float before)
-{
-    float largest = 0.0f;
-    for (const float sample : samples) {
-        largest = std::max(largest, std::abs(sample - before));
-        before = sample;
-    }
-    return largest;
 }
 
 } // namespace

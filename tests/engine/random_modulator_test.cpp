@@ -3,6 +3,7 @@
 // The random Modulator (RND-1 to RND-8): how each Character moves, synced to the
 // transport or running freely, and what stays the same when it is played again.
 
+#include "../support/samples.hpp"
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/project.hpp>
@@ -28,6 +29,7 @@ using Catch::Approx;
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using evenflow::test::TempFolder;
+using evenflow::test::largest_step;
 
 namespace {
 
@@ -80,21 +82,6 @@ std::vector<double> from_start(const RandomModulator& settings, std::size_t fram
     return run(player, frames, at);
 }
 
-double largest_step(const std::vector<double>& values, double before)
-{
-    double largest = 0.0;
-    for (const double value : values) {
-        largest = std::max(largest, std::abs(value - before));
-        before = value;
-    }
-    return largest;
-}
-
-double largest_step(const std::vector<double>& values)
-{
-    return largest_step(values, values.front());
-}
-
 bool within_range(const std::vector<double>& values)
 {
     return std::ranges::all_of(values, [](double v) { return v >= -1.0 && v <= 1.0; });
@@ -145,9 +132,9 @@ TEST_CASE("A random Modulator's settings are checked and set by modulation",
         CAPTURE(n);
         const EffectSetting& setting = modulator_settings(modulator.kind)[n];
         CHECK(modulator_setting(modulator, n) == Approx(setting.initial));
-        set_random_setting(*modulator.random(), n, 1.0e9);
+        set_modulator_setting(*modulator.random(), n, 1.0e9);
         CHECK(modulator_setting(modulator, n) == Approx(setting.max));
-        set_random_setting(*modulator.random(), n, std::numeric_limits<double>::quiet_NaN());
+        set_modulator_setting(*modulator.random(), n, std::numeric_limits<double>::quiet_NaN());
         CHECK(modulator_setting(modulator, n) == Approx(setting.min));
     }
 }

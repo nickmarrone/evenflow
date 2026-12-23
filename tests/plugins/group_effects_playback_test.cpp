@@ -5,7 +5,8 @@
 // compensated there (LAT-1). Groups without effects are in
 // tests/engine/group_playback_test.cpp.
 
-#include "../engine/wav_writer.hpp"
+#include "../support/samples.hpp"
+#include "clip_session.hpp"
 #include "playback_support.hpp"
 #include "process_support.hpp"
 
@@ -34,12 +35,17 @@
 using namespace evenflow::engine;
 namespace tp = evenflow::test_plugins;
 using Catch::Approx;
-using evenflow::test::float_wav_file;
+using evenflow::test::ClipSession;
+using evenflow::test::constant;
 using evenflow::test::found_plugin;
 using evenflow::test::kill_process;
+using evenflow::test::largest_step;
+using evenflow::test::largest_step_within;
 using evenflow::test::problems_of;
+using evenflow::test::recorder_effect;
 using evenflow::test::same_bits;
-using evenflow::test::TempFolder;
+using evenflow::test::same_sound;
+using evenflow::test::silent;
 using evenflow::test::test_clip;
 using namespace std::chrono_literals;
 
@@ -49,11 +55,6 @@ constexpr std::size_t block = 512;
 // What the latent effect reports unless told otherwise.
 constexpr std::size_t latency = 256;
 const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = block, .output_channels = 2};
-
-PluginInfo recorder_effect(tp::Format format = tp::Format::clap)
-{
-    return found_plugin(tp::Kind::recorder_effect, format);
-}
 
 PluginInfo latent_effect()
 {
@@ -83,38 +84,23 @@ std::vector<std::int64_t> processes_of(const tp::ScopedLog& log, tp::Format form
     return processes;
 }
 
-bool silent(const std::vector<float>& samples)
-{
-    return std::all_of(samples.begin(), samples.end(), [](float s) { return s == 0.0f; });
-}
-
 // Four Audio Tracks, each playing the same clip with a pan of its own: one in no
 // Group, one in `outer` and two in `inner`, which is in `outer`. Launches take
 // effect at once.
-struct Session {
-    TempFolder sources;
-    TempFolder folder;
-    Project project{folder.path(), 1};
-    Engine engine;
+struct Session : ClipSession {
     TrackId alone{};
     TrackId outer{};
     TrackId in_outer{};
     TrackId inner{};
     TrackId in_inner{};
-    std::vector<TrackId> tracks;
-    std::vector<ClipId> clips;
 
-    explicit Session(const std::vector<std::vector<float>>& clip)
+    explicit Session(const std::vector<std::vector<float>>& clip) : ClipSession(clip)
     {
-        project.set_launch_quantization(LaunchQuantization::none());
         engine.plugins().set_hosting(hosting());
-        const auto file = sources.write("clip.wav", float_wav_file(48000, clip));
         const auto add = [&](std::optional<TrackId> group, double pan) {
-            tracks.push_back(project.add_audio_track("track"));
-            clips.push_back(project.import_audio_clip(tracks.back(), 0, file).id);
-            project.set_track_group(tracks.back(), group);
-            project.set_track_pan(tracks.back(), pan);
-            return tracks.back();
+            const TrackId track = add_track(pan);
+            project.set_track_group(track, group);
+            return track;
         };
         alone = add({}, 0.25);
         outer = project.add_group("outer");
@@ -125,51 +111,13 @@ struct Session {
         (void)add(inner, -0.125);
     }
 
-    void launch_all()
-    {
-        for (std::size_t n = 0; n < tracks.size(); ++n) {
-            REQUIRE(engine.launch_clip(tracks[n], clips[n]));
-        }
-    }
-
-    // All from the start.
     RenderedChannels play(std::size_t frames, std::uint32_t block_frames = block)
     {
-        OfflineRenderer renderer(engine, {.sample_rate = 48000.0,
+        return ClipSession::play(frames, {.sample_rate = 48000.0,
                                           .max_block_frames = block_frames,
                                           .output_channels = 2});
-        engine.update(project);
-        launch_all();
-        return renderer.render(frames);
     }
 };
-
-std::vector<std::vector<float>> constant(std::size_t frames, float value)
-{
-    return {std::vector<float>(frames, value), std::vector<float>(frames, value)};
-}
-
-// Whether `late` is `samples`, `frames` later, but for the rounding to 32 bits on
-// the way through a plugin.
-bool same_sound(const std::vector<float>& late, const std::vector<float>& samples,
-                std::size_t frames = 0)
-{
-    for (std::size_t n = 0; n < late.size(); ++n) {
-        if (std::abs(late[n] - (n < frames ? 0.0f : samples[n - frames])) > 2.0e-6f) {
-            return false;
-        }
-    }
-    return true;
-}
-
-float largest_step(const std::vector<float>& samples, std::size_t from = 1)
-{
-    float largest = 0.0f;
-    for (std::size_t n = from; n < samples.size(); ++n) {
-        largest = std::max(largest, std::abs(samples[n] - samples[n - 1]));
-    }
-    return largest;
-}
 
 } // namespace
 
@@ -295,7 +243,7 @@ TEST_CASE("An LFO moves what is on a Group in time with the audio there",
         return session.play(frames, latency)[0];
     };
     const std::vector<float> on_time = play(0);
-    REQUIRE(largest_step(on_time, 2 * latency) > 0.0f); // it moves
+    REQUIRE(largest_step_within(on_time, 2 * latency, on_time.size()) > 0.0f); // it moves
     CHECK(same_sound(play(1), on_time, latency));
 }
 
@@ -335,7 +283,7 @@ TEST_CASE("Edits around a Group's effects while it plays make no click",
     heard.insert(heard.end(), after.begin(), after.end());
     CHECK(after.back() > 0.1f);
     CHECK((after.back() == Approx(before).epsilon(1.0e-5)) == same_level);
-    CHECK(largest_step(heard, 4 * block) < 0.02f);
+    CHECK(largest_step_within(heard, 4 * block, heard.size()) < 0.02f);
 }
 
 TEST_CASE("Plugins late on a track, a Group and Main share a bounded wait in a block",
