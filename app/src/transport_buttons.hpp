@@ -82,6 +82,17 @@ private:
     }
 };
 
+// What is under the sign and the name of one that stays on.
+inline void paint_switch(juce::Graphics& g, juce::Rectangle<float> area, bool on)
+{
+    g.setColour(parts::to_juce(on ? look::ink : look::field));
+    g.fillRoundedRectangle(area, 3.0F);
+    if (!on) {
+        g.setColour(parts::to_juce(look::edge));
+        g.drawRoundedRectangle(area.reduced(0.5F), 3.0F, 1.0F);
+    }
+}
+
 // A jack and its name (UI-94).
 class PatchViewButton final : public juce::Button {
 public:
@@ -92,12 +103,7 @@ private:
     {
         const bool on = getToggleState();
         const auto area = getLocalBounds().toFloat();
-        g.setColour(parts::to_juce(on ? look::ink : look::field));
-        g.fillRoundedRectangle(area, 3.0F);
-        if (!on) {
-            g.setColour(parts::to_juce(look::edge));
-            g.drawRoundedRectangle(area.reduced(0.5F), 3.0F, 1.0F);
-        }
+        paint_switch(g, area, on);
         const auto jack = juce::Rectangle<float>(16.0F, 16.0F).withCentre({16.0F, area.getCentreY()});
         g.setColour(parts::to_juce(on ? look::edge : look::nickel));
         g.fillEllipse(jack);
@@ -120,12 +126,7 @@ private:
     {
         const bool on = getToggleState();
         const auto area = getLocalBounds().toFloat();
-        g.setColour(parts::to_juce(on ? look::ink : look::field));
-        g.fillRoundedRectangle(area, 3.0F);
-        if (!on) {
-            g.setColour(parts::to_juce(look::edge));
-            g.drawRoundedRectangle(area.reduced(0.5F), 3.0F, 1.0F);
-        }
+        paint_switch(g, area, on);
         g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
         const float y = area.getCentreY();
         g.fillRoundedRectangle(9.0F, y - 1.0F, 14.0F, 10.0F, 1.0F);

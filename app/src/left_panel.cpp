@@ -7,6 +7,7 @@
 #include "painted_parts.hpp"
 #include "parts.hpp"
 #include "source_tags.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 
@@ -33,11 +34,6 @@ constexpr int jack_width = 26;
 constexpr float tag_width = 30.0F;
 constexpr float picture_width = 46.0F;
 constexpr std::size_t picture_points = 46; // 4.6 seconds
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 juce::String volts_text(double volts)
 {

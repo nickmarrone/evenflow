@@ -31,10 +31,7 @@ double value_of(const StepSequencer& sequencer, std::uint64_t played,
 
 void check_settings(const StepSequencer& sequencer)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
-    StepSequencer::describe(sequencer, limits);
+    detail::check_for_project(sequencer);
 }
 
 int step_played(const StepSequencer& sequencer, std::uint64_t played,

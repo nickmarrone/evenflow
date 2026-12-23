@@ -6,6 +6,7 @@
 #include "keyboard_focus.hpp"
 #include "modulated_control.hpp"
 #include "named_row.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 
@@ -38,7 +39,7 @@ public:
         case Setting::Type::list:
             list_ = std::make_unique<WithControlMenu<ChoiceBox>>();
             for (std::size_t n = 0; n < setting.choices.size(); ++n) {
-                list_->addItem(juce::String::fromUTF8(setting.choices[n].c_str()),
+                list_->addItem(utf8(setting.choices[n]),
                                static_cast<int>(n) + 1);
             }
             list_->on_choice = [this] { tell(list_->getSelectedId() - 1, {}); };

@@ -773,12 +773,15 @@ bool Chain::plays_plugins() const noexcept EVENFLOW_REALTIME
 
 bool Chain::needs_rounds() const noexcept EVENFLOW_REALTIME
 {
-    return live_ && std::any_of(entries_.begin(), entries_.end(), [](const Entry& entry) {
-        const auto* const plugin = std::get_if<Plugin>(&entry);
-        const auto* const stack = std::get_if<StackNode>(&entry);
-        return (plugin != nullptr && !plugin->skipped())
-               || (stack != nullptr && needs_rounds(*stack));
-    });
+    return live_ && std::any_of(entries_.begin(), entries_.end(), takes_rounds);
+}
+
+bool Chain::takes_rounds(const Entry& entry) noexcept EVENFLOW_REALTIME
+{
+    const auto* const plugin = std::get_if<Plugin>(&entry);
+    const auto* const stack = std::get_if<StackNode>(&entry);
+    return (plugin != nullptr && !plugin->skipped())
+           || (stack != nullptr && needs_rounds(*stack));
 }
 
 bool Chain::needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME
@@ -1122,12 +1125,7 @@ void Chain::begin(const ChainBlock& block) noexcept EVENFLOW_REALTIME
     }
     // Up to the first that should run, whether it can or not: what comes after one
     // that is missing has silence to play on.
-    const auto first = std::find_if(entries_.begin(), entries_.end(), [](const Entry& entry) {
-        const auto* const plugin = std::get_if<Plugin>(&entry);
-        const auto* const stack = std::get_if<StackNode>(&entry);
-        return (plugin != nullptr && !plugin->skipped())
-               || (stack != nullptr && needs_rounds(*stack));
-    });
+    const auto first = std::find_if(entries_.begin(), entries_.end(), takes_rounds);
     run_effects_to(static_cast<std::size_t>(first - entries_.begin()));
     if (has_missing()) {
         fall_silent();

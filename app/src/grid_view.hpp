@@ -272,6 +272,8 @@ private:
     void import(Cell cell, const juce::File& file);
     void choose_file(Cell cell);
     void make_midi_clip(Cell cell);
+    // Whether what is dragged is a `kind`, and the pointer has left where it was pressed.
+    [[nodiscard]] bool goes_far_enough(Drag::Kind kind, const juce::MouseEvent& event) const;
     void end_drag();
     void finish_drag(juce::Point<int> point);
 

@@ -27,6 +27,7 @@ namespace evenflow::engine {
 namespace {
 
 using detail::fail;
+using detail::tag_is;
 
 std::uint32_t u16_at(const std::uint8_t* bytes) noexcept
 {
@@ -36,12 +37,6 @@ std::uint32_t u16_at(const std::uint8_t* bytes) noexcept
 std::uint32_t u32_at(const std::uint8_t* bytes) noexcept
 {
     return u16_at(bytes) | (u16_at(bytes + 2) << 16);
-}
-
-bool tag_is(const std::uint8_t* bytes, std::string_view tag) noexcept
-{
-    return std::equal(tag.begin(), tag.end(), bytes,
-                      [](char c, std::uint8_t b) { return static_cast<std::uint8_t>(c) == b; });
 }
 
 enum class Encoding : std::uint8_t { integer, floating_point };

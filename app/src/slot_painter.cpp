@@ -3,6 +3,7 @@
 #include "slot_painter.hpp"
 
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 #include <evenflow/app/slot_state.hpp>
@@ -12,11 +13,6 @@
 namespace evenflow::app::parts {
 
 namespace {
-
-juce::String text_of(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 void paint_dashed(juce::Graphics& g, juce::Rectangle<float> area, engine::Colour colour)
 {
@@ -193,10 +189,10 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
 
     if (large) {
         const juce::String soon =
-            text_of(!slot.stop_left.empty() ? slot.stop_left : slot.pending_left);
+            utf8(!slot.stop_left.empty() ? slot.stop_left : slot.pending_left);
         g.setColour(ink);
         g.setFont(font(group ? 18.0F : 22.0F, bold ? Weight::semi_bold : Weight::regular));
-        g.drawText(text_of(slot.name),
+        g.drawText(utf8(slot.name),
                    group ? area.withTrimmedLeft(28.0F).withTrimmedRight(4.0F)
                          : area.withTrimmedLeft(9.0F).withTrimmedRight(4.0F).withHeight(29.0F),
                    juce::Justification::centredLeft, true);
@@ -222,7 +218,7 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
     // What waits says how long, at the right; then the small signs, and the name in between.
     g.setColour(ink);
     auto text = area.withTrimmedLeft(state == SlotState::off ? 23.0F : 21.0F).withTrimmedRight(5.0F);
-    const juce::String left = text_of(!slot.stop_left.empty() ? slot.stop_left : slot.pending_left);
+    const juce::String left = utf8(!slot.stop_left.empty() ? slot.stop_left : slot.pending_left);
     if (left.isNotEmpty()) {
         const auto small = font(look::smallest_text, Weight::bold);
         g.setFont(small);
@@ -234,13 +230,13 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
         paint_reversed_sign(g, {text.getX(), middle});
         text.removeFromLeft(15.0F);
     }
-    const auto name = text_of(slot.name);
+    const auto name = utf8(slot.name);
     const auto lettering = font(look::usual_text, bold ? Weight::semi_bold : Weight::regular);
     if (slot.next_action && width_of(name, lettering) + 13.0F <= text.getWidth()) {
         const auto at = text.removeFromRight(13.0F);
         paint_next_sign(g, {at.getRight() - 9.0F, middle - 5.0F});
         // How soon, where that finds room too.
-        if (const auto soon = text_of(slot.next_left); soon.isNotEmpty() && left.isEmpty()) {
+        if (const auto soon = utf8(slot.next_left); soon.isNotEmpty() && left.isEmpty()) {
             const auto small = font(look::smallest_text);
             const float wide = width_of(soon, small) + 1.0F;
             if (width_of(name, lettering) + wide + 4.0F <= text.getWidth()) {

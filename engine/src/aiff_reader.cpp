@@ -33,12 +33,6 @@ std::uint32_t be32(const std::uint8_t* b) noexcept
     return (be16(b) << 16) | be16(b + 2);
 }
 
-bool tag_is(const std::uint8_t* b, std::string_view tag) noexcept
-{
-    return std::equal(tag.begin(), tag.end(), b,
-                      [](char c, std::uint8_t x) { return static_cast<std::uint8_t>(c) == x; });
-}
-
 // An 80-bit IEEE extended float: sign and 15-bit exponent, then a 64-bit
 // mantissa with an explicit leading bit.
 double extended_to_double(const std::uint8_t* b) noexcept

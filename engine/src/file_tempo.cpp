@@ -22,6 +22,8 @@
 
 #include <evenflow/engine/file_tempo.hpp>
 
+#include "audio_file_internal.hpp"
+
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
@@ -39,6 +41,8 @@
 
 namespace evenflow::engine {
 namespace {
+
+using detail::tag_is;
 
 // The most of a metadata block read into memory; pictures make some far
 // larger, and a tempo is never in one.
@@ -101,12 +105,6 @@ std::uint32_t syncsafe(const std::uint8_t* b) noexcept
 {
     return ((std::uint32_t{b[0]} & 0x7fu) << 21) | ((std::uint32_t{b[1]} & 0x7fu) << 14)
            | ((std::uint32_t{b[2]} & 0x7fu) << 7) | (std::uint32_t{b[3]} & 0x7fu);
-}
-
-bool tag_is(const std::uint8_t* b, std::string_view tag) noexcept
-{
-    return std::equal(tag.begin(), tag.end(), b,
-                      [](char c, std::uint8_t byte) { return static_cast<std::uint8_t>(c) == byte; });
 }
 
 // The number at the start of `text` (digits, optionally a '.' or ',' and more

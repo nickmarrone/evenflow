@@ -3,6 +3,7 @@
 #include "sounding_list.hpp"
 
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 
@@ -18,11 +19,6 @@ constexpr int row_step = 38;
 constexpr int more_height = 20;
 constexpr int button_width = 58;
 constexpr int inset = 7;
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 } // namespace
 

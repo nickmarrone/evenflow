@@ -1387,13 +1387,6 @@ std::string read_whole(const fs::path& file)
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-void notify(const DurableObserver& observer, DurableStep step, const fs::path& path)
-{
-    if (observer) {
-        observer(step, path);
-    }
-}
-
 // Writes `text` to `file` durably (PRJ-10); does nothing if `file` already
 // holds exactly `text`.
 void write_if_changed(const fs::path& file, const std::string& text,

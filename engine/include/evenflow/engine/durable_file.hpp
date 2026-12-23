@@ -37,6 +37,15 @@ enum class DurableStep
 // to look at the disk between steps; an empty observer is never called.
 using DurableObserver = std::function<void(DurableStep, const std::filesystem::path&)>;
 
+// Tells `observer`, if there is one.
+inline void notify(const DurableObserver& observer, DurableStep step,
+                   const std::filesystem::path& path)
+{
+    if (observer) {
+        observer(step, path);
+    }
+}
+
 // The name a file is written under before it replaces `file`: a hidden name
 // beside it in the same folder.
 [[nodiscard]] std::filesystem::path temporary_name_for(const std::filesystem::path& file);

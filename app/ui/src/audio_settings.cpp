@@ -4,6 +4,8 @@
 
 #include "settings_text.hpp"
 
+#include "plain_text.hpp"
+
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/metronome.hpp>
 #include <evenflow/engine/worker_pool.hpp>
@@ -20,16 +22,6 @@
 namespace evenflow::app {
 
 namespace {
-
-std::string trimmed(std::string_view text)
-{
-    const auto first = text.find_first_not_of(' ');
-    if (first == std::string_view::npos) {
-        return {};
-    }
-    const auto last = text.find_last_not_of(' ');
-    return std::string(text.substr(first, last - first + 1));
-}
 
 constexpr SettingsFormat file_format{"evenflow-audio-settings", 1, "audio settings"};
 
@@ -181,7 +173,7 @@ void ChannelLayout::set_count(std::size_t count, std::string_view prefix)
 
 bool ChannelLayout::rename_channel(std::size_t channel, std::string_view name)
 {
-    const std::string trimmed_name = trimmed(name);
+    const std::string trimmed_name(trimmed(name));
     if (channel >= names_.size() || trimmed_name.empty()
         || !name_is_free(trimmed_name, channel, static_cast<std::size_t>(-1))) {
         return false;
@@ -192,7 +184,7 @@ bool ChannelLayout::rename_channel(std::size_t channel, std::string_view name)
 
 bool ChannelLayout::rename_pair(std::size_t pair, std::string_view name)
 {
-    const std::string trimmed_name = trimmed(name);
+    const std::string trimmed_name(trimmed(name));
     if (pair >= pairs_.size() || trimmed_name.empty()
         || !name_is_free(trimmed_name, static_cast<std::size_t>(-1), pair)) {
         return false;
@@ -203,7 +195,7 @@ bool ChannelLayout::rename_pair(std::size_t pair, std::string_view name)
 
 bool ChannelLayout::make_pair(std::size_t left, std::size_t right, std::string_view name)
 {
-    const std::string trimmed_name = trimmed(name);
+    const std::string trimmed_name(trimmed(name));
     const std::size_t none = static_cast<std::size_t>(-1);
     if (left == right || left >= names_.size() || right >= names_.size() || is_paired(left)
         || is_paired(right) || is_cv(left) || is_cv(right)

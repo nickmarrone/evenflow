@@ -203,9 +203,7 @@ bool instrument_position_taken(const std::vector<Device>& devices) noexcept
 
 void check_settings(const Device& device)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
+    const auto limits = detail::project_limits();
     std::visit(
         [&limits](const auto& kind) {
             std::remove_cvref_t<decltype(kind)>::describe(kind, limits);

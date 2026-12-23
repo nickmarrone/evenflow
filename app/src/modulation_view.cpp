@@ -5,6 +5,7 @@
 #include "keyboard_focus.hpp"
 #include "parts.hpp"
 #include "preset_menu.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/look.hpp>
@@ -34,11 +35,6 @@ constexpr int row_pitch = 36;
 constexpr int titles_height = 18;
 constexpr int message_height = 22;
 constexpr int scroll_bar_width = 8;
-
-juce::String utf8(const std::string& text)
-{
-    return juce::String::fromUTF8(text.c_str());
-}
 
 template <class Views>
 auto selected_in(const Views& views, const ModulationModel::View& view)

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/plugin_catalog.hpp>
+
+#include "plain_text.hpp"
+
 #include <evenflow/engine/path_text.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -12,15 +14,6 @@
 namespace evenflow::app {
 
 namespace {
-
-std::string lower(std::string_view text)
-{
-    std::string result(text);
-    std::ranges::transform(result, result.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return result;
-}
 
 PluginChoice choice_of(const engine::PluginInfo& plugin)
 {

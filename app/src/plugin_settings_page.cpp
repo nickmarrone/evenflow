@@ -5,6 +5,7 @@
 #include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
+#include "track_text.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -115,7 +116,7 @@ private:
         const auto& model = page_.model_;
         header("Sandboxes", y);
         auto& help = make<juce::Label>(y, 3 * row_height, juce::String(),
-                                       juce::String::fromUTF8(model.sandbox_help().c_str()));
+                                       utf8(model.sandbox_help()));
         help.setFont(parts::font(look::smallest_text));
         help.setColour(juce::Label::textColourId, parts::to_juce(look::muted));
         y += 3 * row_height + gap;
@@ -147,10 +148,10 @@ private:
             const auto& plugin = rows[row];
             const juce::String format =
                 plugin.key.format == engine::PluginFormat::clap ? "(CLAP)" : "(VST3)";
-            const auto name = juce::String::fromUTF8(plugin.name.c_str());
+            const auto name = utf8(plugin.name);
             juce::String text = name + "  " + format;
             if (!plugin.vendor.empty()) {
-                text += "  by " + juce::String::fromUTF8(plugin.vendor.c_str());
+                text += "  by " + utf8(plugin.vendor);
             }
             if (!plugin.found) {
                 text += "   (not found by the last scan)";
@@ -309,7 +310,7 @@ void PluginSettingsPage::timerCallback()
 
 void PluginSettingsPage::say(const std::string& message)
 {
-    note_.setText(juce::String::fromUTF8(message.c_str()), juce::dontSendNotification);
+    note_.setText(utf8(message), juce::dontSendNotification);
 }
 
 template <class Action>

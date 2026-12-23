@@ -12,10 +12,7 @@ namespace evenflow::engine {
 
 void check_settings(const RandomModulator& random)
 {
-    const detail::SettingLimits limits([](std::string_view, const std::string& message) {
-        throw std::invalid_argument("Project: " + message);
-    });
-    RandomModulator::describe(random, limits);
+    detail::check_for_project(random);
 }
 
 } // namespace evenflow::engine

@@ -2,6 +2,7 @@
 
 #include "status_bar.hpp"
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 #include <evenflow/app/status_text.hpp>
@@ -153,7 +154,7 @@ StatusBar::~StatusBar()
 
 void StatusBar::show_message(const std::string& message)
 {
-    show(message_, juce::String::fromUTF8(message.c_str()));
+    show(message_, utf8(message));
     resized();
 }
 
@@ -209,9 +210,9 @@ void StatusBar::refresh()
     juce::String worst;
     if (!problems.empty()) {
         const auto words = StatusModel::worded(problems.front());
-        worst = juce::String::fromUTF8(words.title.c_str());
+        worst = utf8(words.title);
         if (!words.detail.empty()) {
-            worst << ": " << juce::String::fromUTF8(words.detail.c_str());
+            worst << ": " << utf8(words.detail);
         }
     }
     show(worst_, worst);

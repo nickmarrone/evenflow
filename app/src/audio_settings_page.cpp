@@ -2,6 +2,7 @@
 
 #include "audio_settings_page.hpp"
 #include "parts.hpp"
+#include "track_text.hpp"
 #include <evenflow/app/look.hpp>
 
 #include <evenflow/app/cv_calibration_flow.hpp>
@@ -607,7 +608,7 @@ void AudioSettingsPage::show_outputs()
     const auto main = draft_.main_outputs();
     int id = 1;
     for (const StereoPair& pair : draft_.main_output_choices()) {
-        main_output_.addItem(juce::String::fromUTF8(pair.name.c_str()), id);
+        main_output_.addItem(utf8(pair.name), id);
         if (pair.left == main.left && pair.right == main.right) {
             main_output_.setSelectedId(id, juce::dontSendNotification);
         }
@@ -618,7 +619,7 @@ void AudioSettingsPage::show_outputs()
     metronome_output_.addItem("Into Main", 1);
     for (std::size_t i = 0; i < draft_.outputs.count(); ++i) {
         if (!draft_.outputs.is_cv(i)) {
-            metronome_output_.addItem(juce::String::fromUTF8(draft_.outputs.names()[i].c_str()),
+            metronome_output_.addItem(utf8(draft_.outputs.names()[i]),
                                       static_cast<int>(i) + 2);
         }
     }

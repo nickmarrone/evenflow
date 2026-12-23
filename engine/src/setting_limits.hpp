@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -193,5 +194,20 @@ private:
 
     Refuse refuse_;
 };
+
+// For what is set in a Project: throws std::invalid_argument.
+[[nodiscard]] inline auto project_limits()
+{
+    return SettingLimits([](std::string_view, const std::string& message) {
+        throw std::invalid_argument("Project: " + message);
+    });
+}
+
+template <class Described>
+void check_for_project(const Described& described)
+{
+    const auto limits = project_limits();
+    Described::describe(described, limits);
+}
 
 } // namespace evenflow::engine::detail

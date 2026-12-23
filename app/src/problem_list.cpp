@@ -2,6 +2,7 @@
 
 #include "problem_list.hpp"
 #include "parts.hpp"
+#include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
 
@@ -18,8 +19,6 @@ constexpr int least_row_height = 36;
 constexpr int row_gap = 4;
 constexpr int button_height = 24;
 constexpr int sign_room = 30;
-
-juce::String text(const std::string& utf8) { return juce::String::fromUTF8(utf8.c_str()); }
 
 juce::String name_of(StatusModel::Action action, bool searching)
 {
@@ -42,13 +41,13 @@ public:
     {
         const auto words = StatusModel::worded(entry);
         // What a screen reader says of the row.
-        setTitle(text(words.title + (words.detail.empty() ? "" : ": " + words.detail)));
+        setTitle(utf8(words.title + (words.detail.empty() ? "" : ": " + words.detail)));
         const auto add = [this](const juce::String& piece, parts::Weight weight,
                                 engine::Colour colour) {
             words_.append(piece, parts::font(look::usual_text, weight), parts::to_juce(colour));
         };
-        add(text(words.title), parts::Weight::semi_bold, look::ink);
-        add("  " + text(words.detail), parts::Weight::regular, look::muted);
+        add(utf8(words.title), parts::Weight::semi_bold, look::ink);
+        add("  " + utf8(words.detail), parts::Weight::regular, look::muted);
         words_.setJustification(juce::Justification::centredLeft);
         words_.setWordWrap(juce::AttributedString::byWord);
 

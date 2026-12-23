@@ -4,6 +4,7 @@
 
 #include "keyboard_focus.hpp"
 #include "parts.hpp"
+#include "tempo_controls.hpp"
 #include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
@@ -127,16 +128,8 @@ std::vector<PaintedPart> SceneView::Effects::painted_parts() const
 
 SceneView::SceneView(GridModel& grid)
     : grid_(grid),
-      tempo_({.min = engine::Tempo::min_hundredths_of_bpm / 100.0,
-              .max = engine::Tempo::max_hundredths_of_bpm / 100.0,
-              .default_value = engine::Tempo{}.bpm(),
-              .unit = "BPM",
-              .decimals = 2}),
-      numerator_({.min = engine::TimeSignature::min_numerator,
-                  .max = engine::TimeSignature::max_numerator,
-                  .default_value = static_cast<double>(engine::TimeSignature{}.numerator),
-                  .unit = "",
-                  .decimals = 0})
+      tempo_(tempo_control()),
+      numerator_(beats_control())
 {
     setName("Scene");
     setTitle("Scene");

@@ -54,6 +54,9 @@ struct StartedChild
 // Starts `executable` with no console, input or output. It inherits nothing else of this
 // process: a file open here is not open there.
 StartedChild start_child(const std::filesystem::path& executable, std::wstring command_line);
+#else
+// The environment variables of this process, for posix_spawn.
+[[nodiscard]] char** process_environment();
 #endif
 
 } // namespace evenflow::engine::detail

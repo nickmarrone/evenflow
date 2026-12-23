@@ -372,6 +372,7 @@ private:
     // entries_.size() if there is none.
     [[nodiscard]] std::size_t next_running(std::size_t from) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static bool needs_rounds(const StackNode& stack) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] static bool takes_rounds(const Entry& entry) noexcept EVENFLOW_REALTIME;
     // Moves a Layer's input on to where the selector has it, and puts the block's sound
     // through it unless `left` is null.
     static void open_input(const StackNode& stack, LayerNode& layer,
