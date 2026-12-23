@@ -74,6 +74,7 @@ add_executable(evenflow_tests
     app/status_text_test.cpp
     app/strip_layout_test.cpp
     app/chain_layout_test.cpp
+    app/effect_picture_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp
     app/unsaved_changes_guard_test.cpp
