@@ -152,14 +152,14 @@ TEST_CASE("A plugin's sidechain is set up from its card",
 
     pick_for(app, source, "Audio 2", "Audio 2");
     app.wait_until(listen, "enabled", [](const Part& part) { return part.enabled; });
-    app.choose(tap, "After the strip");
-    app.wait_value(tap, "After the strip");
+    app.choose(tap, "Post");
+    app.wait_value(tap, "Post");
     app.set(gain, "6");
     app.wait_value(gain, "6.0 dB");
     app.press("ctrl+z");
     app.wait_value(gain, "0.0 dB");
     app.press("ctrl+z");
-    app.wait_value(tap, "After effects");
+    app.wait_value(tap, "Post fx");
     app.click(listen);
     wait_on(app, listen);
     app.click(listen);
@@ -681,11 +681,11 @@ TEST_CASE("Effects are put on Main from the mixer",
           "[ui][MIX-7][TRK-2][TRK-3][PLG-4][PLG-20][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
-    const Path main{"Mixer", "button:Main"};
+    const Path main{"Grid", "track:Main"};
     app.click({"Grid", "track:Audio 1"});
-    CHECK_FALSE(app.part(main).on);
+    CHECK_FALSE(app.part(main).selected);
     app.click(main);
-    wait_on(app, main);
+    app.wait_until(main, "is selected", [](const Part& part) { return part.selected; });
     app.wait_value({"Chain", "Track"}, "Main");
     // Main takes effects only.
     CHECK(app.part({"Chain", "+ Effect..."}).enabled);
@@ -752,7 +752,7 @@ TEST_CASE("Clear sound ends what goes round in the effects of a track and of Mai
     widen(app); // after that: at the top of the screen the list is cut off
     const Path clip{"Grid", "slot:Audio 1, 2"};
     const Path track{"Grid", "track:Audio 1"};
-    const Path main{"Mixer", "button:Main"};
+    const Path main{"Grid", "track:Main"};
     const Path track_level{"Mixer", "Audio 1 level", "meter:Peak"};
     const Path main_level{"Mixer", "Main level", "meter:Peak"};
     const auto sounds = [](const Part& part) { return part.value != "silent"; };

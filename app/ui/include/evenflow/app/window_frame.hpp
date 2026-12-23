@@ -36,6 +36,7 @@ struct FrameChoices {
     std::optional<bool> left_open = std::nullopt;   // none: by the window's width
     std::optional<int> lower_height = std::nullopt; // none: as tall as it wants to be
     bool lower_fills = false;
+    bool strips_whole = false; // their rows come before the height of what is around them
     std::set<std::string> hidden_rows{"delays"}; // of the strips
     friend bool operator==(const FrameChoices&, const FrameChoices&) = default;
 };

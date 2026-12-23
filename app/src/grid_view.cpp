@@ -927,7 +927,7 @@ void GridView::resized()
 
 void GridView::update_layout()
 {
-    plan_ = layout::grid_plan(getWidth(), returns_, layout::column_for_now);
+    plan_ = layout::grid_plan(getWidth(), returns_);
     std::vector<bool> groups;
     for (const std::size_t track : columns()) {
         groups.push_back(model_.is_group(track));

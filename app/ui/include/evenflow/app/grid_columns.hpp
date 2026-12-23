@@ -36,8 +36,6 @@ inline constexpr int group_extra_width = 18; // for its triangle
 inline constexpr int next_change_width = 262; // the panel under the names of the Returns
 
 inline constexpr int column_as_drawn = 86;
-// Until the strips are as narrow as that (#364).
-inline constexpr int column_for_now = 128;
 
 [[nodiscard]] GridPlan grid_plan(int width, std::size_t returns,
                                  int least_column = column_as_drawn);

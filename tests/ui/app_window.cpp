@@ -764,9 +764,23 @@ void AppWindow::enter(const Path& field, const std::string& text)
 
 void AppWindow::set(const Path& slider, const std::string& text)
 {
+    wait_for(slider);
     Path box = slider;
     box.emplace_back("ignored:");
-    enter(box, text);
+    if (shows(box)) {
+        enter(box, text);
+        return;
+    }
+    // One without a number opens a field over itself.
+    right_click(slider);
+    pick({"Type a value..."});
+    Path field = slider;
+    field.emplace_back("editor:Value");
+    wait_until(field, "has the keyboard", [](const Part& part) { return part.focused; });
+    press("ctrl+a");
+    type(text);
+    press("return");
+    wait_gone(field);
 }
 
 void AppWindow::pick(const std::vector<std::string>& items)

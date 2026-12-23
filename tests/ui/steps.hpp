@@ -160,6 +160,17 @@ inline void heighten(AppWindow& app)
     app.resize_window("Untitled - Evenflow", {1440, 1090});
     app.wait_until("the window is tall",
                    [&] { return app.part({"window:Untitled - Evenflow"}).height > 1080; });
+    if (app.shows({"Mixer", "Show all rows"})) {
+        app.click({"Mixer", "Show all rows"});
+        wait_on(app, {"Mixer", "Show all rows"});
+    }
+}
+
+// Shows a kind of row of the strips that is hidden.
+inline void show_rows(AppWindow& app, const std::string& kind)
+{
+    app.click({"Mixer", "Hidden rows"});
+    app.pick({kind});
 }
 
 // Gives the selected MIDI Track an Instrument: a test plugin, or the pitch and

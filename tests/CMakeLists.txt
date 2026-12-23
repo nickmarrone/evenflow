@@ -71,6 +71,7 @@ add_executable(evenflow_tests
     app/status_model_test.cpp
     app/slot_state_test.cpp
     app/status_text_test.cpp
+    app/strip_layout_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp
     app/unsaved_changes_guard_test.cpp

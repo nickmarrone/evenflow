@@ -27,12 +27,15 @@ Frame frame_of(int width, int height, const FrameChoices& choices, const FrameNe
     int lower = body;
     if (!choices.lower_fills) {
         // What the Grid and the least strips leave is the most the lower area gets.
-        const int most = std::max(needs.lower_least, body - needs.strips_least - frame_grid_least);
+        const int kept = choices.strips_whole ? std::max(needs.strips_least, needs.strips_whole)
+                                              : needs.strips_least;
+        const int most = std::max(needs.lower_least, body - kept - frame_grid_least);
         const int unasked = std::min(needs.lower_wanted,
                                      body - needs.strips_least - frame_grid_wanted);
         lower = std::clamp(choices.lower_height.value_or(unasked), needs.lower_least, most);
         // The strips' other rows take only what the Grid does not want.
-        strips = std::clamp(body - lower - frame_grid_wanted, needs.strips_least,
+        const int grid = choices.strips_whole ? frame_grid_least : frame_grid_wanted;
+        strips = std::clamp(body - lower - grid, needs.strips_least,
                             std::max(needs.strips_least, needs.strips_whole));
     }
     const int x = frame.left.right();
@@ -58,6 +61,7 @@ std::string to_text(const FrameChoices& choices)
     if (choices.lower_height) {
         out << "lower_height\t" << *choices.lower_height << '\n';
     }
+    out << "strips_whole\t" << (choices.strips_whole ? "true" : "false") << '\n';
     out << "lower_fills\t" << (choices.lower_fills ? "true" : "false") << '\n';
     // Written also when none is hidden: without the line, the rows are as they start.
     out << "hidden_rows";
@@ -87,6 +91,8 @@ std::optional<FrameChoices> frame_choices_from_text(std::string_view text, std::
             }
         } else if (key == "lower_fills" && (word == "true" || word == "false")) {
             choices.lower_fills = word == "true";
+        } else if (key == "strips_whole" && (word == "true" || word == "false")) {
+            choices.strips_whole = word == "true";
         } else if (key == "hidden_rows") {
             choices.hidden_rows.clear();
             for (std::size_t field = 1; field < fields.size(); ++field) {

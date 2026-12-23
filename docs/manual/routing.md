@@ -41,7 +41,7 @@ Ctrl+click on a Return's **Solo** keeps it from ever being silenced by another t
 
 ## Where a track's sound goes
 
-Click **Outputs** in Main's strip if the row does not show. The box in a track's strip chooses:
+If the row is hidden, click **Hidden rows** at the left of the strips. The box in a track's strip chooses:
 
 - *Main*, or the Group that the track is in
 - a hardware output, by the name it has in the [settings](settings.md#audio), such as a drummer's headphones
@@ -52,13 +52,13 @@ An output marked *(missing)* is one that this computer's audio device does not h
 
 ## Where a track's sound comes from
 
-An Audio Track can take in the sound of another track, beside its own clips. Click **Inputs** in Main's strip if the row does not show, and choose the track. The box under it says where the sound is taken:
+An Audio Track can take in the sound of another track, beside its own clips. Choose the track in the *Input* row; **Hidden rows** at the left of the strips shows it if it is hidden. The box under it says where the sound is taken:
 
 | | |
 | --- | --- |
-| Before effects | The clip or the Instrument alone |
-| After effects | With the chain, but before volume and pan |
-| After the strip | As the track sends it on |
+| Pre fx | The clip or the Instrument alone |
+| Post fx | With the chain, but before volume and pan |
+| Post | As the track sends it on |
 
 **Mon** switches the input off and on. A choice that would make a loop is listed with the tracks it goes through and cannot be chosen.
 
@@ -80,8 +80,8 @@ A **sidechain** lets a device listen to another track. The usual use is a bass t
 
 **Gain** makes the source louder for the device. **Listen** lets you hear what the device hears; click it again when you are done. **Sidechain Mix** blends the source with the device's own sound.
 
-The kick drives the compressor even while it is muted or another track is soloed, unless you take it *after the strip*. The [filter](effects.md#filter) and the [follower](modulation.md#follower) listen in the same way, and so do plugins that have a sidechain.
+The kick drives the compressor even while it is muted or another track is soloed, unless you take it at *Post*. The [filter](effects.md#filter) and the [follower](modulation.md#follower) listen in the same way, and so do plugins that have a sidechain.
 
 ## Delay a track
 
-Click **Delays** in Main's strip. The number in a track's strip moves the track by up to 500 ms, later or, with a minus, earlier. Click **ms** for samples. It moves notes to hardware and CV too, which is how you line up a slow synthesizer.
+Click **Hidden rows** at the left of the strips and choose *Delays*. The number in a track's strip moves the track by up to 500 ms, later or, with a minus, earlier. Click **ms** for samples. It moves notes to hardware and CV too, which is how you line up a slow synthesizer.

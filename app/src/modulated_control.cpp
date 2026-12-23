@@ -32,12 +32,16 @@ bool show_modulation(ValueSlider& control, juce::Label& now, const ControlModula
     // Hatched from where the control is to where Offsets have moved it, or the hollow
     // handle of a Range at what it sets.
     ValueSlider::Shown mark;
+    if (modulation.any()) {
+        mark.now = now.getText();
+    }
     if (modulation.any() && modulation.now) {
         const double at = control.valueToProportionOfLength(*modulation.now);
         mark = {.kind = modulation.driven ? look::Mark::range : look::Mark::offset,
                 .source = look::Source::note,
                 .from = modulation.driven ? at : control.valueToProportionOfLength(control.getValue()),
-                .to = at};
+                .to = at,
+                .now = now.getText()};
     }
     control.set_mark(mark);
     return changed;

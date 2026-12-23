@@ -159,11 +159,17 @@ public:
         mixer_.hide_rows(choices_.hidden_rows);
         mixer_.on_height_changed = [this] {
             // Also when the number of Sends changes, which is no choice.
-            if (auto hidden = mixer_.hidden_rows(); hidden != choices_.hidden_rows) {
-                choices_.hidden_rows = std::move(hidden);
+            if (const auto& hidden = mixer_.hidden_rows(); hidden != choices_.hidden_rows) {
+                choices_.hidden_rows = hidden;
                 keep_choices_();
             }
             resized();
+        };
+        mixer_.show_all_rows(choices_.strips_whole);
+        mixer_.on_all_rows = [this](bool all) {
+            choices_.strips_whole = all;
+            mixer_.show_all_rows(all);
+            changed();
         };
         left_.on_fold = [this] {
             choices_.left_open = !frame().left_open;
