@@ -22,6 +22,7 @@ import projects  # noqa: E402
 import sheets  # noqa: E402
 import sources  # noqa: E402
 import states  # noqa: E402
+import timeline  # noqa: E402
 from frame import draw  # noqa: E402
 
 
@@ -66,6 +67,20 @@ def pictures():
     add('states-3-problems-1440x800', 1440, 800, small, problems=[q[:2] for q in perform.PROBLEMS], after=perform.problem_list)
     add('states-4-keyboard-focus-1440x800', 1440, 800, small, after=perform.focus_on('Resonance'))
     out.append(states.sheet())
+    song = timeline.song
+    add('timeline-1-build-1440x800', 1440, 800, small, song=song(selected=('Breaks', 2)))
+    add('timeline-2-perform-1440x800', 1440, 800, small, perform=True, lower_h=92, song=song(with_grid={'Hats': ('Hats open', '0.2.2'), 'Breaks': ('Amen full', None)}))
+    add('timeline-3-smallest-1280x720', 1280, 720, small, song=song(bars=24, first=25))
+    add('timeline-4-lanes-1440x800', 1440, 800, small, held=('Level',), more=(('Release all', 92),), song=song(**timeline.lanes()))
+    big = timeline.lanes()
+    big.update(top=0, tempo=timeline.TEMPO, signature=timeline.SIGNATURE, loops=True, selection=('Keys', 41, 45), below=[('Main', timeline.Lane('Volume', 'Main', '-1.0', [(21, .8, 0), (45, .8, 0), (52, .1, 0)]))])
+    add('timeline-5-tempo-and-lanes-1920x1080', 1920, 1080, small, held=('Level',), more=(('Release all', 92),), song=song(**big))
+    in_grid = {'Vox': ('Verse 1', '0.2.2'), 'Pad': ('Wide', None), 'Breaks': ('Amen cut', None)}
+    add('timeline-6-clip-of-the-timeline-1440x800', 1440, 800, small, lower_h=344, tab='Clip', select='Breaks', content=clips.with_curve(clips.audio, clips.MODULATION, True), title=('Amen cut', 'on the Timeline', 'Amber'), add=None, song=song(selected=('Breaks', 1), top=1))
+    add('timeline-7-grid-1440x800', 1440, 800, small, song=song(show='Grid', with_grid=in_grid))
+    add('timeline-8-clip-automation-1440x800', 1440, 800, small, lower_h=344, tab='Clip', select='Breaks', content=clips.with_curve(clips.audio, clips.AUTOMATION, False), title=('Amen cut', 'Audio clip', 'Amber'), add=None, song=song(show='Grid', with_grid=in_grid))
+    out.append(timeline.export())
+    out.append(timeline.every_state())
     return out
 
 
@@ -131,7 +146,7 @@ def main():
         x, row = x + c.w + 120, max(row, c.h)
         print('drawn', c.name)
         if c.cells:
-            shade = os.path.join(folder, 'states-6-every-state-in-grey.png')
+            shade = os.path.join(folder, getattr(c, 'grey', 'states-6-every-state-in-grey.png'))
             states.grey(os.path.join(folder, c.name + '.png'), shade)
             bad += states.told_apart(c, shade)
     path = os.path.join(folder, 'main-window.figcraft')

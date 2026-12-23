@@ -55,6 +55,34 @@
 | [5](states-5-every-state.png) | Every state of a Slot, Scene, track name, strip, Device, control, Source and the transport |
 | [6](states-6-every-state-in-grey.png) | The same in grey |
 
+## The Timeline (#413)
+
+**These are proposed. The user has not approved them yet.** `timeline.figcraft` holds them.
+
+| Picture | Shows |
+| --- | --- |
+| [1](timeline-1-build-1440x800.png) | The Timeline in Build on a 13-inch laptop |
+| [2](timeline-2-perform-1440x800.png) | In Perform, with one track that waits to go back and one that is with the Grid |
+| [3](timeline-3-smallest-1280x720.png) | In the smallest window |
+| [4](timeline-4-lanes-1440x800.png) | Lanes open: one that counts, one held by hand, one that a Range keeps from counting, one that rests |
+| [5](timeline-5-tempo-and-lanes-1920x1080.png) | A larger screen, with the rows of tempo and time signature, the loop on, and Main's volume |
+| [6](timeline-6-clip-of-the-timeline-1440x800.png) | The Clip tab for a clip of the Timeline, with a curve of Clip Modulation |
+| [7](timeline-7-grid-1440x800.png) | The Grid of a Project that has a Timeline |
+| [8](timeline-8-clip-automation-1440x800.png) | The Clip tab for a clip of a Slot, with its Clip Automation |
+| [9](timeline-9-export.png) | The Export window before, during and after |
+| [10](timeline-10-every-state.png), [11](timeline-11-every-state-in-grey.png) | Every state of a clip, a row, a lane, Record, the loop range, the tempo and an automated control, and the same in grey |
+
+What they settle, where the spec leaves it open:
+
+- A clip is filled solid only while it plays, as in the Grid. Others are tinted, with an outline in the track's colour.
+- Small triangles at the foot of a clip say where its loop comes round. A double arrow says that it is reversed.
+- The head of a row has the name and volume above, and below them the button for its lanes with their number, or the Grid clip that plays. *Back to Timeline* is short there: a turning arrow and *Back*, or the time left in a dashed frame.
+- A Group's row shows the clips of its tracks as thin bars.
+- The buttons *Tempo* (its rows), *Loop*, *Follow*, *Show all* and *Bars* or *Time* stand above the heads.
+- In the Grid a line under the track names says what plays from the Timeline, or has *Back*. It is there only once something is on the Timeline, and takes the place of one Scene.
+- Lanes of Main and Returns stay in sight at the bottom while the rows scroll.
+- A held lane keeps its line, dashed, with the hand's value as a yellow line across it.
+
 ## What was agreed
 
 **Two layouts of one window.** Perform is for playing live with a modular, Build for making tracks. The transport, track order, colours, Sources, clicks and shortcuts are the same in both, and switching never interrupts the sound. Evenflow opens in the layout used last, remembered on the computer; the first time, in Build.
