@@ -132,6 +132,7 @@ private:
     // Audio thread only.
     std::size_t mix_stages_ = 0; // how many stages the tracks render in
     BlockSandboxes sandboxes_;   // those with work in what is being rendered
+    RecentTransport recent_transport_;
 };
 
 } // namespace evenflow::engine

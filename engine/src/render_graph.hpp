@@ -305,6 +305,8 @@ struct TrackPlaying {
     // Next Action is due, or 0 where there is none.
     Published<std::uint64_t> pending_left;
     Published<std::uint64_t> stop_left;
+    Published<std::uint64_t> back_left;
+    Published<bool> with_grid;
     Published<std::uint64_t> next_left;
 };
 
@@ -748,6 +750,11 @@ public:
     void cancel(std::optional<TrackId> track) noexcept EVENFLOW_REALTIME;
     void cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME;
     // Stops every track, with the Project's launch quantization (GRID-42).
+    // Back to the Timeline, for a Track, those in a Group, or all (GRID-63).
+    void go_back(std::optional<TrackId> track, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
+    // While the transport is stopped: the same at once, or with `grid` to the Grid.
+    void change_to(std::optional<TrackId> track, bool grid) noexcept EVENFLOW_REALTIME;
     void stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME;
     // The clip's own launch control goes down or up (GRID-30), as launch_clip().
     void press_clip(TrackId track, ClipId clip, bool down, std::optional<Tick> asked) noexcept
@@ -821,6 +828,14 @@ public:
     void run_modulation(const TransportBlock& transport, std::size_t first, std::size_t frames,
                         double seconds_per_frame, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // Audio thread: what the plugins are told of the transport in the frames rendered next,
+    // the first of which is `ago` before the end of it.
+    void tell_transport(const RecentTransport& transport, std::int64_t ago) noexcept
+        EVENFLOW_REALTIME
+    {
+        recent_transport_ = &transport;
+        ago_ = ago;
+    }
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
@@ -980,6 +995,8 @@ public:
                 .fade_frames = fade_frames,
                 .values = &destinations_,
                 .time = modulation_time_,
+                .transport = recent_transport_,
+                .ago = ago_,
                 .listened = listened_};
     }
     // The same of one of its tracks, from what that started with.
@@ -1152,6 +1169,9 @@ private:
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
+    // What the plugins are told of the transport in those frames (ChainBlock).
+    const RecentTransport* recent_transport_ = nullptr;
+    std::int64_t ago_ = 0;
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;

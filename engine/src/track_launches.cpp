@@ -137,7 +137,7 @@ void TrackLaunches::nudge(int steps, const LaunchQuantization& quantization,
                         const ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
     // One that is replaced or stops now is not nudged.
-    if (sound.playing() && now_.kind == Action::Kind::none) {
+    if (has_track_ && sound.playing() && now_.kind == Action::Kind::none) {
         const Tick between = step(quantization);
         nudge_ += steps * (between > 0 ? between : ticks_per_quarter_note / 4);
     }
@@ -162,6 +162,17 @@ void TrackLaunches::stop(std::optional<Tick> asked,
 {
     held_ = {};
     ask({.kind = Action::Kind::stop}, asked, quantization);
+}
+
+void TrackLaunches::go_back(std::optional<Tick> asked,
+                            const LaunchQuantization& quantization) noexcept EVENFLOW_REALTIME
+{
+    held_ = {};
+    if (has_track_ || now_.kind != Action::Kind::none) {
+        ask({.kind = Action::Kind::go_back}, asked, quantization);
+    } else {
+        waiting_ = {};
+    }
 }
 
 void TrackLaunches::cancel() noexcept EVENFLOW_REALTIME
@@ -485,11 +496,20 @@ void TrackLaunches::take_track(const Due& at, ClipPlayer& sound) noexcept EVENFL
 }
 
 void TrackLaunches::carry_out(const Action& action, const Due& at,
-                            std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
-    EVENFLOW_REALTIME
+                            std::span<const ClipNode> clips, ClipPlayer& sound,
+                            const Timeline& timeline) noexcept EVENFLOW_REALTIME
 {
     if (action.kind == Action::Kind::stop) {
         stop_clip(at, sound);
+    } else if (action.kind == Action::Kind::go_back) {
+        if (!has_track_) {
+            return;
+        }
+        stop_clip(at, sound);
+        has_track_ = false;
+        if (timeline.runs != nullptr) {
+            timeline.follower.join(timeline.block, at.tick, at.frame, *timeline.runs, sound);
+        }
     } else if (const ClipNode* const clip = find_clip(clips, action.clip)) {
         start_clip(*clip, action.place, at, clips, sound);
     }
@@ -526,8 +546,10 @@ void TrackLaunches::do_next(const Due& at, std::span<const ClipNode> clips,
 }
 
 void TrackLaunches::begin_block(const TransportBlock& block, std::span<const ClipNode> clips,
-                              ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+                              ClipPlayer& sound, TimelineFollower& follower,
+                              const TimelineRuns* runs) noexcept EVENFLOW_REALTIME
 {
+    const Timeline timeline{.block = block, .follower = follower, .runs = runs};
     if (!block.playing()) {
         if (!waiting_.held || !block.launches_wait()) {
             waiting_ = {};
@@ -545,9 +567,11 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         waiting_.tick = block.first_tick();
         now_ = {};
     }
-    // With the Timeline, that follows the transport by itself.
+    // With the Timeline, that follows the transport by itself. The user's stop takes a Track
+    // off it, whether anything plays or not (GRID-65).
     if (now_.kind == Action::Kind::stop
-        && (!sound.playing() || (now_.transports && !has_track_))) {
+        && (now_.transports ? !has_track_ || !sound.playing()
+                            : has_track_ && !sound.playing())) {
         now_ = {};
         playing_ = {};
     }
@@ -561,7 +585,8 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         at = frame;
     };
     if (now_.kind != Action::Kind::none) {
-        carry_out(now_, {.tick = block.first_tick(), .frame = 0}, clips, sound);
+        carry_out(now_, {.tick = block.first_tick(), .frame = 0}, clips, sound,
+                  timeline);
         now_ = {};
         if (coming_.tick <= block.first_tick()) {
             coming_ = {};
@@ -581,7 +606,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         }
         if (scene.frame < by_hand.frame && scene.frame <= next.frame) {
             come_to(std::max(at, scene.frame));
-            carry_out(std::exchange(coming_, {}), scene, clips, sound);
+            carry_out(std::exchange(coming_, {}), scene, clips, sound, timeline);
             continue;
         }
         // Both at once: what is replaced has no say any more (NEXT-8).
@@ -592,7 +617,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         }
         come_to(std::max(at, by_hand.frame));
         const Action due = waiting_;
-        carry_out(due, by_hand, clips, sound);
+        carry_out(due, by_hand, clips, sound, timeline);
         if (coming_.tick <= by_hand.tick) {
             coming_ = {};
         }

@@ -91,6 +91,7 @@ add_library(evenflow_engine
     src/track_notes.cpp
     src/next_action_node.cpp
     src/timeline_follower.cpp
+    src/recent_transport.cpp
     src/timeline_runs.cpp
     src/track_launches.cpp
     src/transport.cpp

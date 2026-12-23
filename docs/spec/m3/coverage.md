@@ -29,24 +29,24 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TR-21 | `engine/timeline_playback_test.cpp` |
 | SYNC-14 | `engine/midi_clock_test.cpp`, `engine/clock_output_test.cpp` |
 | SYNC-15 | `engine/clock_transport_test.cpp` |
-| PLG-73 | Not built yet: #411 |
+| PLG-73 | `plugins/plugin_transport_test.cpp` |
 
 ## Grid and Timeline
 
 | Requirement | Checked by |
 |---|---|
-| GRID-60 | Not built yet: #412 |
-| GRID-61 | Not built yet: #412 |
-| GRID-62 | Not built yet: #412 |
-| GRID-63 | Not built yet: #412 |
-| GRID-64 | Not built yet: #412 |
-| GRID-65 | Not built yet: #412 |
-| GRID-66 | Not built yet: #412 |
-| GRID-67 | Not built yet: #412 |
-| GRID-68 | Not built yet: #412 |
-| GRID-69 | Not built yet: #412 |
-| GRID-70 | Not built yet: #412 |
-| GRID-71 | Not built yet: #412 |
+| GRID-60 | `engine/grid_or_timeline_test.cpp` |
+| GRID-61 | `engine/grid_or_timeline_test.cpp` |
+| GRID-62 | `engine/grid_or_timeline_test.cpp` |
+| GRID-63 | `engine/grid_or_timeline_test.cpp` |
+| GRID-64 | `engine/grid_or_timeline_test.cpp` |
+| GRID-65 | `engine/grid_or_timeline_test.cpp` |
+| GRID-66 | `engine/grid_or_timeline_test.cpp` |
+| GRID-67 | `engine/grid_or_timeline_test.cpp` |
+| GRID-68 | `engine/grid_or_timeline_test.cpp` |
+| GRID-69 | `engine/grid_or_timeline_test.cpp` |
+| GRID-70 | `app/grid_model_test.cpp` |
+| GRID-71 | `engine/grid_or_timeline_test.cpp` |
 | REC-1 | Not built yet: #432 |
 | REC-2 | Not built yet: #432 |
 | REC-3 | Not built yet: #432 |
@@ -212,7 +212,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | TEST-14 | Not built yet: #416 |
 | TEST-15 | Not built yet: #435 |
 | TEST-16 | Not built yet: #440 |
-| TEST-17 | Not built yet: #411 |
+| TEST-17 | `plugins/plugin_transport_test.cpp`. Not built yet: #434 |
 | 29 | Not built yet: #442 |
 | 30 | Not built yet: #442 |
 | 31 | Not built yet: #442 |

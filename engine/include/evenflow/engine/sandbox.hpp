@@ -74,6 +74,24 @@ struct PluginEvent {
     std::array<std::uint8_t, 3> midi{};
 };
 
+// What a plugin is told of the transport from a frame of its block on (PLG-73): where the sound
+// it gets there belongs. Positions are in quarter notes from the start. Format neutral, and
+// plain bytes, as an event.
+struct PluginTransport {
+    std::uint32_t frame = 0;
+    bool playing = false;
+    bool loops = false; // it will go round in the loop range
+    std::uint16_t numerator = 4;
+    std::uint16_t denominator = 4;
+    std::int32_t bar = 0; // from 0
+    double bpm = 120.0;
+    double quarters = 0.0;
+    double seconds = 0.0; // at this tempo
+    double bar_start = 0.0;
+    double loop_start = 0.0;
+    double loop_end = 0.0;
+};
+
 // A note that a plugin says has ended, its release too (VOX-7), as the note that started it
 // had them; -1 where the plugin did not say.
 struct EndedNote {
@@ -167,6 +185,8 @@ public:
     static constexpr std::uint32_t max_block_frames = 4096;
     // How many plugin instances one Sandbox holds.
     static constexpr std::uint32_t slot_capacity = 64;
+    // How often it can be told of the transport in a block.
+    static constexpr std::uint32_t transport_capacity = 8;
     // The longest latency it lets a plugin report, in frames.
     static constexpr std::uint32_t max_latency = 1u << 18;
     // How many outputs a plugin may have after its first; any more are left out.
@@ -301,6 +321,9 @@ public:
     // `reset` has the plugin forget what it heard before, as after silence.
     void add_to_block(SandboxSlot slot, bool chained,
                       bool reset = false) noexcept EVENFLOW_REALTIME;
+    // Tells the slot just added what the transport does in its frames, at most
+    // transport_capacity of them in order, the first at frame 0. Without, it is told nothing.
+    void tell_transport(std::span<const PluginTransport> transport) noexcept EVENFLOW_REALTIME;
     // Asks for outputs after the first of `slot`, right after add_to_block(): bit n of
     // `outputs` for number n of outputs(). Returns where they are once the block is done:
     // further_output() has the first of them there, the next one after it and so on.

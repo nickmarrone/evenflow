@@ -108,16 +108,16 @@ bool TimelineFollower::is_right(const TimelineRun& run, const Into& into, const 
            || (plan.loop && plan.loop_end_tick - plan.loop_start_tick - apart <= close);
 }
 
-void TimelineFollower::look_up(const TransportBlock& block, const TimelineRuns& runs,
-                               ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+void TimelineFollower::look_up(const TransportBlock& block, Tick now, std::size_t frame,
+                               const TimelineRuns& runs, ClipPlayer& sound) noexcept
+    EVENFLOW_REALTIME
 {
-    const Tick now = block.first_tick();
-    const std::uint32_t frame = block.lead_in();
     const std::size_t next = runs.first_from(now);
     const TimelineRun* const run = next > 0 ? &runs.all()[next - 1] : nullptr;
     if (run != nullptr && now < run->end) {
-        const Into into = into_run(*run, block.rate().advance(block.start(), frame), now,
-                                   block.rate());
+        const Into into =
+            into_run(*run, block.rate().advance(block.start(), static_cast<std::int64_t>(frame)),
+                     now, block.rate());
         const AudioClipNode* const audio = by_frames(*run);
         if (!block.starts() && is_right(*run, into, block.rate(), sound)) {
             ends_at_ = run->end;
@@ -153,9 +153,26 @@ void TimelineFollower::begin_block(const TransportBlock& block, const TimelineRu
     }
     if (looks_again_ || block.starts() || block.halts()) {
         looks_again_ = false;
-        look_up(block, runs, sound);
+        look_up(block, block.first_tick(), block.lead_in(), runs, sound);
     }
-    std::size_t next = runs.first_from(block.first_tick());
+    go_on(block, block.first_tick(), runs, sound);
+}
+
+void TimelineFollower::join(const TransportBlock& block, Tick tick, std::size_t frame,
+                            const TimelineRuns& runs, ClipPlayer& sound) noexcept
+    EVENFLOW_REALTIME
+{
+    // What plays now is the Grid's.
+    stop(frame, tick, sound);
+    looks_again_ = false;
+    look_up(block, tick, frame, runs, sound);
+    go_on(block, tick, runs, sound);
+}
+
+void TimelineFollower::go_on(const TransportBlock& block, Tick from, const TimelineRuns& runs,
+                             ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+{
+    std::size_t next = runs.first_from(from);
     constexpr auto never = static_cast<std::size_t>(-1);
     while (true) {
         const TimelineRun* const run =

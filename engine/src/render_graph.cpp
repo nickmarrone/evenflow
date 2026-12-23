@@ -2465,6 +2465,25 @@ void RenderGraph::cancel_scene(SceneId scene) noexcept EVENFLOW_REALTIME
     }
 }
 
+void RenderGraph::go_back(std::optional<TrackId> track, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
+{
+    for (TrackNode& node : tracks_) {
+        if (!track || node.is_or_is_in(*track)) {
+            node.playing.player.go_back(asked, project_quantization_);
+        }
+    }
+}
+
+void RenderGraph::change_to(std::optional<TrackId> track, bool grid) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& node : tracks_) {
+        if (!track || node.is_or_is_in(*track)) {
+            node.playing.player.change_to(grid);
+        }
+    }
+}
+
 void RenderGraph::stop_all(std::optional<Tick> asked) noexcept EVENFLOW_REALTIME
 {
     for (TrackNode& node : tracks_) {
@@ -2716,6 +2735,8 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
     };
     playing.pending_left.publish(ticks(playing.player.pending_left()));
     playing.stop_left.publish(ticks(playing.player.stop_left()));
+    playing.back_left.publish(ticks(playing.player.back_left()));
+    playing.with_grid.publish(playing.player.with_grid());
     playing.next_left.publish(ticks(playing.player.next_left()));
 }
 

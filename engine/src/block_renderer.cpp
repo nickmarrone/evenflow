@@ -89,6 +89,7 @@ void BlockRenderer::prepare(const Format& format)
         pool_->wait_for_left(); // the last device's last block may have left some
     }
     const double rate = format.sample_rate;
+    recent_transport_.clear();
     seconds_per_frame_ = 1.0 / rate;
     fade_frames_ = format.fade_frames;
     ramp_frames_ = format.ramp_frames;
@@ -147,6 +148,10 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // Solo is decided by the graph in play; a track that an edit removed fades
     // out in a replaced graph with the mute and solo it had.
     RenderGraph* const current = graphs.playing();
+    if (first == 0) {
+        recent_transport_.add(transport);
+    }
+    const auto ago = static_cast<std::int64_t>(transport.frames()) - static_cast<std::int64_t>(first);
     bool any_solo = false;
     // The routes first: where the tracks render decides when modulation made from
     // their sound is there (RenderGraph::check_stages()).
@@ -161,6 +166,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         graph.listen_to(listened);
         graph.listen_to_band(band_device, band_listened);
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
+        graph.tell_transport(recent_transport_, ago);
         const bool soloed = graph.read_solo();
         any_solo = any_solo || (soloed && &graph == current);
     });

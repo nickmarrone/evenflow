@@ -358,9 +358,9 @@ std::size_t Chain::latency_to(DeviceId device, bool running, bool inclusive) con
     return frames;
 }
 
-void Chain::set_lateness(DestinationValues& destinations, std::size_t late) const
+void Chain::set_lateness(DestinationValues& destinations, std::size_t late)
 {
-    for (const Entry& entry : entries_) {
+    for (Entry& entry : entries_) {
         if (const auto* const effect = std::get_if<EffectNode>(&entry)) {
             for (const std::size_t setting : effect->settings) {
                 if (setting != EffectNode::no_destination) {
@@ -368,7 +368,8 @@ void Chain::set_lateness(DestinationValues& destinations, std::size_t late) cons
                 }
             }
             late += effect->latency();
-        } else if (const auto* const plugin = std::get_if<Plugin>(&entry)) {
+        } else if (auto* const plugin = std::get_if<Plugin>(&entry)) {
+            plugin->lateness = late;
             for (const PluginParameters::Modulated& parameter : plugin->modulated) {
                 destinations.set_lateness(parameter.destination, late);
             }
@@ -1203,6 +1204,13 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         const SandboxSlot slot = hosted.slot();
         sandbox->add_to_block(slot, !is_head, hosted.take_reset());
         plugin->sent = true;
+        if (block_.transport != nullptr) {
+            std::array<PluginTransport, Sandbox::transport_capacity> told{};
+            const std::size_t count = block_.transport->tell(
+                block_.ago + static_cast<std::int64_t>(plugin->lateness),
+                static_cast<std::uint32_t>(frames), told);
+            sandbox->tell_transport(std::span(told).first(count));
+        }
         if (plugin->wanted != 0) {
             plugin->sent_to = sandbox->want_outputs(plugin->wanted);
         }

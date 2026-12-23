@@ -44,6 +44,10 @@
 //     editor_value  param, value: (VST3, with an editor) its controls now show this
 //                   value (normalized). On block -1 and of instance -1 always.
 //     process       (only with EVENFLOW_TEST_PLUGIN_LOG_PROCESS set, see below)
+//     transport     (only with EVENFLOW_TEST_PLUGIN_LOG_TRANSPORT set) what the plugin is told
+//                   of the transport, at the start of each process call and, in CLAP, where it
+//                   changes in it: offset playing tempo beats seconds bar_start numerator
+//                   denominator loops loop_start loop_end, with places in quarter notes
 //     crash         trigger (note or param), mode (abort or null_write); written and
 //                   flushed just before the plugin crashes
 //
@@ -100,6 +104,7 @@ namespace evenflow::test_plugins {
 
 inline constexpr const char* recorder_log_env = "EVENFLOW_TEST_PLUGIN_LOG";
 inline constexpr const char* recorder_log_process_env = "EVENFLOW_TEST_PLUGIN_LOG_PROCESS";
+inline constexpr const char* recorder_log_transport_env = "EVENFLOW_TEST_PLUGIN_LOG_TRANSPORT";
 inline constexpr const char* load_delay_env = "EVENFLOW_TEST_PLUGIN_LOAD_DELAY_MS";
 inline constexpr const char* state_padding_env = "EVENFLOW_TEST_PLUGIN_STATE_PADDING";
 inline constexpr const char* release_env = "EVENFLOW_TEST_PLUGIN_RELEASE";
@@ -184,6 +189,7 @@ public:
     {
         open_file();
         log_process_ = !environment(recorder_log_process_env).empty();
+        log_transport_ = !environment(recorder_log_transport_env).empty();
         if (file_ == nullptr) {
             return;
         }
@@ -219,6 +225,9 @@ public:
     RecorderLog& operator=(const RecorderLog&) = delete;
 
     bool enabled() const { return file_ != nullptr; }
+
+    // Whether to write down what it is told of the transport.
+    bool wants_transport() const { return log_transport_; }
 
     // Marks the start of one process call of `frames` samples.
     void begin_block(std::uint32_t frames)
@@ -314,6 +323,7 @@ private:
     bool whole_ = false;
     LogFile* file_ = nullptr;
     bool log_process_ = false;
+    bool log_transport_ = false;
     std::string pending_;
     std::int64_t block_ = -1;
     std::int64_t next_block_ = 0;

@@ -5,6 +5,7 @@
 // effect (TR-12, GRID-5), and what follows by itself (NEXT-1). ClipPlayer does it.
 
 #include "clip_player.hpp"
+#include "timeline_follower.hpp"
 
 #include <evenflow/engine/launch_mode.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -64,6 +65,18 @@ public:
     void stop(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
         EVENFLOW_REALTIME;
 
+    // The same for going back to the Timeline (GRID-63). A Track that is with it does nothing,
+    // but what waits is dropped.
+    void go_back(std::optional<Tick> asked, const LaunchQuantization& quantization) noexcept
+        EVENFLOW_REALTIME;
+    // While the transport is stopped: the Track is with the Grid, or with the Timeline, at
+    // once.
+    void change_to(bool grid) noexcept EVENFLOW_REALTIME
+    {
+        *this = {};
+        has_track_ = grid;
+    }
+
     // What the Scene playing leads to by itself at `tick`: `clip` starts, or without one the
     // track stops (NEXT-10). For the next block begun only. At the same moment, it goes before
     // the Next Action of the clip playing (NEXT-12) and after the user's.
@@ -110,9 +123,11 @@ public:
     // Finds what starts and stops in `block`, and where, and tells `sound`, whose block has
     // begun. A stopped
     // transport stops the clip playing and drops what waits (TR-2), unless that waits for it
-    // to play.
+    // to play. When the Track goes back to its Timeline, `timeline` takes up `runs`; null if
+    // it has none.
     void begin_block(const TransportBlock& block, std::span<const ClipNode> clips,
-                     ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+                     ClipPlayer& sound, TimelineFollower& timeline,
+                     const TimelineRuns* runs) noexcept EVENFLOW_REALTIME;
 
     // The clip waiting to launch, or else the one that a Next Action launches within a bar
     // (NEXT-7).
@@ -128,11 +143,23 @@ public:
     {
         return stop_waits() ? waits_left_ : std::nullopt;
     }
+    // The tick at which the Track goes back to its Timeline, if that waits for one that is
+    // known, and how long that is after the block begun.
+    [[nodiscard]] std::optional<Tick> goes_back_at() const noexcept
+    {
+        return waiting_.kind == Action::Kind::go_back && !waiting_.held
+                   ? std::optional(waiting_.tick)
+                   : std::nullopt;
+    }
+    [[nodiscard]] std::optional<Tick> back_left() const noexcept
+    {
+        return waiting_.kind == Action::Kind::go_back ? waits_left_ : std::nullopt;
+    }
 
 private:
     friend PlayLength play_length(const ClipNode& clip, int times) noexcept;
     struct Action {
-        enum class Kind : std::uint8_t { none, launch, stop };
+        enum class Kind : std::uint8_t { none, launch, stop, go_back };
         Kind kind = Kind::none;
         ClipId clip{}; // for a launch
         // For one that waits: the boundaries it may take,
@@ -220,8 +247,14 @@ private:
                     std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
         EVENFLOW_REALTIME;
     void stop_clip(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    // The Timeline of the Track in a block, for when it goes back.
+    struct Timeline {
+        const TransportBlock& block;
+        TimelineFollower& follower;
+        const TimelineRuns* runs = nullptr;
+    };
     void carry_out(const Action& action, const Due& at, std::span<const ClipNode> clips,
-                   ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+                   ClipPlayer& sound, const Timeline& timeline) noexcept EVENFLOW_REALTIME;
     void do_next(const Due& at, std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
         EVENFLOW_REALTIME;
     void draw(const ClipNode& clip, std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;

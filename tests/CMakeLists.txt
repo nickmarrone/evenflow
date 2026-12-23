@@ -210,6 +210,7 @@ add_executable(evenflow_tests
     engine/project_file_test.cpp
     engine/project_snapshot_test.cpp
     engine/locate_test.cpp
+    engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
     engine/timeline_project_test.cpp
@@ -247,6 +248,7 @@ add_executable(evenflow_tests
     plugins/latency_compensation_test.cpp
     plugins/effect_chain_test.cpp
     plugins/main_effects_playback_test.cpp
+    plugins/plugin_transport_test.cpp
     plugins/latency_notes_cv_test.cpp
     plugins/plugin_effect_playback_test.cpp
     plugins/plugin_loading_test.cpp

@@ -813,7 +813,8 @@ void GridModel::remove_scene(std::size_t scene)
 bool GridModel::any_clip_plays() const
 {
     return std::ranges::any_of(project_.tracks(), [this](const engine::Track& track) {
-        return engine_.playback(track.id).clip.has_value();
+        const engine::TrackPlayback playback = engine_.playback(track.id);
+        return playback.clip && playback.with_grid;
     });
 }
 
@@ -821,9 +822,15 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
 {
     // As it is now: what plays may change while the Project is edited.
     std::vector<engine::ClipPlace> playing;
+    // The new Scene is to leave these as they are (GRID-70).
+    std::vector<engine::TrackId> with_timeline;
     for (const engine::Track& track : project_.tracks()) {
-        const std::optional<engine::ClipId> clip = engine_.playback(track.id).clip;
-        const auto place = clip ? project_.find_clip(*clip) : std::nullopt;
+        const engine::TrackPlayback playback = engine_.playback(track.id);
+        if (!playback.with_grid && !track.timeline.empty()) {
+            with_timeline.push_back(track.id);
+            continue;
+        }
+        const auto place = playback.clip ? project_.find_clip(*playback.clip) : std::nullopt;
         if (place && place->timeline == nullptr && place->track == track.id) {
             playing.push_back(*place);
         }
@@ -845,6 +852,9 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
             } else {
                 (void)project_.copy_clip(one.track, from, one.track, added);
             }
+        }
+        for (const engine::TrackId track : with_timeline) {
+            project_.set_stop_mark(track, added, false);
         }
     });
     return added;

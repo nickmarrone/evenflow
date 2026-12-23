@@ -42,7 +42,7 @@ namespace evenflow::engine {
 namespace sandbox_protocol {
 
 inline constexpr std::uint32_t magic = 0x45564653; // "EVFS"
-inline constexpr std::uint32_t version = 11;
+inline constexpr std::uint32_t version = 12;
 
 inline constexpr std::size_t path_capacity = 4096;
 inline constexpr std::size_t id_capacity = 256;
@@ -118,6 +118,7 @@ struct Entry {
     std::uint32_t outputs = 0;
     std::uint32_t further_at = 0;
     std::uint32_t sidechain = 0; // nonzero: the slot's sidechain holds something for it
+    std::uint32_t transport_count = 0; // in the slot's `transport`
 };
 
 // What one plugin instance gets and gives in a block.
@@ -129,6 +130,7 @@ struct SlotMemory {
     PluginEvent events[Sandbox::event_capacity];
     std::uint32_t ended_count;
     EndedNote ended[Sandbox::ended_capacity];
+    PluginTransport transport[Sandbox::transport_capacity];
 };
 
 // An output of a plugin after its first, in a block.
@@ -236,6 +238,7 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
               "the counters must work across processes, so they must be lock-free");
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::is_trivially_copyable_v<PluginEvent>);
+static_assert(std::is_trivially_copyable_v<PluginTransport>);
 static_assert(std::is_trivially_copyable_v<sandbox_protocol::ParameterRecord>);
 static_assert(std::is_trivially_copyable_v<sandbox_protocol::EditRecord>);
 static_assert((sandbox_protocol::edit_capacity & (sandbox_protocol::edit_capacity - 1)) == 0);

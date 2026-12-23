@@ -376,8 +376,10 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
         lead = std::max<std::int64_t>(preparing_.left, 0);
     }
     for (TrackNode& track : graph.tracks()) {
-        track.playing.player.prepare_at(at, rate, static_cast<std::size_t>(lead), anew,
-                                        track.all_clips());
+        if (!track.playing.player.prepare_back(transport, track.all_clips())) {
+            track.playing.player.prepare_at(at, rate, static_cast<std::size_t>(lead), anew,
+                                            track.all_clips());
+        }
     }
 }
 
@@ -1145,6 +1147,13 @@ bool Engine::stop_all() noexcept
     return commands_.try_push(ClipCommand{.kind = ClipCommand::Kind::stop_all});
 }
 
+bool Engine::back_to_timeline(std::optional<TrackId> track) noexcept
+{
+    return commands_.try_push(
+        track ? ClipCommand{.kind = ClipCommand::Kind::go_back, .track = *track}
+              : ClipCommand{.kind = ClipCommand::Kind::go_back_all});
+}
+
 bool Engine::launch_scene(SceneId scene) noexcept
 {
     if (!transport_.play_for_launch()) {
@@ -1197,6 +1206,8 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     playback.pending_left = ticks(node->playing.pending_left.read());
     playback.stop_left = ticks(node->playing.stop_left.read());
     playback.next_left = ticks(node->playing.next_left.read());
+    playback.with_grid = node->playing.with_grid.read();
+    playback.back_left = ticks(node->playing.back_left.read());
     return playback;
 }
 
@@ -1289,6 +1300,10 @@ void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_R
         for (std::size_t i = 0; i < held; ++i) {
             apply(deferred_[i], transport);
         }
+    } else {
+        for (std::size_t i = 0; i < held; ++i) {
+            apply_standing(deferred_[i]);
+        }
     }
     while (const auto command = commands_.try_pop()) {
         if (playing) {
@@ -1298,6 +1313,21 @@ void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_R
             // after a launch still wins.
             deferred_[deferred_count_++] = *command;
         }
+    }
+}
+
+void Engine::apply_standing(const ClipCommand& command) noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const graph = graphs_.playing();
+    if (graph == nullptr) {
+        return;
+    }
+    switch (command.kind) {
+    case ClipCommand::Kind::stop: graph->change_to(command.track, true); break;
+    case ClipCommand::Kind::stop_all: graph->change_to(std::nullopt, true); break;
+    case ClipCommand::Kind::go_back: graph->change_to(command.track, false); break;
+    case ClipCommand::Kind::go_back_all: graph->change_to(std::nullopt, false); break;
+    default: break; // the rest needs a transport that plays
     }
 }
 
@@ -1342,6 +1372,16 @@ void Engine::apply(const ClipCommand& command, const TransportBlock& transport) 
         break;
     case ClipCommand::Kind::launch_group:
         graph->launch_group(command.track, command.scene, asked);
+        break;
+    case ClipCommand::Kind::go_back:
+    case ClipCommand::Kind::go_back_all:
+        if (!asked) { // launches wait for the clock source, and the transport stands
+            apply_standing(command);
+            break;
+        }
+        graph->go_back(command.kind == ClipCommand::Kind::go_back ? std::optional(command.track)
+                                                                  : std::nullopt,
+                       asked);
         break;
     }
 }
