@@ -351,11 +351,16 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
 
     // Cut in two, the halves touch.
     CHECK_FALSE(app.part(field("Crossfade")).enabled);
-    app.drag_at(clip("Tone"), {a_bar, 38}, {2 * a_bar - 2, 38});
+    const Path clips{"Timeline", "component:Clips"};
+    const Part all = app.part(clips);
+    const Part tone = app.part(clip("Tone"));
+    const Point corner{tone.x - all.x, tone.y - all.y};
+    app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
     app.wait_for(time_selected);
     app.press("ctrl+e");
     app.press("escape");
-    app.click(clip("Tone")); // the first of them
+    app.wait_gone(time_selected);
+    app.click_at(clips, {corner.x + a_bar / 2, corner.y + 14}); // the first of them
     app.pick_from_menu({"Edit", "Crossfade"});
     app.wait_value(field("Crossfade"), "1 beat");
     app.choose({"component:Clip", "choice:Crossfade shape"}, "Equal gain");

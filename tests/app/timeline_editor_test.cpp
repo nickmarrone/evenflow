@@ -272,6 +272,7 @@ TEST_CASE("Clips and parts of them are cut, copied, pasted and duplicated", "[ap
     CHECK(both.count() == 2);
 
     rig.go_to(8 * bar);
+    rig.grid.clear_selection();
     CHECK(edits.paste(both) == "Select the track to paste onto first.");
     rig.grid.select_track(*rig.grid.track_position(rig.keys));
     CHECK(edits.paste(both).empty());
@@ -327,13 +328,13 @@ TEST_CASE("Random edits of the Timeline are undone and redone, and saved as they
             (void)edits.paste(kept);
         } else {
             const ClipId clip = all[static_cast<std::size_t>(pick(static_cast<int>(all.size())))];
+            rig.grid.select_track(*rig.grid.track_position(rig.keys));
             if (pick(3) == 0) {
                 edits.select_time(pick(40) * eighth, pick(80) * eighth, 0, 2);
             } else {
                 edits.select(clip);
             }
             rig.go_to(pick(12 * static_cast<int>(bar)));
-            rig.grid.select_track(*rig.grid.track_position(rig.keys));
             switch (pick(7)) {
             case 0: (void)edits.split(); break;
             case 1: (void)edits.duplicate(); break;
