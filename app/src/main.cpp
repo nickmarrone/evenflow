@@ -79,6 +79,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -416,6 +417,10 @@ public:
                         grid_.go_to(on->id);
                         detail_.show_chain();
                         chain_.go_to(to.layer, stack->id);
+                    }
+                } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>) {
+                    if (choices_.lower_fills) {
+                        fill_or_restore(); // its fader is always there otherwise
                     }
                 } else {
                     const auto& all = project.amounts();
