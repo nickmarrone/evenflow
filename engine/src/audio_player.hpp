@@ -165,7 +165,22 @@ struct Voice {
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
     // The gain of the next frame but for the declicks', with all that moves it one frame on;
     // the voice moves `by` through its fades with it.
-    [[nodiscard]] double next_gain(double by) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] double next_gain(double by) noexcept EVENFLOW_REALTIME
+    {
+        if (gain_stands_for(by)) {
+            since += by;
+            return gain;
+        }
+        return next_moving_gain(by);
+    }
+    // Whether next_gain() stays as it is while the voice moves so far through its fades.
+    [[nodiscard]] bool gain_stands_for(double moves) const noexcept EVENFLOW_REALTIME
+    {
+        return gain_left == 0 && fade_length == 0 && come_left == 0
+               && (fades.in <= 0.0 || since >= fades.in)
+               && (fades.out <= 0.0 || since + moves <= fades.total - fades.out);
+    }
+    [[nodiscard]] double next_moving_gain(double by) noexcept EVENFLOW_REALTIME;
     // Goes on with these fades from there, without a step.
     void take_fades(const EdgeFades& now, double at, std::size_t frames) noexcept
         EVENFLOW_REALTIME;

@@ -128,11 +128,25 @@ void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
         count = std::min(count, voice.fade_left);
     }
 
-    for (std::size_t n = 0; n < count; ++n) {
-        const std::size_t frame = voice.position + n;
-        const double gain = voice.edge_gain(frame) * voice.next_gain(1.0);
-        left[n] += gain * static_cast<double>(source_left[frame]);
-        right[n] += gain * static_cast<double>(source_right[frame]);
+    const bool between_edges = voice.position - voice.start >= voice.fade_in
+                               && voice.position + count + voice.fade_out <= voice.end;
+    if (between_edges && voice.gain_stands_for(static_cast<double>(count))) {
+        // As below, in the middle of a clip, where most blocks are.
+        const double gain = voice.gain;
+        const float* const from_left = source_left + voice.position;
+        const float* const from_right = source_right + voice.position;
+        for (std::size_t n = 0; n < count; ++n) {
+            left[n] += gain * static_cast<double>(from_left[n]);
+            right[n] += gain * static_cast<double>(from_right[n]);
+        }
+        voice.since += static_cast<double>(count);
+    } else {
+        for (std::size_t n = 0; n < count; ++n) {
+            const std::size_t frame = voice.position + n;
+            const double gain = voice.edge_gain(frame) * voice.next_gain(1.0);
+            left[n] += gain * static_cast<double>(source_left[frame]);
+            right[n] += gain * static_cast<double>(source_right[frame]);
+        }
     }
     voice.position += count;
 
@@ -194,7 +208,7 @@ double EdgeFades::gain_at(double since) const noexcept EVENFLOW_REALTIME
     return gain;
 }
 
-double Voice::next_gain(double by) noexcept EVENFLOW_REALTIME
+double Voice::next_moving_gain(double by) noexcept EVENFLOW_REALTIME
 {
     if (gain_left != 0) {
         gain += gain_step;

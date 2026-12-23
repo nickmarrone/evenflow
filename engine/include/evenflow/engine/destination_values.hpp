@@ -595,10 +595,7 @@ private:
     struct Destination {
         ModulationDestination id;
         DestinationRange range;
-        // Which Destination has its control: itself, or the one it is a reading of,
-        // and which one of those (add_reading()).
-        Index control = 0;
-        std::uint64_t reading = 0;
+        std::uint64_t reading = 0; // which one of its control (add_reading()), or 0
         std::size_t lateness = 0; // of the audio there, in frames
         // Where its value is first needed. An Amount's strength and a Modulator's
         // setting are needed where what needs them is.
@@ -615,7 +612,6 @@ private:
         {
             return mapping.has_value() || lane.has_value() || clips.has_value() || by_hand;
         }
-        double base = 0.0;
         // The Base Value as it is now, in the Destination's units.
         GainRamp base_ramp{};
         // What is left of Amounts that an edit took away, on the travel, on its
@@ -645,8 +641,9 @@ private:
     // Makes each strength as late as what its Amount moves, and has the Sources
     // remember enough.
     void spread_lateness();
-    void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
-        EVENFLOW_REALTIME;
+    // With its control there. Whether that is all there is, and it stands still.
+    bool run(Destination& destination, double control, std::size_t frames,
+             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Puts what the Lane, or the clips, make of the value before it, on the travel, in its
     // place. How much of that is left of it at the last frame.
     static double run_lane(Destination& destination, LanePlace& lane, std::size_t frames,
@@ -721,6 +718,16 @@ private:
 
     std::vector<Source> sources_;
     std::vector<Destination> destinations_;
+    // The control of each. A large Project has thousands that stand still in every block, so
+    // what they need is kept together here, away from all else that a Destination has.
+    struct Control {
+        double base = 0.0; // where it stands
+        // Where the control stood in the last run, if nothing else moves the value: until it is
+        // turned there is nothing to do. Else NaN.
+        double still_at = std::numeric_limits<double>::quiet_NaN();
+        Index of = 0; // which has the control: itself, or the one it is a reading of
+    };
+    std::vector<Control> controls_; // as many as destinations_
     // The order of what each needs, and the order to work them out in: by point,
     // and in the first order within one.
     std::vector<Step> needs_order_;
