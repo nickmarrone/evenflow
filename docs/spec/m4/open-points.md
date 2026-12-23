@@ -1,6 +1,6 @@
 # Open points of milestone 4
 
-For the user to decide, the ones that decide most first. "Yes" to a question accepts its recommendation. The files are written as if each were answered so, except [Q13](#q13), whose contents are in no file yet. What is only marked *(proposed)* in the files needs no answer; it can be changed once it can be used.
+Settled by the user on 2026-12-23, each as recommended, except [Q13](#q13), of which three parts are open. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
 
 ### Q1
 
@@ -10,7 +10,7 @@ For the user to decide, the ones that decide most first. "Yes" to a question acc
 - *Takes inside a clip:* a clip holds its takes, and you choose inside it. They move along with it. But a take that is longer than the clip, or begins earlier, does not fit, and splitting such clips is hard to follow. About two tickets more.
 - *No takes yet:* each recording just replaces what was there, and undo is the only way back. Saves about three tickets.
 
-**Recommendation:** rows under the track ([TAKE-1](03-takes.md)).
+**Decided:** rows under the track ([TAKE-1](03-takes.md)).
 
 ### Q2
 
@@ -20,7 +20,7 @@ For the user to decide, the ones that decide most first. "Yes" to a question acc
 - *Always:* one rule, but a jam over a forgotten loop keeps only its last pass.
 - *Never:* no loop recording.
 
-**Recommendation:** yes, if a track is armed ([REC-22](02-recording.md)).
+**Decided:** yes, if a track is armed ([REC-22](02-recording.md)).
 
 ### Q3
 
@@ -32,7 +32,7 @@ For the user to decide, the ones that decide most first. "Yes" to a question acc
 
 Sound from a modular that Evenflow itself plays is placed where it belongs in any case.
 
-**Recommendation:** as played, with the switch ([REC-12](02-recording.md), [REC-13](02-recording.md)).
+**Decided:** as played, with the switch ([REC-12](02-recording.md), [REC-13](02-recording.md)).
 
 ### Q4
 
@@ -41,7 +41,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Auto:* you arm a track and hear it, with its effects. If the interface's own mixer passes the input on too, you hear it twice until you switch one of them off.
 - *Off:* never twice, but a track that is armed and silent looks broken.
 
-**Recommendation:** Auto ([TRK-34](01-inputs-and-monitoring.md)). Off is one click away.
+**Decided:** Auto ([TRK-34](01-inputs-and-monitoring.md)). Off is one click away.
 
 ### Q5
 
@@ -51,7 +51,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Always add:* one rule, but a second try piles up on the first.
 - *Always replace:* one rule, but no patterns pass by pass.
 
-**Recommendation:** yes, as asked ([GRID-76](02-recording.md), [REC-25](02-recording.md)).
+**Decided:** yes, as asked ([GRID-76](02-recording.md), [REC-25](02-recording.md)).
 
 ### Q6
 
@@ -61,7 +61,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Ask to save first:* simple, but a dialog stands between you and the idea.
 - *Record, but without recovery:* simple too, and a crash takes the evening with it.
 
-**Recommendation:** yes ([REC-28](02-recording.md)).
+**Decided:** yes ([REC-28](02-recording.md)).
 
 ### Q7
 
@@ -70,7 +70,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Yes:* looping on stage works with Lock on. It only ever fills empty Slots, and arming itself is held back, so a stray key on a set without armed tracks does nothing.
 - *No:* Lock means that the Project cannot change at all. To loop live you have to switch it off.
 
-**Recommendation:** yes ([UI-154](09-window.md)).
+**Decided:** yes ([UI-154](09-window.md)).
 
 ### Q8
 
@@ -80,7 +80,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Notes only:* costs less of both, but does not help with a modular.
 - *Leave it out.*
 
-**Recommendation:** sound and notes ([REC-38](02-recording.md)).
+**Decided:** sound and notes ([REC-38](02-recording.md)).
 
 ### Q9
 
@@ -90,7 +90,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - Main as the input of a track, to record a whole jam into one clip ([TRK-33](01-inputs-and-monitoring.md)). Part of a ticket;
 - *Remove unused files...*, since recordings are large and undone ones stay on the disk ([PRJ-51](08-project-and-performance.md)). Part of a ticket.
 
-**Recommendation:** yes, all three.
+**Decided:** yes, all three.
 
 ### Q10
 
@@ -100,7 +100,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Repitch, High quality, Slices:* nothing to relearn.
 - *Names of your own.*
 
-**Recommendation:** Tape, Smooth, Slices ([AUD-67](05-transients-and-stretch.md)).
+**Decided:** Tape, Smooth, Slices ([AUD-67](05-transients-and-stretch.md)).
 
 ### Q11
 
@@ -109,7 +109,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Yes:* everything else is held back by as much, as for a plugin with latency. The modular sits in the mix, live and recorded. Launches are heard 10 ms later. Keys you play live are not delayed ([LAT-8](01-inputs-and-monitoring.md)). It counts only for gear you name in the settings as an *Outboard*, and has a switch.
 - *No:* nothing waits, and you move the modular's tracks by hand after recording. Heard live, it drags.
 
-**Recommendation:** yes ([LAT-10](01-inputs-and-monitoring.md), [HWD-7](06-hardware-devices.md)).
+**Decided:** yes ([LAT-10](01-inputs-and-monitoring.md), [HWD-7](06-hardware-devices.md)).
 
 ### Q12
 
@@ -118,40 +118,26 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *On the computer:* tune an oscillator once and every Project has it. As with calibrations, a Project on another computer plays without it.
 - *In the Project:* each song remembers how its patch was tuned, but after a retuning old songs are out of tune until each is tuned again.
 
-**Recommendation:** on the computer ([TUN-10](07-tuner.md)).
+**Decided:** on the computer ([TUN-10](07-tuner.md)).
 
 ### Q13
 
-**What shall the CV tools get, and when?** You asked to be reminded of this after milestone 3. None of it is agreed, and none is in the files. You expected the CV level card to turn an LFO down and invert it; today the mapping does that, in the Source's list.
+**What shall the CV tools get, and when?** On 2026-12-23 the user asked for many of the typical tools of a eurorack: attenuverter, inverter, logic, half- and full-wave rectifier, sample and hold, track and hold, a random selector of gates, a mixer that moves between keyframes, a generator of segments that can be any number wide, and a mixer made of VCAs. They are written in [CV tools](11-cv-tools.md), in this milestone, after recording. Still open, each "yes" as the files have it:
 
-What it could contain:
+- **a. Shall they be Modulators with inputs, rather than Devices in a chain that work on voltages only?** Then they drive a plugin or a fader as well as the modular, are patched with cables in Patch view, and work with nothing plugged in. As Devices they would stand in the chain beside the CV levels, but reach nothing else.
+- **b. Shall *Slew*, *Quantizer*, *Compare* and *Divider* come too?** The user did not name them; they are as typical, and about one ticket together.
+- **c. Shall CV inputs, and a clock from the modular that leads Evenflow, come in this milestone too?** Three tickets fewer without them. They need inputs that hold a steady voltage, or for the clock at least pulses; whether those of the UltraLite mk3 do has to be measured.
 
-1. *The amount on the card.* The CV level card shows each mapping on it with strength and sign, to turn down and invert there. Half a ticket.
-2. *CV inputs as Sources.* An input marked as CV, with its span, scale, offset, invert and smoothing, drives anything in Evenflow. The roadmap has it in milestone 5. With the inputs of this milestone it is about two tickets.
-3. *A clock from the modular.* A clock and a reset on inputs lead Evenflow as a MIDI clock does. About two tickets.
-4. *Recording voltages.* What comes in on a CV input becomes automation or a Clip Modulation curve. About one ticket after 2.
-5. *Gates from the modular* trigger envelopes, sequencers and clips. About one ticket after 2.
-6. *Small Devices for voltages:* quantize to a scale, sample and hold, slew, add and scale, gate patterns. About one ticket each.
-7. *Dragging the end of the hatching* on a control to change an amount. You were not sure about it, so it is only named here.
-
-The choices:
-
-- *1, 2 and 3 in this milestone, the rest in milestone 5:* about five tickets more. They share the new inputs, and with them the modular is heard, seen and followed as well as played.
-- *Only 1 now:* what you missed is there, and milestone 5 has the rest, as planned.
-- *All of it now:* about twelve tickets more, and recording waits longer for its end.
-
-2 to 5 need inputs that pass a steady voltage. The UltraLite mk3's outputs do; whether its inputs do is not known here and has to be measured. If they do not, those work with VCV Rack or another interface only.
-
-**Recommendation:** 1, 2 and 3 in this milestone, after recording is done; and measure the inputs first, since 2 and 3 are worth less now if they do not hold a voltage.
+**Recommendation:** yes to all three.
 
 ### Q14
 
-**Shall all of this stay one milestone, with recording first?** It is about as large as milestone 3: 38 [tickets](tickets.md).
+**Shall all of this stay one milestone, with recording first?** It is about as large as milestone 3: 48 [tickets](tickets.md) with the CV tools, and 38 when this was asked.
 
 - *One milestone, in stages:* sound can be recorded after T8, with takes after T13, looped in Slots after T15. Playing from the disk, the modular in time, Slices and the tuner follow. The acceptance comes once.
 - *Two milestones:* recording, takes and playing from the disk first; hardware, transients and the tuner after. Two acceptances, and an earlier end to the first.
 
-**Recommendation:** one milestone, in stages.
+**Decided:** one milestone, in stages.
 
 ### Q15
 
@@ -160,4 +146,4 @@ The choices:
 - *Wait:* MIDI mapping comes there as a whole, with buttons, knobs and takeover. Until then the count-in, a set *Record length* and *Keep what was played* help.
 - *Bring a small part forward:* a MIDI note or controller for Play, *Record*, *Keep what was played* and the selected Slot. About one ticket, part of which milestone 5 would do again.
 
-**Recommendation:** wait.
+**Decided:** wait.

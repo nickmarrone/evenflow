@@ -41,7 +41,7 @@ Now in full in [m3/](m3/README.md), which counts. It differs from what was plann
 
 ## Recording (milestone 4)
 
-Now in [m4/](m4/README.md) as a draft, which counts once it is agreed. What was planned:
+Now in full in [m4/](m4/README.md), which counts, with the CV tools and CV inputs that were planned for milestone 5. What was planned:
 
 - Arming, monitoring modes, count-in, punch in and out, recording into Slots and the Timeline, MIDI overdub.
 - Takes and comping: lanes of takes, choosing regions from each.

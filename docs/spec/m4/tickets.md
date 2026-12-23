@@ -1,10 +1,10 @@
-# Proposed tickets for milestone 4
+# Tickets for milestone 4
 
-A split into pull requests, in the order to do them. No issue has been made of any. The numbers become issue numbers once the user has decided the [open points](open-points.md); another answer than the one recommended changes the tickets that name its requirements. [Q13](open-points.md#q13) would add tickets after T34, which are not listed.
+A split into pull requests, in the order to do them. No issue has been made of any yet; then the numbers become issue numbers. The user settled the [open points](open-points.md) on 2026-12-23, except how the CV tools work ([Q13](open-points.md#q13)), which T35 to T44 build.
 
-Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. T16 and T17, T18, T21, T24 to T28 and T32 to T34 can be moved.
+Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV tools are there. T16 and T17, T18, T21, T24 to T28, T32 to T34 and T35 to T44 can be moved.
 
-Three decisions have a proposed ADR: how takes are kept ([0020](../../adr/0020-takes-in-rows-beside-the-clips.md), T11), how recordings are written ([0021](../../adr/0021-recordings-written-in-place.md), T5) and that the mix waits for hardware ([0022](../../adr/0022-the-mix-waits-for-hardware.md), T20). Every ticket puts its tests into [coverage.md](coverage.md) in place of *Not built yet*. Milestone 3 has to be accepted first ([#442](https://github.com/nickmarrone/evenflow/issues/442)).
+Three decisions have an ADR: how takes are kept ([0020](../../adr/0020-takes-in-rows-beside-the-clips.md), T11), how recordings are written ([0021](../../adr/0021-recordings-written-in-place.md), T5) and that the mix waits for hardware ([0022](../../adr/0022-the-mix-waits-for-hardware.md), T20). Every ticket puts its tests into [coverage.md](coverage.md) in place of *Not built yet*. Milestone 3 has to be accepted first ([#442](https://github.com/nickmarrone/evenflow/issues/442)).
 
 ### T1
 
@@ -411,25 +411,124 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 ### T35
 
+**Modulators with inputs and several outputs**
+
+- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9
+- *Blocked by:* nothing
+
+What all tools share, with the *Attenuverter* as the first of them. How a Modulator gets inputs and more than one output touches the render graph and the Project file, so its design comes first.
+
+- [ ] A chain of three tools reaches a CV output on the same sample as its Source
+- [ ] A loop of tools is one block late, and nothing else is
+
+### T36
+
+**Mixer, Rectifier, Logic and Compare**
+
+- *Requirements:* TOOL-10, TOOL-13, TOOL-14, TOOL-15, TOOL-36
+- *Blocked by:* T35
+
+- [ ] Every output of each is tested against a table of inputs
+
+### T37
+
+**Hold, Slew and Quantizer**
+
+- *Requirements:* TOOL-11, TOOL-12, TOOL-19, TOOL-20
+- *Blocked by:* T35
+
+- [ ] A held value is the one on the sample of the gate, at every buffer size
+
+### T38
+
+**Chance and Divider**
+
+- *Requirements:* TOOL-16, TOOL-17, TOOL-18
+- *Blocked by:* T35
+
+- [ ] Over 10,000 gates each output of Chance is chosen as often as its weight says, within 2 %, and the same each time
+
+### T39
+
+**Keyframes**
+
+- *Requirements:* TOOL-21, TOOL-22, TOOL-23, TOOL-24, TOOL-25
+- *Blocked by:* T35
+
+- [ ] Sixteen channels move over keyframes without a jump, except where *step* is chosen
+
+### T40
+
+**Segments**
+
+- *Requirements:* TOOL-26, TOOL-27, TOOL-28, TOOL-29, TOOL-30, TOOL-31
+- *Blocked by:* T35
+
+- [ ] One tool is, by its settings alone, an envelope, an LFO and a step sequencer
+- [ ] Segments are added and removed while it runs, without a jump
+
+### T41
+
+**CV tools in the window**
+
+- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35
+- *Blocked by:* T2, T36, T37, T38, T39, T40
+
+The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and can come first.
+
+- [ ] A window test patches three tools with cables, and one without the mouse
+
+### T42
+
+**CV inputs as Sources**
+
+- *Requirements:* CV-36, CV-37, CV-38, CV-39
+- *Blocked by:* T3, T35
+
+First of all, *Test* on the UltraLite mk3, whose inputs may not hold a voltage.
+
+- [ ] Through the loopback, a voltage comes back within 0.1 % of the span
+- [ ] The user has tried *Test* on their interface
+
+### T43
+
+**Evenflow follows a clock from the modular**
+
+- *Requirements:* SYNC-17, SYNC-18
+- *Blocked by:* T42
+
+- [ ] A clock with 1 ms of jitter is followed as steadily as MIDI clock
+
+### T44
+
+**The CV tools are fast enough**
+
+- *Requirements:* PERF-20
+- *Blocked by:* T36, T37, T38, T39, T40
+
+- [ ] The target is met on the development machine, over several runs
+
+### T45
+
 **Perform, Lock, Patch view and Find**
 
 - *Requirements:* UI-153, UI-154, UI-155
-- *Blocked by:* T13, T14, T18, T30
+- *Blocked by:* T13, T14, T18, T30, T41
 
 - [ ] With Lock on, only a Slot of an armed track can be filled, by a test over the list of controls
 
-### T36
+### T46
 
 **Everything from the keyboard**
 
 - *Requirements:* UI-156, UI-157, TEST-23
-- *Blocked by:* T15, T17, T21, T23, T26, T31, T34, T35
+- *Blocked by:* T15, T17, T21, T23, T26, T31, T34, T41, T42, T45
 
 Keys and names. Each window ticket brings its own; this one closes the gaps.
 
 - [ ] A window test records, chooses a take and loops a Slot without the mouse
 
-### T37
+### T47
 
 **Performance**
 
@@ -440,11 +539,11 @@ Benchmarks beside those there are.
 
 - [ ] All targets are met on the development machine, over several runs
 
-### T38
+### T48
 
 **Acceptance and the manual**
 
-- *Requirements:* PRJ-48, TEST-24, scenarios 44 to 60
+- *Requirements:* PRJ-48, TEST-24, scenarios 44 to 63
 - *Blocked by:* all others
 
 The scenarios as tests, the hardware check, the manual, and `PRODUCT.md`.

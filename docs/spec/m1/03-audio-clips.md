@@ -16,7 +16,7 @@
 
 ## Fitting a clip to tempo
 
-- **AUD-20** On import, Evenflow finds the clip's source tempo in this order:
+- **AUD-20** On import, Evenflow finds the clip's source tempo in this order *(from milestone 4 also from the transients: [AUD-54](../m4/05-transients-and-stretch.md))*:
   1. tempo or beat-length metadata in the file;
   2. otherwise, assuming the file is a clean loop of 1, 2, 4, 8 or 16 bars, the bar count whose tempo is closest to the Project tempo.
   It places one Anchor at the start and one at the end accordingly. Files longer than 16 bars at that tempo are imported with Stretch on and a single Anchor at the start, at the Project tempo *(proposed)*.
@@ -29,7 +29,7 @@
 
 ## Stretch modes
 
-- **AUD-30** Milestone 1 has two modes; their final names are chosen in milestone 4.
+- **AUD-30** Milestone 1 has two modes; their final names are chosen in milestone 4. *From milestone 4: they are *Tape* and *Smooth*, and a third is *Slices* ([AUD-67](../m4/05-transients-and-stretch.md)).*
   - *Repitch*: speed and pitch change together, like tape. Transpose is unavailable in this mode.
   - *High quality*: time and pitch change independently, using Rubber Band. Suitable for full mixes, voices and polyphonic material. It offers formant preservation when transposing.
 - **AUD-31** New clips use High quality by default *(proposed)*; the default is a setting.

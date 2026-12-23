@@ -1,6 +1,6 @@
 # What plays through hardware leaves early, and the mix waits for it
 
-*Proposed on 2026-12-23 with the spec of [milestone 4](../spec/m4/README.md), and not agreed yet ([Q11](../spec/m4/open-points.md#q11)).*
+*Agreed on 2026-12-23 with the spec of [milestone 4](../spec/m4/README.md) ([Q11](../spec/m4/open-points.md#q11)).*
 
 What Evenflow sends to a modular or an effects unit comes back a round trip later: the latency of the outputs and of the inputs, some 10 ms at 48 kHz and 128 frames. Notes and voltages have left together with the sound of Main until now (CV-6), which is right for gear that is heard beside Evenflow, and late for gear that is heard through it.
 

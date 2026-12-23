@@ -13,7 +13,7 @@ Milestone 1 has Audio Tracks and MIDI Tracks feeding Main. Groups, Returns and S
 ## Inputs and outputs
 
 - **TRK-10** A MIDI Track's input is one MIDI port or all Track-enabled ports, and one channel or all channels ([MID-40](04-midi-clips.md)).
-- **TRK-11** A MIDI Track's monitor is *Auto* (heard while the track is selected; recording adds arming in milestone 4), *On* or *Off*. Default Auto *(proposed)*.
+- **TRK-11** A MIDI Track's monitor is *Auto* (heard while the track is selected; recording adds arming in milestone 4), *On* or *Off*. Default Auto *(proposed)*. *From milestone 4: *Auto* counts armed tracks too ([TRK-35](../m4/01-inputs-and-monitoring.md)).*
 - **TRK-12** A MIDI Track with no Instrument may send its notes to a MIDI output port and channel, to drive hardware.
 - **TRK-13** Every track's audio goes to Main. Main goes to a chosen stereo output pair. Audio Track inputs and other output routings come later.
   - *Detail (proposed).* Main goes to the device's first two outputs, or to any stereo pair the user made of its outputs ([IO-4](01-engine-and-audio-io.md)). The choice belongs to the computer and its interface, so it is in the user's settings and not in the Project ([PRJ-5](08-project.md)). While the chosen pair does not exist, Main goes to the first two. Main's outputs cannot be CV outputs ([CV-1](07-cv-and-sync.md)); the first two can be once Main goes elsewhere.

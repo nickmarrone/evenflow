@@ -174,18 +174,18 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-48 | Not built yet: T38 |
+| PRJ-48 | Not built yet: T48 |
 | PRJ-49 | Not built yet: T11 |
 | PRJ-50 | Not built yet: T9 |
 | PRJ-51 | Not built yet: T21 |
 | PRJ-52 | Not built yet: T22 |
 | PRJ-53 | Not built yet: T22 |
-| PERF-14 | Not built yet: T37 |
-| PERF-15 | Not built yet: T37 |
-| PERF-16 | Not built yet: T37 |
-| PERF-17 | Not built yet: T37 |
-| PERF-18 | Not built yet: T37 |
-| PERF-19 | Not built yet: T37 |
+| PERF-14 | Not built yet: T47 |
+| PERF-15 | Not built yet: T47 |
+| PERF-16 | Not built yet: T47 |
+| PERF-17 | Not built yet: T47 |
+| PERF-18 | Not built yet: T47 |
+| PERF-19 | Not built yet: T47 |
 
 ## The window
 
@@ -204,11 +204,59 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-150 | Not built yet: T17 |
 | UI-151 | Not built yet: T30 |
 | UI-152 | Not built yet: T23 |
-| UI-153 | Not built yet: T35 |
-| UI-154 | Not built yet: T35 |
-| UI-155 | Not built yet: T35 |
-| UI-156 | Not built yet: T36 |
-| UI-157 | Not built yet: T36 |
+| UI-153 | Not built yet: T45 |
+| UI-154 | Not built yet: T45 |
+| UI-155 | Not built yet: T45 |
+| UI-156 | Not built yet: T46 |
+| UI-157 | Not built yet: T46 |
+
+## CV tools
+
+| Requirement | Checked by |
+|---|---|
+| TOOL-1 | Not built yet: T35 |
+| TOOL-2 | Not built yet: T35 |
+| TOOL-3 | Not built yet: T35 |
+| TOOL-4 | Not built yet: T35 |
+| TOOL-5 | Not built yet: T35 |
+| TOOL-6 | Not built yet: T35 |
+| TOOL-7 | Not built yet: T35 |
+| TOOL-8 | Not built yet: T35 |
+| TOOL-9 | Not built yet: T35 |
+| TOOL-36 | Not built yet: T36 |
+| TOOL-10 | Not built yet: T36 |
+| TOOL-11 | Not built yet: T37 |
+| TOOL-12 | Not built yet: T37 |
+| TOOL-13 | Not built yet: T36 |
+| TOOL-14 | Not built yet: T36 |
+| TOOL-15 | Not built yet: T36 |
+| TOOL-16 | Not built yet: T38 |
+| TOOL-17 | Not built yet: T38 |
+| TOOL-18 | Not built yet: T38 |
+| TOOL-19 | Not built yet: T37 |
+| TOOL-20 | Not built yet: T37 |
+| TOOL-21 | Not built yet: T39 |
+| TOOL-22 | Not built yet: T39 |
+| TOOL-23 | Not built yet: T39 |
+| TOOL-24 | Not built yet: T39 |
+| TOOL-25 | Not built yet: T39 |
+| TOOL-26 | Not built yet: T40 |
+| TOOL-27 | Not built yet: T40 |
+| TOOL-28 | Not built yet: T40 |
+| TOOL-29 | Not built yet: T40 |
+| TOOL-30 | Not built yet: T40 |
+| TOOL-31 | Not built yet: T40 |
+| TOOL-32 | Not built yet: T41 |
+| TOOL-33 | Not built yet: T41 |
+| TOOL-34 | Not built yet: T41 |
+| TOOL-35 | Not built yet: T41 |
+| CV-36 | Not built yet: T42 |
+| CV-37 | Not built yet: T42 |
+| CV-38 | Not built yet: T42 |
+| CV-39 | Not built yet: T42 |
+| SYNC-17 | Not built yet: T43 |
+| SYNC-18 | Not built yet: T43 |
+| PERF-20 | Not built yet: T44 |
 
 ## Acceptance
 
@@ -219,23 +267,26 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-20 | Not built yet: T9 |
 | TEST-21 | Not built yet: T24 |
 | TEST-22 | Not built yet: T33 |
-| TEST-23 | Not built yet: T36 |
-| TEST-24 | Not built yet: T38 |
+| TEST-23 | Not built yet: T46 |
+| TEST-24 | Not built yet: T48 |
 | TEST-25 | Not built yet: T27 |
-| 44 | Not built yet: T38 |
-| 45 | Not built yet: T38 |
-| 46 | Not built yet: T38 |
-| 47 | Not built yet: T38 |
-| 48 | Not built yet: T38 |
-| 49 | Not built yet: T38 |
-| 50 | Not built yet: T38 |
-| 51 | Not built yet: T38 |
-| 52 | Not built yet: T38 |
-| 53 | Not built yet: T38 |
-| 54 | Not built yet: T38 |
-| 55 | Not built yet: T38 |
-| 56 | Not built yet: T38 |
-| 57 | Not built yet: T38 |
-| 58 | Not built yet: T38 |
-| 59 | Not built yet: T38 |
-| 60 | Not built yet: T38 |
+| 44 | Not built yet: T48 |
+| 45 | Not built yet: T48 |
+| 46 | Not built yet: T48 |
+| 47 | Not built yet: T48 |
+| 48 | Not built yet: T48 |
+| 49 | Not built yet: T48 |
+| 50 | Not built yet: T48 |
+| 51 | Not built yet: T48 |
+| 52 | Not built yet: T48 |
+| 53 | Not built yet: T48 |
+| 54 | Not built yet: T48 |
+| 55 | Not built yet: T48 |
+| 56 | Not built yet: T48 |
+| 57 | Not built yet: T48 |
+| 58 | Not built yet: T48 |
+| 59 | Not built yet: T48 |
+| 60 | Not built yet: T48 |
+| 61 | Not built yet: T48 |
+| 62 | Not built yet: T48 |
+| 63 | Not built yet: T48 |

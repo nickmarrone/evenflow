@@ -3,7 +3,7 @@
 ## Creating MIDI clips
 
 - **MID-1** A MIDI clip is created empty in an empty Slot of a MIDI Track, with a default length of one bar *(proposed)*.
-- **MID-2** Importing a `.mid` file into a Slot copies its notes into a new clip; the clip keeps no link to the file, and the file is not copied into the Project. A type-1 file with several tracks becomes one clip per track, placed in consecutive Slots of the same track *(proposed)*. Tempo and time signature in the file are ignored.
+- **MID-2** Importing a `.mid` file into a Slot copies its notes into a new clip; the clip keeps no link to the file, and the file is not copied into the Project. A type-1 file with several tracks becomes one clip per track, placed in consecutive Slots of the same track *(proposed)*. Tempo and time signature in the file are ignored. *From milestone 4: controllers are imported too ([MID-45](../m4/02-recording.md)).*
 - **MID-3** A note has a pitch (0–127), start and length in ticks, and velocity (1–127). Notes of the same pitch never overlap within a clip.
 
 ## Clip properties
@@ -26,4 +26,4 @@
 
 ## Live MIDI input
 
-- **MID-40** A MIDI Track can take input from one MIDI port and channel (or all channels). While its monitor is on, incoming notes play the track's instrument along with its clips. Nothing is recorded in milestone 1.
+- **MID-40** A MIDI Track can take input from one MIDI port and channel (or all channels). While its monitor is on, incoming notes play the track's instrument along with its clips. Nothing is recorded in milestone 1. *From milestone 4: controllers are passed on, and notes recorded ([MID-41](../m4/01-inputs-and-monitoring.md)).*

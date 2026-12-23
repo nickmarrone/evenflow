@@ -1,10 +1,10 @@
 # Milestone 4: recording
 
-**A draft for the user to decide on, not an agreed spec.** Written on 2026-12-23. The [open points](open-points.md) are 15 questions, each with a recommendation; the files are written as if each were answered with "yes", except [Q13](open-points.md#q13) on the CV tools, whose contents are in no file.
+Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). How the [CV tools](11-cv-tools.md) work is still a proposal ([Q13](open-points.md#q13)). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md), [the new look](../look/README.md) and [milestone 3](../m3/README.md), whose rules stay as they are except where a file here says otherwise.
 
-Sound and notes from outside, recorded into the Timeline and into Slots; takes, and choosing from them; long files played from the disk; transients, tempo detection and a Stretch mode for drums; gear outside the computer used like a Device and in time with the mix; and a tuner that puts a modular's oscillators in tune.
+Sound and notes from outside, recorded into the Timeline and into Slots; takes, and choosing from them; long files played from the disk; transients, tempo detection and a Stretch mode for drums; gear outside the computer used like a Device and in time with the mix; a tuner that puts a modular's oscillators in tune; and the small tools of a modular as Modulators.
 
 | File | Requirement ids |
 |---|---|
@@ -15,11 +15,12 @@ Sound and notes from outside, recorded into the Timeline and into Slots; takes, 
 | [Transients, tempo and Slices](05-transients-and-stretch.md) | AUD-51 on |
 | [Hardware Instruments and Hardware Effects](06-hardware-devices.md) | HWD, EXP-17 on |
 | [The oscillator tuner](07-tuner.md) | TUN, CV-35 |
+| [CV tools](11-cv-tools.md) | TOOL, CV-36 on, SYNC-17 on, PERF-20 |
 | [Project and performance](08-project-and-performance.md) | PRJ-48 on, PERF-14 on |
 | [The window](09-window.md) | UI-140 on |
 | [Acceptance](10-acceptance.md) | TEST-18 on, scenarios 44 on |
 
-Beside them: the [open points](open-points.md), a [proposed split into tickets](tickets.md), the [coverage list](coverage.md), and three proposed decisions: [takes](../../adr/0020-takes-in-rows-beside-the-clips.md), [recorded files](../../adr/0021-recordings-written-in-place.md) and [the mix waiting for hardware](../../adr/0022-the-mix-waits-for-hardware.md).
+Beside them: the [open points](open-points.md), a [split into tickets](tickets.md), the [coverage list](coverage.md), and three decisions: [takes](../../adr/0020-takes-in-rows-beside-the-clips.md), [recorded files](../../adr/0021-recordings-written-in-place.md) and [the mix waiting for hardware](../../adr/0022-the-mix-waits-for-hardware.md).
 
 ## What is there already
 
@@ -34,7 +35,7 @@ Beside them: the [open points](open-points.md), a [proposed split into tickets](
 | What | Where it goes |
 |---|---|
 | MIDI mapping, and so starting a recording from a pedal ([Q15](open-points.md#q15)) | Milestone 5 |
-| CV inputs and the other CV tools ([Q13](open-points.md#q13)) | Milestone 5, unless the user wants some now |
+| Recording voltages; CV tools with a copy for each voice | Milestone 5 |
 | Quantizing and humanizing notes; grooves | Milestone 5 |
 | Pressure on single keys, MPE, scales and tunings other than equal temperament | Milestone 5 |
 | Freezing and bouncing a track with its Devices | Milestone 5 |
@@ -52,7 +53,7 @@ Beside them: the [open points](open-points.md), a [proposed split into tickets](
 
 ## What it changes in the milestones before
 
-To be changed there once this is agreed; nothing has been changed yet.
+Each says so where it stands.
 
 - [REC-8](../m3/02-grid-and-timeline.md): the loop range works while recording if a track is armed ([REC-22](02-recording.md)). Milestone 3 left this open for here.
 - [REC-6](../m3/02-grid-and-timeline.md): a crash loses at most 5 s, not up to the autosave interval ([REC-34](02-recording.md)).
@@ -71,10 +72,10 @@ To be changed there once this is agreed; nothing has been changed yet.
 | Where | What | Here |
 |---|---|---|
 | [Outline](../outline.md) against [roadmap](../roadmap.md) | Punching, compensation, playing from the disk, quantizing audio and export in real time are in the outline only | All are in, since milestone 3 counts on them or recording needs them |
-| [Glossary](../../../GLOSSARY.md) against the roadmap | The glossary calls a CV input a Modulation Source; the roadmap has it in milestone 5 | [Q13](open-points.md#q13) |
+| [Glossary](../../../GLOSSARY.md) against the roadmap | The glossary calls a CV input a Modulation Source; the roadmap had it in milestone 5 | [CV-37](11-cv-tools.md) |
 | [Cleanroom](../../adr/0002-cleanroom-from-own-spec.md) against roadmap and outline | "External instrument" and "external effect" are close to names that other programs use for such Devices | *Hardware Instrument* and *Hardware Effect*, after our own *hardware output* |
 | [LAT-1](../m1/01-engine-and-audio-io.md) against playing live | Everything arrives together, so a latent plugin anywhere makes every keyboard late | [LAT-8](01-inputs-and-monitoring.md) |
 
 ## New terms
 
-They are in the [glossary](../../../GLOSSARY.md), as proposals like the rest: *Arm*, *Monitor*, *Round trip*, *Outboard*, *Count-in*, *Punch*, *Take*, *Use*, *Keep what was played*, *Controller curve*, *Transient*, *Slice*, *Hardware Instrument*, *Hardware Effect*, *Pitch table*. *Record* gets a wider meaning. The names of the Stretch modes join them once [Q10](open-points.md#q10) is decided.
+They are in the [glossary](../../../GLOSSARY.md), as proposals like the rest: *Arm*, *Monitor*, *Round trip*, *Outboard*, *Count-in*, *Punch*, *Take*, *Use*, *Keep what was played*, *Controller curve*, *Transient*, *Slice*, *Hardware Instrument*, *Hardware Effect*, *Pitch table*. *Record* gets a wider meaning. *Tape*, *Smooth* and *Slices* are the names of the Stretch modes, and *CV tool* and *Gate input* belong to the CV tools.

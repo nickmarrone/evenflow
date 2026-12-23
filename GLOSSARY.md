@@ -208,7 +208,13 @@ A letter and a number that name a Source wherever it is mapped, such as L1.
 Shows Sources and Destinations as jacks and the mappings between them as cables.
 
 **Modulator**:
-A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random. It belongs to a Track, a Stack or the Project.
+A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random; or that makes one from its inputs, as a CV tool does. It belongs to a Track, a Stack or the Project.
+
+**CV tool**:
+A Modulator with inputs, such as an Attenuverter or Logic: Sources go in, and a new Source comes out.
+
+**Gate input**:
+An input of a CV tool that is either on or off, whatever arrives.
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.
@@ -266,7 +272,7 @@ _Avoid_: Tuning, which is meant for scales
 ### Audio
 
 **Stretch**:
-Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing.
+Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing. Its modes are *Tape*, *Smooth* and *Slices*.
 _Avoid_: Warp
 
 **Anchor**:

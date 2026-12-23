@@ -1,6 +1,6 @@
 # Takes lie in rows beside a track's clips, which stay ordinary clips
 
-*Proposed on 2026-12-23 with the spec of [milestone 4](../spec/m4/README.md), and not agreed yet ([Q1](../spec/m4/open-points.md#q1)).*
+*Agreed on 2026-12-23 with the spec of [milestone 4](../spec/m4/README.md) ([Q1](../spec/m4/open-points.md#q1)).*
 
 A track can be recorded several times at one place, and the user puts the best parts together. A track gets rows of takes, each take a clip at the time where it was played. The track plays its own clips and never the takes. Choosing a part copies it onto the track at the same time, sharing the file.
 
