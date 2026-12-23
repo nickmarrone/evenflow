@@ -555,7 +555,14 @@ public:
     // was copied.
     // While the clips of the Timeline were clicked last, these are for them, and a time
     // selection (TED-15).
-    [[nodiscard]] bool on_clips() const { return on_clips_ && timeline_.isVisible(); }
+    [[nodiscard]] bool on_clips() const
+    {
+        // globalFocusChanged() comes a little after the focus: a key can come before it.
+        return timeline_.isVisible()
+               && (part_with(juce::Component::getCurrentlyFocusedComponent())
+                       ? timeline_.on_clips()
+                       : on_clips_);
+    }
     [[nodiscard]] bool clips_selected()
     {
         return on_clips() && timeline_editor_.anything_selected();

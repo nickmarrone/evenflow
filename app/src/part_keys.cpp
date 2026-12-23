@@ -278,4 +278,18 @@ bool PartKeys::key_pressed(const juce::KeyPress& key)
     return false;
 }
 
+bool alt_held(const juce::KeyPress& key)
+{
+#if JUCE_LINUX
+    // As JUCE numbers the keys without a character: X's Alt_L and Alt_R.
+    constexpr int left_alt = 0x1000'00e9;
+    constexpr int right_alt = 0x1000'00ea;
+    if (juce::KeyPress::isKeyCurrentlyDown(left_alt)
+        || juce::KeyPress::isKeyCurrentlyDown(right_alt)) {
+        return true;
+    }
+#endif
+    return key.getModifiers().isAltDown();
+}
+
 } // namespace evenflow::app
