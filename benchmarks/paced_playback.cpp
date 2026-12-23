@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iomanip>
 #include <semaphore>
 #include <sstream>
@@ -146,10 +147,9 @@ private:
     std::thread thread_;
 };
 
-} // namespace
-
-Result play_on_time(const engine::Project& project, const std::string& what,
-                    const Options& options, JobProgress& progress, double prepared)
+Result play(const engine::Project& project, bool launches, const std::string& what,
+            const Options& options, JobProgress& progress, double prepared,
+            const std::function<void(engine::Engine&, double)>& meanwhile)
 {
     const engine::SceneId scene = project.scenes().front().id;
     engine::Engine engine;
@@ -157,12 +157,16 @@ Result play_on_time(const engine::Project& project, const std::string& what,
     engine.transport().set_tempo(project.tempo());
     const PacedDevice device(engine);
     const std::size_t threads = engine.render_threads();
+    if (!launches) {
+        // What the Timeline has where it starts is got ready while it stands.
+        std::this_thread::sleep_for(std::chrono::seconds(options.brief ? 0 : 1));
+    }
     // Every clip at the next bar, as a Scene launched on stage starts them.
     if (!engine.transport().play()) {
         throw std::runtime_error("the engine did not start the transport");
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    if (!engine.launch_scene(scene)) {
+    if (launches && !engine.launch_scene(scene)) {
         throw std::runtime_error("the engine took no launch");
     }
     // A Debug build can take far longer than the bar lasts to render it.
@@ -175,7 +179,14 @@ Result play_on_time(const engine::Project& project, const std::string& what,
     const auto start = Clock::now();
     for (double at = 0.0; at < seconds;
          at = std::chrono::duration<double>(Clock::now() - start).count()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (meanwhile) {
+            for (int n = 0; n < 10; ++n) {
+                meanwhile(engine, std::chrono::duration<double>(Clock::now() - start).count());
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
         load = engine.performance().cpu_load();
         highest_load = std::max(highest_load, load);
         progress.update(prepared + (1.0 - prepared) * at / seconds);
@@ -218,6 +229,21 @@ Result play_on_time(const engine::Project& project, const std::string& what,
                     "the engine";
     }
     return {.passed = dropouts == 0, .measured = measured.str()};
+}
+
+} // namespace
+
+Result play_on_time(const engine::Project& project, const std::string& what,
+                    const Options& options, JobProgress& progress, double prepared)
+{
+    return play(project, true, what, options, progress, prepared, {});
+}
+
+Result play_timeline_on_time(const engine::Project& project, const std::string& what,
+                             const Options& options, JobProgress& progress, double prepared,
+                             const std::function<void(engine::Engine&, double)>& meanwhile)
+{
+    return play(project, false, what, options, progress, prepared, meanwhile);
 }
 
 } // namespace evenflow::benchmark
