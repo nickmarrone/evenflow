@@ -38,7 +38,7 @@ void paint_level(juce::Graphics& g, juce::Rectangle<float> area, float from, flo
         const float along = static_cast<float>(n) / steps;
         const juce::Point<float> at(from + along * (to - from),
                                     area.getBottom()
-                                        - static_cast<float>(level(along)) * area.getHeight());
+                                        - static_cast<float>(level(static_cast<double>(along))) * area.getHeight());
         n == 0 ? line.startNewSubPath(at) : line.lineTo(at);
     }
     g.strokePath(line, juce::PathStrokeType(1.5F));
