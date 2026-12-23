@@ -119,6 +119,7 @@ public:
         Tick region_end = 0;
         engine::TimeSignature signature;
         std::size_t note_count = 0;
+        std::optional<engine::Colour> colour; // the clip's, or its track's
         friend bool operator==(const View&, const View&) noexcept = default;
     };
     [[nodiscard]] const View& view() const noexcept { return view_; }
@@ -220,6 +221,8 @@ public:
     [[nodiscard]] int clip_end_x() const { return x_of(view_.length); }
     [[nodiscard]] int region_start_x() const { return x_of(view_.region_start); }
     [[nodiscard]] int region_end_x() const { return x_of(view_.region_end); }
+    // Where the clip plays now, if it does.
+    [[nodiscard]] std::optional<int> playing_x() const;
 
     // A note in view.
     struct NoteBox {
@@ -332,6 +335,8 @@ public:
     Result set_velocity(const Target& target, int value);
     // The velocity the selected notes share, if there are any and they agree.
     [[nodiscard]] std::optional<int> selected_velocity() const;
+    // How many notes are selected, and which: "2 notes chosen: A#4 and C#5"; empty for none.
+    [[nodiscard]] std::string selection_text() const;
 
 private:
     struct Place {

@@ -1618,6 +1618,7 @@ TEST_CASE("A value typed sets the selected notes' velocity, clamped to 1..127", 
     rig.put(note(64, 8 * step_ticks, step_ticks, 90));
     rig.session.save();
     CHECK_FALSE(rig.editor.selected_velocity().has_value()); // none selected
+    CHECK(rig.editor.selection_text().empty());
 
     // With nothing selected, nothing changes.
     CHECK_FALSE(rig.editor.set_velocity(rig.target(), 30).dirty.has_value());
@@ -1626,6 +1627,7 @@ TEST_CASE("A value typed sets the selected notes' velocity, clamped to 1..127", 
     (void)rig.press(4 * step_ticks, 62);
     (void)rig.press(8 * step_ticks, 64, true);
     CHECK(rig.editor.selected_velocity() == 90);
+    CHECK(rig.editor.selection_text() == "2 notes chosen: D4 and E4");
     CHECK(rig.editor.set_velocity(rig.target(), 33).message.empty());
     CHECK(velocity_at(rig, 0) == 50);
     CHECK(velocity_at(rig, 1) == 33);

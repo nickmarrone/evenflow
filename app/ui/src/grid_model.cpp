@@ -165,6 +165,40 @@ void GridModel::select_shown()
     }
 }
 
+std::vector<GridModel::SceneEffect> GridModel::scene_effects(std::size_t scene) const
+{
+    std::vector<SceneEffect> effects;
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (is_group(track) || is_return(track)) {
+            continue;
+        }
+        const engine::Track& column = project_.tracks()[track];
+        SceneEffect effect{.track = track};
+        if (const auto playing = engine_.playback(column.id).clip) {
+            for (const engine::Slot& slot : column.slots) {
+                if (slot.midi_clip && slot.midi_clip->id == *playing) {
+                    effect.now = slot.midi_clip->name;
+                } else if (slot.clip && slot.clip->id == *playing) {
+                    effect.now = slot.clip->name;
+                }
+            }
+        }
+        const bool plays = !effect.now.empty();
+        const engine::Slot& slot = column.slots.at(scene);
+        const bool filled = slot.midi_clip || slot.clip;
+        const bool active = slot.midi_clip ? slot.midi_clip->active : slot.clip && slot.clip->active;
+        if (filled && active) {
+            effect.does = SceneEffect::Does::starts;
+            effect.clip = slot.midi_clip ? slot.midi_clip->name : slot.clip->name;
+        } else if (plays) {
+            effect.does = !filled && slot.stop_mark ? SceneEffect::Does::stops
+                                                    : SceneEffect::Does::plays_on;
+        }
+        effects.push_back(std::move(effect));
+    }
+    return effects;
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);

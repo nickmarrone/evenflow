@@ -300,6 +300,45 @@ TEST_CASE("A Scene's launch control launches its row and stops tracks with an em
     CHECK(grid.slot(1, 1).playing);
 }
 
+TEST_CASE("What launching a Scene does to each track is said before", "[app][UI-86][GRID-10][GRID-40]")
+{
+    App app;
+    (void)evenflow::test::add_unity_track(app.project, "Audio 2");
+    (void)evenflow::test::add_unity_track(app.project, "Audio 3");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    for (const auto& [track, scene] : {std::pair{0, 0}, {1, 0}, {1, 1}}) {
+        REQUIRE(grid.import_file(static_cast<std::size_t>(track), static_cast<std::size_t>(scene),
+                                 file)
+                    .empty());
+    }
+    grid.rename_clip(1, 1, "Second");
+    using Does = GridModel::SceneEffect::Does;
+    using Effects = std::vector<GridModel::SceneEffect>;
+    CHECK(grid.scene_effects(0)
+          == Effects{{.track = 0, .does = Does::starts, .clip = "level"},
+                     {.track = 1, .does = Does::starts, .clip = "level"},
+                     {.track = 2, .does = Does::stays_silent}});
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch_scene(0);
+    (void)renderer.render(640);
+    CHECK(grid.scene_effects(1)
+          == Effects{{.track = 0, .does = Does::stops, .now = "level"},
+                     {.track = 1, .does = Does::starts, .clip = "Second", .now = "level"},
+                     {.track = 2, .does = Does::stays_silent}});
+    grid.set_stop_mark(0, 1, false);
+    CHECK(grid.scene_effects(1)[0].does == Does::plays_on);
+
+    // As it says, so it is.
+    grid.launch_scene(1);
+    (void)renderer.render(1000);
+    CHECK(grid.slot(0, 0).playing);
+    CHECK(grid.slot(1, 1).playing);
+}
+
 TEST_CASE("Scenes are shown numbered by position, with their name", "[app][GRID-12]")
 {
     App app;
