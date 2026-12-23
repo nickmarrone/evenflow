@@ -145,12 +145,8 @@ public:
     static constexpr std::size_t jump_place = 2;
     void get_ready(const std::optional<Ahead>& ahead, std::size_t place = grid_place) noexcept
         EVENFLOW_REALTIME;
-    // Drops what was got ready in the place, to do so anew.
-    void drop_ready(std::size_t place) noexcept EVENFLOW_REALTIME
-    {
-        ahead_[place].reset();
-        audio_.drop_prepared(place);
-    }
+    // Drops what was got ready in the place, to do so anew, unless it starts in the block.
+    void drop_ready(std::size_t place) noexcept EVENFLOW_REALTIME { get_ready(std::nullopt, place); }
     // Whether what is to be ready there is.
     [[nodiscard]] bool is_ready(std::size_t place) const noexcept
     {
