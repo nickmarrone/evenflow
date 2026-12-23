@@ -192,7 +192,7 @@ TEST_CASE("A jump is gone over in a few milliseconds, but not in CV", "[engine][
 TEST_CASE("A Destination with discrete values holds each until the next", "[engine][AUT-3]")
 {
     Automated one(DestinationRange::stepped(0.0, 10.0, 11),
-                  {{.tick = 0, .value = 2.0}, {.tick = 2'000, .value = 9.0}});
+                  AutomationPoints{{.tick = 0, .value = 2.0}, {.tick = 2'000, .value = 9.0}});
     const std::vector<double> played = one.run(2'000);
     const auto at = static_cast<std::size_t>(frame_of(2'000, 0, Tempo::from_bpm(131.7)));
     CHECK(std::all_of(played.begin(), played.begin() + static_cast<std::ptrdiff_t>(at),
