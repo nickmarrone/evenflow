@@ -227,7 +227,7 @@ TEST_CASE("A Lane is lined up with sound that is late, also over a jump of the t
 TEST_CASE("Going elsewhere on the Timeline is no step, and a Lane counts while it stands",
           "[engine][AUT-5][AUT-9]")
 {
-    Automated one(ten, {{.tick = 0, .value = 1.0}, {.tick = 40'000, .value = 9.0}});
+    Automated one(ten, AutomationPoints{{.tick = 0, .value = 1.0}, {.tick = 40'000, .value = 9.0}});
     one.plays = false;
     one.at.tick = 20'000;
     CHECK(one.run(500).back() == Approx(5.0));
@@ -328,7 +328,7 @@ TEST_CASE("Points that are edited, and a Lane that comes or goes, make no step",
     Automated before(ten, lane);
     SECTION("other points")
     {
-        Automated next(ten, {{.tick = 0, .value = 8.0}});
+        Automated next(ten, AutomationPoints{{.tick = 0, .value = 8.0}});
         CHECK(smooth_from(next, before).back() == Approx(8.0));
     }
     SECTION("the same go on as if nothing was")
@@ -349,7 +349,7 @@ TEST_CASE("Points that are edited, and a Lane that comes or goes, make no step",
     SECTION("the first ones")
     {
         Automated none(ten, std::nullopt);
-        Automated next(ten, {{.tick = 0, .value = 8.0}});
+        Automated next(ten, AutomationPoints{{.tick = 0, .value = 8.0}});
         CHECK(smooth_from(next, none).back() == Approx(8.0));
     }
 }
