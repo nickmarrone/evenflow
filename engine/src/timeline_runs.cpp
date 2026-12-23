@@ -76,7 +76,7 @@ bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& nex
 
 bool joins(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song)
 {
-    if (clip.midi_clip.has_value() != next.midi_clip.has_value()
+    if (clip.clip.is_midi() != next.clip.is_midi()
         || !clips_touch(clip, next, song)) {
         return false;
     }
@@ -85,15 +85,15 @@ bool joins(const TimelineClip& clip, const TimelineClip& next, const TempoMap& s
         || (clip.crossfade && clip.crossfade->shape != Crossfade::Shape::equal_gain)) {
         return false;
     }
-    return clip.midi_clip ? goes_on(*clip.midi_clip, clip.plays_for(), *next.midi_clip)
-                          : goes_on(*clip.clip, clip.plays_for(), *next.clip);
+    return clip.clip.midi() ? goes_on(*clip.clip.midi(), clip.plays_for(), *next.clip.midi())
+                          : goes_on(*clip.clip.audio(), clip.plays_for(), *next.clip.audio());
 }
 
 // Whether it is on, and its file is there (TLN-9).
 bool sounds(const TimelineClip& one)
 {
-    return one.midi_clip ? one.midi_clip->active
-                         : one.clip && one.clip->active && !one.clip->offline();
+    return one.clip.midi() ? one.clip.midi()->active
+                         : one.clip.audio() && one.clip->active && !one.clip.audio()->offline();
 }
 
 void take_in(TimelineClip& clip, const TimelineClip& next)
@@ -102,12 +102,12 @@ void take_in(TimelineClip& clip, const TimelineClip& next)
     clip.crossfade = next.crossfade;
     if (clip.loops()) {
         clip.length += next.length;
-    } else if (clip.midi_clip) {
-        clip.midi_clip->end = next.midi_clip->region_end();
-        clip.midi_clip->length = std::max(clip.midi_clip->length, next.midi_clip->length);
+    } else if (clip.clip.midi()) {
+        clip.clip.midi()->end = next.clip.midi()->region_end();
+        clip.clip.midi()->length = std::max(clip.clip.midi()->length, next.clip.midi()->length);
     } else {
-        clip.clip->end = next.clip->end;
-        clip.clip->end_tick = next.clip->end_tick;
+        clip.clip.audio()->end = next.clip.audio()->end;
+        clip.clip.audio()->end_tick = next.clip.audio()->end_tick;
     }
 }
 
@@ -129,8 +129,8 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, cons
             continue;
         }
         TimelineClip clip = one;
-        if (clip.midi_clip) {
-            clip.midi_clip->start = first_tick(*clip.midi_clip);
+        if (clip.clip.midi()) {
+            clip.clip.midi()->start = first_tick(*clip.clip.midi());
         }
         if (whole && joins(joined.back(), clip, song)) {
             take_in(joined.back(), clip);
@@ -158,11 +158,11 @@ std::vector<ClipPiece> pieces_of(std::span<const TimelineClip> timeline,
         const double start =
             one.by_ticks()
                 ? static_cast<double>(one.position - placed.position)
-                : (static_cast<double>(one.clip->start) - static_cast<double>(placed.clip->start))
+                : (static_cast<double>(one.clip.audio()->start) - static_cast<double>(placed.clip.audio()->start))
                       * static_cast<double>(ClipAutomation::ticks_per_second)
-                      / static_cast<double>(one.clip->audio->sample_rate());
+                      / static_cast<double>(one.clip.audio()->audio->sample_rate());
         pieces.push_back({.clip = one.id(), .from = first ? 0.0 : start, .start = start});
-        curves = curves || !(one.clip ? one.clip->curves : one.midi_clip->curves).empty();
+        curves = curves || !one.clip->curves.empty();
     }
     if (!curves) {
         pieces.clear();

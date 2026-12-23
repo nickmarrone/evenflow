@@ -87,7 +87,7 @@ struct Rig {
     }
     ~Rig() { device.stop(); }
 
-    const MidiClip& clip() { return *session.project().tracks().at(track_index).slots.at(0).midi_clip; }
+    const MidiClip& clip() { return *session.project().tracks().at(track_index).slots.at(0).clip.midi(); }
     [[nodiscard]] NoteEditorModel::Target target() const { return editor.view().target; }
     // A double-click on a pitch's row, at a tick.
     NoteEditorModel::Result click(Tick tick, int pitch, int dx = 0)
@@ -588,7 +588,7 @@ TEST_CASE("A double-click meant for a clip that has gone does nothing and says s
         // The same id is in the reopened Project, but it is not the one meant.
         const auto result = rig.editor.double_click(target, 100, 100);
         CHECK(result.message == "That clip is no longer in the Project.");
-        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes.empty());
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).clip.midi()->notes.empty());
     }
     SECTION("another clip is selected")
     {
@@ -600,8 +600,8 @@ TEST_CASE("A double-click meant for a clip that has gone does nothing and says s
         rig.editor.refresh();
         const auto result = rig.editor.double_click(target, 100, rig.editor.y_of(60) + 2);
         CHECK(result.message == "That clip is no longer in the Project.");
-        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(1).midi_clip->notes.empty());
-        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes.empty());
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(1).clip.midi()->notes.empty());
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).clip.midi()->notes.empty());
     }
 }
 
@@ -1180,7 +1180,7 @@ TEST_CASE("Delete removes the selected notes and never the clip", "[app][MID-22]
     CHECK(result.dirty.has_value());
     CHECK(rig.clip().notes == std::vector{note(62, 0, step_ticks)});
     CHECK(rig.editor.selected_count() == 0);
-    CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip.has_value());
+    CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).clip.is_midi());
     CHECK(rig.session.has_unsaved_changes());
 }
 
@@ -1209,8 +1209,8 @@ TEST_CASE("Edits to a clip that has gone, or a Project that was replaced, do not
         rig.session.open(rig.session.project().folder());
         const auto result = rig.release_at(4 * step_ticks, 60);
         CHECK(result.message == "That clip is no longer in the Project.");
-        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes.size() == 1);
-        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).midi_clip->notes[0]
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).clip.midi()->notes.size() == 1);
+        CHECK(rig.session.project().tracks().at(rig.track_index).slots.at(0).clip.midi()->notes[0]
               == note(60, 0, 2 * step_ticks));
     }
     SECTION("the keys and the mouse, after the clip is gone")

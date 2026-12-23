@@ -181,7 +181,7 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     const std::string now = project_document(p);
     p.restore(note);
     CHECK(p.track(track).name == "MIDI 3");
-    CHECK(p.track(track).slots[2].midi_clip->notes.size() == 501);
+    CHECK(p.track(track).slots[2].clip.midi()->notes.size() == 501);
     p.restore(moved);
     CHECK(project_document(p) == now);
 }

@@ -155,7 +155,7 @@ TEST_CASE("A region is in frames of the file, whatever rate the engine plays at"
 TEST_CASE("Region properties refuse values that make no sense", "[engine][AUD-40][AUD-42]")
 {
     Grid grid(ramp(1000));
-    const auto& clip = *grid.project.track(grid.track).slots[0].clip;
+    const auto& clip = *grid.project.track(grid.track).slots[0].clip.audio();
 
     CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 0),
         500, 500), std::invalid_argument);
@@ -479,7 +479,7 @@ TEST_CASE("A pending launch plays the region it has when its boundary comes", "[
 TEST_CASE("Name, colour and time signature belong to the clip", "[engine][AUD-45][AUD-47]")
 {
     Grid grid(ramp(100));
-    const AudioClip& clip = *grid.project.track(grid.track).slots[0].clip;
+    const AudioClip& clip = *grid.project.track(grid.track).slots[0].clip.audio();
     CHECK(clip.name == "clip");
     CHECK(clip.active);
     CHECK(clip.declick);

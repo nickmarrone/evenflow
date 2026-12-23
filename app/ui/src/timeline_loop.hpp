@@ -20,15 +20,15 @@ struct TimelineLoop {
     // For a clip that is not stretched, nothing: it has no ticks.
     [[nodiscard]] static TimelineLoop of(const engine::TimelineClip& placed)
     {
-        if (placed.midi_clip) {
-            const engine::MidiClip& clip = *placed.midi_clip;
+        if (placed.clip.midi()) {
+            const engine::MidiClip& clip = *placed.clip.midi();
             return {.first = clip.start,
                     .begin = clip.loop_begin(),
                     .span = clip.loop
                                 ? std::max<engine::Tick>(clip.loop_end() - clip.loop_begin(), 0)
                                 : 0};
         }
-        const engine::AudioClip& clip = *placed.clip;
+        const engine::AudioClip& clip = *placed.clip.audio();
         if (!clip.stretch) {
             return {};
         }

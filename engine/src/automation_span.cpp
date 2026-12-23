@@ -80,7 +80,7 @@ std::vector<LanePart> automation_in(const Project& project, const DestinationSur
         static_cast<Tick>(std::ceil(path.curve_at(static_cast<double>(path.lasts)) - 1.0e-6));
     std::vector<LanePart> parts;
     for (const ClipAutomation& automation :
-         clip.clip ? clip.clip->automation : clip.midi_clip->automation) {
+         clip.clip->automation) {
         const AutomationPoints& points = automation.curve.points();
         const DestinationRange range =
             reach_for(project, around, automation.curve.destination, points).range;

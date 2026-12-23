@@ -80,10 +80,10 @@ struct Rig {
         session.grid().select_slot(midi_track, 0);
         return clips.view().target;
     }
-    const AudioClip& audio() { return *session.project().tracks().at(0).slots.at(0).clip; }
+    const AudioClip& audio() { return *session.project().tracks().at(0).slots.at(0).clip.audio(); }
     const MidiClip& midi()
     {
-        return *session.project().tracks().at(midi_track).slots.at(0).midi_clip;
+        return *session.project().tracks().at(midi_track).slots.at(0).clip.midi();
     }
     // The document, to see whether anything changed.
     [[nodiscard]] bool changed() const { return session.has_unsaved_changes(); }
@@ -1009,7 +1009,7 @@ TEST_CASE("A clip moved while a field of it is typed in still gets the edit", "[
     REQUIRE(rig.session.grid().move_clip(rig.midi_track, 0, other, 3).empty());
     CHECK(rig.clips.set_name(target, "Riff").empty());
     CHECK(rig.clips.set_position(target, Field::end, "1.3").empty());
-    const auto& moved = rig.session.project().tracks().at(other).slots.at(3).midi_clip;
+    const auto& moved = rig.session.project().tracks().at(other).slots.at(3).clip.midi();
     REQUIRE(moved);
     CHECK(moved->name == "Riff");
     CHECK(moved->end == 2 * evenflow::engine::ticks_per_quarter_note);

@@ -151,31 +151,31 @@ TEST_CASE("Reversed twice, a clip is as it was", "[engine][TED-10]")
     }
     const TimelineClip before = clip_of(sound);
     project.reverse_clip(there);
-    CHECK(clip_of(sound).clip->reversed);
-    CHECK(clip_of(sound).clip->audio == before.clip->audio);
-    CHECK(clip_of(sound).clip->file == before.clip->file);
+    CHECK(clip_of(sound).clip.audio()->reversed);
+    CHECK(clip_of(sound).clip.audio()->audio == before.clip.audio()->audio);
+    CHECK(clip_of(sound).clip.audio()->file == before.clip.audio()->file);
     CHECK(clip_of(sound).plays_for() == before.plays_for());
     CHECK_FALSE(clip_of(sound) == before);
     project.reverse_clip(there);
     CHECK(clip_of(sound) == before);
 
     // One edited in between keeps the edit: what it lost at its end is lost at its start.
-    if (!before.clip->stretch) {
+    if (!before.clip.audio()->stretch) {
         project.reverse_clip(there);
-        project.set_clip_region(there, clip_of(sound).clip->start,
-                                *clip_of(sound).clip->end - 5'000);
+        project.set_clip_region(there, clip_of(sound).clip.audio()->start,
+                                *clip_of(sound).clip.audio()->end - 5'000);
         project.reverse_clip(there);
-        CHECK(clip_of(sound).clip->start == 9'000);
-        CHECK(clip_of(sound).clip->end == 60'000);
-        CHECK_FALSE(clip_of(sound).clip->reversed);
+        CHECK(clip_of(sound).clip.audio()->start == 9'000);
+        CHECK(clip_of(sound).clip.audio()->end == 60'000);
+        CHECK_FALSE(clip_of(sound).clip.audio()->reversed);
     }
 
     // In a Slot too.
-    const AudioClip slot = *project.track(sound.track).slots.at(0).clip;
+    const AudioClip slot = *project.track(sound.track).slots.at(0).clip.audio();
     project.reverse_clip(sound.source);
-    CHECK_FALSE(*project.track(sound.track).slots.at(0).clip == slot);
+    CHECK_FALSE(*project.track(sound.track).slots.at(0).clip.audio() == slot);
     project.reverse_clip(sound.source);
-    CHECK(*project.track(sound.track).slots.at(0).clip == slot);
+    CHECK(*project.track(sound.track).slots.at(0).clip.audio() == slot);
 }
 
 TEST_CASE("A clip in a Slot is reversed while it plays, without a click", "[engine][TED-10][RT-2]")
@@ -259,21 +259,21 @@ TEST_CASE("A reversed clip is saved and opened as it is, its file untouched",
     save_project(sound.project);
     auto opened = open_project(sound.folder.path());
     const TimelineClip& there = opened.track(sound.track).timeline.at(0);
-    CHECK(there.clip->reversed == clip_of(sound).clip->reversed);
-    CHECK(there.clip->anchors == clip_of(sound).clip->anchors);
-    CHECK(there.clip->start_tick == clip_of(sound).clip->start_tick);
-    CHECK(std::ranges::equal(there.clip->audio->channel(0), sound.noise));
+    CHECK(there.clip.audio()->reversed == clip_of(sound).clip.audio()->reversed);
+    CHECK(there.clip.audio()->anchors == clip_of(sound).clip.audio()->anchors);
+    CHECK(there.clip.audio()->start_tick == clip_of(sound).clip.audio()->start_tick);
+    CHECK(std::ranges::equal(there.clip.audio()->audio->channel(0), sound.noise));
     opened.reverse_clip(clip);
-    CHECK(there.clip->anchors == before.clip->anchors);
-    CHECK(there.clip->start == before.clip->start);
-    CHECK(there.clip->end == before.clip->end);
-    CHECK(there.clip->start_tick == before.clip->start_tick);
+    CHECK(there.clip.audio()->anchors == before.clip.audio()->anchors);
+    CHECK(there.clip.audio()->start == before.clip.audio()->start);
+    CHECK(there.clip.audio()->end == before.clip.audio()->end);
+    CHECK(there.clip.audio()->start_tick == before.clip.audio()->start_tick);
 }
 
 TEST_CASE("Only a clip with a file at hand is reversed", "[engine][TED-10]")
 {
     Sound sound;
-    AudioClip gone = *sound.project.track(sound.track).slots.at(0).clip;
+    AudioClip gone = *sound.project.track(sound.track).slots.at(0).clip.audio();
     gone.audio.reset();
     CHECK_THROWS_AS(reverse(gone), std::invalid_argument);
     const TrackId notes = sound.project.add_midi_track("Notes");

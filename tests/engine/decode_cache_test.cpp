@@ -228,7 +228,7 @@ TEST_CASE("Evenflow never writes beside a file it imports", "[engine][AUD-3]")
     // The overviews are made in the background and cached too: wait for all.
     REQUIRE(eventually([&] {
         return std::all_of(project.tracks()[0].slots.begin(), project.tracks()[0].slots.begin() + 3,
-                           [](const auto& slot) { return slot.clip->overview->complete(); });
+                           [](const auto& slot) { return slot.clip.audio()->overview->complete(); });
     }));
     // Wait for the cache entries of the overviews as well, which are written
     // right after the overview completes.

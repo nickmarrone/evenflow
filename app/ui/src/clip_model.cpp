@@ -211,8 +211,7 @@ std::optional<ClipModel::Place> ClipModel::find(const Target& target) const
 
 engine::TimeSignature ClipModel::signature_of(const Place& place) const
 {
-    const auto& own = place.midi != nullptr ? place.midi->time_signature
-                                            : place.audio->time_signature;
+    const auto& own = place.basics().time_signature;
     return own.value_or(session_.project().time_signature());
 }
 
@@ -490,7 +489,8 @@ namespace {
 std::uint32_t rate_of(const engine::TimelineClip& clip)
 {
     // One that is missing counts as TimelineClip::end() does.
-    return clip.clip && !clip.clip->offline() ? clip.clip->audio->sample_rate() : 48'000;
+    const engine::AudioClip* const audio = clip.clip.audio();
+    return audio != nullptr && !audio->offline() ? audio->audio->sample_rate() : 48'000;
 }
 
 // The clip after this one, if an audio clip touches its end.
@@ -498,7 +498,7 @@ const engine::TimelineClip* touched(const engine::Project& project, const engine
 {
     const auto& timeline = project.track(place.track).timeline;
     const auto next = std::ranges::find(timeline, place.id(), &engine::TimelineClip::id) + 1;
-    return next != timeline.end() && place.timeline->clip
+    return next != timeline.end() && place.timeline->clip.audio()
                    && engine::clips_touch(*place.timeline, *next, project.tempo_map())
                ? &*next
                : nullptr;
@@ -540,7 +540,7 @@ ClipModel::View::OnTimeline ClipModel::on_timeline(const Place& place) const
     View::OnTimeline shown;
     shown.position = clip_region::format_position(clip.position, project.tempo_map());
     shown.length = span_text(clip, clip.plays_for());
-    if (clip.clip) {
+    if (clip.clip.audio()) {
         shown.fade_in = span_text(clip, clip.fade_in.length);
         shown.fade_out = span_text(clip, clip.fade_out.length);
         shown.curve_in = clip.fade_in.curve;

@@ -69,7 +69,7 @@ struct Song {
     }
     [[nodiscard]] ClipId clip(std::size_t scene) const
     {
-        return project.track(track).slots[scene].midi_clip->id;
+        return project.track(track).slots[scene].clip.midi()->id;
     }
     void set(std::size_t scene, const NextAction& action)
     {
@@ -482,7 +482,7 @@ TEST_CASE("A Next Action's numbers are held to their ranges", "[engine][NEXT-2][
     CHECK_THROWS_AS(song.set(0, {.length = 0}), std::invalid_argument);
     CHECK_THROWS_AS(song.project.set_clip_next_action(song.project.clip_at(song.track, 1), {}),
                     std::invalid_argument);
-    CHECK(song.project.track(song.track).slots[0].midi_clip->next_action == NextAction{});
+    CHECK(song.project.track(song.track).slots[0].clip.midi()->next_action == NextAction{});
 }
 
 // ---- Scenes ------------------------------------------------------------------------

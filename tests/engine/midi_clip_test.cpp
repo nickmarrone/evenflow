@@ -289,8 +289,8 @@ TEST_CASE("A MIDI clip is created empty in an empty Slot of a MIDI Track, one ba
     CHECK(clip.region_end() == clip.length);
     CHECK(clip.loop_begin() == 0);
     CHECK(clip.loop_end() == clip.length);
-    CHECK(project.track(midi).slots[2].midi_clip.has_value());
-    CHECK_FALSE(project.track(midi).slots[2].clip.has_value());
+    CHECK(project.track(midi).slots[2].clip.is_midi());
+    CHECK_FALSE(project.track(midi).slots[2].clip.is_audio());
 
     // A bar of the Project's time signature.
     project.set_time_signature(TimeSignature{.numerator = 3, .denominator = 4});
@@ -310,7 +310,7 @@ TEST_CASE("A MIDI clip goes only on a MIDI Track, and an audio clip only on an A
     const TrackId audio = project.add_audio_track("Audio");
     const TrackId midi = project.add_midi_track("Notes");
     CHECK_THROWS_AS(project.create_midi_clip(audio, 0), IncompatibleSlot);
-    CHECK_FALSE(project.track(audio).slots[0].midi_clip.has_value());
+    CHECK_FALSE(project.track(audio).slots[0].clip.is_midi());
     const auto file = sources.write("a.mid", simple_file());
     CHECK_THROWS_AS(project.import_midi_file(audio, 0, file), IncompatibleSlot);
 
@@ -338,7 +338,7 @@ TEST_CASE("Importing a file puts its notes in a clip and keeps no copy of the fi
     const auto ids = project.import_midi_file(midi, 1, file);
 
     REQUIRE(ids.size() == 1);
-    const auto& clip = *project.track(midi).slots[1].midi_clip;
+    const auto& clip = *project.track(midi).slots[1].clip.midi();
     CHECK(clip.id == ids[0]);
     CHECK(clip.name == "riff");
     CHECK(clip.notes == std::vector<MidiNote>{note(60, 0, quarter, 90),
@@ -353,7 +353,7 @@ TEST_CASE("Importing a file puts its notes in a clip and keeps no copy of the fi
     }
     CHECK_FALSE(fs::exists(folder.path() / "media"));
     fs::remove(file);
-    CHECK(project.track(midi).slots[1].midi_clip->notes.size() == 2);
+    CHECK(project.track(midi).slots[1].clip.midi()->notes.size() == 2);
 }
 
 TEST_CASE("A clip is as long as its notes, in whole bars", "[engine][MID-2][MID-1]")
@@ -371,8 +371,8 @@ TEST_CASE("A clip is as long as its notes, in whole bars", "[engine][MID-2][MID-
     (void)project.import_midi_file(midi, 0, sources.write("two.mid", midi_file_bytes(0, 480, {track})));
     (void)project.import_midi_file(midi, 1, sources.write("three.mid", midi_file_bytes(0, 480, {longer})));
 
-    CHECK(project.track(midi).slots[0].midi_clip->length == 8 * quarter);
-    CHECK(project.track(midi).slots[1].midi_clip->length == 12 * quarter);
+    CHECK(project.track(midi).slots[0].clip.midi()->length == 8 * quarter);
+    CHECK(project.track(midi).slots[1].clip.midi()->length == 12 * quarter);
 }
 
 TEST_CASE("A file with several tracks becomes a clip for each, in consecutive Slots",
@@ -402,12 +402,12 @@ TEST_CASE("A file with several tracks becomes a clip for each, in consecutive Sl
     REQUIRE(ids.size() == 3);
     CHECK(project.scene_count() == 4);
     const auto& slots = project.track(midi).slots;
-    CHECK_FALSE(slots[0].midi_clip.has_value());
-    CHECK(slots[1].midi_clip->name == "Bass");
-    CHECK(slots[2].midi_clip->name == "song 2"); // no name in the file: the file's, numbered
-    CHECK(slots[3].midi_clip->name == "Lead");
-    CHECK(slots[1].midi_clip->notes.at(0).pitch == 36);
-    CHECK(slots[3].midi_clip->notes.at(0).pitch == 72);
+    CHECK_FALSE(slots[0].clip.is_midi());
+    CHECK(slots[1].clip.midi()->name == "Bass");
+    CHECK(slots[2].clip.midi()->name == "song 2"); // no name in the file: the file's, numbered
+    CHECK(slots[3].clip.midi()->name == "Lead");
+    CHECK(slots[1].clip.midi()->notes.at(0).pitch == 36);
+    CHECK(slots[3].clip.midi()->notes.at(0).pitch == 72);
     // Every Track has a Slot for the added Scene.
     CHECK(project.track(audio).slots.size() == 4);
 }
@@ -429,7 +429,7 @@ TEST_CASE("A file that cannot be imported changes nothing", "[engine][MID-2]")
     CHECK_THROWS_AS(project.import_midi_file(midi, 5, sources.write("a.mid", simple_file())), std::out_of_range);
 
     CHECK(project.scene_count() == 2);
-    CHECK(project.track(midi).slots[0].midi_clip->name == "MIDI clip");
+    CHECK(project.track(midi).slots[0].clip.midi()->name == "MIDI clip");
 }
 
 TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][MID-3][MID-25]")
@@ -445,7 +445,7 @@ TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][M
     project.add_midi_note(project.clip_at(midi, 0), note(62, 0, quarter));
     // Starts inside the second note, which is then shortened.
     project.add_midi_note(project.clip_at(midi, 0), note(60, quarter, quarter));
-    const auto& notes = project.track(midi).slots[0].midi_clip->notes;
+    const auto& notes = project.track(midi).slots[0].clip.midi()->notes;
     CHECK(evenflow::engine::valid_notes(notes));
     REQUIRE(notes.size() == 3);
     CHECK(notes[0] == note(62, 0, quarter));
@@ -458,7 +458,7 @@ TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][M
         note(60, 0, 5)), std::invalid_argument);
 
     project.remove_midi_note(project.clip_at(midi, 0), 0);
-    CHECK(project.track(midi).slots[0].midi_clip->notes.size() == 2);
+    CHECK(project.track(midi).slots[0].clip.midi()->notes.size() == 2);
     CHECK_THROWS_AS(project.remove_midi_note(project.clip_at(midi, 0), 2), std::out_of_range);
 }
 
@@ -469,7 +469,7 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
     const TrackId midi = project.add_midi_track("Notes");
     (void)project.create_midi_clip(midi, 0);
     const auto notes = [&]() -> const std::vector<MidiNote>& {
-        return project.track(midi).slots[0].midi_clip->notes;
+        return project.track(midi).slots[0].clip.midi()->notes;
     };
     using evenflow::engine::NotePlacement;
 
@@ -571,7 +571,7 @@ TEST_CASE("Removing several notes at once is all or nothing", "[engine][MID-3]")
     for (std::uint8_t pitch = 60; pitch < 65; ++pitch) {
         project.add_midi_note(project.clip_at(midi, 0), note(pitch, 0, quarter));
     }
-    const auto& notes = project.track(midi).slots[0].midi_clip->notes;
+    const auto& notes = project.track(midi).slots[0].clip.midi()->notes;
     const std::vector<std::size_t> bad{1, 9};
     CHECK_THROWS_AS(project.remove_midi_notes(project.clip_at(midi, 0), bad), std::out_of_range);
     const std::vector<std::size_t> twice{1, 1};
@@ -592,7 +592,7 @@ TEST_CASE("A MIDI clip's start, end and loop have the rules of an audio clip's",
     const TrackId midi = project.add_midi_track("Notes");
     (void)project.create_midi_clip(midi, 0);
     const auto clip = [&]() -> const evenflow::engine::MidiClip& {
-        return *project.track(midi).slots[0].midi_clip;
+        return *project.track(midi).slots[0].clip.midi();
     };
 
     project.set_midi_clip_region(project.clip_at(midi, 0), quarter, 3 * quarter);
@@ -655,28 +655,28 @@ TEST_CASE("MIDI clips move, copy and duplicate like audio clips", "[engine][GRID
     const TrackId second = project.add_midi_track("B");
     (void)project.create_midi_clip(first, 0);
     project.add_midi_note(project.clip_at(first, 0), note(60, 0, quarter));
-    const auto original = project.track(first).slots[0].midi_clip->id;
+    const auto original = project.track(first).slots[0].clip.midi()->id;
 
     project.move_clip(first, 0, second, 2);
     CHECK(project.track(first).slots[0].empty());
-    REQUIRE(project.track(second).slots[2].midi_clip.has_value());
-    CHECK(project.track(second).slots[2].midi_clip->id == original);
+    REQUIRE(project.track(second).slots[2].clip.is_midi());
+    CHECK(project.track(second).slots[2].clip.midi()->id == original);
 
     const auto& copy = project.copy_midi_clip(second, 2, first, 1);
     CHECK(copy.id != original);
-    CHECK(copy.notes == project.track(second).slots[2].midi_clip->notes);
+    CHECK(copy.notes == project.track(second).slots[2].clip.midi()->notes);
 
     CHECK(project.duplicate_clip(second, 2) == std::optional<std::size_t>(3));
     CHECK(project.duplicate_clip(second, 3) == std::nullopt);
-    CHECK(project.track(second).slots[3].midi_clip->id != original);
+    CHECK(project.track(second).slots[3].clip.midi()->id != original);
 
     // Duplicating a Scene or a track copies the MIDI clips with new ids.
     const TrackId duplicate = project.duplicate_track(second);
-    CHECK(project.track(duplicate).slots[2].midi_clip->id != original);
-    CHECK(project.track(duplicate).slots[2].midi_clip->notes.size() == 1);
+    CHECK(project.track(duplicate).slots[2].clip.midi()->id != original);
+    CHECK(project.track(duplicate).slots[2].clip.midi()->notes.size() == 1);
     (void)project.duplicate_scene(2);
-    CHECK(project.track(second).slots[3].midi_clip.has_value());
-    CHECK(project.track(second).slots[3].midi_clip->id != original);
+    CHECK(project.track(second).slots[3].clip.is_midi());
+    CHECK(project.track(second).slots[3].clip.midi()->id != original);
 
     project.remove_clip(second, 2);
     CHECK(project.track(second).slots[2].empty());

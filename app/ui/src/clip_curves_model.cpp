@@ -84,7 +84,7 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
     view.on_timeline = place->timeline != nullptr;
     view.can_add_source = project.can_add_clip_modulation(place->track);
     const auto own_signature =
-        place->midi != nullptr ? place->midi->time_signature : place->audio->time_signature;
+        place->basics().time_signature;
     view.signature = own_signature.value_or(project.time_signature());
 
     const auto name_of = [&](const ModulationDestination& destination) {

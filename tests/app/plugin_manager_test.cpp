@@ -104,8 +104,8 @@ struct Rig {
     void launch()
     {
         const Track& track = session.project().tracks().at(0);
-        REQUIRE(track.slots.at(0).midi_clip);
-        REQUIRE(engine.launch_clip(track.id, track.slots.at(0).midi_clip->id));
+        REQUIRE(track.slots.at(0).clip.midi());
+        REQUIRE(engine.launch_clip(track.id, track.slots.at(0).clip.midi()->id));
     }
     void stop()
     {
@@ -231,7 +231,7 @@ TEST_CASE("Choosing an instrument in the picker makes the track play through it,
         rig.session.project().clip_at(midi_id, 0), MidiNote{.pitch = 69, .start = 0, .length = 16 * ticks_per_quarter_note,
                              .velocity = 127});
     rig.engine.update(rig.session.project());
-    const ClipId clip = rig.session.project().tracks().at(midi).slots.at(0).midi_clip->id;
+    const ClipId clip = rig.session.project().tracks().at(midi).slots.at(0).clip.midi()->id;
 
     // Without an Instrument nothing sounds.
     REQUIRE(rig.engine.launch_clip(midi_id, clip));

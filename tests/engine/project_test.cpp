@@ -42,7 +42,7 @@ TEST_CASE("A new Project has Scenes and no tracks; each Audio Track has a Slot p
     CHECK(project.track(second).name == "Audio 2");
     CHECK(project.track(first).slots.size() == Project::default_scene_count);
     for (const auto& slot : project.track(first).slots) {
-        CHECK_FALSE(slot.clip.has_value());
+        CHECK_FALSE(slot.clip.is_audio());
     }
 
     Project small(folder.path(), 3);
@@ -69,10 +69,10 @@ TEST_CASE("Importing a WAV file into a Slot puts a clip there, loaded into memor
     CHECK(clip.audio->channel(0)[1] == -0.25f);
 
     const auto& slots = project.track(track).slots;
-    REQUIRE(slots[2].clip.has_value());
+    REQUIRE(slots[2].clip.is_audio());
     CHECK(slots[2].clip->id == clip.id);
-    CHECK_FALSE(slots[1].clip.has_value());
-    CHECK_FALSE(slots[3].clip.has_value());
+    CHECK_FALSE(slots[1].clip.is_audio());
+    CHECK_FALSE(slots[3].clip.is_audio());
 }
 
 TEST_CASE("A Slot holds at most one clip: importing into a filled Slot replaces it",
@@ -90,10 +90,10 @@ TEST_CASE("A Slot holds at most one clip: importing into a filled Slot replaces 
 
     CHECK(first != second);
     const auto& slot = project.track(track).slots[0];
-    REQUIRE(slot.clip.has_value());
+    REQUIRE(slot.clip.is_audio());
     CHECK(slot.clip->id == second);
     CHECK(slot.clip->name == "snare");
-    CHECK(slot.clip->audio->channel_count() == 2);
+    CHECK(slot.clip.audio()->audio->channel_count() == 2);
 }
 
 TEST_CASE("A file that cannot be imported leaves the Project unchanged", "[engine][AUD-1][AUD-2]")
@@ -110,9 +110,9 @@ TEST_CASE("A file that cannot be imported leaves the Project unchanged", "[engin
     CHECK_THROWS_AS(project.import_audio_clip(track, 1, text), AudioFileError);
 
     const auto& slots = project.track(track).slots;
-    REQUIRE(slots[0].clip.has_value());
+    REQUIRE(slots[0].clip.is_audio());
     CHECK(slots[0].clip->id == kept);
-    CHECK_FALSE(slots[1].clip.has_value());
+    CHECK_FALSE(slots[1].clip.is_audio());
     CHECK_FALSE(fs::exists(folder.path() / "media" / "notes.wav"));
 }
 
@@ -126,10 +126,10 @@ TEST_CASE("Removing a clip empties its Slot", "[engine][GRID-1]")
     (void)project.import_audio_clip(track, 4, kick);
 
     project.remove_clip(track, 4);
-    CHECK_FALSE(project.track(track).slots[4].clip.has_value());
+    CHECK_FALSE(project.track(track).slots[4].clip.is_audio());
     // Removing from an empty Slot does nothing.
     project.remove_clip(track, 4);
-    CHECK_FALSE(project.track(track).slots[4].clip.has_value());
+    CHECK_FALSE(project.track(track).slots[4].clip.is_audio());
 }
 
 TEST_CASE("One file imported into two Slots is stored and held in memory once",
@@ -147,8 +147,8 @@ TEST_CASE("One file imported into two Slots is stored and held in memory once",
 
     CHECK(second.id != first_id);
     const auto& slots = project.track(track).slots;
-    CHECK(slots[0].clip->audio == slots[1].clip->audio);
-    CHECK(slots[0].clip->file == slots[1].clip->file);
+    CHECK(slots[0].clip.audio()->audio == slots[1].clip.audio()->audio);
+    CHECK(slots[0].clip.audio()->file == slots[1].clip.audio()->file);
 }
 
 TEST_CASE("Edits name an existing track and Scene", "[engine][GRID-1]")
@@ -207,7 +207,7 @@ TEST_CASE("A clip follows the global launch quantization until given its own",
     const TrackId track = project.add_audio_track("Audio 1");
     (void)project.import_audio_clip(track, 1, file);
     const auto& clip = project.track(track).slots[1].clip;
-    REQUIRE(clip.has_value());
+    REQUIRE(clip.is_audio());
     CHECK_FALSE(clip->launch_quantization.has_value()); // Global
 
     project.set_clip_launch_quantization(project.clip_at(track, 1), LaunchQuantization::none());

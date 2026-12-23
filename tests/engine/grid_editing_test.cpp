@@ -185,12 +185,12 @@ TEST_CASE("Duplicating a track copies its clips under new ids, sharing the audio
     const TrackId copy = p.project.duplicate_track(p.a);
     const auto& original = p.project.track(p.a).slots;
     const auto& duplicate = p.project.track(copy).slots;
-    REQUIRE(duplicate[0].clip.has_value());
+    REQUIRE(duplicate[0].clip.is_audio());
     CHECK(duplicate[0].clip->id != p.clip_a);
-    CHECK(duplicate[0].clip->audio == original[0].clip->audio);
+    CHECK(duplicate[0].clip.audio()->audio == original[0].clip.audio()->audio);
     CHECK(duplicate[0].clip->name == "a");
-    CHECK(duplicate[3].clip.has_value());
-    CHECK_FALSE(duplicate[1].clip.has_value());
+    CHECK(duplicate[3].clip.is_audio());
+    CHECK_FALSE(duplicate[1].clip.is_audio());
     CHECK(original[0].clip->id == p.clip_a); // the original is untouched
 }
 
@@ -219,8 +219,8 @@ TEST_CASE("Scenes are added, renamed, coloured, duplicated, moved and deleted",
     CHECK(project.scenes()[4].id == ids[1]);
     CHECK(project.scenes()[1].id == ids[2]);
     CHECK(project.scenes()[1].name == "Chorus");
-    CHECK_FALSE(project.track(p.b).slots[1].clip.has_value());
-    REQUIRE(project.track(p.b).slots[4].clip.has_value());
+    CHECK_FALSE(project.track(p.b).slots[1].clip.is_audio());
+    REQUIRE(project.track(p.b).slots[4].clip.is_audio());
     CHECK(project.track(p.b).slots[4].clip->id == p.clip_b);
     CHECK(project.track(p.a).slots[0].clip->id == p.clip_a); // Scene 0 stayed
     CHECK(project.track(p.a).slots[2].clip->id == p.clip_c);  // Scene 3 came up one
@@ -232,7 +232,7 @@ TEST_CASE("Scenes are added, renamed, coloured, duplicated, moved and deleted",
     const SceneId copy = project.duplicate_scene(1);
     REQUIRE(project.scene_count() == Project::default_scene_count + 1);
     CHECK(project.scenes()[2].id == copy);
-    REQUIRE(project.track(p.b).slots[2].clip.has_value());
+    REQUIRE(project.track(p.b).slots[2].clip.is_audio());
     CHECK(project.track(p.b).slots[2].clip->id != p.clip_b);
     CHECK(project.track(p.b).slots[1].clip->id == p.clip_b);
     CHECK(project.track(p.b).slots.size() == project.scene_count());
@@ -245,7 +245,7 @@ TEST_CASE("Scenes are added, renamed, coloured, duplicated, moved and deleted",
 
     project.remove_scene(2); // the old Scene 1, holding B's clip
     CHECK_FALSE(std::any_of(project.track(p.b).slots.begin(), project.track(p.b).slots.end(),
-                            [&](const auto& slot) { return slot.clip && slot.clip->id == p.clip_b; }));
+                            [&](const auto& slot) { return slot.clip.audio() && slot.clip->id == p.clip_b; }));
     CHECK_THROWS_AS(project.remove_scene(99), std::out_of_range);
     CHECK_THROWS_AS(project.rename_scene(99, "x"), std::out_of_range);
     CHECK_THROWS_AS(project.move_scene(99, 0), std::out_of_range);
@@ -270,7 +270,7 @@ TEST_CASE("Clips are renamed, coloured, copied, duplicated, moved and deleted",
     CHECK(copy.id != p.clip_a);
     CHECK(copy.name == "Lead");
     CHECK(copy.colour == Colour{.red = 0x12, .green = 0x34, .blue = 0x56});
-    CHECK(copy.audio == project.track(p.a).slots[0].clip->audio);
+    CHECK(copy.audio == project.track(p.a).slots[0].clip.audio()->audio);
     CHECK(project.track(p.a).slots[0].clip->id == p.clip_a);
 
     // Duplicating: into the next empty Slot below, which for A's Scene 0 is 1.
@@ -285,7 +285,7 @@ TEST_CASE("Clips are renamed, coloured, copied, duplicated, moved and deleted",
 
     // Moving: the same clip, with its id, in a new Slot.
     project.move_clip(p.b, 1, p.empty, 2);
-    CHECK_FALSE(project.track(p.b).slots[1].clip.has_value());
+    CHECK_FALSE(project.track(p.b).slots[1].clip.is_audio());
     CHECK(project.track(p.empty).slots[2].clip->id == p.clip_b);
     project.move_clip(p.empty, 2, p.empty, 2); // onto itself: nothing
     CHECK(project.track(p.empty).slots[2].clip->id == p.clip_b);
@@ -296,7 +296,7 @@ TEST_CASE("Clips are renamed, coloured, copied, duplicated, moved and deleted",
     CHECK_THROWS_AS(project.copy_clip(p.empty, 2, p.a, 0), std::invalid_argument);
 
     project.remove_clip(p.a, 0);
-    CHECK_FALSE(project.track(p.a).slots[0].clip.has_value());
+    CHECK_FALSE(project.track(p.a).slots[0].clip.is_audio());
 }
 
 TEST_CASE("An audio clip is refused on a MIDI Track, and the Project is left as it was",
@@ -313,7 +313,7 @@ TEST_CASE("An audio clip is refused on a MIDI Track, and the Project is left as 
     CHECK_THROWS_AS(p.project.import_audio_clip(midi, 0, file), IncompatibleSlot);
 
     CHECK(p.project.track(p.a).slots[0].clip->id == p.clip_a);
-    CHECK_FALSE(p.project.track(midi).slots[0].clip.has_value());
+    CHECK_FALSE(p.project.track(midi).slots[0].clip.is_audio());
     // Nothing was copied into the Project folder either.
     CHECK_FALSE(std::filesystem::exists(p.folder.path() / "media" / "x.wav"));
 }

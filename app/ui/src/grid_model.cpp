@@ -184,16 +184,16 @@ std::vector<GridModel::SceneEffect> GridModel::scene_effects(std::size_t scene) 
         SceneEffect effect{.track = track};
         if (const auto playing = engine_.playback(column.id).clip) {
             if (const auto place = project_.find_clip(*playing)) {
-                effect.now = place->midi != nullptr ? place->midi->name : place->audio->name;
+                effect.now = place->basics().name;
             }
         }
         const bool plays = !effect.now.empty();
         const engine::Slot& slot = column.slots.at(scene);
-        const bool filled = slot.midi_clip || slot.clip;
-        const bool active = slot.midi_clip ? slot.midi_clip->active : slot.clip && slot.clip->active;
+        const bool filled = !slot.empty();
+        const bool active = filled && slot.clip->active;
         if (filled && active) {
             effect.does = SceneEffect::Does::starts;
-            effect.clip = slot.midi_clip ? slot.midi_clip->name : slot.clip->name;
+            effect.clip = slot.clip->name;
         } else if (plays) {
             effect.does = !filled && slot.stop_mark ? SceneEffect::Does::stops
                                                     : SceneEffect::Does::plays_on;
@@ -231,29 +231,23 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     }
     const engine::Slot& holds = column.slots.at(scene);
     SlotView view;
-    engine::ClipId id{};
-    if (const auto& midi = holds.midi_clip) {
-        view = {.filled = true, .name = midi->name, .colour = midi->colour};
-        view.launch_mode = midi->launch_mode;
-        view.next_action = midi->next_action.on;
-        view.active = midi->active;
-        id = midi->id;
-    } else if (const auto& clip = holds.clip) {
-        view = {.filled = true, .name = clip->name, .colour = clip->colour};
-        view.launch_mode = clip->launch_mode;
-        view.next_action = clip->next_action.on;
+    if (holds.empty()) {
+        view.stop_mark = holds.stop_mark && !is_return(track);
+        return view;
+    }
+    const engine::ClipId id = holds.clip->id;
+    view = {.filled = true, .name = holds.clip->name, .colour = holds.clip->colour};
+    view.launch_mode = holds.clip->launch_mode;
+    view.next_action = holds.clip->next_action.on;
+    view.active = holds.clip->active;
+    if (const engine::AudioClip* const clip = holds.clip.audio()) {
         view.reversed = clip->reversed.has_value();
-        view.active = clip->active;
-        id = clip->id;
         if (clip->offline()) {
             view.offline = true;
             view.offline_file = clip->file;
             view.offline_reason = clip->fault ? clip->fault->message
                                               : "\"" + engine::utf8(clip->file) + "\" is offline";
         }
-    } else {
-        view.stop_mark = holds.stop_mark && !is_return(track);
-        return view;
     }
     if (!view.colour) {
         view.colour = column.colour;
@@ -287,8 +281,7 @@ namespace {
 {
     for (std::size_t scene = 0; clip && scene < track.slots.size(); ++scene) {
         const engine::Slot& slot = track.slots[scene];
-        if ((slot.midi_clip && slot.midi_clip->id == *clip)
-            || (slot.clip && slot.clip->id == *clip)) {
+        if (!slot.empty() && slot.clip->id == *clip) {
             return scene;
         }
     }
@@ -297,11 +290,11 @@ namespace {
 
 [[nodiscard]] std::string name_of(const engine::Slot& slot)
 {
-    return slot.midi_clip ? slot.midi_clip->name : slot.clip ? slot.clip->name : std::string();
+    return slot.empty() ? std::string() : slot.clip->name;
 }
 [[nodiscard]] std::string name_of(const engine::TimelineClip& clip)
 {
-    return clip.midi_clip ? clip.midi_clip->name : clip.clip->name;
+    return clip.clip->name;
 }
 [[nodiscard]] std::string name_of(const engine::Track& track, std::optional<engine::ClipId> clip)
 {
@@ -327,7 +320,7 @@ struct Start {
     const auto from = [&](engine::Tick tick) {
         return std::ranges::find_if(track.timeline, [&](const engine::TimelineClip& clip) {
             if (clip.position < tick
-                || !(clip.midi_clip ? clip.midi_clip->active : clip.clip->active)) {
+                || !clip.clip->active) {
                 return false;
             }
             const engine::TimelineClip* const before =
@@ -540,7 +533,7 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
                 file, true,
                 reference_media_in_place_ ? engine::MediaStorage::reference
                                           : engine::MediaStorage::copy));
-            read.clips.back().clip->stretch_mode = default_stretch_mode_;
+            read.clips.back().clip.audio()->stretch_mode = default_stretch_mode_;
         }
     } catch (const std::filesystem::filesystem_error& error) {
         read.message = "\"" + engine::utf8(file.filename())
@@ -559,7 +552,7 @@ CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
     }
     try {
         engine::TimelineClip clip = project_.as_on_timeline(project_.clip_at(track_id(track), scene));
-        const bool midi = clip.midi_clip.has_value();
+        const bool midi = clip.clip.is_midi();
         copied.rows.push_back(
             {.midi = midi, .clips = {std::move(clip)}, .automation = {}, .track = track_id(track)});
     } catch (const std::invalid_argument&) {
@@ -1090,7 +1083,7 @@ std::optional<std::size_t> GridModel::scene_of(std::size_t track, engine::ClipId
 {
     const auto& slots = project_.tracks().at(track).slots;
     const auto at = std::ranges::find_if(slots, [clip](const engine::Slot& slot) {
-        return (slot.clip && slot.clip->id == clip) || (slot.midi_clip && slot.midi_clip->id == clip);
+        return !slot.empty() && slot.clip->id == clip;
     });
     return at != slots.end() ? std::optional(static_cast<std::size_t>(at - slots.begin()))
                              : std::nullopt;
@@ -1151,8 +1144,7 @@ std::string wrong_track(engine::TrackKind kind)
 std::size_t automation_at(const engine::Project& project, std::size_t track, std::size_t scene)
 {
     const engine::Slot& slot = project.tracks().at(track).slots.at(scene);
-    return slot.clip ? slot.clip->automation.size()
-                     : slot.midi_clip ? slot.midi_clip->automation.size() : 0;
+    return slot.empty() ? 0 : slot.clip->automation.size();
 }
 
 } // namespace
@@ -1174,7 +1166,7 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
-    const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
+    const bool midi = project_.tracks().at(from_track).slots.at(from_scene).clip.is_midi();
     const std::size_t had = automation_at(project_, from_track, from_scene);
     try {
         return editor_.edit("Copy Clip", [&] {
@@ -1508,17 +1500,17 @@ void GridModel::play_clip_from(engine::TrackId track, engine::ClipId clip, doubl
             return;
         }
         into = *of;
-    } else if (!placed.clip->offline()) {
-        const std::uint32_t rate = placed.clip->audio->sample_rate();
-        into = (place * rate - static_cast<double>(placed.clip->start))
+    } else if (!placed.clip.audio()->offline()) {
+        const std::uint32_t rate = placed.clip.audio()->audio->sample_rate();
+        into = (place * rate - static_cast<double>(placed.clip.audio()->start))
                / engine::frames_per_tick(rate, project_.tempo_map().tempo_at(placed.position));
     }
     engine::Tick at = placed.position + static_cast<engine::Tick>(std::floor(into));
     if (!placed.by_ticks() && into > 0.0 && project_.tempo_map().changes_tempo()) {
-        const std::uint32_t rate = placed.clip->audio->sample_rate();
+        const std::uint32_t rate = placed.clip.audio()->audio->sample_rate();
         at = engine::SongRate(rate, project_.tempo_map())
                  .advance({.tick = placed.position},
-                          std::llround(place * rate) - static_cast<std::int64_t>(placed.clip->start))
+                          std::llround(place * rate) - static_cast<std::int64_t>(placed.clip.audio()->start))
                  .tick;
     }
     if (into >= 0.0 && at < placed.end(project_.tempo_map()) && engine_.transport().locate(at)) {
@@ -1531,9 +1523,7 @@ std::optional<engine::ClipId> GridModel::selected_clip() const
     const Selection selected = selection();
     if (selected.kind == Selection::Kind::clip) {
         const engine::Slot& slot = project_.tracks().at(selected.track).slots.at(selected.scene);
-        return slot.midi_clip ? std::optional(slot.midi_clip->id)
-               : slot.clip    ? std::optional(slot.clip->id)
-                              : std::nullopt;
+        return slot.empty() ? std::nullopt : std::optional(slot.clip->id);
     }
     if (selected.kind == Selection::Kind::track) {
         for (auto clip = timeline_clips_.rbegin(); clip != timeline_clips_.rend(); ++clip) {
@@ -1564,9 +1554,9 @@ std::optional<double> GridModel::place_playing(engine::ClipId clip) const
         }
         return placed.by_ticks()
                    ? TimelineLoop::of(placed).place(into)
-                   : static_cast<double>(placed.clip->start)
+                   : static_cast<double>(placed.clip.audio()->start)
                          + into
-                               * engine::frames_per_tick(placed.clip->audio->sample_rate(),
+                               * engine::frames_per_tick(placed.clip.audio()->audio->sample_rate(),
                                                          state.tempo);
     }
     const auto position = track_position(there->track);
@@ -1608,10 +1598,10 @@ void GridModel::press_launch(std::size_t track, std::size_t scene)
     }
     const engine::Track& column = project_.tracks().at(track);
     const engine::Slot& slot = column.slots.at(scene);
-    if (!slot.clip && !slot.midi_clip) {
+    if (slot.empty()) {
         return;
     }
-    const engine::ClipId clip = slot.clip ? slot.clip->id : slot.midi_clip->id;
+    const engine::ClipId clip = slot.clip->id;
     if (engine_.press_clip(column.id, clip)) {
         pressed_.emplace(column.id, clip);
     }
@@ -1630,9 +1620,9 @@ void GridModel::launch(std::size_t track, std::size_t scene)
     const engine::Track& column = project_.tracks().at(track);
     if (is_group(track)) {
         (void)engine_.launch_group(column.id, scene_id(scene));
-    } else if (const auto& clip = column.slots.at(scene).clip) {
+    } else if (const auto& clip = column.slots.at(scene).clip.audio()) {
         (void)engine_.launch_clip(column.id, clip->id);
-    } else if (const auto& midi = column.slots.at(scene).midi_clip) {
+    } else if (const auto& midi = column.slots.at(scene).clip.midi()) {
         (void)engine_.launch_clip(column.id, midi->id);
     }
 }
@@ -1742,8 +1732,7 @@ std::string GridModel::scene_pending_left(std::size_t scene) const
         }
         const engine::Slot& slot = track.slots[scene];
         const engine::TrackPlayback playback = engine_.playback(track.id);
-        const bool here = (slot.midi_clip && playback.pending == slot.midi_clip->id)
-                          || (slot.clip && playback.pending == slot.clip->id);
+        const bool here = !slot.empty() && playback.pending == slot.clip->id;
         if (here && playback.pending_left) {
             soonest = std::min(soonest.value_or(*playback.pending_left), *playback.pending_left);
         }
@@ -1915,10 +1904,7 @@ std::optional<engine::LaunchQuantization>
 GridModel::clip_launch_quantization(std::size_t track, std::size_t scene) const
 {
     const auto& slot = project_.tracks().at(track).slots.at(scene);
-    if (slot.midi_clip) {
-        return slot.midi_clip->launch_quantization;
-    }
-    if (!slot.clip) {
+    if (slot.empty()) {
         throw std::invalid_argument("GridModel: the Slot holds no clip");
     }
     return slot.clip->launch_quantization;

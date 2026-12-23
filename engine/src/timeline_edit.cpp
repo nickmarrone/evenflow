@@ -28,11 +28,11 @@ Loop loop_of(const TimelineClip& placed)
     if (!placed.loops()) {
         return {};
     }
-    if (placed.midi_clip) {
-        const MidiClip& clip = *placed.midi_clip;
+    if (placed.clip.midi()) {
+        const MidiClip& clip = *placed.clip.midi();
         return {clip.loop_begin(), clip.loop_end() - clip.loop_begin()};
     }
-    const AudioClip& clip = *placed.clip;
+    const AudioClip& clip = *placed.clip.audio();
     const Tick begin = clip.loop_start.value_or(clip.start_tick);
     return {begin, clip.loop_length.value_or(clip.region_end_tick() - begin)};
 }
@@ -40,12 +40,12 @@ Loop loop_of(const TimelineClip& placed)
 // Where in its own ticks a clip begins to play.
 Tick first_tick(const TimelineClip& placed, const Loop& loop)
 {
-    const Tick start = placed.midi_clip ? placed.midi_clip->start : placed.clip->start_tick;
+    const Tick start = placed.clip.midi() ? placed.clip.midi()->start : placed.clip.audio()->start_tick;
     if (loop.span <= 0 || start < loop.begin + loop.span) {
         return start;
     }
     // A MIDI clip whose start marker is behind the loop begins with that.
-    return placed.midi_clip ? loop.begin : loop.begin + (start - loop.begin) % loop.span;
+    return placed.clip.midi() ? loop.begin : loop.begin + (start - loop.begin) % loop.span;
 }
 
 // What is played `by` ticks after `place`, or before it. Before the loop there is what comes
@@ -68,10 +68,10 @@ struct Content {
 };
 Content content_of(const TimelineClip& placed)
 {
-    if (placed.midi_clip) {
-        return {0, placed.midi_clip->length};
+    if (placed.clip.midi()) {
+        return {0, placed.clip.midi()->length};
     }
-    const AudioClip& clip = *placed.clip;
+    const AudioClip& clip = *placed.clip.audio();
     const Tick end = clip.end_tick.value_or(clip.region_end_tick());
     if (clip.offline() || clip.anchors.empty()) {
         return {clip.start_tick, end}; // no more is known
@@ -104,8 +104,8 @@ void begin_at(TimelineClip& placed, Tick start, const Loop& loop)
         }
         marker = start;
     };
-    if (placed.midi_clip) {
-        MidiClip& clip = *placed.midi_clip;
+    if (placed.clip.midi()) {
+        MidiClip& clip = *placed.clip.midi();
         set(clip, clip.start);
         if (loop.span > 0 && start >= clip.region_end()) {
             // The marker stays before the end, which a clip with a loop does not play to.
@@ -113,7 +113,7 @@ void begin_at(TimelineClip& placed, Tick start, const Loop& loop)
             clip.length = std::max(clip.length, start + 1);
         }
     } else {
-        AudioClip& clip = *placed.clip;
+        AudioClip& clip = *placed.clip.audio();
         set(clip, clip.start_tick);
         if (loop.span > 0 && clip.end_tick && start >= *clip.end_tick) {
             clip.end_tick = start + 1;
@@ -125,7 +125,7 @@ std::optional<TimelineClip> frames_with_edges(const TimelineClip& placed, Tick s
                                               const TempoMap& song)
 {
     TimelineClip changed = placed;
-    AudioClip& clip = *changed.clip;
+    AudioClip& clip = *changed.clip.audio();
     const SongRate rate = rate_of(clip, song);
     // From the start of the Timeline, so that the pieces of a clip that is cut, however often,
     // are where they were in it when it plays from there.
@@ -153,7 +153,7 @@ ClipReach reach_of(const TimelineClip& clip, const TempoMap& song)
 {
     const Tick end = clip.end(song);
     if (!clip.by_ticks()) {
-        if (clip.clip->offline()) {
+        if (clip.clip.audio()->offline()) {
             return {clip.position, end};
         }
         // The first tick from which all of what comes before is not more than there is.
@@ -161,17 +161,17 @@ ClipReach reach_of(const TimelineClip& clip, const TempoMap& song)
         if (song.changes_tempo()) {
             first = static_cast<Tick>(std::ceil(
                 song.tick_at(song.seconds_at(static_cast<double>(clip.position))
-                             - static_cast<double>(clip.clip->start)
-                                   / static_cast<double>(sample_rate_of(*clip.clip)))
+                             - static_cast<double>(clip.clip.audio()->start)
+                                   / static_cast<double>(sample_rate_of(*clip.clip.audio())))
                 - 1.0e-6));
         } else {
             const TickPosition before =
-                TickRate(sample_rate_of(*clip.clip), song.tempo_at(0))
-                    .before(clip.position, static_cast<std::uint32_t>(clip.clip->start));
+                TickRate(sample_rate_of(*clip.clip.audio()), song.tempo_at(0))
+                    .before(clip.position, static_cast<std::uint32_t>(clip.clip.audio()->start));
             first = before.tick + (before.fraction > 0 ? 1 : 0);
         }
         TimelineClip whole = clip;
-        whole.clip->end = clip.clip->audio->frames();
+        whole.clip.audio()->end = clip.clip.audio()->audio->frames();
         return {std::clamp<Tick>(first, 0, clip.position), whole.end(song)};
     }
     const Loop loop = loop_of(clip);
@@ -191,7 +191,7 @@ namespace {
 // that go round by themselves stay where they were (CLM-4).
 void turn_curves(TimelineClip& clip, Tick by)
 {
-    for (ClipCurve& curve : clip.clip ? clip.clip->curves : clip.midi_clip->curves) {
+    for (ClipCurve& curve : clip.clip->curves) {
         if (curve.length && by != 0) {
             curve.points = std::make_shared<const AutomationPoints>(
                 turned_by(*curve.points, ClipCurve::range, *curve.length, by));
@@ -215,10 +215,10 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
     if (!clip.by_ticks()) {
         auto changed = frames_with_edges(clip, start, end, song);
         if (changed) {
-            const double frames = static_cast<double>(changed->clip->start)
-                                  - static_cast<double>(clip.clip->start);
+            const double frames = static_cast<double>(changed->clip.audio()->start)
+                                  - static_cast<double>(clip.clip.audio()->start);
             const std::uint32_t rate =
-                clip.clip->audio ? clip.clip->audio->sample_rate() : 48000;
+                clip.clip.audio()->audio ? clip.clip.audio()->audio->sample_rate() : 48000;
             turn_curves(*changed,
                         static_cast<Tick>(std::llround(
                             frames * static_cast<double>(ClipAutomation::ticks_per_second)
@@ -234,10 +234,10 @@ std::optional<TimelineClip> with_edges(const TimelineClip& clip, Tick start, Tic
     begin_at(changed, begins, loop);
     if (loop.span > 0) {
         changed.length = end - start;
-    } else if (changed.midi_clip) {
-        changed.midi_clip->end = begins + (end - start);
+    } else if (changed.clip.midi()) {
+        changed.clip.midi()->end = begins + (end - start);
     } else {
-        changed.clip->end_tick = begins + (end - start);
+        changed.clip.audio()->end_tick = begins + (end - start);
     }
     turn_curves(changed, start - clip.position);
     return changed;
@@ -254,11 +254,11 @@ ClipPath path_of(const TimelineClip& clip, const TempoMap& song)
         path.loop_end = loop.begin + loop.span;
         return path;
     }
-    const std::uint32_t rate = sample_rate_of(*clip.clip);
+    const std::uint32_t rate = sample_rate_of(*clip.clip.audio());
     const double in_frame =
         static_cast<double>(ClipAutomation::ticks_per_second) / static_cast<double>(rate);
-    path.start = std::llround(static_cast<double>(clip.clip->start) * in_frame);
-    path.per_tick = in_frame / rate_of(*clip.clip, song).at(clip.position).ticks_per_sample();
+    path.start = std::llround(static_cast<double>(clip.clip.audio()->start) * in_frame);
+    path.per_tick = in_frame / rate_of(*clip.clip.audio(), song).at(clip.position).ticks_per_sample();
     if (song.changes_tempo()) {
         path.song = song;
         path.position = clip.position;
@@ -291,10 +291,10 @@ TimelineClip slipped(const TimelineClip& clip, Tick by, const TempoMap& song)
 {
     TimelineClip changed = clip;
     if (!clip.by_ticks()) {
-        if (clip.clip->offline()) {
+        if (clip.clip.audio()->offline()) {
             return clip;
         }
-        AudioClip& audio = *changed.clip;
+        AudioClip& audio = *changed.clip.audio();
         const auto start = static_cast<std::int64_t>(audio.start);
         const auto end = static_cast<std::int64_t>(audio.region_end());
         const auto frames =
@@ -317,7 +317,7 @@ TimelineClip slipped(const TimelineClip& clip, Tick by, const TempoMap& song)
     const Tick begins =
         std::clamp(first - by, content.first, std::max(content.first, content.last - lasts));
     begin_at(changed, begins, loop);
-    (changed.midi_clip ? changed.midi_clip->end : changed.clip->end_tick) = begins + lasts;
+    (changed.clip.midi() ? changed.clip.midi()->end : changed.clip.audio()->end_tick) = begins + lasts;
     return changed;
 }
 
@@ -343,7 +343,7 @@ bool clips_touch(const TimelineClip& clip, const TimelineClip& next, const Tempo
     // can be one sample off, counted from the start of the one or the other. As they are one
     // again when they are played, that is not heard.
     return next.position > clip.position
-           && std::abs(rate_of(*clip.clip, song)
+           && std::abs(rate_of(*clip.clip.audio(), song)
                            .samples_until({.tick = clip.position}, next.position)
                        - clip.plays_for())
                   <= 1;
@@ -352,8 +352,8 @@ bool clips_touch(const TimelineClip& clip, const TimelineClip& next, const Tempo
 Tick crossfade_reach(std::span<const TimelineClip> clips, std::size_t n, const TempoMap& song)
 {
     const auto fades = [&](std::size_t at) {
-        return at + 1 < clips.size() && clips[at].crossfade && clips[at].clip
-               && clips[at + 1].clip && clips_touch(clips[at], clips[at + 1], song);
+        return at + 1 < clips.size() && clips[at].crossfade && clips[at].clip.audio()
+               && clips[at + 1].clip.audio() && clips_touch(clips[at], clips[at + 1], song);
     };
     if (!fades(n)) {
         return 0;
@@ -401,7 +401,7 @@ void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, const T
             if (auto after = with_edges(clip, to, end, song)) {
                 cut_start(*after);
                 if (begins_before) {
-                    (after->midi_clip ? after->midi_clip->id : after->clip->id) = new_id();
+                    after->clip->id = new_id();
                 }
                 left.push_back(std::move(*after));
             }

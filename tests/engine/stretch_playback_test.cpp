@@ -86,7 +86,7 @@ TEST_CASE("A 4-bar loop at 95 BPM plays in time at 120 BPM for 64 bars with unde
     constexpr std::size_t loop_frames = 352'800;
     constexpr std::size_t bars = 64;
     Stretched grid(ramp(file_frames), 44100);
-    REQUIRE(grid.project.track(grid.track).slots[0].clip->anchors.size() == 2);
+    REQUIRE(grid.project.track(grid.track).slots[0].clip.audio()->anchors.size() == 2);
     grid.edited();
     OfflineRenderer renderer(grid.engine, format(44100.0, 512));
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));

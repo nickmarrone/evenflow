@@ -81,7 +81,7 @@ TEST_CASE("Save As gives an untitled Project its folder, then Save writes there"
     CHECK(app.session.title() == "Song");
     CHECK(app.session.project().folder() == folder);
     CHECK(fs::is_regular_file(folder / "project.json"));
-    CHECK(fs::is_regular_file(folder / app.session.project().tracks()[0].slots[0].clip->file));
+    CHECK(fs::is_regular_file(folder / app.session.project().tracks()[0].slots[0].clip.audio()->file));
 
     app.session.project().set_tempo(Tempo::from_bpm(97.5));
     app.session.save();
@@ -340,8 +340,8 @@ TEST_CASE("Save As from a never-saved Project brings its imported media along",
 
     CHECK_FALSE(app.session.has_unsaved_changes());
     const auto reopened = evenflow::engine::open_project(folder, {});
-    REQUIRE(reopened.tracks()[0].slots[0].clip.has_value());
-    CHECK(reopened.tracks()[0].slots[0].clip->audio->frames() == 10);
+    REQUIRE(reopened.tracks()[0].slots[0].clip.is_audio());
+    CHECK(reopened.tracks()[0].slots[0].clip.audio()->audio->frames() == 10);
 }
 
 TEST_CASE("The default Stretch mode lasts across new and opened Projects", "[app][AUD-31]")

@@ -248,6 +248,40 @@ struct MidiClip : ClipBasics {
     friend bool operator==(const MidiClip&, const MidiClip&) = default;
 };
 
+// A place for a clip of either kind, or for none: `->` reaches what all clips have, and must
+// not be used while it is empty; audio() and midi() are null for the other kind.
+class AnyClip {
+public:
+    AnyClip() = default;
+    AnyClip(AudioClip clip) : held_(std::move(clip)) {} // NOLINT: a clip is one
+    AnyClip(MidiClip clip) : held_(std::move(clip)) {}  // NOLINT
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return std::holds_alternative<std::monostate>(held_);
+    }
+    void reset() noexcept { held_ = std::monostate{}; }
+
+    [[nodiscard]] AudioClip* audio() noexcept { return std::get_if<AudioClip>(&held_); }
+    [[nodiscard]] const AudioClip* audio() const noexcept { return std::get_if<AudioClip>(&held_); }
+    [[nodiscard]] MidiClip* midi() noexcept { return std::get_if<MidiClip>(&held_); }
+    [[nodiscard]] const MidiClip* midi() const noexcept { return std::get_if<MidiClip>(&held_); }
+
+    [[nodiscard]] bool is_audio() const noexcept { return audio() != nullptr; }
+    [[nodiscard]] bool is_midi() const noexcept { return midi() != nullptr; }
+
+    ClipBasics* operator->() noexcept { return audio() != nullptr ? static_cast<ClipBasics*>(audio()) : midi(); }
+    const ClipBasics* operator->() const noexcept
+    {
+        return audio() != nullptr ? static_cast<const ClipBasics*>(audio()) : midi();
+    }
+
+    friend bool operator==(const AnyClip&, const AnyClip&) = default;
+
+private:
+    std::variant<std::monostate, AudioClip, MidiClip> held_;
+};
+
 // What the Project uses to read and analyse media. Both are optional; tests
 // and the application pass their own.
 struct MediaServices {
@@ -277,16 +311,14 @@ media_mismatch(const AudioClip& clip, const std::shared_ptr<const AudioData>& au
 
 // One cell of the Grid, holding at most one clip (GRID-1).
 //
-// An Audio Track's Slots hold audio clips (`clip`) and a MIDI Track's hold MIDI
-// clips (`midi_clip`); never both at once.
+// An Audio Track's Slots hold audio clips and a MIDI Track's hold MIDI clips.
 struct Slot {
-    std::optional<AudioClip> clip;
-    std::optional<MidiClip> midi_clip;
+    AnyClip clip;
     // Whether launching the Slot's Scene stops the track while the Slot is empty
     // (GRID-40). It stays as it is while a clip is in the Slot.
     bool stop_mark = true;
 
-    [[nodiscard]] bool empty() const noexcept { return !clip && !midi_clip; }
+    [[nodiscard]] bool empty() const noexcept { return clip.empty(); }
 
     friend bool operator==(const Slot&, const Slot&) = default;
 };
@@ -324,13 +356,16 @@ struct TimelineClip {
     Fade fade_out{};
     // Into the clip after it, while the two touch; in place of the fades there.
     std::optional<Crossfade> crossfade{};
-    std::optional<AudioClip> clip{};
-    std::optional<MidiClip> midi_clip{};
+    AnyClip clip{}; // never empty
 
-    [[nodiscard]] ClipId id() const noexcept { return midi_clip ? midi_clip->id : clip->id; }
+    [[nodiscard]] ClipId id() const noexcept { return clip->id; }
     // Whether its length is in ticks: a MIDI clip's and a stretched one's (TLN-3).
-    [[nodiscard]] bool by_ticks() const noexcept { return midi_clip || clip->stretch; }
-    [[nodiscard]] bool loops() const noexcept { return midi_clip ? midi_clip->loop : clip->loop; }
+    [[nodiscard]] bool by_ticks() const noexcept 
+    {
+        const AudioClip* const audio = clip.audio();
+        return audio == nullptr || audio->stretch;
+    }
+    [[nodiscard]] bool loops() const noexcept { return clip->loop; }
     // How long it plays: in ticks if by_ticks(), else in frames of its file.
     [[nodiscard]] std::int64_t plays_for() const noexcept;
     // The first tick after it in `song`, without regard to what comes next (TLN-5). A file
@@ -589,13 +624,13 @@ void for_each_audio_clip(Tracks& tracks, Visit&& visit)
 {
     for (auto& track : tracks) {
         for (auto& slot : track.slots) {
-            if (slot.clip) {
-                visit(*slot.clip);
+            if (slot.clip.audio()) {
+                visit(*slot.clip.audio());
             }
         }
         for (auto& placed : track.timeline) {
-            if (placed.clip) {
-                visit(*placed.clip);
+            if (placed.clip.audio()) {
+                visit(*placed.clip.audio());
             }
         }
     }
@@ -661,7 +696,12 @@ struct ClipPlace {
     const AudioClip* audio = nullptr; // or:
     const MidiClip* midi = nullptr;
 
-    [[nodiscard]] ClipId id() const noexcept { return midi != nullptr ? midi->id : audio->id; }
+    // What it has, whichever kind it is.
+    [[nodiscard]] const ClipBasics& basics() const noexcept
+    {
+        return midi != nullptr ? static_cast<const ClipBasics&>(*midi) : *audio;
+    }
+    [[nodiscard]] ClipId id() const noexcept { return basics().id; }
 };
 
 class Project;
