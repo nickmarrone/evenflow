@@ -593,7 +593,8 @@ public:
     void find() { find_.open(); }
     void go_to(const Found& to)
     {
-        if (choices_.lower_fills && to.kind != Found::Kind::device) {
+        if (choices_.lower_fills && to.kind != Found::Kind::device
+            && to.kind != Found::Kind::source) {
             fill_or_restore(); // the Grid is out of sight
         }
         switch (to.kind) {
@@ -605,6 +606,7 @@ public:
             detail_.show_chain();
             chain_.go_to(to.device);
             break;
+        case Found::Kind::source: go_to(to.modulator); break;
         }
     }
 

@@ -56,7 +56,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Name`, the field; `Found`, what has it; the arrows, `Return` and `Escape` | Something is found by part of its name, and gone to, with the keyboard alone |
-| A click on what was found | A click goes to what was found, a device in a Stack too |
+| A click on what was found | A click goes to what was found, a device in a Stack too; A Source on another track is found by its tag |
 
 ## The report window (`report_window`)
 

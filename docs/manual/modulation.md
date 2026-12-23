@@ -40,7 +40,7 @@ An LFO can move:
 - the strength of another mapping, so that one LFO fades another in and out
 - the settings of another Modulator, such as an LFO's rate
 
-It is listed for the track that it belongs to, but it can move the controls of any track. One added to the *Project* is listed whichever track you select. The cross in the Source tab removes an LFO and everything it does. A right-click on a Source in the left panel has **Map** and **Remove** too.
+It is listed for the track that it belongs to, but it can move the controls of any track. One added to the *Project* is listed whichever track you select. To find one on another track, press Ctrl+F and type its tag, such as `L1`. The numbers of the tags go through the whole Project, so the first LFO of a track can be L2. The cross in the Source tab removes an LFO and everything it does. A right-click on a Source in the left panel has **Map** and **Remove** too.
 
 The Source tab also has its name, its colour, and a switch that lets go of all it moves. **Duplicate** copies it with its mappings or without, **Move to** gives it to another track, and **Presets** keeps its settings for later. The moving picture shows what it puts out.
 
