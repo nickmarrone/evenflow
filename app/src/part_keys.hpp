@@ -40,6 +40,10 @@ void keys_went();
 
 } // namespace key_mouse
 
+// Whether Alt is held with the key. On many Linux keyboards Alt is Meta when Shift was held
+// before it, and JUCE's modifiers then lack it; but it knows which keys are down.
+[[nodiscard]] bool alt_held(const juce::KeyPress& key);
+
 // Shift+F10, which opens what a right-click does.
 [[nodiscard]] bool is_menu_key(const juce::KeyPress& key);
 // One place to the side or up and down for an arrow; none for another key. What is held
