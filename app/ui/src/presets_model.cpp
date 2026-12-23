@@ -155,7 +155,7 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
         }
         engine::Project& project = session_.project();
         if (const auto* const id = std::get_if<engine::ModulatorId>(&subject.id)) {
-            session_.editor().edit("Load Preset", [&] {
+            session_.editor().edit(played("Load Preset"), [&] {
                 project.replace_settings(*id, preset.content,
                                          std::get<engine::ModulatorId>(preset.what));
             });
@@ -171,7 +171,7 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
             // What its panel shows is in the document, the rest is not: one step for both.
             const Gesture both = Gesture::start();
             session_.editor().edit(
-                "Load Preset",
+                played("Load Preset"),
                 [&] {
                     project.replace_settings(id, preset.content,
                                              std::get<engine::DeviceId>(preset.what));
@@ -180,9 +180,11 @@ std::string PresetsModel::load(const Subject& subject, const std::string& name)
             session_.editor().load_plugin_state(id, *state, "Load Preset", both);
             return {};
         }
-        session_.editor().edit("Load Preset",
-                               [&] { replace_with(project, engine_.plugins(), id, preset); });
-        return {};
+        // That of a Stack puts other Devices in it; any other is settings.
+        const bool stack = std::holds_alternative<engine::StackDevice>(*device(subject));
+        return session_.editor().edit(
+            stack ? EditName("Load Preset") : played("Load Preset"),
+            [&] { replace_with(project, engine_.plugins(), id, preset); });
     } catch (const std::exception& problem) {
         return "The preset \"" + name + "\" could not be loaded: " + problem.what();
     }
@@ -210,7 +212,7 @@ std::string PresetsModel::load_built_in(const Subject& subject, const std::strin
     }
     engine::Project& project = session_.project();
     const engine::DeviceId id = effect->id;
-    session_.editor().edit("Load Preset", [&] {
+    session_.editor().edit(played("Load Preset"), [&] {
         project.change_device<engine::EffectDevice>(
             project.track_with(id)->id, id, [&](engine::EffectDevice& changed) {
                 if (changed.other.empty()) {

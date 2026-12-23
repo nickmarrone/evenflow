@@ -9,19 +9,24 @@
 
 namespace evenflow::app {
 
-ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, Clock clock)
+ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, Clock clock,
+                             const EditLock* lock)
     : project_(project),
       engine_(engine),
       history_(project),
       hand_over_([this] { engine_.update(project_); },
                  clock ? clock : Clock([] { return std::chrono::steady_clock::now(); })),
+      lock_(lock),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); }))
 {
 }
 
-std::string ProjectEditor::commit(std::string name, const std::function<std::string()>& make,
+std::string ProjectEditor::commit(EditName name, const std::function<std::string()>& make,
                                   Gesture gesture, Delivery delivery)
 {
+    if (!name.plays && holds_back()) {
+        return EditLock::message;
+    }
     follow_scenes();
     try {
         std::string refused = make();
@@ -31,7 +36,7 @@ std::string ProjectEditor::commit(std::string name, const std::function<std::str
         std::optional<engine::ProjectSnapshot> after = history_.unrecorded();
         if (after) {
             deliver(delivery);
-            history_.add(std::move(name), gesture, std::move(*after));
+            history_.add(std::move(name.text), gesture, std::move(*after));
         }
         return {};
     } catch (...) {
@@ -68,6 +73,9 @@ void ProjectEditor::deliver(Delivery delivery)
 
 bool ProjectEditor::undo()
 {
+    if (holds_back()) {
+        return false;
+    }
     follow_scenes();
     if (!history_.undo()) {
         return false;
@@ -78,6 +86,9 @@ bool ProjectEditor::undo()
 
 bool ProjectEditor::redo()
 {
+    if (holds_back()) {
+        return false;
+    }
     follow_scenes();
     if (!history_.redo()) {
         return false;
@@ -88,6 +99,9 @@ bool ProjectEditor::redo()
 
 bool ProjectEditor::go_to(std::size_t position)
 {
+    if (holds_back()) {
+        return false;
+    }
     follow_scenes();
     if (!history_.go_to(position)) {
         return false;
@@ -173,6 +187,9 @@ bool ProjectEditor::set_plugin_parameter(engine::DeviceId device, std::uint32_t 
 
 bool ProjectEditor::copy_plugin_state(engine::DeviceId device)
 {
+    if (holds_back()) {
+        return true; // it has said why
+    }
     engine::PluginHost& plugins = engine_.plugins();
     const std::optional<bool> in_b = plugin_in_b(device);
     const engine::PluginStates before = plugins.states_to_copy(device);

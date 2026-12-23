@@ -89,6 +89,7 @@ private:
     ValueSlider metronome_volume_;
     juce::Label next_actions_caption_{{}, "Next Actions"};
     OnOffButton next_actions_{"Next Actions"};
+    LockButton lock_;
     Patch patch_;
     PatchViewButton patch_view_;
     juce::Label cables_caption_{{}, "Cables"};

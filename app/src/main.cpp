@@ -205,6 +205,9 @@ public:
         mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         grid_.is_over = [&mixer](std::size_t track) { return mixer.track_meter(track).clipped; };
         grid_.on_message = [this](const std::string& message) { status_.show_message(message); };
+        session.edit_lock().on_held_back = [this] {
+            status_.show_message(EditLock::message);
+        };
         status_.on_problems = [this] {
             if (problems_.isVisible()) {
                 problems_.close();
@@ -400,6 +403,7 @@ public:
     ~MainView() override
     {
         stop_listening();
+        session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
         audio_.on_status_changed = nullptr;
     }
@@ -438,6 +442,9 @@ public:
     [[nodiscard]] std::string pastes() const { return clipboard_.holds(); }
     void paste()
     {
+        if (session_.edit_lock().holds_back()) {
+            return;
+        }
         std::string message;
         try {
             message = clipboard_.paste();
@@ -639,6 +646,7 @@ enum CommandId : juce::CommandID {
     plugin_windows_command,
     fill_command,
     patch_view_command,
+    lock_command,
     new_command,
     report_command,
     find_command,
@@ -689,6 +697,7 @@ public:
         if (index == 2) {
             menu.addCommandItem(&commands_, fill_command);
             menu.addCommandItem(&commands_, patch_view_command);
+            menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
@@ -987,7 +996,7 @@ public:
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command, patch_view_command,
+                           history_command, plugin_windows_command, fill_command, patch_view_command, lock_command,
                            report_command, find_command});
     }
 
@@ -1078,6 +1087,11 @@ public:
         case patch_view_command:
             info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
             info.setTicked(choices_.patch_view);
+            break;
+        case lock_command:
+            info.setInfo("Lock", "Holds back edits by accident; playing goes on", "View", 0);
+            info.setTicked(session_ && session_->edit_lock().on());
+            info.setActive(session_ != nullptr);
             break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
@@ -1238,6 +1252,10 @@ public:
                 main_view()->switch_patch_view();
                 commands_.commandStatusChanged();
             }
+            return true;
+        case lock_command:
+            session_->edit_lock().set(!session_->edit_lock().on());
+            commands_.commandStatusChanged();
             return true;
         case copy_command:
         case paste_command:

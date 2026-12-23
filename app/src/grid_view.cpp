@@ -1428,7 +1428,7 @@ void GridView::add_track_items(juce::PopupMenu& menu)
 {
     juce::Component::SafePointer<GridView> self(this);
     menu.addItem("Add Audio Track", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_audio_track();
             self->model_.select_track(position);
             self->edited();
@@ -1436,7 +1436,7 @@ void GridView::add_track_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add MIDI Track", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_midi_track();
             self->model_.select_track(position);
             self->edited();
@@ -1444,7 +1444,7 @@ void GridView::add_track_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add Group", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_group();
             self->model_.select_track(position);
             self->edited();
@@ -1452,7 +1452,7 @@ void GridView::add_track_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add Return", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_return();
             self->model_.select_track(position);
             self->edited();
@@ -1463,6 +1463,9 @@ void GridView::add_track_items(juce::PopupMenu& menu)
 
 void GridView::add_scene()
 {
+    if (model_.held_back()) {
+        return;
+    }
     const auto position = model_.add_scene();
     model_.select_scene(position);
     edited();
@@ -1617,12 +1620,18 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                          view.reveal_track(view.model_.move_track_right(track));
                      }));
         menu.addItem("Duplicate track", with_track(id, [](GridView& view, std::size_t track) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          const auto copy = view.model_.duplicate_track(track);
                          view.model_.select_track(copy);
                          view.edited();
                          view.reveal_track(copy);
                      }));
         menu.addItem("Delete track", with_track(id, [](GridView& view, std::size_t track) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          view.model_.remove_track(track);
                          view.model_.clear_selection();
                      }));
@@ -1660,12 +1669,18 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                          view.reveal_scene(scene + 1);
                      }));
         menu.addItem("Duplicate Scene", with_scene(id, [](GridView& view, std::size_t scene) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          const auto copy = view.model_.duplicate_scene(scene);
                          view.model_.select_scene(copy);
                          view.edited();
                          view.reveal_scene(copy);
                      }));
         menu.addItem("Delete Scene", with_scene(id, [](GridView& view, std::size_t scene) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          view.model_.remove_scene(scene);
                          view.model_.clear_selection();
                      }));
@@ -1932,6 +1947,9 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
 void GridView::begin_rename(RenameTarget target)
 {
     finish_rename(false);
+    if (target.kind != RenameTarget::Kind::none && model_.held_back()) {
+        return;
+    }
     rename_ = target;
     std::string current;
     switch (target.kind) {

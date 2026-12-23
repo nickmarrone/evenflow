@@ -66,6 +66,8 @@ public:
     [[nodiscard]] const UndoHistory& history() const noexcept { return editor_->history(); }
     // Every edit of the Project goes through it. Replaced with the Project too.
     [[nodiscard]] ProjectEditor& editor() noexcept { return *editor_; }
+    // Lock (UI-110), which stays as it is when another Project comes.
+    [[nodiscard]] EditLock& edit_lock() noexcept { return edit_lock_; }
 
     // Counts the Projects the session has shown: it changes whenever the
     // Project is replaced (a new one, an opened one). Track ids are only
@@ -227,6 +229,7 @@ private:
     engine::Engine& engine_;
     engine::MediaServices services_;
     std::unique_ptr<engine::Project> project_;
+    EditLock edit_lock_;
     std::unique_ptr<ProjectEditor> editor_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;

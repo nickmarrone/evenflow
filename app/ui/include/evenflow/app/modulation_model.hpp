@@ -748,7 +748,7 @@ private:
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
                                        const engine::StackDevice& stack, std::size_t place) const;
     template <class Change>
-    std::string change_macro(engine::MacroId macro, std::string name, Gesture gesture,
+    std::string change_macro(engine::MacroId macro, EditName name, Gesture gesture,
                              Delivery delivery, Change&& change);
 
     struct Picked {
@@ -759,26 +759,26 @@ private:
     // Makes `name` of what `change` does to the Modulator, if it does anything.
     template <class Change>
     std::string change_modulator(const Target& target, engine::ModulatorId modulator,
-                                 std::string name, Gesture gesture, Change&& change,
+                                 EditName name, Gesture gesture, Change&& change,
                                  std::optional<std::size_t> setting = std::nullopt);
     // The same for what it does to its envelope's settings.
     template <class Change>
     std::string change_envelope(const Target& target, engine::ModulatorId envelope,
-                                std::string name, Gesture gesture, Change&& change);
+                                EditName name, Gesture gesture, Change&& change);
     // The same for what it does to its step sequencer's settings.
     template <class Change>
     std::string change_sequencer(const Target& target, engine::ModulatorId sequencer,
-                                 std::string name, Gesture gesture, Change&& change);
+                                 EditName name, Gesture gesture, Change&& change);
     template <class Change>
     std::string change_random(const Target& target, engine::ModulatorId random,
-                              std::string name, Gesture gesture, Change&& change);
+                              EditName name, Gesture gesture, Change&& change);
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;
     // The same for what it does to its LFO's settings.
     template <class Change>
-    std::string change_lfo(const Target& target, engine::ModulatorId lfo, std::string name,
+    std::string change_lfo(const Target& target, engine::ModulatorId lfo, EditName name,
                            Gesture gesture, Change&& change);
     // The target's Modulators; null if it is gone.
     [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
@@ -806,7 +806,7 @@ private:
     std::string map_to(const engine::ModulationDestination& destination, const char* gone);
     // ProjectEditor::edit(), but what throws becomes a message.
     template <class Make>
-    std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
+    std::string edit(EditName name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
 
     ProjectSession& session_;
     engine::Engine& engine_;

@@ -177,7 +177,7 @@ std::string MixerModel::set_volume_db(std::size_t track, double volume_db, Gestu
         return {};
     }
     editor_.edit(
-        "Change Volume", [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
+        played("Change Volume"), [&] { project_.set_track_volume(id(track), volume_db); }, gesture,
         Delivery::mixer());
     return {};
 }
@@ -189,7 +189,7 @@ std::string MixerModel::set_pan(std::size_t track, double pan, Gesture gesture)
         return {};
     }
     editor_.edit(
-        "Change Pan", [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
+        played("Change Pan"), [&] { project_.set_track_pan(id(track), pan); }, gesture, Delivery::mixer());
     return {};
 }
 
@@ -227,7 +227,7 @@ void MixerModel::set_input(std::size_t track, engine::TrackId from, engine::Plug
 
 void MixerModel::set_input_monitor(std::size_t track, bool monitor)
 {
-    editor_.edit(monitor ? "Turn On Monitor" : "Turn Off Monitor",
+    editor_.edit(played(monitor ? "Turn On Monitor" : "Turn Off Monitor"),
                  [&] { project_.set_input_monitor(id(track), monitor); });
 }
 
@@ -289,7 +289,7 @@ std::string MixerModel::set_mute(std::size_t track, bool mute)
         return {};
     }
     editor_.edit(
-        mute ? "Mute Track" : "Unmute Track", [&] { project_.set_track_mute(id(track), mute); },
+        played(mute ? "Mute Track" : "Unmute Track"), [&] { project_.set_track_mute(id(track), mute); },
         {}, Delivery::mixer());
     return {};
 }
@@ -302,7 +302,7 @@ std::string MixerModel::set_send_level(std::size_t track, engine::TrackId to, do
         return {};
     }
     editor_.edit(
-        "Change Send", [&] { project_.set_send_level(id(track), to, level_db); }, gesture,
+        played("Change Send"), [&] { project_.set_send_level(id(track), to, level_db); }, gesture,
         Delivery::mixer());
     return {};
 }
@@ -319,7 +319,7 @@ void MixerModel::toggle_solo(std::size_t track, bool add)
     const engine::TrackId target = id(track);
     const bool solo = !project_.track(target).mixer.solo;
     editor_.edit(
-        solo ? "Solo Track" : "Unsolo Track",
+        played(solo ? "Solo Track" : "Unsolo Track"),
         [&] { project_.set_track_solo(target, solo, !add); }, {}, Delivery::mixer());
 }
 
@@ -335,7 +335,7 @@ void MixerModel::toggle_solo_safe(std::size_t track)
 void MixerModel::set_main_volume_db(double volume_db, Gesture gesture)
 {
     editor_.edit(
-        "Change Main Volume", [&] { project_.set_main_volume(volume_db); }, gesture,
+        played("Change Main Volume"), [&] { project_.set_main_volume(volume_db); }, gesture,
         Delivery::mixer());
 }
 

@@ -429,7 +429,7 @@ ClipModel::View ClipModel::view() const
 }
 
 template <class Make>
-std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
+std::string ClipModel::edit(const Target& target, EditName name, Make&& make, Gesture gesture,
                             Delivery delivery)
 {
     const std::optional<Place> place = find(target);
@@ -747,7 +747,7 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
 }
 
 template <class Make>
-std::string ClipModel::edit_anchors(const Target& target, std::string name, Make&& make,
+std::string ClipModel::edit_anchors(const Target& target, EditName name, Make&& make,
                                     Gesture gesture)
 {
     return edit(

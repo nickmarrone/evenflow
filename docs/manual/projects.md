@@ -62,3 +62,11 @@ Ctrl+Z takes back the last change, and Ctrl+Shift+Z or Ctrl+Y makes it again. Th
 **Edit > History...** lists every step. Click one to go to it. The step that you last saved is marked.
 
 What you look at and what plays are not steps: undo does not change the selection, stop the transport or launch a clip. The history is forgotten when you close the Project.
+
+## Lock
+
+Turn on **Lock**, at the right of the top bar or in **View**, when you play a set, so that a stray click or key changes nothing in it. Nothing can then be added, moved, deleted, renamed, copied, imported, grouped or mapped, no clip, note or zone changes, the inputs and outputs of the strips stay as they are, and **Undo** and **Redo** do nothing. The status bar says so whenever Lock holds something back.
+
+Playing goes on as always: launching and stopping, tempo, volumes, pan, Sends, Mute, Solo and monitoring, every setting of a Device or a Source, Macros, **Release**, **Clear sound** and **Stop all sound**. So do saving, selecting and finding.
+
+Lock is off each time Evenflow starts, and is not part of the Project.

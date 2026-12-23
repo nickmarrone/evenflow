@@ -741,26 +741,26 @@ private:
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+    std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
     // Edits the track's Device of this kind: `change` is given a copy to change
     // and returns a message if it will not. Without the device, `gone` is said.
     static constexpr const char* device_gone = "That device is no longer in the chain.";
     template <class Kind, class Change>
-    std::string change_device(const Target& target, engine::DeviceId device, std::string name,
+    std::string change_device(const Target& target, engine::DeviceId device, EditName name,
                               Change&& change, const char* gone = device_gone,
                               Gesture gesture = {}, Delivery delivery = {});
     // Edits the sidechain of the track's plugin or effect `device`, as change_device().
     template <class Change>
-    std::string change_sidechain(const Target& target, engine::DeviceId device, std::string name,
+    std::string change_sidechain(const Target& target, engine::DeviceId device, EditName name,
                                  Change&& change, Gesture gesture = {}, Delivery delivery = {});
     template <class Kind>
-    std::string remove_device(const Target& target, engine::DeviceId device, std::string name,
+    std::string remove_device(const Target& target, engine::DeviceId device, EditName name,
                               const char* gone = device_gone);
     // Edits what a MIDI Track plays live: `change` is given a copy to change and
     // returns a message if it will not.
     template <class Change>
-    std::string change_midi_input(const Target& target, std::string name, Change&& change);
+    std::string change_midi_input(const Target& target, EditName name, Change&& change);
     // Sets a device's output to `chosen`, if it is one of the audio device's or
     // none; a message if it is not.
     std::string send_to(std::optional<std::string>& output,
@@ -774,7 +774,7 @@ private:
     void show_first_layer(engine::TrackId track, engine::DeviceId stack);
     // Changes the Layer's strip, as change_device() does a Device.
     template <class Change>
-    std::string change_layer_strip(const Target& target, engine::LayerId layer, std::string name,
+    std::string change_layer_strip(const Target& target, engine::LayerId layer, EditName name,
                                    Change&& change, Gesture gesture = {});
     // The chain the target shows, the track's or a Layer's, and what is in its Instrument
     // position: null if nothing is.

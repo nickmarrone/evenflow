@@ -326,8 +326,9 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     if (is_return(track)) {
         return "A Return holds no clips: put the file on a track.";
     }
+    std::string refused;
     try {
-        editor_.edit("Import File", [&] {
+        refused = editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
             if (column.kind == engine::TrackKind::midi) {
                 (void)project_.import_midi_file(column.id, scene, file);
@@ -349,7 +350,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     } catch (const std::exception& error) {
         return error.what();
     }
-    return {};
+    return refused;
 }
 
 std::string GridModel::collect_media(std::size_t* collected)
@@ -359,7 +360,11 @@ std::string GridModel::collect_media(std::size_t* collected)
     }
     std::size_t count = 0;
     try {
-        editor_.edit("Collect Media", [&] { count = project_.collect_media(); });
+        if (std::string refused = editor_.edit(
+                "Collect Media", [&] { count = project_.collect_media(); });
+            !refused.empty()) {
+            return refused;
+        }
     } catch (const std::filesystem::filesystem_error& error) {
         return std::string("The files could not be collected into the Project: ")
                + error.code().message();
@@ -386,7 +391,7 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
         messages += "Could not link \"" + engine::utf8(file.filename()) + "\": " + why;
     };
     // One step for the files that can be linked; the others are only reported.
-    editor_.edit("Relink Media", [&] {
+    std::string refused = editor_.edit("Relink Media", [&] {
         for (const MediaLink& link : links) {
             try {
                 count += project_.relink_media(link.missing, link.file,
@@ -405,25 +410,24 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
     if (relinked != nullptr) {
         *relinked = count;
     }
-    return messages;
+    return refused.empty() ? messages : refused;
 }
 
 std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
 {
     try {
-        editor_.edit("Create MIDI Clip",
+        return editor_.edit("Create MIDI Clip",
                      [&] { (void)project_.create_midi_clip(track_id(track), scene); });
     } catch (const engine::IncompatibleSlot&) {
         return "A MIDI clip can only go on a MIDI Track.";
     }
-    return {};
 }
 
 std::string GridModel::set_midi_output(std::size_t track,
                                        std::optional<engine::MidiOutputTarget> output)
 {
     try {
-        editor_.edit("Change MIDI Output", [&] {
+        return editor_.edit("Change MIDI Output", [&] {
             project_.set_track_midi_output(track_id(track), std::move(output));
         });
     } catch (const engine::IncompatibleSlot&) {
@@ -431,7 +435,6 @@ std::string GridModel::set_midi_output(std::size_t track,
     } catch (const std::invalid_argument& error) {
         return error.what();
     }
-    return {};
 }
 
 void GridModel::remove_clip(std::size_t track, std::size_t scene)
@@ -516,7 +519,7 @@ std::size_t GridModel::add_audio_track(const std::string& name)
     editor_.edit("Add Audio Track", [&] {
         added = project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_midi_track(const std::string& name)
@@ -525,7 +528,7 @@ std::size_t GridModel::add_midi_track(const std::string& name)
     editor_.edit("Add MIDI Track", [&] {
         added = project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_group(const std::string& name)
@@ -534,7 +537,7 @@ std::size_t GridModel::add_group(const std::string& name)
     editor_.edit("Add Group", [&] {
         added = project_.add_group(name.empty() ? unused_track_name("Group") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_return(const std::string& name)
@@ -543,7 +546,7 @@ std::size_t GridModel::add_return(const std::string& name)
     editor_.edit("Add Return", [&] {
         added = project_.add_return(name.empty() ? unused_track_name("Return") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 void GridModel::remove_track(std::size_t track)
@@ -600,6 +603,9 @@ void GridModel::paste_tracks(const engine::Project& from,
                              const std::vector<engine::TrackId>& tracks,
                              const PluginStateOf& state_of)
 {
+    if (editor_.holds_back()) {
+        return;
+    }
     std::optional<engine::TrackId> after;
     if (const std::vector<engine::TrackId> selected = selected_track_ids(); !selected.empty()) {
         after = selected.back();
@@ -740,7 +746,7 @@ bool GridModel::can_move_right(std::size_t track) const
 std::size_t GridModel::add_scene(const std::string& name)
 {
     editor_.edit("Add Scene", [&] { (void)project_.add_scene(name); });
-    return project_.scene_count() - 1;
+    return std::max<std::size_t>(project_.scene_count(), 1) - 1;
 }
 
 void GridModel::remove_scene(std::size_t scene)
@@ -775,7 +781,7 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
             }
         }
     }
-    if (playing.empty()) {
+    if (playing.empty() || editor_.holds_back()) {
         return std::nullopt;
     }
     const Selection selected = selection();
@@ -889,13 +895,12 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
     try {
-        editor_.edit("Move Clip", [&] {
+        return editor_.edit("Move Clip", [&] {
             project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
         });
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);
     }
-    return {};
 }
 
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
@@ -903,7 +908,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
 {
     const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
     try {
-        editor_.edit("Copy Clip", [&] {
+        return editor_.edit("Copy Clip", [&] {
             if (midi) {
                 (void)project_.copy_midi_clip(track_id(from_track), from_scene,
                                               track_id(to_track), to_scene);
@@ -915,7 +920,6 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);
     }
-    return {};
 }
 
 void GridModel::select_track(std::size_t track)
@@ -1013,7 +1017,7 @@ bool GridModel::can_group() const
 
 bool GridModel::group_selection()
 {
-    if (!can_group()) {
+    if (!can_group() || editor_.holds_back()) {
         return false;
     }
     const std::vector<engine::TrackId> tracks = selected_track_ids();
@@ -1032,7 +1036,7 @@ bool GridModel::can_ungroup() const
 
 bool GridModel::ungroup_selection()
 {
-    if (!can_ungroup()) {
+    if (!can_ungroup() || editor_.holds_back()) {
         return false;
     }
     std::vector<engine::TrackId> groups = selected_track_ids();
@@ -1453,7 +1457,7 @@ void GridModel::stop_all_sound()
     std::ranges::for_each(project_.tracks(), look);
     look(project_.main());
     if (!frozen.empty()) {
-        editor_.edit("Switch Freeze Off", [&] {
+        editor_.edit(played("Switch Freeze Off"), [&] {
             for (const Frozen& each : frozen) {
                 project_.set_effect_setting(each.track, each.device, each.setting, 0.0);
             }
@@ -1507,13 +1511,13 @@ void GridModel::stop(std::size_t track)
 
 void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
-    editor_.edit("Change Launch Quantization",
+    editor_.edit(played("Change Launch Quantization"),
                  [&] { project_.set_launch_quantization(quantization); });
 }
 
 void GridModel::set_next_actions(bool on)
 {
-    editor_.edit(on ? "Turn Next Actions On" : "Turn Next Actions Off",
+    editor_.edit(played(on ? "Turn Next Actions On" : "Turn Next Actions Off"),
                  [&] { project_.set_next_actions(on); });
 }
 
