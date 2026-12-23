@@ -1724,6 +1724,19 @@ double DestinationValues::run_lane(Destination& destination, LanePlace& lane,
 {
     double* const values = destination.values.data();
     const std::size_t first = destination.lateness + frames;
+    if (lane.share.settled() && lane.share.value() == 1.0 && lane.player.flowed_for(first)) {
+        // As below, where all of it is the Lane's.
+        const double before = values[frames - 1];
+        double* into = values;
+        for (const auto part : lane.player.since(first, frames)) {
+            for (std::size_t n = 0; n < part.size(); ++n) {
+                into[n] += part[n] - into[n];
+            }
+            into += part.size();
+        }
+        lane.added = values[frames - 1] - before;
+        return 0.0;
+    }
     for (std::size_t n = 0; n < frames; ++n) {
         const AutomationPlayer::Moment moment = lane.player.ago(first - n);
         const double share_before = lane.share.value();

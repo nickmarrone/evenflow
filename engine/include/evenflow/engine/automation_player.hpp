@@ -8,6 +8,7 @@
 #include <evenflow/engine/realtime.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -89,14 +90,33 @@ public:
     [[nodiscard]] Moment ago(std::size_t frames) const noexcept EVENFLOW_REALTIME
     {
         frames = std::min(frames, known_);
-        return moments_[position_ >= frames ? position_ - frames
-                                            : position_ + moments_.size() - frames];
+        const std::size_t at =
+            position_ >= frames ? position_ - frames : position_ + travels_.size() - frames;
+        return {.travel = travels_[at],
+                .counts = (marks_[at] & rests) == 0,
+                .jumps = (marks_[at] & leaps) != 0};
     }
     // Whether that is the same for each of the last `frames` frames; true of those before the
     // first known.
     [[nodiscard]] bool stood_for(std::size_t frames) const noexcept EVENFLOW_REALTIME
     {
         return stands_ >= std::min(frames, known_);
+    }
+    // Whether each of the last `frames` frames is known, counts and is no jump.
+    [[nodiscard]] bool flowed_for(std::size_t frames) const noexcept EVENFLOW_REALTIME
+    {
+        return flows_ >= frames;
+    }
+    // The travel from `from` frames ago on, for so many frames, all known: the second part
+    // where the ring begins again.
+    [[nodiscard]] std::array<std::span<const double>, 2>
+    since(std::size_t from, std::size_t frames) const noexcept EVENFLOW_REALTIME
+    {
+        const std::span<const double> all(travels_);
+        const std::size_t first =
+            position_ >= from ? position_ - from : position_ + all.size() - from;
+        const std::size_t before_end = std::min(frames, all.size() - first);
+        return {all.subspan(first, before_end), all.first(frames - before_end)};
     }
     // Goes on from the one of the graph before, perhaps with other points.
     void take_over_from(const AutomationPlayer& previous) noexcept EVENFLOW_REALTIME;
@@ -131,6 +151,12 @@ private:
         EVENFLOW_REALTIME;
     void rest(std::size_t frames) noexcept EVENFLOW_REALTIME;
     void put(const Moment& moment) noexcept EVENFLOW_REALTIME;
+    // The last one again, so many times.
+    void stand(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // From the frame `at` of the stretch on: as many frames as can be put at once, since
+    // nothing happens in them, and which end before `end`. None if there are only a few.
+    std::size_t put_along(const Stretch& stretch, std::size_t at, std::size_t end,
+                          double per_frame) noexcept EVENFLOW_REALTIME;
     // How far it leaps from the point before `index` to that point.
     [[nodiscard]] double leap_to(std::size_t index) const noexcept EVENFLOW_REALTIME;
     // Where it is after the point before next_, `into` ticks after the stretch's tick.
@@ -153,10 +179,14 @@ private:
     bool next_counts_ = true;
     std::optional<std::size_t> change_{};
     // In a ring, as a Source's output.
-    std::vector<Moment> moments_{};
+    std::vector<double> travels_{};
+    std::vector<std::uint8_t> marks_{}; // for each, what is not as usual
+    static constexpr std::uint8_t rests = 1; // it does not count
+    static constexpr std::uint8_t leaps = 2;
     std::size_t position_ = 0;
     std::size_t known_ = 0;
     std::size_t stands_ = 0;
+    std::size_t flows_ = 0; // flowed_for()
 };
 
 } // namespace evenflow::engine
