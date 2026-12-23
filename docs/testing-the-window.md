@@ -84,7 +84,7 @@ EVENFLOW_UI_SCRIPT=steps.txt build/debug/tests/evenflow_tests "[.explore]"
 | `picture file.png`, `picture file.png of path` | saves the screen; with a part, also prints where on it the part is |
 | `click`, `right-click`, `double-click`, `ctrl-click`, `shift-click`, `hover path` | |
 | `at path by x,y` | clicks that far from the part's top left corner |
-| `drag path to path`, `move path by dx,dy` | drags to another part, or by so much |
+| `drag path to path`, `move path by dx,dy` | drags to another part, or by so much; `drag path to path = file.png` takes a picture before it lets go |
 | `scroll path by notches` | turns the wheel; above zero is up |
 | `press keys`, `type text` | such as `press ctrl+shift+s` |
 | `set path = text`, `enter path = text` | types into a slider, or into a field |

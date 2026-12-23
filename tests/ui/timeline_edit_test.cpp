@@ -86,7 +86,7 @@ TEST_CASE("Clips are dragged, copied, trimmed and slid, and Esc leaves all as it
     app.wait_until("the copy and what is left of the first are there", [&] {
         const std::string all = app.look().text({"Timeline"});
         return all.find("at 5.1.1") != std::string::npos
-               && all.find("at 13.1.1") != std::string::npos;
+               && all.find("at 14.1.1") != std::string::npos; // it is a bar longer still
     });
     app.pick_from_menu({"Edit", "Undo Copy Clip"});
     app.wait_value(wash, "notes, at 9.1.1");
