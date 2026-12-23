@@ -1,6 +1,6 @@
 # Milestone 3: Timeline and automation
 
-**A draft for the user to decide on, not an agreed spec.** Written on 2026-12-22 for [#379](https://github.com/nickmarrone/evenflow/issues/379). The [open points](open-points.md) are 14 questions to answer in one sitting, one of them (Q6) decided since, each with a recommendation; the files are written as if each were answered with "yes".
+Agreed with the user on 2026-12-22 ([#379](https://github.com/nickmarrone/evenflow/issues/379)), who settled the [open points](open-points.md). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md) and [the new look](../look/README.md), whose rules stay as they are except where a file here says otherwise.
 
@@ -19,7 +19,7 @@ Clips placed in time beside the Grid, with each track playing one or the other; 
 | [The window](09-window.md) | UI-120 on |
 | [Acceptance](10-acceptance.md) | TEST-13 on, scenarios 29 on |
 
-Beside them: the [open points](open-points.md), a [proposed split into tickets](tickets.md), and the [coverage list](coverage.md).
+Beside them: the settled [open points](open-points.md), the [split into tickets](tickets.md), and the [coverage list](coverage.md), which says what checks each requirement or which ticket will build it.
 
 ## Decided before
 
@@ -35,7 +35,7 @@ With the user, on 2026-12-22: tracks are rows in the Timeline, behind a *Grid | 
 | Freezing and bouncing a track with its Devices | Milestone 5 |
 | Transforms of notes, reversing them included; grooves | Milestone 5 |
 | MIDI mapping, and so moving automation from a controller | Milestone 5 |
-| Named places on the Timeline ([Q14](open-points.md#q14)) | Proposed: milestone 5 |
+| Named places on the Timeline ([Q14](open-points.md#q14)) | Milestone 5 |
 | A clip that leads the tempo for as long as it plays ([Q8](open-points.md#q8)) | Not planned |
 | A Modulator with a curve the user draws, which milestone 2 left for now ([modulators](../m2/04-modulators.md), point 4) | Not planned: a Clip Modulation curve with a loop of its own does most of it |
 
@@ -51,7 +51,7 @@ With the user, on 2026-12-22: tracks are rows in the Timeline, behind a *Grid | 
 
 ## What it changes in the milestones before
 
-To be changed there once this is agreed; nothing has been changed yet.
+Each of these says so at its place, and holds as it was until the ticket that changes it.
 
 - [TR-2](../m1/02-transport-and-grid.md): the second Stop goes back to where playing started, a third to tick 0 ([TR-21](01-timeline.md)).
 - [TR-13](../m2/01-launching.md): on the Timeline, bars are counted from the time signature changes there and not from what was played ([TMP-8](06-tempo.md)).
@@ -61,46 +61,3 @@ To be changed there once this is agreed; nothing has been changed yet.
 - [MOD-1](../m1/09-modulation.md): its remark on automation gives way to the order in [AUT-7](04-automation.md). [MOD-25](../look/04-modulation.md) likewise, to [MOD-26](04-automation.md).
 - [GRID-20](../m1/02-transport-and-grid.md): holds beyond milestone 1 ([TLN-11](01-timeline.md)).
 - [UI-50](../look/01-window.md): the *Grid | Timeline* switch is shown ([UI-120](09-window.md)).
-
-## Where the documents disagree
-
-| Where | What | Here |
-|---|---|---|
-| [Outline](../outline.md) and [ADR 0010](../../adr/0010-modulation-offset-and-range.md) against [MOD-24](../look/04-modulation.md) | The outline says a parameter driven by a Range cannot be overridden, the ADR that its control is disabled. The look, agreed later, lets the hand take it over | The look counts. Both texts should change |
-| Outline against [roadmap](../roadmap.md) | Recording a Grid performance is in the outline only | [Q5](open-points.md#q5) |
-| Outline against roadmap | Real-time export with hardware is in the outline's milestone 3, but audio inputs come in milestone 4 | [Q7](open-points.md#q7) |
-| Outline against roadmap | A clip as tempo leader is in the outline only | [Q8](open-points.md#q8) |
-| Outline against [glossary](../../../GLOSSARY.md) | The outline has Clip Automation *inside clips*, the glossary inside a *Grid* clip | The glossary counts: lanes do that work on the Timeline ([CLA-5](05-clip-envelopes.md)) |
-| Outline | FLAC with 32 bits: few programs read it, and it could not hold float | FLAC has 16 and 24 ([EXP-6](07-export.md)) |
-| Glossary | *Take over* names only a Range | See below |
-| [PRODUCT.md](../../../PRODUCT.md) | Calls milestone 2 under way | To be updated |
-
-## New terms
-
-Proposed for the [glossary](../../../GLOSSARY.md), which is not changed yet. Until then the files write them in lower case:
-
-- **Automation**: The change of a parameter's Base Value over the time of the Timeline, written as points. *Avoid:* automation envelope.
-- **Lane**: The row under a track that holds the Automation of one Destination.
-- **Point**: A place in a Lane or in an envelope of a clip, with a time and a value.
-- **With the Timeline, with the Grid**: What a track plays from. It is with one or the other.
-- **Back to Timeline**: Brings a track that is with the Grid back to its clips on the Timeline. *Avoid:* return (a Return is a track).
-- **Record**: To write what is played into the Timeline. In milestone 3, a performance in the Grid and the controls that are moved.
-- **Locate**: To move the Transport to a place on the Timeline.
-- **Loop range**: The part of the Timeline that plays round and round while its switch is on. *Avoid:* loop alone, which is a clip's.
-- **Time selection**: A span of time over one or more rows of the Timeline.
-- **Crossfade**: The span in which one audio clip fades out while the next fades in.
-- **Consolidate**: To replace several clips of a track by one that sounds the same.
-- **Tempo change**, **time signature change**: A place on the Timeline from which another tempo or time signature counts. A **ramp** goes evenly from one tempo change to the next.
-- **Export**: To render the Timeline into audio files. *Avoid:* bounce, which is planned for single tracks.
-
-And changed:
-
-- **Take over**: To move by hand a control that a Range, Automation or Clip Automation drives. What drives it waits until the control is released.
-- **Release**: Gives a control that was taken over back to what drives it.
-- **Clip**, **Clip Modulation**: the envelopes of Clip Modulation are the clip's, the Modulation Source is the track's ([Q3](open-points.md#q3)).
-
-## Checking the coverage
-
-`cmake/check_requirement_coverage.cmake` reads the numbered files and `coverage.md` of a milestone, and passes for this one as it is. To register it as a test, add `m3` to the loop over the milestones in `tests/CMakeLists.txt` and to the usage line in the script, and name it in `AGENTS.md`. The script needs no other change: there are more than the 100 requirements it asks for.
-
-It is checked in one place already: `.github/workflows/documents.yml` runs the script for every `docs/spec/*/coverage.md`, so a pull request with this draft is checked in CI without being registered.

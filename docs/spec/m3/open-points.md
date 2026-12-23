@@ -1,8 +1,8 @@
 # Open points of milestone 3
 
-For the user to decide, the ones that decide most first. "Yes" to a question accepts its recommendation, which is what the files say now. What is only marked *(proposed)* in the files needs no answer; it can be changed once it can be used.
+Settled by the user on 2026-12-22. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
 
-Decided already, on 2026-12-22, and not asked here: the schema version ([Q6](#q6)), and that tracks are rows in the Timeline, behind a *Grid | Timeline* switch in both layouts, and automation is taken over by hand as a Range is.
+Decided before these: tracks are rows in the Timeline, behind a *Grid | Timeline* switch in both layouts, and automation is taken over by hand as a Range is.
 
 ### Q1
 
@@ -13,7 +13,7 @@ Decided already, on 2026-12-22, and not asked here: the schema version ([Q6](#q6
 
 Groups, Returns and Main always follow their lanes, since they play no clips.
 
-**Recommendation:** rest ([AUT-9](04-automation.md)). A track is with one or the other, and what you launch sounds the same wherever the song is.
+**Decided:** rest ([AUT-9](04-automation.md)). A track is with one or the other, and what you launch sounds the same wherever the song is.
 
 ### Q2
 
@@ -22,7 +22,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Yes:* a launched Scene sounds the same whatever was playing. Launching a Scene in the middle of a song silences the tracks it has no clips for, until *Back to Timeline*.
 - *No:* the Timeline plays on under the Scene. Good for adding to a song, but the stop mark would then mean two different things.
 
-**Recommendation:** yes ([GRID-66](02-grid-and-timeline.md)). To let the song go on under a Scene, remove the stop marks of its empty Slots; that works already.
+**Decided:** yes ([GRID-66](02-grid-and-timeline.md)). To let the song go on under a Scene, remove the stop marks of its empty Slots; that works already.
 
 ### Q3
 
@@ -31,7 +31,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *A Source of the track:* the track has a Source C1. You map it once, with a cable if you like, and each clip draws its own curve for it. Mappings stay in sight, and one curve can move several things. It takes a step more for a single use.
 - *A curve per parameter in each clip:* you draw straight onto a parameter in a clip. Quicker for one clip, but the mappings are hidden in the clips, and each copy has its own.
 
-**Recommendation:** a Source of the track ([CLM-1](05-clip-envelopes.md)). It fits tags, *Map* and Patch view as they are.
+**Decided:** a Source of the track ([CLM-1](05-clip-envelopes.md)). It fits tags, *Map* and Patch view as they are.
 
 ### Q4
 
@@ -40,7 +40,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Take over:* your tempo holds until *Release*, as with any automated control. The song's tempo changes are safe. For that time the tempo you hear is not in the Project, which softens the rule from milestone 2 that the transport bar always shows the Project's tempo; the bar says so.
 - *Change the song:* the tempo change that counts at that place is edited. Nothing is hidden, but a Scene launched on stage would rewrite the song.
 
-**Recommendation:** take over ([TMP-11](06-tempo.md)). The time signature works the same way.
+**Decided:** take over ([TMP-11](06-tempo.md)). The time signature works the same way.
 
 ### Q5
 
@@ -50,7 +50,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Launches only:* simpler; automation is drawn by hand until later.
 - *Nothing until milestone 4.*
 
-**Recommendation:** launches and controls ([REC-1](02-grid-and-timeline.md), [REC-4](02-grid-and-timeline.md)). Audio and MIDI inputs, arming and count-in stay in milestone 4.
+**Decided:** launches and controls ([REC-1](02-grid-and-timeline.md), [REC-4](02-grid-and-timeline.md)). Audio and MIDI inputs, arming and count-in stay in milestone 4.
 
 ### Q6
 
@@ -63,7 +63,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Wait:* until then the export window says which tracks play only hardware and will be missing.
 - *Now:* means bringing hardware audio inputs forward from milestone 4.
 
-**Recommendation:** wait ([EXP-15](07-export.md)).
+**Decided:** wait ([EXP-15](07-export.md)).
 
 ### Q8
 
@@ -73,7 +73,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *A live leader:* the tempo follows the clip for as long as it is the leader, also in the Grid. More to build, and a third thing beside the Timeline and a MIDI clock that can set the tempo.
 - *Neither.*
 
-**Recommendation:** the command ([TMP-13](06-tempo.md)).
+**Decided:** the command ([TMP-13](06-tempo.md)).
 
 ### Q9
 
@@ -83,7 +83,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *The one heard now:* no jump, but the result depends on where the song is.
 - *The default:* the same each time, but it can be far from anything you set.
 
-**Recommendation:** its own ([AUT-19](04-automation.md)).
+**Decided:** its own ([AUT-19](04-automation.md)).
 
 ### Q10
 
@@ -92,7 +92,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *First back to where you started playing, then to the start:* Space, Stop, Space repeats a passage. Going to the start takes one press more, or Home.
 - *As today:* always to the start.
 
-**Recommendation:** first to where you started ([TR-21](01-timeline.md)).
+**Decided:** first to where you started ([TR-21](01-timeline.md)).
 
 ### Q11
 
@@ -101,7 +101,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *A jump:* the reset output sends a pulse, and MIDI gets Stop, the new position and Continue. Sequencers start their pattern with the loop. Some MIDI gear hesitates for a moment on each jump.
 - *The clock just runs on:* no hesitation, but gear whose pattern is not as long as the loop drifts apart from it.
 
-**Recommendation:** a jump, as for every other move of the position ([SYNC-14](01-timeline.md)).
+**Decided:** a jump, as for every other move of the position ([SYNC-14](01-timeline.md)).
 
 ### Q12
 
@@ -110,7 +110,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Yes, for now:* nothing waits for the disk. Playing long files from the disk comes with recording in milestone 4, which makes such files.
 - *Play from the disk now:* long songs fit into memory, for about two tickets more and a new way for a dropout to happen.
 
-**Recommendation:** yes, for now ([TLN-11](01-timeline.md)).
+**Decided:** yes, for now ([TLN-11](01-timeline.md)).
 
 ### Q13
 
@@ -120,7 +120,7 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - Main's volume can be modulated and automated, for a fade-out ([MIX-14](04-automation.md));
 - time can be inserted into and removed from the whole song ([TED-16](03-editing.md)).
 
-**Recommendation:** yes, all three.
+**Decided:** yes, all three.
 
 ### Q14
 
@@ -129,4 +129,4 @@ Groups, Returns and Main always follow their lanes, since they play no clips.
 - *Leave out:* use the ruler, the loop range and *Find*. They fit milestone 5, where pads could jump to them.
 - *Put them in:* about one ticket more.
 
-**Recommendation:** leave them out.
+**Decided:** leave them out.
