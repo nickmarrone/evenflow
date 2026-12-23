@@ -194,10 +194,10 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-128 | `app/grid_model_test.cpp`, `ui/timeline_view_test.cpp` |
 | UI-129 | `app/clip_model_test.cpp`, `app/clip_curves_model_test.cpp`, `ui/timeline_edit_test.cpp`, `ui/clip_view_test.cpp` |
 | UI-130 | `app/record_model_test.cpp`, `ui/record_test.cpp` |
-| UI-131 | Not built yet: #439 |
-| UI-132 | Not built yet: #439 |
-| UI-133 | Not built yet: #439 |
-| UI-134 | Not built yet: #439 |
+| UI-131 | `ui/perform_test.cpp` |
+| UI-132 | `app/edit_lock_test.cpp`, `ui/lock_test.cpp` |
+| UI-133 | `ui/patch_view_test.cpp` |
+| UI-134 | `app/find_test.cpp`, `ui/find_test.cpp` |
 | UI-135 | `ui/timeline_view_test.cpp` |
 | UI-136 | `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 | UI-137 | Not built yet: #440 |

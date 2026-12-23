@@ -3,6 +3,7 @@
 // Patch view (UI-94 to UI-97): the jacks and the cables, worked with the mouse.
 
 #include "material.hpp"
+#include "song.hpp"
 #include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -170,4 +171,26 @@ TEST_CASE("Cables to more than there is room for share a label, which lists them
     app.click(app.shows(more) ? more : Path{"away:3 more"});
     app.pick({"Audio 1: High Cut Freq (Delay)"});
     app.wait_value({"jack:Audio 1: High Cut Freq (Delay)"}, "L1");
+}
+
+TEST_CASE("Cables reach the heads of rows and lanes in the Timeline", "[ui][UI-133]")
+{
+    AppWindow app({.prepare = [](const AppWindow& starts) {
+        write_song(starts.home() / "Song");
+    }});
+    open_song(app);
+    app.press("ctrl+t");
+    app.right_click({"Mixer", "slider:Main volume"});
+    app.pick({"Show Automation"}); // which goes to the Timeline
+    app.wait_for({"Timeline", "lane:Volume, Main"});
+    app.click({"Timeline", "track:Bass"});
+    add_source(app, "LFO", "LFO 1");
+    add_source(app, "Clip Modulation", "Clip Modulation 1");
+    app.click({"Transport", "Patch view"});
+    app.wait_for({"jack:L1 LFO 1"});
+    app.drag_to({"jack:L1 LFO 1"}, {"jack:Bass: Volume"});
+    app.wait_value({"jack:Bass: Volume"}, "L1");
+    app.drag_to({"jack:C1 Clip Modulation 1"}, {"jack:Bass: Mute"});
+    app.wait_value({"jack:Bass: Mute"}, "C1");
+    app.wait_for({"cable:C1 to Bass: Mute"});
 }

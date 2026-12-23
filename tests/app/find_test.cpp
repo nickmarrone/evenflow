@@ -61,6 +61,23 @@ TEST_CASE("Part of a name finds what has it, without regard to case", "[app][UI-
     CHECK(find_in(project, "main").front().track == engine::main_track);
 }
 
+TEST_CASE("A clip on the Timeline is found with its bar", "[app][UI-134]")
+{
+    const evenflow::test::TempFolder folder;
+    engine::Project project{folder.path()};
+    const auto bass = project.add_midi_track("Bass");
+    constexpr engine::Tick quarter = engine::ticks_per_quarter_note;
+    project.set_signature_changes({{.tick = 0, .signature = {4, 4}},
+                                   {.tick = 8 * quarter, .signature = {3, 4}}});
+    const auto clip = project.create_midi_clip_at(bass, 11 * quarter, 3 * quarter);
+    project.set_clip_name(clip, "Fill");
+    const auto found = find_in(project, "fill");
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].where == "Bass, bar 4");
+    CHECK(found[0].clip == clip);
+    CHECK(found[0].position == 11 * quarter);
+}
+
 TEST_CASE("Letters with accents and other alphabets are found without regard to case",
           "[app][UI-77]")
 {

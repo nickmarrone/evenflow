@@ -482,6 +482,7 @@ std::optional<LanesModel::LaneView> LanesModel::view(const Destination& destinat
             view.by = control->modulation.sources.front().tag;
         }
     }
+    view.modulation = std::move(control->modulation);
     return view;
 }
 

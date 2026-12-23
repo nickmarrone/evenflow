@@ -3,6 +3,7 @@
 // Perform and Build, the two layouts of the window (UI-51, UI-52, UI-100 to UI-104).
 
 #include "material.hpp"
+#include "song.hpp"
 #include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -310,4 +311,39 @@ TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-
     app.click({"Still sounding", "button:Clear sound of Audio 1"});
     app.wait_gone(row);
     app.wait_until(level, "is silent", [](const Part& part) { return part.value == "silent"; });
+}
+
+TEST_CASE("Perform has larger rows in the Timeline, six in sight, and no lanes", "[ui][UI-131]")
+{
+    AppWindow app({.prepare = [](const AppWindow& starts) {
+        write_song(starts.home() / "Song", 6);
+    }});
+    open_song(app);
+    app.resize_window("Song - Evenflow", {1440, 800});
+    app.click({"Timeline", "track:Kick"});
+    app.press("ctrl+t");
+    app.right_click({"Mixer", "slider:Kick volume"});
+    app.pick({"Show Automation"});
+    const Path lane{"Timeline", "lane:Volume"};
+    app.wait_for(lane);
+    const int small = app.part({"Timeline", "track:Kick"}).height;
+
+    app.click({"Transport", "button:Perform"});
+    app.wait_gone(lane);
+    const Part kick = app.part({"Timeline", "track:Kick"});
+    CHECK(kick.height > small + 16);
+    const Part clips = app.part({"Timeline", "component:Clips"});
+    const Part below = app.part({"Timeline", "track:Breaks"});
+    CHECK(clips.height >= 6 * (below.y - kick.y) - 2);
+
+    // A click and the keys do what they do in Build.
+    app.click({"Timeline", "clip:Stabs"});
+    app.wait_until({"Timeline", "track:Keys"}, "is selected",
+                   [](const Part& part) { return part.selected; });
+    app.press("delete");
+    app.wait_gone({"Timeline", "clip:Stabs"});
+    app.press("ctrl+z");
+    app.wait_for({"Timeline", "clip:Stabs"});
+    app.click({"Transport", "button:Build"});
+    app.wait_for(lane); // as it was
 }

@@ -92,6 +92,8 @@ public:
     void zoom(double factor);
     // Brings the row of the track into sight.
     void reveal(std::size_t track);
+    // Selects the clip, brings its start into sight and the keys to it.
+    void go_to(engine::ClipId clip);
     // The same for an open Lane, which the keys go to.
     void reveal_lane(const engine::ModulationDestination& destination);
     // The positions of the tracks whose rows are in sight, the first and the last.

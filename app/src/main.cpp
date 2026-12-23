@@ -850,7 +850,17 @@ public:
         switch (to.kind) {
         case Found::Kind::track: grid_.go_to(to.track); break;
         case Found::Kind::scene: grid_.go_to(to.scene); break;
-        case Found::Kind::clip: grid_.go_to(to.track, to.clip); break;
+        case Found::Kind::clip:
+            if (to.position) {
+                if (!choices_.timeline) {
+                    show_timeline(true);
+                }
+                grid_.go_to(to.track); // which unfolds the Groups
+                timeline_.go_to(to.clip);
+            } else {
+                grid_.go_to(to.track, to.clip);
+            }
+            break;
         case Found::Kind::device:
             grid_.go_to(to.track);
             detail_.show_chain();

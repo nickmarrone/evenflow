@@ -1917,6 +1917,21 @@ void TimelineView::reveal(std::size_t track)
     }
 }
 
+void TimelineView::go_to(engine::ClipId clip)
+{
+    for (const Row& row : rows_) {
+        for (const TimelineModel::ClipView& each : model_.clips(row.position, 0, last_tick() + 1)) {
+            if (each.id == clip) {
+                edits_.select(clip);
+                reveal(row.position);
+                set_sight(layout::following(look_.sight, each.start, time_width()), true);
+                clips_->grabKeyboardFocus();
+                return;
+            }
+        }
+    }
+}
+
 std::optional<std::pair<std::size_t, std::size_t>> TimelineView::in_sight() const
 {
     const auto first = heights_.at(scroll_y_);
