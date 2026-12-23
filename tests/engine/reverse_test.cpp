@@ -48,11 +48,14 @@ const TimelineClip& clip_of(const Sound& sound)
     return sound.project.track(sound.track).timeline.at(0);
 }
 
-void check_same(const std::vector<float>& heard, const std::vector<float>& wanted)
+// But for the end at frame `end`: what is cut fades out over what the file holds after it, which
+// is something else backwards.
+void check_same(const std::vector<float>& heard, const std::vector<float>& wanted,
+                std::size_t end, float within)
 {
     REQUIRE(heard.size() == wanted.size());
     for (std::size_t n = 0; n < heard.size(); ++n) {
-        if (std::abs(heard[n] - wanted[n]) > 2.0e-5F) {
+        if ((n < end || n >= end + fade) && std::abs(heard[n] - wanted[n]) > within) {
             FAIL("frame " << n << ": " << heard[n] << ", not " << wanted[n]);
         }
     }
@@ -78,7 +81,6 @@ TEST_CASE("A reversed clip plays the same part backwards, in the same place and 
     CAPTURE(static_cast<int>(kind), block);
     Sound sound;
     const ClipId clip = put(sound, kind, bar, quarter, quarter + bar);
-    // The noise begins and ends with the clip, so nothing is faded that is not asked for.
     const std::vector<float> plain = sound.render(static_cast<std::size_t>(5 * rate), block);
     sound.project.reverse_clip(clip);
     CHECK(clip_of(sound).position == bar);
@@ -86,7 +88,8 @@ TEST_CASE("A reversed clip plays the same part backwards, in the same place and 
 
     std::vector<float> wanted = plain;
     std::reverse(wanted.begin() + 2 * rate, wanted.begin() + 4 * rate);
-    check_same(sound.render(static_cast<std::size_t>(5 * rate), block), wanted);
+    check_same(sound.render(static_cast<std::size_t>(5 * rate), block), wanted, 4 * rate,
+               2.0e-5F);
 
     // What faded in fades out, along the same curve.
     sound.project.reverse_clip(clip);
@@ -97,13 +100,8 @@ TEST_CASE("A reversed clip plays the same part backwards, in the same place and 
     CHECK(clip_of(sound).fade_in == Fade{});
     CHECK(clip_of(sound).fade_out == Fade{.length = length, .curve = 0.5});
     std::reverse(faded.begin() + 2 * rate, faded.begin() + 4 * rate);
-    const std::vector<float> heard = sound.render(static_cast<std::size_t>(5 * rate), block);
-    // The gain is worked out at a frame's start, so it is one frame's worth to the side.
-    for (std::size_t n = 0; n < heard.size(); ++n) {
-        if (std::abs(heard[n] - faded[n]) > 2.0e-4F) {
-            FAIL("frame " << n << ": " << heard[n] << ", not " << faded[n]);
-        }
-    }
+    // The gain of a frame is that of its start, which is its end backwards.
+    check_same(sound.render(static_cast<std::size_t>(5 * rate), block), faded, 4 * rate, 2.0e-4F);
 }
 
 TEST_CASE("A reversed clip with a loop plays its passes backwards", "[engine][TED-10]")
