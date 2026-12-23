@@ -28,13 +28,20 @@ ControlModulation control_modulation(const engine::Project& project, engine::Eng
                                      const engine::ModulationDestination& destination)
 {
     const engine::DestinationAmounts amounts = project.amounts_to(destination);
+    const std::optional<double> automated =
+        !amounts.range && project.lane(destination) != nullptr ? engine.driven_base(destination)
+                                                               : std::nullopt;
     if (!amounts.any()) {
-        return {.destination = project.has(destination) ? std::optional(destination)
+        return {.base = automated,
+                .automated = automated.has_value(),
+                .destination = project.has(destination) ? std::optional(destination)
                                                         : std::nullopt};
     }
     ControlModulation shown{.modulated = amounts.offsets,
                             .driven = amounts.range,
                             .now = engine.modulated(destination),
+                            .base = automated,
+                            .automated = automated.has_value(),
                             .destination = destination};
     for (const engine::ModulationAmount& amount : project.amounts()) {
         if (amount.destination == destination) {

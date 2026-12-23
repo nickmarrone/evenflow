@@ -445,3 +445,46 @@ TEST_CASE("An Amount on a parameter that is hidden, read-only or not there does 
     CHECK_FALSE(session.engine.plugins().parameter(session.device, 12345));
     CHECK_FALSE(session.engine.plugins().set_parameter(session.device, 12345, 1.0));
 }
+
+TEST_CASE("A Lane reaches a plugin's parameter with its jumps on their frames, and leaves its "
+          "value and its state alone",
+          "[engine][AUT-5][AUT-6][PLG-23][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    CAPTURE(static_cast<int>(format));
+    Session session(1.0, format);
+    // 3.36 ticks to a frame: frame 100, up to 1'000, there down, and still from 1'500.
+    session.project.set_automation(PluginParameterDestination{session.device, tp::param_tone},
+                                   {{.tick = 336, .value = 0.25},
+                                    {.tick = 3'360, .value = 0.75},
+                                    {.tick = 3'360, .value = 0.125},
+                                    {.tick = 5'040, .value = 0.5}});
+    const auto expected = [](std::size_t frame) {
+        const auto n = static_cast<double>(frame);
+        return frame < 100     ? 0.25
+               : frame < 1'000 ? 0.25 + 0.5 * (n - 100.0) / 900.0
+               : frame < 1'500 ? 0.125 + 0.375 * (n - 1'000.0) / 500.0
+                               : 0.5;
+    };
+    OfflineRenderer renderer(session.engine, stereo);
+    session.engine.update(session.project);
+    REQUIRE(session.engine.transport().play());
+    (void)renderer.render(4 * block);
+
+    const bool as_values = format == tp::Format::vst3;
+    const auto sent = session.events(as_values ? "param_value" : "param_mod");
+    CHECK(session.events(as_values ? "param_mod" : "param_value").empty());
+    std::vector<std::size_t> frames;
+    for (const auto& event : sent) {
+        const std::size_t frame = frame_of(event);
+        CAPTURE(frame);
+        frames.push_back(frame);
+        CHECK((as_values ? event.real("value") : 0.5 + event.real("amount"))
+              == Approx(expected(frame)).margin(1e-6));
+    }
+    CHECK(std::ranges::find(frames, 1'000U) != frames.end());
+    CHECK(std::ranges::find(frames, 999U) != frames.end());
+    // Its value, as Evenflow has it.
+    REQUIRE(session.engine.plugins().parameter(session.device, tp::param_tone));
+    CHECK(session.engine.plugins().parameter(session.device, tp::param_tone)->value == 0.5);
+}

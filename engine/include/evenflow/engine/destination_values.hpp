@@ -59,6 +59,7 @@
 //    as late as its own sound, but never from the future: then it is late, and says
 //    so (FOL-7, lateness_of()).
 
+#include <evenflow/engine/automation_player.hpp>
 #include <evenflow/engine/destination_block.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/envelope_player.hpp>
@@ -160,6 +161,10 @@ public:
     // until set. Before connect().
     void set_lateness(Index destination, std::size_t frames);
     void connect(const std::vector<ModulationAmount>& amounts);
+    // After it: the Lane sets the Base Value of its Destination, where no Range mapping does
+    // (AUT-7). Each of the places that it is at, for set_lane_counts(): the Destination's and
+    // those of its further readings; none if it is not here.
+    std::vector<Index> add_lane(const AutomationLane& lane);
 
     // After connect(), for Sources made from audio (FOL-7). Where the Destination's
     // value is first needed; until set, at the block's start.
@@ -196,6 +201,11 @@ public:
     // What the Source puts out in the frames of the next run(), one value each;
     // read by then. Without it, the Source stays where it last was.
     void set_output(SourceIndex source, const double* output) noexcept EVENFLOW_REALTIME;
+    // For the next run() and from then on: whether the Lane there counts (AUT-9), or does so
+    // from that frame of the run. It does until this says otherwise.
+    void set_lane_counts(Index destination, bool counts,
+                         std::optional<std::size_t> from = std::nullopt) noexcept
+        EVENFLOW_REALTIME;
     // Starts the next `frames` frames, and works out every value that is at point 0.
     // What moves gets to where it is going in `ramp_frames` frames. The events of the
     // voices count from `first` frames before the first of them.
@@ -235,7 +245,7 @@ public:
     void release(const ModulationDestination& destination, AmountId mapping,
                  std::size_t glide_frames) noexcept EVENFLOW_REALTIME;
     // Whether the value will be the control's alone from the next run() on: no
-    // Amount moves it, and none that an edit took away is still fading out. For
+    // Amount or Lane moves it, and none that an edit took away is still fading out. For
     // the block last run, see DestinationBlock::modulated.
     [[nodiscard]] bool unmodulated(Index destination) const noexcept EVENFLOW_REALTIME;
     // The value over the frames last run; good until the next run().
@@ -278,7 +288,8 @@ public:
     [[nodiscard]] std::optional<double>
     modulated_setting(const ModulationDestination& destination) const noexcept;
     // Any thread: the Base Value there, before the Offsets, in the Destination's own units,
-    // as its Range mapping or the hand that has taken it over sets it; nothing without one.
+    // as its Range mapping, the hand that has taken it over or its Lane sets it; nothing
+    // where its control does.
     [[nodiscard]] std::optional<double>
     base_setting(const ModulationDestination& destination) const noexcept;
     // Any thread: the Modulator's output at the last frame run, -1 to +1, for
@@ -530,6 +541,22 @@ private:
         Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
     };
 
+    // A Lane that sets the Base Value (AUT-5).
+    struct LanePlace {
+        static constexpr std::size_t max_jumps = 8;
+
+        AutomationPlayer player;
+        // How much of the Base Value it sets, the rest being the control's: 1 while it counts.
+        GainRamp share{};
+        // How far from the control's value it put the value at the last frame run.
+        double added = 0.0;
+        // Where the value jumps in the block, of a Destination that is not smoothed.
+        std::array<std::size_t, max_jumps> jumps{};
+        std::size_t jump_count = 0;
+        // For base_setting(): NaN while it does not count.
+        Published<double> shown{std::numeric_limits<double>::quiet_NaN()};
+    };
+
     struct Destination {
         ModulationDestination id;
         DestinationRange range;
@@ -543,6 +570,7 @@ private:
         DestinationUse use{};
         std::vector<Offset> offsets{};
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
+        std::optional<LanePlace> lane{};
         double base = 0.0;
         // The Base Value as it is now, in the Destination's units.
         GainRamp base_ramp{};
@@ -575,6 +603,9 @@ private:
     void spread_lateness();
     void run(Destination& destination, std::size_t frames, std::size_t ramp_frames) noexcept
         EVENFLOW_REALTIME;
+    // Puts what the Lane makes of the control's value, on the travel, in its place.
+    static void run_lane(Destination& destination, std::size_t frames,
+                         std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     void run(Source& source, std::size_t frames, const ModulationTime& time,
              std::size_t ramp_frames) noexcept EVENFLOW_REALTIME;
     // Runs the LFO's waveform, the envelope, the step sequencer or the random

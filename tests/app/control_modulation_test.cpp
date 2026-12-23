@@ -9,10 +9,12 @@
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -169,4 +171,38 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and is taken ov
         }
         CHECK(control_modulation(every.project, engine, TrackVolumeDestination{every.audio}).now);
     }
+}
+
+TEST_CASE("A control follows its Lane while that counts, and else is its own",
+          "[app][AUT-10][AUT-7]")
+{
+    EveryKind every;
+    const ModulationDestination volume = TrackVolumeDestination{every.midi};
+    every.project.set_track_volume(every.midi, -3.0);
+    every.project.set_automation(volume, {{.tick = 0, .value = -12.0}});
+    Engine engine;
+    engine.update(every.project);
+    evenflow::engine::OfflineRenderer renderer(
+        engine, {.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2});
+    (void)renderer.render(6400);
+    const ControlModulation shown = control_modulation(every.project, engine, volume);
+    CHECK(shown.automated);
+    CHECK_FALSE(shown.any());
+    CHECK(shown.shown(-3.0) == Catch::Approx(-12.0));
+
+    // A Range mapping goes before it.
+    const AmountId amount = every.project.add_offset(every.other, volume, 0.1);
+    engine.update(every.project);
+    (void)renderer.render(6400);
+    CHECK(control_modulation(every.project, engine, volume).automated);
+    every.project.set_amount_range(amount, -6.0, 0.0);
+    engine.update(every.project);
+    (void)renderer.render(6400);
+    CHECK_FALSE(control_modulation(every.project, engine, volume).automated);
+
+    every.project.remove_amount(amount);
+    every.project.set_automation(volume, {});
+    engine.update(every.project);
+    (void)renderer.render(6400);
+    CHECK(control_modulation(every.project, engine, volume).shown(-3.0) == -3.0);
 }

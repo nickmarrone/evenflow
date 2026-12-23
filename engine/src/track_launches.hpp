@@ -112,6 +112,8 @@ public:
     // starts or stops here takes it to the Grid at that moment, where it stays (GRID-61,
     // GRID-62, GRID-65): what the Timeline had from there on in the block is dropped.
     [[nodiscard]] bool has_track() const noexcept { return has_track_; }
+    // The frame of the block begun at which that last changed in it, if it did.
+    [[nodiscard]] std::optional<std::size_t> changed_at() const noexcept { return changed_at_; }
     // Forgets all but that.
     void reset() noexcept EVENFLOW_REALTIME
     {
@@ -272,6 +274,7 @@ private:
     void take_track(const Due& at, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
 
     bool has_track_ = false;
+    std::optional<std::size_t> changed_at_{};
     // What happens on the first frame of the next block rendered. A launch that
     // waits may be asked for after it, so it is apart from that.
     Action now_;

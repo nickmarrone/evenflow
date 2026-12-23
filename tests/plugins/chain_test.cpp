@@ -82,7 +82,7 @@ struct Held {
                  PluginRole role = PluginRole::effect)
     {
         chain.add(PluginDevice{.id = DeviceId{++last_id}, .role = role, .enabled = enabled},
-                  std::move(resolved), {}, values);
+                  std::move(resolved), {}, {}, values);
         return *this;
     }
     Held& effect(std::size_t setting, double value, bool enabled = true)
@@ -113,7 +113,7 @@ struct Held {
                                 StripGains::Pan::balance);
             for (ResolvedPlugin& plugin : plugins) {
                 layer->chain.add(PluginDevice{.id = DeviceId{++last_id}}, std::move(plugin), {},
-                                 values);
+                                 {}, values);
             }
             node.layers.push_back(std::move(layer));
         }

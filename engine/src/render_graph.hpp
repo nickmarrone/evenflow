@@ -1170,6 +1170,15 @@ private:
     // launches that fall in the `frames` from `first` on.
     void press_triggers(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     void link_trigger(DestinationValues::SourceIndex source);
+    // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
+    struct LaneLink {
+        TrackNode* track = nullptr;
+        DestinationValues::Index place = 0;
+    };
+    std::vector<LaneLink> lanes_;
+    // Tells each whether it counts in the `frames` from `first` on. The tracks' clips have
+    // begun the block.
+    void let_lanes_count(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};

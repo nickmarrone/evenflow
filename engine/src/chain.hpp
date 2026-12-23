@@ -137,9 +137,10 @@ public:
     // ---- UI thread, to compile it ---------------------------------------------
 
     // Adds a Device at the end. Its settings, or those of its parameters that
-    // `amounts` move, join `destinations`.
+    // `amounts` and `lanes` move, join `destinations`.
     void add(const PluginDevice& device, ResolvedPlugin resolved,
-             const std::vector<ModulationAmount>& amounts, DestinationValues& destinations);
+             const std::vector<ModulationAmount>& amounts,
+             const std::vector<AutomationLane>& lanes, DestinationValues& destinations);
     void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations);
     // Its Layers' chains are complete: each is lined up here with the latest of them.
     void add(StackNode stack);

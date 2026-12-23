@@ -359,6 +359,20 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
     }
 }
 
+std::vector<DestinationValues::Index> DestinationValues::add_lane(const AutomationLane& lane)
+{
+    std::vector<Index> places;
+    for (Index n = 0; n < destinations_.size(); ++n) {
+        Destination& destination = destinations_[n];
+        if (destination.id == lane.destination) {
+            destination.lane.emplace(LanePlace{
+                .player = AutomationPlayer(lane.shared_points(), destination.range)});
+            places.push_back(n);
+        }
+    }
+    return places;
+}
+
 bool DestinationValues::inner(const Destination& destination) const noexcept
 {
     return std::holds_alternative<AmountDestination>(destination.id)
@@ -762,6 +776,9 @@ void DestinationValues::reserve_block(std::size_t frames)
     raw_.resize(std::max(frames, raw_.size()));
     for (Destination& destination : destinations_) {
         destination.values.resize(std::max(frames, destination.values.size()));
+        if (destination.lane) {
+            destination.lane->player.reserve(destination.lateness, frames);
+        }
         if (destination.hears_voices) {
             destination.travels.resize(std::max(frames, destination.travels.size()));
         }
@@ -773,6 +790,15 @@ void DestinationValues::reserve_block(std::size_t frames)
 void DestinationValues::set_base(Index destination, double value) noexcept EVENFLOW_REALTIME
 {
     destinations_[destination].base = value;
+}
+
+void DestinationValues::set_lane_counts(Index destination, bool counts,
+                                        std::optional<std::size_t> from) noexcept
+    EVENFLOW_REALTIME
+{
+    if (destinations_[destination].lane) {
+        destinations_[destination].lane->player.set_counts(counts, from);
+    }
 }
 
 void DestinationValues::set_output(SourceIndex source, const double* output) noexcept
@@ -1673,9 +1699,67 @@ void DestinationValues::reach_all() noexcept EVENFLOW_REALTIME
     reach(std::numeric_limits<std::size_t>::max());
 }
 
+void DestinationValues::run_lane(Destination& destination, std::size_t frames,
+                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    LanePlace& lane = *destination.lane;
+    const DestinationRange& range = destination.range;
+    double* const values = destination.values.data();
+    const std::size_t first = destination.lateness + frames;
+    // From one step to another there is nothing in between.
+    const std::size_t change_frames = range.steps > 1 ? 0 : ramp_frames;
+    lane.jump_count = 0;
+    for (std::size_t n = 0; n < frames; ++n) {
+        const AutomationPlayer::Moment moment = lane.player.ago(first - n);
+        lane.share.set_target(moment.counts ? 1.0 : 0.0, change_frames);
+        const double control = values[n];
+        values[n] += lane.share.next() * (moment.travel - control);
+        lane.added = values[n] - control;
+        if (moment.jumps && moment.counts && !range.smoothed
+            && lane.jump_count < lane.jumps.size()) {
+            lane.jumps[lane.jump_count++] = n;
+        }
+    }
+    const bool counts = !lane.share.settled() || lane.share.value() != 0.0;
+    lane.shown.publish(counts ? range.value_at(std::clamp(values[frames - 1], 0.0, 1.0))
+                              : std::numeric_limits<double>::quiet_NaN());
+}
+
 void DestinationValues::run(Destination& destination, std::size_t frames,
                             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
+    // Whether the Lane has a part in it: one that rests, and has done so for as long as it is
+    // heard late, leaves the control alone.
+    bool automated = false;
+    if (destination.lane) {
+        LanePlace& lane = *destination.lane;
+        lane.player.run(frames, time_, ramp_frames);
+        const std::size_t first = destination.lateness + frames;
+        const AutomationPlayer::Moment now = lane.player.ago(1);
+        const bool stands = lane.player.stood_for(first);
+        if (stands && !now.counts) {
+            lane.share.set_target(0.0, destination.range.steps > 1 ? 0 : ramp_frames);
+        }
+        automated = !stands || now.counts || !lane.share.settled() || lane.share.value() != 0.0;
+        if (!automated) {
+            lane.added = 0.0;
+            lane.jump_count = 0;
+            lane.shown.publish(std::numeric_limits<double>::quiet_NaN());
+        } else if (stands && now.counts && lane.share.settled() && lane.share.value() == 1.0
+                   && destination.offsets.empty() && !destination.mapping
+                   && destination.leaving.settled() && destination.leaving.value() == 0.0) {
+            // It stands still, and there is nothing else.
+            destination.base_ramp.set_target(destinations_[destination.control].base, 0);
+            lane.added =
+                now.travel - destination.range.travel_of(destination.base_ramp.value());
+            lane.jump_count = 0;
+            const double value = destination.range.value_at(now.travel);
+            lane.shown.publish(value);
+            destination.shown.publish(value);
+            destination.block = {.value = value, .modulated = true};
+            return;
+        }
+    }
     GainRamp& base = destination.base_ramp;
     GainRamp& leaving = destination.leaving;
     const DestinationRange& range = destination.range;
@@ -1683,7 +1767,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     base.set_target(destinations_[destination.control].base, range.smoothed ? ramp_frames : 0);
     leaving.set_target(0.0, ramp_frames);
 
-    if (destination.offsets.empty() && !destination.mapping && leaving.settled()) {
+    if (!automated && destination.offsets.empty() && !destination.mapping && leaving.settled()) {
         destination.shown.publish(std::numeric_limits<double>::quiet_NaN());
         if (base.settled()) {
             destination.block = {.value = base.value()};
@@ -1711,6 +1795,9 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] = range.travel_of(base.next());
         }
     }
+    if (automated) {
+        run_lane(destination, frames, ramp_frames);
+    }
     if (destination.hears_voices) {
         std::copy_n(values, frames, destination.travels.data());
     }
@@ -1721,7 +1808,8 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         mapping.low_ramp.set_target(mapping.low, ramp_frames);
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
         mapping.share.set_target(1.0, ramp_frames);
-        const double control = range.travel_of(base.value());
+        double rest = 1.0; // of what was there before
+        const double control = values[frames - 1]; // or the Lane's
         const std::size_t first = first_of(mapping.shift);
         for (std::size_t n = 0; n < frames; ++n) {
             const double low = mapping.low_ramp.next();
@@ -1729,6 +1817,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             const double part = mapping.shape.next(source.ago(first - n));
             const double share = mapping.share.next() * source.presence_at(n);
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
+            rest = 1.0 - share;
         }
         Hand& hand = mapping.hand;
         hand.ramp_before = hand.ramp.value();
@@ -1744,6 +1833,10 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         hand.last = values[frames - 1];
         mapping.shown.publish(range.value_at(std::clamp(hand.last, 0.0, 1.0)));
         mapping.added = values[frames - 1] - control;
+        if (destination.lane) {
+            // What of it is still heard.
+            destination.lane->added *= rest * (1.0 - hand.share.value());
+        }
     }
     for (Offset& offset : destination.offsets) {
         const Source& source = sources_[offset.source];
@@ -1785,6 +1878,10 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
     }
     destination.block = {
         .steady = false, .values = values, .clamped = clamped, .modulated = true};
+    if (destination.lane) {
+        destination.block.jumps =
+            std::span(destination.lane->jumps).first(destination.lane->jump_count);
+    }
     destination.shown.publish(values[frames - 1]);
 }
 
@@ -1872,7 +1969,7 @@ double DestinationValues::voice_at(Index index, std::uint64_t track, std::size_t
 bool DestinationValues::unmodulated(Index destination) const noexcept EVENFLOW_REALTIME
 {
     const Destination& asked = destinations_[destination];
-    return asked.offsets.empty() && !asked.mapping && asked.leaving.settled()
+    return asked.offsets.empty() && !asked.mapping && !asked.lane && asked.leaving.settled()
            && asked.leaving.value() == 0.0;
 }
 
@@ -1968,6 +2065,20 @@ void DestinationValues::Destination::take_over_from(const Destination& previous)
             left += old.added;
         }
     }
+    if (lane) {
+        lane->share.set_target(0.0, 0);
+    }
+    if (previous.lane) {
+        const LanePlace& old = *previous.lane;
+        if (lane) {
+            lane->player.take_over_from(old.player);
+            lane->share = old.share;
+            lane->added = old.added;
+            lane->shown = old.shown;
+        } else {
+            left += old.added;
+        }
+    }
     leaving = {};
     leaving.set_target(left, 0);
 }
@@ -2002,10 +2113,12 @@ std::optional<double>
 DestinationValues::base_setting(const ModulationDestination& destination) const noexcept
 {
     const std::size_t place = find_from(destinations_, destination, 0);
-    if (place == destinations_.size() || !destinations_[place].mapping) {
+    if (place == destinations_.size()
+        || (!destinations_[place].mapping && !destinations_[place].lane)) {
         return std::nullopt;
     }
-    const double value = destinations_[place].mapping->shown.read();
+    const double value = destinations_[place].mapping ? destinations_[place].mapping->shown.read()
+                                                      : destinations_[place].lane->shown.read();
     if (std::isnan(value)) {
         return std::nullopt;
     }

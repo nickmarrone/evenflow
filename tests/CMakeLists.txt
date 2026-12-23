@@ -101,6 +101,7 @@ add_executable(evenflow_tests
     engine/file_tempo_test.cpp
     engine/clock_output_test.cpp
     engine/cv_level_device_test.cpp
+    engine/automation_playback_test.cpp
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
     engine/pitch_gate_device_test.cpp
