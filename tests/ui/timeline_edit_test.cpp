@@ -391,7 +391,7 @@ TEST_CASE("Pieces of a clip become one with Ctrl+M, and are there again after Un
     app.wait_gone(clip("Tone consolidated"));
     app.click_at(clip("Tone"), {4, 4});
     app.pick_from_menu({"Edit", "Clips and Time", "Consolidate"});
-    app.wait_for(clip("Tone consolidated"));
+    app.wait_for(clip("Tone consolidated 2")); // the first file is there still, for Redo
 }
 
 TEST_CASE("A clip is reversed from the menu, and in its tab", "[ui][TED-10][UI-122]")

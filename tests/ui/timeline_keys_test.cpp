@@ -154,9 +154,11 @@ TEST_CASE("A clip is made, moved, split and automated without the mouse",
     app.click(clip("Stabs")); // into the Timeline, whose controls Tab goes round
     app.press("escape");
     app.tab_to(heads);
-    for (const char* const key : {"home", "down", "down", "down", "down"}) {
-        app.press(key);
-    }
+    app.press("up");
+    app.wait_until(heads, "is at Bass", [](const Part& part) {
+        return part.value.find("track Bass") != std::string::npos;
+    });
+    app.press("down");
     app.wait_until(heads, "is at Keys", [](const Part& part) {
         return part.value.find("track Keys") != std::string::npos;
     });
