@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <string>
 #include <thread>
 #include <vector>
@@ -204,11 +205,13 @@ TEST_CASE("Automation goes under modulation, through a Macro and into plugins, o
     const std::vector<float> track = voice.renderer.render(2 * bar_frames)[0];
     const auto expected = [&](std::size_t frame) {
         const double part = static_cast<double>(frame) / (2.0 * bar_frames);
-        const double lane = -6.0 - 12.0 * part;
+        // Evenly along the travel (AUT-3).
+        const double lane = std::lerp(range.travel_of(std::pow(10.0, -6.0 / 20.0)),
+                                      range.travel_of(std::pow(10.0, -18.0 / 20.0)), part);
         const double up = frame / (bar_frames / 2) % 2 == 0 ? 1.0 : -1.0;
         const double travel =
-            std::clamp(range.travel_of(std::pow(10.0, lane / 20.0)) + 0.05 * up, 0.0, 1.0);
-        return 0.5 * range.value_at(travel);
+            std::clamp(lane + 0.05 * up, 0.0, 1.0);
+        return 0.5 * range.value_at(travel) / std::numbers::sqrt2; // in the centre (MIX-2)
     };
     // Away from the clip's fade and the LFO's steps, which are gone over in a few milliseconds.
     for (std::size_t frame = 2'000; frame + latency < track.size(); frame += 97) {
@@ -309,6 +312,7 @@ TEST_CASE("A song is exported as Main and as tracks, as it plays, and as a loop"
     for (std::size_t n = 1; n < round.frames(); ++n) {
         step = std::max(step, std::abs(round.channel(0)[n] - round.channel(0)[n - 1]));
     }
+    CAPTURE(round.channel(0)[0], round.channel(0)[round.frames() - 1]);
     CHECK(std::abs(round.channel(0)[0] - round.channel(0)[round.frames() - 1]) <= step * 1.01F);
 }
 

@@ -13,9 +13,10 @@ using namespace evenflow::test::ui;
 
 namespace {
 
+// With sound, since the position is the engine's.
 AppWindow::Options with_song()
 {
-    return {.prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
+    return {.sound = true, .prepare = [](const AppWindow& app) { write_song(app.home() / "Song"); }};
 }
 
 const Path clips{"Timeline", "component:Clips"};

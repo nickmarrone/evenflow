@@ -60,6 +60,7 @@ Everything use_everything(Project& project, const std::filesystem::path& file)
     project.set_crossfade(first, Crossfade{.length = quarter / 2});
     project.reverse_clip(second);
     const ClipId third = copy_to_timeline(project, sound, audio, 5 * bar);
+    project.set_clip_loop(third, false);
     project.set_clip_stretch(third, false);
     const ClipId phrase = project.create_midi_clip(notes, 0).id;
     for (int n = 0; n < 4; ++n) {
