@@ -242,11 +242,13 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
     app.scroll(last, 20);
     app.wait_for(pan);
     app.wait_value(pan, "0%");
-    app.drag({"Mixer", "scroll bar:Strips"}, 0, 200);
+    // By its thumb: beside it, the bar goes on by pages for as long as the button is held.
+    const Path bar{"Mixer", "scroll bar:Strips"};
+    app.drag_at(bar, {5, 10}, {5, 210});
     app.wait_for(last);
     app.set(last, "-12");
     app.wait_value(last, "-12.0 dB");
-    app.drag({"Mixer", "scroll bar:Strips"}, 0, -300);
+    app.drag_at(bar, {5, app.part(bar).height - 10}, {5, -200});
     app.wait_for(pan);
 
     app.click({"Mixer", "Show all rows"});
