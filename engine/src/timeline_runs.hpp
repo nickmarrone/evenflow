@@ -26,6 +26,17 @@ namespace evenflow::engine {
 [[nodiscard]] std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips,
                                                      Tempo tempo);
 
+// Those, with what is heard of them in their crossfades (TED-13): each begins where the
+// crossfade into it does, and the one before goes on to where that ends.
+struct CrossfadedClip {
+    TimelineClip clip;
+    Tick over = 0; // how long the crossfade into it is, or 0 for none
+    Crossfade::Shape shape = Crossfade::Shape::equal_power;
+    bool gives_way = false; // there is one out of it
+};
+[[nodiscard]] std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips,
+                                                          Tempo tempo);
+
 // One of those, to be played from `start`.
 struct TimelineRun {
     static constexpr Tick by_itself = std::numeric_limits<Tick>::max();
@@ -35,6 +46,9 @@ struct TimelineRun {
     // Where it ends: no later than the next begins (TLN-5), or by_itself for an audio clip
     // that is not stretched, which does once its frames have been played (TLN-3).
     Tick end = by_itself;
+    // Over how long the one before gives way to it, from `start` on (TED-13), or 0.
+    Tick crossfade = 0;
+    Crossfade::Shape shape = Crossfade::Shape::equal_power;
 };
 
 class TimelineRuns {

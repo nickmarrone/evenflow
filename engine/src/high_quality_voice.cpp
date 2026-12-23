@@ -301,7 +301,6 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
         voice.rate = ticks_per_frame;
     }
     const std::size_t count = voice.fade_length != 0 ? std::min(frames, voice.fade_left) : frames;
-    const auto length = static_cast<double>(voice.fade_length);
 
     std::size_t n = 0;
     bool finished = false;
@@ -325,17 +324,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
                 finished = true;
                 break;
             }
-            if (voice.gain_left != 0) {
-                voice.gain += voice.gain_step;
-                if (--voice.gain_left == 0) {
-                    voice.gain = voice.gain_target;
-                }
-            }
-            double gain = voice.gain;
-            if (voice.fade_length != 0) {
-                --voice.fade_left;
-                gain *= static_cast<double>(voice.fade_left) / length;
-            }
+            const double gain = voice.next_gain(voice.rate);
             double sample_left = static_cast<double>(stretcher.out_left[i]);
             double sample_right = static_cast<double>(stretcher.out_right[i]);
             const double in_clip = wrap_into_loop(plan, tick);

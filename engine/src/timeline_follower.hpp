@@ -56,6 +56,7 @@ private:
     [[nodiscard]] bool is_right(const TimelineRun& run, const Into& into, const TickRate& rate,
                                 const ClipPlayer& sound) const noexcept EVENFLOW_REALTIME;
     void start(const TimelineRun& run, std::size_t frame, Tick tick, const Into& into,
+               const TickRate& rate, std::size_t since,
                ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     void stop(std::size_t frame, Tick tick, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
 

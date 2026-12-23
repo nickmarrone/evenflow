@@ -51,14 +51,37 @@ struct StretchPlan {
     }
 };
 
+// The fades of a clip on the Timeline (TED-11), by how far it is in: in ticks for a stretched
+// one, else in frames of the audio it plays.
+struct EdgeFades {
+    double in = 0.0; // how long, or 0
+    double out = 0.0;
+    double total = 0.0; // how long the clip is
+    double in_curve = 0.0;
+    double out_curve = 0.0;
+
+    [[nodiscard]] double gain_at(double since) const noexcept EVENFLOW_REALTIME;
+    friend bool operator==(const EdgeFades&, const EdgeFades&) noexcept = default;
+};
+
+// How a clip takes over from the one before it (TED-13).
+struct TakeOver {
+    std::size_t frames = 0; // over how many, or 0 for no crossfade
+    std::size_t done = 0;   // so many of which are over
+    bool equal_power = false;
+};
+
 // How a clip plays (AUD-40..46), in frames of the audio it plays.
 struct ClipSettings {
     std::size_t start = 0; // the first frame that plays
     std::size_t end = 0;   // the frame after the last one that plays
     double gain = 1.0;     // linear
-    bool declick = true;
+    // At either edge, unless a fade is there.
+    bool declick_in = true;
+    bool declick_out = true;
+    EdgeFades fades{};
     // Not null: the clip is stretched and plays by this plan; `start`, `end`
-    // and `declick` then do not apply.
+    // and the declicks then do not apply.
     const StretchPlan* stretch = nullptr;
     friend bool operator==(const ClipSettings&, const ClipSettings&) noexcept = default;
 };
@@ -79,6 +102,15 @@ struct Voice {
     std::size_t position = 0;    // the next frame of `audio` to play
     std::size_t fade_length = 0; // 0: not fading out
     std::size_t fade_left = 0;   // while fading: frames until silent
+    // While it takes over from another clip: over how many frames, and how many are left. It
+    // and the clip that fades out are at equal power, or else their gains add up to 1.
+    std::size_t come_length = 0;
+    std::size_t come_left = 0;
+    bool comes_at_equal_power = false;
+    bool goes_at_equal_power = false;
+    // The clip's own fades, and how far in it is by their measure.
+    EdgeFades fades{};
+    double since = 0.0;
     // The part of the audio that plays, and the declick fades at its edges
     // (AUD-40, AUD-44): in frames, 0 where the edge is the file's own.
     std::size_t start = 0;
@@ -128,6 +160,12 @@ struct Voice {
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
+    // The gain of the next frame but for the declicks', with all that moves it one frame on;
+    // the voice moves `by` through its fades with it.
+    [[nodiscard]] double next_gain(double by) noexcept EVENFLOW_REALTIME;
+    // Goes on with these fades from there, without a step.
+    void take_fades(const EdgeFades& now, double at, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
     // Moves the gain to `target` over `frames` frames.
     void set_gain_target(double target, std::size_t frames) noexcept EVENFLOW_REALTIME;
     // On the voice's first render, at fractional frame `frame` of its source:
@@ -197,7 +235,9 @@ public:
     // Plays `clip` from its start marker, or from `into` after it, where it fades in; if
     // it would be over by then, nothing plays. The clip playing until now fades out.
     void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames,
-               Into into = {}) noexcept EVENFLOW_REALTIME;
+               Into into = {}, const TakeOver& over = {}) noexcept EVENFLOW_REALTIME;
+    // The stretched clip playing is so many ticks after its start, by which its fades go.
+    void set_since(double ticks, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // How many clips can be got ready side by side, each in a place of its own.
     static constexpr std::size_t most_prepared = 3;
     // In `place`, gets `clip` ready to start() in `lead` frames, after the `frames` frames now
@@ -225,7 +265,7 @@ public:
     void follow_prepared(std::size_t place, const AudioClipNode& clip) noexcept
         EVENFLOW_REALTIME;
     // Fades out the clip playing, if any.
-    void stop(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void stop(std::size_t fade_frames, const TakeOver& over = {}) noexcept EVENFLOW_REALTIME;
     // After an edit: the clip playing is now `clip`. It takes up the new
     // settings: its gain moves over fade_frames, its end moves (fading out if
     // it now lies behind the position), without a step in the sound (AUD-48).

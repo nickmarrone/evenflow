@@ -49,13 +49,22 @@ constexpr std::int64_t preparation_frames = 24'000;
 } // namespace
 
 void TimelineFollower::start(const TimelineRun& run, std::size_t frame, Tick tick,
-                             const Into& into, ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+                             const Into& into, const TickRate& rate, std::size_t since,
+                             ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
+    TakeOver over;
+    if (run.crossfade > 0) {
+        over = {.frames = static_cast<std::size_t>(
+                    rate.samples_until({.tick = run.start}, run.start + run.crossfade)),
+                .done = since,
+                .equal_power = run.shape == Crossfade::Shape::equal_power};
+    }
     sound.change({.frame = static_cast<std::uint32_t>(frame),
                   .starts = true,
                   .tick = tick,
                   .clip = run.clip.id,
-                  .into = into});
+                  .into = into,
+                  .over = over});
     plays_ = true;
     clip_ = run.clip.id;
     ends_at_ = run.end;
@@ -121,6 +130,7 @@ void TimelineFollower::look_up(const TransportBlock& block, Tick now, std::size_
         const AudioClipNode* const audio = by_frames(*run);
         if (!block.starts() && is_right(*run, into, block.rate(), sound)) {
             ends_at_ = run->end;
+            sound.set_since(into.ticks);
             if (audio != nullptr) {
                 frames_left_ = sound.frames_left();
                 start_ = run->start;
@@ -130,7 +140,21 @@ void TimelineFollower::look_up(const TransportBlock& block, Tick now, std::size_
         }
         if (audio == nullptr
             || static_cast<std::int64_t>(into.frames) < length_in_frames(*audio)) {
-            start(*run, frame, now, into, sound);
+            const TickPosition at =
+                block.rate().advance(block.start(), static_cast<std::int64_t>(frame));
+            // In the middle of a crossfade the one before is heard too.
+            if (now < run->start + run->crossfade && next > 1 && sound.has_room(2)) {
+                const TimelineRun& before = runs.all()[next - 2];
+                const Into there = into_run(before, at, now, block.rate());
+                const AudioClipNode* const frames = by_frames(before);
+                if ((block.starts() || !is_right(before, there, block.rate(), sound))
+                    && (frames == nullptr
+                        || static_cast<std::int64_t>(there.frames) < length_in_frames(*frames))) {
+                    start(before, frame, now, there, block.rate(), 0, sound);
+                }
+            }
+            start(*run, frame, now, into, block.rate(),
+                  static_cast<std::size_t>(block.rate().samples_since(run->start, at)), sound);
             return;
         }
     }
@@ -200,7 +224,7 @@ void TimelineFollower::go_on(const TransportBlock& block, Tick from, const Timel
             break;
         }
         if (starts <= ends) {
-            start(*run, starts, run->start, {}, sound); // in place of the one before
+            start(*run, starts, run->start, {}, block.rate(), 0, sound); // in place of the one before
             ++next;
         } else {
             stop(ends, end, sound);

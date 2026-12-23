@@ -2078,7 +2078,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                  .settings = {.start = frames_here(clip.start),
                                               .end = frames_here(clip.region_end()),
                                               .gain = db_to_gain(clip.gain_db),
-                                              .declick = clip.declick,
+                                              .declick_in = clip.declick,
+                                              .declick_out = clip.declick,
                                               .stretch = plan.get()},
                                  .plan = plan};
         };
@@ -2115,15 +2116,20 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                                    .settings = {.start = 0,
                                                                 .end = silence->frames(),
                                                                 .gain = 1.0,
-                                                                .declick = false,
+                                                                .declick_in = false,
+                                                                .declick_out = false,
                                                                 .stretch = nullptr},
                                                    .plan = nullptr});
             } else if (slot.clip) {
                 add_clip(*slot.clip, audio_of(*slot.clip));
             }
         }
-        for (const TimelineClip& placed : joined_clips(track.timeline, project.tempo())) {
+        for (const CrossfadedClip& crossfaded :
+             with_crossfades(joined_clips(track.timeline, project.tempo()), project.tempo())) {
+            const TimelineClip& placed = crossfaded.clip;
             TimelineRun run;
+            run.crossfade = crossfaded.over;
+            run.shape = crossfaded.shape;
             run.clip.id = placed.id();
             run.start = placed.position;
             if (placed.midi_clip) {
@@ -2138,6 +2144,21 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     audio.plan = std::make_shared<const StretchPlan>(std::move(endless));
                     audio.settings.stretch = audio.plan.get();
                 }
+                audio.settings.declick_in = placed.clip->declick && placed.fade_in.length == 0
+                                            && crossfaded.over == 0;
+                audio.settings.declick_out = placed.clip->declick && placed.fade_out.length == 0
+                                             && !crossfaded.gives_way;
+                // In frames of the audio that is played, as the region is.
+                const double scale =
+                    placed.by_ticks() ? 1.0
+                                      : static_cast<double>(audio.audio->sample_rate())
+                                            / static_cast<double>(placed.clip->audio->sample_rate());
+                audio.settings.fades = {
+                    .in = static_cast<double>(placed.fade_in.length) * scale,
+                    .out = static_cast<double>(placed.fade_out.length) * scale,
+                    .total = static_cast<double>(placed.plays_for()) * scale,
+                    .in_curve = placed.fade_in.curve,
+                    .out_curve = placed.fade_out.curve};
                 run.clip.content = std::move(audio);
             }
             const auto* const audio = std::get_if<AudioClipNode>(&run.clip.content);

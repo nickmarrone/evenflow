@@ -476,11 +476,24 @@ CopiedClips TimelineEditor::copied()
                 if (auto part = engine::with_edges(clip, std::max(clip.position, time_->from),
                                                    std::min(end_of(clip), time_->to),
                                                    project_.tempo())) {
+                    if (clip.position < time_->from) {
+                        engine::cut_start(*part);
+                    }
+                    if (end_of(clip) > time_->to) {
+                        engine::cut_end(*part);
+                    }
                     row.clips.push_back(std::move(*part));
                 }
             } else if (is_selected(clip.id())) {
                 row.clips.push_back(clip);
                 first = std::min(first, clip.position);
+            }
+        }
+        for (std::size_t n = 0; n < row.clips.size(); ++n) {
+            // A crossfade comes along with both of its clips (TED-14).
+            if (n + 1 == row.clips.size()
+                || !engine::clips_touch(row.clips[n], row.clips[n + 1], project_.tempo())) {
+                row.clips[n].crossfade.reset();
             }
         }
         if (!row.clips.empty()) {
@@ -544,9 +557,12 @@ std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
     std::vector<ClipId> placed;
     const auto tracks = tracks_for(clips, onto);
     for (std::size_t n = 0; n < tracks.size(); ++n) {
-        for (const TimelineClip& clip : clips.rows[n].clips) {
-            placed.push_back(project_.place_clip(tracks[n], clip, at + clip.position));
+        // The last first, so that a crossfade finds the clip that it is to.
+        const std::size_t before = placed.size();
+        for (auto clip = clips.rows[n].clips.rbegin(); clip != clips.rows[n].clips.rend(); ++clip) {
+            placed.push_back(project_.place_clip(tracks[n], *clip, at + clip->position));
         }
+        std::reverse(placed.begin() + static_cast<std::ptrdiff_t>(before), placed.end());
     }
     return placed;
 }

@@ -190,6 +190,22 @@ void add_place(Value& value, const Placed& placed)
     if (on.loops()) {
         value.add("plays_for", Value::integer(static_cast<std::uint64_t>(on.length)));
     }
+    const auto add_fade = [&value](const char* name, const Fade& fade) {
+        if (fade != Fade{}) {
+            Value& to = value.add(name, Value::object());
+            to.add("length", Value::integer(static_cast<std::uint64_t>(fade.length)));
+            to.add("curve", Value::number(fade.curve));
+        }
+    };
+    add_fade("fade_in", on.fade_in);
+    add_fade("fade_out", on.fade_out);
+    if (on.crossfade) {
+        Value& to = value.add("crossfade", Value::object());
+        to.add("length", tick_value(on.crossfade->length));
+        to.add("shape", Value::string(on.crossfade->shape == Crossfade::Shape::equal_gain
+                                          ? "equal_gain"
+                                          : "equal_power"));
+    }
 }
 
 Value clip_value(const AudioClip& clip, const Placed& placed)
@@ -1920,6 +1936,41 @@ private:
         return track;
     }
 
+    static void read_fades(const Value& entry, TimelineClip& placed)
+    {
+        const auto read = [&entry](const char* name) {
+            Fade fade;
+            if (entry.find(name) != nullptr) {
+                const Value& from = member(entry, name);
+                fade = {.length = tick(from, "length"), .curve = number(from, "curve")};
+                if (!(fade.curve >= -1.0 && fade.curve <= 1.0)) {
+                    invalid(member(from, "curve"), "a fade's curve goes from -1 to 1");
+                }
+            }
+            return fade;
+        };
+        placed.fade_in = read("fade_in");
+        placed.fade_out = read("fade_out");
+        const std::int64_t whole = placed.plays_for();
+        if (placed.fade_in.length > whole || placed.fade_out.length > whole - placed.fade_in.length) {
+            invalid(entry, "the fades of a clip are longer than it");
+        }
+        if (entry.find("crossfade") != nullptr) {
+            const Value& from = member(entry, "crossfade");
+            const std::string& shape = text(from, "shape");
+            if (shape != "equal_power" && shape != "equal_gain") {
+                invalid(member(from, "shape"), "no such shape of a crossfade");
+            }
+            placed.crossfade = Crossfade{.length = tick(from, "length"),
+                                         .shape = shape == "equal_gain"
+                                                      ? Crossfade::Shape::equal_gain
+                                                      : Crossfade::Shape::equal_power};
+            if (placed.crossfade->length <= 0) {
+                invalid(member(from, "length"), "a crossfade is longer than nothing");
+            }
+        }
+    }
+
     // A clip on the Timeline (PRJ-45), which goes after those of the track read before it.
     static void read_placed(const Value& entry, Track& track, Ids& ids)
     {
@@ -1941,6 +1992,9 @@ private:
         }
         if (placed.plays_for() <= 0) {
             invalid(entry, "a clip on the Timeline lasts longer than nothing");
+        }
+        if (placed.clip) {
+            read_fades(entry, placed);
         }
         track.timeline.push_back(std::move(placed));
     }

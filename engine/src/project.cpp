@@ -2698,6 +2698,13 @@ Tick TimelineClip::end(Tempo tempo) const noexcept
     return end.tick + (end.fraction > 0 ? 1 : 0);
 }
 
+void TimelineClip::limit_fades() noexcept
+{
+    const std::int64_t whole = midi_clip ? 0 : std::max<std::int64_t>(plays_for(), 0);
+    fade_in.length = std::clamp<std::int64_t>(fade_in.length, 0, whole);
+    fade_out.length = std::clamp<std::int64_t>(fade_out.length, 0, whole - fade_in.length);
+}
+
 namespace {
 
 // Whether the clip still sounds on the sample that `tick` falls on, which is after its start.
@@ -3108,6 +3115,7 @@ TimelineClip Project::as_on_timeline(ClipId clip) const
     TimelineClip copy;
     if (from.timeline != nullptr) {
         copy = *from.timeline;
+        copy.crossfade.reset(); // which is with the next one, that stays
     } else {
         copy.clip = from.audio != nullptr ? std::optional(*from.audio) : std::nullopt;
         copy.midi_clip = from.midi != nullptr ? std::optional(*from.midi) : std::nullopt;
@@ -3213,6 +3221,82 @@ void Project::put_on_timeline(Track& track, TimelineClip clip)
     track.timeline.insert(next, std::move(clip));
 }
 
+void Project::drop_loose_crossfades(Track& track)
+{
+    for (std::size_t n = 0; n < track.timeline.size(); ++n) {
+        TimelineClip& clip = track.timeline[n];
+        if (clip.crossfade
+            && (n + 1 == track.timeline.size()
+                || !clips_touch(clip, track.timeline[n + 1], tempo_))) {
+            clip.crossfade.reset();
+        }
+    }
+}
+
+std::pair<std::vector<TimelineClip>*, std::size_t> Project::audio_on_timeline(ClipId clip)
+{
+    const ClipPlace place = where_is(clip);
+    if (place.timeline == nullptr || !place.timeline->clip) {
+        throw std::out_of_range("Project: no such audio clip on the Timeline");
+    }
+    auto& timeline = find_track(tracks_, place.track).timeline;
+    return {&timeline, static_cast<std::size_t>(
+                           std::ranges::find(timeline, clip, &TimelineClip::id) - timeline.begin())};
+}
+
+namespace {
+
+void require_fade(const Fade& fade)
+{
+    // NaN fails both tests.
+    if (fade.length < 0 || !(fade.curve >= -1.0 && fade.curve <= 1.0)) {
+        throw std::invalid_argument("Project: no such fade");
+    }
+}
+
+} // namespace
+
+void Project::set_clip_fade_in(ClipId clip, const Fade& fade)
+{
+    require_fade(fade);
+    const auto [timeline, n] = audio_on_timeline(clip);
+    TimelineClip& there = (*timeline)[n];
+    there.fade_in = {std::min(fade.length, there.plays_for() - there.fade_out.length), fade.curve};
+    if (fade.length > 0 && n > 0 && clips_touch((*timeline)[n - 1], there, tempo_)) {
+        (*timeline)[n - 1].crossfade.reset();
+    }
+}
+
+void Project::set_clip_fade_out(ClipId clip, const Fade& fade)
+{
+    require_fade(fade);
+    const auto [timeline, n] = audio_on_timeline(clip);
+    TimelineClip& there = (*timeline)[n];
+    there.fade_out = {std::min(fade.length, there.plays_for() - there.fade_in.length), fade.curve};
+    if (fade.length > 0) {
+        there.crossfade.reset();
+    }
+}
+
+void Project::set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfade)
+{
+    const auto [timeline, n] = audio_on_timeline(clip);
+    TimelineClip& there = (*timeline)[n];
+    if (!crossfade) {
+        there.crossfade.reset();
+        return;
+    }
+    if (crossfade->length <= 0) {
+        throw std::invalid_argument("Project: a crossfade is longer than nothing");
+    }
+    if (n + 1 == timeline->size() || !clips_touch(there, (*timeline)[n + 1], tempo_)) {
+        throw std::invalid_argument("Project: a crossfade is between two clips that touch");
+    }
+    there.crossfade = crossfade;
+    there.fade_out = {};
+    (*timeline)[n + 1].fade_in = {};
+}
+
 std::vector<ClipId> Project::move_clips(const std::vector<ClipMove>& moves, bool copy)
 {
     std::vector<TimelineClip> clips;
@@ -3228,6 +3312,18 @@ std::vector<ClipId> Project::move_clips(const std::vector<ClipMove>& moves, bool
         require_kind(find_track(tracks_, move.track), *from.timeline);
         clips.push_back(*from.timeline);
         clips.back().position = move.position;
+        if (clips.back().crossfade) {
+            // It comes along only with the clip that it is to (TED-14).
+            const auto& timeline = find_track(tracks_, from.track).timeline;
+            const auto next = std::ranges::find(timeline, move.clip, &TimelineClip::id) + 1;
+            if (next == timeline.end() || std::ranges::none_of(moves, [&](const ClipMove& other) {
+                    return other.clip == next->id() && other.track == move.track
+                           && other.position - next->position
+                                  == move.position - from.timeline->position;
+                })) {
+                clips.back().crossfade.reset();
+            }
+        }
     }
     std::vector<ClipId> moved;
     moved.reserve(moves.size());
@@ -3239,8 +3335,14 @@ std::vector<ClipId> Project::move_clips(const std::vector<ClipMove>& moves, bool
         }
         moved.push_back(clips[n].id());
     }
+    for (Track& track : tracks_) {
+        drop_loose_crossfades(track); // from those that stayed
+    }
     for (std::size_t n = 0; n < moves.size(); ++n) {
         put_on_timeline(find_track(tracks_, moves[n].track), std::move(clips[n]));
+    }
+    for (Track& track : tracks_) {
+        drop_loose_crossfades(track);
     }
     return moved;
 }
@@ -3256,6 +3358,7 @@ ClipId Project::place_clip(TrackId track, TimelineClip clip, Tick position)
     clip.position = position;
     const ClipId id = clip.id();
     put_on_timeline(on, std::move(clip));
+    drop_loose_crossfades(on);
     return id;
 }
 
@@ -3263,6 +3366,7 @@ void Project::clear_timeline(TrackId track, Tick from, Tick to)
 {
     clear_span(find_track(tracks_, track).timeline, from, to, tempo_,
                [this] { return ClipId{new_id()}; });
+    drop_loose_crossfades(find_track(tracks_, track));
 }
 
 void Project::insert_time(Tick at, Tick length)
@@ -3284,6 +3388,7 @@ void Project::insert_time(Tick at, Tick length)
             if (cut_short && std::prev(next)->end(tempo_) > at) {
                 if (auto heard = with_edges(*std::prev(next), std::prev(next)->position, at,
                                             tempo_)) {
+                    cut_end(*heard);
                     *std::prev(next) = std::move(*heard);
                 }
             } else {
@@ -3295,6 +3400,7 @@ void Project::insert_time(Tick at, Tick length)
                 clip.position += length;
             }
         }
+        drop_loose_crossfades(track);
     }
     if (loop_range_.start >= at) {
         loop_range_.start += length;
@@ -3341,6 +3447,8 @@ std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
     if (!first || !second) {
         return std::nullopt;
     }
+    cut_end(*first);
+    cut_start(*second);
     second = copy_of(*second);
     const ClipId id = second->id();
     auto& timeline = find_track(tracks_, where_is(clip).track).timeline;
@@ -3366,6 +3474,8 @@ void Project::trim_clip(ClipId clip, Tick start, Tick end)
     }
     if (auto trimmed = with_edges(*there, start, end, tempo_)) {
         *there = std::move(*trimmed);
+        there->limit_fades();
+        drop_loose_crossfades(find_track(tracks_, where_is(clip).track));
     }
 }
 
@@ -3382,8 +3492,10 @@ void Project::remove_clip(ClipId clip)
 {
     const ClipPlace place = where_is(clip);
     if (place.timeline != nullptr) {
-        std::erase_if(find_track(tracks_, place.track).timeline,
+        Track& track = find_track(tracks_, place.track);
+        std::erase_if(track.timeline,
                       [clip](const TimelineClip& placed) { return placed.id() == clip; });
+        drop_loose_crossfades(track);
     } else {
         remove_clip(place.track, place.scene);
     }
@@ -3448,6 +3560,8 @@ void Project::set_clip_region(ClipId id, std::size_t start, std::optional<std::s
 void Project::set_clip_stretch(ClipId id, bool stretch)
 {
     AudioClip& clip = clip_in(id);
+    const TimelineClip* const there = placed(id);
+    const std::int64_t before = there != nullptr ? there->plays_for() : 0;
     if (stretch && clip.anchors.empty()) {
         if (clip.offline()) {
             // Fitting needs the file's length (AUD-50).
@@ -3461,6 +3575,14 @@ void Project::set_clip_stretch(ClipId id, bool stretch)
         clip.loop = false; // only a stretched clip loops (AUD-12)
     }
     pin_end(id);
+    if (TimelineClip* const now = placed(id); now != nullptr && before > 0) {
+        // The fades are as much of the clip as they were (TED-11).
+        const double scale = static_cast<double>(now->plays_for()) / static_cast<double>(before);
+        for (Fade* const fade : {&now->fade_in, &now->fade_out}) {
+            fade->length = std::llround(static_cast<double>(fade->length) * scale);
+        }
+        now->limit_fades();
+    }
 }
 
 void Project::set_clip_stretch_mode(ClipId id, StretchMode mode)

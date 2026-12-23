@@ -283,6 +283,24 @@ struct Slot {
     friend bool operator==(const Slot&, const Slot&) = default;
 };
 
+// A fade at an edge of an audio clip on the Timeline (TED-11): how long it is, in what
+// TimelineClip::plays_for() counts, and how it bends, from -1 to +1, as an Amount does (MOD-4).
+struct Fade {
+    std::int64_t length = 0;
+    double curve = 0.0;
+
+    friend bool operator==(const Fade&, const Fade&) = default;
+};
+
+// Over how long a clip gives way to the one it touches (TED-13), with the cut in the middle.
+struct Crossfade {
+    enum class Shape : std::uint8_t { equal_power, equal_gain };
+    Tick length = 0;
+    Shape shape = Shape::equal_power;
+
+    friend bool operator==(const Crossfade&, const Crossfade&) = default;
+};
+
 // A clip on a track's Timeline (TLN-1, TLN-2): an audio clip or a MIDI clip, as in a Slot, and
 // where it is. It starts at `position`. Without a loop it plays the part of it that plays,
 // once; with one it goes on for `length` ticks, whatever that is of a pass (TLN-4).
@@ -293,6 +311,11 @@ struct Slot {
 struct TimelineClip {
     Tick position = 0;
     Tick length = 0; // counts while the loop is on; above 0
+    // Of an audio clip. Together they are at most as long as it.
+    Fade fade_in{};
+    Fade fade_out{};
+    // Into the clip after it, while the two touch; in place of the fades there.
+    std::optional<Crossfade> crossfade{};
     std::optional<AudioClip> clip{};
     std::optional<MidiClip> midi_clip{};
 
@@ -305,6 +328,8 @@ struct TimelineClip {
     // The first tick after it at `tempo`, without regard to what comes next (TLN-5). A file
     // that is missing and not stretched counts as one of 48 kHz.
     [[nodiscard]] Tick end(Tempo tempo) const noexcept;
+    // Makes the fades no longer than it is: the fade in goes first.
+    void limit_fades() noexcept;
 
     friend bool operator==(const TimelineClip&, const TimelineClip&) = default;
 };
@@ -822,6 +847,15 @@ public:
     // Moves the edges of a clip, as far as there is something to play and up to the clips
     // beside it. What it plays stays where it is in time. Does nothing if none would be left.
     void trim_clip(ClipId clip, Tick start, Tick end);
+    // Sets a fade of an audio clip on the Timeline (TED-11), as long as the clip and its other
+    // fade let it be. It takes the place of a crossfade there. Throws std::out_of_range for
+    // another clip, and std::invalid_argument for a length below 0 or a curve out of range.
+    void set_clip_fade_in(ClipId clip, const Fade& fade);
+    void set_clip_fade_out(ClipId clip, const Fade& fade);
+    // Sets the crossfade from this clip to the next one, or takes it away; the fades there go
+    // (TED-13). Throws std::invalid_argument where no audio clip touches its end, or for a
+    // length of 0 or less.
+    void set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfade);
     // Moves what a clip plays under its edges, `by` ticks later.
     void slip_clip(ClipId clip, Tick by);
 
@@ -1622,6 +1656,10 @@ private:
     MidiClip copy_of(const MidiClip& clip);
     TimelineClip copy_of(const TimelineClip& placed);
     void put_on_timeline(Track& track, TimelineClip clip);
+    // Crossfades go once their clips no longer touch (TED-14).
+    void drop_loose_crossfades(Track& track);
+    // The clip and where it is on its track's Timeline: throws unless it is of audio there.
+    std::pair<std::vector<TimelineClip>*, std::size_t> audio_on_timeline(ClipId clip);
     AudioClip read_audio(const std::filesystem::path& file, bool fit_to_tempo,
                          MediaStorage storage);
     std::vector<MidiClip> read_notes(const std::filesystem::path& file);

@@ -5,7 +5,6 @@
 #include <evenflow/engine/timeline_edit.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <utility>
 
 namespace evenflow::engine {
@@ -74,23 +73,15 @@ bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& nex
                                  loop_end(clip));
 }
 
-// Whether `next` begins where the last sample of `clip` ends.
-bool touch(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
-{
-    if (clip.by_ticks()) {
-        return clip.position + clip.plays_for() == next.position;
-    }
-    const TickRate rate(clip.clip->audio->sample_rate(), tempo);
-    // Each starts on a sample, somewhat after its tick, so the pieces of a clip that was cut
-    // can be one sample off, counted from the start of the one or the other. As they are one
-    // again here, that is not heard.
-    return std::abs(rate.samples_until({.tick = clip.position}, next.position) - clip.plays_for())
-           <= 1;
-}
-
 bool joins(const TimelineClip& clip, const TimelineClip& next, Tempo tempo)
 {
-    if (clip.midi_clip.has_value() != next.midi_clip.has_value() || !touch(clip, next, tempo)) {
+    if (clip.midi_clip.has_value() != next.midi_clip.has_value()
+        || !clips_touch(clip, next, tempo)) {
+        return false;
+    }
+    // Fades part them, and so does a crossfade but for one that only gives the clip again.
+    if (clip.fade_out.length > 0 || next.fade_in.length > 0
+        || (clip.crossfade && clip.crossfade->shape != Crossfade::Shape::equal_gain)) {
         return false;
     }
     return clip.midi_clip ? goes_on(*clip.midi_clip, clip.plays_for(), *next.midi_clip)
@@ -106,6 +97,8 @@ bool sounds(const TimelineClip& one)
 
 void take_in(TimelineClip& clip, const TimelineClip& next)
 {
+    clip.fade_out = next.fade_out;
+    clip.crossfade = next.crossfade;
     if (clip.loops()) {
         clip.length += next.length;
     } else if (clip.midi_clip) {
@@ -146,6 +139,37 @@ std::vector<TimelineClip> joined_clips(std::span<const TimelineClip> clips, Temp
         }
     }
     return joined;
+}
+
+std::vector<CrossfadedClip> with_crossfades(std::vector<TimelineClip> clips, Tempo tempo)
+{
+    std::vector<CrossfadedClip> all;
+    all.reserve(clips.size());
+    for (const TimelineClip& clip : clips) {
+        all.push_back({.clip = clip});
+        all.back().clip.limit_fades();
+    }
+    for (std::size_t n = 0; n + 1 < clips.size(); ++n) {
+        const Tick reach = crossfade_reach(clips, n, tempo);
+        const Tick cut = clips[n + 1].position;
+        if (reach <= 0) {
+            continue;
+        }
+        const auto longer = with_edges(all[n].clip, all[n].clip.position, cut + reach, tempo);
+        const auto earlier =
+            with_edges(all[n + 1].clip, cut - reach, all[n + 1].clip.end(tempo), tempo);
+        if (!longer || !earlier) {
+            continue;
+        }
+        all[n].clip = *longer;
+        all[n].clip.fade_out = {};
+        all[n].gives_way = true;
+        all[n + 1].clip = *earlier;
+        all[n + 1].clip.fade_in = {};
+        all[n + 1].over = 2 * reach;
+        all[n + 1].shape = clips[n].crossfade->shape;
+    }
+    return all;
 }
 
 void TimelineRuns::finish()
