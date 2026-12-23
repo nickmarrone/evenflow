@@ -417,6 +417,22 @@ void Desktop::drop_file(const std::filesystem::path& file, Point at)
     }
 }
 
+std::string Desktop::colour_at(Point at) const
+{
+    XImage* const image =
+        XGetImage(impl_->display, impl_->root(), at.x, at.y, 1, 1, AllPlanes, ZPixmap);
+    if (image == nullptr) {
+        throw HarnessError("the screen cannot be read");
+    }
+    const unsigned long pixel = XGetPixel(image, 0, 0) & 0xffffffUL;
+    XDestroyImage(image);
+    std::string digits;
+    for (unsigned int shift = 24; shift > 0; shift -= 4) {
+        digits.push_back("0123456789abcdef"[pixel >> (shift - 4) & 0xfU]);
+    }
+    return digits;
+}
+
 void Desktop::save_picture(const std::filesystem::path& file) const
 {
     const int width = impl_->width;

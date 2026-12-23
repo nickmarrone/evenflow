@@ -51,6 +51,8 @@ public:
 
     // One line on what the audio is running on, or why it is not.
     [[nodiscard]] juce::String status_line() const;
+    // The same in a few words, for the status bar: why there is none is a problem of its own.
+    [[nodiscard]] juce::String runs_on() const;
     // Called when status_line() changes.
     std::function<void()> on_status_changed;
 
@@ -74,6 +76,7 @@ private:
     AudioSettings settings_;
     MidiPortSettings midi_port_settings_;
     juce::String status_line_ = "Audio not started";
+    juce::String runs_on_ = "No audio";
     juce::Component::SafePointer<AudioSettingsPage> page_; // the settings window's
 };
 

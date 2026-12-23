@@ -43,7 +43,7 @@ It is used together with DC-coupled audio interfaces (the MOTU UltraLite mk3 is 
 
 **Kind of application.** Evenflow is a native desktop application in C++20 with JUCE, not a web page. `web` above is only the closest value the design tooling accepts: it has none for desktop. HTML, CSS, browser and mobile advice does not apply directly. UI code lives in `app/`; the engine never depends on JUCE.
 
-**What it does today.** Milestone 1: the Grid with Scenes, audio and MIDI clips, stretching to tempo, a mixer, plugins in Sandboxes, the LFO, CV and clock out, MIDI clock in and out, autosave and undo. Milestone 2 (Groups, Returns, Sends, Stacks, more Modulators, built-in effects, Next Actions) is under way. The Timeline, automation, export, recording and MIDI mapping do not exist yet. The order is in `docs/spec/roadmap.md`.
+**What it does today.** Milestone 1: the Grid with Scenes, audio and MIDI clips, stretching to tempo, a mixer, plugins in Sandboxes, the LFO, CV and clock out, MIDI clock in and out, autosave and undo. Milestone 2: Groups, Returns, Sends, Stacks, more Modulators, built-in effects, Next Actions. The Timeline, automation, export, recording and MIDI mapping do not exist yet. The order is in `docs/spec/roadmap.md`.
 
 **Rules that design work must keep** (`docs/spec/m1/10-ui.md`, `docs/spec/m2/07-project-ui-and-performance.md`):
 
@@ -57,7 +57,7 @@ It is used together with DC-coupled audio interfaces (the MOTU UltraLite mk3 is 
 
 **Cleanroom.** Design only from `docs/spec/` and `docs/adr/`. `vendor/` is off limits. Evenflow's look must not imitate the reference product's, nor use its names for features, devices, views or file formats (ADR 0002).
 
-**Timing of the look.** Evenflow's own look is designed while milestone 2 goes on, and built after it. Until then the window stays plain and legible (UI-38).
+**Timing of the look.** Evenflow's own look is being built now, after milestone 2 and before milestone 3 (`docs/spec/look/`).
 
 ## Brand Commitments
 

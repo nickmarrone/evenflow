@@ -7,7 +7,16 @@ name: Sanitizers
 on:
   push:
     branches: [main]
+    paths: &code
+      # Documents are not built: documents.yml checks them. A test reads the list of
+      # controls, so that one counts as code.
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!.gitignore'
+      - 'tests/ui/controls.md'
   pull_request:
+    paths: *code
 
 permissions:
   contents: read

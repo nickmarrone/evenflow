@@ -32,7 +32,7 @@ struct PluginPrograms {
     const std::filesystem::path& executable,
     std::string_view suffix = native_program_suffix());
 
-// The names of the programs that are not there, for the status area; empty
+// The names of the programs that are not there, for the status bar; empty
 // when both are.
 [[nodiscard]] std::vector<std::string_view> missing_programs(const PluginPrograms& programs);
 

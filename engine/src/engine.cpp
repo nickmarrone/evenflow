@@ -18,8 +18,15 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace evenflow::engine {
+
+namespace {
+// How many blocks the outputs stay closed once all is emptied (TR-14): a plugin is told
+// with the next block, and may answer a block or two later.
+constexpr int blocks_to_empty = 4;
+} // namespace
 
 Engine::Engine()
     : block_renderer_(std::make_unique<BlockRenderer>(performance_)),
@@ -84,6 +91,7 @@ void Engine::prepare(const AudioFormat& format)
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
+    silence_ = {};
     // No block runs now, so the graphs can make room for the new capacity. What
     // the last device was still to play is not for this one.
     graphs_.for_each_held([&](RenderGraph& graph) {
@@ -196,6 +204,10 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     graphs_.take_offered(fade_frames_);
     RenderGraph* const current = graphs_.playing();
+    const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
+    if (silences) {
+        transport_.stop_at_once();
+    }
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
@@ -215,6 +227,14 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     apply_commands(transport);
+    if (silences) {
+        begin_silence();
+    }
+    while (const auto clear = clears_.try_pop()) {
+        if (current != nullptr) {
+            current->clear_sound(clear->track, clear->device, fade_frames_);
+        }
+    }
     // A Scene's tempo and time signature come on the sample its clips start on (GRID-45): a
     // block is at one tempo, so there it ends, and what is left is another. So it does where a
     // Scene's Next Action happens, that the tracks have one such thing in a block to do.
@@ -268,6 +288,62 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         }
     }
     render();
+    go_on_clearing();
+}
+
+void Engine::begin_silence() noexcept EVENFLOW_REALTIME
+{
+    // Whatever was asked for before it is not to come after it.
+    deferred_count_ = 0;
+    scenes_->reset();
+    if (RenderGraph* const graph = graphs_.playing()) {
+        graph->cancel(std::nullopt);
+    }
+    notes_end_ = true;
+    silence_.begin(fade_frames_);
+}
+
+void Engine::end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const current = graphs_.playing();
+    const auto instruments =
+        current != nullptr ? current->instruments() : std::span<const TrackInstrument>{};
+    graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+        graph.silence_midi(ports, instruments);
+    });
+    // For what a synthesizer still holds, whoever sent it: All Notes Off, All Sound Off.
+    for (MidiBuffer* const port : ports) {
+        for (std::uint8_t channel = 0; channel < 16; ++channel) {
+            const auto status = static_cast<std::uint8_t>(0xB0U | channel);
+            port->push(0, MidiMessage{status, 123, 0});
+            port->push(0, MidiMessage{status, 120, 0});
+        }
+    }
+}
+
+void Engine::silence_outputs(const AudioBlock& block, std::size_t first,
+                             std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (silence_.open()) {
+        return;
+    }
+    for (std::size_t n = first; n < first + frames; ++n) {
+        const auto share = static_cast<float>(silence_.next());
+        for (float* const output : block.outputs) {
+            output[n] *= share;
+        }
+    }
+}
+
+void Engine::go_on_clearing() noexcept EVENFLOW_REALTIME
+{
+    if (silence_.end_block(blocks_to_empty, fade_frames_)) {
+        graphs_.for_each(
+            [](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.forget_all_sound(); });
+    }
+    if (RenderGraph* const graph = graphs_.playing()) {
+        graph->go_on_clearing(fade_frames_);
+    }
 }
 
 void Engine::change_to_scene(const SceneNode& scene) noexcept EVENFLOW_REALTIME
@@ -340,6 +416,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     apply_previews();
     apply_bends();
     apply_retriggers();
+    apply_hands();
     if (current != nullptr) {
         for (TrackNode& track : current->tracks()) {
             track.playing.player.begin_block(transport, track.clips);
@@ -361,6 +438,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     const auto instruments =
         current != nullptr ? current->instruments() : std::span<const TrackInstrument>{};
     graphs_.for_each([](RenderGraph& graph) noexcept EVENFLOW_REALTIME { graph.begin_midi(); });
+    if (std::exchange(notes_end_, false)) {
+        end_notes(block.midi_outputs);
+    }
     graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
                           instruments);
@@ -435,6 +515,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         if (current != nullptr && capacity != 0) {
             current->add_hardware(block.outputs, done, count);
         }
+        silence_outputs(block, done, count);
         // CV outputs carry only their voltage, whatever else was written there
         // (CV-1, CV-5): the same value on every frame, unfiltered, or on a
         // dynamic line the voltage of each frame.
@@ -586,6 +667,7 @@ void Engine::hold_cv_test_level(const std::string& name, std::optional<double> v
 }
 
 namespace {
+
 // Refuses MIDI ports without a name, or with the same one.
 template <typename Ports, typename NameOf>
 void require_port_names(const Ports& ports, NameOf name_of, const std::string& caller)
@@ -644,6 +726,11 @@ bool Engine::follows_clock() const noexcept
     return std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
 }
 
+bool Engine::sends_clock() const noexcept
+{
+    return std::ranges::any_of(midi_outputs_, &MidiOutputPort::sync);
+}
+
 void Engine::set_selected_track(std::optional<TrackId> track) noexcept
 {
     selected_track_.store(static_cast<std::uint64_t>(track.value_or(TrackId{})),
@@ -662,6 +749,17 @@ bool Engine::cv_clipping(std::uint32_t channel) const noexcept
         }
     }
     return false;
+}
+
+std::optional<double> Engine::cv_volts(std::uint32_t channel) const noexcept
+{
+    const RenderGraph* graph = graphs_.seen_playing();
+    if (graph == nullptr) {
+        return std::nullopt;
+    }
+    const auto& lines = graph->cv_lines();
+    const auto found = std::ranges::find(lines, channel, &CvLine::channel);
+    return found != lines.end() ? std::optional(found->volts_now()) : std::nullopt;
 }
 
 bool Engine::cv_level_clipping(DeviceId device) const noexcept
@@ -702,6 +800,7 @@ bool Engine::wait_for_plugin_loads(std::chrono::milliseconds timeout)
 void Engine::update(const Project& project)
 {
     compiled_project_ = project;
+    let_go_of_gone(project);
     compile(project);
     // Only when it has changed: until the Project has the one a Scene has just set, its old one
     // is not to come back (GRID-46).
@@ -799,6 +898,9 @@ void Engine::compile(const Project& project)
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
         hardware_outputs_);
     graph->reserve_block(left_.size(), device_block_frames_);
+    for (const HeldControl& control : held_) {
+        graph->take_over(control.destination, control.mapping, control.value);
+    }
     // Stretchers no clip plays through now go (the graphs still playing them
     // keep them alive until the audio thread is done).
     std::erase_if(stretchers_, [](const Stretchers& entry) { return !entry.used; });
@@ -983,6 +1085,9 @@ bool Engine::stop_track(TrackId track) noexcept
 void Engine::reclaim() noexcept
 {
     graphs_.reclaim();
+    if (!unsent_hands_.empty()) {
+        send_hands();
+    }
 }
 
 TrackPlayback Engine::playback(TrackId track) const noexcept
@@ -1000,9 +1105,12 @@ TrackPlayback Engine::playback(TrackId track) const noexcept
     if (const std::uint64_t pending = node->playing.pending.read()) {
         playback.pending = ClipId{pending};
     }
-    if (const std::uint64_t left = node->playing.next_left.read()) {
-        playback.next_left = static_cast<Tick>(left - 1);
-    }
+    const auto ticks = [](std::uint64_t left) {
+        return left > 0 ? std::optional(static_cast<Tick>(left - 1)) : std::nullopt;
+    };
+    playback.pending_left = ticks(node->playing.pending_left.read());
+    playback.stop_left = ticks(node->playing.stop_left.read());
+    playback.next_left = ticks(node->playing.next_left.read());
     return playback;
 }
 
@@ -1011,6 +1119,13 @@ LevelReading Engine::layer_level(LayerId layer) noexcept
     RenderGraph* graph = graphs_.seen_playing();
     LayerNode* node = graph != nullptr ? graph->find_layer(layer) : nullptr;
     return node != nullptr ? node->level.read() : LevelReading{};
+}
+
+LevelReading Engine::device_level(DeviceId device) noexcept
+{
+    RenderGraph* graph = graphs_.seen_playing();
+    Chain::DeviceLevel* found = graph != nullptr ? graph->find_level(device) : nullptr;
+    return found != nullptr ? found->level.read() : LevelReading{};
 }
 
 LevelReading Engine::track_level(TrackId track) noexcept
@@ -1024,6 +1139,12 @@ std::optional<double> Engine::modulated(const ModulationDestination& destination
 {
     const RenderGraph* const graph = graphs_.seen_playing();
     return graph != nullptr ? graph->modulated_setting(destination) : std::nullopt;
+}
+
+std::optional<double> Engine::driven_base(const ModulationDestination& destination) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->base_setting(destination) : std::nullopt;
 }
 
 std::optional<ModulationLateness> Engine::amount_lateness(AmountId amount) noexcept
@@ -1197,6 +1318,91 @@ void Engine::apply_retriggers() noexcept EVENFLOW_REALTIME
         if (RenderGraph* const graph = graphs_.playing()) {
             graph->retrigger(press->modulator, press->held);
         }
+    }
+}
+
+// ---- Controls taken over by hand (MOD-24, MOD-25) -------------------------------
+
+void Engine::take_over(const ModulationDestination& destination, AmountId mapping, double value)
+{
+    if (std::isnan(value)) { // a volume may be at minus infinity
+        return;
+    }
+    const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
+    HeldControl& control = held != held_.end() ? *held : held_.emplace_back();
+    control = {.destination = destination, .mapping = mapping, .value = value};
+    send_hand(control, true);
+}
+
+void Engine::release(const ModulationDestination& destination)
+{
+    const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
+    if (held != held_.end()) {
+        const HeldControl control = *held;
+        held_.erase(held);
+        send_hand(control, false);
+    }
+}
+
+void Engine::release_all()
+{
+    while (!held_.empty()) {
+        release(ModulationDestination{held_.back().destination});
+    }
+}
+
+const HeldControl* Engine::held(const ModulationDestination& destination) const noexcept
+{
+    const auto held = std::ranges::find(held_, destination, &HeldControl::destination);
+    return held != held_.end() ? &*held : nullptr;
+}
+
+void Engine::let_go_of_gone(const Project& project)
+{
+    std::erase_if(held_, [&](const HeldControl& control) {
+        return std::ranges::none_of(project.amounts(), [&](const ModulationAmount& amount) {
+            return amount.id == control.mapping && amount.destination == control.destination
+                   && amount.mode == ModulationMode::range;
+        });
+    });
+}
+
+void Engine::send_hand(const HeldControl& control, bool holds)
+{
+    const auto waits = std::ranges::find_if(unsent_hands_, [&](const HandMove& move) {
+        return move.control.destination == control.destination;
+    });
+    if (waits != unsent_hands_.end()) {
+        *waits = {.control = control, .holds = holds};
+    } else {
+        unsent_hands_.push_back({.control = control, .holds = holds});
+    }
+    send_hands();
+}
+
+void Engine::send_hands()
+{
+    std::size_t sent = 0;
+    while (sent < unsent_hands_.size() && hands_.try_push(unsent_hands_[sent])) {
+        ++sent;
+    }
+    unsent_hands_.erase(unsent_hands_.begin(),
+                        unsent_hands_.begin() + static_cast<std::ptrdiff_t>(sent));
+}
+
+void Engine::apply_hands() noexcept EVENFLOW_REALTIME
+{
+    const auto glide = static_cast<std::size_t>(release_seconds * static_cast<double>(device_rate_));
+    while (const auto move = hands_.try_pop()) {
+        const HeldControl& control = move->control;
+        // In the graphs that fade out too.
+        graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
+            if (move->holds) {
+                graph.take_over(control.destination, control.mapping, control.value);
+            } else {
+                graph.release(control.destination, control.mapping, glide);
+            }
+        });
     }
 }
 

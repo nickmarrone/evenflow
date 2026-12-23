@@ -119,6 +119,7 @@ public:
         Tick region_end = 0;
         engine::TimeSignature signature;
         std::size_t note_count = 0;
+        std::optional<engine::Colour> colour; // the clip's, or its track's
         friend bool operator==(const View&, const View&) noexcept = default;
     };
     [[nodiscard]] const View& view() const noexcept { return view_; }
@@ -220,6 +221,8 @@ public:
     [[nodiscard]] int clip_end_x() const { return x_of(view_.length); }
     [[nodiscard]] int region_start_x() const { return x_of(view_.region_start); }
     [[nodiscard]] int region_end_x() const { return x_of(view_.region_end); }
+    // Where the clip plays now, if it does.
+    [[nodiscard]] std::optional<int> playing_x() const;
 
     // A note in view.
     struct NoteBox {
@@ -258,6 +261,14 @@ public:
     // the selection changed.
     Result select_all(const Target& target);
     Result clear_selection(const Target& target);
+    // For the keys (UI-64). Selects alone the note after the selected ones, or before them,
+    // from left to right and up; the first or the last if none is. It comes into view.
+    Result select_next(const Target& target, bool back);
+    // Moves the ends of the selected notes by steps of the grid (MID-24).
+    Result lengthen(const Target& target, int steps);
+    // Adds a note where the last of the selected ones ends, of its pitch, and selects it:
+    // the first of a clip is at its start, in the middle of the pitches in view.
+    Result add_next(const Target& target);
 
     // ---- Moving, copying and resizing (MID-23..25) ------------------------------
     //
@@ -332,6 +343,8 @@ public:
     Result set_velocity(const Target& target, int value);
     // The velocity the selected notes share, if there are any and they agree.
     [[nodiscard]] std::optional<int> selected_velocity() const;
+    // How many notes are selected, and which: "2 notes chosen: A#4 and C#5"; empty for none.
+    [[nodiscard]] std::string selection_text() const;
 
 private:
     struct Place {
@@ -409,6 +422,8 @@ private:
                                                            int y) const;
     [[nodiscard]] NoteBox box_of(const engine::MidiNote& note) const;
     [[nodiscard]] Result add_note(const Place& place, int x, int y, bool free);
+    [[nodiscard]] Result add_note(const Place& place, int pitch, engine::Tick at, bool free);
+    void reveal(const engine::MidiNote& note);
     [[nodiscard]] Result remove_note(const Place& place, std::size_t index);
 
     ProjectSession& session_;

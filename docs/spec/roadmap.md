@@ -27,11 +27,16 @@ Detailed in [m2/](m2/README.md).
 
 ## After milestone 2: Evenflow's own look
 
-The main window is rebuilt to the [agreed design](../design/README.md): two layouts, Perform and Build, and a view that shows modulation as patch cables. The spec is changed for it first.
+Detailed in [look/](look/README.md).
+
+The main window is rebuilt to the [approved design](../design/README.md): two layouts, Perform and Build, a view that shows modulation as patch cables, and a lock against accidental edits.
 
 ## Milestone 3: Timeline and automation
 
+Detailed in [m3/](m3/README.md).
+
 - The Timeline view, and how tracks switch between Grid clips and the Timeline.
+- Recording a performance in the Grid into the Timeline.
 - Track automation; Clip Automation and Clip Modulation.
 - Tempo and time-signature changes over time.
 - Export of the Main mix and of individual tracks.

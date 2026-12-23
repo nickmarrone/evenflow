@@ -60,13 +60,14 @@ std::string unescaped(std::string_view text)
 }
 
 // The roles a name in a path can start with.
-constexpr std::string_view roles[] = {
-    "button", "toggle", "radio", "choice", "slider", "label", "text", "editor", "menu item",
+constexpr std::string_view roles[] = {"block", "next change", "next action", "starts in",
+    "stops in", "button", "toggle", "radio", "choice", "slider", "label", "text", "editor", "menu item",
     "menu bar", "menu", "list", "list item", "row", "cell", "group", "dialog", "window",
     "scroll bar", "component", "image", "table", "progress", "ignored",
     // What views paint themselves (painted_parts()).
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
-    "notes", "lane", "velocity", "wave", "marker", "anchor"};
+    "notes", "lane", "velocity", "wave", "marker", "anchor",
+    "jack", "cable", "away", "still sounding"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -134,7 +135,7 @@ std::string key_name(const std::string& key)
         {"delete", "Delete"}, {"backspace", "BackSpace"}, {"tab", "Tab"},
         {"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"},
         {"home", "Home"}, {"end", "End"}, {"comma", "comma"}, {"period", "period"}, {"plus", "plus"},
-        {"minus", "minus"}};
+        {"minus", "minus"}, {"f6", "F6"}, {"f10", "F10"}};
     const auto found = names.find(key);
     if (found != names.end()) {
         return found->second;
@@ -202,7 +203,8 @@ Look::Look(const std::string& told)
                   .colour = fields[10],
                   .enabled = flag('e'), .on = flag('o'), .focused = flag('f'),
                   .selected = flag('s'), .pending = flag('p'), .covered = flag('c'),
-                  .blocked = flag('b'), .x = std::stoi(fields[5]), .y = std::stoi(fields[6]),
+                  .blocked = flag('b'), .unnamed = flag('u'),
+                  .out_of_reach = flag('x'), .x = std::stoi(fields[5]), .y = std::stoi(fields[6]),
                   .width = std::stoi(fields[7]), .height = std::stoi(fields[8]),
                   .depth = std::stoi(fields[0]), .inside = std::nullopt};
         const auto depth = static_cast<std::size_t>(part.depth);
@@ -263,7 +265,8 @@ std::string Look::text(const Path& path) const
             << (part.enabled ? "" : " disabled") << (part.on ? " on" : "")
             << (part.focused ? " focused" : "") << (part.selected ? " selected" : "")
             << (part.pending ? " pending" : "") << (part.covered ? " covered" : "")
-            << (part.blocked ? " blocked" : "");
+            << (part.blocked ? " blocked" : "") << (part.unnamed ? " unnamed" : "")
+            << (part.out_of_reach ? " out-of-reach" : "");
         if (!part.colour.empty()) {
             out << " #" << part.colour;
         }
@@ -331,6 +334,14 @@ AppWindow::~AppWindow()
     current = nullptr;
     if (app_ != nullptr && std::uncaught_exceptions() == 0) {
         CHECK(log_is_clean());
+        // Whatever a test sees can be used with the keys alone, and says what it is
+        // (UI-64, UI-65, TEST-11).
+        std::string gaps;
+        for (const std::string& gap : gaps_) {
+            gaps += "  " + gap + '\n';
+        }
+        INFO(gaps);
+        CHECK(gaps_.empty());
     }
 }
 
@@ -360,6 +371,9 @@ void AppWindow::start()
     environment.push_back("DISPLAY=" + desktop_->display());
     environment.push_back("ALSA_CONFIG_PATH=" + (folder_.path() / "alsa.conf").string());
     environment.push_back("EVENFLOW_WINDOW_PROBE=" + probe_.string());
+    if (options_.parts_sheet) {
+        environment.push_back("EVENFLOW_PARTS_SHEET=1");
+    }
     environment.push_back("EVENFLOW_TEST_PLUGIN_LOG=" + (folder_.path() / "plugins.log").string());
     if (!options_.plugin_editor.empty()) {
         environment.push_back("EVENFLOW_TEST_PLUGIN_EDITOR=" + options_.plugin_editor);
@@ -436,9 +450,29 @@ void AppWindow::keep_evidence(const std::string& test)
 Look AppWindow::look() const
 {
     if (const auto told = ask(probe_)) {
-        return Look(*told);
+        Look seen(*told);
+        note_gaps(seen);
+        return seen;
     }
     return Look({});
+}
+
+void AppWindow::note_gaps(const Look& seen) const
+{
+    const auto& parts = seen.parts();
+    for (const Part& part : parts) {
+        if (!part.unnamed && !part.out_of_reach) {
+            continue;
+        }
+        std::string where;
+        for (auto at = part.inside; at; at = parts[*at].inside) {
+            if (!parts[*at].name.empty()) {
+                where = "\"" + parts[*at].name + "\" > " + where;
+            }
+        }
+        gaps_.insert(where + part.role + " \"" + part.name + '"' + (part.unnamed ? " has no name" : "")
+                     + (part.out_of_reach ? " is not reached by Tab" : ""));
+    }
 }
 
 bool AppWindow::shows(const Path& path) const
@@ -599,7 +633,8 @@ void AppWindow::right_click_at(const Path& path, Point offset)
     click_point({target.x + offset.x, target.y + offset.y}, Button::right, 1, {});
 }
 
-void AppWindow::drag_points(Point from, Point to, const std::string& held)
+void AppWindow::drag_points(Point from, Point to, const std::string& held,
+                            const std::function<void()>& meanwhile)
 {
     if (from == last_click_) {
         std::this_thread::sleep_until(last_click_time_ + 600ms);
@@ -616,6 +651,9 @@ void AppWindow::drag_points(Point from, Point to, const std::string& held)
         std::this_thread::sleep_for(12ms);
     }
     std::this_thread::sleep_for(60ms);
+    if (meanwhile) {
+        meanwhile();
+    }
     desktop_->release(Button::left);
     std::this_thread::sleep_for(20ms);
     hold(held, false);
@@ -679,10 +717,11 @@ void AppWindow::drag_at(const Path& path, Point from, Point to, const std::strin
     drag_points({target.x + from.x, target.y + from.y}, {target.x + to.x, target.y + to.y}, held);
 }
 
-void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held)
+void AppWindow::drag_to(const Path& from, const Path& to, const std::string& held,
+                        const std::function<void()>& meanwhile)
 {
     const Point end = part(to).centre();
-    drag_points(ready(from).centre(), end, held);
+    drag_points(ready(from).centre(), end, held, meanwhile);
 }
 
 void AppWindow::scroll(const Path& path, int notches_up, const std::string& held)
@@ -737,6 +776,19 @@ void AppWindow::press(const std::string& keys)
     std::this_thread::sleep_for(20ms);
 }
 
+void AppWindow::tab_to(const Path& path)
+{
+    // More than there are controls in an area.
+    for (int n = 0; n < 200; ++n) {
+        const auto found = look().find(path);
+        if (std::ranges::any_of(found, &Part::focused)) {
+            return;
+        }
+        press("tab");
+    }
+    FAIL("Tab does not come to " << words(path));
+}
+
 void AppWindow::type(const std::string& text)
 {
     wait_for_keyboard();
@@ -761,9 +813,23 @@ void AppWindow::enter(const Path& field, const std::string& text)
 
 void AppWindow::set(const Path& slider, const std::string& text)
 {
+    wait_for(slider);
     Path box = slider;
     box.emplace_back("ignored:");
-    enter(box, text);
+    if (shows(box)) {
+        enter(box, text);
+        return;
+    }
+    // One without a number opens a field over itself.
+    right_click(slider);
+    pick({"Type a value..."});
+    Path field = slider;
+    field.emplace_back("editor:Value");
+    wait_until(field, "has the keyboard", [](const Part& part) { return part.focused; });
+    press("ctrl+a");
+    type(text);
+    press("return");
+    wait_gone(field);
 }
 
 void AppWindow::pick(const std::vector<std::string>& items)

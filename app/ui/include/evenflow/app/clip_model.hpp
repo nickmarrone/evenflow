@@ -85,6 +85,7 @@ public:
         bool midi = false;
         std::string name;
         std::optional<engine::Colour> colour; // the clip's own
+        std::optional<engine::Colour> seen_colour; // that, or its track's
         bool active = true;
         engine::LaunchMode launch_mode = engine::LaunchMode::trigger;
         bool legato = false;
@@ -130,6 +131,8 @@ public:
         std::string source_tempo;
         // The file's length in frames; 0 without audio.
         std::size_t frames = 0;
+        // Where in the file it plays now, 0 to 1, if it does.
+        std::optional<double> playing;
 
         // The clip's media is missing or unusable and the clip plays silence
         // (AUD-50, UI-22): `file` is the file as the clip names it, and
@@ -196,6 +199,17 @@ public:
     // on the waveform into a position; nothing for a clip that is not
     // stretched or is gone.
     [[nodiscard]] std::optional<engine::Tick> tick_at(const Target& target, double position) const;
+    // That position in words: bar, beat and sixteenth, as the transport shows one, "2.3.1".
+    [[nodiscard]] std::string position_text(const Target& target, engine::Tick tick) const;
+    // The ruler over a waveform `width` pixels wide (UI-85): its bars, and beats where there
+    // is room; for a clip that is not stretched, seconds. Nothing for one without audio.
+    struct RulerMark {
+        double position = 0.0; // of the waveform, 0 to 1
+        bool major = false;    // a bar, or a second
+        std::string label;
+        friend bool operator==(const RulerMark&, const RulerMark&) = default;
+    };
+    [[nodiscard]] std::vector<RulerMark> ruler(const Target& target, int width) const;
     // Adds an Anchor at `tick` that pins the audio playing there, so nothing
     // is heard to change.
     std::string add_anchor(const Target& target, engine::Tick tick);
@@ -256,11 +270,11 @@ private:
     // ProjectEditor::edit() on the clip, if it is still there; what throws
     // becomes a message.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+    std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
-    std::string edit_anchors(const Target& target, std::string name, Make&& make,
+    std::string edit_anchors(const Target& target, EditName name, Make&& make,
                              Gesture gesture = {});
     // Re-stretches to `bpm`, which the edit has checked is a tempo.
     std::string restretch(const Place& place, double bpm);

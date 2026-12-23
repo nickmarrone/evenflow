@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "next_action_editor.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 
@@ -69,7 +71,7 @@ NextActionEditor::NextActionEditor()
     };
     for (juce::Label* const label : {&times_, &length_}) {
         label->setEditable(true, true, false);
-        label->setColour(juce::Label::backgroundColourId, juce::Colours::black.withAlpha(0.25f));
+        label->setColour(juce::Label::backgroundColourId, parts::to_juce(look::well));
         label->onEditorShow = [this] { typed_apply_ = apply_; };
     }
     keep_focus_away(on_);
@@ -151,20 +153,58 @@ void NextActionEditor::show_state()
     }
 }
 
+void NextActionEditor::set_narrow(bool narrow)
+{
+    narrow_ = narrow;
+    resized();
+}
+
+void NextActionEditor::paint(juce::Graphics& g)
+{
+    if (!narrow_) {
+        return;
+    }
+    g.setFont(parts::font());
+    g.setColour(parts::to_juce(look::muted));
+    for (const auto& [name, box] : {std::pair{"A", &a_}, {"B", &b_}}) {
+        g.drawText(name, box->getBounds().withLeft(0).withRight(box->getX()),
+                   juce::Justification::centredLeft, false);
+    }
+}
+
 void NextActionEditor::resized()
 {
-    auto row = getLocalBounds();
-    const auto place = [&row](juce::Component& component, int width) {
-        component.setBounds(row.removeFromLeft(width));
-        row.removeFromLeft(4);
+    constexpr int gap = 4;
+    constexpr int chance_width = 56;
+    auto area = getLocalBounds();
+    const int height = area.getHeight() / (narrow_ ? narrow_rows : wide_rows);
+    const auto next_row = [&area, height] {
+        return area.removeFromTop(height).withTrimmedBottom(3);
     };
-    place(on_, 98);
-    place(a_, 110);
-    place(chance_, 56);
-    place(b_, 110);
-    place(time_, 76);
-    times_.setBounds(row.removeFromLeft(96));
-    length_.setBounds(times_.getBounds());
+    const auto put_time = [this](juce::Rectangle<int> row) {
+        time_.setBounds(row.removeFromLeft((row.getWidth() - gap) / 2));
+        row.removeFromLeft(gap);
+        times_.setBounds(row);
+        length_.setBounds(row);
+    };
+    auto first = next_row();
+    if (narrow_) {
+        on_.setBounds(first.removeFromRight(106));
+    } else {
+        on_.setBounds(first.removeFromLeft(98));
+        first.removeFromLeft(gap);
+        put_time(first);
+    }
+    constexpr int letter_width = 14;
+    auto a = next_row().withTrimmedLeft(letter_width);
+    chance_.setBounds(a.removeFromRight(chance_width));
+    a.removeFromRight(gap);
+    a_.setBounds(a);
+    const auto b = next_row().withTrimmedLeft(letter_width);
+    b_.setBounds(narrow_ ? b : b.withTrimmedRight(chance_width + gap));
+    if (narrow_) {
+        put_time(next_row());
+    }
 }
 
 } // namespace evenflow::app

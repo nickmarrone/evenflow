@@ -3,7 +3,7 @@
 # has no test tagged with it, or has a row for something the spec does not have.
 #
 # Run by CTest as `spec.coverage`:
-#   cmake -DSOURCE_DIR=<repo root> -DMILESTONE=<m1 or m2> -P check_requirement_coverage.cmake
+#   cmake -DSOURCE_DIR=<repo root> -DMILESTONE=<m1, m2 or look> -P check_requirement_coverage.cmake
 
 # A script run on its own has the policies of no version unless it asks.
 cmake_minimum_required(VERSION 3.25)
@@ -40,7 +40,7 @@ foreach(match IN LISTS found)
     list(APPEND wanted "${number}")
 endforeach()
 list(LENGTH wanted count)
-if(count LESS 100)
+if(count LESS 100 AND NOT (MILESTONE STREQUAL "look" AND count GREATER_EQUAL 50))
     message(FATAL_ERROR "Only ${count} requirements found in ${spec}: has their form changed?")
 endif()
 

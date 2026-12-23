@@ -7,6 +7,7 @@
 
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/next_action.hpp>
+#include <evenflow/engine/next_outcome.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -141,6 +142,53 @@ void compile_next_actions(const Project& project, const Track& track, std::span<
         first += count;
         scene += count + 1; // past the empty Slot that ends it
     }
+}
+
+std::optional<NextOutcome> next_outcome(const Project& project, const Track& track,
+                                        std::size_t scene)
+{
+    const auto& slots = track.slots;
+    if (!project.next_actions() || scene >= slots.size() || slots[scene].empty()) {
+        return std::nullopt;
+    }
+    const Slot& slot = slots[scene];
+    const NextAction& action = slot.clip ? slot.clip->next_action : slot.midi_clip->next_action;
+    if (!action.on) {
+        return std::nullopt;
+    }
+    // The positions of the run stand for its clips.
+    std::size_t first = scene;
+    while (first > 0 && !slots[first - 1].empty()) {
+        --first;
+    }
+    Run run;
+    for (std::size_t at = first; at < slots.size() && !slots[at].empty(); ++at) {
+        run.push_back({.id = at, .active = slots[at].clip ? slots[at].clip->active
+                                                          : slots[at].midi_clip->active});
+    }
+    const auto jump_to = [&](SceneId to) {
+        Choice choice = jump(project, track, to);
+        if (choice.kind == Choice::Kind::launch) {
+            const auto found = std::ranges::find(project.scenes(), to, &Scene::id);
+            choice.target = static_cast<std::uint64_t>(found - project.scenes().begin());
+        }
+        return choice;
+    };
+    const Choice a = compile(run, scene - first, action.a, jump_to);
+    const Choice b = compile(run, scene - first, action.b, jump_to);
+    if (a != b && action.chance > 0 && action.chance < 100) {
+        return NextOutcome{NextOutcome::Kind::by_chance};
+    }
+    const Choice& sure = action.chance > 0 ? a : b;
+    switch (sure.kind) {
+    case Choice::Kind::play_on: return NextOutcome{NextOutcome::Kind::play_on};
+    case Choice::Kind::stop: return NextOutcome{NextOutcome::Kind::stop};
+    case Choice::Kind::launch:
+        return NextOutcome{NextOutcome::Kind::launch, static_cast<std::size_t>(sure.target)};
+    case Choice::Kind::any:
+    case Choice::Kind::other: break;
+    }
+    return NextOutcome{NextOutcome::Kind::by_chance};
 }
 
 void compile_next_actions(const Project& project, std::span<SceneNode> scenes)

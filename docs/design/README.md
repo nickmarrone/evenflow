@@ -1,44 +1,168 @@
 # Design of the main window
 
-**Status:** agreed as a direction on 2026-12-15, to be built after milestone 2. Until then the window stays plain ([UI-38](../spec/m2/07-project-ui-and-performance.md)). This is a design, not the spec: code is written from [docs/spec/](../spec/README.md), which has to be changed first (see below). [PRODUCT.md](../../PRODUCT.md) says who it is for.
+**Status:** agreed as a direction on 2026-12-15, reviewed and decided further on 2026-12-22. The user approved the drawings on 2026-12-22 ([#358](https://github.com/nickmarrone/evenflow/issues/358)). It is built ([#360](https://github.com/nickmarrone/evenflow/issues/360) to [#376](https://github.com/nickmarrone/evenflow/issues/376)); [the manual](../manual/README.md) has pictures of the window itself, and [Where the window differs](#where-the-window-differs) says what is not as drawn. This is a design, not the spec: code is written from [docs/spec/](../spec/look/01-window.md). [PRODUCT.md](../../PRODUCT.md) says who it is for.
 
-`main-window.figcraft` is the source and opens in FigCraft. Its first page has the five windows below, its second the parts they are made of. The pictures are exported from it.
+`main-window.figcraft` holds all the drawings and opens in FigCraft. The pictures are exported from it.
+
+## The frame (#355)
 
 | Picture | Shows |
 | --- | --- |
-| [1](main-window-1-perform.png) | Perform |
-| [2](main-window-2-build.png) | Build, with a track's chain |
-| [3](main-window-3-build-clip.png) | Build, with the note editor |
-| [4](main-window-4-build-patch-view.png) | Build, with Patch view on |
-| [5](main-window-5-build-connecting.png) | Build, while a cable is dragged from a Modulator |
+| [1](frame-1-build-1440x800.png) | Build on a 13-inch laptop |
+| [2](frame-2-perform-1440x800.png) | Perform on a 13-inch laptop |
+| [3](frame-3-forty-tracks-1440x800.png) | 40 tracks, 8 of them Groups, and 6 Returns, on the same laptop |
+| [4](frame-4-empty-project-1440x800.png) | An empty Project, with the left panel opened by hand |
+| [5](frame-5-large-screen-2560x1440.png) | The 40 tracks on a large screen, with every row of the strips |
+| [6](frame-6-perform-large-screen-1920x1080.png) | Perform on a desk's screen |
+| [7](frame-7-smallest-1280x720.png) | The smallest window |
+| [8](frame-8-room-for-later-1920x1080.png) | Room for what is not built yet: the Timeline, the record and arm buttons, the browser |
+| [9](frame-9-typefaces.png) | The three typefaces that the user chose from |
+| [10](frame-10-what-gives-way.png) | What gives way as the window gets smaller |
+
+## The lower area (#356)
+
+| Picture | Shows |
+| --- | --- |
+| [1](lower-1-chain-of-eight-1440x800.png) | A chain of eight Devices on a laptop, two open and two selected |
+| [2](lower-2-every-effect-1920x1080.png) | The lower area filling the window: every effect with its picture and all its settings |
+| [3](lower-3-plugins-1440x800.png) | A plugin with several outputs, one with a sidechain, and one that crashed |
+| [4](lower-4-cv-devices-1440x800.png) | The CV Devices: pitch and gate, CV level and clock |
+| [5](lower-5-instrument-stack-1440x800.png) | An Instrument Stack with its Layers, zones and Macros, in an area dragged taller |
+| [6](lower-6-audio-clip-1440x800.png) | The Clip tab for an audio clip with Anchors |
+| [7](lower-7-notes-1440x800.png) | The Clip tab for a MIDI clip |
+| [8](lower-8-scene-1440x800.png) | The Scene tab |
+| [9](lower-9-source-1440x800.png) | The Source tab, with an LFO |
+| [10](lower-10-other-sources.png) | The Source tab of every other kind of Source |
+| [11](lower-11-while-mapping-1440x800.png) | What can be moved, while a Source waits for it |
+
+[places-of-the-controls.md](places-of-the-controls.md) names the place of every control the app has.
+
+## Perform, Patch view and every state (#357)
+
+| Picture | Shows |
+| --- | --- |
+| [1](perform-1-controls-1440x800.png) | Perform with *Controls*, two rows of them, and one taken over by hand |
+| [2](perform-2-devices-1440x800.png) | Perform with *Devices* |
+| [3](perform-3-still-sounding-1440x800.png) | Perform with *Still sounding* under the countdown |
+| [4](perform-4-patch-view-1440x800.png) | Perform with Patch view on |
+
+| Picture | Shows |
+| --- | --- |
+| [1](states-1-patch-view-1440x800.png) | Patch view in Build, with the cables of all Sources |
+| [2](states-2-dragging-a-cable-1440x800.png) | A cable being dragged from L1 to *Resonance* |
+| [3](states-3-problems-1440x800.png) | The list of problems, opened |
+| [4](states-4-keyboard-focus-1440x800.png) | Keyboard focus on *Resonance*, while the clip *Wide* is selected |
+| [5](states-5-every-state.png) | Every state of a Slot, Scene, track name, strip, Device, control, Source and the transport |
+| [6](states-6-every-state-in-grey.png) | The same in grey |
 
 ## What was agreed
 
-**Two layouts of one window.** Perform is for playing live with a modular, Build for making tracks. The transport, track order, colours, Modulators, clicks and shortcuts are the same in both, and switching never interrupts the sound.
+**Two layouts of one window.** Perform is for playing live with a modular, Build for making tracks. The transport, track order, colours, Sources, clicks and shortcuts are the same in both, and switching never interrupts the sound. Evenflow opens in the layout used last, remembered on the computer; the first time, in Build.
 
 | | Perform | Build |
 | --- | --- | --- |
-| Grid | Large Slots and Scenes, read from a distance | Compact |
+| Grid | Large Slots and Scenes, read from arm's length to about 1 m | Compact |
 | Next Actions | Time left on every track that has one waiting, and the soonest one large | Beside the Grid, for the selected clip |
 | CV outputs | Large: voltage, its place in the range, clipping | One line each |
-| Mixer | Level, Mute and Solo, with the Returns | Also pan, Sends and output |
-| Bottom area | The selected track's Macros, and controls the user chooses | The chain or the clip editor |
+| Mixer | Level, Mute and Solo, with the Returns | Also pan, Sends, input and output |
+| Lower area | Two tabs: *Controls* (Macros and chosen controls) and *Devices* | Four tabs: *Chain*, *Clip*, *Scene*, *Source* |
 
-**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. Dragging from jack to jack maps, dragging a plug off removes the mapping, and clicking a plug opens its Amount. Plugged cables run in the gaps between panels, so that they cover no label.
+It is played with mouse and keyboard, not touch. Clip names in Perform are 22 px. On a 13-inch laptop Perform shows 8 Scenes and one row of controls; a second row comes by dragging the lower area taller.
 
-**Marks.** Each Modulator has a colour and a tag (L1, E1). An Offset is hatched around the value; a Range is a band with a hollow handle. Only playing clips are filled solid; a pending one is dashed, with its time left. No state is told by colour alone.
+**The frame.**
 
-## Still open
+- *Grid | Timeline* is a switch of its own, apart from *Perform | Build*. It is hidden until there is a Timeline, and its place, above the Scenes, stays free. In the Timeline tracks are rows, with level, Mute and Solo at the left.
+- The left panel has tabs, *Sources* and later *Browser*, and folds to a thin strip.
+- Clock out, dropouts, CPU and saved state are in the status bar.
+- Returns and Main stay in place at the right in both layouts, in at most a third of the width. A thin strip shows all tracks and jumps to one on a click.
+- On a small window the left panel folds first, then the strips shrink to level, Mute and Solo, then the lower area gets shorter. The Grid shrinks last, and the transport and stop buttons never go away. That order holds where width runs short: in a wide but low window the strips may shrink while the left panel stays open.
 
-- Lock, a button against accidental edits: the drawings have it on in Perform and off in Build. Proposed: it is separate, and switching layout never changes it.
-- The names Perform, Build, Patch view and Lock are working names, not yet in the [glossary](../../GLOSSARY.md).
-- More tracks than fit. Proposed for Perform: the tracks scroll, and the Returns, Main and the next change stay in place.
-- Outlines of empty Slots and boxes have a contrast of 2.0 to 2.8:1. All text was measured at 4.5:1 or more; outlines that are needed to find a control should reach 3:1.
-- The typeface. The drawings use Liberation Sans Narrow, as a stand-in.
-- Not drawn: Perform with Patch view, a laptop screen, a large Project, keyboard focus.
+**Stopping sound.** *Stop all sound* (Ctrl+Shift+Space) is a red button beside Stop, clearly different from it, always in sight, and asks nothing. *Clear sound* empties the effects of one track, Group, Return or Main while its clip plays on. It is in the right-click menu, and in Perform also in *Devices* and in *Still sounding*: a list under the countdown of what sounds with no clip playing, which is there only when there is something to list.
 
-## Before it is built
+**Lower area.** A Device is a card, either open with all its controls or folded to a narrow strip with name, on/off and level. The area can be dragged taller, and a key makes it fill the window.
 
-1. Change the spec: UI-1 (one fixed arrangement today), and new requirements for the layouts, Patch view, Lock, the chosen controls and full keyboard use.
-2. Add the names to the glossary.
-3. Build first, then Perform from the same parts.
+**Sources.** Three groups that fold: *This track*, *Notes and voices*, *Project*. A tag is a letter and a number, such as L1 or E2, and is shown wherever the Source is mapped. Tags are unique in the Project, but for the Sources of notes, which are N1 to N3 (velocity, pitch, random) on every track.
+
+**Patch view.** A button shows a 3.5 mm jack at every Modulation Source and Destination, and the mappings as cables. A cable hangs from its two plugs under its own weight, as in a rack: the further apart they are, the lower it sags. While it is dragged, it hangs from the pointer. Dragging from jack to jack maps, dragging a plug off removes the mapping. Only the selected Source's cables are shown, with a switch for all. A slider beside the button sets the cables' opacity, remembered on the computer; plugs keep full strength and carry the Source's tag. *Map* stays an equal way to map.
+
+**Taking over.** Taking hold of a control that a Range drives pauses that mapping until *Release*, and the control shows clearly that it is held. The same rule is meant for automation.
+
+**Lock** is a switch against accidental edits. It never blocks playing, and is separate from the layout.
+
+**Problems.** The status bar shows the worst problem and a count; a click opens the list. Nothing opens over the Grid by itself.
+
+**Controls.** A drag starts from the present value and never jumps, and its distance does not depend on how long the slider is drawn. Shift is ten times finer. A double-click on the number types a value, on the slider resets it.
+
+**Keyboard and screen readers.** Every control has a name for screen readers and works from the keyboard on all systems. Screen readers themselves are promised on Windows and macOS only.
+
+**Marks.** Each Modulator has a colour and a tag. An Offset is hatched around the value; a Range is a band with a hollow handle. Hatching means an Offset and nothing else. Only playing clips are filled solid; a waiting one is dashed, with its time left. No state is told by colour alone.
+
+## Agreed with the drawings
+
+The user approved all the drawings on 2026-12-22 (#358), after the patch cables were made to hang. With them they agreed to these points, which are what the new look is built to.
+
+- Sizes: the left panel folds by itself below 1600 px of width, and the user can open or fold it at any size. The smallest window is 1280 × 720.
+- While there is height, the strips keep their rows and scroll; when fewer than four of the rows find room they shrink to level, Mute and Solo.
+- The folded left panel is not empty: it keeps the Sources' tags and all CV outputs, in Perform with their volts.
+- With more Returns than find room, the Returns scroll and Main stays.
+- The strip of all tracks also shows what plays (solid), waits (dashed), is muted (M) or clips (triangle), and has *+ Track* at its end.
+- *Stop all sound* has round ends, a crossed-out loudspeaker and its name in words. Record will stand left of Play, away from it.
+- A clip that is switched off has a crossed circle in place of the play sign, and no hatching any more. A missing file has a warning sign there.
+- A Send before the fader has a hollow handle.
+- *Settings...* moves to the status bar, beside the audio status.
+- The rows of the strips that the frame's first pictures lacked: *Pre* or *Post* beside each Send, *Taken at* (Pre fx, Post fx or Post, in place of *Before effects*, *After effects* and *After the strip*) with *Mon*, *Delay* and the Macros. *Taken at* is there only when the input is another track. *Show all rows* brings them back where the strips have shrunk.
+- *+ Device* adds everything a chain takes: an Instrument, an effect, a Stack, a CV level or a clock. Moving, removing, copying to the other state, *Unstack* and saving are in the card's menu; a card is also dragged by its head.
+- A card has its picture above its settings when the area is taller than about 350 px, and lays the settings out in columns, so nothing on a card scrolls. A narrow card has A/B and *Presets* in its menu.
+- A strip beside the tabs shows the whole chain and what of it is in sight; a click goes to a Device.
+- A sidechain and a plugin's further outputs fold out of the card's right side.
+- Notes in and notes out are a card of their own at the start of a MIDI Track's chain.
+- An open Stack has its path at the top; its Layers and their zones at the left, its Macros in the middle, the chain of the chosen Layer at the right.
+- The Scene tab also lists what launching the Scene does to each track.
+- The Source tab has the settings at the left and every mapping at the right.
+- While a Source waits for what it is to move, every setting it can move has a frame in the Source's colour and a plus; *Cancel mapping* or Esc ends it.
+- Taking over by hand: *Release* stands on the control, its Range is a dashed outline until then, and *Release all* is at the right of the tabs while anything is held.
+- *Devices* in Perform has *Clear sound of* the whole track at the right of the tabs. Beside *Freeze* the button is only called *Clear*.
+- With *Still sounding* the countdown gets smaller to make room. Feedback of 100 % or more is listed even while a clip plays.
+- Patch view: a jack is beside its control and takes the place of the tag there. The folded left panel is wider while Patch view is on in Build. The switch for all cables is two buttons, the selected Source's tag and *All*. In *All* the selected Source's cables are stronger.
+- A cable to something out of sight ends in a label beside the tabs of the lower area; a click goes there.
+- While a cable is dragged, every jack it may go to has a ring in the Source's colour.
+- The list of problems stands on the status bar's button, over the lower area, and has an action for each problem. The worst is first: a crash, CV clipping, a lost clock, a missing file, dropouts.
+- With two rows of controls open, Perform shows 7 Scenes on the laptop in place of 8.
+- Keyboard focus is a yellow line outside the control with a dark gap; selection is a white line on it. F6 goes from area to area, the arrows move inside one, Tab goes from control to control.
+- Slots have small marks for a Next Action and for the launch modes other than *Trigger*. The Next Action's mark gives way to a long name. Perform leaves them out: there the row *Next Actions* says more.
+- What waits to stop keeps its fill, with a square and the time left.
+- A control that does nothing at present, such as *Rate* while *Sync* is on, is dashed.
+- A muted track's **M** is filled; the **M** of a track that is silent because another is soloed is dashed. A Return that is solo safe has a line under its **S**.
+- *Tempo* says so when it follows a MIDI clock, and when that clock is lost.
+
+## Where the window differs
+
+The drawings stay as the user approved them. Building them showed that some things are better, or have to be, otherwise:
+
+- Values are written "42%", not "42 %". The peak in a meter is fainter behind the average.
+- The tempo has no + and - buttons: it is typed, dragged, or stepped with the wheel.
+- A CV output that clips has no *Go to track* in the list of problems, since the problem knows its output but not the track.
+- The panel beside the Grid says "and n more" when several changes are due together.
+- A folded sidechain stays on the card as a narrow strip with its name.
+- The outputs of the voices of a pitch and gate device are rows, not a table, so that every voice fits without scrolling.
+- The numbers of the parametric EQ's bands are in two rows of four.
+- In the strips, *Release* takes the place of the Source's tag.
+- In Perform the numbers and buttons of the strips are not enlarged, and *Stop all clips* has no stop sign. Selecting a Source or a clip there does not change the tab.
+- A Group, a Return or Main is listed under *Still sounding* only when nothing that goes into it is.
+
+## Typeface
+
+IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [SIL Open Font License 1.1](../../app/fonts/IBMPlexSansCondensed-OFL.txt), with the Reserved Font Name "Plex"; the files in [app/fonts/](../../app/fonts/) come from `google/fonts`, `ofl/ibmplexsanscondensed`. Its figures have one width without any font feature. It has no ♯ or ♭, so note names are written with "#", such as A#3. Install it from there before opening the FigCraft file, or its text is drawn in another font.
+
+[Picture 9](frame-9-typefaces.png) is the comparison it was chosen from, with Archivo Narrow and Roboto Condensed (both also under the SIL Open Font License 1.1). Their files are not kept here, so the script leaves that sheet out unless they are put in `app/fonts/` as `ArchivoNarrow.ttf` and `RobotoCondensed.ttf`.
+
+## Drawing and measuring
+
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/projects.py` has the invented Projects.
+
+```sh
+python3 docs/design/draw/build.py --check   # only measures
+python3 docs/design/draw/build.py ~/evenflow-drawings   # draws there, through FigCraft's command line
+```
+
+The check fails when a text has a contrast under 4.5:1, an outline or sign that shows a control is under 3:1, a target is under 24 × 24 px without the spacing WCAG 2.2 (2.5.8) asks for, or text is cut off or overlaps. It works on the drawn shapes, not on the pictures. Cables are not measured: they lie over the names, which is what their opacity is for. When the pictures are drawn, it also compares every two states of a kind on the grey sheet, point by point, and fails when they hardly differ.

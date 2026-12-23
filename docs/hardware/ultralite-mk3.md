@@ -37,8 +37,8 @@ If both readings are 0 V, the output is not connected. If the meter drifts back 
 
 ## Check the pitch
 
-1. Right-click the Grid and choose **Add MIDI Track**. In the detail area, click **Choose...** under *Instrument* and pick **Pitch and gate device (CV)**.
-2. On the card *Voice 1: CV outputs*, click **Pitch** and pick `Pitch`.
+1. Right-click the Grid and choose **Add MIDI Track**. In the detail area, click **+ Device** and pick **Pitch and gate device (CV)**.
+2. On its card, click **V1 pitch** and pick `Pitch`.
 3. Leave **Ref note** at 60 and **Fine tune** at 0. Until a note is played, the device sends the voltage of the reference note, moved by **Transpose**: one semitone is 1/12 V, so there is no need to play anything.
 4. Set **Transpose** to each value of the table in turn (type it into the box beside the slider), let the meter settle, and write down what it reads. Every reading must be within 5 mV of the requested voltage.
 5. Set **Transpose** to 48, which asks for 4 V. Without a gain stage, or with a span below 4 V, the meter must stay near the span, and the problems area must say that a CV output is clipping (CV-4). Set it back to 9.

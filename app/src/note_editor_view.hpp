@@ -2,6 +2,7 @@
 #pragma once
 
 #include "painted_parts.hpp"
+#include "part_keys.hpp"
 
 #include <evenflow/app/note_editor_model.hpp>
 
@@ -25,7 +26,7 @@ namespace evenflow::app {
 //
 // Velocity (MID-27): drag the handle at the top of a note's bar in the lane (the
 // selected notes change together), or Shift+Alt-drag a note itself, or type a
-// value 1 to 127 in the field in the lane's left strip and press Return (it sets
+// value 1 to 127 in the field in the toolbar and press Return (it sets
 // the selected notes; it shows their velocity when they share one).
 //
 // It only draws and forwards: NoteEditorModel decides where things are and
@@ -46,10 +47,11 @@ namespace evenflow::app {
 // The model must outlive the view.
 class NoteEditorView final : public juce::Component,
                              public juce::SettableTooltipClient,
-                             public PaintsParts {
+                             public PaintsParts,
+                             public HasFocusWithin {
 public:
     static constexpr int keyboard_width = 52;
-    static constexpr int toolbar_height = 24;
+    static constexpr int toolbar_height = 30;
     static constexpr int ruler_height = 18;
     static constexpr int lane_height = 44;
 
@@ -70,7 +72,12 @@ public:
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseMove(const juce::MouseEvent& event) override;
+    // The arrows move the notes chosen, or choose the first; with Ctrl they choose the next
+    // one, and with Alt they make them longer and shorter. Ctrl+Return adds one, Alt+Return
+    // plays from the one chosen, and Ctrl with + and - zooms.
     bool keyPressed(const juce::KeyPress& key) override;
+    [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
@@ -94,6 +101,10 @@ private:
     juce::ToggleButton snap_button_{"Snap"};
     juce::ToggleButton preview_button_{"Preview"};
     juce::TextEditor velocity_field_;
+    // What is painted beside them: what the button and the field are, and what is selected.
+    [[nodiscard]] juce::Rectangle<int> selection_area() const;
+    juce::String selection_text_;
+    std::optional<int> playing_x_;
 };
 
 } // namespace evenflow::app

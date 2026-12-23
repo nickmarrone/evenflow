@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "grid_view.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
+#include "slot_painter.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 
@@ -18,27 +21,27 @@ namespace evenflow::app {
 
 namespace {
 
+// How far along a bar of this width is, as it is drawn: still a part of it, from 0 to 1.
+double in_whole_pixels(double progress, int width)
+{
+    return width > 0 ? std::floor(progress * width) / width : 0.0;
+}
+
 namespace layout = grid_layout;
 
 constexpr int refreshes_per_second = 30;
-// The bars of the Groups that a column is in come above its name: the outermost
-// at the top, and as many as there is room for.
-constexpr int header_top = 12;
-constexpr int bar_top = 2;
-constexpr int bar_step = 3;
-constexpr std::size_t bars_shown = 3;
-constexpr int fold_width = 20;
-constexpr int name_height = 24;
-constexpr int stop_height = 26;
-constexpr int header_height = header_top + name_height + layout::gap + stop_height + layout::gap;
-constexpr int message_height = 24;
+// How often a second the strip of all tracks and the next change are looked at.
+constexpr int slow_refreshes = 10;
+constexpr int fold_width = 24;
+constexpr int stop_width = 26;
+constexpr int button_width = 78; // + Track
+constexpr int returns_bar_height = 26;
+constexpr int more_width = 74; // "2 more", beside the bar
 // A Slot's or Scene's left edge launches it when pressed (GRID-4); the rest of
 // it selects and starts a drag.
-constexpr int launch_zone = 28;
+constexpr int launch_zone = 24;
 // A drag starts after the mouse has moved this far.
 constexpr int drag_threshold = 6;
-// A pending Slot blinks, on and off this many times a second.
-constexpr juce::uint32 pending_blink_ms = 250;
 
 std::optional<juce::Colour> colour_of_part(const std::optional<engine::Colour>& colour)
 {
@@ -61,6 +64,13 @@ juce::String kind_of(const GridModel& model, std::size_t track)
 
 const juce::String midi_files = "*.mid;*.midi";
 
+// Text on a colour the user chose is dark or light by it (UI-62).
+juce::Colour text_on(juce::Colour back)
+{
+    return parts::to_juce(look::text_on(
+        {.red = back.getRed(), .green = back.getGreen(), .blue = back.getBlue()}));
+}
+
 juce::Colour colour_or(const std::optional<engine::Colour>& colour, juce::Colour otherwise)
 {
     return colour ? juce::Colour(colour->red, colour->green, colour->blue) : otherwise;
@@ -74,14 +84,50 @@ class GridView::FoldButton final : public juce::Button {
 public:
     FoldButton() : juce::Button("Fold") {}
 
-    void show(const juce::String& group, bool folded)
+    void show(const juce::String& group, bool folded, bool on_light)
     {
         const juce::String title = (folded ? "Unfold " : "Fold ") + group;
         if (title != getTitle()) {
             setTitle(title);
             setTooltip(folded ? "Shows the tracks in this Group" : "Hides the tracks in this Group");
         }
-        if (std::exchange(folded_, folded) != folded) {
+        if (std::exchange(folded_, folded) != folded
+            || std::exchange(on_light_, on_light) != on_light) {
+            repaint();
+        }
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool, bool) override
+    {
+        const auto box = getLocalBounds().withTrimmedLeft(7).withTrimmedTop(6).toFloat()
+                             .withWidth(12.0f);
+        juce::Path triangle;
+        const auto middle = box.getCentre();
+        if (folded_) {
+            triangle.addTriangle(middle.translated(-4.0f, -6.0f), middle.translated(-4.0f, 6.0f),
+                                 middle.translated(4.0f, 0.0f));
+        } else {
+            triangle.addTriangle(middle.translated(-6.0f, -4.0f), middle.translated(6.0f, -4.0f),
+                                 middle.translated(0.0f, 4.0f));
+        }
+        g.setColour(parts::to_juce(on_light_ ? look::ink_on_light : look::ink));
+        g.fillPath(triangle);
+    }
+
+    bool folded_ = false;
+    bool on_light_ = false;
+};
+
+// Stops a track's clip, or those of a Group's tracks: a square beside the name.
+class GridView::TrackStop final : public juce::Button {
+public:
+    TrackStop() : juce::Button("Stop") {}
+
+    void show(const juce::String& track, bool on_light)
+    {
+        setTitle("Stop " + track);
+        if (std::exchange(on_light_, on_light) != on_light) {
             repaint();
         }
     }
@@ -89,64 +135,98 @@ public:
 private:
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
-        const auto box = getLocalBounds().toFloat().withSizeKeepingCentre(10.0f, 10.0f);
-        juce::Path triangle;
-        if (folded_) {
-            triangle.addTriangle(box.getTopLeft(), box.getBottomLeft(),
-                                 {box.getRight(), box.getCentreY()});
-        } else {
-            triangle.addTriangle(box.getTopLeft(), box.getTopRight(),
-                                 {box.getCentreX(), box.getBottom()});
-        }
-        g.setColour(juce::Colours::white.withAlpha(over || down ? 1.0f : 0.75f));
-        g.fillPath(triangle);
+        const float size = over || down ? 11.0f : 9.0f;
+        g.setColour(parts::to_juce(on_light_ ? look::ink_on_light : look::ink));
+        g.fillRect(getLocalBounds().withTrimmedTop(6).toFloat().withSizeKeepingCentre(size, size));
     }
 
-    bool folded_ = false;
+    bool on_light_ = false;
 };
 
-// ---- The three scrolled parts ----------------------------------------------
+// ---- The parts that scroll -------------------------------------------------
 
-// The track names and Stop controls.
+// The names over the columns: those of the tracks, which scroll with them, or those of
+// the Returns and Main, which stay at the right (UI-71).
 class GridView::Header final : public juce::Component, public PaintsParts {
 public:
-    explicit Header(GridView& owner) : owner_(owner) {}
+    Header(GridView& owner, bool pinned) : owner_(owner), pinned_(pinned) {}
 
-    void paint(juce::Graphics& g) override
+    struct Place {
+        std::optional<std::size_t> track; // none: Main
+        juce::Rectangle<int> bounds;
+        parts::HeadPicture picture;
+        std::optional<GridModel::WaitingAction> waiting; // under it, in Perform (UI-101)
+        friend bool operator==(const Place&, const Place&) = default;
+    };
+
+    [[nodiscard]] std::vector<Place> places() const
     {
-        const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
+        const GridModel& model = owner_.model_;
+        std::vector<Place> places;
+        if (pinned_) {
+            const auto returns = owner_.returns();
+            const std::size_t first = owner_.shared_.first_return();
+            const auto bounds = [this](std::size_t place) {
+                return juce::Rectangle<int>(owner_.plan_.pinned_column_x(place)
+                                                - owner_.plan_.pinned_x,
+                                            0, owner_.plan_.pinned_column,
+                                             owner_.sizes_.head_height);
+            };
+            for (std::size_t n = 0; n < owner_.plan_.returns_seen && first + n < returns.size();
+                 ++n) {
+                const auto& track = returns[first + n];
+                places.push_back({track, bounds(n), picture_of(track), {}});
+            }
+            parts::HeadPicture main;
+            main.name = "Main";
+            main.colour = look::muted;
+            main.selected = model.selection().kind == GridModel::Selection::Kind::main;
+            places.push_back({std::nullopt, bounds(owner_.plan_.returns_seen), main, {}});
+            return places;
+        }
         const auto columns = owner_.columns();
         for (std::size_t column = 0; column < columns.size(); ++column) {
             const std::size_t track = columns[column];
-            const auto cell = juce::Rectangle<int>(layout::column_x(column), header_top,
-                                                   layout::column_width, name_height);
-            if (!cell.withTop(0).withWidth(cell.getWidth() + layout::gap).intersects(clip)) {
-                continue;
-            }
+            Place place{track,
+                        {owner_.columns_.x(column), 0, owner_.columns_.width(column),
+                         owner_.sizes_.head_height},
+                        picture_of(track),
+                        owner_.sizes_.waiting_height > 0 ? model.waiting_action(track)
+                                                         : std::nullopt};
             const auto next = column + 1 < columns.size()
-                                  ? owner_.model_.groups_over(columns[column + 1])
+                                  ? model.groups_over(columns[column + 1])
                                   : std::vector<std::size_t>{};
-            paint_groups(g, column, owner_.model_.groups_over(track), next);
-            g.setColour(colour_or(owner_.model_.track_colour(track), juce::Colours::dimgrey));
-            g.fillRoundedRectangle(cell.toFloat(), 3.0f);
-            if (owner_.model_.is_track_selected(track)) {
-                g.setColour(juce::Colours::white);
-                g.drawRoundedRectangle(cell.toFloat().reduced(1.0f), 3.0f, 2.0f);
+            const auto groups = model.groups_over(track);
+            for (std::size_t n = 0; n < groups.size(); ++n) {
+                if (groups[n] != track) {
+                    place.picture.groups.push_back(
+                        {model.track_colour(groups[n]).value_or(look::muted),
+                         n < next.size() && next[n] == groups[n]});
+                }
             }
-            g.setColour(juce::Colours::white);
-            auto text = cell.reduced(6, 0);
-            if (owner_.model_.is_group(track)) {
-                text.setLeft(cell.getX() + fold_width); // its fold button is there
+            place.picture.room_left = model.is_group(track) ? fold_width : 0;
+            place.picture.room_right = stop_width;
+            places.push_back(std::move(place));
+        }
+        return places;
+    }
+
+    void repaint_changed(bool all)
+    {
+        auto now = places();
+        if (all || now != seen_) {
+            repaint();
+            seen_ = std::move(now);
+        }
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        for (const Place& place : places()) {
+            if (place.bounds.expanded(layout::track_gap, 0).intersects(g.getClipBounds())) {
+                parts::paint_head(g, place.bounds.toFloat(), place.picture, owner_.large());
+                paint_waiting(g, place);
             }
-            g.setColour(juce::Colours::white.withAlpha(0.65f));
-            g.setFont(juce::FontOptions(11.0f));
-            g.drawText(kind_of(owner_.model_, track), text.removeFromRight(36),
-                       juce::Justification::centredRight);
-            g.setColour(juce::Colours::white);
-            g.setFont(juce::FontOptions(14.0f));
-            g.drawText(juce::String(owner_.model_.track_name(track)), text,
-                       juce::Justification::centredLeft, true);
         }
     }
 
@@ -157,48 +237,53 @@ public:
             return;
         }
         const auto from = owner_.model_.track_position(drag.track);
-        if (!from) {
+        if (!from || owner_.model_.is_return(*from) != pinned_) {
             return;
         }
-        const auto drop =
-            owner_.model_.track_drop(*from, owner_.track_point(owner_.body_point(drag.pointer).x));
+        const auto drop = owner_.model_.track_drop(*from, owner_.track_point(drag.pointer));
         if (!drop) {
             return;
         }
         // The line where it goes, and the Group that it goes into.
-        g.setColour(juce::Colours::yellow);
-        const auto before = static_cast<std::size_t>(std::ranges::count_if(
-            owner_.columns(), [&](std::size_t track) { return track < drop->position; }));
-        g.fillRect(layout::column_x(before) - layout::gap, header_top, layout::gap,
-                   header_height - header_top);
+        g.setColour(parts::to_juce(look::live));
+        int x = 0;
+        for (const Place& place : places()) {
+            if (place.track && *place.track < drop->position) {
+                x = place.bounds.getRight();
+            }
+        }
+        g.fillRect(x, 0, layout::track_gap + 1, getHeight());
         if (drop->group) {
             const auto group = owner_.model_.track_position(*drop->group);
-            if (const auto column = group ? owner_.column_of(*group) : std::nullopt) {
-                g.drawRoundedRectangle(juce::Rectangle<int>(layout::column_x(*column), header_top,
-                                                            layout::column_width, name_height)
-                                           .toFloat()
-                                           .reduced(1.0f),
-                                       3.0f, 2.0f);
+            for (const Place& place : places()) {
+                if (group && place.track == group) {
+                    g.drawRect(place.bounds, 2);
+                }
             }
         }
     }
 
     std::vector<PaintedPart> painted_parts() const override
     {
-        const GridModel& model = owner_.model_;
         std::vector<PaintedPart> parts;
-        const auto columns = owner_.columns();
-        for (std::size_t column = 0; column < columns.size(); ++column) {
-            const std::size_t track = columns[column];
+        for (const Place& place : places()) {
             PaintedPart part;
             part.role = "track";
-            part.name = text_of(model.track_name(track));
-            part.value = kind_of(model, track);
-            part.bounds = {layout::column_x(column), header_top, layout::column_width,
-                           name_height};
-            part.colour = colour_of_part(model.track_colour(track));
-            part.selected = model.is_track_selected(track);
+            part.name = place.picture.name;
+            part.value = place.track ? kind_of(owner_.model_, *place.track) : "Main";
+            part.bounds = place.bounds;
+            if (place.track) {
+                part.colour = colour_of_part(owner_.model_.track_colour(*place.track));
+            }
+            part.selected = place.picture.selected;
             parts.push_back(part);
+            if (place.waiting) {
+                parts.push_back({.role = "next action",
+                                 .name = place.picture.name,
+                                 .value = text_of(place.waiting->left) + " "
+                                          + text_of(place.waiting->coming),
+                                 .bounds = waiting_bounds(place)});
+            }
         }
         return parts;
     }
@@ -208,35 +293,46 @@ public:
         owner_.grabKeyboardFocus();
         owner_.end_drag();
         owner_.show_message({}); // what the last action said is old now
-        const auto track = owner_.track_at(event.x);
-        if (!track) {
+        const auto place = place_at(event.x);
+        if (!place) {
             owner_.model_.clear_selection();
             owner_.repaint();
             return;
         }
         pressed_among_several_ = false;
+        if (!place->track) {
+            owner_.model_.select_main();
+            if (event.mods.isPopupMenu()) {
+                owner_.show_selection_menu();
+            }
+            owner_.repaint();
+            return;
+        }
+        const std::size_t track = *place->track;
         if (event.mods.isPopupMenu()) {
-            owner_.model_.pick_track(*track);
+            owner_.model_.pick_track(track);
             owner_.show_selection_menu();
         } else if (event.mods.isCommandDown()) {
-            owner_.model_.toggle_track(*track);
+            owner_.model_.toggle_track(track);
         } else if (event.mods.isShiftDown()) {
-            owner_.model_.select_tracks_to(*track);
+            owner_.model_.select_tracks_to(track);
         } else {
             // All that are selected may be dragged: one is selected alone when
             // the button comes up.
-            pressed_among_several_ = owner_.model_.is_track_selected(*track)
+            pressed_among_several_ = owner_.model_.is_track_selected(track)
                                      && owner_.model_.selected_tracks().size() > 1;
-            owner_.model_.pick_track(*track);
-            owner_.drag_ = Drag::started(Drag::Kind::track, owner_.model_.track_id(*track), {});
+            owner_.model_.pick_track(track);
+            owner_.drag_ = Drag::started(Drag::Kind::track, owner_.model_.track_id(track), {});
         }
         owner_.repaint();
     }
 
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
-        if (const auto track = owner_.track_at(event.x); track && !event.mods.isPopupMenu()) {
-            owner_.begin_rename({RenameTarget::Kind::track, owner_.model_.track_id(*track), {}});
+        if (const auto place = place_at(event.x);
+            place && place->track && !event.mods.isPopupMenu()) {
+            owner_.begin_rename(
+                {RenameTarget::Kind::track, owner_.model_.track_id(*place->track), {}});
         }
     }
 
@@ -256,6 +352,7 @@ public:
     void mouseUp(const juce::MouseEvent& event) override
     {
         if (owner_.drag_.kind == Drag::Kind::track && owner_.drag_.active) {
+            owner_.drag_.pointer = event.getEventRelativeTo(&owner_).getPosition();
             owner_.finish_drag(event.getPosition());
         } else if (owner_.drag_.kind == Drag::Kind::track && pressed_among_several_) {
             if (const auto track = owner_.model_.track_position(owner_.drag_.track)) {
@@ -267,21 +364,55 @@ public:
     }
 
 private:
-    // A bar for each Group that the column is in, on to the next column if that
-    // is in it too: what belongs together is under one bar (GRP-5).
-    void paint_groups(juce::Graphics& g, std::size_t column, const std::vector<std::size_t>& groups,
-                      const std::vector<std::size_t>& next) const
+    [[nodiscard]] juce::Rectangle<int> waiting_bounds(const Place& place) const
     {
-        for (std::size_t n = 0; n < std::min(groups.size(), bars_shown); ++n) {
-            const bool goes_on = n < next.size() && next[n] == groups[n];
-            g.setColour(colour_or(owner_.model_.track_colour(groups[n]), juce::Colours::lightgrey));
-            g.fillRect(layout::column_x(column), bar_top + static_cast<int>(n) * bar_step,
-                       layout::column_width + (goes_on ? layout::gap : 0), bar_step - 1);
+        return place.bounds.withY(place.bounds.getBottom())
+            .withHeight(std::max(0, owner_.sizes_.waiting_height - layout::gap));
+    }
+    void paint_waiting(juce::Graphics& g, const Place& place) const
+    {
+        if (pinned_ || owner_.sizes_.waiting_height == 0) {
+            return;
         }
+        auto area = waiting_bounds(place);
+        parts::paint_shape(g, area.toFloat(), {.fill = look::bar}, 0.0F);
+        area = area.withTrimmedLeft(7).withTrimmedRight(4);
+        if (!place.waiting) {
+            g.setColour(parts::to_juce(look::muted));
+            g.fillRect(area.getX(), area.getCentreY() - 1, 10, 2);
+            return;
+        }
+        g.setColour(parts::to_juce(look::ink));
+        g.setFont(parts::font(20.0F, parts::Weight::bold));
+        g.drawText(text_of(place.waiting->left), area.removeFromTop(24),
+                   juce::Justification::centredLeft, false);
+        g.setFont(parts::font(15.0F));
+        g.drawText(text_of(place.waiting->coming), area, juce::Justification::centredLeft, true);
+    }
+
+    [[nodiscard]] parts::HeadPicture picture_of(std::size_t track) const
+    {
+        parts::HeadPicture picture;
+        picture.name = text_of(owner_.model_.track_name(track));
+        picture.colour = owner_.model_.track_colour(track).value_or(look::muted);
+        picture.selected = owner_.model_.is_track_selected(track);
+        return picture;
+    }
+
+    [[nodiscard]] std::optional<Place> place_at(int x) const
+    {
+        for (const Place& place : places()) {
+            if (x >= place.bounds.getX() && x < place.bounds.getRight()) {
+                return place;
+            }
+        }
+        return std::nullopt;
     }
 
     GridView& owner_;
+    bool pinned_ = false;
     bool pressed_among_several_ = false;
+    std::vector<Place> seen_;
 };
 
 // The Slots.
@@ -291,107 +422,10 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
-        const auto selection = owner_.model_.selection();
-        // A launched clip blinks until its boundary (GRID-5, UI-3).
-        const bool blink_on = juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0;
-        const auto columns = owner_.columns();
-        for (std::size_t column = 0; column < columns.size(); ++column) {
-            if (layout::column_x(column) + layout::column_width < clip.getX()
-                || layout::column_x(column) > clip.getRight()) {
-                continue;
-            }
-            const std::size_t track = columns[column];
-            if (owner_.model_.is_return(track)) {
-                continue; // it has no Slots (SEND-1)
-            }
-            const bool group = owner_.model_.is_group(track);
-            for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
-                const auto cell = slot_bounds(column, scene);
-                if (!cell.intersects(clip)) {
-                    continue;
-                }
-                const auto bounds = cell.toFloat();
-                const auto slot = owner_.model_.slot(track, scene);
-                const bool selected = selection.track == track && selection.scene == scene
-                                      && (selection.kind == GridModel::Selection::Kind::clip
-                                          || selection.kind
-                                                 == GridModel::Selection::Kind::empty_slot);
-                if (!slot.filled) {
-                    g.setColour(juce::Colours::grey.withAlpha(0.5f));
-                    g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
-                    if (group || slot.stop_mark) {
-                        // Its left edge stops the track (GRID-40), or the tracks (GRP-6).
-                        g.drawRect(bounds.withWidth(static_cast<float>(launch_zone))
-                                       .withSizeKeepingCentre(9.0f, 9.0f),
-                                   1.0f);
-                    }
-                } else {
-                    // A clip whose file is missing is drained of colour and
-                    // outlined in red, so it is not taken for one that plays
-                    // (AUD-50, UI-22).
-                    // A Group's, which holds no clip itself, is fainter than one.
-                    const auto base = colour_or(slot.colour, juce::Colours::steelblue)
-                                          .withMultipliedAlpha(group ? 0.6f : 1.0f);
-                    g.setColour((slot.offline ? base.withSaturation(0.1f).darker(0.4f) : base)
-                                    .withMultipliedBrightness(slot.playing ? 1.25f : 0.9f));
-                    g.fillRoundedRectangle(bounds, 3.0f);
-                    if (slot.offline) {
-                        g.setColour(juce::Colours::indianred);
-                        const juce::Path outline = [&bounds] {
-                            juce::Path path;
-                            path.addRoundedRectangle(bounds.reduced(1.0f), 3.0f);
-                            return path;
-                        }();
-                        const float dashes[] = {4.0f, 3.0f};
-                        juce::Path dashed;
-                        juce::PathStrokeType(1.5f).createDashedStroke(dashed, outline, dashes, 2);
-                        g.fillPath(dashed);
-                    }
-                    if (slot.pending) {
-                        g.setColour(blink_on ? juce::Colours::darkorange : juce::Colours::transparentBlack);
-                        g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
-                    } else if (slot.playing) {
-                        g.setColour(juce::Colours::seagreen);
-                        g.drawRoundedRectangle(bounds.reduced(1.0f), 3.0f, 2.0f);
-                    }
-                    if (slot.playing && !group) {
-                        // How far through the clip (UI-3).
-                        const auto bar = bounds.reduced(3.0f).removeFromBottom(3.0f);
-                        g.setColour(juce::Colours::white.withAlpha(0.8f));
-                        g.fillRect(bar.withWidth(bar.getWidth() * static_cast<float>(slot.progress)));
-                    }
-                    g.setColour(juce::Colours::white);
-                    auto text = bounds.reduced(8.0f, 0.0f);
-                    if (slot.launch_mode != engine::LaunchMode::trigger) {
-                        // What its left edge does, if not only launch (UI-35).
-                        g.setFont(juce::FontOptions(11.0f));
-                        g.drawText(juce::String(launch_mode_name(slot.launch_mode)),
-                                   text.removeFromRight(40.0f), juce::Justification::centredRight,
-                                   false);
-                        g.setFont(juce::FontOptions(14.0f));
-                    }
-                    if (slot.next_action) {
-                        // That another follows by itself, and how soon (UI-35).
-                        g.setFont(juce::FontOptions(11.0f));
-                        g.drawText(juce::String::fromUTF8("\xe2\x86\x93")
-                                       + juce::String(slot.next_left),
-                                   text.removeFromRight(slot.playing ? 34.0f : 12.0f),
-                                   juce::Justification::centredRight, false);
-                        g.setFont(juce::FontOptions(14.0f));
-                    }
-                    const juce::String marker = slot.playing
-                                                    ? juce::String::fromUTF8("\xe2\x96\xb6 ")
-                                                    : juce::String::fromUTF8("\xe2\x96\xb7 ");
-                    g.drawText(marker + juce::String(slot.name)
-                                   + (slot.offline ? juce::String(" (offline)") : juce::String()),
-                               text, juce::Justification::centredLeft, true);
-                }
-                if (selected) {
-                    g.setColour(juce::Colours::white);
-                    g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 2.0f);
-                }
+        for (const SeenSlot& one : owner_.visible_slots()) {
+            if (one.bounds.expanded(layout::gap).intersects(g.getClipBounds())) {
+                parts::paint_slot(g, one.bounds.toFloat(), one.slot, one.group, one.selected,
+                                  owner_.large());
             }
         }
     }
@@ -413,16 +447,16 @@ public:
             const bool fits = !owner_.model_.is_group(target->track)
                               && owner_.model_.is_midi_track(target->track)
                                      == owner_.model_.is_midi_track(*from_track);
-            g.setColour(fits ? juce::Colours::yellow : juce::Colours::red);
+            g.setColour(fits ? parts::to_juce(look::live) : parts::to_juce(look::warning));
             g.drawRoundedRectangle(bounds->toFloat(), 3.0f, 2.0f);
         }
         // The clip, following the pointer.
         const auto slot = owner_.model_.slot(*from_track, *from_scene);
-        const auto ghost = juce::Rectangle<int>(layout::column_width, layout::slot_height)
+        const auto ghost = juce::Rectangle<int>(owner_.plan_.column, owner_.sizes_.slot_height)
                                .withCentre(point);
-        g.setColour(colour_or(slot.colour, juce::Colours::steelblue).withAlpha(0.7f));
+        g.setColour(colour_or(slot.colour, parts::to_juce(look::muted)).withAlpha(0.7f));
         g.fillRoundedRectangle(ghost.toFloat(), 3.0f);
-        g.setColour(juce::Colours::white);
+        g.setColour(text_on(colour_or(slot.colour, parts::to_juce(look::muted))));
         g.drawText((drag.copy ? "+ " : "") + juce::String(slot.name), ghost.reduced(8, 0).toFloat(),
                    juce::Justification::centredLeft, true);
     }
@@ -439,9 +473,6 @@ public:
         const auto columns = owner_.columns();
         for (std::size_t column = 0; column < columns.size(); ++column) {
             const std::size_t track = columns[column];
-            if (model.is_return(track)) {
-                continue;
-            }
             for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
                 const auto slot = model.slot(track, scene);
                 PaintedPart part;
@@ -459,9 +490,12 @@ public:
                     if (!slot.next_left.empty()) {
                         part.value << " in " << juce::String(slot.next_left);
                     }
+                    if (!slot.active) {
+                        part.value << ", off";
+                    }
                     part.colour = colour_of_part(slot.colour);
                 }
-                part.bounds = slot_bounds(column, scene);
+                part.bounds = owner_.slot_bounds(column, scene);
                 part.on = slot.playing;
                 part.pending = slot.pending;
                 part.selected =
@@ -470,8 +504,20 @@ public:
                 if (slot.playing) {
                     parts.push_back({.role = "progress",
                                      .name = part.name,
-                                     .value = juce::String(100.0 * slot.progress, 1) + " %",
+                                     .value = juce::String(100.0 * in_whole_pixels(
+                                                               slot.progress, part.bounds.getWidth()),
+                                                           1)
+                                              + " %",
                                      .bounds = part.bounds});
+                }
+                for (const auto& [role, left] : {std::pair{"starts in", slot.pending_left},
+                                                 {"stops in", slot.stop_left}}) {
+                    if (!left.empty()) {
+                        parts.push_back({.role = role,
+                                         .name = part.name,
+                                         .value = juce::String(left),
+                                         .bounds = part.bounds});
+                    }
                 }
                 if (slot.stop_mark) {
                     PaintedPart mark;
@@ -578,44 +624,55 @@ class GridView::Scenes final : public juce::Component, public PaintsParts {
 public:
     explicit Scenes(GridView& owner) : owner_(owner) {}
 
+    [[nodiscard]] std::vector<parts::ScenePicture> pictures() const
+    {
+        const GridModel& model = owner_.model_;
+        const auto selection = model.selection();
+        std::vector<parts::ScenePicture> pictures;
+        for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
+            parts::ScenePicture picture;
+            picture.number = juce::String(scene + 1);
+            picture.name = text_of(model.scene_name(scene));
+            picture.time = text_of(model.scene_time_label(scene));
+            picture.colour = model.scene_colour(scene);
+            picture.plays = model.scene_plays(scene);
+            picture.waits = model.scene_pending(scene);
+            picture.left = text_of(model.scene_pending_left(scene));
+            picture.selected = selection.kind == GridModel::Selection::Kind::scene
+                               && selection.scene == scene;
+            pictures.push_back(std::move(picture));
+        }
+        return pictures;
+    }
+
+    [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t scene) const
+    {
+        const int height = owner_.sizes_.slot_height;
+        return {0, layout::row_y(scene, height), getWidth(), height};
+    }
+
+    void repaint_changed(bool all)
+    {
+        auto now = pictures();
+        if (all || now.size() != seen_.size()) {
+            repaint();
+        } else {
+            for (std::size_t scene = 0; scene < now.size(); ++scene) {
+                if (now[scene] != seen_[scene]) {
+                    repaint(bounds_of(scene));
+                }
+            }
+        }
+        seen_ = std::move(now);
+    }
+
     void paint(juce::Graphics& g) override
     {
-        const auto clip = g.getClipBounds();
-        g.setFont(juce::FontOptions(14.0f));
-        const auto selection = owner_.model_.selection();
-        for (std::size_t scene = 0; scene < owner_.scenes_shown(); ++scene) {
-            const auto bounds = juce::Rectangle<int>(0, layout::row_y(scene), layout::column_width,
-                                                      layout::slot_height);
-            if (!bounds.intersects(clip)) {
-                continue;
+        const auto shown = pictures();
+        for (std::size_t scene = 0; scene < shown.size(); ++scene) {
+            if (bounds_of(scene).intersects(g.getClipBounds())) {
+                parts::paint_scene(g, bounds_of(scene).toFloat(), shown[scene], owner_.large());
             }
-            g.setColour(colour_or(owner_.model_.scene_colour(scene), juce::Colours::dimgrey));
-            g.fillRoundedRectangle(bounds.toFloat(), 3.0f);
-            if (selection.kind == GridModel::Selection::Kind::scene && selection.scene == scene) {
-                g.setColour(juce::Colours::white);
-                g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
-            }
-            if (owner_.model_.scene_pending(scene)
-                && juce::Time::getMillisecondCounter() / pending_blink_ms % 2 == 0) {
-                g.setColour(juce::Colours::darkorange);
-                g.drawRoundedRectangle(bounds.toFloat().reduced(1.0f), 3.0f, 2.0f);
-            }
-            g.setColour(juce::Colours::white);
-            auto text = bounds.toFloat().reduced(8.0f, 0.0f);
-            // What it sets as it starts (GRID-45), at the right.
-            if (const auto time = text_of(owner_.model_.scene_time_label(scene));
-                time.isNotEmpty()) {
-                const auto font = g.getCurrentFont();
-                g.setFont(font.withHeight(font.getHeight() * 0.85f));
-                g.setColour(juce::Colours::lightgrey);
-                g.drawText(time, text.removeFromRight(text.getWidth() * 0.55f),
-                           juce::Justification::centredRight, true);
-                g.setFont(font);
-                g.setColour(juce::Colours::white);
-            }
-            g.drawText(juce::String::fromUTF8("\xe2\x96\xb6 ")
-                           + juce::String(owner_.model_.scene_label(scene)),
-                       text, juce::Justification::centredLeft, true);
         }
     }
 
@@ -630,10 +687,12 @@ public:
             return;
         }
         const std::size_t to =
-            layout::row_drop_index(owner_.body_point(drag.pointer).y, owner_.scenes_.size());
-        const int y = to < *from ? layout::row_y(to) : layout::row_y(to) + layout::slot_height;
-        g.setColour(juce::Colours::yellow);
-        g.fillRect(0, y - 1, layout::column_width, 3);
+            layout::row_drop_index(owner_.body_point(drag.pointer).y, owner_.scenes_.size(),
+                                   owner_.sizes_.slot_height);
+        const int slot = owner_.sizes_.slot_height;
+        const int y = layout::row_y(to, slot) + (to < *from ? 0 : slot);
+        g.setColour(parts::to_juce(look::live));
+        g.fillRect(0, y - 1, getWidth(), 3);
     }
 
     std::vector<PaintedPart> painted_parts() const override
@@ -649,7 +708,8 @@ public:
             if (const auto time = text_of(model.scene_time_label(scene)); time.isNotEmpty()) {
                 part.value << (part.value.isEmpty() ? "" : ", ") << time;
             }
-            part.bounds = {0, layout::row_y(scene), layout::column_width, layout::slot_height};
+            part.bounds = bounds_of(scene);
+            part.on = model.scene_plays(scene);
             part.colour = colour_of_part(model.scene_colour(scene));
             part.pending = model.scene_pending(scene);
             part.selected = selection.kind == GridModel::Selection::Kind::scene
@@ -665,7 +725,7 @@ public:
         owner_.end_drag();
         owner_.show_message({}); // what the last action said is old now
         const auto scene = owner_.scene_at(event.y);
-        if (!scene || event.x >= layout::column_width) {
+        if (!scene) {
             owner_.model_.clear_selection();
             owner_.repaint();
             return;
@@ -685,8 +745,7 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& event) override
     {
         if (const auto scene = owner_.scene_at(event.y);
-            scene && event.x >= launch_zone && event.x < layout::column_width
-            && !event.mods.isPopupMenu()) {
+            scene && event.x >= launch_zone && !event.mods.isPopupMenu()) {
             owner_.begin_rename({RenameTarget::Kind::scene, {}, owner_.model_.scene_id(*scene)});
         }
     }
@@ -715,43 +774,52 @@ public:
 
 private:
     GridView& owner_;
+    std::vector<parts::ScenePicture> seen_;
 };
 
 // ---- The view ---------------------------------------------------------------
 
-GridView::GridView(GridModel& model, SharedScroll& scroll) : model_(model), shared_(scroll)
+GridView::GridView(GridModel& model, ClipModel& clips, SharedScroll& scroll)
+    : model_(model), shared_(scroll), next_(model, clips)
 {
-    header_ = std::make_unique<Header>(*this);
+    header_ = std::make_unique<Header>(*this, false);
+    pinned_ = std::make_unique<Header>(*this, true);
     body_ = std::make_unique<Body>(*this);
     scenes_view_ = std::make_unique<Scenes>(*this);
     header_clip_.addAndMakeVisible(*header_);
     body_clip_.addAndMakeVisible(*body_);
     scene_clip_.addAndMakeVisible(*scenes_view_);
-    addAndMakeVisible(header_clip_);
-    addAndMakeVisible(body_clip_);
-    addAndMakeVisible(scene_clip_);
+    for (juce::Component* const part : std::initializer_list<juce::Component*>{
+             &overview_, &header_clip_, &body_clip_, &scene_clip_, pinned_.get(), &next_}) {
+        addAndMakeVisible(part);
+    }
+    overview_.setTitle("All tracks");
+    overview_.on_click = [this](std::size_t track) { go_to(track); };
+    overview_.on_drag = [this](std::size_t track) { centre(track); };
+    next_.setTitle("Next");
+    next_.on_message = [this](const std::string& message) { show_message(message); };
 
-    add_.setTooltip("Adds an Audio or MIDI Track, a Group, a Return or a Scene");
+    add_.setTooltip("Adds an Audio or MIDI Track, a Group or a Return");
     add_.setMouseClickGrabsKeyboardFocus(false);
     add_.onClick = [this] {
         juce::PopupMenu menu;
-        add_menu_items(menu);
+        add_track_items(menu);
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&add_));
     };
     addAndMakeVisible(add_);
+    add_scene_.setTitle("Add Scene");
+    add_scene_.setTooltip("Adds a Scene under the others");
+    add_scene_.setMouseClickGrabsKeyboardFocus(false);
+    add_scene_.onClick = [this] { add_scene(); };
+    addAndMakeVisible(add_scene_);
 
-    hbar_.setTitle("Tracks");
+    returns_bar_.setTitle("Returns");
     vbar_.setTitle("Scenes");
-    hbar_.setAutoHide(false);
-    hbar_.addListener(this);
-    vbar_.setAutoHide(false);
-    vbar_.addListener(this);
-    addChildComponent(hbar_);
-    addChildComponent(vbar_);
-
-    message_.setColour(juce::Label::textColourId, juce::Colours::orange);
-    message_.setTitle("Message");
-    addAndMakeVisible(message_);
+    for (juce::ScrollBar* const bar : {&returns_bar_, &vbar_}) {
+        bar->setAutoHide(false);
+        bar->addListener(this);
+        addChildComponent(bar);
+    }
 
     setWantsKeyboardFocus(true);
     shared_.add(*this);
@@ -763,13 +831,13 @@ GridView::~GridView()
 {
     stopTimer();
     shared_.remove(*this);
-    hbar_.removeListener(this);
+    returns_bar_.removeListener(this);
     vbar_.removeListener(this);
 }
 
 int GridView::view_width() const
 {
-    return std::max(0, getWidth() - layout::side_width);
+    return plan_.tracks_width + 2 * layout::track_gap;
 }
 
 juce::Colour GridView::colour_of(const engine::Colour& colour)
@@ -777,10 +845,10 @@ juce::Colour GridView::colour_of(const engine::Colour& colour)
     return {colour.red, colour.green, colour.blue};
 }
 
-juce::Rectangle<int> GridView::slot_bounds(std::size_t column, std::size_t scene)
+juce::Rectangle<int> GridView::slot_bounds(std::size_t column, std::size_t scene) const
 {
-    return {layout::column_x(column), layout::row_y(scene), layout::column_width,
-            layout::slot_height};
+    return {columns_.x(column), layout::row_y(scene, sizes_.slot_height), columns_.width(column),
+            sizes_.slot_height};
 }
 
 std::optional<juce::Rectangle<int>> GridView::bounds_of(Cell cell) const
@@ -792,8 +860,21 @@ std::optional<juce::Rectangle<int>> GridView::bounds_of(Cell cell) const
 std::vector<std::size_t> GridView::columns() const
 {
     auto shown = model_.shown_tracks();
+    std::erase_if(shown, [this](std::size_t track) { return model_.is_return(track); });
     shown.resize(std::min(shown.size(), tracks_.size()));
     return shown;
+}
+
+std::vector<std::size_t> GridView::returns() const
+{
+    std::vector<std::size_t> returns;
+    for (std::size_t track = 0; track < model_.track_count(); ++track) {
+        if (model_.is_return(track)) {
+            returns.push_back(track);
+        }
+    }
+    returns.resize(std::min(returns.size(), returns_));
+    return returns;
 }
 
 std::optional<std::size_t> GridView::column_of(std::size_t track) const
@@ -812,8 +893,8 @@ std::size_t GridView::scenes_shown() const
 std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 {
     const auto track = track_at(point.x);
-    const auto scene = layout::row_at(point.y, scenes_shown());
-    if (!track || !scene || model_.is_return(*track)) {
+    const auto scene = layout::row_at(point.y, scenes_shown(), sizes_.slot_height);
+    if (!track || !scene) {
         return std::nullopt;
     }
     return Cell{*track, *scene};
@@ -822,23 +903,39 @@ std::optional<GridView::Cell> GridView::cell_at(juce::Point<int> point) const
 std::optional<std::size_t> GridView::track_at(int x) const
 {
     const auto shown = columns();
-    const auto column = layout::column_at(x, shown.size());
-    return column ? std::optional(shown[*column]) : std::nullopt;
+    const auto column = columns_.at(x);
+    return column && *column < shown.size() ? std::optional(shown[*column]) : std::nullopt;
 }
 
-std::optional<layout::ColumnPoint> GridView::track_point(int x) const
+std::optional<layout::ColumnPoint> GridView::track_point(juce::Point<int> point) const
 {
-    const auto shown = columns();
-    auto point = layout::column_point(x, shown.size());
-    if (point) {
-        point->column = shown.at(point->column);
+    if (point.x >= pinned_->getX()) {
+        for (const auto& place : pinned_->places()) {
+            const auto bounds = place.bounds.translated(pinned_->getX(), 0);
+            if (place.track && point.x < bounds.getRight() + layout::track_gap) {
+                const int within = point.x - bounds.getX();
+                const int quarter = bounds.getWidth() / 4;
+                return layout::ColumnPoint{
+                    *place.track, within < quarter ? layout::ColumnPart::left_edge
+                                  : within >= bounds.getWidth() - quarter
+                                      ? layout::ColumnPart::right_edge
+                                      : layout::ColumnPart::middle};
+            }
+        }
+        return std::nullopt;
     }
-    return point;
+    const auto shown = columns();
+    auto place = columns_.point(body_point(point).x);
+    if (!place || place->column >= shown.size()) {
+        return std::nullopt;
+    }
+    place->column = shown[place->column];
+    return place;
 }
 
 std::optional<std::size_t> GridView::scene_at(int y) const
 {
-    return layout::row_at(y, scenes_shown());
+    return layout::row_at(y, scenes_shown(), sizes_.slot_height);
 }
 
 juce::Point<int> GridView::body_point(juce::Point<int> point) const
@@ -849,7 +946,48 @@ juce::Point<int> GridView::body_point(juce::Point<int> point) const
 
 void GridView::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    g.fillAll(parts::to_juce(look::ground));
+    const auto scenes = juce::Rectangle<int>(plan_.scenes_x, layout::head_y, plan_.scenes_width,
+                                             sizes_.head_height);
+    parts::paint_shape(g, scenes.toFloat(), {.fill = look::panel}, 0.0f);
+    g.setColour(parts::to_juce(look::muted));
+    g.setFont(parts::font());
+    if (large()) {
+        g.setFont(parts::font(15.0F));
+        g.drawText("Next Actions",
+                   scenes.withY(scenes.getBottom())
+                       .withHeight(sizes_.waiting_height)
+                       .withTrimmedLeft(10),
+                   juce::Justification::centredLeft, false);
+        g.setFont(parts::font(16.0F));
+    }
+    g.drawText("Scenes", scenes.withTrimmedLeft(10), juce::Justification::centredLeft, false);
+    g.setColour(parts::to_juce(look::line));
+    g.fillRect(plan_.pinned_x - 7, layout::head_y, 1, getHeight() - layout::head_y);
+    if (returns_bar_.isVisible()) {
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText(juce::String(returns_ - plan_.returns_seen) + " more",
+                   returns_bar_.getBounds().withX(returns_bar_.getRight()).withWidth(more_width)
+                       .expanded(0, 6),
+                   juce::Justification::centredRight, false);
+    }
+}
+
+void GridView::show_layout(WindowLayout wanted)
+{
+    if (wanted == layout_) {
+        return;
+    }
+    // The Scene at the top stays there.
+    const int pitch = sizes_.slot_height + layout::gap;
+    const auto top = static_cast<std::size_t>(scroll_y_ / pitch);
+    layout_ = wanted;
+    sizes_ = large() ? layout::perform_sizes : layout::build_sizes;
+    scroll_y_ = layout::row_y(top, sizes_.slot_height) - layout::gap;
+    finish_rename(false);
+    next_.show_large(large());
+    update_layout();
+    repaint();
 }
 
 void GridView::resized()
@@ -859,39 +997,61 @@ void GridView::resized()
 
 void GridView::update_layout()
 {
-    const int view_w = view_width();
-    const int body_h = std::max(0, getHeight() - header_height - layout::scrollbar_width - message_height);
-    header_clip_.setBounds(0, 0, view_w, header_height);
-    body_clip_.setBounds(0, header_height, view_w, body_h);
-    scene_clip_.setBounds(view_w + layout::margin, header_height, layout::column_width, body_h);
-    add_.setBounds(view_w + layout::margin, header_top, layout::column_width,
-                   name_height + layout::gap + stop_height);
-    hbar_.setBounds(0, header_height + body_h, view_w, layout::scrollbar_width);
-    vbar_.setBounds(getWidth() - layout::scrollbar_width - 1, header_height,
-                    layout::scrollbar_width, body_h);
-    message_.setBounds(getLocalBounds().reduced(layout::margin, 0).removeFromBottom(message_height));
+    plan_ = layout::grid_plan(getWidth(), returns_, sizes_);
+    std::vector<bool> groups;
+    for (const std::size_t track : columns()) {
+        groups.push_back(model_.is_group(track));
+    }
+    columns_ = layout::TrackColumns(groups, plan_);
 
-    const int content_w = layout::content_width(tracks_.size());
-    const int content_h = layout::content_height(scenes_.size());
-    header_->setSize(content_w, header_height);
+    overview_.setBounds(plan_.tracks_x, layout::overview_y,
+                        std::max(0, getWidth() - plan_.tracks_x - button_width - 12),
+                        layout::overview_height);
+    add_.setBounds(getWidth() - button_width - 6, layout::overview_y, button_width,
+                   layout::overview_height);
+    add_scene_.setBounds(plan_.scenes_x + plan_.scenes_width - 30,
+                         layout::head_y + sizes_.head_height / 2 - 12, 26, 24);
+
+    const int body_y = sizes_.slots_y();
+    const int head_bottom = layout::head_y + sizes_.head_height;
+    const int body_h = std::max(0, getHeight() - body_y);
+    const int pane_x = plan_.tracks_x - layout::track_gap;
+    header_clip_.setBounds(pane_x, layout::head_y, view_width(), body_y - layout::head_y);
+    body_clip_.setBounds(pane_x, body_y, view_width(), body_h);
+    scene_clip_.setBounds(plan_.scenes_x, body_y, plan_.scenes_width, body_h);
+    pinned_->setBounds(plan_.pinned_x, layout::head_y, plan_.pinned_width, sizes_.head_height);
+    vbar_.setBounds(plan_.bar_x - 1, body_y + layout::gap, layout::scrollbar_width,
+                    std::max(0, body_h - layout::gap));
+    const bool more = plan_.returns_seen < returns_;
+    returns_bar_.setVisible(more);
+    returns_bar_.setBounds(plan_.pinned_x + plan_.pinned_column_x(0) - plan_.pinned_x, head_bottom + 9,
+                           plan_.pinned_width - plan_.pinned_column - more_width,
+                           layout::scrollbar_width);
+    const int next_y = head_bottom + 6 + (more ? returns_bar_height : 0);
+    next_.setBounds(plan_.pinned_x, next_y, plan_.pinned_width,
+                    std::max(0, getHeight() - next_y - 2));
+
+    const int content_w = columns_.content_width();
+    const int content_h = layout::content_height(scenes_.size(), sizes_.slot_height);
+    header_->setSize(content_w, body_y - layout::head_y);
     body_->setSize(content_w, content_h);
-    scenes_view_->setSize(layout::column_width, content_h);
-    const auto x_of = [this](engine::TrackId track) {
-        const auto column = std::ranges::find(tracks_, track) - tracks_.begin();
-        return layout::column_x(static_cast<std::size_t>(column));
+    scenes_view_->setSize(plan_.scenes_width, content_h);
+    const auto column_of_id = [this](engine::TrackId track) {
+        return static_cast<std::size_t>(std::ranges::find(tracks_, track) - tracks_.begin());
     };
     for (const auto& [track, button] : stop_buttons_) {
-        button->setBounds(x_of(track), header_top + name_height + layout::gap,
-                          layout::column_width, stop_height);
+        const std::size_t column = column_of_id(track);
+        button->setBounds(columns_.x(column) + columns_.width(column) - stop_width, 0, stop_width,
+                          sizes_.head_height);
     }
     for (const auto& [group, button] : fold_buttons_) {
-        button->setBounds(x_of(group), header_top, fold_width, name_height);
+        button->setBounds(columns_.x(column_of_id(group)), 0, fold_width, sizes_.head_height);
     }
 
     scroll_y_ = layout::clamp_scroll(scroll_y_, content_h, body_h);
-    shared_.set_x(layout::clamp_scroll(shared_.x(), content_w, view_w));
-    hbar_.setRangeLimits(0.0, static_cast<double>(std::max(content_w, view_w)));
-    hbar_.setVisible(content_w > view_w);
+    shared_.set_x(layout::clamp_scroll(shared_.x(), content_w, view_width()));
+    shared_.set_first_return(std::min(shared_.first_return(), returns_ - plan_.returns_seen));
+    returns_bar_.setRangeLimits(0.0, static_cast<double>(returns_));
     vbar_.setRangeLimits(0.0, static_cast<double>(std::max(content_h, body_h)));
     vbar_.setVisible(content_h > body_h);
     apply_scroll();
@@ -901,7 +1061,7 @@ void GridView::apply_scroll()
 {
     const int view_w = view_width();
     // Whoever set the shared position, it is held to what the columns allow.
-    const int clamped = layout::clamp_scroll(scroll_x(), layout::content_width(tracks_.size()), view_w);
+    const int clamped = layout::clamp_scroll(scroll_x(), columns_.content_width(), view_w);
     if (clamped != scroll_x()) {
         shared_.set_x(clamped); // comes back here
         return;
@@ -910,14 +1070,109 @@ void GridView::apply_scroll()
     header_->setTopLeftPosition(-scroll_x(), 0);
     body_->setTopLeftPosition(-scroll_x(), -scroll_y_);
     scenes_view_->setTopLeftPosition(0, -scroll_y_);
-    hbar_.setCurrentRange(scroll_x(), view_w, juce::dontSendNotification);
+    returns_bar_.setCurrentRange(static_cast<double>(shared_.first_return()),
+                                 static_cast<double>(plan_.returns_seen),
+                                 juce::dontSendNotification);
     vbar_.setCurrentRange(scroll_y_, body_h, juce::dontSendNotification);
     if (editor_) {
         if (const auto bounds = rename_bounds()) {
             editor_->setBounds(*bounds);
         }
     }
+    show_overview();
     repaint();
+}
+
+void GridView::show_overview()
+{
+    std::vector<GridOverview::Track> tracks;
+    for (std::size_t n = 0; n < model_.track_count() && !model_.is_return(n); ++n) {
+        tracks.push_back({.name = text_of(model_.track_name(n)),
+                          .colour = colour_or(model_.track_colour(n), parts::to_juce(look::muted)),
+                          .group = model_.is_group(n),
+                          .plays = model_.track_plays(n),
+                          .waits = model_.track_waits(n),
+                          .muted = model_.is_muted(n),
+                          .clips = is_over && is_over(n)});
+    }
+    GridOverview::Span in_sight;
+    const auto shown = columns();
+    if (const auto span = columns_.in_sight(scroll_x(), view_width());
+        span && span->last < shown.size()
+        && (span->first > 0 || span->last + 1 < shown.size())) {
+        // What is folded away counts with its Group.
+        const std::size_t end =
+            span->last + 1 < shown.size() ? shown[span->last + 1] : tracks.size();
+        in_sight.emplace(shown[span->first], end - 1);
+    }
+    overview_.show(std::move(tracks), in_sight);
+}
+
+void GridView::go_to(engine::TrackId track)
+{
+    if (track == engine::main_track) {
+        finish_rename(false);
+        end_drag();
+        model_.select_main();
+        edited();
+    } else if (const auto position = model_.track_position(track)) {
+        go_to(*position);
+    }
+}
+
+void GridView::go_to(engine::SceneId scene)
+{
+    if (const auto position = model_.scene_position(scene)) {
+        finish_rename(false);
+        end_drag();
+        model_.select_scene(*position);
+        edited();
+        reveal_scene(*position);
+    }
+}
+
+void GridView::go_to(engine::TrackId track, engine::ClipId clip)
+{
+    const auto position = model_.track_position(track);
+    const auto scene = position ? model_.scene_of(*position, clip) : std::nullopt;
+    if (scene) {
+        go_to(*position); // which unfolds the Groups
+        model_.select_slot(*position, *scene);
+        edited();
+        reveal_scene(*scene);
+    }
+}
+
+void GridView::go_to(std::size_t track)
+{
+    if (track >= model_.track_count()) {
+        return; // it has just gone
+    }
+    finish_rename(false);
+    end_drag();
+    for (const std::size_t group : model_.groups_over(track)) {
+        if (group != track && model_.is_folded(group)) {
+            model_.fold(group, false);
+        }
+    }
+    model_.select_track(track);
+    edited();
+    reveal_track(track);
+}
+
+void GridView::centre(std::size_t track)
+{
+    // A track that is folded away is where its Group is.
+    std::optional<std::size_t> column;
+    const auto shown = columns();
+    for (std::size_t n = 0; n < shown.size() && shown[n] <= track; ++n) {
+        column = n;
+    }
+    if (column) {
+        const int middle = columns_.x(*column) + columns_.width(*column) / 2;
+        shared_.set_x(layout::clamp_scroll(middle - view_width() / 2, columns_.content_width(),
+                                           view_width()));
+    }
 }
 
 void GridView::scroll_moved()
@@ -927,12 +1182,13 @@ void GridView::scroll_moved()
 
 void GridView::scrollBarMoved(juce::ScrollBar* bar, double new_start)
 {
-    if (bar == &hbar_) {
-        shared_.set_x(layout::clamp_scroll(static_cast<int>(new_start),
-                                            layout::content_width(tracks_.size()), view_width()));
+    if (bar == &returns_bar_) {
+        shared_.set_first_return(
+            std::min(static_cast<std::size_t>(std::lround(std::max(new_start, 0.0))),
+                     returns_ - plan_.returns_seen));
     } else {
         scroll_y_ = layout::clamp_scroll(static_cast<int>(new_start),
-                                          layout::content_height(scenes_.size()),
+                                          layout::content_height(scenes_.size(), sizes_.slot_height),
                                           body_clip_.getHeight());
         apply_scroll();
     }
@@ -945,10 +1201,11 @@ void GridView::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWh
     const float delta = sideways && wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
     const int step = static_cast<int>(std::lround(-delta * pixels_per_wheel_unit));
     if (sideways) {
-        shared_.set_x(layout::clamp_scroll(scroll_x() + step, layout::content_width(tracks_.size()),
+        shared_.set_x(layout::clamp_scroll(scroll_x() + step, columns_.content_width(),
                                             view_width()));
     } else {
-        scroll_y_ = layout::clamp_scroll(scroll_y_ + step, layout::content_height(scenes_.size()),
+        scroll_y_ = layout::clamp_scroll(scroll_y_ + step,
+                                         layout::content_height(scenes_.size(), sizes_.slot_height),
                                           body_clip_.getHeight());
         apply_scroll();
     }
@@ -956,23 +1213,36 @@ void GridView::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWh
 
 void GridView::reveal_track(std::size_t track)
 {
+    if (model_.is_return(track)) {
+        const auto all = returns();
+        const auto place =
+            static_cast<std::size_t>(std::ranges::find(all, track) - all.begin());
+        const std::size_t first = shared_.first_return();
+        if (place < first) {
+            shared_.set_first_return(place);
+        } else if (place < all.size() && place >= first + plan_.returns_seen) {
+            shared_.set_first_return(place + 1 - plan_.returns_seen);
+        }
+        return;
+    }
     const auto column = column_of(track);
     if (!column) {
         return; // it is in a folded Group
     }
-    const int x = layout::column_x(*column);
+    const int x = columns_.x(*column);
     shared_.set_x(layout::clamp_scroll(
-        layout::scroll_to_reveal(scroll_x(), view_width(), x - layout::margin,
-                                 x + layout::column_width + layout::gap),
-        layout::content_width(tracks_.size()), view_width()));
+        layout::scroll_to_reveal(scroll_x(), view_width(), x - layout::track_gap,
+                                 x + columns_.width(*column) + layout::track_gap),
+        columns_.content_width(), view_width()));
 }
 
 void GridView::reveal_scene(std::size_t scene)
 {
     scroll_y_ = layout::clamp_scroll(
-        layout::scroll_to_reveal(scroll_y_, body_clip_.getHeight(), layout::row_y(scene),
-                                 layout::row_y(scene) + layout::slot_height + layout::gap),
-        layout::content_height(scenes_.size()), body_clip_.getHeight());
+        layout::scroll_to_reveal(scroll_y_, body_clip_.getHeight(),
+                                 layout::row_y(scene, sizes_.slot_height),
+                                 layout::row_y(scene + 1, sizes_.slot_height)),
+        layout::content_height(scenes_.size(), sizes_.slot_height), body_clip_.getHeight());
     apply_scroll();
 }
 
@@ -1006,12 +1276,13 @@ void GridView::name_buttons()
     // What a screen reader says of them follows the track's name.
     for (const auto& [id, button] : stop_buttons_) {
         if (const auto track = model_.track_position(id)) {
-            button->setTitle("Stop " + text_of(model_.track_name(*track)));
+            button->show(text_of(model_.track_name(*track)), model_.is_track_selected(*track));
         }
     }
     for (const auto& [id, button] : fold_buttons_) {
         if (const auto track = model_.track_position(id)) {
-            button->show(text_of(model_.track_name(*track)), model_.is_folded(*track));
+            button->show(text_of(model_.track_name(*track)), model_.is_folded(*track),
+                         model_.is_track_selected(*track));
         }
     }
 }
@@ -1020,21 +1291,24 @@ void GridView::sync_structure()
 {
     std::vector<engine::TrackId> tracks;
     for (const std::size_t track : model_.shown_tracks()) {
-        tracks.push_back(model_.track_id(track));
+        if (!model_.is_return(track)) { // those stand apart from them (UI-71)
+            tracks.push_back(model_.track_id(track));
+        }
+    }
+    std::size_t returns = 0;
+    for (std::size_t track = 0; track < model_.track_count(); ++track) {
+        returns += model_.is_return(track) ? 1U : 0U;
     }
     const auto scenes = model_.scene_ids();
-    if (tracks == tracks_ && scenes == scenes_) {
+    if (tracks == tracks_ && scenes == scenes_ && returns == returns_) {
         return;
     }
     model_.select_shown();
     // The buttons stay with their tracks; new columns get theirs, gone ones lose them.
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> folds;
-    std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> buttons;
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<TrackStop>>> buttons;
     for (const engine::TrackId id : tracks) {
         const std::size_t track = model_.track_position(id).value();
-        if (model_.is_return(track)) {
-            continue; // it plays no clips to stop
-        }
         const bool group = model_.is_group(track);
         if (group) {
             folds.emplace_back(id, take_fold_button(id));
@@ -1044,7 +1318,7 @@ void GridView::sync_structure()
             buttons.push_back(std::move(*old));
             continue;
         }
-        auto button = std::make_unique<juce::TextButton>("Stop");
+        auto button = std::make_unique<TrackStop>();
         button->setTooltip(group ? "Stops the clips of this Group's tracks"
                                  : "Stops this track's clip");
         keep_focus_away(*button);
@@ -1061,6 +1335,7 @@ void GridView::sync_structure()
     fold_buttons_ = std::move(folds);
     tracks_ = tracks;
     scenes_ = scenes;
+    returns_ = returns;
 
     // Whatever was in progress about a track or Scene that is gone ends.
     const bool lost_drag =
@@ -1089,7 +1364,58 @@ void GridView::timerCallback()
     sync_structure();
     name_buttons();
     drag_scroll();
-    repaint();
+    repaint_changed();
+}
+
+std::vector<GridView::SeenSlot> GridView::visible_slots() const
+{
+    using Kind = GridModel::Selection::Kind;
+    std::vector<SeenSlot> seen;
+    const auto sight = body_->getLocalArea(&body_clip_, body_clip_.getLocalBounds());
+    const auto selection = model_.selection();
+    const bool slot_selected = selection.kind == Kind::clip || selection.kind == Kind::empty_slot;
+    const auto columns = this->columns();
+    for (std::size_t column = 0; column < columns.size(); ++column) {
+        for (std::size_t scene = 0; scene < scenes_shown(); ++scene) {
+            const auto bounds = slot_bounds(column, scene);
+            if (!bounds.intersects(sight)) {
+                continue;
+            }
+            SeenSlot one{bounds, model_.is_group(columns[column]),
+                         model_.slot(columns[column], scene),
+                         slot_selected && selection.track == columns[column]
+                             && selection.scene == scene};
+            // Its bar moves by whole pixels.
+            one.slot.progress = in_whole_pixels(one.slot.progress, bounds.getWidth());
+            seen.push_back(std::move(one));
+        }
+    }
+    return seen;
+}
+
+void GridView::repaint_changed()
+{
+    // Once a second all the same, should anything have been missed here.
+    const bool all = drag_.active || ++ticks_ % refreshes_per_second == 0;
+    header_->repaint_changed(all);
+    pinned_->repaint_changed(all);
+    scenes_view_->repaint_changed(all);
+    auto slots = visible_slots();
+    if (all || slots.size() != seen_slots_.size()) {
+        body_->repaint();
+    } else {
+        for (std::size_t n = 0; n < slots.size(); ++n) {
+            if (slots[n] != seen_slots_[n]) {
+                body_->repaint(slots[n].bounds.getUnion(seen_slots_[n].bounds)
+                                   .expanded(layout::gap));
+            }
+        }
+    }
+    seen_slots_ = std::move(slots);
+    if (ticks_ % (refreshes_per_second / slow_refreshes) == 0) {
+        show_overview();
+        next_.show_state();
+    }
 }
 
 void GridView::drag_scroll()
@@ -1101,14 +1427,15 @@ void GridView::drag_scroll()
     if (drag_.kind == Drag::Kind::track || drag_.kind == Drag::Kind::clip) {
         const int step = layout::edge_scroll_step(local.x, body_clip_.getWidth());
         if (step != 0) {
-            shared_.set_x(layout::clamp_scroll(scroll_x() + step, layout::content_width(tracks_.size()),
+            shared_.set_x(layout::clamp_scroll(scroll_x() + step, columns_.content_width(),
                                                 view_width()));
         }
     }
     if (drag_.kind == Drag::Kind::scene || drag_.kind == Drag::Kind::clip) {
         const int step = layout::edge_scroll_step(local.y, body_clip_.getHeight());
         if (step != 0) {
-            scroll_y_ = layout::clamp_scroll(scroll_y_ + step, layout::content_height(scenes_.size()),
+            scroll_y_ = layout::clamp_scroll(scroll_y_ + step,
+                                         layout::content_height(scenes_.size(), sizes_.slot_height),
                                               body_clip_.getHeight());
             apply_scroll();
         }
@@ -1132,7 +1459,7 @@ void GridView::finish_drag(juce::Point<int> point)
     case Drag::Kind::track: {
         const auto from = model_.track_position(drag.track);
         if (from) {
-            model_.drop_track(*from, track_point(point.x));
+            model_.drop_track(*from, track_point(drag.pointer));
             if (const auto to = model_.track_position(drag.track)) {
                 reveal_track(*to);
             }
@@ -1141,7 +1468,7 @@ void GridView::finish_drag(juce::Point<int> point)
     }
     case Drag::Kind::scene: {
         const auto from = model_.scene_position(drag.scene);
-        const std::size_t to = layout::row_drop_index(point.y, scenes_shown());
+        const std::size_t to = layout::row_drop_index(point.y, scenes_shown(), sizes_.slot_height);
         if (from && *from != to) {
             model_.move_scene(*from, to);
             reveal_scene(to);
@@ -1172,11 +1499,11 @@ void GridView::finish_drag(juce::Point<int> point)
 
 // ---- Menus ---------------------------------------------------------------------
 
-void GridView::add_menu_items(juce::PopupMenu& menu)
+void GridView::add_track_items(juce::PopupMenu& menu)
 {
     juce::Component::SafePointer<GridView> self(this);
     menu.addItem("Add Audio Track", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_audio_track();
             self->model_.select_track(position);
             self->edited();
@@ -1184,7 +1511,7 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add MIDI Track", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_midi_track();
             self->model_.select_track(position);
             self->edited();
@@ -1192,7 +1519,7 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add Group", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_group();
             self->model_.select_track(position);
             self->edited();
@@ -1200,19 +1527,33 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
         }
     });
     menu.addItem("Add Return", [self] {
-        if (self != nullptr) {
+        if (self != nullptr && !self->model_.held_back()) {
             const auto position = self->model_.add_return();
             self->model_.select_track(position);
             self->edited();
             self->reveal_track(position);
         }
     });
+}
+
+void GridView::add_scene()
+{
+    if (model_.held_back()) {
+        return;
+    }
+    const auto position = model_.add_scene();
+    model_.select_scene(position);
+    edited();
+    reveal_scene(position);
+}
+
+void GridView::add_menu_items(juce::PopupMenu& menu)
+{
+    add_track_items(menu);
+    juce::Component::SafePointer<GridView> self(this);
     menu.addItem("Add Scene", [self] {
         if (self != nullptr) {
-            const auto position = self->model_.add_scene();
-            self->model_.select_scene(position);
-            self->edited();
-            self->reveal_scene(position);
+            self->add_scene();
         }
     });
     menu.addItem("Capture playing clips", model_.any_clip_plays(), false, [self] {
@@ -1249,7 +1590,13 @@ void GridView::show_selection_menu()
 {
     juce::PopupMenu menu;
     populate_menu(menu);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+    auto options = juce::PopupMenu::Options().withTargetComponent(this);
+    if (isMouseButtonDown(true)) {
+        options = options.withMousePosition();
+    } else if (const auto part = selected_part()) { // a key opened it
+        options = options.withTargetScreenArea(localAreaToGlobal(part->bounds));
+    }
+    menu.showMenuAsync(options);
 }
 
 void GridView::populate_menu(juce::PopupMenu& menu)
@@ -1297,7 +1644,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
 
     switch (selected.kind) {
     case Kind::none:
+        break;
     case Kind::main:
+        menu.addItem("Clear sound", [self] {
+            if (self != nullptr) {
+                self->clear_sound_of_selected();
+            }
+        });
         break;
     case Kind::track: {
         const auto with_selection = [self](void (GridView::*action)()) {
@@ -1307,6 +1660,8 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                 }
             };
         };
+        menu.addItem("Clear sound", with_selection(&GridView::clear_sound_of_selected));
+        menu.addSeparator();
         menu.addItem("Group tracks", model_.can_group(), false,
                      with_selection(&GridView::group_selected));
         menu.addItem("Ungroup tracks", model_.can_ungroup(), false,
@@ -1346,12 +1701,18 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                          view.reveal_track(view.model_.move_track_right(track));
                      }));
         menu.addItem("Duplicate track", with_track(id, [](GridView& view, std::size_t track) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          const auto copy = view.model_.duplicate_track(track);
                          view.model_.select_track(copy);
                          view.edited();
                          view.reveal_track(copy);
                      }));
         menu.addItem("Delete track", with_track(id, [](GridView& view, std::size_t track) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          view.model_.remove_track(track);
                          view.model_.clear_selection();
                      }));
@@ -1389,12 +1750,18 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                          view.reveal_scene(scene + 1);
                      }));
         menu.addItem("Duplicate Scene", with_scene(id, [](GridView& view, std::size_t scene) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          const auto copy = view.model_.duplicate_scene(scene);
                          view.model_.select_scene(copy);
                          view.edited();
                          view.reveal_scene(copy);
                      }));
         menu.addItem("Delete Scene", with_scene(id, [](GridView& view, std::size_t scene) {
+                         if (view.model_.held_back()) {
+                             return;
+                         }
                          view.model_.remove_scene(scene);
                          view.model_.clear_selection();
                      }));
@@ -1556,6 +1923,11 @@ void GridView::duplicate_selected()
     edited();
 }
 
+void GridView::clear_sound_of_selected()
+{
+    model_.clear_sound_of_selection();
+}
+
 void GridView::group_selected()
 {
     finish_rename(false);
@@ -1608,9 +1980,199 @@ void GridView::focusLost(FocusChangeType)
     }
 }
 
+// ---- The keys ------------------------------------------------------------------
+
+std::optional<PaintedPart> GridView::selected_part() const
+{
+    const auto selection = model_.selection();
+    // Of several tracks it is the one whose chain is shown.
+    const juce::String track = selection.kind == GridModel::Selection::Kind::track
+                                   ? text_of(model_.track_name(selection.track))
+                                   : juce::String();
+    std::optional<PaintedPart> found;
+    const auto look_in = [&](const juce::Component& in, const PaintsParts& painter) {
+        for (PaintedPart part : painter.painted_parts()) {
+            if (!part.selected || (found && (track.isEmpty() || part.name != track))) {
+                continue;
+            }
+            part.bounds = getLocalArea(&in, part.bounds)
+                              .getIntersection(getLocalArea(in.getParentComponent(),
+                                                            in.getParentComponent()->getLocalBounds()));
+            found = std::move(part);
+        }
+    };
+    look_in(*header_, *header_);
+    look_in(*pinned_, *pinned_);
+    look_in(*scenes_view_, *scenes_view_);
+    look_in(*body_, *body_);
+    return found;
+}
+
+std::optional<juce::Rectangle<int>> GridView::focus_within() const
+{
+    const auto part = selected_part();
+    return part && !part->bounds.isEmpty() ? std::optional(part->bounds) : std::nullopt;
+}
+
+juce::String GridView::told() const
+{
+    const auto part = selected_part();
+    if (!part) {
+        return {};
+    }
+    return part->role + " " + part->name + (part->value.isEmpty() ? juce::String() : ": " + part->value)
+           + (part->on ? ", plays" : "") + (part->pending ? ", waits" : "");
+}
+
+std::unique_ptr<juce::AccessibilityHandler> GridView::createAccessibilityHandler()
+{
+    return handler_for_parts(*this, [this] { return told(); });
+}
+
+void GridView::go_by(juce::Point<int> way, bool extend)
+{
+    using Kind = GridModel::Selection::Kind;
+    const auto now = model_.selection();
+    // Where a track stands: those with Slots, the Returns, and Main.
+    const auto slots = columns();
+    auto heads = slots;
+    std::ranges::copy(returns(), std::back_inserter(heads));
+    const std::size_t scenes = scenes_shown();
+    const auto place_of = [](const std::vector<std::size_t>& all, std::size_t track) {
+        return static_cast<int>(std::ranges::find(all, track) - all.begin());
+    };
+    const auto to_head = [&](int column) {
+        if (column >= static_cast<int>(heads.size())) {
+            model_.select_main();
+        } else if (column >= 0) {
+            const std::size_t track = heads[static_cast<std::size_t>(column)];
+            extend ? model_.select_tracks_to(track) : model_.select_track(track);
+            reveal_track(track);
+        }
+    };
+    const auto to_slot = [&](int column, int scene) {
+        if (scene < 0) {
+            to_head(column);
+            return;
+        }
+        const auto row = std::min(static_cast<std::size_t>(scene), scenes - 1);
+        if (column < 0) {
+            model_.select_scene(row);
+        } else {
+            const auto at = std::min(static_cast<std::size_t>(column), slots.size() - 1);
+            model_.select_slot(slots[at], row);
+            reveal_track(slots[at]);
+        }
+        reveal_scene(row);
+    };
+    switch (now.kind) {
+    case Kind::none:
+        if (slots.empty()) {
+            model_.select_main();
+        } else {
+            to_slot(0, scenes > 0 ? 0 : -1);
+        }
+        break;
+    case Kind::main:
+        if (way.x < 0) {
+            to_head(static_cast<int>(heads.size()) - 1);
+        }
+        break;
+    case Kind::track: {
+        // Of several it goes on from the end that Shift moves.
+        const auto several = model_.selected_tracks();
+        const std::size_t end = several.size() < 2              ? now.track
+                                : several.front() == now.track ? several.back()
+                                                               : several.front();
+        const int column = place_of(heads, end);
+        if (way.x != 0) {
+            to_head(column + way.x);
+        } else if (way.y > 0 && scenes > 0 && column < static_cast<int>(slots.size())) {
+            to_slot(column, 0);
+        }
+        break;
+    }
+    case Kind::scene:
+        if (way.y != 0) {
+            to_slot(-1, std::max(0, static_cast<int>(now.scene) + way.y));
+        } else if (way.x > 0 && !slots.empty()) {
+            to_slot(0, static_cast<int>(now.scene));
+        }
+        break;
+    case Kind::clip:
+    case Kind::empty_slot:
+        to_slot(place_of(slots, now.track) + way.x, static_cast<int>(now.scene) + way.y);
+        break;
+    }
+}
+
+void GridView::move_by(juce::Point<int> way)
+{
+    using Kind = GridModel::Selection::Kind;
+    const auto now = model_.selection();
+    if (now.kind == Kind::track && way.x != 0) {
+        reveal_track(way.x < 0 ? model_.move_track_left(now.track)
+                               : model_.move_track_right(now.track));
+    } else if (now.kind == Kind::scene && way.y != 0) {
+        const int to = static_cast<int>(now.scene) + way.y;
+        if (to >= 0 && to < static_cast<int>(scenes_shown())) {
+            model_.move_scene(now.scene, static_cast<std::size_t>(to));
+            reveal_scene(static_cast<std::size_t>(to));
+        }
+    } else if (now.kind == Kind::clip) {
+        const auto all = columns();
+        const int column =
+            static_cast<int>(std::ranges::find(all, now.track) - all.begin()) + way.x;
+        const int scene = static_cast<int>(now.scene) + way.y;
+        if (column < 0 || column >= static_cast<int>(all.size()) || scene < 0
+            || scene >= static_cast<int>(scenes_shown())) {
+            return;
+        }
+        const std::size_t track = all[static_cast<std::size_t>(column)];
+        const std::string problem = model_.move_clip(now.track, now.scene, track,
+                                                     static_cast<std::size_t>(scene));
+        show_message(problem);
+        if (problem.empty()) {
+            model_.select_slot(track, static_cast<std::size_t>(scene));
+            reveal_track(track);
+            reveal_scene(static_cast<std::size_t>(scene));
+        }
+    }
+    edited();
+}
+
+bool GridView::keyPressed(const juce::KeyPress& key)
+{
+    if (is_menu_key(key)) {
+        if (model_.selection().kind != GridModel::Selection::Kind::none) {
+            show_selection_menu();
+        }
+        return true;
+    }
+    const auto way = arrow_of(key);
+    if (!way || key.getModifiers().isCommandDown()) {
+        return false;
+    }
+    end_drag();
+    show_message({}); // what the last action said is old now
+    if (key.getModifiers().isAltDown()) {
+        move_by(*way);
+    } else {
+        go_by(*way, key.getModifiers().isShiftDown());
+    }
+    key_mouse::keys_went();
+    repaint();
+    if (auto* const handler = getAccessibilityHandler()) {
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+    return true;
+}
+
 void GridView::show_message(const std::string& message)
 {
-    message_.setText(juce::String(message), juce::dontSendNotification);
+    if (on_message) {
+        on_message(message);
+    }
 }
 
 // ---- Renaming ---------------------------------------------------------------------
@@ -1622,22 +2184,21 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
         return std::nullopt;
     case RenameTarget::Kind::track: {
         const auto track = model_.track_position(rename_.track);
-        const auto column = track ? column_of(*track) : std::nullopt;
-        if (!column) {
-            return std::nullopt;
+        for (const Header* const header : {header_.get(), pinned_.get()}) {
+            for (const auto& place : header->places()) {
+                if (track && place.track == track) {
+                    return getLocalArea(header, place.bounds);
+                }
+            }
         }
-        return juce::Rectangle<int>(layout::column_x(*column), header_top, layout::column_width,
-                                    name_height)
-            .translated(header_clip_.getX() - scroll_x(), header_clip_.getY());
+        return std::nullopt;
     }
     case RenameTarget::Kind::scene: {
         const auto scene = model_.scene_position(rename_.scene);
         if (!scene) {
             return std::nullopt;
         }
-        return juce::Rectangle<int>(0, layout::row_y(*scene), layout::column_width,
-                                    layout::slot_height)
-            .translated(scene_clip_.getX(), scene_clip_.getY() - scroll_y_);
+        return getLocalArea(scenes_view_.get(), scenes_view_->bounds_of(*scene));
     }
     case RenameTarget::Kind::clip: {
         const auto track = model_.track_position(rename_.track);
@@ -1655,6 +2216,9 @@ std::optional<juce::Rectangle<int>> GridView::rename_bounds() const
 void GridView::begin_rename(RenameTarget target)
 {
     finish_rename(false);
+    if (target.kind != RenameTarget::Kind::none && model_.held_back()) {
+        return;
+    }
     rename_ = target;
     std::string current;
     switch (target.kind) {

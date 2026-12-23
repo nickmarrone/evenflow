@@ -1,5 +1,7 @@
 # A small song, from the empty window to its clips, notes, mixer and LFOs.
 # with: SOUND PLUGINS
+resize Untitled - Evenflow to 2880,1800
+pause 300
 picture window-new.png of window:Untitled - Evenflow
 
 # Four tracks
@@ -11,7 +13,7 @@ press ctrl+a
 type Drums
 press return
 wait Grid > track:Drums
-click Grid > button:Add...
+click Grid > button:+ Track
 pick Add Audio Track
 wait Grid > track:Audio 1
 right-click Grid > track:Audio 1
@@ -20,7 +22,7 @@ press ctrl+a
 type Bass
 press return
 wait Grid > track:Bass
-click Grid > button:Add...
+click Grid > button:+ Track
 pick Add Audio Track
 wait Grid > track:Audio 1
 right-click Grid > track:Audio 1
@@ -28,7 +30,7 @@ pick Rename track...
 press ctrl+a
 type Pad
 press return
-click Grid > button:Add...
+click Grid > button:+ Track
 pick Add MIDI Track
 wait Grid > track:MIDI 1
 right-click Grid > track:MIDI 1
@@ -71,18 +73,28 @@ press ctrl+a
 type Verse
 press return
 
+# The fill goes back to the beat by itself
+click Grid > slot:Drums, 2  Verse
+wait component:Clip > toggle:Next Action
+click component:Clip > toggle:Next Action
+choose component:Clip > Next Action A = Previous
+enter component:Clip > Times played = 16
+
 # The Lead's plugins
 click Grid > track:Lead
-click Chain > component:Instrument > Choose
+click Chain > + Device
 pick Evenflow Test Recorder Instrument (CLAP)
-wait Chain > component:Instrument > Caption = Instrument: Evenflow Test Recorder Instrument
-click Chain > + Effect...
+wait Chain > component:Instrument
+click Chain > + Device
 pick Evenflow Test Recorder Effect (CLAP)
-wait Chain > component:Effect 1 > Caption = Effect: Evenflow Test Recorder Effect
-resize Untitled - Evenflow to 2960,1800
-scroll Chain > component:Effect 1 by 30
-picture chain.png of Chain
-resize Untitled - Evenflow to 2560,1800
+wait Chain > component:Effect 1
+click Chain > + Device
+pick Delay
+wait Chain > component:Effect 2
+click Chain > Fold Evenflow Test Recorder Effect
+click Grid > track:Lead
+pause 800
+picture chain.png of Lower area
 click Chain > component:Instrument > Parameters...
 wait window:Parameters > Name
 picture parameters.png of window:Parameters
@@ -91,31 +103,66 @@ close Lead: Evenflow Test Recorder Instrument
 # An LFO that moves the Pad's volume
 click Grid > track:Pad
 set Mixer > slider:Pad volume = -12
-click Modulation > + Track LFO
-wait Modulation > button:LFO 1
-click Modulation > button:Map LFO 1
+click Show the Source
+click + Source
+pick LFO
+wait component:Source > button:Map LFO 1
+click component:Source > button:Map LFO 1
+pause 300
+picture mapping.png of window:Untitled - Evenflow
 click Mixer > Map Pad volume
-wait Modulation > Destination 1
-picture modulation.png of Modulation
+wait component:Source > Destination 1
+picture modulation.png of Lower area
 
 # The song plays
 set Mixer > slider:Bass volume = -6
 set Mixer > slider:Drums volume = -3
-set Mixer > slider:Drums pan = -20
 click Grid > scene:2  Verse
 press return
-click Grid > track:Pad
-wait Modulation > button:LFO 1
-pause 2500
+click Grid > track:Lead
+click Show the chain
+click Open left panel
+pause 1500
 picture window-song.png of window:Untitled - Evenflow
 picture grid.png of Grid
-picture mixer.png of Mixer
 picture transport.png of Transport
+
+click Grid > track:Pad
+pause 300
+
+# Patch view
+click Left panel > button:LFO 1
+click Show the Source
+click Transport > Patch view
+pause 700
+picture patch-view.png of window:Untitled - Evenflow
+click Transport > Patch view
+click Fold left panel
 
 # The views of a clip
 click Grid > slot:Drums, 3
 wait Clip > Waveform > Peaks
-picture clip.png of component:Clip
+pause 300
+picture clip.png of Lower area
 click Grid > slot:Lead, 2  Verse
 wait Clip > Notes
-picture notes.png of component:Clip
+pause 300
+picture notes.png of Lower area
+
+# Every row of the strips
+click Mixer > Show all rows
+pause 500
+picture mixer.png of Mixer
+click Mixer > Show all rows
+
+# Perform
+click Grid > track:Lead
+click Show the chain
+pause 500
+right-click Chain > component:Effect 2 settings > slider:Feedback
+pick Show in Perform
+right-click Chain > component:Effect 2 settings > slider:Mix
+pick Show in Perform
+click Transport > button:Perform
+pause 1500
+picture perform.png of window:Untitled - Evenflow

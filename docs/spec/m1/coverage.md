@@ -265,14 +265,13 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 
 | Requirement | Checked by |
 |---|---|
-| UI-1 | `app/grid_layout_test.cpp`, `app/mixer_model_test.cpp` |
 | UI-2 | `app/grid_model_test.cpp`, `engine/musical_time_test.cpp` |
 | UI-3 | `app/grid_layout_test.cpp`, `app/grid_model_test.cpp`, `engine/track_launch_test.cpp` |
 | UI-4 | `app/chain_devices_test.cpp`, `app/chain_model_test.cpp`, `app/clip_region_test.cpp` |
 | UI-5 | `app/chain_devices_test.cpp`, `app/modulation_model_test.cpp` |
 | UI-10 | `app/app_preferences_test.cpp`, `app/plugin_settings_model_test.cpp`, `app/project_session_test.cpp` |
 | UI-20 | `app/chain_model_test.cpp`, `app/grid_model_test.cpp`, `app/unsaved_changes_guard_test.cpp` |
-| UI-21 | `app/chain_devices_test.cpp`, `app/clip_region_test.cpp`, `app/control_model_test.cpp` |
+| UI-21 | `app/chain_devices_test.cpp`, `app/clip_region_test.cpp`, `app/control_model_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-22 | `app/plugin_catalog_test.cpp`, `app/plugin_manager_test.cpp`, `app/status_model_test.cpp` |
 | UI-23 | `ui/main_window_test.cpp` |
 

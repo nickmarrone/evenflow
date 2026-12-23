@@ -155,12 +155,15 @@ TEST_CASE("Add tracks for outputs adds one for each that has none, in one undo s
     const std::vector<std::string> before = rig.names();
     CHECK(outputs().count == 2);
     CHECK(outputs().untaken == 2);
+    using Output = ChainModel::OutputsView::Output;
+    CHECK(outputs().each == std::vector<Output>{{"Low", ""}, {"High", ""}});
 
     REQUIRE(rig.chain.add_output_tracks(target, rig.device).empty());
     auto wanted = before;
     wanted.insert(wanted.begin() + 2, {"Low", "High"});
     CHECK(rig.names() == wanted);
     CHECK(outputs().untaken == 0);
+    CHECK(outputs().each == std::vector<Output>{{"Low", "Low"}, {"High", "High"}});
     const Track& low = rig.project().tracks()[2];
     CHECK(low.kind == TrackKind::audio);
     CHECK(low.audio_input.track == rig.synth);

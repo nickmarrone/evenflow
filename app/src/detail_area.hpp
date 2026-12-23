@@ -3,32 +3,65 @@
 
 #include "chain_view.hpp"
 #include "clip_view.hpp"
+#include "look_and_feel.hpp"
 #include "scene_view.hpp"
 #include "modulation_view.hpp"
+#include "perform_view.hpp"
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/window_frame.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cstdint>
+#include <functional>
 
 namespace evenflow::app {
 
-// The area at the bottom of the window (UI-4): the selected clip, the selected Scene
-// (UI-36), or the selected track's or Main's chain with the LFOs and their mappings
-// under it. Selecting a clip or a Scene shows it and selecting a track or Main shows
-// its chain, a second click on what is selected already included; the buttons at the
-// top switch by hand.
+// The lower area of the window (UI-80), a tab for each of the selected track's or Main's
+// chain, the selected clip, the selected Scene and the selected Source. Selecting a clip
+// or a Source shows its tab and selecting a track or Main shows its chain, a second click
+// on what is selected already included. Selecting a Scene or an empty Slot leaves the tab
+// as it is.
 //
-// The Grid's model and the views must outlive the area.
+// Its upper edge is dragged to make it taller or shorter, and a button makes it fill the
+// window (UI-54); the window gives it its height.
+//
+// In Perform it has two others in their place (UI-103), the selected track's controls and its
+// Devices, and stays at the one that was picked.
+//
+// The models and the views must outlive the area.
 class DetailArea final : public juce::Component, private juce::Timer {
 public:
-    // The least height that shows every property of a clip, and a whole chain
-    // with a few LFOs.
-    static constexpr int min_height = 24 + ClipView::preferred_height;
+    // The least height that shows every property of a clip.
+    static constexpr int tabs_height = 34;
+    static constexpr int min_height = tabs_height + ClipView::preferred_height;
+    static constexpr int wanted_height = 344;
+    // And in Perform.
+    static constexpr int min_height_in_perform = tabs_height + PerformView::min_height;
+    static constexpr int wanted_height_in_perform = tabs_height + PerformView::wanted_height;
 
     DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
-               ClipView& clip, SceneView& scene);
+               ClipView& clip, SceneView& scene, PerformView& perform, ModulationModel& sources);
+
+    void show_layout(WindowLayout layout);
+
+    // The height the user drags the area to, and the button that fills the window.
+    std::function<void(int)> on_height_dragged;
+    std::function<void()> on_fill;
+    void show_filled(bool filled);
+    // Keeps up to this much room beside the tabs, for the labels of Patch view (UI-97), and
+    // says where it is, in the area's own coordinates.
+    juce::Rectangle<int> label_room(int wanted);
+    // Whatever is selected. In Perform its Devices are what there is of a chain, and no tab
+    // is a Source's.
+    void show_chain() { pick(in_perform() ? Shown::devices : Shown::chain); }
+    void show_source()
+    {
+        if (!in_perform()) {
+            pick(Shown::source);
+        }
+    }
     ~DetailArea() override;
 
     DetailArea(const DetailArea&) = delete;
@@ -41,20 +74,56 @@ public:
 
 private:
     void timerCallback() override;
-    enum class Shown { chain, clip, scene };
+    enum class Shown { chain, clip, scene, source, controls, devices };
+    [[nodiscard]] bool in_perform() const { return layout_ == WindowLayout::perform; }
+
+    // The row of the tabs, which is dragged by its free part.
+    class Edge final : public juce::Component {
+    public:
+        explicit Edge(DetailArea& area);
+        void paint(juce::Graphics& g) override;
+        void mouseDown(const juce::MouseEvent& event) override;
+        void mouseDrag(const juce::MouseEvent& event) override;
+        bool keyPressed(const juce::KeyPress& key) override; // up and down
+
+    private:
+        DetailArea& area_;
+        int height_ = 0; // the area's, when the drag began
+        int from_ = 0;   // where on the screen it began
+    };
     void show(Shown shown);
+    void pick(Shown shown); // by hand
+    void follow();          // what is selected
+    void show_picked(Shown shown); // the tab of it, but not in Perform
 
     const GridModel& grid_;
     ChainView& chain_;
     ModulationView& modulation_;
     ClipView& clip_;
     SceneView& scene_;
-    juce::TextButton chain_button_{"Chain"};
-    juce::TextButton clip_button_{"Clip"};
-    juce::TextButton scene_button_{"Scene"};
+    PerformView& perform_;
+    ModulationModel& sources_;
+    TabButton chain_button_{"Chain"};
+    TabButton clip_button_{"Clip"};
+    TabButton scene_button_{"Scene"};
+    TabButton source_button_{"Source"};
+    TabButton controls_button_{"Controls"};
+    TabButton devices_button_{"Devices"};
+    WindowLayout layout_ = WindowLayout::build;
+    Shown shown_ = Shown::chain;
+    Shown in_other_ = Shown::controls; // the tab of the layout that is not shown
+    // While a Source waits for what it is to move (UI-93).
+    juce::TextButton cancel_mapping_{"Cancel mapping"};
+    // While a hand holds any control (MOD-25).
+    juce::TextButton release_all_{"Release all"};
+    juce::TextButton fill_{"Fill"};
+    Edge edge_{*this};
+    int labels_wanted_ = 0;
+    juce::Rectangle<int> labels_;
     // The selection the area last followed.
     GridModel::Selection selection_;
     std::uint64_t selections_ = 0;
+    std::uint64_t source_selections_ = 0;
 };
 
 } // namespace evenflow::app

@@ -1,6 +1,6 @@
 # Outline: after milestone 1
 
-Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 spec](m1/README.md). Milestone 2 has its [own spec](m2/README.md) now, which counts where the two differ. Each section becomes a detailed spec before its milestone starts. The milestone for each is in the [roadmap](roadmap.md).
+Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 spec](m1/README.md). Milestones [2](m2/README.md) and [3](m3/README.md) have their own specs now, which count where they differ from this. Each section becomes a detailed spec before its milestone starts. The milestone for each is in the [roadmap](roadmap.md).
 
 ## Grid and launching (milestone 2)
 
@@ -37,27 +37,22 @@ Behaviour beyond milestone 1, one level of detail lower than the [milestone 1 sp
 
 ## Timeline and automation (milestone 3)
 
-- The Timeline: clips placed in time on tracks; each track plays either its Grid clip or its Timeline clips, until told to return to the Timeline; recording a Grid performance into the Timeline.
-- Track automation lanes on the Timeline; Clip Automation and Clip Modulation inside clips.
-- Override: moving an automated parameter takes it off automation until re-enabled; Offsets keep working; Range-driven parameters cannot be overridden.
-- Deleting automation leaves the parameter at its default *(to settle: or at its current value)*.
-- Breakpoint editing: insert, move, curve, draw, shapes, stretch and skew, simplify; stepped envelopes for discrete parameters.
-- Tempo and time-signature changes over time; tempo automation; a clip as tempo leader.
-- Timeline fades, crop, reverse, split and consolidate.
-- Export: Main, all tracks, or chosen tracks; WAV, AIFF, FLAC at 16, 24 or 32 bits, dither once at the end; render as loop; real-time rendering when hardware is in the path.
+Now in full in [m3/](m3/README.md), which counts. It differs from what was planned here in this: a control that a Range drives can be taken over, export in real time through hardware waits for the audio inputs of milestone 4, FLAC has 16 and 24 bits only, and a clip gives its tempo to the Timeline by a command instead of leading it.
 
 ## Recording (milestone 4)
 
 - Arming, monitoring modes, count-in, punch in and out, recording into Slots and the Timeline, MIDI overdub.
 - Takes and comping: lanes of takes, choosing regions from each.
 - Compensation of monitoring latency in what is recorded.
-- External instrument and external effect devices: MIDI or audio out, audio back in, with measured round-trip latency.
+- External instrument and external effect devices: MIDI or audio out, audio back in, with measured round-trip latency. Export in real time when hardware is in the path.
+- Playing long files from the disk.
 - Automatic transient and tempo detection; Anchors from transients; quantizing audio to the grid.
 - A slice Stretch mode for drums; final names for all Stretch modes.
 - The oscillator tuner: sends voltages, hears the oscillator through any audio input, and builds a per-voice tuning table for the whole CV chain.
 
 ## Performance and control (milestone 5)
 
+- Named places on the Timeline, to jump to.
 - MIDI mapping of any parameter, with takeover modes so a knob does not make a value jump.
 - Launching clips from pads, with launch velocity scaling the clip's volume, 0–100 %.
 - Cue output and a crossfader.

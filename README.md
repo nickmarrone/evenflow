@@ -2,7 +2,9 @@
 
 A digital audio workstation for composing, performing and recording, with deep modulation and first-class eurorack and MIDI integration. Written in C++20; Linux first, with Windows and macOS following.
 
-Evenflow is at an early stage: milestone 1 ("first sound from the Grid") is nearly done. The [manual](docs/manual/README.md) goes from building it to a playing, saved Project, and describes everything it can do so far.
+Evenflow is at an early stage: milestones 1 and 2 are done: it plays audio and MIDI clips from a Grid, with a mixer, plugins, effects, Modulators and CV. The [manual](docs/manual/README.md) goes from building it to a playing, saved Project, and describes everything it can do so far.
+
+![Evenflow playing a Scene](docs/manual/pictures/window-song.png)
 
 For how it is designed, see the [behaviour spec](docs/spec/README.md), the [roadmap](docs/spec/roadmap.md), the [design decisions](docs/adr/) and the [glossary](GLOSSARY.md).
 

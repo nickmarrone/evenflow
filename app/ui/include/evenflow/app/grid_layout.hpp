@@ -6,41 +6,50 @@
 
 namespace evenflow::app::grid_layout {
 
-// The geometry the Grid and the mixer strips share (UI-1): a column per
-// track, `column_width` wide with `gap` between, starting `margin` from the
-// left, and a row per Scene. Positions are in pixels in the scrolled content,
-// which the views draw with an offset; none of it needs a window, so it is
-// tested on its own.
+// Heights of the Grid (UI-50), a row per Scene, and how what is in it scrolls. In
+// points; none of it needs a window, so it is tested on its own. Across it, see
+// grid_columns.hpp.
 
-inline constexpr int margin = 8;
-inline constexpr int column_width = 170;
-inline constexpr int gap = 3;
-inline constexpr int slot_height = 30;
-inline constexpr int scrollbar_width = 12;
-// The pane at the right that does not scroll sideways: the Scene launch
-// controls in the Grid, and Main's strip under them. Main and the Scenes stay
-// reachable however many tracks there are.
-inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
+inline constexpr int overview_y = 6; // the strip of all tracks
+inline constexpr int overview_height = 28;
+inline constexpr int head_y = 40; // the names of the tracks
+inline constexpr int gap = 2;
+inline constexpr int scrollbar_width = 10;
 
-// Where a track's column starts, and how wide the content of `tracks` columns
-// is.
-[[nodiscard]] constexpr int column_x(std::size_t track) noexcept
-{
-    return margin + static_cast<int>(track) * (column_width + gap);
-}
-[[nodiscard]] constexpr int content_width(std::size_t tracks) noexcept
-{
-    return margin + static_cast<int>(tracks) * (column_width + gap);
-}
+// What is larger in the one layout of the window than in the other (UI-51, UI-100).
+struct GridSizes {
+    int head_height = 0;
+    int waiting_height = 0; // the row that says what each track's Next Action does (UI-101)
+    int slot_height = 0;
+    int scenes_width = 0;
+    int column = 0;            // the least width of a track,
+    int returns_column = 0;    // and of a Return and Main
+    int next_change_width = 0; // the panel under the names of the Returns
+    [[nodiscard]] constexpr int slots_y() const { return head_y + head_height + waiting_height; }
+    friend bool operator==(const GridSizes&, const GridSizes&) = default;
+};
+inline constexpr GridSizes build_sizes{.head_height = 30,
+                                       .slot_height = 24,
+                                       .scenes_width = 124,
+                                       .column = 86,
+                                       .returns_column = 86,
+                                       .next_change_width = 262};
+inline constexpr GridSizes perform_sizes{.head_height = 38,
+                                         .waiting_height = 44,
+                                         .slot_height = 42,
+                                         .scenes_width = 146,
+                                         .column = 116,
+                                         .returns_column = 94,
+                                         .next_change_width = 290};
 
-// The same for a Scene's row.
-[[nodiscard]] constexpr int row_y(std::size_t scene) noexcept
+// Where a Scene's row starts under those, and how high all are, with Slots this high.
+[[nodiscard]] constexpr int row_y(std::size_t scene, int slot_height) noexcept
 {
     return gap + static_cast<int>(scene) * (slot_height + gap);
 }
-[[nodiscard]] constexpr int content_height(std::size_t scenes) noexcept
+[[nodiscard]] constexpr int content_height(std::size_t scenes, int slot_height) noexcept
 {
-    return gap + static_cast<int>(scenes) * (slot_height + gap) + margin;
+    return gap + static_cast<int>(scenes) * (slot_height + gap);
 }
 
 // How far a view `size` wide can be scrolled over content `content` wide: not
@@ -69,21 +78,9 @@ inline constexpr int side_width = margin + column_width + scrollbar_width + 2;
     return position;
 }
 
-// The column or row under `offset` (content pixels), if it is inside one and
-// not in a gap or margin.
-[[nodiscard]] constexpr std::optional<std::size_t> column_at(int offset, std::size_t count) noexcept
-{
-    const int from = offset - margin;
-    if (from < 0) {
-        return std::nullopt;
-    }
-    const auto index = static_cast<std::size_t>(from / (column_width + gap));
-    if (index >= count || from % (column_width + gap) >= column_width) {
-        return std::nullopt;
-    }
-    return index;
-}
-[[nodiscard]] constexpr std::optional<std::size_t> row_at(int offset, std::size_t count) noexcept
+// The row under `offset` (content pixels), if it is inside one and not in a gap.
+[[nodiscard]] constexpr std::optional<std::size_t> row_at(int offset, std::size_t count,
+                                                          int slot_height) noexcept
 {
     const int from = offset - gap;
     if (from < 0) {
@@ -105,25 +102,10 @@ struct ColumnPoint {
 
     bool operator==(const ColumnPoint&) const = default;
 };
-// Nothing after the last column, or without any.
-[[nodiscard]] constexpr std::optional<ColumnPoint> column_point(int offset,
-                                                                std::size_t count) noexcept
-{
-    const int from = offset < margin ? 0 : offset - margin;
-    const auto column = static_cast<std::size_t>(from / (column_width + gap));
-    if (column >= count) {
-        return std::nullopt;
-    }
-    const int within = from % (column_width + gap);
-    constexpr int edge = column_width / 4;
-    return ColumnPoint{column, within < edge                   ? ColumnPart::left_edge
-                               : within >= column_width - edge ? ColumnPart::right_edge
-                                                               : ColumnPart::middle};
-}
-
 // Where a Scene dragged to `offset` goes: the position of the row nearest it,
 // at the ends for an offset outside them. Zero when there are none.
-[[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count) noexcept
+[[nodiscard]] constexpr std::size_t row_drop_index(int offset, std::size_t count,
+                                                 int slot_height) noexcept
 {
     if (count == 0 || offset < gap) {
         return 0;

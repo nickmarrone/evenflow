@@ -45,6 +45,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | GRID-46 | `engine/scene_tempo_test.cpp`, `app/grid_model_test.cpp`, `ui/main_window_test.cpp` |
 | GRID-47 | `engine/scene_tempo_test.cpp` |
 | TR-13 | `engine/scene_tempo_test.cpp`, `engine/metronome_test.cpp` |
+| TR-14 | `engine/stop_all_sound_test.cpp`, `ui/transport_bar_test.cpp` |
 | GRID-50 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |
 | GRID-51 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |
 | GRID-52 | `engine/nudge_test.cpp`, `ui/clip_view_test.cpp` |
@@ -82,6 +83,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | SEND-6 | `engine/return_playback_test.cpp`, `engine/solo_playback_test.cpp`, `engine/track_input_playback_test.cpp` |
 | SEND-7 | `engine/return_playback_test.cpp`, `plugins/send_latency_test.cpp` |
 | SIG-5 | `engine/effect_node_test.cpp`, `engine/return_playback_test.cpp`, `plugins/chain_test.cpp` |
+| SIG-6 | `engine/clear_sound_test.cpp`, `plugins/instrument_playback_test.cpp`, `ui/chain_view_test.cpp` |
 | MIX-10 | `engine/solo_playback_test.cpp`, `engine/track_input_playback_test.cpp`, `engine/track_output_playback_test.cpp` |
 | MIX-11 | `engine/solo_playback_test.cpp` |
 | MIX-12 | `plugins/plugin_sidechain_test.cpp` |
@@ -255,6 +257,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | RVB-5 | `engine/reverb_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | RVB-6 | `engine/reverb_effect_test.cpp`, `ui/chain_view_test.cpp` |
 | RVB-7 | `engine/reverb_effect_test.cpp` |
+| RVB-9 | `engine/reverb_effect_test.cpp` |
 
 ## Project, window and performance
 
@@ -271,7 +274,8 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | UI-35 | `engine/next_action_test.cpp`, `ui/grid_view_test.cpp`, `ui/clip_view_test.cpp` |
 | UI-36 | `ui/clip_view_test.cpp`, `ui/main_window_test.cpp` |
 | UI-37 | `app/modulation_model_test.cpp`, `app/follower_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| UI-38 | `app/window_controls_test.cpp`, with [the list of controls](../../../tests/ui/controls.md); by eye |
+| UI-39 | `app/crash_handler_test.cpp`, `app/crash_report_test.cpp`, `ui/report_window_test.cpp` |
+| UI-40 | `app/crash_report_test.cpp`, `ui/report_window_test.cpp` |
 | PERF-4 | The benchmark `grouped-mix` |
 | PERF-5 | The benchmark `voice-modulators` |
 | PERF-6 | The benchmark `effects` |

@@ -46,7 +46,7 @@ public:
         // or nothing if the user cancelled.
         std::function<void(std::function<void(std::optional<std::filesystem::path>)> reply)>
             choose_folder;
-        // Says why a save failed: in the status area, not a dialog (UI-22).
+        // Says why a save failed: in the status bar, not a dialog (UI-22).
         std::function<void(const std::string& message)> report_error;
         // Asks whether to save over the older document the Project was
         // migrated from (`from_version`), which an older Evenflow could not

@@ -23,6 +23,8 @@ add_executable(evenflow_tests
     app/clipboard_test.cpp
     app/presets_model_test.cpp
     app/macro_model_test.cpp
+    app/perform_model_test.cpp
+    app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp
@@ -30,9 +32,12 @@ add_executable(evenflow_tests
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
     app/engine_hand_over_test.cpp
+    app/grid_columns_test.cpp
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/history_model_test.cpp
+    app/look_test.cpp
+    app/window_frame_test.cpp
     app/main_chain_test.cpp
     app/media_relink_test.cpp
     app/meter_model_test.cpp
@@ -40,6 +45,7 @@ add_executable(evenflow_tests
     app/midi_port_settings_model_test.cpp
     app/midi_port_settings_test.cpp
     app/control_modulation_test.cpp
+    app/crash_report_test.cpp
     app/mixer_model_test.cpp
     app/envelope_model_test.cpp
     app/random_model_test.cpp
@@ -50,6 +56,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/parameter_panel_model_test.cpp
+    app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp
     app/plugin_catalog_test.cpp
     app/plugin_editors_model_test.cpp
@@ -65,12 +72,20 @@ add_executable(evenflow_tests
     app/sidechain_model_test.cpp
     app/plugin_state_session_test.cpp
     app/status_model_test.cpp
+    app/edit_lock_test.cpp
+    app/find_test.cpp
+    app/slot_state_test.cpp
+    app/status_text_test.cpp
+    app/strip_layout_test.cpp
+    app/chain_layout_test.cpp
+    app/effect_picture_test.cpp
     app/undo_history_test.cpp
     app/undo_test.cpp
     app/unsaved_changes_guard_test.cpp
     app/upkeep_test.cpp
     app/waveform_trace_test.cpp
     app/window_controls_test.cpp
+    app/window_look_test.cpp
     engine/audio_file_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
@@ -114,6 +129,7 @@ add_executable(evenflow_tests
     engine/paste_test.cpp
     engine/built_in_presets_test.cpp
     engine/preset_test.cpp
+    engine/source_tag_test.cpp
     engine/stack_modulator_test.cpp
     engine/instrument_stack_test.cpp
     engine/note_voices_test.cpp
@@ -125,6 +141,9 @@ add_executable(evenflow_tests
     engine/grid_editing_test.cpp
     engine/ipc_test.cpp
     engine/launch_mode_test.cpp
+    engine/stop_all_sound_test.cpp
+    engine/clear_sound_test.cpp
+    engine/perform_controls_test.cpp
     engine/legato_test.cpp
     engine/milestone_1_project_test.cpp
     engine/milestone_2_scenarios_test.cpp
@@ -289,6 +308,16 @@ if(EVENFLOW_WITH_JACK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_app_programs.cmake")
     set_tests_properties(app.programs-beside-executable PROPERTIES LABELS "app;PLG-2;PLG-11")
 
+    # Crashes on purpose, so that the tests can read its report (UI-39).
+    add_executable(evenflow_crash_probe crash_probe/main.cpp)
+    evenflow_target_defaults(evenflow_crash_probe)
+    target_link_libraries(evenflow_crash_probe PRIVATE evenflow::app_crash Threads::Threads)
+    target_sources(evenflow_tests PRIVATE app/crash_handler_test.cpp)
+    target_link_libraries(evenflow_tests PRIVATE evenflow::app_crash)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_CRASH_PROBE="$<TARGET_FILE:evenflow_crash_probe>")
+    add_dependencies(evenflow_tests evenflow_crash_probe)
+
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
@@ -296,15 +325,24 @@ if(EVENFLOW_WITH_JACK)
         ui/clip_view_test.cpp
         ui/desktop.cpp
         ui/explore.cpp
+        ui/find_test.cpp
         ui/grid_view_test.cpp
+        ui/left_panel_test.cpp
         ui/main_window_test.cpp
         ui/mixer_view_test.cpp
+        ui/look_scenarios_test.cpp
+        ui/lock_test.cpp
+        ui/keyboard_test.cpp
+        ui/perform_test.cpp
         ui/modulation_view_test.cpp
+        ui/patch_view_test.cpp
         ui/note_editor_test.cpp
+        ui/parts_sheet_test.cpp
         ui/png_writer.cpp
         ui/project_files_test.cpp
+        ui/report_window_test.cpp
         ui/settings_window_test.cpp
-        ui/status_area_test.cpp
+        ui/status_bar_test.cpp
         ui/transport_bar_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE
@@ -385,7 +423,7 @@ set_tests_properties(third-party.notices PROPERTIES LABELS "third_party")
 
 # Every requirement and acceptance scenario of a milestone must say what checks
 # it in the milestone's coverage.md, and the tests it names must be there.
-foreach(milestone IN ITEMS m1 m2)
+foreach(milestone IN ITEMS m1 m2 look)
     add_test(NAME spec.coverage.${milestone}
         COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             "-DMILESTONE=${milestone}"

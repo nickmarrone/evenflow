@@ -20,7 +20,7 @@ On Linux the tests of plugin editors (PLG-30) open their windows in an Xvfb of t
 
 `ctest --preset debug -L ui` runs the tests of the window (Linux): they start the app on a desktop of its own (Xvfb) and work it with a mouse and a keyboard, without a screen. They skip where Xvfb, libXtst or, for sound, PipeWire is missing. [docs/testing-the-window.md](docs/testing-the-window.md) says how to write one, and how to work the app from a script and take its picture. A new button, menu item, dialog or shortcut needs a test and a row in `tests/ui/controls.md`, which a test holds to the sources.
 
-Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Both compile through ccache. Keep both green. Windows and macOS can only be checked in CI.
+Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build/<preset>/`. CI (`.github/workflows/ci.yml`) runs the `release` workflow on Linux (GCC 14) and the `debug` and `release` workflows on Windows (MSVC) and macOS (Apple clang); `.github/workflows/sanitizers.yml` runs every sanitizer preset on Linux. Both compile through ccache. A change to documents alone (`docs/`, `*.md` but not `tests/ui/controls.md`) runs neither, only `.github/workflows/documents.yml`, which checks the coverage lists and the notices. Keep both green. Windows and macOS can only be checked in CI.
 
 ## Benchmarks
 
@@ -51,6 +51,7 @@ Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the
 - `engine/`: the `evenflow::engine` library: everything that makes sound. Public headers in `engine/include/evenflow/engine/`. It never depends on JUCE ([ADR 0004](docs/adr/0004-cpp-juce-with-independent-engine.md)); the CTest `engine.without-juce` fails if it links or includes JUCE.
 - `engine/kernels/`: the `evenflow::kernels` library: vectorised loops over spectra, called by the copy of Rubber Band that we build ([ADR 0015](docs/adr/0015-changed-copy-of-rubber-band.md)). It depends on nothing. Our versions of Rubber Band's files are in `cmake/rubberband/`; after an update of Rubber Band, configuring says which of them to bring up to date.
 - `app/`: the application. The only place JUCE may be used. `app/jack/` is the JACK client (`evenflow::app_jack`, Linux): it talks to libjack directly ([ADR 0011](docs/adr/0011-jack-through-libjack.md)) and stays JUCE-free so the test runner can link it.
+- `app/crash/`: writes a report when the app crashes (`evenflow::app_crash`, Linux, JUCE-free). In the handler only async-signal-safe calls: [docs/crash-reports.md](docs/crash-reports.md).
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
 - `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-7).
 - `tests/test_plugins/`: test-only CLAP and VST3 plugins (recorder instrument, recorder effect, latent effect, instrument with several outputs, crash-on-command), written against the CLAP headers and VST3 SDK and built only with the tests, plus the glue that loads them. A plugin writes what it receives to the file named by `EVENFLOW_TEST_PLUGIN_LOG`; the format is documented in `tests/test_plugins/common/recorder_log.hpp`. Plugin tests carry the tags `[test_plugins]` and `[TEST-5]`.
@@ -65,7 +66,7 @@ Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the
 
 ## Tests
 
-Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. [docs/spec/m1/coverage.md](docs/spec/m1/coverage.md) and [docs/spec/m2/coverage.md](docs/spec/m2/coverage.md) name what checks each requirement; the CTests `spec.coverage.m1` and `spec.coverage.m2` fail if one has no row there, or if a file it names no longer has a test with that tag. Engine tests run without a window or audio device.
+Work test-first: write the failing test, watch it fail, then make it pass. Tag each `TEST_CASE` with the requirement ids it covers and its area, e.g. `[engine][RT-1]`; tags become CTest labels. [docs/spec/m1/coverage.md](docs/spec/m1/coverage.md) and [docs/spec/m2/coverage.md](docs/spec/m2/coverage.md) name what checks each requirement, as does [docs/spec/look/coverage.md](docs/spec/look/coverage.md) for the new look; the CTests `spec.coverage.m1`, `spec.coverage.m2` and `spec.coverage.look` fail if one has no row there, or if a file it names no longer has a test with that tag. Engine tests run without a window or audio device.
 
 ## Cleanroom
 

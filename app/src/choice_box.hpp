@@ -13,7 +13,7 @@ namespace evenflow::app {
 // what the model has. A ComboBox tells of a choice a moment after the user made
 // it. A view that refreshed itself in that moment would put the old choice back,
 // and the user's would be lost; follow() leaves such a choice alone.
-class ChoiceBox final : public juce::ComboBox {
+class ChoiceBox : public juce::ComboBox {
 public:
     ChoiceBox()
     {
@@ -43,6 +43,20 @@ public:
             setText(text, juce::dontSendNotification);
             shown_ = getSelectedId();
         }
+    }
+
+    // Marks that what it names is not there, such as an output that was unplugged.
+    void show_missing(bool missing)
+    {
+        if (missing != is_missing(*this)) {
+            getProperties().set(missing_property, missing);
+            lookAndFeelChanged(); // the text makes room for the sign
+            repaint();
+        }
+    }
+    [[nodiscard]] static bool is_missing(const juce::ComboBox& box)
+    {
+        return static_cast<bool>(box.getProperties()[missing_property]);
     }
 
     void showPopup() override
@@ -93,6 +107,8 @@ public:
     }
 
 private:
+    static constexpr const char* missing_property = "missing";
+
     [[nodiscard]] bool is_choosing() const
     {
         return (isPopupActive() && !opening_) || getSelectedId() != shown_;

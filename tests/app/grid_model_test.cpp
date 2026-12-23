@@ -8,6 +8,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/undo_history.hpp>
+#include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project.hpp>
@@ -297,6 +298,45 @@ TEST_CASE("A Scene's launch control launches its row and stops tracks with an em
     grid.launch_scene(1);
     (void)renderer.render(1000);
     CHECK_FALSE(grid.slot(0, 0).playing);
+    CHECK(grid.slot(1, 1).playing);
+}
+
+TEST_CASE("What launching a Scene does to each track is said before", "[app][UI-86][GRID-10][GRID-40]")
+{
+    App app;
+    (void)evenflow::test::add_unity_track(app.project, "Audio 2");
+    (void)evenflow::test::add_unity_track(app.project, "Audio 3");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const auto file =
+        app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(48000, 0.5f)}));
+    for (const auto& [track, scene] : {std::pair{0, 0}, {1, 0}, {1, 1}}) {
+        REQUIRE(grid.import_file(static_cast<std::size_t>(track), static_cast<std::size_t>(scene),
+                                 file)
+                    .empty());
+    }
+    grid.rename_clip(1, 1, "Second");
+    using Does = GridModel::SceneEffect::Does;
+    using Effects = std::vector<GridModel::SceneEffect>;
+    CHECK(grid.scene_effects(0)
+          == Effects{{.track = 0, .does = Does::starts, .clip = "level"},
+                     {.track = 1, .does = Does::starts, .clip = "level"},
+                     {.track = 2, .does = Does::stays_silent}});
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch_scene(0);
+    (void)renderer.render(640);
+    CHECK(grid.scene_effects(1)
+          == Effects{{.track = 0, .does = Does::stops, .now = "level"},
+                     {.track = 1, .does = Does::starts, .clip = "Second", .now = "level"},
+                     {.track = 2, .does = Does::stays_silent}});
+    grid.set_stop_mark(0, 1, false);
+    CHECK(grid.scene_effects(1)[0].does == Does::plays_on);
+
+    // As it says, so it is.
+    grid.launch_scene(1);
+    (void)renderer.render(1000);
+    CHECK(grid.slot(0, 0).playing);
     CHECK(grid.slot(1, 1).playing);
 }
 
@@ -796,7 +836,7 @@ TEST_CASE("Folding a Group changes nothing that is heard", "[app][GRP-5]")
 }
 
 TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops them",
-          "[app][GRP-6][UI-20]")
+          "[app][GRP-6][UI-20][UI-73]")
 {
     using Kind = GridModel::Selection::Kind;
     Grouped rig;
@@ -828,6 +868,8 @@ TEST_CASE("A Group's Slot stands for those of its tracks, and launches and stops
     CHECK(grid.slot(hat, 0).playing);
     CHECK(grid.slot(drums, 0).playing);
     CHECK(grid.slot(hats, 0).playing);
+    CHECK(grid.slot(drums, 0).name == "2 of 2 on"); // UI-73
+    CHECK(grid.slot(hats, 0).name == "1 of 1 on");
     CHECK_FALSE(grid.slot(drums, 1).playing);
 
     // An empty Slot among them stops its track, as a Scene does.
@@ -1372,4 +1414,119 @@ TEST_CASE("A Scene that starts gives the Project its tempo, without an undo step
     CHECK(grid.project_tempo().bpm() == 90.5);
     CHECK(rig.app.engine.transport().state().tempo.bpm() == 90.5);
     CHECK(rig.app.engine.transport().state().meter.signature.numerator == 3);
+}
+
+TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-74]")
+{
+    App app;
+    const TrackId second = app.project.add_midi_track("Bass");
+    const TrackId third = app.project.add_midi_track("Keys");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const std::size_t bass = grid.track_position(second).value();
+    const std::size_t keys = grid.track_position(third).value();
+    for (const std::size_t track : {bass, keys}) {
+        for (const std::size_t scene : {0U, 1U}) {
+            REQUIRE(grid.create_midi_clip(track, scene).empty());
+        }
+    }
+    grid.rename_clip(bass, 1, "Walk");
+    grid.rename_clip(keys, 1, "Stabs");
+    CHECK_FALSE(grid.next_change().has_value());
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch_scene(0);
+    (void)renderer.render(24'000); // a beat
+    CHECK_FALSE(grid.next_change().has_value());
+    CHECK(grid.slot(bass, 0).pending_left.empty());
+
+    // The soonest counts, and how many come with it.
+    grid.set_launch_quantization({.grid = QuantizationGrid::two_bars});
+    grid.launch(keys, 1);
+    (void)renderer.render(24'000);
+    CHECK(grid.slot(keys, 1).pending_left == "1.2.0");
+    auto next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == keys);
+    CHECK(next->what == "Stabs");
+    CHECK(next->left == "1.2.0");
+    CHECK(next->others == 0);
+
+    grid.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    grid.launch(bass, 1);
+    (void)renderer.render(6'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == bass);
+    CHECK(next->what == "Walk");
+    CHECK(next->left == "0.1.3");
+    grid.stop(keys);
+    (void)renderer.render(6'000);
+    next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->track == bass);
+    CHECK(next->others == 1);
+    CHECK(grid.slot(keys, 0).stop_left == "0.1.2");
+    CHECK(grid.slot(keys, 1).pending_left.empty());
+
+    grid.cancel_launches();
+    (void)renderer.render(64);
+    CHECK_FALSE(grid.next_change().has_value());
+
+    // One that is switched off says so.
+    CHECK(grid.slot(bass, 0).active);
+    app.project.set_midi_clip_active(second, 0, false);
+    CHECK_FALSE(grid.slot(bass, 0).active);
+}
+
+TEST_CASE("What plays and what comes is told for the next change and for each Next Action",
+          "[app][UI-101][NEXT-7]")
+{
+    namespace engine = evenflow::engine;
+    App app;
+    const TrackId id = app.project.add_midi_track("Bass");
+    ProjectEditor editor(app.project, app.engine);
+    GridModel grid(editor, app.engine);
+    const std::size_t bass = grid.track_position(id).value();
+    for (const std::size_t scene : {0U, 1U}) {
+        REQUIRE(grid.create_midi_clip(bass, scene).empty());
+    }
+    grid.rename_clip(bass, 0, "Root");
+    grid.rename_clip(bass, 1, "Walk");
+    const auto set = [&](engine::NextAction action) {
+        app.project.set_midi_clip_next_action(id, 0, action);
+        app.engine.update(app.project);
+    };
+    grid.set_launch_quantization(engine::LaunchQuantization::none());
+    set({.on = true, .a = {.what = engine::NextChoice::next}, .fixed = true, .times = 1,
+         .length = 8 * 4 * engine::ticks_per_quarter_note});
+    CHECK_FALSE(grid.waiting_action(bass).has_value());
+    CHECK_FALSE(grid.waiting_action(99).has_value());
+
+    OfflineRenderer renderer(app.engine, stereo);
+    grid.launch(bass, 0);
+    (void)renderer.render(24'000); // a beat
+    auto waiting = grid.waiting_action(bass);
+    REQUIRE(waiting.has_value());
+    CHECK(waiting->coming == "Walk");
+    CHECK(waiting->left == "7.3.0");
+    auto next = grid.next_change();
+    REQUIRE(next.has_value());
+    CHECK(next->playing == "Root");
+    CHECK(next->coming == "Walk");
+
+    // By chance until it is told, in the last bar.
+    set({.on = true, .a = {.what = engine::NextChoice::any}, .fixed = true, .times = 1,
+         .length = 8 * 4 * engine::ticks_per_quarter_note});
+    (void)renderer.render(24'000);
+    REQUIRE(grid.waiting_action(bass).has_value());
+    CHECK(grid.waiting_action(bass)->coming == "By chance");
+    (void)renderer.render(28 * 24'000 + 6'000); // into it
+    waiting = grid.waiting_action(bass);
+    REQUIRE(waiting.has_value());
+    CHECK((waiting->coming == "Root" || waiting->coming == "Walk"));
+
+    // With all of them off there is none.
+    grid.set_next_actions(false);
+    CHECK_FALSE(grid.waiting_action(bass).has_value());
 }

@@ -3,6 +3,7 @@
 
 #include <evenflow/app/preset_use.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/control_modulation.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -280,7 +281,7 @@ public:
     struct TouchedView {
         engine::PluginParameterDestination destination;
         std::string name; // "Bass: Gain (Amp)"
-        // A Source is picked, and this can be modulated.
+        // This can be modulated.
         bool mappable = false;
         // As mapped_voices().
         std::string voices;
@@ -326,6 +327,29 @@ public:
         // Click it with click_plugin_parameter().
         std::optional<TouchedView> touched;
     };
+
+    // A Source as the left panel lists it (UI-90).
+    struct SourceItem {
+        engine::ModulationSource source;
+        look::Source kind = look::Source::note;
+        std::string tag;
+        std::string name;
+        bool on = true;
+        std::optional<engine::Colour> colour; // its own
+        std::size_t mappings = 0;
+        std::optional<double> output; // a Modulator's now, -1 to +1
+        std::optional<Target> target; // where a Modulator is
+    };
+    struct SourceGroup {
+        enum class Kind : std::uint8_t { track, notes, project };
+        Kind kind = Kind::project;
+        std::string of;               // the track's name
+        std::optional<Target> target; // what a Modulator added to it goes to
+        std::vector<SourceItem> items;
+    };
+    // The Sources in sight: those of the selected track and its Stacks, those its notes and
+    // voices are, if it has any, and the Project's.
+    [[nodiscard]] std::vector<SourceGroup> source_groups(const View& view) const;
 
     // The LFOs of the Project and of the selected track (the clip's or Slot's
     // track too), and the selected one's Amounts.
@@ -518,24 +542,26 @@ public:
         return engine_.voice_outputs(modulator);
     }
     // The Source the panel lists the Amounts of.
+    // How often a Source was selected, one selected already included, so that its tab
+    // can show (UI-80).
+    [[nodiscard]] std::uint64_t selections() const noexcept { return selections_; }
     void select(const engine::ModulationSource& source)
     {
         selected_ = Picked{session_.generation(), source};
+        ++selections_;
     }
 
     // ---- Macros (MAC-1 to MAC-6) ----------------------------------------------
 
-    // Says which Stacks are open, for the Macros in the view.
-    void set_open_stacks(std::function<std::vector<engine::DeviceId>()> open)
-    {
-        open_stacks_ = std::move(open);
-    }
     // Those that a track's strip shows: of the first Stack in its chain, the ones that
     // move something.
     [[nodiscard]] std::vector<MacroView> strip_macros(engine::TrackId track) const;
+    // All those of one Stack, in order (UI-84); none if the track has no such Stack.
+    [[nodiscard]] std::vector<MacroView> macros_of(engine::TrackId track,
+                                                   engine::DeviceId stack) const;
     // In percent, reset to `default_value`.
     [[nodiscard]] static ControlSpec macro_control(double default_value = 0.0);
-    // Refused while a Range mapping drives it (MOD-5).
+    // Taken over while a Range mapping drives it (MOD-24).
     std::string set_macro_value(engine::MacroId macro, double value, Gesture gesture = {});
     // An empty name is that of its first mapping again.
     std::string rename_macro(engine::MacroId macro, const std::string& name);
@@ -554,15 +580,86 @@ public:
     // Picks the Source of the next mapping, and selects it.
     void start_mapping(const engine::ModulationSource& source);
     void cancel_mapping() noexcept { mapping_.reset(); }
+    // The one picked, if it is still there.
+    [[nodiscard]] std::optional<engine::ModulationSource> waiting() const
+    {
+        return mapping() ? std::optional(mapping_->source) : std::nullopt;
+    }
+    // Its name with where it is, such as "Drums: LFO 1".
+    [[nodiscard]] std::string tag_of(const engine::ModulationSource& source) const;
+    [[nodiscard]] look::Source kind_of(const engine::ModulationSource& source) const;
+    // The track it is on; none for the Project's.
+    [[nodiscard]] std::optional<engine::TrackId>
+    track_owning(const engine::ModulationSource& source) const;
+    [[nodiscard]] std::string name_of(const engine::ModulationSource& source) const;
     // A Source is picked and is still there.
     [[nodiscard]] bool mapping() const;
     // How the Source picked would work there (VOX-5): "Per voice", "Mono", or empty if it has
     // one value for all notes.
     [[nodiscard]] std::string
     mapped_voices(const engine::ModulationDestination& destination) const;
+    // The click on the control of any Destination while mapping, as those below. Ends the
+    // workflow either way.
+    std::string click(const engine::ModulationDestination& destination);
+    // Maps `source` to it at once (UI-96), and leaves the selected Source selected.
+    std::string map(const engine::ModulationSource& source,
+                    const engine::ModulationDestination& destination);
+    // Moves the mapping there, with its settings: a Range goes as far along the way of the
+    // other control (UI-96). Refused as a new one there would be.
+    std::string move_amount(engine::AmountId amount,
+                            const engine::ModulationDestination& destination);
+    // Why it cannot be moved there; empty if it can.
+    [[nodiscard]] std::string move_refusal(engine::AmountId amount,
+                                           const engine::ModulationDestination& destination) const;
+    // The Source selected, if it is still there.
+    [[nodiscard]] std::optional<engine::ModulationSource> selected() const;
+    // What the panel calls a Destination.
+    [[nodiscard]] std::string destination_name(
+        const engine::ModulationDestination& destination) const;
+    // The control of any Destination, wherever its own is in the window.
+    struct ControlView {
+        // Without its track, and without the Device of an effect's setting: "Feedback".
+        std::string name;
+        ControlSpec control;
+        double value = 0.0; // as the control shows it
+        // In the control's units.
+        ControlModulation modulation = {};
+        // What is known of it, for an effect's or a Modulator's setting: it may be a switch
+        // or a list.
+        const engine::EffectSetting* setting = nullptr;
+    };
+    // None if it is not there, or its range is not known, as while its plugin is not loaded.
+    [[nodiscard]] std::optional<ControlView>
+    control(const engine::ModulationDestination& destination) const;
+    // The value of the Destination, in its own units, where its control shows `value`.
+    [[nodiscard]] double own_value(const engine::ModulationDestination& destination,
+                                   double value) const;
+    // Any setting of a Modulator, by its place in engine::modulator_settings(), in its own
+    // units. A rate, a cycle or a length makes it go by that. Taken over while a Range
+    // mapping drives it (MOD-24).
+    std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
+                            Gesture gesture = {});
+    // Why `source` cannot be mapped there; empty if it can.
+    [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
+                                      const engine::ModulationDestination& destination) const;
+    // Every mapping, for the cables of Patch view (UI-94).
+    struct CableView {
+        engine::AmountId amount;
+        engine::ModulationSource source;
+        engine::ModulationDestination destination;
+        look::Source kind = look::Source::note;
+        std::string tag;
+        friend bool operator==(const CableView&, const CableView&) = default;
+    };
+    [[nodiscard]] std::vector<CableView> cables() const;
     // The click on a track's volume while mapping: an Offset from the Source
     // to it. Ends the workflow either way.
     std::string click_track_volume(engine::TrackId track);
+    // A control that a hand has taken over from its Range mapping goes back to it (MOD-25),
+    // or all of them do, if there are any.
+    void release(const engine::ModulationDestination& destination);
+    void release_all();
+    [[nodiscard]] bool holds_any() const;
     // The same for its pan and its mute (MIX-6).
     std::string click_track_pan(engine::TrackId track);
     std::string click_track_mute(engine::TrackId track);
@@ -585,6 +682,9 @@ public:
     // The same for the strength of another mapping, or of one of the Source's own
     // (MOD-7). Refused on a Range mapping, which has none.
     std::string click_amount(engine::AmountId amount);
+    // Maps `source` to the strength of `amount` at once, and leaves the selected Source
+    // selected.
+    std::string map_strength(const engine::ModulationSource& source, engine::AmountId amount);
 
     // Where the parameter panel of a plugin gets its parameters, sends its values
     // and maps (PLG-20). The model must outlive it.
@@ -598,8 +698,8 @@ public:
     // Refused if the Destination has another Range mapping (MOD-5), or is the
     // parameter of a plugin that is not loaded: its range is not known.
     std::string set_mode(engine::AmountId amount, engine::ModulationMode mode);
-    // An Offset's strength, clamped to -1 to +1. Refused while a Range mapping
-    // drives it (MOD-5).
+    // An Offset's strength, clamped to -1 to +1. Taken over while a Range
+    // mapping drives it (MOD-24).
     std::string set_strength(engine::AmountId amount, double strength, Gesture gesture = {});
     // A Range mapping's ends, as values of their controls, held to what those
     // reach. Refused, too, for a plugin that is not loaded.
@@ -668,16 +768,11 @@ public:
 private:
     engine::ModulatorId with_default(engine::ModulatorId added);
     DefaultPreset default_preset_;
-    // The Stacks whose Macros and Modulators are in the view: those on the way to the
-    // chain shown, or else those in the track's own chain.
-    [[nodiscard]] std::vector<const engine::StackDevice*>
-    stacks_listed(const engine::Track& track) const;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
                                        const engine::StackDevice& stack, std::size_t place) const;
     template <class Change>
-    std::string change_macro(engine::MacroId macro, std::string name, Gesture gesture,
+    std::string change_macro(engine::MacroId macro, EditName name, Gesture gesture,
                              Delivery delivery, Change&& change);
-    std::function<std::vector<engine::DeviceId>()> open_stacks_;
 
     struct Picked {
         std::uint64_t project = 0;
@@ -687,25 +782,26 @@ private:
     // Makes `name` of what `change` does to the Modulator, if it does anything.
     template <class Change>
     std::string change_modulator(const Target& target, engine::ModulatorId modulator,
-                                 std::string name, Gesture gesture, Change&& change);
+                                 EditName name, Gesture gesture, Change&& change,
+                                 std::optional<std::size_t> setting = std::nullopt);
     // The same for what it does to its envelope's settings.
     template <class Change>
     std::string change_envelope(const Target& target, engine::ModulatorId envelope,
-                                std::string name, Gesture gesture, Change&& change);
+                                EditName name, Gesture gesture, Change&& change);
     // The same for what it does to its step sequencer's settings.
     template <class Change>
     std::string change_sequencer(const Target& target, engine::ModulatorId sequencer,
-                                 std::string name, Gesture gesture, Change&& change);
+                                 EditName name, Gesture gesture, Change&& change);
     template <class Change>
     std::string change_random(const Target& target, engine::ModulatorId random,
-                              std::string name, Gesture gesture, Change&& change);
+                              EditName name, Gesture gesture, Change&& change);
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;
     // The same for what it does to its LFO's settings.
     template <class Change>
-    std::string change_lfo(const Target& target, engine::ModulatorId lfo, std::string name,
+    std::string change_lfo(const Target& target, engine::ModulatorId lfo, EditName name,
                            Gesture gesture, Change&& change);
     // The target's Modulators; null if it is gone.
     [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
@@ -716,9 +812,6 @@ private:
     // Changes one end of a Range mapping.
     std::string set_end(engine::AmountId amount, double engine::ModulationAmount::*end,
                         double value, Gesture gesture);
-    // What the panel calls a Destination.
-    [[nodiscard]] std::string destination_name(
-        const engine::ModulationDestination& destination) const;
     // How far a Destination goes, its control, and where that is now. One that
     // is in the Project; nullopt for the parameter of a plugin that is not loaded,
     // which alone knows.
@@ -736,12 +829,13 @@ private:
     std::string map_to(const engine::ModulationDestination& destination, const char* gone);
     // ProjectEditor::edit(), but what throws becomes a message.
     template <class Make>
-    std::string edit(std::string name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
+    std::string edit(EditName name, Make&& make, Gesture gesture = {}, Delivery delivery = {});
 
     ProjectSession& session_;
     engine::Engine& engine_;
     CvSpanSource cv_span_;
     std::optional<Picked> selected_;
+    std::uint64_t selections_ = 0;
     std::optional<Picked> mapping_;
 };
 

@@ -5,7 +5,9 @@
 
 #include "../engine/wav_writer.hpp"
 
+#include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/plugin_catalog.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -112,6 +114,48 @@ TEST_CASE("The modulation area shows the selected track's LFOs", "[app][UI-5][LF
     rig.session.grid().select_track(rig.second);
     CHECK(rig.modulation.view().lfos.empty());
     CHECK_FALSE(rig.modulation.view().selected);
+}
+
+TEST_CASE("The Sources are listed by group, with their tags and how much they move",
+          "[app][UI-90][MOD-23]")
+{
+    using Kind = ModulationModel::SourceGroup::Kind;
+    Rig rig;
+    const auto groups = [&rig] { return rig.modulation.source_groups(rig.modulation.view()); };
+    REQUIRE(rig.modulation.add_lfo(rig.the_project()).empty());
+    rig.map_volume(rig.second);
+    REQUIRE(rig.modulation.add_envelope(rig.target(rig.first)).empty());
+
+    // An Audio Track has no notes.
+    auto shown = groups();
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[0].kind == Kind::track);
+    CHECK(shown[0].of == "Drums");
+    CHECK(shown[0].target == rig.target(rig.first));
+    REQUIRE(shown[0].items.size() == 2);
+    CHECK(shown[0].items[0].tag == "L2");
+    CHECK(shown[0].items[0].name == "LFO 1");
+    CHECK(shown[0].items[0].mappings == 1);
+    CHECK(shown[0].items[1].tag == "E1");
+    CHECK(shown[0].items[1].mappings == 0);
+    CHECK(shown[1].kind == Kind::project);
+    REQUIRE(shown[1].items.size() == 1);
+    CHECK(shown[1].items[0].tag == "L1");
+
+    const std::size_t midi = rig.session.grid().add_midi_track();
+    rig.session.grid().select_track(midi);
+    shown = groups();
+    REQUIRE(shown.size() == 3);
+    CHECK(shown[0].items.empty());
+    CHECK(shown[1].kind == Kind::notes);
+    REQUIRE(shown[1].items.size() == 3);
+    CHECK(shown[1].items[0].tag == "N1");
+    CHECK(shown[1].items[2].tag == "N3");
+
+    rig.session.grid().clear_selection();
+    shown = groups();
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].kind == Kind::project);
 }
 
 TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app][MOD-10][UI-5]")
@@ -815,6 +859,53 @@ TEST_CASE("A unipolar mapping covers one side of the control as a Range mapping,
     CHECK(rig.amounts()[0].curve == 0.5);
 }
 
+TEST_CASE("A Source is mapped straight to a Destination, and the mapping taken to another",
+          "[app][UI-94][UI-96][PRJ-30]")
+{
+    using evenflow::engine::TrackPanDestination;
+    Rig rig;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    const ModulationSource selected = *rig.modulation.view().selected;
+    const ModulationDestination volume = TrackVolumeDestination{rig.id(rig.second)};
+    const ModulationDestination pan = TrackPanDestination{rig.id(rig.second)};
+
+    REQUIRE(rig.modulation.map(lfo, volume).empty());
+    CHECK(rig.modulation.view().selected == selected);
+    CHECK_FALSE(rig.modulation.mapping());
+    const auto cables = rig.modulation.cables();
+    REQUIRE(cables.size() == 1);
+    CHECK(cables[0].tag == "L1");
+    CHECK(cables[0].source == ModulationSource{lfo});
+    CHECK(cables[0].destination == volume);
+
+    const auto amount = cables[0].amount;
+    REQUIRE(rig.modulation.set_strength(amount, -0.75).empty());
+    REQUIRE(rig.modulation.move_amount(amount, pan).empty());
+    CHECK(rig.session.history().undo_name() == "Move Mapping");
+    CHECK(rig.amounts().at(0).destination == pan);
+    CHECK(rig.amounts().at(0).strength == -0.75);
+    REQUIRE(rig.session.undo());
+    CHECK(rig.amounts().at(0).destination == volume);
+
+    // A Range over the lower half of the fader's way is one over the left half of the pan's.
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_minimum(amount, -1000.0).empty()); // silence
+    REQUIRE(rig.modulation.set_maximum(amount, evenflow::engine::volume_db_at(0.5)).empty());
+    REQUIRE(rig.modulation.move_amount(amount, pan).empty());
+    CHECK(rig.amounts().at(0).minimum == Approx(-1.0));
+    CHECK(rig.amounts().at(0).maximum == Approx(0.0).margin(0.02));
+
+    // What cannot be mapped cannot be moved there either.
+    const evenflow::engine::ModulatorSettingDestination own{
+        lfo, ModulationModel::setting_index(LfoSetting::shape)};
+    CHECK_FALSE(rig.modulation.refusal(lfo, own).empty());
+    CHECK_FALSE(rig.modulation.map(lfo, own).empty());
+    CHECK_FALSE(rig.modulation.move_amount(amount, own).empty());
+    CHECK(rig.amounts().size() == 1);
+}
+
 TEST_CASE("A second Range mapping on one parameter is refused", "[app][MOD-5][UI-5]")
 {
     Rig rig;
@@ -862,8 +953,74 @@ TEST_CASE("A Range mapping of a CV level is in volts, across the output's span",
     CHECK(rig.amounts()[0].strength == Approx(0.3));
 }
 
-TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved",
-          "[app][MOD-5][MOD-6][MIX-1]")
+TEST_CASE("Feedback above 100 % that a Range sets is turned down at once, and given back",
+          "[app][MOD-24][MOD-25][PRJ-30]")
+{
+    using evenflow::engine::DelaySetting;
+    Rig rig;
+    const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
+    OfflineRenderer renderer(rig.engine, stereo);
+    const auto track = rig.id(rig.first);
+    const PluginCatalog catalog;
+    ChainModel chain(rig.session, rig.engine, catalog);
+    const ChainModel::Target target{rig.session.generation(), track};
+    REQUIRE(chain.add_effect(target, evenflow::engine::EffectKind::delay).empty());
+    const auto device = chain.view().effects.at(0).id;
+    REQUIRE(rig.modulation.add_lfo(rig.target(rig.first)).empty());
+    rig.modulation.start_mapping(*rig.modulation.view().selected);
+    REQUIRE(rig.modulation.click_effect_setting(device, DelaySetting::feedback).empty());
+    const auto amount = rig.amounts().back().id;
+    REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
+    REQUIRE(rig.modulation.set_minimum(amount, 110.0).empty());
+    REQUIRE(rig.modulation.set_maximum(amount, 110.0).empty());
+    rig.now += ModulationModel::drag_interval;
+    rig.session.editor().poll();
+    (void)renderer.render(4800);
+    const auto feedback = [&] {
+        return chain.view().effects.at(0).settings.at(DelaySetting::feedback);
+    };
+    const auto in_project = [&] {
+        return rig.session.project().track(track).device<evenflow::engine::EffectDevice>(device)->values[DelaySetting::feedback];
+    };
+    const double before = in_project();
+    CHECK(feedback().value == Approx(110.0)); // where it is, not where the Project has it
+    const auto step = rig.session.history().undo_name();
+
+    REQUIRE(chain.set_effect_setting(target, device, DelaySetting::feedback, 40.0).empty());
+    CHECK(feedback().value == Approx(40.0));
+    (void)renderer.render(4800);
+    CHECK(feedback().modulation.now.value() == Approx(40.0));
+    // Stopping, and an edit elsewhere, leave it held; and undo knows nothing of it.
+    (void)rig.engine.transport().stop();
+    CHECK(rig.session.history().undo_name() == step);
+    REQUIRE(rig.session.mixer().set_volume_db(rig.second, -3.0).empty());
+    (void)renderer.render(4800);
+    CHECK(feedback().modulation.now.value() == Approx(40.0));
+
+    rig.modulation.release_all();
+    CHECK_FALSE(rig.modulation.holds_any());
+    (void)renderer.render(4800); // 100 ms
+    CHECK(feedback().modulation.now.value() == Approx(110.0));
+
+    // It ends with its mapping, and with the Project.
+    REQUIRE(chain.set_effect_setting(target, device, DelaySetting::feedback, 40.0).empty());
+    REQUIRE(rig.modulation.remove_amount(amount).empty());
+    CHECK_FALSE(rig.modulation.holds_any());
+    CHECK(in_project() == before);
+    REQUIRE(rig.session.undo());
+    CHECK_FALSE(rig.modulation.holds_any());
+    REQUIRE(chain.set_effect_setting(target, device, DelaySetting::feedback, 40.0).empty());
+    CHECK(rig.modulation.holds_any());
+    rig.session.save_as(rig.scratch.path() / "Song");
+    CHECK(rig.modulation.holds_any());
+    CHECK(rig.session.project().track(track).device<evenflow::engine::EffectDevice>(device)->values[DelaySetting::feedback]
+          == before);
+    rig.session.open(rig.scratch.path() / "Song");
+    CHECK_FALSE(rig.modulation.holds_any());
+}
+
+TEST_CASE("A volume with a Range mapping is shown as driven, and moving it takes it over",
+          "[app][MOD-5][MOD-6][MOD-24][MOD-25][MIX-1]")
 {
     Rig rig;
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
@@ -878,13 +1035,20 @@ TEST_CASE("A volume with a Range mapping is shown as driven and cannot be moved"
 
     CHECK(mixer.strip(rig.first).volume_modulation.driven);
     CHECK_FALSE(mixer.strip(rig.first).volume_modulation.modulated); // the two marks are apart
-    CHECK(mixer.set_volume_db(rig.first, 0.0) == "A Range mapping sets that.");
+    CHECK(mixer.set_volume_db(rig.first, 0.0).empty());
+    CHECK(mixer.strip(rig.first).volume_modulation.held);
+    CHECK(mixer.strip(rig.first).volume_modulation.shown(-6.0) == 0.0);
+    CHECK(rig.modulation.holds_any());
+    // No edit of the Project, and no undo step.
     CHECK(mixer.strip(rig.first).volume_db == -6.0);
     CHECK(rig.session.history().undo_name() == "Change Mapping Range");
     CHECK(mixer.set_volume_db(rig.second, 0.0).empty()); // the others move
     CHECK(mixer.strip(rig.second).volume_db == 0.0);
     rig.now += ModulationModel::drag_interval;
     rig.session.editor().poll();
+    (void)renderer.render(4800);
+    CHECK(mixer.strip(rig.first).volume_modulation.now.value() == Approx(0.0).margin(1e-9));
+    rig.modulation.release(TrackVolumeDestination{rig.id(rig.first)});
     (void)renderer.render(4800);
     CHECK(mixer.strip(rig.first).volume_modulation.now.value() == Approx(-20.0));
 
@@ -983,7 +1147,8 @@ TEST_CASE("An LFO is mapped to a Send, which shows the level it has now",
     const auto send = mixer.strip(rig.first).sends[0];
     CHECK(send.modulation.driven);
     CHECK(send.modulation.now.value() == Approx(-6.0).margin(0.01));
-    CHECK(mixer.set_send_level(rig.first, room, 0.0) == "A Range mapping sets that.");
+    CHECK(mixer.set_send_level(rig.first, room, 0.0).empty());
+    CHECK(mixer.strip(rig.first).sends[0].modulation.shown(-20.0) == 0.0);
     CHECK(mixer.strip(rig.first).sends[0].level_db == -20.0);
 
     rig.modulation.start_mapping(lfo);
@@ -1037,8 +1202,8 @@ TEST_CASE("A modulated pan and mute show what they are now, and stay while drive
     CHECK(mixer.strip(rig.first).mute);
     REQUIRE(rig.modulation.set_mode(rig.amounts()[0].id, ModulationMode::range).empty());
     REQUIRE(rig.modulation.set_mode(rig.amounts()[1].id, ModulationMode::range).empty());
-    CHECK(mixer.set_pan(rig.first, -1.0) == "A Range mapping sets that.");
-    CHECK(mixer.set_mute(rig.first, false) == "A Range mapping sets that.");
+    CHECK(mixer.set_pan(rig.first, -1.0).empty());
+    CHECK(mixer.set_mute(rig.first, false).empty());
     strip = mixer.strip(rig.first);
     CHECK(strip.pan == 0.0);
     CHECK(strip.mute);
@@ -1162,7 +1327,8 @@ TEST_CASE("A modulated strength shows itself moving, and one that is driven cann
     CHECK(rig.amounts()[1].minimum == Approx(-0.4));
     CHECK(rig.amounts()[1].maximum == -1.0);
 
-    CHECK(rig.modulation.set_strength(moved, 0.9) == "A Range mapping sets that.");
+    CHECK(rig.modulation.set_strength(moved, 0.9).empty());
+    CHECK(shown().modulation.held);
     CHECK(rig.amounts()[0].strength == ModulationAmount::default_strength);
     // It has no strength while it is a Range mapping itself, so nothing moves it.
     REQUIRE(rig.modulation.set_mode(moved, ModulationMode::range).empty());

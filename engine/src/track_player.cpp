@@ -669,12 +669,16 @@ void TrackPlayer::look_ahead(const TransportBlock& block, std::span<const ClipNo
 {
     next_clip_.reset();
     next_left_.reset();
+    waits_left_.reset();
     lead_ = not_due;
     lead_rate_ = 0.0;
     ahead_ = {};
     if (!block.playing()) {
         audio_.drop_prepared();
         return;
+    }
+    if (waiting_.kind != Action::Kind::none && !waiting_.held) {
+        waits_left_ = std::max<Tick>(waiting_.tick - block.end_tick(), 0);
     }
     const auto frames_to = [&](Tick tick) noexcept EVENFLOW_REALTIME {
         // At this tempo.
@@ -843,6 +847,20 @@ std::optional<ClipId> TrackPlayer::playing() const noexcept EVENFLOW_REALTIME
 std::optional<ClipId> TrackPlayer::pending() const noexcept EVENFLOW_REALTIME
 {
     return waiting_.kind == Action::Kind::launch ? std::optional(waiting_.clip) : next_clip_;
+}
+
+std::optional<Tick> TrackPlayer::pending_left() const noexcept EVENFLOW_REALTIME
+{
+    if (waiting_.kind == Action::Kind::launch) {
+        return waits_left_;
+    }
+    return next_clip_ ? next_left_ : std::nullopt;
+}
+
+std::optional<Tick> TrackPlayer::stop_left() const noexcept EVENFLOW_REALTIME
+{
+    // With nothing to stop, it makes no difference.
+    return waiting_.kind == Action::Kind::stop && playing() ? waits_left_ : std::nullopt;
 }
 
 double TrackPlayer::progress(std::span<const ClipNode> clips) const noexcept EVENFLOW_REALTIME

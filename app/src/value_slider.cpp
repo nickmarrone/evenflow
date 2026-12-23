@@ -2,6 +2,8 @@
 
 #include "value_slider.hpp"
 
+#include "look_and_feel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -13,6 +15,12 @@ ValueSlider::ValueSlider(ControlSpec spec) : model_(ControlSpec{})
     set_spec(std::move(spec));
     // The value and unit follow the pointer while dragging.
     setPopupDisplayEnabled(true, true, nullptr);
+    setSliderSnapsToMousePosition(false);
+    setMouseDragSensitivity(full_drag_pixels);
+    // No key makes a drag go by its speed.
+    setVelocityModeParameters(1.0, 1, 0.0, false);
+    // JUCE leaves sliders out of what Tab goes to (UI-64).
+    setWantsKeyboardFocus(true);
 }
 
 void ValueSlider::set_spec(ControlSpec spec)
@@ -25,6 +33,181 @@ void ValueSlider::set_spec(ControlSpec spec)
     setDoubleClickReturnValue(true, s.default_value);
     setNumDecimalPlacesToDisplay(s.decimals);
     updateText(); // the same value may have another unit now
+}
+
+void ValueSlider::mouseDown(const juce::MouseEvent& event)
+{
+    menu_open_ = event.mods.isPopupMenu();
+    if (menu_open_) {
+        juce::PopupMenu menu;
+        if (!has_number()) {
+            menu.addItem("Type a value...", isEnabled(), false,
+                         [self = juce::Component::SafePointer<ValueSlider>(this)] {
+                             if (self != nullptr) {
+                                 self->type_value();
+                             }
+                         });
+        }
+        add_perform_item(menu);
+        if (menu.getNumItems() > 0) {
+            menu.showMenuAsync(
+                juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+        }
+        return;
+    }
+    drag_.start(event, event.position);
+    pressed_only_ = getSliderStyle() != IncDecButtons;
+    juce::Slider::mouseDown(event);
+}
+
+void ValueSlider::follow(double value)
+{
+    // Another number in the box would close its editor, and lose what is being typed.
+    for (const juce::Component* const child : getChildren()) {
+        if (const auto* box = dynamic_cast<const juce::Label*>(child);
+            box != nullptr && box->isBeingEdited()) {
+            return;
+        }
+    }
+    if (isMouseButtonDown()) {
+        if (!pressed_only_ || mark_.kind != look::Mark::range) {
+            return;
+        }
+        // JUCE counts the drag from the value at the press.
+        const auto way = static_cast<float>(
+            full_drag_pixels
+            * (valueToProportionOfLength(value) - valueToProportionOfLength(getValue())));
+        drag_.shift(isVertical() ? juce::Point<float>(0.0F, -way) : juce::Point<float>(way, 0.0F));
+    }
+    setValue(value, juce::dontSendNotification);
+}
+
+bool ValueSlider::keyPressed(const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isAltDown() || !isEnabled()) {
+        return false;
+    }
+    const bool more = key.isKeyCode(juce::KeyPress::upKey) || key.isKeyCode(juce::KeyPress::rightKey);
+    if (more || key.isKeyCode(juce::KeyPress::downKey) || key.isKeyCode(juce::KeyPress::leftKey)) {
+        const double fine = mods.isShiftDown() ? static_cast<double>(FineDrag::fine) : 1.0;
+        const double now = getValue();
+        const double way = more ? 1.0 : -1.0;
+        double to = now + way * wheel_step_ * fine;
+        if (wheel_step_ <= 0.0) {
+            const double travel = valueToProportionOfLength(now) + way * 0.01 * fine;
+            to = proportionOfLengthToValue(std::clamp(travel, 0.0, 1.0));
+        }
+        // No less than what its number shows.
+        const double least = std::pow(10.0, -model_.spec().decimals);
+        if (std::abs(to - now) < least) {
+            to = now + way * least;
+        }
+        setValue(to, juce::sendNotificationSync);
+        return true;
+    }
+    if (key == juce::KeyPress::returnKey) {
+        type_value();
+        return true;
+    }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
+        setValue(model_.spec().default_value, juce::sendNotificationSync);
+        return true;
+    }
+    return false;
+}
+
+void ValueSlider::mouseUp(const juce::MouseEvent& event)
+{
+    if (!menu_open_) {
+        juce::Slider::mouseUp(event);
+    }
+    menu_open_ = false;
+}
+
+void ValueSlider::resized()
+{
+    juce::Slider::resized();
+    if (typing_ != nullptr) {
+        typing_->setBounds(getLocalBounds());
+    }
+}
+
+void ValueSlider::type_value()
+{
+    if (has_number()) {
+        showTextBox();
+        return;
+    }
+    typing_ = std::make_unique<juce::TextEditor>();
+    typing_->setTitle("Value");
+    dress_field(*typing_, true);
+    typing_->setText(getTextFromValue(getValue()), juce::dontSendNotification);
+    typing_->onReturnKey = [this] { end_typing(true); };
+    typing_->onEscapeKey = [this] { end_typing(false); };
+    typing_->onFocusLost = [this] { end_typing(true); };
+    addAndMakeVisible(*typing_);
+    typing_->setBounds(getLocalBounds());
+    typing_->selectAll();
+    typing_->grabKeyboardFocus();
+}
+
+void ValueSlider::end_typing(bool take)
+{
+    // Letting go of the field takes the focus from it, which comes back here.
+    const std::shared_ptr<juce::TextEditor> field(std::move(typing_));
+    if (field == nullptr) {
+        return;
+    }
+    const auto text = field->getText();
+    field->setVisible(false);
+    if (take) {
+        setValue(getValueFromText(text), juce::sendNotificationSync);
+    }
+    // The field is the one that called: it goes once it has returned.
+    juce::MessageManager::callAsync([field] {});
+}
+
+void ValueSlider::mouseDrag(const juce::MouseEvent& event)
+{
+    if (menu_open_) {
+        return;
+    }
+    pressed_only_ = false;
+    // The buttons only start to drag some way off, which Shift is not to lengthen.
+    const bool begins = getSliderStyle() == IncDecButtons && event.getDistanceFromDragStart() < 10;
+    juce::Slider::mouseDrag(event.withNewPosition(drag_.move(event, !begins)));
+}
+
+void ValueSlider::mouseWheelMove(const juce::MouseEvent& event,
+                                 const juce::MouseWheelDetails& wheel)
+{
+    if (!isScrollWheelEnabled()) {
+        juce::Component::mouseWheelMove(event, wheel); // it scrolls what the slider is in
+        return;
+    }
+    if (wheel_step_ > 0.0) {
+        if (isEnabled() && !isMouseButtonDown() && wheel.deltaY != 0.0F) {
+            const double step = wheel_step_ * (event.mods.isShiftDown() ? static_cast<double>(FineDrag::fine) : 1.0);
+            setValue(getValue() + (wheel.deltaY > 0.0F ? step : -step), juce::sendNotificationSync);
+        }
+        return;
+    }
+    juce::MouseWheelDetails turned = wheel;
+    if (event.mods.isShiftDown()) {
+        turned.deltaX *= FineDrag::fine;
+        turned.deltaY *= FineDrag::fine;
+    }
+    juce::Slider::mouseWheelMove(event, turned);
+}
+
+std::vector<PaintedPart> ValueSlider::painted_parts() const
+{
+    if (!tells_now_ || mark_.now.isEmpty()) {
+        return {};
+    }
+    return {{.role = "marker", .name = getTitle() + " now", .value = mark_.now,
+             .bounds = getLocalBounds()}};
 }
 
 juce::String ValueSlider::getTextFromValue(double value)

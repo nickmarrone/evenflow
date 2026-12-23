@@ -3,6 +3,7 @@
 
 #include "painted_parts.hpp"
 #include "parameter_panel.hpp"
+#include "tab_head.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -14,55 +15,41 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace evenflow::app {
 
-// The chain area (UI-4): the selected track's devices as a row of cards, in
-// signal order, with room beside them for the track's Modulators later.
-//
-//   track name | Instrument | MIDI out | effects... | CV level devices... | clock devices... | add
-//
-// A MIDI Track shows its Instrument (TRK-1, PLG-4), picked from the instruments
-// the scan found or the pitch and gate device (CV-10), and, beside it, the MIDI
-// output port and channel its notes go to while it has no Instrument (TRK-12).
-// The pitch and gate device has three more cards: the CV outputs of its pitch,
-// gate and velocity, and sliders for its settings (CV-11..CV-14). Audio effects (PLG-4) are picked
-// from the effects the scan found. A CV level device (CV-20) has a CV output
-// to send to and a slider for its level in volts (UI-21), which an LFO can be
-// mapped to (MOD-10, MOD-13). A clock output device
-// (CV-30) has a CV output, a rate and a pulse width (CV-31). The add buttons
-// stay in view at the right; the cards scroll sideways when they do not fit.
-// An Instrument and each effect have a Parameters button, which opens the
-// generic parameter panel for that plugin in a window of its own (PLG-20), and an
-// Editor button, which opens the plugin's own window (PLG-30).
+class OpenStack;
+
+// The Chain tab (UI-82): the selected track's Devices as a row of cards, in signal order.
+// While a Stack is open, what is around the cards is an OpenStack (UI-84).
 //
 // A picker or menu stays open while the Grid changes under it: the choice is
 // made on the track it was opened for, found by id when it is made, and does
 // nothing, saying so, if that track is gone or another Project is open. The
-// view only draws and forwards; ChainModel decides. Trouble is said under the
-// track's name, never in a dialog (UI-22).
+// view only draws and forwards; ChainModel decides. Trouble is said in the row of
+// the tabs, never in a dialog (UI-22).
 //
 // Nothing here takes the keyboard focus, so Space still plays and stops after
 // a click.
 //
 // The models, the catalog and the key listener must outlive the view.
 class ChainView final : public juce::Component,
-                        public PaintsParts,
                         private juce::Timer,
                         private juce::AsyncUpdater {
 public:
-    // What the detail area gives the chain: cards of card_height (some, with
-    // more than two rows of settings, are taller), the room under them for the
-    // sideways scroll bar, and a little air.
-    static constexpr int card_height = 58;
-    static constexpr int preferred_height = 92;
+    static constexpr int card_height = 58; // of a card of the old kind
     // A picker with more plugins than this groups them by vendor.
     static constexpr std::size_t flat_menu_limit = 12;
 
     // Copies a Layer for Paste (PRJ-42).
     std::function<std::string(engine::LayerId)> on_copy_layer;
+    // Shows this Device of the selected track, in the Stack it is in, and selects it.
+    void go_to(engine::DeviceId device);
+    // The Layer of a Stack, opened.
+    void go_to(engine::LayerId layer, engine::DeviceId stack);
     // Duplicate, for the devices selected.
     void duplicate_selected();
     // Says why something could not be done, or nothing.
@@ -81,7 +68,11 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
-    std::vector<PaintedPart> painted_parts() const override;
+
+    // What stands in the row of the tabs while the chain is shown: the track's name, and the
+    // strip of the whole chain with the buttons. The view keeps them.
+    [[nodiscard]] juce::Component& head();
+    [[nodiscard]] juce::Component& tools();
 
     // Brings the cards up to date with the model now (they follow it five
     // times a second on their own, and after an edit).
@@ -90,6 +81,8 @@ public:
     // The row of cards and what is on it; only chain_view.cpp knows them.
     class Card;
     class Strip;
+    class Tools;
+    class Scroll;
 
 private:
     void timerCallback() override;
@@ -110,8 +103,13 @@ private:
     // Opens the parameter panel for the plugin of `device`, under `title`.
     void show_parameters(engine::DeviceId device, const std::string& title);
     void show_effects(juce::Component& under);
-    void show_outputs(juce::Component& under, const ChainModel::Target& target,
-                      engine::DeviceId device);
+    // Everything the chain takes (UI-82).
+    void show_devices(juce::Component& under);
+    void add_cv_items(juce::PopupMenu& menu);
+    void show_whole_chain();
+    // A card is dragged to another place among the effects.
+    void drag_device(const ChainModel::Target& target, engine::DeviceId device,
+                     juce::Point<int> at, bool dropped);
     // Scrolls the cards of the device with this title into sight, if there is one.
     void show_card(const juce::String& title);
     // What a menu of names does with the one picked, or with none; and with a track.
@@ -141,12 +139,16 @@ private:
     // What the cards were built for: they are rebuilt when it changes.
     std::string structure_;
     std::string message_;
-    juce::Viewport viewport_;
-    std::unique_ptr<Strip> strip_;
-    juce::TextButton add_effect_{"+ Effect..."};
+    // The folded cards, and the parts of cards, by their Devices' ids. Not saved (UI-81).
+    std::set<std::string> folded_;
+    std::set<std::string> met_; // shown before, open or folded
+    juce::TextButton add_{"+ Device"};
     juce::TextButton stack_these_{"Stack these"};
-    juce::TextButton add_cv_{"+ CV level"};
-    juce::TextButton add_clock_{"+ Clock"};
+    std::unique_ptr<Scroll> viewport_;
+    std::unique_ptr<Strip> strip_;
+    std::unique_ptr<OpenStack> open_stack_; // around the cards while one is open (UI-84)
+    std::unique_ptr<TabHead> head_;
+    std::unique_ptr<Tools> tools_;
 };
 
 } // namespace evenflow::app

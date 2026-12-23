@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -895,7 +896,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
     for (std::optional<TrackId>* const source : followers) {
         *source = copy_among(tracks, **source).value_or(**source);
     }
-    copy_amounts(renewed, from.amounts_);
+    copy_amounts(renewed, from.amounts_, copies);
     std::vector<TrackId> ids;
     for (const TrackId track : outermost) {
         ids.push_back(*copy_among(tracks, track));
@@ -929,6 +930,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
             track.midi_input.track.reset();
         }
     }
+    give_tags();
     drop_loose_amounts();
     return ids;
 }
@@ -989,8 +991,69 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     std::vector<Modulator>& modulators = modulators_of(owner);
     modulator.id = ModulatorId{new_id()};
     modulator.name = first_free_name(modulators, modulator.kind, !owner.track && !owner.stack);
+    modulator.tag = 0;
     modulators.push_back(std::move(modulator));
-    return modulators.back().id;
+    const ModulatorId id = modulators.back().id;
+    give_tags();
+    return id;
+}
+
+void Project::give_tags()
+{
+    // Those of the Macros come after those of the kinds of Modulator.
+    constexpr std::size_t macros = std::variant_size_v<ModulatorKind>;
+    std::array<std::set<int>, macros + 1> taken;
+    std::vector<std::pair<std::size_t, int*>> without;
+    const auto see = [&](std::size_t kind, int& tag) {
+        if (tag < 1 || !taken[kind].insert(tag).second) {
+            without.emplace_back(kind, &tag);
+        }
+    };
+    const auto see_modulators = [&see](std::vector<Modulator>& modulators) {
+        for (Modulator& modulator : modulators) {
+            see(modulator.kind.index(), modulator.tag);
+        }
+    };
+    see_modulators(modulators_);
+    const auto see_track = [&](Track& track) {
+        for_each_modulators(track, [&](std::vector<Modulator>& modulators, const auto&) {
+            see_modulators(modulators);
+        });
+        for_each_device(track.devices, [&](Device& device) {
+            if (auto* const stack = std::get_if<StackDevice>(&device)) {
+                for (Macro& macro : stack->macros) {
+                    see(macros, macro.tag);
+                }
+            }
+        });
+    };
+    std::ranges::for_each(tracks_, see_track);
+    see_track(main_);
+    for (const auto& [kind, tag] : without) {
+        int free = 1;
+        while (!taken[kind].insert(free).second) {
+            ++free;
+        }
+        *tag = free;
+    }
+}
+
+std::string Project::tag_of(const ModulationSource& source) const
+{
+    if (const auto* const id = std::get_if<ModulatorId>(&source)) {
+        const Modulator* const modulator = find_modulator(*id);
+        return modulator == nullptr
+                   ? std::string()
+                   : modulator_letter(modulator->kind) + std::to_string(modulator->tag);
+    }
+    if (const auto* const id = std::get_if<MacroId>(&source)) {
+        const Macro* const found = macro(*id);
+        return found == nullptr ? std::string() : "M" + std::to_string(found->tag);
+    }
+    if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
+        return "N" + std::to_string(static_cast<int>(note->value) + 1);
+    }
+    return "V" + std::to_string(std::get<VoiceSource>(source).voice + 1);
 }
 
 ModulatorId Project::add_lfo(ModulatorOwner owner)
@@ -1191,8 +1254,10 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     Modulator copy = *original;
     copy.id = ModulatorId{new_id()};
     copy.name += " copy";
+    copy.tag = 0;
     const ModulatorId id = copy.id;
     modulators.insert(original + 1, std::move(copy));
+    give_tags();
     if (!with_amounts) {
         return id;
     }
@@ -1255,6 +1320,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     copy_amounts(renewed, from.amounts_);
     const ModulatorId id = copy.front().id;
     modulators.push_back(std::move(copy.front()));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return id;
@@ -1270,6 +1336,7 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
     const auto moved = std::ranges::find(from, modulator, &Modulator::id);
     to.push_back(std::move(*moved));
     from.erase(moved);
+    settle_perform_controls();
 }
 
 namespace {
@@ -1375,6 +1442,7 @@ DeviceId Project::add_device_to_layer(LayerId layer, Device device)
     renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(layer_in(layer).devices, std::move(device));
+    give_tags();
     return id;
 }
 
@@ -1400,6 +1468,7 @@ DeviceId Project::stack_devices(TrackId track, DeviceId first, DeviceId last)
     const DeviceId id = stack.id;
     *begin = std::move(stack);
     chain.erase(begin + 1, end);
+    give_tags();
     return id;
 }
 
@@ -1501,6 +1570,7 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     }
     chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place),
                  std::make_move_iterator(first), std::make_move_iterator(copies.end()));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return ids;
@@ -1553,6 +1623,7 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
     settings.enabled = stack->enabled;
     std::vector<Device>& chain = chain_of(track, device);
     chain[place_of(chain, device)] = std::move(copy);
+    give_tags();
     copy_amounts(renewed, from.amounts_);
     drop_loose_routes();
     drop_loose_amounts();
@@ -1575,6 +1646,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     Modulator changed = settings;
     changed.id = kept.id;
     changed.name = kept.name;
+    changed.tag = kept.tag;
     changed.colour = kept.colour;
     changed.on = kept.on;
     changed.trigger.track = kept.trigger.track;
@@ -1670,6 +1742,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     const LayerId id = copy.id;
     into->layers.insert(into->layers.begin() + static_cast<std::ptrdiff_t>(place),
                         std::move(copy));
+    give_tags();
     drop_loose_routes();
     drop_loose_amounts();
     return id;
@@ -1773,6 +1846,7 @@ MacroId Project::add_macro(TrackId track, DeviceId stack)
     }
     const MacroId id{new_id()};
     holder->macros.push_back({.id = id});
+    give_tags();
     return id;
 }
 
@@ -1811,6 +1885,109 @@ void Project::drop_loose_amounts()
     for (auto found = std::ranges::find_if(amounts_, loose); found != amounts_.end();
          found = std::ranges::find_if(amounts_, loose)) {
         amounts_.erase(found);
+    }
+    settle_perform_controls();
+}
+
+std::optional<TrackId>
+Project::track_of(const ModulationDestination& destination) const noexcept
+{
+    const auto id_of_track = [](const Track* track) {
+        return track != nullptr ? std::optional(track->id) : std::nullopt;
+    };
+    // A strength can move another's, and those can go round.
+    const ModulationDestination* at = &destination;
+    for (std::size_t steps = 0; steps <= amounts_.size(); ++steps) {
+        const auto* const strength = std::get_if<AmountDestination>(at);
+        if (strength == nullptr) {
+            break;
+        }
+        const auto moved = std::ranges::find(amounts_, strength->amount, &ModulationAmount::id);
+        if (moved == amounts_.end()) {
+            return std::nullopt;
+        }
+        at = &moved->destination;
+    }
+    if (!has(*at)) {
+        return std::nullopt;
+    }
+    return std::visit(
+        [&]<class To>(const To& to) -> std::optional<TrackId> {
+            if constexpr (requires { to.track; }) {
+                return to.track;
+            } else if constexpr (requires { to.device; }) {
+                return id_of_track(track_with(to.device));
+            } else if constexpr (requires { to.stack; }) {
+                return id_of_track(track_with(to.stack));
+            } else if constexpr (requires { to.layer; }) {
+                return id_of_track(track_with(to.layer));
+            } else if constexpr (requires { to.macro; }) {
+                return id_of_track(track_with(to.macro));
+            } else if constexpr (requires { to.modulator; }) {
+                return modulator_track(to.modulator);
+            } else {
+                return std::nullopt; // strengths that go round
+            }
+        },
+        *at);
+}
+
+bool Project::shown_in_perform(const ModulationDestination& destination) const noexcept
+{
+    const auto has_it = [&destination](const Track& track) {
+        return std::ranges::find(track.perform_controls, destination)
+               != track.perform_controls.end();
+    };
+    return has_it(main_) || std::ranges::any_of(tracks_, has_it);
+}
+
+void Project::show_in_perform(TrackId track, const ModulationDestination& destination)
+{
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    if (std::holds_alternative<VoicePitchDestination>(destination)) {
+        throw std::invalid_argument("Project: the pitch of a voice has no control");
+    }
+    const TrackId on = track_of(destination).value_or(track);
+    Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+    if (shown_in_perform(destination)) {
+        return;
+    }
+    if (owner.perform_controls.size() >= max_perform_controls) {
+        throw std::invalid_argument("Project: a track shows at most 16 controls in Perform");
+    }
+    owner.perform_controls.push_back(destination);
+}
+
+void Project::hide_in_perform(const ModulationDestination& destination)
+{
+    for_each_chain_owner(
+        [&destination](Track& track) { std::erase(track.perform_controls, destination); });
+}
+
+void Project::settle_perform_controls()
+{
+    std::vector<ModulationDestination> moved;
+    for_each_chain_owner([&](Track& track) {
+        std::erase_if(track.perform_controls, [&](const ModulationDestination& shown) {
+            if (!has(shown)) {
+                return true;
+            }
+            const auto on = track_of(shown);
+            if (!on || *on == track.id) {
+                return false;
+            }
+            moved.push_back(shown);
+            return true;
+        });
+    });
+    for (const ModulationDestination& shown : moved) {
+        const TrackId on = *track_of(shown);
+        Track& owner = on == main_track ? main_ : find_track(tracks_, on);
+        if (owner.perform_controls.size() < max_perform_controls) {
+            owner.perform_controls.push_back(shown);
+        }
     }
 }
 
@@ -1870,6 +2047,27 @@ void Project::set_amount_range(AmountId amount, double minimum, double maximum)
     target.strength = ModulationAmount::default_strength;
     target.minimum = minimum;
     target.maximum = maximum;
+}
+
+void Project::move_amount(AmountId amount, const ModulationDestination& destination, double minimum,
+                          double maximum)
+{
+    ModulationAmount& target = this->amount(amount);
+    if (!has(destination)) {
+        throw std::out_of_range("Project: no such Destination");
+    }
+    const ModulationAmount before = target;
+    target.destination = destination;
+    if (target.mode == ModulationMode::range) {
+        target.mode = ModulationMode::offset; // for set_amount_range() to see the others there
+        try {
+            set_amount_range(amount, minimum, maximum);
+        } catch (...) {
+            target = before;
+            throw;
+        }
+        target.strength = before.strength;
+    }
 }
 
 void Project::set_amount_curve(AmountId amount, double curve)
@@ -2055,6 +2253,7 @@ void Project::renew_ids(Device& device, RenewedIds& renewed)
         for (Macro& macro : stack->macros) {
             const MacroId was = macro.id;
             macro.id = MacroId{new_id()};
+            macro.tag = 0;
             renewed.macros.emplace_back(was, macro.id);
         }
         renew_ids(stack->modulators, renewed);
@@ -2074,12 +2273,14 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
     for (Modulator& modulator : modulators) {
         const ModulatorId was = modulator.id;
         modulator.id = ModulatorId{new_id()};
+        modulator.tag = 0;
         renewed.modulators.emplace_back(was, modulator.id);
     }
 }
 
 void Project::copy_amounts(const RenewedIds& renewed,
-                           const std::vector<ModulationAmount>& originals)
+                           const std::vector<ModulationAmount>& originals,
+                           std::span<Track> copies)
 {
     std::vector<std::pair<AmountId, AmountId>> copied; // each original, and its copy
     const auto redirected = [&](const ModulationDestination& destination) {
@@ -2124,6 +2325,15 @@ void Project::copy_amounts(const RenewedIds& renewed,
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    for (Track& copy : copies) {
+        std::vector<ModulationDestination> own;
+        for (const ModulationDestination& shown : copy.perform_controls) {
+            if (const auto on_copy = redirected(shown)) {
+                own.push_back(*on_copy);
+            }
+        }
+        copy.perform_controls = std::move(own);
+    }
 }
 
 DeviceId Project::add_device(TrackId track, Device device)
@@ -2143,6 +2353,7 @@ DeviceId Project::add_device(TrackId track, Device device)
     renew_ids(device, renewed);
     const DeviceId id = id_of(device);
     put_in(devices, std::move(device));
+    give_tags();
     return id;
 }
 
@@ -3178,7 +3389,7 @@ namespace {
 Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, mixer, devices, midi_output, midi_input,
-                 modulators, sends, audio_output, audio_input, delay] = track;
+                 modulators, sends, audio_output, audio_input, delay, perform_controls] = track;
     (void)slots;
     return Track{.id = id,
                  .kind = kind,
@@ -3194,7 +3405,8 @@ Track head_of(const Track& track)
                  .sends = sends,
                  .audio_output = audio_output,
                  .audio_input = audio_input,
-                 .delay = delay};
+                 .delay = delay,
+                 .perform_controls = perform_controls};
 }
 
 // The id of the clip in the Slot, if it holds one.

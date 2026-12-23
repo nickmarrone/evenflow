@@ -9,7 +9,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **FX-3** A device with neutral settings puts out its input bit for bit. Neutral are: the utility, the EQ with all three gains at 0 dB, the parametric EQ with no band that does anything, the compressor at a ratio of 1:1 without make-up gain, and any effect with *Mix* at 0 %. Where the device has latency, the output is that much late *(proposed)*. Entering or leaving neutral is a 10 ms crossfade *(proposed)*.
 - **FX-4** *Mix*, 0–100 %, blends the input with the effect; compressor, filter, delay and reverb have it. The two are in time with each other; where the effect has latency, the dry is delayed by it *(proposed)*. It defaults to 100 %, except that a delay or reverb added anywhere but on a Return starts at 30 % *(proposed)*.
 - **FX-5** A device whose input is silent keeps going until what it puts out is below −120 dBFS, and then uses no CPU ([SIG-3](../m1/01-engine-and-audio-io.md)).
-- **FX-6** Switching a delay or a reverb off lets it ring out: its input closes and the dry signal goes on *(proposed)*. The others switch off as [TRK-3](../m1/05-tracks-and-mixer.md) has it.
+- **FX-6** Switching a delay or a reverb off lets it ring out: its input closes and the dry signal goes on *(proposed)*. While it is off, a delay has no more *Feedback* than lets its echoes fall by 60 dB in 6 seconds, so that it always dies away; its setting stays as it is *(proposed)*. The others switch off as [TRK-3](../m1/05-tracks-and-mixer.md) has it.
 - **FX-7** Those with latency say so, and it is compensated ([LAT-1](../m1/01-engine-and-audio-io.md)). Only a compressor that looks ahead has any.
 - **FX-8** Each has a panel with all its controls and a picture of what it does: curves for the EQs and the filter, the gain reduction of the compressor, the echoes of the delay, the decay of the reverb.
 
@@ -75,6 +75,7 @@ Seven effects: utility, EQ, parametric EQ, compressor, filter, delay and reverb.
 - **RVB-5** *Width*: 0–100 %, default 100 %. A mono input gives a stereo reverb, whose two sides have a correlation of less than 0.2 *(proposed)*.
 - **RVB-6** *Freeze*: the tail goes on without decaying or taking in anything new until it is switched off.
 - **RVB-7** The tail of an impulse has no echo or ring that stands out: after the first 100 ms, no partial of it decays more than one and a half times as slowly as *Decay* and the damping say *(proposed)*.
+- **RVB-9** No partials stand out of the tail however long *Decay* is: at 10 s and at every *Size*, the spectrum of 1.4 s of it is close to that of noise (the mean of its squared energy, in bands of 35 Hz from 200 Hz to 6.4 kHz, is less than 3.5 times the square of the mean, where noise has 2). Frozen, the tail has no rhythm: its level, taken every 10 ms, has a correlation with itself of less than 0.25 at any distance from 60 ms to 3 s *(proposed)*.
 
 ## Decided in review
 

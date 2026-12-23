@@ -219,6 +219,44 @@ TEST_CASE("A chain gives each plugin what the Devices before it make of the soun
     CHECK(rounds == 3);
 }
 
+TEST_CASE("Each Device of a chain has the level of what it puts out",
+          "[engine][UI-82][test_plugins][TEST-5]")
+{
+    Rig rig;
+    Held held;
+    std::vector<std::vector<ResolvedPlugin>> layers(1);
+    layers[0].push_back({.plugin = rig.load(1, half_db)});
+    held.effect(UtilitySetting::sides, UtilitySides::left)              // 1
+        .plugin({.plugin = rig.load(0, half_db)})                      // 2
+        .plugin({.plugin = rig.load(0, half_db)})                      // 3, in the same round
+        .stack(std::move(layers))                                      // 4, 5, 6
+        .effect(UtilitySetting::phase_left, 1.0, false);               // 7
+    held.ready();
+    (void)play(rig, held, {0.8, 0.4});
+
+    const auto peak = [&](std::uint64_t id) {
+        Chain::DeviceLevel* const found = held.chain.level_of(DeviceId{id});
+        REQUIRE(found != nullptr);
+        return found->level.read().peak_left;
+    };
+    CHECK(peak(1) == Approx(0.8));
+    CHECK(peak(2) == Approx(0.4));
+    CHECK(peak(3) == Approx(0.2));
+    CHECK(peak(4) == Approx(0.1));
+    CHECK(peak(6) == Approx(0.1)); // the plugin in the Layer
+    CHECK(peak(7) == 0.0);         // switched off
+    CHECK(held.chain.level_of(DeviceId{99}) == nullptr);
+
+    // A Sandbox that is late: nothing comes from its plugins.
+    rig.sandboxes.begin_block(frames);
+    held.begin({0.8, 0.4});
+    (void)held.chain.send_next(rig.sandboxes);
+    held.chain.late(*rig.boxes[0]);
+    (void)held.finish();
+    CHECK(peak(1) == Approx(0.8));
+    CHECK(peak(2) == 0.0);
+}
+
 TEST_CASE("A chain takes a round for each run of plugins in one Sandbox",
           "[engine][PLG-10][PLG-11][TRK-3][PLG-13][FX-1][test_plugins][TEST-5]")
 {

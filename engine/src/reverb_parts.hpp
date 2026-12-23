@@ -62,16 +62,27 @@ public:
     // every pass.
     [[nodiscard]] double read_smooth(double age) const noexcept EVENFLOW_REALTIME
     {
-        const double floor = std::floor(age);
-        const auto whole = static_cast<std::size_t>(floor);
-        const double t = age - floor;
+        const auto whole = static_cast<std::size_t>(age); // never negative
+        const double t = age - static_cast<double>(whole);
         if (t == 0.0) {
             return at(whole);
         }
-        const double before = whole == 0 ? at(0) : at(whole - 1);
-        const double a = at(whole);
-        const double b = at(whole + 1);
-        const double after = at(whole + 2);
+        double before = 0.0;
+        double a = 0.0;
+        double b = 0.0;
+        double after = 0.0;
+        if (whole > 0 && whole + 2 < known_) {
+            const std::size_t place = position_ + mask_ - whole;
+            before = data_[(place + 1) & mask_];
+            a = data_[place & mask_];
+            b = data_[(place - 1) & mask_];
+            after = data_[(place - 2) & mask_];
+        } else {
+            before = whole == 0 ? at(0) : at(whole - 1);
+            a = at(whole);
+            b = at(whole + 1);
+            after = at(whole + 2);
+        }
         const double c1 = 0.5 * (b - before);
         const double c2 = before - 2.5 * a + 2.0 * b - 0.5 * after;
         const double c3 = 0.5 * (after - before) + 1.5 * (a - b);
@@ -167,6 +178,8 @@ struct Decay {
     double high_corner = 5000.0;
     // From 0 to 1, how far it is frozen: at 1 nothing decays.
     double frozen = 0.0;
+
+    [[nodiscard]] bool operator==(const Decay&) const = default;
 };
 
 // The gains of a pass of `frames` frames through a line: a shelf each for the
@@ -186,15 +199,6 @@ struct LineDecay {
         high.set_high(decay_gain(pass, decay.seconds / decay.high_ratio, rate) / mid, high_k);
         const double at_1k = 2.0 * std::numbers::pi * 1000.0 / rate;
         gain = mid / (low.gain_at(at_1k) * high.gain_at(at_1k));
-    }
-    [[nodiscard]] double process(double input) noexcept EVENFLOW_REALTIME
-    {
-        return high.process(low.process(gain * input));
-    }
-    void forget() noexcept EVENFLOW_REALTIME
-    {
-        low.state = 0.0;
-        high.state = 0.0;
     }
 };
 

@@ -67,6 +67,9 @@ public:
     // Drops a file on the window at the point, as a file manager does.
     void drop_file(const std::filesystem::path& file, Point at);
 
+    // The colour of a pixel of the screen, as six hexadecimal digits.
+    [[nodiscard]] std::string colour_at(Point at) const;
+
     // Writes what the screen shows as a PNG.
     void save_picture(const std::filesystem::path& file) const;
 

@@ -5,6 +5,7 @@
 #include "unity_level.hpp"
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -368,6 +369,42 @@ TEST_CASE("The clip to come is pending for the last bar, and the time left is to
     CHECK_FALSE(song.engine.playback(song.track).next_left.has_value());
 }
 
+TEST_CASE("How long a launch or a stop still waits is told", "[engine][GRID-5][UI-70]")
+{
+    Song song({0, 1, 3});
+    song.project.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    song.set(0, next_to(NextChoice::next));
+    song.launch(0);
+    song.device.step(6'400);
+    const auto playback = [&] { return song.engine.playback(song.track); };
+    // Counted from the tick after the last sample's, which is up to a sample early.
+    const auto rounded = [](std::optional<Tick> left) { return left.value_or(0) / 10 * 10; };
+    CHECK_FALSE(playback().stop_left.has_value());
+
+    // By a Next Action, within its last bar.
+    REQUIRE(playback().pending == song.clip(1));
+    CHECK(playback().pending_left == playback().next_left);
+
+    // By hand, which goes before it.
+    song.set(0, {});
+    song.engine.update(song.project);
+    song.device.step(64);
+    CHECK_FALSE(playback().pending_left.has_value());
+    REQUIRE(song.engine.launch_clip(song.track, song.clip(3)));
+    song.device.step(beat_frames - 64 - 6'400);
+    REQUIRE(playback().pending == song.clip(3));
+    CHECK(rounded(playback().pending_left) == 3 * beat);
+
+    // A stop in its place.
+    REQUIRE(song.engine.stop_track(song.track));
+    song.device.step(beat_frames);
+    CHECK_FALSE(playback().pending_left.has_value());
+    CHECK(rounded(playback().stop_left) == 2 * beat);
+    song.device.step(2 * beat_frames + 64);
+    CHECK_FALSE(playback().stop_left.has_value());
+    CHECK_FALSE(playback().clip.has_value());
+}
+
 TEST_CASE("Turned off for the Project, clips play as if they had no Next Action",
           "[engine][NEXT-1][NEXT-9]")
 {
@@ -647,4 +684,51 @@ TEST_CASE("A Scene's choices at random come out the same from the start, and off
     song.project.set_next_actions(false);
     song.launch_scene(0);
     CHECK(song.play(3) == std::vector<int>{60, 60, 60});
+}
+
+TEST_CASE("What a Next Action does is known before, unless chance decides it",
+          "[engine][NEXT-3][NEXT-7][UI-101]")
+{
+    using evenflow::engine::next_outcome;
+    using evenflow::engine::NextOutcome;
+    using Kind = NextOutcome::Kind;
+    Song song({0, 1, 2, 4}); // a run of three and one of one
+    const auto outcome = [&](std::size_t scene) {
+        return next_outcome(song.project, song.project.track(song.track), scene);
+    };
+    const auto launches = [](std::size_t scene) { return NextOutcome{Kind::launch, scene}; };
+    CHECK_FALSE(outcome(0)); // off
+    CHECK_FALSE(outcome(3)); // no clip
+    CHECK_FALSE(outcome(99));
+
+    song.set(2, next_to(NextChoice::next));
+    CHECK(outcome(2) == launches(0));
+    song.set(2, next_to(NextChoice::previous));
+    CHECK(outcome(2) == launches(1));
+    song.project.set_midi_clip_active(song.track, 1, false); // passed over
+    CHECK(outcome(2) == launches(0));
+    song.set(4, next_to(NextChoice::next));
+    CHECK(outcome(4) == launches(4));
+    song.set(0, next_to(NextChoice::stop));
+    CHECK(outcome(0) == NextOutcome{Kind::stop});
+    song.set(0, next_to(NextChoice::play_on));
+    CHECK(outcome(0) == NextOutcome{Kind::play_on});
+    song.set(0, next_to(NextChoice::any));
+    CHECK(outcome(0) == NextOutcome{Kind::by_chance});
+    song.set(0, {.on = true,
+                 .a = {.what = NextChoice::jump, .scene = song.project.scenes()[4].id}});
+    CHECK(outcome(0) == launches(4));
+
+    // Two choices: only without a doubt.
+    NextAction two = next_to(NextChoice::last);
+    two.b = {.what = NextChoice::stop};
+    two.chance = 40;
+    song.set(0, two);
+    CHECK(outcome(0) == NextOutcome{Kind::by_chance});
+    two.chance = 0;
+    song.set(0, two);
+    CHECK(outcome(0) == NextOutcome{Kind::stop});
+
+    song.project.set_next_actions(false);
+    CHECK_FALSE(outcome(0));
 }

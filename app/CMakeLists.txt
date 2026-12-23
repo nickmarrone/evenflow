@@ -2,7 +2,7 @@
 # (ADR 0004). The app is the only place JUCE may be used, never the engine.
 
 # ---- UI models ------------------------------------------------------------
-# What the widgets present: control conventions and the status area's state.
+# What the widgets present: control conventions and the status bar's state.
 # JUCE-free and GUI-free, so it builds and is tested on every platform.
 add_library(evenflow_app_ui
     ui/src/audio_session.cpp
@@ -16,11 +16,15 @@ add_library(evenflow_app_ui
     ui/src/clip_model.cpp
     ui/src/clip_region.cpp
     ui/src/control_model.cpp
+    ui/src/crash_report.cpp
     ui/src/control_modulation.cpp
     ui/src/cv_calibration_flow.cpp
     ui/src/engine_hand_over.cpp
+    ui/src/grid_columns.cpp
     ui/src/grid_model.cpp
     ui/src/history_model.cpp
+    ui/src/look.cpp
+    ui/src/window_frame.cpp
     ui/src/media_relink_model.cpp
     ui/src/media_search_service.cpp
     ui/src/meter_model.cpp
@@ -32,6 +36,7 @@ add_library(evenflow_app_ui
     ui/src/pitch_names.cpp
     ui/src/output_latency.cpp
     ui/src/parameter_panel_model.cpp
+    ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
     ui/src/plugin_editors_model.cpp
     ui/src/plugin_locations.cpp
@@ -44,6 +49,12 @@ add_library(evenflow_app_ui
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
     ui/src/status_model.cpp
+    ui/src/find.cpp
+    ui/src/perform_model.cpp
+    ui/src/status_text.cpp
+    ui/src/strip_layout.cpp
+    ui/src/chain_layout.cpp
+    ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
     ui/src/upkeep.cpp
@@ -79,6 +90,33 @@ if(EVENFLOW_WITH_JACK)
     evenflow_target_defaults(evenflow_app_jack)
 endif()
 
+# ---- Reports of crashes (Linux) ---------------------------------------------
+# JUCE-free, as the program that crashes on purpose in the tests links it too.
+if(EVENFLOW_WITH_JACK)
+    # The commit goes in at every build, not when CMake last ran.
+    set(evenflow_commit_header "${CMAKE_CURRENT_BINARY_DIR}/commit/evenflow_commit.hpp")
+    add_custom_target(evenflow_commit
+        COMMAND ${CMAKE_COMMAND} "-DSOURCE=${PROJECT_SOURCE_DIR}" "-DFILE=${evenflow_commit_header}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/WriteCommit.cmake"
+        BYPRODUCTS "${evenflow_commit_header}"
+        VERBATIM)
+
+    add_library(evenflow_app_crash
+        crash/src/crash_handler.cpp
+        crash/src/own_build.cpp
+        crash/src/places.cpp
+    )
+    add_library(evenflow::app_crash ALIAS evenflow_app_crash)
+    target_include_directories(evenflow_app_crash
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/crash/include"
+        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/commit"
+    )
+    # A report names a build by the id the linker gives it.
+    target_link_options(evenflow_app_crash PUBLIC -Wl,--build-id)
+    add_dependencies(evenflow_app_crash evenflow_commit)
+    evenflow_target_defaults(evenflow_app_crash)
+endif()
+
 # ---- The Evenflow app -----------------------------------------------------
 # Linux only for now: the other platforms build and test the engine but have
 # no audio device yet (milestone 1).
@@ -101,6 +139,16 @@ if(EVENFLOW_WITH_JACK)
     target_compile_definitions(evenflow_juce_gui INTERFACE
         $<TARGET_PROPERTY:evenflow_juce_gui,COMPILE_DEFINITIONS>)
 
+    # The typeface of the window (UI-60), so that it is there on every computer.
+    juce_add_binary_data(evenflow_fonts
+        HEADER_NAME Fonts.h
+        NAMESPACE evenflow::fonts
+        SOURCES
+            fonts/IBMPlexSansCondensed-Regular.ttf
+            fonts/IBMPlexSansCondensed-SemiBold.ttf
+            fonts/IBMPlexSansCondensed-Bold.ttf
+    )
+
     juce_add_gui_app(evenflow_app
         PRODUCT_NAME "Evenflow"
         NEEDS_WEB_BROWSER FALSE
@@ -112,39 +160,66 @@ if(EVENFLOW_WITH_JACK)
         src/chain_view.cpp
         src/preset_menu.cpp
         src/clip_view.cpp
+        src/control_cell.cpp
+        src/device_card.cpp
         src/detail_area.cpp
+        src/left_panel.cpp
+        src/part_keys.cpp
+        src/patch_view.cpp
         src/next_action_editor.cpp
+        src/open_stack.cpp
         src/scene_view.cpp
+    src/tab_head.cpp
         src/note_editor_view.cpp
         src/parameter_panel.cpp
+        src/parts.cpp
+        src/report_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
         src/general_settings_page.cpp
         src/settings_pages.cpp
         src/juce_audio_backend.cpp
+        src/grid_overview.cpp
         src/grid_view.cpp
+        src/next_panel.cpp
+        src/slot_painter.cpp
         src/history_window.cpp
+        src/find_panel.cpp
+        src/look_and_feel.cpp
         src/main.cpp
         src/media_link_actions.cpp
         src/meter_bar.cpp
         src/mixer_view.cpp
         src/modulation_view.cpp
-        src/status_area.cpp
+        src/problem_list.cpp
+        src/status_bar.cpp
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp
         src/modulated_control.cpp
+        src/source_displays.cpp
+        src/source_settings.cpp
+        src/perform_view.cpp
+        src/sounding_list.cpp
+        src/source_tags.cpp
     )
     target_link_libraries(evenflow_app PRIVATE
         evenflow_juce_gui
+        evenflow_fonts
         evenflow::engine
         evenflow::app_ui
+        evenflow::app_crash
         evenflow::app_jack
     )
+    # A sanitizer has a report of its own, and needs the signals for it.
+    target_compile_definitions(evenflow_app PRIVATE
+        EVENFLOW_SANITIZED=$<BOOL:${EVENFLOW_SANITIZER}>)
     evenflow_target_defaults(evenflow_app)
     # The tests of the window ask the app what it shows (docs/testing-the-window.md).
     if(EVENFLOW_BUILD_TESTS)
-        target_sources(evenflow_app PRIVATE src/window_probe.cpp)
+        target_sources(evenflow_app PRIVATE
+            src/parts_sheet.cpp
+            src/window_probe.cpp)
         target_compile_definitions(evenflow_app PRIVATE EVENFLOW_HAS_WINDOW_PROBE=1)
     endif()
 

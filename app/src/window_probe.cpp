@@ -10,11 +10,13 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace evenflow::app {
 
@@ -155,7 +157,29 @@ void describe(juce::Component& component, Line& line)
     }
 }
 
-void describe_tree(juce::Component& component, int depth, juce::MemoryOutputStream& out)
+// Something to press, move, choose from or type in, and no part of one: a slider has
+// buttons and a field of its own.
+bool is_control(const juce::Component& component)
+{
+    for (const auto* at = component.getParentComponent(); at != nullptr; at = at->getParentComponent()) {
+        if (dynamic_cast<const juce::Slider*>(at) != nullptr
+            || dynamic_cast<const juce::ComboBox*>(at) != nullptr
+            || dynamic_cast<const juce::ScrollBar*>(at) != nullptr) {
+            return false;
+        }
+    }
+    const auto* const editor = dynamic_cast<const juce::TextEditor*>(&component);
+    return dynamic_cast<const juce::Button*>(&component) != nullptr
+           || dynamic_cast<const juce::Slider*>(&component) != nullptr
+           || dynamic_cast<const juce::ComboBox*>(&component) != nullptr
+           || (editor != nullptr && !editor->isReadOnly());
+}
+
+// What Tab goes to in the window that is described (TEST-11).
+using Reached = std::vector<juce::Component*>;
+
+void describe_tree(juce::Component& component, int depth, const Reached& reached,
+                   juce::MemoryOutputStream& out)
 {
     if (!component.isVisible()) {
         return;
@@ -171,6 +195,22 @@ void describe_tree(juce::Component& component, int depth, juce::MemoryOutputStre
     line.flags << (component.isEnabled() && !line.out_of_use ? "e" : "")
                << (component.hasKeyboardFocus(false) ? "f" : "")
                << (covered(component, line.bounds) ? "c" : "") << (blocked ? "b" : "");
+    if (is_control(component)) {
+        const auto* const handler = component.getAccessibilityHandler();
+        line.flags << (component.getTitle().isEmpty()
+                               && (handler == nullptr || handler->getTitle().isEmpty())
+                           ? "u"
+                           : "")
+                   << (component.isEnabled() && !blocked
+                               && !component.hasKeyboardFocus(true)
+                               && std::ranges::none_of(reached,
+                                                       [&component](const juce::Component* each) {
+                                                           return each == &component
+                                                                  || component.isParentOf(each);
+                                                       })
+                           ? "x"
+                           : "");
+    }
     line.write(out);
     if (const auto* const painter = dynamic_cast<const PaintsParts*>(&component)) {
         for (const PaintedPart& part : painter->painted_parts()) {
@@ -188,7 +228,7 @@ void describe_tree(juce::Component& component, int depth, juce::MemoryOutputStre
         }
     }
     for (auto* const child : component.getChildren()) {
-        describe_tree(*child, depth + 1, out);
+        describe_tree(*child, depth + 1, reached, out);
     }
 }
 
@@ -241,7 +281,9 @@ struct WindowProbe::Impl {
             juce::MemoryOutputStream description;
             auto& desktop = juce::Desktop::getInstance();
             for (int n = 0; n < desktop.getNumComponents(); ++n) {
-                describe_tree(*desktop.getComponent(n), 0, description);
+                juce::Component& window = *desktop.getComponent(n);
+                describe_tree(window, 0, juce::KeyboardFocusTraverser().getAllComponents(&window),
+                              description);
             }
             send_all(connection, description.getData(), description.getDataSize());
             ::close(connection);

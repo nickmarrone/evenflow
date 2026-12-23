@@ -101,8 +101,8 @@ public:
     [[nodiscard]] double main_volume_db() const noexcept { return project_.main_volume_db(); }
 
     // Volume in dB, clamped to at most +6 (MIX-1); -infinity is silence. Each of
-    // these changes nothing while a Range mapping sets it (MOD-5), and says so:
-    // refusal_while_driven(). Otherwise they give an empty string.
+    // these takes the control over while a Range mapping sets it (MOD-24), which is no
+    // edit of the Project.
     std::string set_volume_db(std::size_t track, double volume_db, Gesture gesture = {});
     // Pan from -1 to +1 (MIX-2).
     std::string set_pan(std::size_t track, double pan, Gesture gesture = {});
@@ -153,6 +153,9 @@ public:
     // std::out_of_range if there is no such track.
     [[nodiscard]] MeterModel::View track_meter(std::size_t track) const;
     [[nodiscard]] MeterModel::View main_meter() const noexcept { return main_meter_.view(); }
+    // Whether a track, or Main, was louder than -60 dBFS at the last poll: what the meter is
+    // still falling from does not count (UI-105).
+    [[nodiscard]] bool sounds(engine::TrackId track) const;
     // Clears a clip indicator (SIG-2).
     void reset_clip(std::size_t track);
     void reset_main_clip() noexcept { main_meter_.reset_clip(); }
@@ -183,6 +186,7 @@ private:
     std::vector<engine::TrackId> metered_;
     std::vector<MeterModel> track_meters_;
     MeterModel main_meter_;
+    std::vector<engine::TrackId> sounding_;
 };
 
 } // namespace evenflow::app

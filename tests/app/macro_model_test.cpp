@@ -36,7 +36,6 @@ struct Rig {
 
     Rig()
     {
-        modulation.set_open_stacks([this] { return chain.open_stacks(); });
         session.grid().select_track(0);
         REQUIRE(chain.add_effect_stack(chain.view().target).empty());
     }
@@ -110,12 +109,16 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK(rig.macros()[1].name == "Air");
     CHECK(rig.macros()[1].colour == red);
 
-    // Driven by another, its own control does nothing (MOD-5).
+    // Driven by another, a hand on it takes it over (MOD-24), and the Project keeps its value.
     REQUIRE(rig.map_macro(0, [&] { return rig.modulation.click_macro(macro); }).empty());
     CHECK(rig.macros()[0].name == "Air");
     CHECK(rig.macros()[0].value == 100.0);
     CHECK(rig.macros()[1].modulation.driven);
-    CHECK_FALSE(rig.modulation.set_macro_value(macro, 10.0).empty());
+    REQUIRE(rig.modulation.set_macro_value(macro, 10.0).empty());
+    CHECK(rig.macros()[1].modulation.held);
+    CHECK(rig.project().macro(macro)->value == 1.0);
+    rig.modulation.release_all();
+    CHECK_FALSE(rig.macros()[1].modulation.held);
     REQUIRE(rig.modulation.remove_macro(macro).empty());
     CHECK(rig.macros().size() == 7);
     CHECK(rig.project().amounts().empty());
@@ -130,13 +133,31 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK(rig.modulation.view().selected == engine::ModulationSource{rig.macros().back().id});
 }
 
-TEST_CASE("The Macros listed are those of the Stacks shown, and a strip has the first Stack's",
-          "[app][MAC-6][UI-32]")
+TEST_CASE("The Macros of one Stack are told by themselves, by their own names",
+          "[app][MAC-1][UI-84]")
+{
+    Rig rig;
+    const engine::DeviceId outer = rig.chain.view().stack->id;
+    REQUIRE(rig.modulation.rename_macro(rig.macros()[1].id, "Air").empty());
+    REQUIRE(rig.chain.add_effect_stack(rig.chain.view().target).empty());
+    const engine::DeviceId inner = rig.chain.view().stack->id;
+    REQUIRE(rig.modulation.remove_macro(rig.modulation.macros_of(rig.track(), inner)[0].id).empty());
+
+    const auto of_outer = rig.modulation.macros_of(rig.track(), outer);
+    REQUIRE(of_outer.size() == 8);
+    CHECK(of_outer[0].name == "Macro 1"); // without its Stack's name, though there are two
+    CHECK(of_outer[1].name == "Air");
+    CHECK(rig.modulation.macros_of(rig.track(), inner).size() == 7);
+    CHECK(rig.modulation.macros_of(rig.track(), engine::DeviceId{}).empty());
+    CHECK(rig.modulation.macros_of(engine::TrackId{987654}, outer).empty());
+}
+
+TEST_CASE("The Macros of every Stack on the track are listed, and a strip has the first Stack's",
+          "[app][MAC-6][UI-32][UI-90]")
 {
     Rig rig;
     const auto outer = rig.chain.view().target;
     REQUIRE(rig.chain.add_effect_stack(outer).empty());
-    // The inner one is shown: both are on the way there.
     REQUIRE(rig.macros().size() == 16);
     CHECK(rig.macros()[0].name == "Effect Stack: Macro 1");
     CHECK(rig.modulation.strip_macros(rig.track()).empty());
@@ -152,7 +173,7 @@ TEST_CASE("The Macros listed are those of the Stacks shown, and a strip has the 
     CHECK(on_strip[0].id == rig.macros()[2].id);
     CHECK(on_strip[0].value == Approx(50.0)); // where the pan was, in the middle
 
-    // Out of the Stacks, those in the track's own chain.
+    // Whatever the lower area shows.
     rig.chain.show_layer({});
-    CHECK(rig.macros().size() == 8);
+    CHECK(rig.macros().size() == 16);
 }

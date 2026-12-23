@@ -31,6 +31,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,8 @@ struct Part {
     bool pending = false;
     bool covered = false;
     bool blocked = false;
+    bool unnamed = false; // a control with no name for screen readers
+    bool out_of_reach = false; // a control that Tab does not go to
     int x = 0; // the part in sight, on the screen
     int y = 0;
     int width = 0;
@@ -90,6 +93,8 @@ public:
         std::string plugin_editor{};
         // What the crash plugin does when it is scanned: "crash" or "hang".
         std::string plugin_scan{};
+        // The sheet with every state of the parts is open (app/src/parts_sheet.hpp).
+        bool parts_sheet = false;
         // Puts files in place before the app starts.
         std::function<void(const AppWindow&)> prepare{};
     };
@@ -133,7 +138,9 @@ public:
     // Drags the part's middle by so much, or to the middle of another.
     void drag(const Path& path, int dx, int dy, const std::string& held = {});
     void drag_at(const Path& path, Point from, Point to, const std::string& held = {});
-    void drag_to(const Path& from, const Path& to, const std::string& held = {});
+    // `meanwhile` looks at the window before the button goes up.
+    void drag_to(const Path& from, const Path& to, const std::string& held = {},
+                 const std::function<void()>& meanwhile = {});
     // Turns the wheel over the part; up is away from the user.
     void scroll(const Path& path, int notches_up, const std::string& held = {});
     void scroll_at(const Path& path, Point offset, int notches_up,
@@ -147,6 +154,8 @@ public:
 
     // A shortcut, such as "ctrl+shift+s", "space" or "delete".
     void press(const std::string& keys);
+    // Presses Tab until the control has the keys.
+    void tab_to(const Path& path);
     void type(const std::string& text);
     // Puts text in a field in place of what it has, and presses Return.
     void enter(const Path& field, const std::string& text);
@@ -188,6 +197,8 @@ public:
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
+    // The colour of the screen there, as six hexadecimal digits.
+    [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 
     // Keeps the screen, the parts and the log of the app running now, if any, for
     // the test that failed.
@@ -202,8 +213,12 @@ private:
     void hold_point(Point at, const std::function<void()>& meanwhile);
     void click_point(Point at, Button button, int times, const std::string& held);
     void hold(const std::string& keys, bool down);
-    void drag_points(Point from, Point to, const std::string& held);
+    void drag_points(Point from, Point to, const std::string& held,
+                     const std::function<void()>& meanwhile = {});
     [[nodiscard]] bool log_is_clean() const;
+    // Keeps what in it cannot be used with the keys, or has no name.
+    void note_gaps(const Look& seen) const;
+    mutable std::set<std::string> gaps_;
 
     Options options_;
     support::TempFolder folder_{"ui"};

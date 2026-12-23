@@ -429,6 +429,7 @@ void fill_device(Value& entry, const Device& device)
             for (const Macro& macro : stack->macros) {
                 Value& value = macros.push(Value::object(true));
                 value.add("id", id_value(macro.id));
+                value.add("tag", Value::number(macro.tag));
                 if (!macro.name.empty()) {
                     value.add("name", Value::string(macro.name));
                 }
@@ -489,6 +490,7 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         Value& entry = list.push(Value::object(true));
         entry.add("id", id_value(modulator.id));
         entry.add("kind", Value::string(modulator_kind_word(modulator.kind)));
+        entry.add("tag", Value::number(modulator.tag));
         if (modulator.colour) {
             entry.add("colour", colour_value(modulator.colour));
         }
@@ -1507,6 +1509,7 @@ struct ProjectFileAccess {
         read_sends(array(root, "tracks"), project);
         read_routes(root, project);
         read_modulators(root, project.modulators_, ids, true);
+        project.give_tags(); // to those from before there were any
         if (root.find("modulation") != nullptr) {
             for (const Value& amount : array(root, "modulation")) {
                 project.amounts_.push_back(read_amount(amount, project, ids));
@@ -1517,6 +1520,11 @@ struct ProjectFileAccess {
                     const Value& entry = array(root, "modulation")[n];
                     invalid(member(entry, "destination"), "there is no such Destination");
                 }
+            }
+        }
+        if (root.find("perform_controls") != nullptr) {
+            for (const Value& entry : array(root, "perform_controls")) {
+                read_shown(entry, project);
             }
         }
 
@@ -1933,6 +1941,20 @@ private:
         }
     }
 
+    // The number of a tag (MOD-23), or 0 for one from before there were any.
+    static int tag(const Value& value)
+    {
+        constexpr std::uint64_t most = 1'000'000;
+        if (value.find("tag") == nullptr) {
+            return 0;
+        }
+        const std::uint64_t read = whole_number(value, "tag");
+        if (read < 1 || read > most) {
+            invalid(member(value, "tag"), "a tag's number is 1 or more");
+        }
+        return static_cast<int>(read);
+    }
+
     static void read_macros(const std::vector<Value>& list, const Value& entry,
                             StackDevice& stack, Ids& ids)
     {
@@ -1947,7 +1969,7 @@ private:
             return read;
         };
         for (const Value& value : list) {
-            Macro macro{.id = MacroId{ids.take(value)}};
+            Macro macro{.id = MacroId{ids.take(value)}, .tag = tag(value)};
             if (value.find("name") != nullptr) {
                 macro.name = text(value, "name");
             }
@@ -2064,7 +2086,7 @@ private:
     static Modulator read_modulator(const Value& value, std::size_t place, bool projects,
                                     Ids& ids)
     {
-        Modulator modulator{.id = ModulatorId{ids.take(value)}};
+        Modulator modulator{.id = ModulatorId{ids.take(value)}, .tag = tag(value)};
         const std::string& kind = text(value, "kind");
         if (kind == modulator_kind_word(Envelope{})) {
             modulator.kind = Envelope{};
@@ -2300,6 +2322,23 @@ private:
         invalid(member(source, "kind"),
                 "a Source's kind is \"macro\", \"voice_pitch\", \"voice_gate\", "
                 "\"voice_velocity\", \"note_velocity\", \"note_pitch\" or \"note_random\"");
+    }
+
+    // A control shown in Perform (PRJ-43).
+    static void read_shown(const Value& value, Project& project)
+    {
+        const TrackId track = value.find("track") != nullptr
+                                  ? TrackId{whole_number(value, "track")}
+                                  : main_track;
+        const ModulationDestination destination = read_destination(
+            member(value, "destination"), project,
+            std::make_index_sequence<std::variant_size_v<ModulationDestination>>{});
+        try {
+            project.show_in_perform(track, destination);
+        } catch (const std::logic_error&) {
+            invalid(member(value, "destination"),
+                    "a track shows at most 16 controls in Perform, which are there");
+        }
     }
 
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
@@ -2601,6 +2640,23 @@ std::string project_document(const Project& project)
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
         }
+    }
+    // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's
+    // name no track.
+    Value shown = Value::array();
+    const auto add_shown = [&](const Track& track) {
+        for (const ModulationDestination& destination : track.perform_controls) {
+            Value& entry = shown.push(Value::object(true));
+            if (track.id != main_track) {
+                entry.add("track", id_value(track.id));
+            }
+            add_destination(entry, project, destination);
+        }
+    };
+    add_shown(project.main());
+    std::ranges::for_each(project.tracks(), add_shown);
+    if (!shown.items().empty()) {
+        root.add("perform_controls", std::move(shown));
     }
     return json::write(root);
 }

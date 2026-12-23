@@ -238,7 +238,7 @@ TEST_CASE("The parameter touched in an editor is ready to map",
     CHECK(touched->destination
           == PluginParameterDestination{rig.second, tp::param_gain});
     CHECK(touched->name == name);
-    CHECK_FALSE(touched->mappable); // no Source is picked
+    CHECK(touched->mappable);
 
     REQUIRE(modulation.add_lfo(modulation.view().project) == "");
     modulation.start_mapping(*modulation.view().selected);

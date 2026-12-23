@@ -1,10 +1,12 @@
 # Effects
 
-Evenflow has seven effects of its own. Click a track's name, then **+ Effect...** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
+Evenflow has seven effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
 
 Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead*. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
 
-**Mix** blends the effect with the sound as it came in. A delay or reverb on a Return starts at 100 %, since the track itself is heard beside it, and at 30 % anywhere else. When you switch off a delay or a reverb, it rings out.
+**Mix** blends the effect with the sound as it came in. A delay or reverb on a Return starts at 100 %, since the track itself is heard beside it, and at 30 % anywhere else. When you switch off a delay or a reverb, it rings out. A delay whose **Feedback** is very high dies away within a few seconds once it is off, and has its **Feedback** back when you switch it on again.
+
+To end a delay or a tail at once, right-click the name of its track in the Grid, or **Main** there, and choose **Clear sound**. It empties the effects and plugins of that track alone, and its clip plays on. For one Device alone, use **Clear** in the tab **Devices** of [Perform](getting-started.md#perform-and-build). If **Freeze** is on, it stays on. To silence everything, use [Stop all sound](grid.md#stop-all-sound).
 
 ## Utility
 

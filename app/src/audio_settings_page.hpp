@@ -24,7 +24,7 @@ namespace evenflow::app {
 // It shows how late the sound is heard (LAT-3). It edits a copy of the settings
 // and hands it to `on_apply` when the user presses Apply; it never opens a
 // dialog, and says what is wrong in a line of its own text (device trouble
-// goes to the status area).
+// goes to the status bar).
 class AudioSettingsPage final : public juce::Component, private juce::Timer {
 public:
     using ApplyHandler = std::function<void(const AudioSettings&)>;

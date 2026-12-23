@@ -13,16 +13,18 @@ It remembers what it found, so only the first start takes long. To add a folder 
 
 ## The chain
 
-Click a track's name, and the detail area shows its chain: the devices that the sound goes through, from left to right.
+Click a track's name, and the tab **Chain** in the lower area shows its chain: the devices that the sound goes through, from left to right.
 
 ![The chain of a MIDI Track](pictures/chain.png)
 
-- On a MIDI Track, click **Choose...** on the card *Instrument*. **Replace...** puts another one in its place.
-- Click **+ Effect...** to add an effect at the end: one of [Evenflow's own](effects.md) or a plugin. A MIDI Track needs an Instrument first.
-- **<** and **>** move an effect earlier or later.
-- **On** switches a plugin off without removing it. An effect that is off lets the sound through.
+- Click **+ Device** to add one: an Instrument on a MIDI Track, one of [Evenflow's own effects](effects.md), a plugin, a [Stack](stacks.md), a [CV level or a clock](cv-and-sync.md). On the Instrument's card, **Replace...** puts another one in its place.
+- Drag a card by its head to move an effect. The menu **...** on the card also has **Move left** and **Move right**, **Duplicate** and **Remove**.
+- The round switch switches a device off without removing it. An effect that is off lets the sound through.
+- The arrows at the right of the head fold a card to a narrow strip, which has its name, its switch and its level.
 - **Editor** opens the plugin's own window.
-- **Parameters...** opens a list of all its settings.
+- **Parameters...** opens a list of all its settings. Those that you choose [for its panel](#the-parameter-list) are on the card too.
+
+The strip beside the tabs shows the whole chain, with a frame around what is in sight. Click a device there to go to it. When you make the lower area taller, by dragging the handle beside **+ Device** or with **Fill**, the effects show their pictures.
 
 The chain scrolls sideways when it is longer than the window. Plugins load in the background, so a big one can take a moment to sound. Evenflow evens out the delay that some plugins add, so that all tracks stay together.
 
@@ -42,7 +44,7 @@ Some plugins have hundreds. Tick **In the panel** beside those you use, and only
 
 ## Compare two settings
 
-Every plugin and effect has two states, **A** and **B**. Change something, click **A** to go to **B**, and change it another way there: each click goes from one to the other. **> B** makes the other state the same as this one. Mappings belong to both.
+Every plugin and effect has two states, **A** and **B**. Change something, click **B**, and change it another way there; **A** goes back. **Copy to the other state** in the card's menu **...** makes the other state the same as this one. Mappings belong to both.
 
 A plugin has to load the other state, which can take a moment.
 
@@ -53,7 +55,7 @@ The button **Presets** on a card has the presets for that device, and:
 - **Save...** keeps the present settings under a name
 - **Save as Default** makes a new one start with them, and **Forget the Default** takes that back
 
-Choose a preset to load it. To add a device with a preset at once, choose **+ Effect... > From Preset**, or the same in the Instrument's menu. The presets under **Evenflow** come with the effects.
+Choose a preset to load it. To add a device with a preset at once, choose **+ Device > From Preset**. The presets under **Evenflow** come with the effects.
 
 A preset of a Stack has everything in it, with plugins, Macros and Modulators, but no mappings to or from the outside. Presets are folders in `~/.config/Evenflow/Presets`, one for each, which you can copy, rename and delete.
 
@@ -69,7 +71,7 @@ Plugins run outside Evenflow, in a process called a **Sandbox**. If one crashes,
 
 ![The message about it](pictures/trouble-problems.png)
 
-Click **Reload** on its card, or click the message. The plugin comes back with the settings it had at the last save or autosave.
+Click **Reload** on its card, or beside the message in the [list of problems](troubleshooting.md). The plugin comes back with the settings it had at the last save or autosave.
 
 By default all plugins share one Sandbox, which costs the least computing power. If one plugin crashes often, give it a process of its own: in **Settings... > Plugins**, tick **run alone** beside it. Or choose *A process for each plugin* for all of them.
 

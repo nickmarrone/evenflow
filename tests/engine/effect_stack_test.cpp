@@ -275,6 +275,33 @@ TEST_CASE("A Layer's volume, pan and mute are Destinations, and it has a meter",
     CHECK(song.engine.layer_level(LayerId{999}).peak_left == 0.0);
 }
 
+TEST_CASE("A Device's level goes on across an edit, and falls when it is switched off",
+          "[engine][UI-82][RT-2]")
+{
+    Song song(steady(0.25f, -0.5f));
+    const DeviceId utility =
+        song.project.add_device(song.track, EffectDevice::of(EffectKind::utility));
+    song.play();
+    (void)song.settled();
+    const LevelReading before = song.engine.device_level(utility);
+    CHECK(before.peak_left == Approx(0.25));
+    CHECK(before.peak_right == Approx(0.5));
+    CHECK(song.engine.device_level(DeviceId{999}) == LevelReading{});
+
+    // Another Device after it: the window of 300 ms does not begin anew.
+    (void)song.project.add_device(song.track, EffectDevice::of(EffectKind::utility));
+    song.engine.update(song.project);
+    (void)song.renderer.render(64);
+    CHECK(song.engine.device_level(utility).rms_left >= before.rms_left * 0.99);
+
+    song.project.set_device(song.track, utility, &EffectDevice::enabled, false);
+    song.engine.update(song.project);
+    (void)song.renderer.render(24000);
+    (void)song.engine.device_level(utility);
+    (void)song.renderer.render(64);
+    CHECK(song.engine.device_level(utility) == LevelReading{});
+}
+
 TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured",
           "[engine][STK-5][STK-3]")
 {

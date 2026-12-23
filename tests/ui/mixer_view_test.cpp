@@ -30,6 +30,7 @@ void offer_cue(const AppWindow& app)
 TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][MIX-2]")
 {
     AppWindow app;
+    heighten(app);
     for (const char* strip : {"Audio 1 volume", "Main volume"}) {
         INFO(strip);
         const Path volume{"Mixer", std::string{"slider:"} + strip};
@@ -37,22 +38,32 @@ TEST_CASE("A strip's volume and pan are typed, dragged and reset", "[ui][MIX-1][
         app.wait_value(volume, "-6.0 dB");
         app.set(volume, "40");
         app.wait_value(volume, "6.0 dB");
-        app.drag_at(volume, {60, 13}, {2, 13});
+        app.drag_at(volume, {14, 40}, {14, 250}); // 200 pixels are all of it
         app.wait_value(volume, "-inf dB");
         // The whole drag is one step.
         app.press("ctrl+z");
         app.wait_value(volume, "6.0 dB");
-        app.double_click_at(volume, {30, 13});
+        app.double_click_at(volume, {14, 40});
         app.wait_value(volume, "0.0 dB");
     }
 
     const Path pan{"Mixer", "slider:Audio 1 pan"};
     app.set(pan, "-30");
     app.wait_value(pan, "-30%");
-    app.drag_at(pan, {35, 13}, {95, 13});
-    app.wait_value(pan, "100%");
-    app.double_click_at(pan, {30, 13});
+    app.drag_at(pan, {15, 12}, {75, 12});
+    app.wait_value(pan, "30%");
+    app.double_click_at(pan, {30, 12});
     app.wait_value(pan, "0%");
+
+    // Escape leaves it as it was.
+    app.right_click(pan);
+    app.pick({"Type a value..."});
+    app.wait_until({"Mixer", "slider:Audio 1 pan", "editor:Value"}, "has the keyboard",
+                   [](const Part& part) { return part.focused; });
+    app.type("40");
+    app.press("escape");
+    app.wait_gone({"Mixer", "slider:Audio 1 pan", "editor:Value"});
+    CHECK(app.value(pan) == "0%");
 }
 
 TEST_CASE("Mute and Solo work from the strips", "[ui][MIX-3][MIX-4]")
@@ -85,13 +96,15 @@ TEST_CASE("Mute and Solo work from the strips", "[ui][MIX-3][MIX-4]")
 TEST_CASE("Solo makes a Return solo safe with Ctrl", "[ui][MIX-13]")
 {
     AppWindow app;
-    app.click({"Grid", "Add..."});
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     const Path track{"Mixer", "Audio 1 solo"};
     const Path solo{"Mixer", "Return 1 solo"};
-    app.wait_value(solo, "Solo");
+    const auto safe = [](const Part& part) { return part.tip.starts_with("Solo safe"); };
+    const auto not_safe = [&](const Part& part) { return !safe(part); };
+    app.wait_until(solo, "is not solo safe", not_safe);
     app.click(solo, "ctrl");
-    app.wait_value(solo, "Solo safe");
+    app.wait_until(solo, "is solo safe", safe);
     wait_off(app, solo);
     // Apart from being soloed.
     app.click(solo);
@@ -99,14 +112,14 @@ TEST_CASE("Solo makes a Return solo safe with Ctrl", "[ui][MIX-13]")
     app.click(track);
     wait_on(app, track);
     wait_off(app, solo);
-    app.wait_value(solo, "Solo safe");
+    CHECK(safe(app.part(solo)));
     app.click(solo, "ctrl");
-    app.wait_value(solo, "Solo");
+    app.wait_until(solo, "is not solo safe", not_safe);
     wait_on(app, track);
     // A track has no such thing: Ctrl changes nothing there.
     app.click(track, "ctrl");
     wait_off(app, track);
-    app.wait_value(track, "Solo");
+    CHECK_FALSE(safe(app.part(track)));
 }
 
 TEST_CASE("The meters show what plays, and keep a clip until it is cleared",
@@ -141,51 +154,52 @@ TEST_CASE("The meters show what plays, and keep a clip until it is cleared",
 TEST_CASE("The strips follow the tracks", "[ui][UI-3]")
 {
     AppWindow app;
+    heighten(app);
     add_midi_track(app);
     app.set({"Mixer", "slider:MIDI 1 volume"}, "-3");
     app.right_click({"Grid", "track:MIDI 1"});
     app.pick({"Move left"});
     app.wait_until("the MIDI Track's strip is first", [&] {
         const Look now = app.look();
-        const auto midi = now.find({"Mixer", "MIDI 1 name"});
-        const auto audio = now.find({"Mixer", "Audio 1 name"});
+        const auto midi = now.find({"Mixer", "MIDI 1 volume"});
+        const auto audio = now.find({"Mixer", "Audio 1 volume"});
         return midi.size() == 1 && audio.size() == 1 && midi[0].x < audio[0].x;
     });
     CHECK(app.value({"Mixer", "slider:MIDI 1 volume"}) == "-3.0 dB");
     app.right_click({"Grid", "track:MIDI 1"});
     app.pick({"Delete track"});
-    app.wait_gone({"Mixer", "MIDI 1 name"});
+    app.wait_gone({"Mixer", "MIDI 1 volume"});
 
     // The wheel moves the strips and the Grid together.
-    for (int n = 2; n <= 9; ++n) {
-        app.click({"Grid", "Add..."});
+    for (int n = 2; n <= 14; ++n) {
+        app.click({"Grid", "+ Track"});
         app.pick({"Add Audio Track"});
         app.wait_for({"Grid", "track:Audio " + std::to_string(n)});
     }
-    app.scroll({"Mixer", "Audio 8 name"}, 20);
-    app.wait_for({"Mixer", "Audio 1 name"});
+    CHECK_FALSE(app.shows({"Grid", "track:Audio 1"}));
+    app.scroll({"Mixer", "Audio 13 volume"}, 30, "shift");
+    app.wait_for({"Mixer", "Audio 1 volume"});
     CHECK(app.shows({"Grid", "track:Audio 1"}));
 }
 
 TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
-          "[ui][SEND-2][SEND-3][SEND-4][UI-31]")
+          "[ui][SEND-2][SEND-3][SEND-4][UI-31][UI-75][UI-76]")
 {
     AppWindow app;
-    const Path show{"Mixer", "button:Sends"};
-    CHECK_FALSE(app.part(show).enabled);
-    app.click({"Grid", "Add..."});
+    heighten(app);
+    CHECK_FALSE(app.shows({"Mixer", "Hide sends"}));
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Return"});
     const Path send{"Mixer", "slider:Audio 1 send to Return 1"};
     app.wait_value(send, "-inf dB");
-    app.wait_value({"Mixer", "Audio 1 send to Return 1 name"}, "Return 1");
     app.wait_value({"Mixer", "slider:Return 1 send to Return 1"}, "-inf dB");
     app.set(send, "-6");
     app.wait_value(send, "-6.0 dB");
-    app.drag_at(send, {60, 11}, {98, 11});
+    app.drag_at(send, {10, 11}, {48, 11});
     app.wait_value(send, "0.0 dB");
     app.press("ctrl+z");
     app.wait_value(send, "-6.0 dB");
-    app.double_click_at(send, {30, 11});
+    app.double_click_at(send, {20, 11});
     app.wait_value(send, "-inf dB");
 
     const Path pre{"Mixer", "button:Audio 1 send to Return 1 pre-fader"};
@@ -197,43 +211,56 @@ TEST_CASE("The strips' Sends are set, made pre-fader, hidden and scrolled to",
     app.wait_value(pre, "Post");
     wait_off(app, pre);
 
-    wait_on(app, show);
-    app.click(show);
-    wait_off(app, show);
+    app.click({"Mixer", "Hide sends"});
     app.wait_gone(send);
     app.wait_gone(pre);
-    app.click(show);
+    show_rows(app, "Sends");
     app.wait_for(send);
 
-    // With more of them than there is room for, the strips scroll up and down.
+    // With more of them than there is room for, the rows scroll under the levels, and with
+    // room for few there are none.
     for (int n = 2; n <= 6; ++n) {
-        app.click({"Grid", "Add..."});
+        app.click({"Grid", "+ Track"});
         app.pick({"Add Return"});
         app.wait_for({"Grid", "track:Return " + std::to_string(n)});
     }
-    const Path last{"Mixer", "slider:Return 6 send to Return 6"};
-    CHECK_FALSE(app.shows(last));
-    app.scroll({"Mixer", "Return 6 name"}, -20);
+    const Path last{"Mixer", "slider:Audio 1 send to Return 6"};
+    const Path pan{"Mixer", "slider:Audio 1 pan"};
     app.wait_for(last);
-    CHECK_FALSE(app.shows({"Mixer", "Return 6 name"}));
+    app.resize_window("Untitled - Evenflow", {1280, 740});
+    app.wait_gone(pan);
+    CHECK_FALSE(app.shows(last));
+    app.click({"Mixer", "Show all rows"});
+    app.wait_for(pan);
+    CHECK_FALSE(app.shows(last));
+    app.scroll(pan, -20);
+    app.wait_for(last);
+    app.wait_gone(pan);
+    CHECK(app.shows({"Mixer", "Audio 1 volume"}));
     // The wheel changes nothing that comes under the pointer.
-    app.scroll(last, 3);
-    app.wait_until("the strips scrolled back", [&] {
-        const auto found = app.look().find({"Mixer", "Return 6 send to Return 5 name"});
-        return !found.empty();
-    });
-    app.scroll({"Mixer", "Return 6 send to Return 5 name"}, -20);
     app.wait_value(last, "-inf dB");
+    app.scroll(last, 20);
+    app.wait_for(pan);
+    app.wait_value(pan, "0%");
+    app.drag({"Mixer", "scroll bar:Strips"}, 0, 200);
+    app.wait_for(last);
     app.set(last, "-12");
     app.wait_value(last, "-12.0 dB");
     app.drag({"Mixer", "scroll bar:Strips"}, 0, -300);
-    app.wait_for({"Mixer", "Return 6 name"});
-    app.wait_value({"Mixer", "slider:Return 6 volume"}, "0.0 dB");
+    app.wait_for(pan);
+
+    app.click({"Mixer", "Show all rows"});
+    app.wait_gone(pan);
+    CHECK_FALSE(app.shows({"Mixer", "scroll bar:Strips"}));
+    CHECK(app.shows({"Mixer", "Audio 1 volume"}));
+    CHECK(app.shows({"Mixer", "Audio 1 mute"}));
+    CHECK(app.shows({"Mixer", "Audio 1 solo"}));
 }
 
 TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
 {
     AppWindow app{{.prepare = offer_cue}};
+    heighten(app);
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.wait_value(output, "Main");
     app.choose(output, "Cue");
@@ -243,26 +270,21 @@ TEST_CASE("A strip's output is chosen and hidden", "[ui][TRK-20][UI-31]")
     app.choose(output, "Sends only");
     app.wait_value(output, "Sends only");
 
-    const Path show{"Mixer", "button:Outputs"};
-    wait_on(app, show);
-    app.click(show);
-    wait_off(app, show);
+    app.click({"Mixer", "Hide outputs"});
     app.wait_gone(output);
-    app.click(show);
+    show_rows(app, "Outputs");
     app.wait_for(output);
 }
 
 TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][UI-31]")
 {
     AppWindow app;
+    heighten(app);
     const Path delay{"Mixer", "slider:Audio 1 delay"};
     const Path unit{"Mixer", "button:Audio 1 delay unit"};
-    const Path show{"Mixer", "button:Delays"};
     // They start hidden.
-    wait_off(app, show);
     CHECK_FALSE(app.shows(delay));
-    app.click(show);
-    wait_on(app, show);
+    show_rows(app, "Delays");
     app.wait_value(delay, "0.0 ms");
     app.set(delay, "-12.5");
     app.wait_value(delay, "-12.5 ms");
@@ -274,8 +296,7 @@ TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][U
     app.press("ctrl+z");
     app.wait_value(delay, "0.0 ms");
 
-    app.click(show);
-    wait_off(app, show);
+    app.click({"Mixer", "Hide delays"});
     app.wait_gone(delay);
     app.wait_gone(unit);
 }
@@ -284,6 +305,7 @@ TEST_CASE("A strip shows its output missing while the device lacks it",
           "[ui][TRK-22][serial]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cue}};
+    heighten(app);
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.choose(output, "Cue");
     app.wait_value(output, "Cue");
@@ -304,6 +326,7 @@ TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
           "[ui][TRK-23][TRK-24][TRK-25][UI-31]")
 {
     AppWindow app;
+    heighten(app);
     add_midi_track(app);
     const Path input{"Mixer", "choice:Audio 1 input"};
     const Path tap{"Mixer", "choice:Audio 1 input tap point"};
@@ -314,22 +337,19 @@ TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
 
     app.choose(input, "MIDI 1");
     app.wait_value(input, "MIDI 1");
-    app.wait_value(tap, "After effects");
-    app.choose(tap, "Before effects");
-    app.wait_value(tap, "Before effects");
+    app.wait_value(tap, "Post fx");
+    app.choose(tap, "Pre fx");
+    app.wait_value(tap, "Pre fx");
     wait_on(app, monitor);
     app.click(monitor);
     wait_off(app, monitor);
     app.press("ctrl+z");
     wait_on(app, monitor);
 
-    const Path show{"Mixer", "button:Inputs"};
-    wait_on(app, show);
-    app.click(show);
-    wait_off(app, show);
+    app.click({"Mixer", "Hide inputs"});
     app.wait_gone(input);
     app.wait_gone(tap);
-    app.click(show);
+    show_rows(app, "Inputs");
     app.wait_for(input);
     app.choose(input, "No input");
     app.wait_value(input, "No input");
@@ -340,7 +360,8 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
           "[ui][TRK-20][TRK-27]")
 {
     AppWindow app;
-    app.click({"Grid", "Add..."});
+    heighten(app);
+    app.click({"Grid", "+ Track"});
     app.pick({"Add Audio Track"});
     const Path output{"Mixer", "choice:Audio 1 output"};
     app.wait_value(output, "Main");
@@ -365,7 +386,7 @@ TEST_CASE("A track goes into an Audio Track, and what would close a loop says so
 }
 
 TEST_CASE("A plugin's further outputs go to tracks of their own, or are chosen as inputs",
-          "[ui][PLG-60][PLG-61][PLG-62][TRK-23][serial]")
+          "[ui][PLG-60][PLG-61][PLG-62][TRK-23][UI-83][serial]")
 {
     AppWindow app{{.sound = true, .test_plugins = true}};
     widen(app);
@@ -381,18 +402,24 @@ TEST_CASE("A plugin's further outputs go to tracks of their own, or are chosen a
     app.wait_value(input, "MIDI 1: High");
     CHECK_FALSE(app.shows({"Mixer", "choice:Audio 1 input tap point"}));
 
-    // The menu says how many are left, and gives them tracks.
+    // What folds out of the card says which are left, and gives them tracks.
+    const Path part{"Chain", "component:Instrument outputs"};
+    CHECK_FALSE(app.shows(part));
     app.click(outputs);
-    const Path count{"menu item:1 of 2 further outputs not heard"};
-    app.wait_for(count);
-    CHECK_FALSE(app.part(count).enabled);
-    app.pick({"Add tracks for outputs"});
+    const auto in_part = [&part](const char* name) {
+        Path path = part;
+        path.push_back(name);
+        return path;
+    };
+    app.wait_value(in_part("text:Outputs not heard"), "1 of 2 not heard");
+    CHECK(app.value(in_part("text:High")) == "Audio 1");
+    CHECK(app.value(in_part("text:Low")) == "not heard");
+    app.click(in_part("Add tracks for outputs"));
     app.wait_value({"Mixer", "choice:Low input"}, "MIDI 1: Low");
-    app.click(outputs);
-    app.wait_for({"menu item:Each further output has a track"});
-    CHECK_FALSE(app.part({"menu item:Add tracks for outputs"}).enabled);
-    app.press("escape");
-    app.wait_gone({"menu item:Add tracks for outputs"});
+    app.wait_value(in_part("text:Outputs not heard"), "Each has a track");
+    CHECK_FALSE(app.part(in_part("Add tracks for outputs")).enabled);
+    app.click(in_part("Fold Outputs"));
+    app.wait_gone(part);
     app.press("ctrl+z");
     app.wait_gone({"Mixer", "choice:Low input"});
 }

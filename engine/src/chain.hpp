@@ -152,6 +152,8 @@ public:
     // off are dropped, and the ends owed to it wait.
     template <typename Visit>
     void for_each_notes(const Visit& visit, const std::vector<NoteZones>& through = {});
+    // The rate its Devices' levels are measured at, in its Layers too.
+    void measure_at(double sample_rate) noexcept;
     // Makes room for blocks of up to `frames` frames. Allocates.
     void reserve_block(std::size_t frames);
     // What its plugins report together, and how much of that the ones that run
@@ -179,6 +181,15 @@ public:
     void set(const Track& track) noexcept;
     // The Layer with that id, in a Stack of it at any depth; null if it has none.
     [[nodiscard]] LayerNode* layer(LayerId layer) noexcept EVENFLOW_REALTIME;
+    // What a Device of it puts out, in a Layer or not (UI-82): measured by the audio thread
+    // and published after each block. Silent for one that does not play.
+    struct DeviceLevel {
+        LevelMeter meter;
+        PublishedLevel level;
+        bool measured = false; // in this block
+    };
+    // Null if it has no such Device.
+    [[nodiscard]] DeviceLevel* level_of(DeviceId device) noexcept EVENFLOW_REALTIME;
     // The kind of one of its effects that come with Evenflow; null if it has none
     // with that id.
     [[nodiscard]] const EffectType* effect_type_of(DeviceId device) const noexcept;
@@ -206,6 +217,8 @@ public:
     [[nodiscard]] std::optional<DeviceId> take_broken() noexcept EVENFLOW_REALTIME;
     // Has every Device forget what it heard: the plugins as they next run.
     void reset() noexcept EVENFLOW_REALTIME;
+    // Only this one, in a Layer or not; a Stack with all that is in it.
+    void reset(DeviceId device) noexcept EVENFLOW_REALTIME;
 
     // Before the values of a block are worked out: gives them the Base Values.
     void set_bases(DestinationValues& destinations) const noexcept EVENFLOW_REALTIME;
@@ -290,6 +303,8 @@ private:
         // Where the Sandbox puts them, from when it is sent its block until they are
         // taken from there.
         std::optional<std::uint32_t> sent_to{};
+        // The last call of send_next() sent it its block.
+        bool sent = false;
         // Null if it has no sidechain and no source for one. Without a source, what an
         // edit took away still fades out there.
         std::unique_ptr<SideInput> side{};
@@ -338,6 +353,7 @@ private:
     // What it listens to, if it has a sidechain.
     [[nodiscard]] static SideInput* side_of(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] static DeviceId id_of(const Entry& entry) noexcept EVENFLOW_REALTIME;
+    static void reset(Entry& entry) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::size_t latency_to(DeviceId device, bool running,
                                          bool inclusive = true) const noexcept;
     // Hands the plugin, which is in its Sandbox's block, what it listens to.
@@ -392,6 +408,10 @@ private:
     // their block: what the Instrument put out becomes the sound before the effects, and
     // the further outputs are kept.
     void take_sides() noexcept EVENFLOW_REALTIME;
+    // Measures the block's sound as what entry `place` put out.
+    void measure(std::size_t place) noexcept EVENFLOW_REALTIME;
+    // Publishes the levels of the block; what was not measured in it was silent.
+    void publish_levels(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Nothing was put out on any further output.
     void forget_further() noexcept EVENFLOW_REALTIME;
     // Silence from here on; drops the notes, if the Instrument has not been sent them.
@@ -399,6 +419,9 @@ private:
 
     // In order. What one is made of never moves once the graph is compiled.
     std::vector<Entry> entries_;
+    // One for each of the entries.
+    std::vector<std::unique_ptr<DeviceLevel>> levels_;
+    std::size_t meter_slot_frames_ = 1;
     // The notes on their way to its own Instrument: null without one, or if that did not
     // load.
     std::unique_ptr<InstrumentNotes> notes_;

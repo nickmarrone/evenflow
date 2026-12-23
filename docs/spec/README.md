@@ -7,6 +7,8 @@ What Evenflow does, written in our own words. Code is written from this spec, no
 - [Roadmap](roadmap.md): the milestones and what each delivers.
 - [Milestone 1](m1/README.md): the first milestone, in full detail.
 - [Milestone 2](m2/README.md): mixing and devices, in full detail.
+- [The new look](look/README.md): the window rebuilt, with Perform, Build and Patch view, in full detail.
+- [Milestone 3](m3/README.md): the Timeline, automation and export, in full detail.
 - [Outline](outline.md): everything after milestone 1, one level of detail lower.
 
 ## Conventions

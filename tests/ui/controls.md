@@ -15,9 +15,13 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Transport`, `Grid`, `Mixer`, `Audio status`, `Problems` | The window has its parts where the spec says |
-| `Chain`, `Modulation`, `Clip` | The detail area shows what is selected |
-| The window's size | The window can be made smaller and larger |
+| `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
+| `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
+| The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
+| `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
+| `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
+| `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
+| `Patch View` | Patch view shows the cables of one Source or of all |
 | The windows that stay above it | A click in the main window leaves the other windows above it |
 | `State`, the audio status line | The device, rate, buffer, threads and MIDI ports are set |
 | `Settings...` in the menu and in the window, `Ctrl+,` | The device, rate, buffer, threads and MIDI ports are set; The menus hold every command |
@@ -33,10 +37,13 @@ says "None:" and why.
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
+| `Export Report...` | A report is exported without a crash |
 | `History...` | The history list jumps to any step |
+| `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
+| `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted |
@@ -44,83 +51,158 @@ says "None:" and why.
 | `Delete`, `Delete` and `Backspace` on the keyboard | Clips are made, renamed, coloured, moved, copied and deleted; Scenes are added, renamed, coloured, moved, copied and deleted |
 | Show and Hide Plugin Windows, `Ctrl+Shift+E` | Plugins open windows of their own, shown and hidden together |
 
+## Finding something (`find_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Name`, the field; `Found`, what has it; the arrows, `Return` and `Escape` | Something is found by part of its name, and gone to, with the keyboard alone |
+| A click on what was found | A click goes to what was found, a device in a Stack too; A Source on another track is found by its tag |
+
+## The report window (`report_window`)
+
+| Control | Test |
+| --- | --- |
+| `What were you doing?`, `What is broken?` | The report of a crash is offered at the next start and saved |
+| `Report`, `About the report`, `Save report...`, `Save the report`, `Close` | The report of a crash is offered at the next start and saved |
+| `Include the names of folders, files and tracks` | A report is exported without a crash |
+| `Note` | None: it shows only when the file cannot be written |
+
 ## The transport bar (`transport_bar`)
 
 | Control | Test |
 | --- | --- |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
+| `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
+| `Tempo source` | A MIDI port's switches and offset are set |
 | `Beats in a bar`, `Beat length` | The time signature is chosen, and counts the bars |
-| `Next Actions` (`Next`) | A clip's Next Action is set and carried out |
+| `Next Actions` | A clip's Next Action is set and carried out |
 | `Metronome`, `Metronome volume` | The metronome has a switch and a volume |
+| `Perform`, `Build` | Perform enlarges the Grid, and is there again after a restart |
 | `Launch quantization` | The global launch quantization is chosen, and undone |
-| `Dropouts`, `CPU load` | The window has its parts where the spec says |
+| `Lock` | Lock holds back edits, says so, and lets playing go on |
+| `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 
 ## The Grid (`grid_view`)
 
 | Control | Test |
 | --- | --- |
-| `Add...`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
+| `+ Track`, `Add Audio Track`, `Add MIDI Track`; a track's menu: `Rename track...`, `Colour`, `Default`, `Move left`, `Move right`, `Duplicate track`, `Delete track` | Tracks are added, renamed, coloured, moved, copied and deleted |
 | `Add Group`; a Group's Slots | A Group is added, with a strip and a chain and no clips |
 | `Add Return`; a Return dragged, not grouped, and deleted with its Sends | A Return is added right of the tracks, with a strip and a chain and no Slots |
+| `Clear sound` | Clear sound ends what goes round in the effects of a track and of Main |
 | `Group tracks`, `Ungroup tracks`, `Duplicate tracks`, `Delete tracks`; tracks clicked with Ctrl and Shift; tracks dragged into a Group and out of it | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Fold <Group>`, `Unfold <Group>`, `Fold Group`, `Unfold Group`; `Launch` and the launch edge of a Group's Slot, `Stop <Group>` | A Group is folded, and launches and stops the clips of its tracks |
 | `Capture playing clips` | Stop marks, cancelling what waits, and stopping everything |
-| `Add Scene`, `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
+| `Add Scene` (`+`), `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | A clip's launch mode decides what holding and pressing its launch controls does |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |
 | `Launch`, `Launch Scene`, `Stop <track>`, the launch edge of a Slot and of a Scene | Clips and Scenes are launched and stopped |
-| `Tracks` and `Scenes`, the scroll bars, and the wheel | The Grid scrolls |
+| `Scenes`, the scroll bar, and the wheel | The Grid scrolls |
+| `All tracks`, a click and a drag in it | The strip of all tracks says what they do, and goes to one with a click |
+| `Returns`, the scroll bar | The Returns scroll beside Main where there are more than fit |
 | `Link the missing file...` | A clip's menu links its missing file |
-| `Message`, the line under the Grid | Missing files are searched for in a folder |
+| `Next`, the panel beside it | The next change is shown, with how the selected clip is launched |
+
+## The next change (`next_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Launch mode`, `Launch quantization`, `Next Action`, `Stop all clips`, `Cancel waiting` | The next change is shown, with how the selected clip is launched |
+| `Still sounding` in Perform | What still sounds is listed in Perform, and cleared there |
+
+## What still sounds (`sounding_list`)
+
+| Control | Test |
+| --- | --- |
+| A row (`<track>`), `Clear sound of <track>` (`Clear`) | What still sounds is listed in Perform, and cleared there |
 
 ## The mixer (`mixer_view`)
 
 | Control | Test |
 | --- | --- |
-| Volume and pan: typed, dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
-| `Mute`, `Solo`, and Solo with Shift | Mute and Solo work from the strips |
+| Sliders dragged with Shift, and long and short ones | Every slider is dragged alike, and finer with Shift |
+| Volume and pan: typed (`Type a value...`, `Value`), dragged, reset by a double-click | A strip's volume and pan are typed, dragged and reset |
+| Mute (`M`), Solo (`S`), and Solo with Shift | Mute and Solo work from the strips |
 | A Return's `Solo` with Ctrl | Solo makes a Return solo safe with Ctrl |
 | The meters and their clip lights | The meters show what plays, and keep a clip until it is cleared |
 | The strips' names and order | The strips follow the tracks |
-| `Main` | Effects are put on Main from the mixer |
-| A Send's level, and its `Pre` or `Post`; `Sends`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
-| A strip's output (`<track> output`); `Outputs` | A strip's output is chosen and hidden |
-| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| `Rows`, the names beside the strips | The strips' Sends are set, made pre-fader, hidden and scrolled to |
+| `Clear sound` in the menu of `Main` | Clear sound ends what goes round in the effects of a track and of Main |
+| A Send's level, and its `Pre` or `Post`; `Hide ` with the kind of row (`Hide sends`), `Hidden rows` (`Sends`); `Show all rows`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
+| A strip's output (`<track> output`); `Hide outputs`, `Outputs` | A strip's output is chosen and hidden |
+| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Hide inputs`, `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
-| A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Delays` | A strip's delay is set in ms or samples, and hidden |
+| A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Hide delays`, `Delays` | A strip's delay is set in ms or samples, and hidden |
 | A strip's output the device lacks (`<name> (missing)`) | A strip shows its output missing while the device lacks it |
 | `Map Send` (`Map <track> send to <Return>`) | An LFO is mapped to a Send, which shows what it does |
-| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
+| A Macro on a strip (`<track> Macro <name>`), `Map Macro`; `Hide macros`, `Macros` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Map volume`, `Map pan`, `Map mute`, `Map <track> volume` | An LFO is mapped to the mixer, and the mappings are set |
 
 ## The detail area (`detail_area`)
 
 | Control | Test |
 | --- | --- |
-| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`) | The detail area shows what is selected |
+| `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the Source` (`Source`) | The lower area shows what is selected |
+| `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `Release all` | What a Range sets is taken over by hand and released |
+| In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
+| `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
+
+## The lower area in Perform (`perform_view`)
+
+| Control | Test |
+| --- | --- |
+| A tile of a control (`<name>`), its choices, `Map <name>` | Controls are chosen for Perform with a right-click, and played there |
+| `More in Perform` | The Macros of the first Stack are in Perform, and more rows as it is made taller |
+| `<Device> on`, `<Device> Freeze` (`Freeze`), `<Device> Clear` (`Clear`, `Clear sound`), `Clear sound of <track>` (`Clear sound of the track`) | Devices are switched, frozen and cleared one by one in Perform |
+
+## The left panel (`left_panel`)
+
+| Control | Test |
+| --- | --- |
+| `left panel` (`Open left panel`, `Fold left panel`) | The areas of the window are folded, dragged and remembered |
+| `<Source>`, `This track`, `Notes and voices`, `Project`, `+ Add` (`Add to this track`, `Add to the Project`) | The left panel lists the Sources in groups that fold, and adds to them; The lower area shows what is selected |
+| `Map` and `Remove` in a Source's menu | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
+| `CV outputs`, `CV <number> <name>` | The left panel shows the voltage at each CV output |
+
+## Patch view (`patch_view`)
+
+| Control | Test |
+| --- | --- |
+| `Patch view`: a jack of a Source, of a control: dragged to one of the other | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| A plug: dragged to another jack, off its jack | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| `Which one?` | A plug for several mappings asks which one is pulled out |
+| A jack: clicked | A plug for several mappings asks which one is pulled out; Patch view shows the cables of one Source or of all |
+| A label of what is out of sight | A cable to what is out of sight ends in a label that leads there |
+| `<number> more` | Cables to more than there is room for share a label, which lists them |
 
 ## A Scene (`scene_view`)
 
 | Control | Test |
 | --- | --- |
 | `Scene`, `Sets the tempo` (`Tempo`), `Scene tempo`; `Sets the time signature` (`Time signature`), `Scene beats in a bar`, `Scene beat length`; `Scene shown` | A Scene sets the tempo and the time signature as it starts |
+| `Scene name`, `Scene colour` (`Default`), `Launch` (`Launch the Scene`), `Capture playing clips`; `Launching it does this` | The Scene tab sets a Scene, launches it and says what that does |
 | `Scene tempo ignored` | None: it needs a MIDI clock; "While a MIDI clock is followed a Scene's tempo is ignored" checks when it shows |
 
 ## The chain (`chain_view`)
 
 | Control | Test |
 | --- | --- |
-| An Instrument's `Choose...`, `On`, `Remove` | An Instrument is chosen, switched off, replaced and removed |
-| An Instrument's and an Effect's `A` or `B` (`State A or B`), and `> B` or `> A` (`Copy to the other state`) | A device is switched between its states A and B, which are made the same |
-| `+ Effect...`; an Effect's `On`, `<`, `>`, `Remove` | Effects are added, moved, switched off and removed |
+| `+ Device`; an Instrument's `Replace...` (`Choose`), its round switch (`Power`), and `Remove` in its menu (`Device menu`) | An Instrument is chosen, switched off, replaced and removed |
+| An Instrument's and an Effect's `A` and `B` (`State A`, `State B`), and `Copy to the other state` in its menu | A device is switched between its states A and B, which are made the same |
+| An Effect's round switch (`Power`), and `Move left`, `Move right`, `Remove` in its menu (`Device menu`); its `Caption` and `State` | Effects are added, moved, switched off and removed |
+| `Duplicate` in a card's menu; a card is dragged by its head | A card is dragged by its head, and copied from its menu |
+| The `Picture` of the EQ, the Filter, the Delay and the Reverb | A card has its picture when the area is tall enough |
+| A card is folded and opened (`Fold`, `Open`) | Cards are folded, and eight of them fit beside each other |
+| The strip of the `Whole chain` in the row of the tabs (`Chain`), over the `Cards` | The strip of the whole chain goes to a Device |
 | An effect of Evenflow's own, such as the Utility: its settings (`Sides`, `Phase Left`, `Width`, `Gain`) | The utility is set from its card |
 | The EQ's settings (`Low`, `Mid`, `High`, `Kill Low`, `Kill Mid`, `Kill High`, `Low Split`, `High Split`, `Slope`) | The EQ is set from its card |
-| The parametric EQ's band controls (`1 On` ... `8 Sides`) and `Output` | The parametric EQ is set from its card |
+| The parametric EQ's numbers (`Band `1 to 8), the controls of the band chosen (`1 On` ... `8 Sides`) and `Output` | The parametric EQ is set from its card |
 | The parametric EQ's picture (`Parametric EQ graph`): its bands' handles, `Listen`, and `Spectrum` (`After`, `Before`) | The parametric EQ's bands are dragged on its picture, and one is heard alone |
 | An effect of Evenflow's own, such as the Delay: its settings (`Sync`, `Link`, `Left Note`, `Right Note`, `Left Time`, `Right Time`, `Offset`, `Change`, `Ping-pong`, `Feedback`, `Low Cut`, `Low Cut Freq`, `High Cut`, `High Cut Freq`, `Freeze`, `Mix`) | The delay is set from its card |
 | The Filter: `Type`, `Slope`, `Frequency`, `Resonance`, `Drive`, `Envelope`, `Attack`, `Release`, `LFO`, `LFO Wave`, `LFO Sync`, `LFO Cycle`, `LFO Rate`, `Stereo Phase`, `Mix` | The filter is set from its card |
@@ -131,24 +213,32 @@ says "None:" and why.
 | `No plugins of this kind found`, `Nothing to choose from` | A menu with nothing to choose from says so |
 | `Parameters...` | A plugin's parameters are set and mapped in a window of their own |
 | `Editor` | Plugins open windows of their own, shown and hidden together; A plugin without a window says so |
-| `Outputs...`: how many are `not heard`, `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
-| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` | A plugin's sidechain is set up from its card |
+| `Outputs...` folds out a part (`Outputs`): how many are not heard (`Outputs not heard`), `Add tracks for outputs` | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
+| A plugin's sidechain: `Source`, `No source`, `None: only what it plays`, `Tap point`, `Gain`, `Listen`, `1 block late` (`Heading`); `Sidechain` folds and opens (`Open Sidechain`) | A plugin's sidechain is set up from its card |
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
-| `Pitch and gate device (CV)`: `1 voice`, `Rotate`, `Pitch`, `Gate`, `Velocity` | The pitch and gate device has voices, outputs and settings |
+| `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
-| `+ CV level`: `Level`; `+ Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset`, `Reset width`, `Run`; `x` removes either | CV level devices and clocks are set up |
-| `All ports`, `All ch`, `Auto`, `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
-| `Effect Stack` in the menu of `+ Effect...`; a Stack's `On`, `<`, `>`, `Open`, `Remove`; the path's `Out` and `+ Layer`; a Layer's `Layer name`, `Show`, and its menu `...` (`Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |
 | `Presets` on the card of an Instrument, an effect or a Stack | Presets are saved, loaded, added and made the default from a card |
-| `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | An Effect Stack's `Duplicate` | An LFO is moved to a Stack, which is copied with it |
 | `Instrument Stack` in the Instrument's menu, and its card's `Replace...`; a click and a Shift-click on a device's card, `Stack these`, and a Stack's `Unstack` | Devices are selected, stacked and unstacked, and an Instrument Stack is chosen |
+
+## An open Stack (`open_stack`)
+
+| Control | Test |
+| --- | --- |
+| The `Path` with `Out` and `+ Layer`; in the list of `Layers` each `Layer `with its `Layer name`, and a click on it; its menu `...` (`Layer menu`: `Duplicate`, `Move earlier`, `Move later`, `Colour`, `Default`, `Remove`) | Effect Stacks are added, opened, layered and left |
+| The steps of the path of an open Stack, `Presets` on it | A Stack in a Stack is opened, and left by the path |
+| `Copy` in a Layer's menu | Devices, Layers, Modulators and tracks are copied and pasted |
 | A Layer's strip: `Layer volume`, `Layer pan`, `M`, `S`, and its meter `Layer level` | A Layer's strip is set, and its meter shows what it plays |
-| A Layer's zones: `Zone` (`Keys`, `Velocity`, `Selector`), `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
-| The path's `+ Macro` | Macros are mapped, set, named and removed, and shown on the strip |
+| A click on another Layer's zone | A click on another Layer's zone shows that Layer |
+| Their `Zones`: `Keys`, `Velocity`, `Selector`, `Lowest`, `Highest`, `Fade in`, `Fade out`, and a drag of each one's handle over the keyboard or the ruler | A Layer's zones are dragged over a keyboard, and typed |
+| The path's `+ Macro`; in the column `Macros`, a Macro's tag (`Go to <name>`), `<name> value`, `Map <name> value` | Macros are mapped, set, named and removed, and shown on the strip |
 | The path's `Layer Selector`, `Map Layer Selector`, `Layer Selector now`, and `Spread zones` | The Layer Selector is moved, mapped and spread over the Layers |
 | `Map Layer volume`, `Map Layer pan`, `Map mute`, `Layer volume now`, `Layer pan now`, `Layer mute now` | A Layer's volume, pan and mute are mapped in the chain |
 
@@ -166,12 +256,13 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Name, `Colour` (`Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
+| Name, `Colour` (`Track's`, `Track's colour`), `Active`, `Declick`, `Launch mode`, `Launch quantization` (`Global`), `Legato` | A clip's name, colour and launch settings are set |
 | Start, End, `Loop`, Loop start, Loop length, `Time signature` (`Project's`) | A clip's region and loop are typed |
-| `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Keep formants` | A clip's gain, pitch and Stretch mode are set |
+| `Gain`, `Transpose`, `Detune`, `Stretch`, `Stretch mode`, `Formants` (`Keep formants`) | A clip's gain, pitch and Stretch mode are set |
 | Source tempo, `/2` (`Halve the tempo`), `x2` (`Double the tempo`), `Fit to bars` (`Fit to`) | The source tempo is typed, halved, doubled and fitted to bars |
 | `Waveform`: Ctrl-clicked | A clip is played from a place in it, and nudged |
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
+| `Add Anchor here`, `Set downbeat here`, `Delete Anchor` as buttons, for the place chosen | The Anchor chosen is worked on with the buttons over the waveform |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 
@@ -195,26 +286,55 @@ says "None:" and why.
 | `Grid step`, and zooming with the wheel | The grid step is chosen, or follows the zoom |
 | `Preview` | Notes are heard as they are worked on, once preview is on |
 
-## Modulation (`modulation_view`)
+## The Source tab (`modulation_view`)
 
 | Control | Test |
 | --- | --- |
 | A Stack in the menu of `Move to`, and its Modulators (`<Stack>: <name>`) | An LFO is moved to a Stack, which is copied with it |
-| A Macro's `<name> value`, `Map <name> value`, `<name> value now` and `Remove <name>`; `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
-| `+ Project LFO`, `+ Track LFO`, `Remove <LFO>` (`x`), `Title` | LFOs are added to a track and to the Project, and removed |
-| `Waveform`, `Sync`, `x10`, `Hold`, `Retrigger` and an LFO's other settings | An LFO's settings are set from its row and its panel |
-| `Map` (`Map <LFO>`), `Cancel`, `Mappings title`, `Destination <name>`, `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `+ Source`, with `Project` in its menu, `Remove <Source>` | LFOs are added to a track and to the Project, and removed |
+| A Macro's `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
+| `Retrigger` | An LFO's settings are set from its row and its panel; Envelopes are added, set and triggered from their panel |
+| `Map` (`Map <Source>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
+| `+` (`Move <mapping> strength`) | A mapping's strength is moved by a Source picked from a menu |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |
-| `+ Project Envelope`, `+ Track Envelope`, `Remove <envelope>` (`x`), `<envelope> trigger`, `Envelope name`, `Mode`, `Trigger`, `Retrigger` (held), `From zero`, `Legato` and an envelope's settings | Envelopes are added, set and triggered from their panel |
-| `+ Project Sequencer`, `+ Track Sequencer`, `Remove <sequencer>` (`x`), `<sequencer> trigger`, `Steps` (a stroke draws, a click picks), `Step`, `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count`, `Direction`, `Length`, `Sync`, `Trigger`, `Retrigger` (held) and a step sequencer's settings | Step sequencers are added, drawn and set from their panel |
-| `+ Project Random`, `+ Track Random`, `Remove <random>` (`x`), `<random> trigger`, `Character`, `Length`, `Sync`, `Trigger`, `Retrigger` (held), `Reseed` and a random Modulator's settings | Random Modulators are added, set and reseeded from their panel |
-| `+ Project Follower`, `+ Track Follower`, `Remove <follower>` (`x`), `<follower> trigger`, `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and a follower's settings | Followers are added and set from their panel |
-| `Per voice`, `Note velocity`, `Note pitch`, `Note random`, `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
+| `Step value`, `<` (`Shift steps left`), `>` (`Shift steps right`), `Count`, `Step count` | Step sequencers are added, drawn and set from their panel |
+| `Reseed` | Random Modulators are added, set and reseeded from their panel |
+| `Per voice`, `Note <value>` (`Note velocity`, `Note pitch`, `Note random`), `<mapping> voices` | A Modulator is switched to one for each voice, and its mappings say they are mono; A plugin's parameters are set and mapped in a window of their own; A CV level and a voice's pitch are mapped in the chain |
 | `<mapping> lateness` | A mapping that cannot be in time with its follower says how late it is |
-| `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners), `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
-| `Presets` in a Modulator's panel | A Modulator's settings are saved as a preset and loaded onto another |
-| `Map <setting>` and `<setting> now` of an LFO's panel | None: the same control as a mixer's `Map` and `now`; "One LFO moves another's rate" tests what it does |
+| `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
+| `About this Source` | None: only a line of text |
+
+## The settings of a Source (`source_settings`)
+
+| Control | Test |
+| --- | --- |
+| An LFO's `Sync`, `Rate`, `Hold`, `x10` and its other settings | An LFO's settings are set from its row and its panel |
+| An envelope's `Mode`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
+| A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
+| A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
+| A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
+| A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |
+
+## The pictures of a Source (`source_displays`)
+
+| Control | Test |
+| --- | --- |
+| `Waveform` (`Sine`, `Triangle` and the others) | An LFO's settings are set from its row and its panel |
+| `Steps` (a stroke draws, a click picks), `Step <number>` | Step sequencers are added, drawn and set from their panel |
+| `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
+| `Envelope` | None: only a picture |
+
+## The tags of the Sources (`source_tags`)
+
+| Control | Test |
+| --- | --- |
+| `Jack` | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
+| `Release <tag>` (`Release`, or the tag where there is no room) | What a Range sets is taken over by hand and released |
+| `Map here` | An LFO is mapped to the mixer, and the mappings are set |
+| `Tag` | None: only a sign before the name |
 
 ## A plugin's parameters (`parameter_panel`)
 
@@ -227,22 +347,32 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| The steps, and `Note` | The history list jumps to any step |
+| The steps (`Steps`), and `Note` | The history list jumps to any step |
 
-## The status area (`status_area`)
+## The status bar (`status_bar`)
 
 | Control | Test |
 | --- | --- |
-| A click, or a right-click, dismisses a message | A message is dismissed with a click |
-| The wheel, and which messages are shown | The status area scrolls when it lists more than it can show |
-| A click on a plugin's crash | A plugin that crashes is listed and reloaded |
+| `Problems`, `Worst problem` | The list of problems opens when asked, and each is dismissed |
+| `Clock out`, `Dropouts`, `CPU load` (`CPU`), `Saved`, `Audio`, `Settings...` | The status bar says how the app does |
+| `Message` | Missing files are searched for in a folder |
+
+## The list of problems (`problem_list`)
+
+| Control | Test |
+| --- | --- |
+| `Close`, `Dismiss`, `Settings...`, `Heading` | The list of problems opens when asked, and each is dismissed |
+| `Reload` | A plugin that crashes is listed and reloaded |
+| `Search a folder...`, `Link file...` | Missing files are searched for in a folder |
+| `Stop searching` | None: a search of a test's few folders is over before it can be clicked; "A search can be cancelled" tests it without the window |
+| `Reset` | None: a dropout cannot be made to order; "Resetting the dropouts counts them from none again" tests it without the window |
 
 ## Missing media (`media_link_actions`)
 
 | Control | Test |
 | --- | --- |
-| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the status area |
-| `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"` | Missing files are searched for in a folder |
+| `Link "<file>"...`, `Choose the file for "<file>"` | Missing files are linked from the list of problems |
+| `Search a folder for missing media...`, `Choose a folder to search for the missing files`, `Choose a file for "<file>"`, `Another file...` | Missing files are searched for in a folder |
 | `Stop searching for missing media` | None: a search of a test's few folders is over before the menu opens; "A search can be cancelled" tests it without the window |
 
 ## Settings: audio (`audio_settings_page`)
@@ -273,3 +403,50 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | Autosave interval, Stretch mode, launch quantization, imported files, launching the selected Scene | The general preferences are kept, and new Projects start with them |
+
+## A setting with its slider (`control_cell`)
+
+| Control | Test |
+| --- | --- |
+| `Release <setting>` (`Release`) | What a Range sets is taken over by hand and released |
+| `Map <setting>`, its value, its slider | Every part says its name, role, value and state; A part of the sheet is worked as the control it is |
+
+## A setting in its cell (`setting_cell`)
+
+| Control | Test |
+| --- | --- |
+| `Map <setting>`, `<setting> now` | A setting of Evenflow's own effect is mapped in the chain; Macros are mapped, set, named and removed, and shown on the strip |
+
+## The card of a Device (`device_card`)
+
+| Control | Test |
+| --- | --- |
+| `Fold`, `Open`, its round switch | Every part says its name, role, value and state |
+| On a card in the chain, the switch (`Power`) | Effects are added, moved, switched off and removed |
+
+## The sheet of every state (`parts_sheet`)
+
+It is there for the tests only.
+
+| Control | Test |
+| --- | --- |
+| `Every state`, `Button, <state>`, `Switch, <state>`, `Tab, <state>`, `Field, <state>`, `Meter, <state>`, `Control, <state>`, `Device, <state>` | Every part says its name, role, value and state |
+| `Field, Typed in` | The control with the keyboard focus has a yellow line around it |
+
+## The menu of a control (`control_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Show in Perform` | Controls are chosen for Perform with a right-click, and played there |
+
+## Any slider (`value_slider`)
+
+| Control | Test |
+| --- | --- |
+| `Type a value...` in the menu of one without a number; the field it opens (`Value`) | A strip's volume and pan are typed, dragged and reset |
+
+## The file chooser (`look_and_feel`)
+
+| Control | Test |
+| --- | --- |
+| `Folder`, `File name` | A Project is saved as a new folder, saved again and opened |

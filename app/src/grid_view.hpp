@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "grid_overview.hpp"
+#include "next_panel.hpp"
+#include "part_keys.hpp"
 #include "shared_scroll.hpp"
 
+#include <evenflow/app/clip_model.hpp>
+#include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_layout.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/window_frame.hpp>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -18,18 +24,18 @@
 
 namespace evenflow::app {
 
-// The Grid (UI-1, UI-3): a column per track and a row per Scene, with a Slot
-// where they cross, the track names and their Stop controls (GRID-3) above,
-// and the Scene launch controls (GRID-10) in a pane at the right. The Slots
-// scroll both ways, the names and Stop controls follow the sideways scroll
-// and the Scene controls the vertical one, so they stay in view; the pane
-// does not scroll sideways, so every Scene stays reachable. The sideways
-// scroll is shared with the mixer strips (SharedScroll), which keeps each
-// strip under its column.
+// The Grid (UI-50, UI-3): a column per track and a row per Scene, with a Slot
+// where they cross; the names of the tracks above, each with a square that stops
+// its clip (GRID-3); and the Scenes, which launch their row (GRID-10), at the left.
+// The names of the Returns and of Main stay at the right while the tracks scroll,
+// with the panel of the next change under them (UI-71, UI-74), and above it all is
+// the strip of all tracks (UI-72). The mixer strips under it stand in the same
+// columns: both work them out from the same plan (grid_columns.hpp), and share how
+// far they are scrolled (SharedScroll).
 //
 // Editing (GRID-6), all by mouse:
-//   - The "Add..." button at the top right adds an Audio or MIDI Track or a
-//     Scene. The Edit menu and a right-click on a track name, a Scene
+//   - "+ Track" at the end of the strip adds an Audio or MIDI Track, a Group or a
+//     Return, and the "+" over the Scenes a Scene. The Edit menu and a right-click on a track name, a Scene
 //     control or a Slot give the actions for that thing: rename (also by
 //     double-click), colour, move, duplicate, delete, and for a Slot its
 //     launch quantization (TR-11) and import.
@@ -55,23 +61,24 @@ namespace evenflow::app {
 // Errors are explained in the message line under the Grid, never in a dialog
 // (UI-22). The model and the scroll must outlive the view.
 class GridView final : public juce::Component,
+                       public HasFocusWithin,
                        public juce::FileDragAndDropTarget,
                        private juce::Timer,
                        private juce::ScrollBar::Listener,
                        private SharedScroll::Listener {
 public:
-    // The Grid's columns, which the mixer strips below it line up with.
-    static constexpr int margin = grid_layout::margin;
-    static constexpr int column_width = grid_layout::column_width;
-    static constexpr int gap = grid_layout::gap;
-
-    GridView(GridModel& model, SharedScroll& scroll);
+    GridView(GridModel& model, ClipModel& clips, SharedScroll& scroll);
     ~GridView() override;
 
     GridView(const GridView&) = delete;
     GridView& operator=(const GridView&) = delete;
     GridView(GridView&&) = delete;
     GridView& operator=(GridView&&) = delete;
+
+    // Large in Perform (UI-100), as the strips under it.
+    void show_layout(WindowLayout layout);
+    // Where *Still sounding* in Perform looks (UI-105).
+    void list_sounding(PerformModel& model) { next_.list_sounding(model); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -90,16 +97,31 @@ public:
     // Shows what was just pasted, or why nothing was.
     void pasted(const std::string& message);
     void group_selected();
+    void clear_sound_of_selected();
     void ungroup_selected();
     void launch_selected();
     // The same with a key, which goes down and up (GRID-30).
     void press_launch_selected();
     void release_launch();
+    // Selects and shows a track, unfolding the Groups it is in, or Main; a Scene; a clip.
+    void go_to(engine::TrackId track);
+    void go_to(engine::SceneId scene);
+    void go_to(engine::TrackId track, engine::ClipId clip);
     // Launching a Scene may have selected the next (GRID-43).
     void reveal_selected_scene();
     void focusLost(FocusChangeType cause) override;
-    // Says something under the Grid (empty clears it).
+    // The arrows go from Slot to Slot, to the Scenes left of them and the tracks over them;
+    // with Shift along the tracks they select those between, and with Alt they move what is
+    // selected. Shift+F10 opens its menu (UI-64).
+    bool keyPressed(const juce::KeyPress& key) override;
+    [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+    [[nodiscard]] juce::String told() const;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    // Says something in the status bar (empty clears it).
     void show_message(const std::string& message);
+    std::function<void(const std::string&)> on_message;
+    // Whether a track's level is over, for the strip of all tracks. The window sets it.
+    std::function<bool(std::size_t)> is_over;
 
     // The actions for media that is missing (AUD-50): more items for the Add
     // and right-click menus, and asking for the file for a clip's missing file.
@@ -110,10 +132,15 @@ public:
 
 private:
     class FoldButton;
+    class TrackStop;
     class Header;
     class Body;
     class Scenes;
     friend class Header;
+    void go_by(juce::Point<int> way, bool extend);
+    void move_by(juce::Point<int> way);
+    // The painted part that is selected, in this view's coordinates.
+    [[nodiscard]] std::optional<PaintedPart> selected_part() const;
     friend class Body;
     friend class Scenes;
 
@@ -160,7 +187,11 @@ private:
     void toggle_fold(engine::TrackId group);
     void name_buttons();
     void update_layout();
+    void show_overview();
+    void go_to(std::size_t track);
+    void centre(std::size_t track);
     void apply_scroll();
+    [[nodiscard]] bool large() const { return layout_ == WindowLayout::perform; }
     [[nodiscard]] int view_width() const;
     [[nodiscard]] int scroll_x() const { return shared_.x(); }
     void reveal_track(std::size_t track);
@@ -176,14 +207,17 @@ private:
     // A folded Group's tracks have no column (GRP-5), so a track's column is
     // not its position: these are the columns' tracks, by position.
     [[nodiscard]] std::vector<std::size_t> columns() const;
+    // The Returns, which stand apart from them.
+    [[nodiscard]] std::vector<std::size_t> returns() const;
     [[nodiscard]] std::optional<std::size_t> column_of(std::size_t track) const;
     [[nodiscard]] std::size_t scenes_shown() const;
 
     // Hit testing, in the content's own coordinates.
-    [[nodiscard]] static juce::Rectangle<int> slot_bounds(std::size_t column, std::size_t scene);
+    [[nodiscard]] juce::Rectangle<int> slot_bounds(std::size_t column, std::size_t scene) const;
     [[nodiscard]] std::optional<juce::Rectangle<int>> bounds_of(Cell cell) const;
-    // Where the mouse is among the columns, as a track's position.
-    [[nodiscard]] std::optional<grid_layout::ColumnPoint> track_point(int x) const;
+    // Where the mouse is among the columns and the Returns, as a track's position; in this
+    // view's coordinates.
+    [[nodiscard]] std::optional<grid_layout::ColumnPoint> track_point(juce::Point<int> point) const;
     [[nodiscard]] std::optional<Cell> cell_at(juce::Point<int> point) const;
     [[nodiscard]] std::optional<std::size_t> track_at(int x) const;
     [[nodiscard]] std::optional<std::size_t> scene_at(int y) const;
@@ -192,6 +226,8 @@ private:
     // Editing.
     void show_selection_menu();
     void add_menu_items(juce::PopupMenu& menu);
+    void add_track_items(juce::PopupMenu& menu);
+    void add_scene();
     void add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colour> current,
                          std::function<void(std::optional<engine::Colour>)> choose);
     void begin_rename(RenameTarget target);
@@ -208,19 +244,41 @@ private:
     int scroll_y_ = 0;
     std::vector<engine::TrackId> tracks_; // those with a column
     std::vector<engine::SceneId> scenes_;
+    std::size_t returns_ = 0; // how many
+    WindowLayout layout_ = WindowLayout::build;
+    grid_layout::GridSizes sizes_ = grid_layout::build_sizes;
+    grid_layout::GridPlan plan_;
+    grid_layout::TrackColumns columns_;
+
+    // What the timer saw last, to paint again only what has changed: a window at rest is
+    // to leave the computer alone.
+    void repaint_changed();
+    struct SeenSlot {
+        juce::Rectangle<int> bounds;
+        bool group = false;
+        GridModel::SlotView slot;
+        bool selected = false;
+        friend bool operator==(const SeenSlot&, const SeenSlot&) = default;
+    };
+    [[nodiscard]] std::vector<SeenSlot> visible_slots() const;
+    std::vector<SeenSlot> seen_slots_;
+    int ticks_ = 0;
 
     juce::Component header_clip_;
     juce::Component body_clip_;
     juce::Component scene_clip_;
+    GridOverview overview_;
     std::unique_ptr<Header> header_;
+    std::unique_ptr<Header> pinned_;
     std::unique_ptr<Body> body_;
     std::unique_ptr<Scenes> scenes_view_;
-    juce::TextButton add_{"Add..."};
-    juce::ScrollBar hbar_{false};
+    NextPanel next_;
+    juce::TextButton add_{"+ Track"};
+    juce::TextButton add_scene_{"+"};
+    juce::ScrollBar returns_bar_{false};
     juce::ScrollBar vbar_{true};
-    juce::Label message_;
     // One per column, and one per Group's column.
-    std::vector<std::pair<engine::TrackId, std::unique_ptr<juce::TextButton>>> stop_buttons_;
+    std::vector<std::pair<engine::TrackId, std::unique_ptr<TrackStop>>> stop_buttons_;
     std::vector<std::pair<engine::TrackId, std::unique_ptr<FoldButton>>> fold_buttons_;
 
     Drag drag_;

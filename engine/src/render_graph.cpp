@@ -858,12 +858,17 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
     auto chain = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (!track.block.sounds) {
             track.chain.skip(destinations_, modulation_time_, frames, fade_frames);
-        } else if (track.chain.needs_rounds()) {
+            track.playing.clearing.advance(frames);
+            return;
+        }
+        if (track.chain.needs_rounds()) {
             track.chain.finish(); // begun by begin_chains()
         } else {
             track.chain.begin(chain_block(track, first, frames, fade_frames));
             track.chain.finish();
         }
+        track.playing.clearing.apply(track.block.out_left.data(), track.block.out_right.data(),
+                                     frames);
     };
     auto out = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         TrackBlock& block = track.block;
@@ -1046,6 +1051,73 @@ void RenderGraph::forget_broken_loops() noexcept EVENFLOW_REALTIME
         if (std::exchange(track.heard_broken, false)) {
             track.forget_sound();
         }
+    }
+}
+
+void RenderGraph::forget_all_sound() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.forget_sound();
+    }
+    main_.chain.reset();
+    main_.delay.clear();
+    click_delay_.clear();
+}
+
+void RenderGraph::clear_sound(TrackId track, std::optional<DeviceId> device,
+                              std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    ChainClearing* clearing = nullptr;
+    if (track == main_track) {
+        clearing = &main_.clearing;
+    } else if (TrackNode* const node = find(track)) {
+        clearing = &node->playing.clearing;
+    }
+    if (clearing == nullptr) {
+        return;
+    }
+    if (device) {
+        clearing->begin(fade_frames, *device);
+    } else {
+        clearing->begin(fade_frames);
+    }
+}
+
+void RenderGraph::go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        ChainClearing& clearing = track.playing.clearing;
+        if (!clearing.end_block(0, fade_frames)) {
+            continue;
+        }
+        const bool all = clearing.all();
+        for (const DeviceId device : clearing.devices()) {
+            track.chain.reset(device);
+        }
+        clearing.done();
+        if (!all) {
+            continue;
+        }
+        // What its delays hold back has left the chain, faded out at its end, and is still
+        // to be heard; but not if it goes round to the chain again.
+        const bool loops = std::ranges::any_of(
+            track.sends, [](const SendNode& send) noexcept EVENFLOW_REALTIME {
+                return send.closes_loop;
+            });
+        if (loops) {
+            track.forget_sound();
+        } else {
+            track.chain.reset();
+        }
+    }
+    if (main_.clearing.end_block(0, fade_frames)) {
+        if (main_.clearing.all()) {
+            main_.chain.reset();
+        }
+        for (const DeviceId device : main_.clearing.devices()) {
+            main_.chain.reset(device);
+        }
+        main_.clearing.done();
     }
 }
 
@@ -1477,6 +1549,9 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
             if (output != nullptr) {
                 output[n] = sample;
             }
+            if (n + 1 == count) {
+                line.playing.dynamic_sample.publish(sample);
+            }
         }
         std::size_t& left = line.playing.clip_hold;
         left = clipped_any ? hold : left - std::min(left, count);
@@ -1553,6 +1628,19 @@ StackNode RenderGraph::stack_node(const StackDevice& device, double sample_rate)
         stack.layers.push_back(std::move(node));
     }
     return stack;
+}
+
+Chain::DeviceLevel* RenderGraph::find_level(DeviceId id) noexcept
+{
+    if (Chain::DeviceLevel* const found = main_.chain.level_of(id)) {
+        return found;
+    }
+    for (TrackNode& track : tracks_) {
+        if (Chain::DeviceLevel* const found = track.chain.level_of(id)) {
+            return found;
+        }
+    }
+    return nullptr;
 }
 
 LayerNode* RenderGraph::find_layer(LayerId id) noexcept
@@ -2155,6 +2243,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         // the span, and a Range mapping sets it aside (MOD-5).
         line.clipping = line.clipping && !line.dynamic;
     }
+    main_.chain.measure_at(sample_rate);
+    for (TrackNode& track : tracks_) {
+        track.chain.measure_at(sample_rate);
+    }
 }
 
 void RenderGraph::set_uses()
@@ -2595,8 +2687,12 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
     playing.clip.publish(published(playing.player.playing()));
     playing.progress.publish(playing.player.progress(clips));
     playing.pending.publish(published(playing.player.pending()));
-    const std::optional<Tick> left = playing.player.next_left();
-    playing.next_left.publish(left ? static_cast<std::uint64_t>(*left) + 1 : 0);
+    const auto ticks = [](std::optional<Tick> left) noexcept EVENFLOW_REALTIME {
+        return left ? static_cast<std::uint64_t>(*left) + 1 : 0;
+    };
+    playing.pending_left.publish(ticks(playing.player.pending_left()));
+    playing.stop_left.publish(ticks(playing.player.stop_left()));
+    playing.next_left.publish(ticks(playing.player.next_left()));
 }
 
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
@@ -2611,6 +2707,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     (void)main_.chain.take_over_from(previous.main_.chain);
     main_.delay.take_over_from(previous.main_.delay);
     main_.ramp = previous.main_.ramp;
+    main_.clearing = previous.main_.clearing;
     click_delay_.take_over_from(previous.click_delay_);
     destinations_.take_over_from(previous.destinations_);
     follow_modulated_levels(); // what an edit took away fades out

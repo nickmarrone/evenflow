@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/effect_picture.hpp>
 #include <evenflow/app/plugin_state_copies.hpp>
 #include <evenflow/app/preset_use.hpp>
 #include <evenflow/engine/built_in_presets.hpp>
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -245,6 +247,14 @@ public:
     struct OutputsView {
         std::size_t count = 0;
         std::size_t untaken = 0;
+        // Each further output by its name, and the first track that takes it; empty if none
+        // does.
+        struct Output {
+            std::string name;
+            std::string track;
+            friend bool operator==(const Output&, const Output&) = default;
+        };
+        std::vector<Output> each = {};
     };
 
     // What a device listens to besides the sound it plays (SIDE-1).
@@ -316,8 +326,10 @@ public:
     // A step of the path to the chain shown: the track, then each Stack with the
     // Layer of it that leads on. Showing `layer` (none for the track) goes back there.
     struct PathStep {
-        std::string name;
+        std::string name; // both, for a Stack: "Effect Stack: Layer 1"
         engine::LayerId layer{};
+        std::string stack = {}; // empty for the track
+        std::string layer_name = {};
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).
@@ -450,7 +462,7 @@ public:
     // Sets the setting at this place of an effect that comes with Evenflow, as
     // its control shows it, held to what the control covers; a switch or a list
     // goes to the nearest choice. Heard at once, so a drag needs no interval.
-    // Refused while a Range mapping drives it (MOD-5).
+    // Taken over while a Range mapping drives it (MOD-24).
     std::string set_effect_setting(const Target& target, engine::DeviceId device,
                                    std::size_t setting, double value, Gesture gesture = {});
     // The control of a setting: its range, default and unit (UI-21), and how its
@@ -463,10 +475,11 @@ public:
     // Moves a band of a parametric EQ on its picture (PEQ-7): its frequency, gain
     // and Q, in the effect's units, each held to what its control covers, and
     // switches it on. A band that has no gain keeps the one it has. The moves of
-    // one drag, passed with its Gesture, are one undo step. Refused while a Range
-    // mapping drives one of them (MOD-5).
+    // one drag, passed with its Gesture, are one undo step. One that is not given
+    // stays as it is; one that a Range mapping drives is taken over (MOD-24).
     std::string set_band(const Target& target, engine::DeviceId device, std::size_t band,
-                         double frequency, double gain, double q, Gesture gesture = {});
+                         std::optional<double> frequency, std::optional<double> gain,
+                         std::optional<double> q, Gesture gesture = {});
     // Whether the parametric EQ's spectrum shows the sound going in or coming out.
     // A choice of the panel's, not of the Project: no undo step.
     std::string show_spectrum_of(const Target& target, engine::DeviceId device,
@@ -513,6 +526,9 @@ public:
     // Shows the chain of this Layer of the selected track, or the track's own with
     // none. Not an edit: it is not undone.
     void show_layer(engine::LayerId layer) noexcept { shown_layer_ = layer; }
+    // Shows the chain that holds this Device of the selected track, whatever Stacks it is
+    // in, and selects it.
+    void go_to(engine::DeviceId device);
     // Adds an empty Layer to the Stack, and shows it.
     std::string add_layer(const Target& target, engine::DeviceId stack);
     std::string remove_layer(const Target& target, engine::LayerId layer);
@@ -547,6 +563,11 @@ public:
                                                          ZonePart part, double value) noexcept;
     std::string set_layer_zone(const Target& target, engine::LayerId layer, ZoneKind kind,
                                const engine::NoteZone& zone, Gesture gesture = {});
+    // What the picture on an effect's card shows (FX-8); it is worked out anew when a setting
+    // or the tempo has changed. Empty for an effect that is gone.
+    [[nodiscard]] const EffectPicture& picture_of(const Target& target, engine::DeviceId device) const;
+    // What the Device puts out now.
+    [[nodiscard]] engine::LevelReading device_level(engine::DeviceId device) const;
     // What the Layer's meter reads now.
     [[nodiscard]] engine::LevelReading layer_level(engine::LayerId layer) const;
 
@@ -621,7 +642,7 @@ public:
                               const std::optional<std::string>& output);
     // The level, in volts, as its slider moves. The Project has it at once; the
     // engine is given it at most every level_interval, because each change
-    // compiles the Project. Refused while a Range mapping drives it (MOD-5).
+    // compiles the Project. Taken over while a Range mapping drives it (MOD-24).
     std::string set_cv_level(const Target& target, engine::DeviceId device, double volts,
                              Gesture gesture = {});
     static constexpr std::chrono::milliseconds level_interval{50};
@@ -720,26 +741,26 @@ private:
     // ProjectEditor::edit() on the track, if it is still there; what throws
     // becomes a message.
     template <class Make>
-    std::string edit(const Target& target, std::string name, Make&& make, Gesture gesture = {},
+    std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
     // Edits the track's Device of this kind: `change` is given a copy to change
     // and returns a message if it will not. Without the device, `gone` is said.
     static constexpr const char* device_gone = "That device is no longer in the chain.";
     template <class Kind, class Change>
-    std::string change_device(const Target& target, engine::DeviceId device, std::string name,
+    std::string change_device(const Target& target, engine::DeviceId device, EditName name,
                               Change&& change, const char* gone = device_gone,
                               Gesture gesture = {}, Delivery delivery = {});
     // Edits the sidechain of the track's plugin or effect `device`, as change_device().
     template <class Change>
-    std::string change_sidechain(const Target& target, engine::DeviceId device, std::string name,
+    std::string change_sidechain(const Target& target, engine::DeviceId device, EditName name,
                                  Change&& change, Gesture gesture = {}, Delivery delivery = {});
     template <class Kind>
-    std::string remove_device(const Target& target, engine::DeviceId device, std::string name,
+    std::string remove_device(const Target& target, engine::DeviceId device, EditName name,
                               const char* gone = device_gone);
     // Edits what a MIDI Track plays live: `change` is given a copy to change and
     // returns a message if it will not.
     template <class Change>
-    std::string change_midi_input(const Target& target, std::string name, Change&& change);
+    std::string change_midi_input(const Target& target, EditName name, Change&& change);
     // Sets a device's output to `chosen`, if it is one of the audio device's or
     // none; a message if it is not.
     std::string send_to(std::optional<std::string>& output,
@@ -753,7 +774,7 @@ private:
     void show_first_layer(engine::TrackId track, engine::DeviceId stack);
     // Changes the Layer's strip, as change_device() does a Device.
     template <class Change>
-    std::string change_layer_strip(const Target& target, engine::LayerId layer, std::string name,
+    std::string change_layer_strip(const Target& target, engine::LayerId layer, EditName name,
                                    Change&& change, Gesture gesture = {});
     // The chain the target shows, the track's or a Layer's, and what is in its Instrument
     // position: null if nothing is.
@@ -785,6 +806,12 @@ private:
         std::vector<double> levels = {};
     };
     mutable std::vector<ShownSpectrum> spectra_;
+    struct ShownPicture {
+        std::vector<double> values;
+        engine::Tempo tempo;
+        EffectPicture picture;
+    };
+    mutable std::map<engine::DeviceId, ShownPicture> pictures_;
     // The band heard alone, if any.
     engine::DeviceId band_device_{};
     std::optional<std::size_t> band_listened_;

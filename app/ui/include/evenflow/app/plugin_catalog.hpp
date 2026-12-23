@@ -60,7 +60,7 @@ struct ScanSummary {
 
 // What the background scan found, as the UI needs it (PLG-1, PLG-4): the
 // plugins, the instruments among them in an order that suits a long list, and
-// the trouble the scan had, in words for the status area (UI-22). The data is
+// the trouble the scan had, in words for the status bar (UI-22). The data is
 // replaced as a whole when a scan lands; it never changes on its own.
 //
 // UI thread only.
@@ -113,7 +113,7 @@ public:
     // scan says: whether it loaded is the engine's to say (ChainModel).
     [[nodiscard]] InstrumentStatus status_of(const engine::PluginDevice& device) const;
 
-    // Trouble to show in the status area, one line each, at most
+    // Trouble to show in the status bar, one line each, at most
     // max_problem_lines of them.
     [[nodiscard]] std::vector<std::string> problems() const;
 

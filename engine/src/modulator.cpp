@@ -321,6 +321,15 @@ const char* modulator_kind_word(const ModulatorKind& kind) noexcept
                                                            : "lfo";
 }
 
+char modulator_letter(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Envelope>(kind)        ? 'E'
+           : std::holds_alternative<StepSequencer>(kind) ? 'Q'
+           : std::holds_alternative<Follower>(kind)      ? 'F'
+           : std::holds_alternative<RandomModulator>(kind) ? 'R'
+                                                           : 'L';
+}
+
 const char* modulator_kind_name(const ModulatorKind& kind) noexcept
 {
     return std::holds_alternative<Envelope>(kind)        ? "Envelope"

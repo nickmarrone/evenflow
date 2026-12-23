@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/status_text.hpp>
 
+#include <evenflow/engine/next_outcome.hpp>
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/midi_file.hpp>
 #include <evenflow/engine/path_text.hpp>
 
@@ -163,24 +166,62 @@ void GridModel::select_shown()
     }
 }
 
+std::vector<GridModel::SceneEffect> GridModel::scene_effects(std::size_t scene) const
+{
+    std::vector<SceneEffect> effects;
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (is_group(track) || is_return(track)) {
+            continue;
+        }
+        const engine::Track& column = project_.tracks()[track];
+        SceneEffect effect{.track = track};
+        if (const auto playing = engine_.playback(column.id).clip) {
+            for (const engine::Slot& slot : column.slots) {
+                if (slot.midi_clip && slot.midi_clip->id == *playing) {
+                    effect.now = slot.midi_clip->name;
+                } else if (slot.clip && slot.clip->id == *playing) {
+                    effect.now = slot.clip->name;
+                }
+            }
+        }
+        const bool plays = !effect.now.empty();
+        const engine::Slot& slot = column.slots.at(scene);
+        const bool filled = slot.midi_clip || slot.clip;
+        const bool active = slot.midi_clip ? slot.midi_clip->active : slot.clip && slot.clip->active;
+        if (filled && active) {
+            effect.does = SceneEffect::Does::starts;
+            effect.clip = slot.midi_clip ? slot.midi_clip->name : slot.clip->name;
+        } else if (plays) {
+            effect.does = !filled && slot.stop_mark ? SceneEffect::Does::stops
+                                                    : SceneEffect::Does::plays_on;
+        }
+        effects.push_back(std::move(effect));
+    }
+    return effects;
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
     if (is_group(track)) {
         SlotView view;
         std::size_t clips = 0;
+        std::size_t playing = 0;
         for (std::size_t inner = track + 1; inner < project_.track_end(track); ++inner) {
             if (is_group(inner)) {
                 continue; // what it holds comes next
             }
             const SlotView one = slot(inner, scene);
             clips += one.filled ? 1 : 0;
-            view.playing = view.playing || one.playing;
+            playing += one.playing ? 1 : 0;
             view.pending = view.pending || one.pending;
         }
+        view.playing = playing > 0;
         view.filled = clips > 0;
         if (view.filled) {
-            view.name = std::to_string(clips) + (clips == 1 ? " clip" : " clips");
+            view.name = playing > 0
+                            ? std::to_string(playing) + " of " + std::to_string(clips) + " on"
+                            : std::to_string(clips) + (clips == 1 ? " clip" : " clips");
             view.colour = column.colour;
         }
         return view;
@@ -192,11 +233,13 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
         view = {.filled = true, .name = midi->name, .colour = midi->colour};
         view.launch_mode = midi->launch_mode;
         view.next_action = midi->next_action.on;
+        view.active = midi->active;
         id = midi->id;
     } else if (const auto& clip = holds.clip) {
         view = {.filled = true, .name = clip->name, .colour = clip->colour};
         view.launch_mode = clip->launch_mode;
         view.next_action = clip->next_action.on;
+        view.active = clip->active;
         id = clip->id;
         if (clip->offline()) {
             view.offline = true;
@@ -214,9 +257,15 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     const engine::TrackPlayback playback = engine_.playback(column.id);
     view.pending = playback.pending == id;
     view.playing = playback.clip == id;
+    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    if (view.pending && playback.pending_left) {
+        view.pending_left = time_left(*playback.pending_left, signature);
+    }
+    if (view.playing && playback.stop_left) {
+        view.stop_left = time_left(*playback.stop_left, signature);
+    }
     if (view.playing && playback.next_left) {
         // A beat that has begun counts, so that it says 0.1 until it is due.
-        const engine::TimeSignature signature = engine_.transport().state().meter.signature;
         const engine::Tick beat = signature.ticks_per_beat();
         const engine::Tick beats = (*playback.next_left + beat - 1) / beat;
         view.next_left = std::to_string(beats / signature.numerator) + "."
@@ -225,6 +274,106 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     // An offline clip plays silence, at the start, until the engine stops it.
     view.progress = view.playing && !view.offline ? playback.progress : 0.0;
     return view;
+}
+
+namespace {
+
+[[nodiscard]] std::optional<std::size_t> position_of(const engine::Track& track,
+                                                     std::optional<engine::ClipId> clip)
+{
+    for (std::size_t scene = 0; clip && scene < track.slots.size(); ++scene) {
+        const engine::Slot& slot = track.slots[scene];
+        if ((slot.midi_clip && slot.midi_clip->id == *clip)
+            || (slot.clip && slot.clip->id == *clip)) {
+            return scene;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] std::string name_of(const engine::Slot& slot)
+{
+    return slot.midi_clip ? slot.midi_clip->name : slot.clip ? slot.clip->name : std::string();
+}
+[[nodiscard]] std::string name_of(const engine::Track& track, std::optional<engine::ClipId> clip)
+{
+    const auto scene = position_of(track, clip);
+    return scene ? name_of(track.slots[*scene]) : std::string();
+}
+
+} // namespace
+
+std::optional<GridModel::WaitingAction> GridModel::waiting_action(std::size_t track) const
+{
+    if (track >= project_.tracks().size()) {
+        return std::nullopt;
+    }
+    const engine::Track& column = project_.tracks()[track];
+    const engine::TrackPlayback playback = engine_.playback(column.id);
+    const auto scene = position_of(column, playback.clip);
+    const auto outcome = scene ? engine::next_outcome(project_, column, *scene) : std::nullopt;
+    if (!outcome || !playback.next_left) {
+        return std::nullopt;
+    }
+    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    WaitingAction waiting{time_left(*playback.next_left, signature), {}};
+    using Kind = engine::NextOutcome::Kind;
+    switch (outcome->kind) {
+    case Kind::play_on: waiting.coming = "Plays on"; break;
+    case Kind::stop: waiting.coming = "Stop"; break;
+    case Kind::launch: waiting.coming = name_of(column.slots[outcome->scene]); break;
+    case Kind::by_chance: {
+        // Drawn already, and told within the last bar (NEXT-7): then what waits comes at the
+        // same time, as a launch by hand need not.
+        const engine::Tick same = signature.ticks_per_beat() / 32;
+        const bool told = playback.pending_left
+                          && *playback.pending_left <= *playback.next_left + same
+                          && *playback.pending_left >= *playback.next_left - same;
+        waiting.coming = told ? name_of(column, playback.pending) : "By chance";
+        break;
+    }
+    }
+    return waiting;
+}
+
+std::optional<GridModel::NextChange> GridModel::next_change() const
+{
+    std::optional<NextChange> next;
+    engine::Tick soonest = 0;
+    const engine::TimeSignature signature = engine_.transport().state().meter.signature;
+    // Blocks report one after the other: a difference this small is none.
+    const engine::Tick same = signature.ticks_per_beat() / 32;
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (is_group(track) || is_return(track)) {
+            continue;
+        }
+        const engine::Track& column = project_.tracks()[track];
+        const engine::TrackPlayback playback = engine_.playback(column.id);
+        // What waits by hand goes before what comes by itself (NEXT-8).
+        std::optional<engine::Tick> left = playback.stop_left;
+        std::string what = "Stop";
+        if (playback.pending_left) {
+            left = playback.pending_left;
+            what = name_of(column, playback.pending);
+        } else if (!left && playback.next_left) {
+            left = playback.next_left;
+            what = "Next Action";
+        }
+        if (!left) {
+            continue;
+        }
+        if (next && *left <= soonest + same && *left >= soonest - same) {
+            ++next->others;
+        } else if (!next || *left < soonest) {
+            soonest = *left;
+            next = NextChange{time_left(*left, signature), track, what, 0,
+                              name_of(column, playback.clip), what};
+            if (const auto waiting = waiting_action(track); what == "Next Action" && waiting) {
+                next->coming = waiting->coming;
+            }
+        }
+    }
+    return next;
 }
 
 std::string GridModel::import_file(std::size_t track, std::size_t scene,
@@ -236,8 +385,9 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     if (is_return(track)) {
         return "A Return holds no clips: put the file on a track.";
     }
+    std::string refused;
     try {
-        editor_.edit("Import File", [&] {
+        refused = editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
             if (column.kind == engine::TrackKind::midi) {
                 (void)project_.import_midi_file(column.id, scene, file);
@@ -259,7 +409,7 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     } catch (const std::exception& error) {
         return error.what();
     }
-    return {};
+    return refused;
 }
 
 std::string GridModel::collect_media(std::size_t* collected)
@@ -269,7 +419,11 @@ std::string GridModel::collect_media(std::size_t* collected)
     }
     std::size_t count = 0;
     try {
-        editor_.edit("Collect Media", [&] { count = project_.collect_media(); });
+        if (std::string refused = editor_.edit(
+                "Collect Media", [&] { count = project_.collect_media(); });
+            !refused.empty()) {
+            return refused;
+        }
     } catch (const std::filesystem::filesystem_error& error) {
         return std::string("The files could not be collected into the Project: ")
                + error.code().message();
@@ -296,7 +450,7 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
         messages += "Could not link \"" + engine::utf8(file.filename()) + "\": " + why;
     };
     // One step for the files that can be linked; the others are only reported.
-    editor_.edit("Relink Media", [&] {
+    std::string refused = editor_.edit("Relink Media", [&] {
         for (const MediaLink& link : links) {
             try {
                 count += project_.relink_media(link.missing, link.file,
@@ -315,25 +469,24 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
     if (relinked != nullptr) {
         *relinked = count;
     }
-    return messages;
+    return refused.empty() ? messages : refused;
 }
 
 std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
 {
     try {
-        editor_.edit("Create MIDI Clip",
+        return editor_.edit("Create MIDI Clip",
                      [&] { (void)project_.create_midi_clip(track_id(track), scene); });
     } catch (const engine::IncompatibleSlot&) {
         return "A MIDI clip can only go on a MIDI Track.";
     }
-    return {};
 }
 
 std::string GridModel::set_midi_output(std::size_t track,
                                        std::optional<engine::MidiOutputTarget> output)
 {
     try {
-        editor_.edit("Change MIDI Output", [&] {
+        return editor_.edit("Change MIDI Output", [&] {
             project_.set_track_midi_output(track_id(track), std::move(output));
         });
     } catch (const engine::IncompatibleSlot&) {
@@ -341,7 +494,6 @@ std::string GridModel::set_midi_output(std::size_t track,
     } catch (const std::invalid_argument& error) {
         return error.what();
     }
-    return {};
 }
 
 void GridModel::remove_clip(std::size_t track, std::size_t scene)
@@ -426,7 +578,7 @@ std::size_t GridModel::add_audio_track(const std::string& name)
     editor_.edit("Add Audio Track", [&] {
         added = project_.add_audio_track(name.empty() ? unused_track_name("Audio") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_midi_track(const std::string& name)
@@ -435,7 +587,7 @@ std::size_t GridModel::add_midi_track(const std::string& name)
     editor_.edit("Add MIDI Track", [&] {
         added = project_.add_midi_track(name.empty() ? unused_track_name("MIDI") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_group(const std::string& name)
@@ -444,7 +596,7 @@ std::size_t GridModel::add_group(const std::string& name)
     editor_.edit("Add Group", [&] {
         added = project_.add_group(name.empty() ? unused_track_name("Group") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 std::size_t GridModel::add_return(const std::string& name)
@@ -453,7 +605,7 @@ std::size_t GridModel::add_return(const std::string& name)
     editor_.edit("Add Return", [&] {
         added = project_.add_return(name.empty() ? unused_track_name("Return") : name);
     });
-    return track_position(added).value();
+    return track_position(added).value_or(0);
 }
 
 void GridModel::remove_track(std::size_t track)
@@ -510,6 +662,9 @@ void GridModel::paste_tracks(const engine::Project& from,
                              const std::vector<engine::TrackId>& tracks,
                              const PluginStateOf& state_of)
 {
+    if (editor_.holds_back()) {
+        return;
+    }
     std::optional<engine::TrackId> after;
     if (const std::vector<engine::TrackId> selected = selected_track_ids(); !selected.empty()) {
         after = selected.back();
@@ -650,7 +805,7 @@ bool GridModel::can_move_right(std::size_t track) const
 std::size_t GridModel::add_scene(const std::string& name)
 {
     editor_.edit("Add Scene", [&] { (void)project_.add_scene(name); });
-    return project_.scene_count() - 1;
+    return std::max<std::size_t>(project_.scene_count(), 1) - 1;
 }
 
 void GridModel::remove_scene(std::size_t scene)
@@ -685,7 +840,7 @@ std::optional<std::size_t> GridModel::capture_playing_clips()
             }
         }
     }
-    if (playing.empty()) {
+    if (playing.empty() || editor_.holds_back()) {
         return std::nullopt;
     }
     const Selection selected = selection();
@@ -722,6 +877,16 @@ void GridModel::rename_scene(std::size_t scene, const std::string& name)
 void GridModel::set_scene_colour(std::size_t scene, std::optional<engine::Colour> colour)
 {
     editor_.edit("Change Scene Colour", [&] { project_.set_scene_colour(scene, colour); });
+}
+
+std::optional<std::size_t> GridModel::scene_of(std::size_t track, engine::ClipId clip) const
+{
+    const auto& slots = project_.tracks().at(track).slots;
+    const auto at = std::ranges::find_if(slots, [clip](const engine::Slot& slot) {
+        return (slot.clip && slot.clip->id == clip) || (slot.midi_clip && slot.midi_clip->id == clip);
+    });
+    return at != slots.end() ? std::optional(static_cast<std::size_t>(at - slots.begin()))
+                             : std::nullopt;
 }
 
 std::string GridModel::scene_name(std::size_t scene) const
@@ -781,13 +946,12 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
     try {
-        editor_.edit("Move Clip", [&] {
+        return editor_.edit("Move Clip", [&] {
             project_.move_clip(track_id(from_track), from_scene, track_id(to_track), to_scene);
         });
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);
     }
-    return {};
 }
 
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
@@ -795,7 +959,7 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
 {
     const bool midi = project_.tracks().at(from_track).slots.at(from_scene).midi_clip.has_value();
     try {
-        editor_.edit("Copy Clip", [&] {
+        return editor_.edit("Copy Clip", [&] {
             if (midi) {
                 (void)project_.copy_midi_clip(track_id(from_track), from_scene,
                                               track_id(to_track), to_scene);
@@ -807,7 +971,6 @@ std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
     } catch (const engine::IncompatibleSlot&) {
         return wrong_track(project_.tracks().at(to_track).kind);
     }
-    return {};
 }
 
 void GridModel::select_track(std::size_t track)
@@ -905,7 +1068,7 @@ bool GridModel::can_group() const
 
 bool GridModel::group_selection()
 {
-    if (!can_group()) {
+    if (!can_group() || editor_.holds_back()) {
         return false;
     }
     const std::vector<engine::TrackId> tracks = selected_track_ids();
@@ -924,7 +1087,7 @@ bool GridModel::can_ungroup() const
 
 bool GridModel::ungroup_selection()
 {
-    if (!can_ungroup()) {
+    if (!can_ungroup() || editor_.holds_back()) {
         return false;
     }
     std::vector<engine::TrackId> groups = selected_track_ids();
@@ -1255,9 +1418,113 @@ bool GridModel::scene_pending(std::size_t scene) const
     return false;
 }
 
+std::string GridModel::scene_pending_left(std::size_t scene) const
+{
+    std::optional<engine::Tick> soonest;
+    for (const engine::Track& track : project_.tracks()) {
+        if (scene >= track.slots.size()) {
+            continue; // a Group or a Return
+        }
+        const engine::Slot& slot = track.slots[scene];
+        const engine::TrackPlayback playback = engine_.playback(track.id);
+        const bool here = (slot.midi_clip && playback.pending == slot.midi_clip->id)
+                          || (slot.clip && playback.pending == slot.clip->id);
+        if (here && playback.pending_left) {
+            soonest = std::min(soonest.value_or(*playback.pending_left), *playback.pending_left);
+        }
+    }
+    return soonest ? time_left(*soonest, engine_.transport().state().meter.signature)
+                   : std::string();
+}
+
+bool GridModel::scene_plays(std::size_t scene) const
+{
+    bool any = false;
+    for (std::size_t track = 0; track < project_.tracks().size(); ++track) {
+        if (is_group(track) || is_return(track)) {
+            continue;
+        }
+        const SlotView one = slot(track, scene);
+        if (one.filled && !one.playing) {
+            return false;
+        }
+        any = any || one.playing;
+    }
+    return any;
+}
+
+bool GridModel::track_plays(std::size_t track) const
+{
+    for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
+        if (engine_.playback(track_id(inner)).clip) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GridModel::track_waits(std::size_t track) const
+{
+    for (std::size_t inner = track; inner < project_.track_end(track); ++inner) {
+        const engine::TrackPlayback playback = engine_.playback(track_id(inner));
+        if (playback.pending || playback.stop_left) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GridModel::is_muted(std::size_t track) const
+{
+    return project_.tracks().at(track).mixer.mute;
+}
+
 void GridModel::stop_all()
 {
     (void)engine_.stop_all();
+}
+
+void GridModel::stop_all_sound()
+{
+    engine_.stop_all_sound();
+
+    struct Frozen {
+        engine::TrackId track;
+        engine::DeviceId device;
+        std::size_t setting;
+    };
+    std::vector<Frozen> frozen;
+    const auto look = [&frozen](const engine::Track& track) {
+        for (const engine::EffectDevice* const effect : track.devices_of<engine::EffectDevice>()) {
+            const auto note = [&](engine::EffectKind kind, std::size_t setting) {
+                if (effect->effect == kind && effect->values[setting] != 0.0) {
+                    frozen.push_back({track.id, effect->id, setting});
+                }
+            };
+            note(engine::EffectKind::delay, engine::DelaySetting::freeze);
+            note(engine::EffectKind::reverb, engine::ReverbSetting::freeze);
+        }
+    };
+    std::ranges::for_each(project_.tracks(), look);
+    look(project_.main());
+    if (!frozen.empty()) {
+        editor_.edit(played("Switch Freeze Off"), [&] {
+            for (const Frozen& each : frozen) {
+                project_.set_effect_setting(each.track, each.device, each.setting, 0.0);
+            }
+        });
+    }
+}
+
+void GridModel::clear_sound_of_selection()
+{
+    if (selection().kind == Selection::Kind::main) {
+        (void)engine_.clear_sound(engine::main_track);
+        return;
+    }
+    for (const std::size_t track : selected_tracks()) {
+        (void)engine_.clear_sound(track_id(track));
+    }
 }
 
 void GridModel::cancel_launches()
@@ -1295,13 +1562,13 @@ void GridModel::stop(std::size_t track)
 
 void GridModel::set_launch_quantization(engine::LaunchQuantization quantization)
 {
-    editor_.edit("Change Launch Quantization",
+    editor_.edit(played("Change Launch Quantization"),
                  [&] { project_.set_launch_quantization(quantization); });
 }
 
 void GridModel::set_next_actions(bool on)
 {
-    editor_.edit(on ? "Turn Next Actions On" : "Turn Next Actions Off",
+    editor_.edit(played(on ? "Turn Next Actions On" : "Turn Next Actions Off"),
                  [&] { project_.set_next_actions(on); });
 }
 

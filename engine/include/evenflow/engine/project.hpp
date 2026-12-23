@@ -479,6 +479,8 @@ struct Track {
     AudioInput audio_input;
     // How late or early all it sends out leaves (TRK-30).
     TrackDelay delay;
+    // What the user chose for Controls in Perform, in the order chosen (PRJ-43).
+    std::vector<ModulationDestination> perform_controls{};
 
     // The Device with this id, in its chain or in a Stack there, or null if the track
     // has none. These pointers
@@ -1304,6 +1306,10 @@ public:
     void move_modulator(ModulatorId modulator, ModulatorOwner owner);
     // What it belongs to; for a Stack's, with the track that is on.
     [[nodiscard]] ModulatorOwner modulator_owner(ModulatorId modulator) const;
+    // The tag of a Modulator, a Macro or what a note has of its own (MOD-23), such as "L1",
+    // "M3" or "N1"; of what a voice puts out, "V" and the voice's number. Empty for one that
+    // is not there.
+    [[nodiscard]] std::string tag_of(const ModulationSource& source) const;
     // The track that holds the Modulator, perhaps Main and perhaps in a Stack; nothing
     // if it is the Project's own.
     [[nodiscard]] std::optional<TrackId> modulator_track(ModulatorId modulator) const;
@@ -1340,6 +1346,11 @@ public:
     // std::invalid_argument also if another Amount is the Destination's Range
     // mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
+    // Takes the Amount to another Destination, with its strength, curve and polarity; a
+    // Range mapping then goes between `minimum` and `maximum`, in the new one's units. It
+    // keeps its id and its place. Throws as add_offset() and set_amount_range() do.
+    void move_amount(AmountId amount, const ModulationDestination& destination, double minimum,
+                     double maximum);
     // How the Amount bends its Source's output, from -1 to +1 (MOD-4), and
     // whether it takes it as unipolar (MOD-16). Both stay when the mode changes.
     void set_amount_curve(AmountId amount, double curve);
@@ -1349,6 +1360,23 @@ public:
         const ModulationDestination& destination) const noexcept;
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
+
+    // ---- Controls in Perform (PRJ-43) ---------------------------------------
+
+    static constexpr std::size_t max_perform_controls = 16;
+
+    // Puts the control of `destination` last among those of its own track, or, where it is on
+    // none, as a Modulator of the Project's, of `track`. Does nothing if it is there already.
+    // Throws std::out_of_range if either is not there, and std::invalid_argument if the track
+    // has as many as it can, or for the pitch of a voice, which has no control.
+    void show_in_perform(TrackId track, const ModulationDestination& destination);
+    // Takes it out of the track it is in, if it is in any.
+    void hide_in_perform(const ModulationDestination& destination);
+    [[nodiscard]] bool shown_in_perform(const ModulationDestination& destination) const noexcept;
+    // The track that the Destination is on, perhaps Main: that of what is mapped, for a
+    // strength. None for what is the Project's, or not there.
+    [[nodiscard]] std::optional<TrackId>
+    track_of(const ModulationDestination& destination) const noexcept;
 
     // ---- Undo (PRJ-30) ------------------------------------------------------
 
@@ -1428,15 +1456,30 @@ private:
     // originals' Sources do to anything else is not copied, so that a copy never moves
     // something else's controls (STK-31, MOD-11).
     // `amounts` are those of the Project that the originals are in.
-    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts);
+    // What the `copies` show in Perform goes to their own controls.
+    void copy_amounts(const RenewedIds& renewed, const std::vector<ModulationAmount>& amounts,
+                      std::span<Track> copies = {});
     Modulator& modulator_in(ModulatorId modulator);
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
     // Puts it at the end of the owner's, with a new id and the first name that is free.
     ModulatorId add_modulator(const ModulatorOwner& owner, Modulator modulator);
+    // Gives each Modulator and Macro without a tag, or with one that another before it has,
+    // the lowest number that its kind has free (MOD-23).
+    void give_tags();
     // Takes away the Amounts whose Source or Destination has gone (MOD-12), and
     // then those that moved these.
     void drop_loose_amounts();
+    // The same for what is shown in Perform; what has moved to another track goes there.
+    void settle_perform_controls();
+    template <class Visit>
+    void for_each_chain_owner(Visit&& visit)
+    {
+        visit(main_);
+        for (Track& track : tracks_) {
+            visit(track);
+        }
+    }
     ModulationAmount& amount(AmountId amount);
     AudioClip copy_of(const AudioClip& clip);
     MidiClip copy_of(const MidiClip& clip);

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "choice_box.hpp"
+#include "control_cell.hpp"
+#include "named_row.hpp"
 #include "next_action_editor.hpp"
 #include "note_editor_view.hpp"
 #include "painted_parts.hpp"
+#include "part_keys.hpp"
+#include "tab_head.hpp"
 #include "typing.hpp"
-#include "value_slider.hpp"
 
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/undo_history.hpp>
@@ -22,20 +26,19 @@
 
 namespace evenflow::app {
 
-// The selected clip in the detail area (UI-4): its properties at the left
-// and, for an audio clip, its waveform at the right with the part that plays
-// and the loop marked. A MIDI clip has its two rows of properties above the
-// note editor (MID-20), which takes the full width and the rest of the height.
+// The Clip tab (UI-4, UI-85): the selected clip's settings in columns at the left, and at the
+// right an audio clip's waveform with its Anchors, or a MIDI clip's note editor (MID-20),
+// which has the width that is left and all of the height.
 //
 // The view only draws and forwards; ClipModel decides. A field being typed in
 // and an open menu are about the clip they were opened for, whatever is
-// selected by then. Trouble is said under the properties, never in a dialog
+// selected by then. Trouble is said under the settings, never in a dialog
 // (UI-22).
 //
 // The model must outlive the view.
 class ClipView final : public juce::Component, public PaintsParts, private juce::Timer {
 public:
-    // The least height that shows every property.
+    // The least height that shows every setting.
     static constexpr int preferred_height = 224;
 
     ClipView(ClipModel& model, NoteEditorModel& notes);
@@ -46,11 +49,14 @@ public:
     ClipView(ClipView&&) = delete;
     ClipView& operator=(ClipView&&) = delete;
 
+    // For the row of the tabs.
+    [[nodiscard]] TabHead& head() { return head_; }
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     std::vector<PaintedPart> painted_parts() const override;
 
-    // A clip whose file is missing (AUD-50) shows why over its waveform, with
+    // A clip whose file is missing (AUD-50) shows why in place of its waveform, with
     // two buttons: choose the file for the clip's missing file, or search a
     // folder for every missing file. The window sets these.
     std::function<void(const std::filesystem::path&)> on_link_file;
@@ -63,12 +69,14 @@ private:
     // under it, Shift-drag to move it to another musical position (to the
     // beat; Ctrl-Shift-drag is free); double-click between them to add one;
     // right-click for a menu to add or delete one, set the downbeat or fit
-    // to bars.
+    // to bars. A click chooses an Anchor, or a place between them, for the
+    // buttons above it.
     class Waveform final : public juce::Component,
                            public juce::SettableTooltipClient,
-                           public PaintsParts {
+                           public PaintsParts,
+                           public HasFocusWithin {
     public:
-        explicit Waveform(ClipView& owner) : owner_(owner) {}
+        explicit Waveform(ClipView& owner) : owner_(owner) { setWantsKeyboardFocus(true); }
         // Shows the clip's, repainting only what differs from before.
         void show(const ClipModel::View& view);
         void paint(juce::Graphics& g) override;
@@ -77,8 +85,16 @@ private:
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
         void mouseDoubleClick(const juce::MouseEvent& event) override;
+        // Left and right choose a place, or the Anchor near it; with Alt they drag the
+        // Anchor. Return plays from there, and Shift+F10 opens the menu.
+        bool keyPressed(const juce::KeyPress& key) override;
+        [[nodiscard]] std::optional<juce::Rectangle<int>> focus_within() const override;
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     private:
+        // Under the ruler and the strip that shows what loops.
+        [[nodiscard]] juce::Rectangle<int> wave_area() const;
+        void show_ruler(const ClipModel::View& view);
         [[nodiscard]] int x_of(double position) const;
         [[nodiscard]] double position_of(int x) const;
         // The Anchor whose line is within a few pixels of `x`, if any.
@@ -106,12 +122,25 @@ private:
         WaveformTrace trace_;
         ClipModel::Markers markers_;
         bool loop_ = false;
+        std::optional<engine::Colour> colour_;
+        std::vector<ClipModel::RulerMark> ruler_;
+        std::optional<double> chosen_;  // the place chosen
+        std::optional<int> playing_x_;
+    };
+
+    // The place on the waveform that the buttons above it are about.
+    struct Chosen {
+        double position = 0.0; // 0 to 1
+        engine::Tick tick = 0;
+        std::optional<std::size_t> anchor; // that is there
+        std::size_t anchors = 0;           // that there were, to tell that one came or went
     };
 
     // A piece of text the user can click and type over: the name or a position.
     struct TextField {
-        juce::Label caption;
+        explicit TextField(const juce::String& caption) : row(caption, text) {}
         TypingLabel text;
+        NamedRow row;
         // The clip the editor was opened for.
         ClipModel::Target target;
     };
@@ -119,10 +148,17 @@ private:
     void timerCallback() override;
     void refresh();
     // `title` is what a screen reader calls the field.
-    void add_field(TextField& field, const juce::String& caption, const juce::String& title,
+    void add_field(TextField& field, const juce::String& title,
                    const juce::String& tooltip,
                    std::function<std::string(const ClipModel::Target&, const std::string&)> set);
     void add_button(juce::Button& button, const juce::String& tooltip);
+    // A list of settings: `choose` is told the item chosen, from 0, for the clip the list
+    // was opened on.
+    void add_list(ChoiceBox& list, const juce::String& title, const juce::String& tooltip,
+                  const juce::StringArray& items,
+                  std::function<std::string(const ClipModel::Target&, std::size_t)> choose);
+    void add_cell(ControlCell& cell, const juce::String& title, const juce::String& tooltip,
+                  std::function<std::string(const ClipModel::Target&, double, Gesture)> set);
     void show_text(TextField& field, const std::string& text);
     // What an edit said.
     void done(std::string message);
@@ -130,11 +166,15 @@ private:
     // On the button: the clip's colour, and its name.
     void show_colour();
     void show_colours();
-    void show_signatures();
-    void show_launch_modes();
-    void show_quantizations();
-    void show_modes();
     void show_fits();
+    // Chooses a place on the waveform; the Anchor there, if one is.
+    void choose_place(double position);
+    void choose_anchor(std::size_t anchor);
+    // After an edit: the same Anchor, or else what is at the same place now.
+    void follow_chosen();
+    [[nodiscard]] juce::String chosen_text() const;
+    [[nodiscard]] juce::Rectangle<int> chosen_area() const;
+    [[nodiscard]] juce::Rectangle<int> message_area() const;
     // The menu of the waveform at `position` (0 to 1) of the file, with the
     // Anchor `at` under the pointer, if any.
     void show_anchor_menu(double position, std::optional<std::size_t> at);
@@ -144,39 +184,46 @@ private:
     ClipModel::View view_;
     std::string message_;
 
-    TextField name_;
-    TextField start_;
-    TextField end_;
-    TextField loop_start_;
-    TextField loop_length_;
-    TextField tempo_;
+    TabHead head_{"Clip name", "Clip shown", "Kind of clip"};
+    TextField name_{"Name"};
+    juce::TextButton colour_{"Track's"};
+    NamedRow colour_row_{"Colour", colour_};
+    ChoiceBox signature_;
+    NamedRow signature_row_{"Signature", signature_};
+    juce::ToggleButton active_{"Active"};
+    juce::ToggleButton declick_{"Declick"};
+
+    TextField start_{"Start"};
+    TextField end_{"End"};
+    juce::ToggleButton loop_{"Loop"};
+    TextField loop_start_{"from"};
+    TextField loop_length_{"for"};
+
+    juce::ToggleButton stretch_;
+    ChoiceBox mode_;
+    TextField tempo_{"Tempo"};
     juce::TextButton halve_{"/2"};
     juce::TextButton double_{"x2"};
     juce::TextButton fit_{"Fit to bars"};
-    juce::TextButton colour_{"Colour"};
-    juce::TextButton signature_;
-    juce::TextButton launch_mode_;
-    juce::TextButton quantization_;
-    juce::TextButton mode_;
-    juce::ToggleButton active_{"Active"};
+    // Pitch (AUD-43): only a stretched clip in High quality has them.
+    juce::ToggleButton formants_{"Formants"};
+    ControlCell transpose_{"Transpose", ClipModel::transpose_control()};
+    ControlCell detune_{"Detune", ClipModel::detune_control()};
+    ControlCell gain_{"Gain", ClipModel::gain_control()};
+
+    ChoiceBox launch_mode_;
+    NamedRow launch_mode_row_{"Mode", launch_mode_};
+    ChoiceBox quantization_;
+    NamedRow quantization_row_{"At", quantization_};
     juce::ToggleButton legato_{"Legato"};
     NextActionEditor next_action_;
-    juce::ToggleButton loop_{"Loop"};
-    juce::ToggleButton stretch_{"Stretch"};
-    juce::ToggleButton declick_{"Declick"};
-    juce::Label gain_caption_;
-    ValueSlider gain_;
-    ClipModel::Target gain_target_;
-    // Pitch (AUD-43): only a stretched clip in High quality has them.
-    juce::Label transpose_caption_;
-    ValueSlider transpose_;
-    ClipModel::Target transpose_target_;
-    juce::Label detune_caption_;
-    ValueSlider detune_;
-    ClipModel::Target detune_target_;
-    juce::ToggleButton formants_{"Keep formants"};
+
+    std::optional<Chosen> chosen_;
+    juce::TextButton add_anchor_{"Add Anchor here"};
+    juce::TextButton downbeat_{"Set downbeat here"};
+    juce::TextButton delete_anchor_{"Delete Anchor"};
     Waveform waveform_;
-    // For a clip that is offline (AUD-50); over the waveform.
+    // For a clip that is offline (AUD-50); in place of the waveform.
     juce::TextButton link_file_{"Link file..."};
     juce::TextButton search_folder_{"Search a folder..."};
     NoteEditorView editor_;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "parameter_panel.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
 
 #include "keyboard_focus.hpp"
 #include "modulated_control.hpp"
@@ -82,6 +84,7 @@ public:
         // Over the slider while a Source is picked to map (MOD-10).
         modulated_.map.setTooltip("Modulates this parameter with the Source picked");
         modulated_.map.onClick = [this, &panel] { panel.mapped(id_); };
+        addChildComponent(modulated_.tag);
         addChildComponent(modulated_.map);
     }
 
@@ -95,15 +98,13 @@ public:
 
     void show(const ParameterPanelModel::Row& row)
     {
-        slider_.follow(row.value);
+        slider_.follow(row.modulation.shown(row.value));
         chosen_.setToggleState(row.chosen, juce::dontSendNotification);
-        // VOX-5: said before it is mapped.
-        modulated_.map.setButtonText(row.voices.empty() ? juce::String("Map")
-                                                        : "Map: " + juce::String(row.voices));
-        // MOD-6: the mark, and the value moving.
+        // MOD-6: the mark, and the value moving. VOX-5: what a voice gets, said before it
+        // is mapped.
         if (modulated_.show(slider_, row.modulation,
                             [this](double value) { return slider_.getTextFromValue(value); },
-                            row.mappable)) {
+                            row.mappable, row.voices)) {
             resized();
         }
     }
@@ -122,6 +123,9 @@ public:
         modulated_.map.setBounds(area);
         if (modulated_.now.isVisible()) {
             modulated_.now.setBounds(area.removeFromRight(modulated_width));
+        }
+        if (modulated_.tag.isVisible()) {
+            modulated_.tag.setBounds(area.removeFromRight(modulated_.tag.wanted_width()));
         }
         slider_.setBounds(area);
     }
@@ -150,7 +154,7 @@ private:
 
 ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
 {
-    search_.setTextToShowWhenEmpty("Search parameters", juce::Colours::grey);
+    search_.setTextToShowWhenEmpty("Search parameters", parts::to_juce(look::muted));
     search_.setSelectAllWhenFocused(true);
     search_.onTextChange = [this] {
         model_.set_search(search_.getText().toStdString());
@@ -181,12 +185,12 @@ ParameterPanel::ParameterPanel(ParameterPanelModel& model) : model_(model)
         addAndMakeVisible(*button);
     }
 
-    said_.setColour(juce::Label::textColourId, juce::Colours::orange);
+    said_.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     said_.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(said_);
 
     list_.setRowHeight(row_height);
-    keep_focus_away(list_);
+    list_.setMouseClickGrabsKeyboardFocus(false); // the arrows go along the rows
     addAndMakeVisible(list_);
     setSize(preferred_width, preferred_height);
     update();

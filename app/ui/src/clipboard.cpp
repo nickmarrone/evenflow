@@ -136,10 +136,9 @@ std::string Clipboard::paste_modulator(engine::ModulatorId modulator)
     } else if (const ChainModel::View view = chain_.view(); view.shown) {
         owner = view.target.track;
     }
-    session_.editor().edit("Paste " + holds(), [&] {
+    return session_.editor().edit("Paste " + holds(), [&] {
         pasted_modulator_ = session_.project().paste_modulator(held_->from, modulator, owner);
     });
-    return {};
 }
 
 } // namespace evenflow::app

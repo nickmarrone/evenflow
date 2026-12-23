@@ -339,6 +339,7 @@ ClipModel::View ClipModel::view() const
         common(*place.audio);
     }
 
+    view.seen_colour = view.colour ? view.colour : track.colour;
     view.signature = signature_of(place);
 
     if (place.audio != nullptr && place.audio->offline()) {
@@ -411,12 +412,24 @@ ClipModel::View ClipModel::view() const
             view.markers.start = static_cast<double>(region.start) / frames;
             view.markers.end = static_cast<double>(region.end_or_limit()) / frames;
         }
+        const GridModel::SlotView playing = session_.grid().slot(selection.track, selection.scene);
+        if (playing.playing) {
+            // Its progress is through what plays: to the loop's end, if it loops.
+            const bool loops = view.loop && by_ticks(clip);
+            const auto from = static_cast<double>(region.start);
+            const auto to = static_cast<double>(loops ? region.loop_begin() + region.loop_span()
+                                                      : region.end_or_limit());
+            const double at = from + playing.progress * (to - from);
+            std::size_t hint = 0;
+            view.playing = std::clamp(
+                (by_ticks(clip) ? anchor_map(clip).frame_at(at, hint) : at) / frames, 0.0, 1.0);
+        }
     }
     return view;
 }
 
 template <class Make>
-std::string ClipModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
+std::string ClipModel::edit(const Target& target, EditName name, Make&& make, Gesture gesture,
                             Delivery delivery)
 {
     const std::optional<Place> place = find(target);
@@ -701,7 +714,7 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
 }
 
 template <class Make>
-std::string ClipModel::edit_anchors(const Target& target, std::string name, Make&& make,
+std::string ClipModel::edit_anchors(const Target& target, EditName name, Make&& make,
                                     Gesture gesture)
 {
     return edit(
@@ -720,6 +733,71 @@ std::string ClipModel::edit_anchors(const Target& target, std::string name, Make
             return make(place, *place.audio);
         },
         gesture, gesture ? Delivery::every(gain_interval) : Delivery());
+}
+
+std::string ClipModel::position_text(const Target& target, Tick tick) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place) {
+        return {};
+    }
+    constexpr Tick sixteenth = engine::ticks_per_quarter_note / 4;
+    // A place between two frames of the file may be a hair before the line that it is on.
+    const engine::BarBeatTick at =
+        engine::bar_beat_tick(tick + sixteenth / 100, signature_of(*place));
+    return std::to_string(at.bar) + "." + std::to_string(at.beat) + "."
+           + std::to_string(at.tick / sixteenth + 1);
+}
+
+std::vector<ClipModel::RulerMark> ClipModel::ruler(const Target& target, int width) const
+{
+    constexpr double least_spacing = 38.0; // pixels, which "128.4" fits
+    std::vector<RulerMark> marks;
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || !place->audio->audio
+        || place->audio->audio->frames() == 0 || width <= 0) {
+        return marks;
+    }
+    const engine::AudioClip& clip = *place->audio;
+    const auto frames = static_cast<double>(clip.audio->frames());
+    if (!by_ticks(clip)) {
+        const double seconds = frames / clip.audio->sample_rate();
+        std::int64_t step = 1;
+        for (const std::int64_t next : {2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600}) {
+            if (static_cast<double>(step) * width / seconds < least_spacing) {
+                step = next;
+            }
+        }
+        for (std::int64_t at = 0; static_cast<double>(at) < seconds; at += step) {
+            marks.push_back({static_cast<double>(at) / seconds, true, std::to_string(at) + " s"});
+        }
+        return marks;
+    }
+    const engine::AnchorMap map = anchor_map(clip);
+    const double last = map.tick_at(frames);
+    const engine::TimeSignature signature = signature_of(*place);
+    const Tick bar = signature.ticks_per_bar();
+    const double each = width / std::max(1.0, last - map.tick_at(0.0)); // pixels, of a tick
+    Tick step = signature.ticks_per_beat();
+    if (static_cast<double>(step) * each < least_spacing) {
+        step = bar;
+    }
+    while (static_cast<double>(step) * each < least_spacing) {
+        step *= 2;
+    }
+    std::size_t hint = 0;
+    for (Tick tick = 0; static_cast<double>(tick) < last; tick += step) {
+        const double position = map.frame_at(static_cast<double>(tick), hint) / frames;
+        if (position < 0.0) {
+            continue;
+        }
+        const engine::BarBeatTick at = engine::bar_beat_tick(tick, signature);
+        const bool major = tick % bar == 0;
+        marks.push_back({position, major,
+                         std::to_string(at.bar)
+                             + (major ? std::string() : "." + std::to_string(at.beat))});
+    }
+    return marks;
 }
 
 std::optional<Tick> ClipModel::tick_at(const Target& target, double position) const

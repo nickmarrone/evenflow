@@ -1,38 +1,95 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "detail_area.hpp"
+#include "parts.hpp"
+#include <evenflow/app/look.hpp>
+
+#include <algorithm>
+#include <utility>
 
 namespace evenflow::app {
 
 namespace {
 constexpr int refreshes_per_second = 30;
-constexpr int buttons_height = 24;
-constexpr int button_width = 80;
+constexpr int buttons_height = DetailArea::tabs_height;
+constexpr int button_width = 66;
+constexpr int perform_button_width = 80;
+constexpr int head_width = 200; // the name of what is shown
+constexpr int handle_width = 34; // what the area is dragged by
+constexpr int tools_least = 200; // the chain's buttons
 } // namespace
 
 DetailArea::DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
-                       ClipView& clip, SceneView& scene)
+                       ClipView& clip, SceneView& scene,
+                       PerformView& perform, ModulationModel& sources)
     : grid_(grid), chain_(chain), modulation_(modulation), clip_(clip), scene_(scene),
-      selection_(grid.selection()), selections_(grid.selections())
+      perform_(perform),
+      sources_(sources), selection_(grid.selection()), selections_(grid.selections()),
+      source_selections_(sources.selections())
 {
-    for (juce::TextButton* const button : {&chain_button_, &clip_button_, &scene_button_}) {
-        button->setClickingTogglesState(true);
-        button->setRadioGroupId(1);
-        addAndMakeVisible(*button);
+    for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_,
+          &controls_button_, &devices_button_}) {
+        // Not a radio group: JUCE clicks the button it turns off, which would show its tab.
+        button->setToggleable(true);
+        button->setClickingTogglesState(false);
+        addChildComponent(*button);
     }
     chain_button_.setTitle("Show the chain");
-    chain_button_.setTooltip("Shows the selected track's or Main's chain, and the LFOs");
-    chain_button_.onClick = [this] { show(Shown::chain); };
+    chain_button_.setTooltip("Shows the selected track's or Main's chain");
+    chain_button_.onClick = [this] { pick(Shown::chain); };
     clip_button_.setTitle("Show the clip");
     clip_button_.setTooltip("Shows the selected clip");
-    clip_button_.onClick = [this] { show(Shown::clip); };
+    clip_button_.onClick = [this] { pick(Shown::clip); };
     scene_button_.setTitle("Show the Scene");
     scene_button_.setTooltip("Shows the tempo and the time signature that the selected Scene sets");
-    scene_button_.onClick = [this] { show(Shown::scene); };
+    scene_button_.onClick = [this] { pick(Shown::scene); };
+    source_button_.setTitle("Show the Source");
+    source_button_.setTooltip("Shows the settings and the mappings of the selected Source");
+    source_button_.onClick = [this] { pick(Shown::source); };
+    controls_button_.setTitle("Show the controls");
+    controls_button_.setTooltip("Shows the controls chosen for the selected track");
+    controls_button_.onClick = [this] { pick(Shown::controls); };
+    devices_button_.setTitle("Show the Devices");
+    devices_button_.setTooltip("Shows the switches of the selected track's Devices");
+    devices_button_.onClick = [this] { pick(Shown::devices); };
+    fill_.setTitle("Fill the window");
+    fill_.setTooltip("Makes the lower area fill the window, or brings the Grid back");
+    fill_.onClick = [this] {
+        if (on_fill) {
+            on_fill();
+        }
+    };
+    addAndMakeVisible(fill_);
+    cancel_mapping_.setTitle("Cancel mapping");
+    cancel_mapping_.setTooltip("Stops waiting for what the Source is to move (Esc)");
+    cancel_mapping_.setMouseClickGrabsKeyboardFocus(false);
+    cancel_mapping_.onClick = [this] {
+        sources_.cancel_mapping();
+        follow();
+    };
+    addChildComponent(cancel_mapping_);
+    release_all_.setTitle("Release all");
+    release_all_.setTooltip("Gives every control taken over by hand back to its Range mapping");
+    release_all_.setMouseClickGrabsKeyboardFocus(false);
+    release_all_.onClick = [this] {
+        sources_.release_all();
+        follow();
+    };
+    addChildComponent(release_all_);
+    addAndMakeVisible(edge_);
     addChildComponent(chain_);
+    addChildComponent(chain_.head());
+    addChildComponent(chain_.tools());
     addChildComponent(modulation_);
+    addChildComponent(modulation_.head());
+    addChildComponent(modulation_.tools());
     addChildComponent(clip_);
+    addChildComponent(clip_.head());
     addChildComponent(scene_);
+    addChildComponent(scene_.head());
+    addChildComponent(perform_);
+    addChildComponent(perform_.head());
+    addChildComponent(perform_.tools());
     show(selection_.kind == GridModel::Selection::Kind::clip    ? Shown::clip
          : selection_.kind == GridModel::Selection::Kind::scene ? Shown::scene
                                                                 : Shown::chain);
@@ -44,20 +101,81 @@ DetailArea::~DetailArea()
     stopTimer();
 }
 
+void DetailArea::show_layout(WindowLayout layout)
+{
+    if (layout != layout_) {
+        layout_ = layout;
+        show(std::exchange(in_other_, shown_));
+        resized();
+    }
+}
+
 void DetailArea::show(Shown shown)
 {
-    (shown == Shown::clip    ? clip_button_
-     : shown == Shown::scene ? scene_button_
-                             : chain_button_)
-        .setToggleState(true, juce::dontSendNotification);
+    shown_ = shown;
+    for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_}) {
+        button->setVisible(!in_perform());
+    }
+    controls_button_.setVisible(in_perform());
+    devices_button_.setVisible(in_perform());
+    const auto light = [shown](juce::Button& button, Shown tab) {
+        button.setToggleState(shown == tab, juce::dontSendNotification);
+    };
+    light(chain_button_, Shown::chain);
+    light(clip_button_, Shown::clip);
+    light(scene_button_, Shown::scene);
+    light(source_button_, Shown::source);
+    light(controls_button_, Shown::controls);
+    light(devices_button_, Shown::devices);
+    if (in_perform()) {
+        perform_.show(shown == Shown::devices ? PerformView::Shown::devices
+                                              : PerformView::Shown::controls);
+    }
+    perform_.setVisible(in_perform());
+    perform_.head().setVisible(in_perform());
+    perform_.tools().setVisible(in_perform());
     clip_.setVisible(shown == Shown::clip);
+    clip_.head().setVisible(shown == Shown::clip);
     scene_.setVisible(shown == Shown::scene);
+    scene_.head().setVisible(shown == Shown::scene);
     chain_.setVisible(shown == Shown::chain);
-    modulation_.setVisible(shown == Shown::chain);
+    chain_.head().setVisible(shown == Shown::chain);
+    chain_.tools().setVisible(shown == Shown::chain);
+    modulation_.setVisible(shown == Shown::source);
+    modulation_.head().setVisible(shown == Shown::source);
+    modulation_.tools().setVisible(shown == Shown::source);
+}
+
+void DetailArea::pick(Shown shown)
+{
+    // What was selected just before the click does not take the tab back.
+    follow();
+    show(shown);
 }
 
 void DetailArea::timerCallback()
 {
+    follow();
+}
+
+void DetailArea::follow()
+{
+    const auto waiting = sources_.waiting();
+    if (waiting) {
+        cancel_mapping_.setButtonText("Cancel mapping " + juce::String(sources_.tag_of(*waiting)));
+    }
+    if (cancel_mapping_.isVisible() != waiting.has_value()) {
+        cancel_mapping_.setVisible(waiting.has_value());
+        resized();
+    }
+    if (const bool holds = sources_.holds_any(); release_all_.isVisible() != holds) {
+        release_all_.setVisible(holds);
+        resized();
+    }
+    if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
+        source_selections_ = picked;
+        show_picked(Shown::source);
+    }
     const GridModel::Selection selection = grid_.selection();
     const std::uint64_t selections = grid_.selections();
     if (selection == selection_ && selections == selections_) {
@@ -66,33 +184,132 @@ void DetailArea::timerCallback()
     selection_ = selection;
     selections_ = selections;
     if (selection.kind == GridModel::Selection::Kind::clip) {
-        show(Shown::clip);
-    } else if (selection.kind == GridModel::Selection::Kind::scene) {
-        show(Shown::scene);
+        show_picked(Shown::clip);
     } else if (selection.kind == GridModel::Selection::Kind::track
                || selection.kind == GridModel::Selection::Kind::main) {
-        show(Shown::chain);
+        show_picked(Shown::chain);
+    }
+}
+
+void DetailArea::show_picked(Shown shown)
+{
+    if (in_perform()) {
+        in_other_ = shown; // for when Build is back
+    } else {
+        show(shown);
     }
 }
 
 void DetailArea::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+    g.fillAll(parts::to_juce(look::ground));
 }
 
 void DetailArea::resized()
 {
     auto area = getLocalBounds();
-    auto buttons = area.removeFromTop(buttons_height).reduced(4, 1);
+    auto buttons = area.removeFromTop(buttons_height).reduced(6, 4);
+    const auto head = buttons.removeFromLeft(head_width);
+    chain_.head().setBounds(head);
+    clip_.head().setBounds(head);
+    scene_.head().setBounds(head);
+    modulation_.head().setBounds(head);
+    perform_.head().setBounds(head);
+    if (in_perform()) {
+        auto tabs = buttons;
+        controls_button_.setBounds(tabs.removeFromLeft(perform_button_width));
+        tabs.removeFromLeft(4);
+        devices_button_.setBounds(tabs.removeFromLeft(perform_button_width));
+    }
     chain_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     clip_button_.setBounds(buttons.removeFromLeft(button_width));
     buttons.removeFromLeft(4);
     scene_button_.setBounds(buttons.removeFromLeft(button_width));
+    buttons.removeFromLeft(4);
+    source_button_.setBounds(buttons.removeFromLeft(button_width));
+    fill_.setBounds(buttons.removeFromRight(button_width));
+    buttons.removeFromRight(handle_width);
+    buttons.removeFromLeft(12);
+    if (release_all_.isVisible()) {
+        release_all_.setBounds(buttons.removeFromRight(82));
+        buttons.removeFromRight(6);
+    }
+    if (cancel_mapping_.isVisible()) {
+        cancel_mapping_.setBounds(buttons.removeFromRight(130));
+        buttons.removeFromRight(6);
+    }
+    // Patch view's labels leave the tools their buttons.
+    labels_ = buttons.removeFromLeft(std::clamp(buttons.getWidth() - tools_least, 0, labels_wanted_));
+    chain_.tools().setBounds(buttons);
+    perform_.tools().setBounds(buttons);
+    modulation_.tools().setBounds(buttons.removeFromRight(82));
+    edge_.setBounds(getLocalBounds().removeFromTop(buttons_height));
+    edge_.toBack();
     clip_.setBounds(area);
     scene_.setBounds(area);
-    chain_.setBounds(area.removeFromTop(ChainView::preferred_height));
+    chain_.setBounds(area);
     modulation_.setBounds(area);
+    perform_.setBounds(area);
+}
+
+juce::Rectangle<int> DetailArea::label_room(int wanted)
+{
+    if (wanted != labels_wanted_) {
+        labels_wanted_ = wanted;
+        resized();
+    }
+    return labels_;
+}
+
+void DetailArea::show_filled(bool filled)
+{
+    fill_.setToggleState(filled, juce::dontSendNotification);
+    edge_.setVisible(!filled);
+}
+
+DetailArea::Edge::Edge(DetailArea& area) : area_(area)
+{
+    setTitle("Height of the lower area");
+    setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+}
+
+void DetailArea::Edge::paint(juce::Graphics& g)
+{
+    g.setColour(parts::to_juce(look::edge));
+    const auto lines = getLocalBounds()
+                           .withTrimmedRight(button_width + 16)
+                           .removeFromRight(20)
+                           .withSizeKeepingCentre(20, 10);
+    for (int line = 0; line < 3; ++line) {
+        g.fillRect(lines.getX(), lines.getY() + line * 4, lines.getWidth(), 1);
+    }
+}
+
+void DetailArea::Edge::mouseDown(const juce::MouseEvent& event)
+{
+    height_ = area_.getHeight();
+    from_ = event.getScreenY();
+}
+
+void DetailArea::Edge::mouseDrag(const juce::MouseEvent& event)
+{
+    if (area_.on_height_dragged) {
+        // On the screen, since the edge moves with the area.
+        area_.on_height_dragged(height_ + from_ - event.getScreenY());
+    }
+}
+
+bool DetailArea::Edge::keyPressed(const juce::KeyPress& key)
+{
+    constexpr int step = 10;
+    if ((key != juce::KeyPress::upKey && key != juce::KeyPress::downKey) || !area_.on_height_dragged) {
+        return false;
+    }
+    area_.on_height_dragged(area_.getHeight() + (key == juce::KeyPress::upKey ? step : -step));
+    return true;
 }
 
 } // namespace evenflow::app

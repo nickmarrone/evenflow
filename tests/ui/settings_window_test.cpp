@@ -33,7 +33,7 @@ void open_settings(AppWindow& app, const std::string& page)
     wait_on(app, in_settings("button:" + page));
 }
 
-const Path status = {"Audio status", "State"};
+const Path status = {"Status bar", "Audio"};
 const Path note = in_settings("label:Note");
 
 void wait_status(const AppWindow& app, const std::string& text)
@@ -77,7 +77,7 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
     app.wait_gone(in_settings("In 2 name"));
     app.enter(in_settings("editor:In 1 name"), "Guitar");
     app.click(in_settings("button:Apply"));
-    wait_status(app, "Playing through JACK");
+    wait_status(app, "JACK");
 
     // Both lists follow the names, and what was applied is there next time.
     app.choose(in_settings("choice:Main output"), "Phones");
@@ -156,7 +156,7 @@ TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-
     app.wait_value(in_settings("Out 3 span"), "10");
     app.enter(in_settings("Out 3 span"), "5");
     app.click(in_settings("button:Apply"));
-    wait_status(app, "Playing through JACK");
+    wait_status(app, "JACK");
 
     // Two levels are held, and the meter's readings typed.
     app.click(in_settings("Calibrate Out 3"));
@@ -212,6 +212,8 @@ TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-
     wait_on(app, in_settings("MIDI In sync"));
     app.wait_until({"Transport", "slider:Tempo"}, "is off",
                    [](const Part& part) { return !part.enabled; });
+    app.wait_value({"Transport", "Tempo source"}, "Clock");
+    app.wait_value({"Status bar", "Clock out"}, "stopped");
 }
 
 TEST_CASE("Plugin folders are added, switched off and removed, and scanned",
@@ -302,7 +304,7 @@ TEST_CASE("A scan that takes long shows how far it is", "[ui][PLG-2][UI-10][seri
     // One plugin file never answers, and is given up after half a minute.
     AppWindow app{{.test_plugins = true, .plugin_scan = "hang"}};
     add_midi_track(app);
-    app.click({"Chain", "Instrument", "Choose"});
+    app.click({"Chain", "+ Device"});
     app.wait_for({"menu:", "menu item:Looking for plugins..."});
     CHECK_FALSE(app.part({"menu:", "menu item:Looking for plugins..."}).enabled);
     app.press("escape");

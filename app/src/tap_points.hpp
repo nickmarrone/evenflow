@@ -18,9 +18,9 @@ struct Tap {
     engine::TapPoint point;
     const char* name;
 };
-inline constexpr std::array<Tap, 3> taps{{{engine::TapPoint::before_effects, "Before effects"},
-                                          {engine::TapPoint::after_effects, "After effects"},
-                                          {engine::TapPoint::after_strip, "After the strip"}}};
+inline constexpr std::array<Tap, 3> taps{{{engine::TapPoint::before_effects, "Pre fx"},
+                                          {engine::TapPoint::after_effects, "Post fx"},
+                                          {engine::TapPoint::after_strip, "Post"}}};
 
 inline juce::StringArray tap_names()
 {

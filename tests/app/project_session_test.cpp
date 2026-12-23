@@ -4,6 +4,7 @@
 #include "../engine/wav_writer.hpp"
 
 #include <evenflow/app/project_session.hpp>
+#include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -20,6 +21,7 @@
 #include <vector>
 
 using evenflow::app::ProjectSession;
+using evenflow::app::UnsavedChangesGuard;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::BackgroundWorker;
 using evenflow::engine::DecodeCache;
@@ -354,4 +356,72 @@ TEST_CASE("The default Stretch mode lasts across new and opened Projects", "[app
     app.session.save_as(app.elsewhere.path() / "Saved");
     app.session.open(app.elsewhere.path() / "Saved");
     CHECK(app.session.grid().default_stretch_mode() == StretchMode::repitch);
+}
+
+TEST_CASE("A session tells how long ago its Project was saved", "[app][UI-57]")
+{
+    using namespace std::chrono_literals;
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    const auto clock = [&now] { return now; };
+    ProjectSession session(engine, scratch.path() / "Untitled", {}, clock);
+    CHECK_FALSE(session.saved_ago());
+
+    const fs::path folder = elsewhere.path() / "Song";
+    session.save_as(folder);
+    now += 90s;
+    CHECK(session.saved_ago() == 90s);
+    session.save();
+    CHECK(session.saved_ago() == 0s);
+
+    // Opened, it goes by the age of the file.
+    fs::last_write_time(folder / "project.json", fs::file_time_type::clock::now() - 2h);
+    session.open(folder);
+    REQUIRE(session.saved_ago());
+    CHECK(*session.saved_ago() >= 2h);
+    CHECK(*session.saved_ago() < 2h + 1min);
+
+    session.start_new(scratch.path() / "Another", {});
+    CHECK_FALSE(session.saved_ago());
+}
+
+TEST_CASE("Changes given up are not offered again", "[app][PRJ-20][PRJ-21]")
+{
+    using namespace std::chrono_literals;
+    TempFolder scratch;
+    TempFolder elsewhere;
+    Engine engine;
+    evenflow::engine::Autosaver::Time now{};
+    const fs::path folder = elsewhere.path() / "Song";
+    ProjectSession session(engine, scratch.path() / "Untitled", {}, [&now] { return now; });
+    session.save_as(folder);
+    fs::last_write_time(folder / "project.json", fs::file_time_type::clock::now() - 30s);
+    session.project().set_tempo(Tempo::from_bpm(111.0));
+    const auto minute = [&] {
+        now += 60s;
+        session.poll_autosave();
+        session.finish_autosave();
+    };
+    minute();
+    REQUIRE(ProjectSession::has_recovery(folder));
+
+    // Asked when the Project is closed, and answered "Don't save".
+    UnsavedChangesGuard::Prompts prompts;
+    prompts.ask = [](const std::string&, const auto& reply) {
+        reply(UnsavedChangesGuard::Answer::discard);
+    };
+    UnsavedChangesGuard guard(session, prompts);
+    bool gone_on = false;
+    CHECK(guard.request([&] {
+        // Before anything else is opened, so that this very Project can be opened again.
+        gone_on = !ProjectSession::has_recovery(folder);
+    }));
+    CHECK(gone_on);
+    CHECK_FALSE(fs::exists(folder / "autosave" / "project.json"));
+
+    // If it stays open, as when another could not be opened, it is looked after again.
+    minute();
+    CHECK(ProjectSession::has_recovery(folder));
 }

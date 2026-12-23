@@ -35,10 +35,10 @@ A referenced file that moves is missing the next time you open the Project. Befo
 
 The clip says "(offline)" and plays silence, but keeps all its settings. To give it its file again, either
 
-- right-click the clip and choose **Link the missing file...**, or select the clip and click **Link file...** in the detail area. Every clip that uses the file is linked with it.
-- click **Search a folder...** in the detail area. Evenflow looks through the folder and the folders in it for all the missing files. Where it finds one match it links it; where it finds several, you choose.
+- right-click the clip and choose **Link the missing file...**, or select the clip and click **Link file...** in the lower area. Every clip that uses the file is linked with it.
+- click **Search a folder...** in the lower area. Evenflow looks through the folder and the folders in it for all the missing files. Where it finds one match it links it; where it finds several, you choose.
 
-Clicking the message in the problems area offers the same.
+The [list of problems](troubleshooting.md) offers the same.
 
 ## Autosave and recovery
 
@@ -62,3 +62,11 @@ Ctrl+Z takes back the last change, and Ctrl+Shift+Z or Ctrl+Y makes it again. Th
 **Edit > History...** lists every step. Click one to go to it. The step that you last saved is marked.
 
 What you look at and what plays are not steps: undo does not change the selection, stop the transport or launch a clip. The history is forgotten when you close the Project.
+
+## Lock
+
+Turn on **Lock**, at the right of the top bar or in **View**, when you play a set, so that a stray click or key changes nothing in it. Nothing can then be added, moved, deleted, renamed, copied, imported, grouped or mapped, no clip, note or zone changes, the inputs and outputs of the strips stay as they are, and **Undo** and **Redo** do nothing. The status bar says so whenever Lock holds something back.
+
+Playing goes on as always: launching and stopping, tempo, volumes, pan, Sends, Mute, Solo and monitoring, every setting of a Device or a Source, Macros, **Release**, **Clear sound** and **Stop all sound**. So do saving, selecting and finding.
+
+Lock is off each time Evenflow starts, and is not part of the Project.

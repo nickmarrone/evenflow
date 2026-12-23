@@ -47,6 +47,7 @@ void ProjectSession::start_new(std::filesystem::path scratch_folder,
     recovered_ = false;
     migrated_from_.reset();
     untitled_ = true;
+    saved_at_.reset();
     show_new(std::move(scratch_folder), launch_quantization);
 }
 
@@ -78,6 +79,7 @@ void ProjectSession::save()
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
     autosaver_.saved(saved_document_, clock_(), history().plugin_revision());
+    saved_at_ = clock_();
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
@@ -89,12 +91,40 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
     untitled_ = false;
+    saved_at_ = clock_();
     watch_for_autosave();
+}
+
+std::optional<std::chrono::seconds> ProjectSession::saved_ago() const
+{
+    if (!saved_at_) {
+        return std::nullopt;
+    }
+    return std::chrono::duration_cast<std::chrono::seconds>(clock_() - *saved_at_);
+}
+
+// The file has a clock of its own, so its age is taken with that.
+void ProjectSession::note_when_saved()
+{
+    saved_at_.reset();
+    std::error_code trouble;
+    const auto written =
+        std::filesystem::last_write_time(project_->folder() / engine::project_document_name, trouble);
+    if (!trouble) {
+        const auto age = std::filesystem::file_time_type::clock::now() - written;
+        saved_at_ = clock_()
+                    - std::chrono::duration_cast<engine::Autosaver::Time::duration>(age);
+    }
 }
 
 bool ProjectSession::has_recovery(const std::filesystem::path& folder)
 {
     return engine::recovery_available(folder);
+}
+
+void ProjectSession::give_up_changes()
+{
+    autosaver_.given_up(clock_());
 }
 
 void ProjectSession::open(const std::filesystem::path& folder)
@@ -133,6 +163,7 @@ void ProjectSession::install(std::unique_ptr<engine::Project> project, bool reco
     stop_and_rewind();
     show(std::move(project));
     untitled_ = false;
+    note_when_saved();
     watch_for_autosave();
 }
 
@@ -259,6 +290,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     touched_.reset();
     // A different Project: its plugins load afresh, each with its own state.
     engine_.plugins().forget();
+    engine_.release_all(); // what is held is not saved (MOD-25)
     engine_.listen_to_sidechain({}); // its devices have the ids of other ones
     engine_.plugins().set_state_folders(state_folders());
     engine_.update(*project_);
@@ -266,7 +298,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     while (engine_.take_scene_change()) {
         // Of the Project before.
     }
-    editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_);
+    editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_, &edit_lock_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
@@ -282,12 +314,13 @@ std::optional<engine::PluginParameterDestination> ProjectSession::touched() cons
 void ProjectSession::set_tempo(engine::Tempo tempo, Gesture gesture)
 {
     editor_->edit(
-        "Change Tempo", [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
+        played("Change Tempo"), [&] { project_->set_tempo(tempo); }, gesture, Delivery::tempo());
 }
 
 void ProjectSession::set_time_signature(engine::TimeSignature signature)
 {
-    editor_->edit("Change Time Signature", [&] { project_->set_time_signature(signature); });
+    editor_->edit(played("Change Time Signature"),
+                  [&] { project_->set_time_signature(signature); });
 }
 
 } // namespace evenflow::app

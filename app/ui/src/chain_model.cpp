@@ -229,8 +229,17 @@ std::vector<engine::PluginOutput> ChainModel::untaken_outputs(engine::DeviceId d
 
 ChainModel::OutputsView ChainModel::outputs_of(engine::DeviceId device) const
 {
-    return {.count = engine_.plugins().outputs(device).size(),
-            .untaken = untaken_outputs(device).size()};
+    OutputsView view;
+    for (const std::string& name : engine_.plugins().outputs(device)) {
+        const engine::PluginOutput output{device, static_cast<std::uint32_t>(++view.count)};
+        const auto& tracks = session_.project().tracks();
+        const auto taker = std::ranges::find_if(tracks, [&output](const engine::Track& track) {
+            return track.audio_input.output == output;
+        });
+        view.untaken += taker == tracks.end() ? 1U : 0U;
+        view.each.push_back({.name = name, .track = taker != tracks.end() ? taker->name : ""});
+    }
+    return view;
 }
 
 ChainModel::SidechainView ChainModel::sidechain_of(const engine::PluginDevice& device) const
@@ -276,14 +285,15 @@ ChainModel::EffectView ChainModel::view_of(const engine::EffectDevice& effect) c
                                 .value = control_from_effect_setting(setting, effect.values[n]),
                                 .modulatable = setting.modulated,
                                 .modulation =
-                                    control_modulation(session_.project(), engine_, destination),
+                                    control_modulation(session_.project(), engine_, destination)
+                                        .in_units([&setting](double value) {
+                                            return control_from_effect_setting(setting, value);
+                                        }),
                                 .starts_group = setting.starts_group};
         for (const engine::EffectSettingChoice& choice : setting.choices) {
             shown.choices.emplace_back(choice.name);
         }
-        if (shown.modulation.now) {
-            shown.modulation.now = control_from_effect_setting(setting, *shown.modulation.now);
-        }
+        shown.value = shown.modulation.shown(shown.value);
         view.settings.push_back(std::move(shown));
     }
     if (effect.effect == engine::EffectKind::compressor) {
@@ -369,7 +379,10 @@ ChainModel::View ChainModel::view() const
     if (layer != nullptr) {
         view.path.push_back({.name = track.name, .layer = {}});
         for (const auto& [stack, step] : path) {
-            view.path.push_back({.name = stack->name + ": " + step->name, .layer = step->id});
+            view.path.push_back({.name = stack->name + ": " + step->name,
+                                 .layer = step->id,
+                                 .stack = stack->name,
+                                 .layer_name = step->name});
         }
         const engine::StackDevice& stack = *path.back().first;
         StackView shown{.id = stack.id,
@@ -571,7 +584,7 @@ std::string ChainModel::instrument_refused(const engine::Track& track, engine::L
 }
 
 template <class Make>
-std::string ChainModel::edit(const Target& target, std::string name, Make&& make, Gesture gesture,
+std::string ChainModel::edit(const Target& target, EditName name, Make&& make, Gesture gesture,
                              Delivery delivery)
 {
     const engine::Track* track = find(target);
@@ -593,7 +606,7 @@ std::string ChainModel::edit(const Target& target, std::string name, Make&& make
 
 template <class Kind, class Change>
 std::string ChainModel::change_device(const Target& target, engine::DeviceId device,
-                                      std::string name, Change&& change, const char* gone,
+                                      EditName name, Change&& change, const char* gone,
                                       Gesture gesture, Delivery delivery)
 {
     return edit(
@@ -618,7 +631,7 @@ std::string ChainModel::change_device(const Target& target, engine::DeviceId dev
 
 template <class Kind>
 std::string ChainModel::remove_device(const Target& target, engine::DeviceId device,
-                                      std::string name, const char* gone)
+                                      EditName name, const char* gone)
 {
     return edit(target, std::move(name), [&](const engine::Track& track) -> std::string {
         if (track.device<Kind>(device) == nullptr) {
@@ -811,7 +824,7 @@ std::string ChainModel::set_pitch_gate_output(const Target& target, std::size_t 
                                               const std::optional<std::string>& output)
 {
     return change_device<engine::PitchGateDevice>(
-        target, pitch_gate_of(target), "Change Pitch Gate Output",
+        target, pitch_gate_of(target), played("Change Pitch Gate Output"),
         [&](engine::PitchGateDevice& device) -> std::string {
             if (voice >= device.voices.size()) {
                 return "That device has no voice " + std::to_string(voice + 1) + ".";
@@ -824,7 +837,7 @@ std::string ChainModel::set_pitch_gate_output(const Target& target, std::size_t 
 std::string ChainModel::set_pitch_gate_voices(const Target& target, std::size_t count)
 {
     return change_device<engine::PitchGateDevice>(
-        target, pitch_gate_of(target), "Change Voices",
+        target, pitch_gate_of(target), played("Change Voices"),
         [&](engine::PitchGateDevice& device) -> std::string {
             if (count < 1 || count > engine::PitchGateDevice::max_voices) {
                 return "A pitch and gate device has 1 to "
@@ -840,7 +853,7 @@ std::string ChainModel::set_voice_allocation(const Target& target,
                                              engine::VoiceAllocation allocation)
 {
     return change_device<engine::PitchGateDevice>(
-        target, pitch_gate_of(target), "Change Voice Allocation",
+        target, pitch_gate_of(target), played("Change Voice Allocation"),
         [&](engine::PitchGateDevice& device) {
             device.allocation = allocation;
             return std::string{};
@@ -852,7 +865,7 @@ std::string ChainModel::set_pitch_gate_setting(const Target& target, PitchGateSe
                                                double value, Gesture gesture)
 {
     return change_device<engine::PitchGateDevice>(
-        target, pitch_gate_of(target), name_of(setting),
+        target, pitch_gate_of(target), played(name_of(setting)),
         [&](engine::PitchGateDevice& device) -> std::string {
             if (!std::isfinite(value)) {
                 return "That is not a number.";
@@ -935,15 +948,16 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
     if (changed == nullptr) {
         return effect_gone;
     }
+    if (!std::isnan(value)
+        && take_over(session_.project(), engine_, destination,
+                     effect_setting_from_control(*changed, value))) {
+        return {};
+    }
     return change_device<engine::EffectDevice>(
-        target, device, "Change " + std::string(changed->name),
+        target, device, played("Change " + std::string(changed->name)),
         [&](engine::EffectDevice& effect) -> std::string {
             if (std::isnan(value)) {
                 return "That is not a value.";
-            }
-            if (std::string refused = refusal_while_driven(session_.project(), destination);
-                !refused.empty()) {
-                return refused;
             }
             effect.values[setting] = effect_setting_from_control(*changed, value);
             return {};
@@ -952,7 +966,8 @@ std::string ChainModel::set_effect_setting(const Target& target, engine::DeviceI
 }
 
 std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
-                                 std::size_t band, double frequency, double gain, double q,
+                                 std::size_t band, std::optional<double> frequency,
+                                 std::optional<double> gain, std::optional<double> q,
                                  Gesture gesture)
 {
     using Setting = engine::ParametricEqSetting;
@@ -966,9 +981,10 @@ std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
         return effect_gone;
     }
     return change_device<engine::EffectDevice>(
-        target, device, "Change Band " + std::to_string(band + 1),
+        target, device, played("Change Band " + std::to_string(band + 1)),
         [&](engine::EffectDevice& changed) -> std::string {
-            if (std::isnan(frequency) || std::isnan(gain) || std::isnan(q)) {
+            if (std::isnan(frequency.value_or(0.0)) || std::isnan(gain.value_or(0.0))
+                || std::isnan(q.value_or(0.0))) {
                 return "That is not a value.";
             }
             const std::span<const engine::EffectSetting> settings =
@@ -978,29 +994,28 @@ std::string ChainModel::set_band(const Target& target, engine::DeviceId device,
             const bool has_gain = type == engine::ParametricEqTypes::bell
                                   || type == engine::ParametricEqTypes::low_shelf
                                   || type == engine::ParametricEqTypes::high_shelf;
-            const auto set = [&](Setting::Field field, double value) -> std::string {
+            const auto set = [&](Setting::Field field, double value) {
                 const std::size_t index = Setting::band(band, field);
                 const engine::EffectSetting& setting = settings[index];
-                const double held = std::clamp(value, setting.min, setting.max);
-                if (held == changed.values[index]) {
-                    return {};
+                const double wanted = std::clamp(value, setting.min, setting.max);
+                if (!take_over(session_.project(), engine_,
+                               engine::EffectSettingDestination{device, index}, wanted)) {
+                    changed.values[index] = wanted;
                 }
-                if (std::string refused = refusal_while_driven(
-                        session_.project(), engine::EffectSettingDestination{device, index});
-                    !refused.empty()) {
-                    return refused;
-                }
-                changed.values[index] = held;
-                return {};
             };
-            for (const auto& [field, value] :
-                 {std::pair{Setting::on, 1.0}, std::pair{Setting::frequency, frequency},
-                  std::pair{Setting::gain, has_gain ? gain : changed.values[Setting::band(
-                                                                 band, Setting::gain)]},
-                  std::pair{Setting::q, q}}) {
-                if (std::string refused = set(field, value); !refused.empty()) {
-                    return refused;
-                }
+            // What drives whether it is on goes on doing so.
+            const engine::EffectSettingDestination on{device, Setting::band(band, Setting::on)};
+            if (!session_.project().amounts_to(on).range) {
+                changed.values[on.setting] = 1.0;
+            }
+            if (frequency) {
+                set(Setting::frequency, *frequency);
+            }
+            if (gain && has_gain) {
+                set(Setting::gain, *gain);
+            }
+            if (q) {
+                set(Setting::q, *q);
             }
             return {};
         },
@@ -1220,6 +1235,22 @@ std::string ChainModel::remove_instrument_stack(const Target& target)
         }
         return {};
     });
+}
+
+void ChainModel::go_to(engine::DeviceId device)
+{
+    shown_layer_ = {};
+    const engine::Project& project = session_.project();
+    const engine::Track* const track = project.track_with(device);
+    if (track != nullptr) {
+        engine::for_each_layer(track->devices, [&](const engine::StackDevice&,
+                                                   const engine::Layer& layer) {
+            if (std::ranges::find(layer.devices, device, engine::id_of) != layer.devices.end()) {
+                shown_layer_ = layer.id;
+            }
+        });
+    }
+    selected_from_ = selected_to_ = device;
 }
 
 void ChainModel::select_device(engine::DeviceId device, bool extend)
@@ -1454,7 +1485,7 @@ std::string ChainModel::set_layer_colour(const Target& target, engine::LayerId l
 
 template <class Change>
 std::string ChainModel::change_layer_strip(const Target& target, engine::LayerId layer,
-                                           std::string name, Change&& change, Gesture gesture)
+                                           EditName name, Change&& change, Gesture gesture)
 {
     return edit(
         target, std::move(name),
@@ -1476,16 +1507,16 @@ std::string ChainModel::change_layer_strip(const Target& target, engine::LayerId
 std::string ChainModel::set_layer_volume(const Target& target, engine::LayerId layer, double db,
                                          Gesture gesture)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::volume};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
-    }
     if (std::isnan(db)) {
         return "That is not a value.";
     }
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::volume},
+                  std::min(db, engine::MixerStrip::max_volume_db))) {
+        return {};
+    }
     return change_layer_strip(
-        target, layer, "Change Layer Volume",
+        target, layer, played("Change Layer Volume"),
         [db](engine::MixerStrip& strip) {
             strip.volume_db = std::min(db, engine::MixerStrip::max_volume_db);
         },
@@ -1495,16 +1526,16 @@ std::string ChainModel::set_layer_volume(const Target& target, engine::LayerId l
 std::string ChainModel::set_layer_pan(const Target& target, engine::LayerId layer, double pan,
                                       Gesture gesture)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::pan};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
-    }
     if (std::isnan(pan)) {
         return "That is not a value.";
     }
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::pan},
+                  std::clamp(pan, engine::MixerStrip::min_pan, engine::MixerStrip::max_pan))) {
+        return {};
+    }
     return change_layer_strip(
-        target, layer, "Change Layer Pan",
+        target, layer, played("Change Layer Pan"),
         [pan](engine::MixerStrip& strip) {
             strip.pan = std::clamp(pan, engine::MixerStrip::min_pan, engine::MixerStrip::max_pan);
         },
@@ -1513,18 +1544,18 @@ std::string ChainModel::set_layer_pan(const Target& target, engine::LayerId laye
 
 std::string ChainModel::set_layer_mute(const Target& target, engine::LayerId layer, bool mute)
 {
-    const engine::LayerSettingDestination destination{layer, engine::LayerSetting::mute};
-    if (std::string refused = refusal_while_driven(session_.project(), destination);
-        !refused.empty()) {
-        return refused;
+    if (take_over(session_.project(), engine_,
+                  engine::LayerSettingDestination{layer, engine::LayerSetting::mute},
+                  mute ? 1.0 : 0.0)) {
+        return {};
     }
-    return change_layer_strip(target, layer, mute ? "Mute Layer" : "Unmute Layer",
+    return change_layer_strip(target, layer, played(mute ? "Mute Layer" : "Unmute Layer"),
                               [mute](engine::MixerStrip& strip) { strip.mute = mute; });
 }
 
 std::string ChainModel::set_layer_solo(const Target& target, engine::LayerId layer, bool solo)
 {
-    return change_layer_strip(target, layer, solo ? "Solo Layer" : "Unsolo Layer",
+    return change_layer_strip(target, layer, played(solo ? "Solo Layer" : "Unsolo Layer"),
                               [solo](engine::MixerStrip& strip) { strip.solo = solo; });
 }
 
@@ -1540,16 +1571,17 @@ ControlSpec ChainModel::selector_control()
 std::string ChainModel::set_layer_selector(const Target& target, engine::DeviceId stack,
                                            double value, Gesture gesture)
 {
+    if (!std::isnan(value)
+        && take_over(session_.project(), engine_, engine::LayerSelectorDestination{stack},
+                     std::round(std::clamp(
+                         value, 0.0, static_cast<double>(engine::StackDevice::max_selector))))) {
+        return {};
+    }
     return change_device<engine::StackDevice>(
-        target, stack, "Change Layer Selector",
+        target, stack, played("Change Layer Selector"),
         [&](engine::StackDevice& changed) -> std::string {
             if (std::isnan(value)) {
                 return "That is not a value.";
-            }
-            if (std::string refused = refusal_while_driven(
-                    session_.project(), engine::LayerSelectorDestination{stack});
-                !refused.empty()) {
-                return refused;
             }
             constexpr double highest = engine::StackDevice::max_selector;
             changed.selector = static_cast<int>(std::lround(std::clamp(value, 0.0, highest)));
@@ -1706,6 +1738,31 @@ std::string ChainModel::set_layer_zone(const Target& target, engine::LayerId lay
         gesture);
 }
 
+const EffectPicture& ChainModel::picture_of(const Target& target, engine::DeviceId device) const
+{
+    static const EffectPicture none;
+    const engine::Track* const track = find(target);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(device) : nullptr;
+    if (effect == nullptr) {
+        pictures_.erase(device);
+        return none;
+    }
+    const engine::Tempo tempo = session_.project().tempo();
+    ShownPicture& shown = pictures_[device];
+    if (shown.values != effect->values || shown.tempo != tempo) {
+        shown = {.values = effect->values,
+                 .tempo = tempo,
+                 .picture = effect_picture(effect->effect, effect->values, tempo)};
+    }
+    return shown.picture;
+}
+
+engine::LevelReading ChainModel::device_level(engine::DeviceId device) const
+{
+    return engine_.device_level(device);
+}
+
 engine::LevelReading ChainModel::layer_level(engine::LayerId layer) const
 {
     return engine_.layer_level(layer);
@@ -1718,7 +1775,7 @@ std::string ChainModel::set_device_enabled(const Target& target, engine::DeviceI
         changed.enabled = enabled;
         return {};
     };
-    const char* const name = enabled ? "Switch Device On" : "Switch Device Off";
+    const EditName name = played(enabled ? "Switch Device On" : "Switch Device Off");
     const engine::Track* const track = find(target);
     if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
         return change_device<engine::EffectDevice>(target, device, name, switch_it);
@@ -1734,14 +1791,14 @@ std::string ChainModel::switch_state(const Target& target, engine::DeviceId devi
     const engine::Track* const track = find(target);
     if (track != nullptr && track->device<engine::EffectDevice>(device) != nullptr) {
         return change_device<engine::EffectDevice>(
-            target, device, "Switch A/B",
+            target, device, played("Switch A/B"),
             [](engine::EffectDevice& effect) -> std::string {
                 effect.switch_state();
                 return {};
             },
             effect_gone, {}, Delivery::mixer());
     }
-    return change_device<engine::PluginDevice>(target, device, "Switch A/B",
+    return change_device<engine::PluginDevice>(target, device, played("Switch A/B"),
                                                [](engine::PluginDevice& plugin) -> std::string {
                                                    plugin.in_b = !plugin.in_b;
                                                    return {};
@@ -1810,7 +1867,7 @@ std::string ChainModel::set_sidechain_source(const Target& target, engine::Devic
                                              std::optional<engine::TrackId> source)
 {
     const std::string refused = change_sidechain(
-        target, device, "Change Sidechain Source",
+        target, device, played("Change Sidechain Source"),
         [&](engine::Sidechain& sidechain) -> std::string {
             if (source
                 && std::ranges::find(session_.project().tracks(), *source, &engine::Track::id)
@@ -1828,7 +1885,7 @@ std::string ChainModel::set_sidechain_source(const Target& target, engine::Devic
 
 template <class Change>
 std::string ChainModel::change_sidechain(const Target& target, engine::DeviceId device,
-                                         std::string name, Change&& change, Gesture gesture,
+                                         EditName name, Change&& change, Gesture gesture,
                                          Delivery delivery)
 {
     const engine::Track* const track = find(target);
@@ -1861,7 +1918,7 @@ std::vector<TrackChoice> ChainModel::sidechain_tracks() const
 std::string ChainModel::set_sidechain_tap(const Target& target, engine::DeviceId device,
                                           engine::TapPoint tap)
 {
-    return change_sidechain(target, device, "Change Sidechain Tap Point",
+    return change_sidechain(target, device, played("Change Sidechain Tap Point"),
                             [&](engine::Sidechain& sidechain) -> std::string {
                                 sidechain.tap = tap;
                                 return {};
@@ -1879,7 +1936,7 @@ std::string ChainModel::set_sidechain_gain(const Target& target, engine::DeviceI
                                            double value, Gesture gesture)
 {
     return change_sidechain(
-        target, device, "Change Sidechain Gain",
+        target, device, played("Change Sidechain Gain"),
         [&](engine::Sidechain& sidechain) -> std::string {
             if (std::isnan(value)) {
                 return "That is not a value.";
@@ -1952,23 +2009,22 @@ std::string ChainModel::set_cv_output(const Target& target, engine::DeviceId dev
                                       const std::optional<std::string>& output)
 {
     return change_device<engine::CvLevelDevice>(
-        target, device, "Change CV Output",
+        target, device, played("Change CV Output"),
         [&](engine::CvLevelDevice& level) { return send_to(level.output, output); });
 }
 
 std::string ChainModel::set_cv_level(const Target& target, engine::DeviceId device, double volts,
                                      Gesture gesture)
 {
+    if (std::isfinite(volts)
+        && take_over(session_.project(), engine_, engine::CvLevelDestination{device}, volts)) {
+        return {};
+    }
     return change_device<engine::CvLevelDevice>(
-        target, device, "Change CV Level",
+        target, device, played("Change CV Level"),
         [&](engine::CvLevelDevice& level) -> std::string {
             if (!std::isfinite(volts)) {
                 return "That is not a voltage.";
-            }
-            if (std::string refused =
-                    refusal_while_driven(session_.project(), engine::CvLevelDestination{device});
-                !refused.empty()) {
-                return refused;
             }
             level.level_volts = volts;
             return {};
@@ -2012,7 +2068,7 @@ std::string ChainModel::set_clock_output(const Target& target, engine::DeviceId 
                                          const std::optional<std::string>& output)
 {
     return change_device<engine::ClockDevice>(
-        target, device, "Change Clock Output",
+        target, device, played("Change Clock Output"),
         [&](engine::ClockDevice& clock) { return send_to(clock.*which, output); });
 }
 
@@ -2020,7 +2076,7 @@ std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId de
                                        int pulses_per_quarter)
 {
     return change_device<engine::ClockDevice>(
-        target, device, "Change Clock Rate", [&](engine::ClockDevice& clock) -> std::string {
+        target, device, played("Change Clock Rate"), [&](engine::ClockDevice& clock) -> std::string {
             if (!engine::ClockDevice::is_rate(pulses_per_quarter)) {
                 return "A clock rate is 1, 2, 4, 8, 12, 24 or 48 pulses per quarter note.";
             }
@@ -2032,7 +2088,7 @@ std::string ChainModel::set_clock_rate(const Target& target, engine::DeviceId de
 std::string ChainModel::set_clock_width_mode(const Target& target, engine::DeviceId device,
                                              engine::ClockWidthMode mode)
 {
-    return change_device<engine::ClockDevice>(target, device, "Change Clock Pulse Width Mode",
+    return change_device<engine::ClockDevice>(target, device, played("Change Clock Pulse Width Mode"),
                                               [&](engine::ClockDevice& clock) -> std::string {
                                                   clock.width_mode = mode;
                                                   return {};
@@ -2043,7 +2099,7 @@ std::string ChainModel::set_clock_width(const Target& target, engine::DeviceId d
                                         double value, Gesture gesture)
 {
     return change_device<engine::ClockDevice>(
-        target, device, "Change Clock Pulse Width",
+        target, device, played("Change Clock Pulse Width"),
         [&](engine::ClockDevice& clock) -> std::string {
             if (!std::isfinite(value)) {
                 return "That is not a number.";
@@ -2071,7 +2127,7 @@ std::string ChainModel::set_clock_reset_width(const Target& target, engine::Devi
                                               double value, Gesture gesture)
 {
     return change_device<engine::ClockDevice>(
-        target, device, "Change Clock Reset Width",
+        target, device, played("Change Clock Reset Width"),
         [&](engine::ClockDevice& clock) -> std::string {
             if (!std::isfinite(value)) {
                 return "That is not a number.";
@@ -2086,7 +2142,7 @@ std::string ChainModel::set_clock_reset_width(const Target& target, engine::Devi
 // ---- MIDI input ---------------------------------------------------------------
 
 template <class Change>
-std::string ChainModel::change_midi_input(const Target& target, std::string name, Change&& change)
+std::string ChainModel::change_midi_input(const Target& target, EditName name, Change&& change)
 {
     return edit(target, std::move(name), [&](const engine::Track& track) -> std::string {
         if (track.kind != engine::TrackKind::midi) {
@@ -2179,7 +2235,7 @@ std::vector<TrackChoice> ChainModel::midi_input_tracks(const Target& target) con
 
 std::string ChainModel::set_midi_monitor(const Target& target, engine::MidiMonitor monitor)
 {
-    return change_midi_input(target, "Change MIDI Monitor",
+    return change_midi_input(target, played("Change MIDI Monitor"),
                              [&](engine::MidiInputSource& input) -> std::string {
                                  input.monitor = monitor;
                                  return {};

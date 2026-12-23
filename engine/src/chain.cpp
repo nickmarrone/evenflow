@@ -50,11 +50,13 @@ void Chain::add(const PluginDevice& device, ResolvedPlugin resolved,
         plugin.side->delay.prepare(plugin.latency);
     }
     entries_.emplace_back(std::move(plugin));
+    levels_.push_back(std::make_unique<DeviceLevel>());
 }
 
 void Chain::add(const EffectDevice& device, double sample_rate, DestinationValues& destinations)
 {
     entries_.emplace_back(std::in_place_type<EffectNode>, device, sample_rate, destinations);
+    levels_.push_back(std::make_unique<DeviceLevel>());
 }
 
 void Chain::add(StackNode stack)
@@ -64,6 +66,7 @@ void Chain::add(StackNode stack)
         layer->align.prepare(latest - layer->chain.running_latency());
     }
     entries_.emplace_back(std::move(stack));
+    levels_.push_back(std::make_unique<DeviceLevel>());
 }
 
 std::size_t Chain::latency_of(const StackNode& stack, bool running) noexcept
@@ -166,6 +169,54 @@ bool Chain::plays_notes() const noexcept EVENFLOW_REALTIME
                                                     return layer->chain.plays_notes();
                                                 });
               });
+}
+
+void Chain::measure_at(double sample_rate) noexcept
+{
+    meter_slot_frames_ = LevelMeter::slot_frames_for(sample_rate);
+    for (Entry& entry : entries_) {
+        if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.measure_at(sample_rate);
+            }
+        }
+    }
+}
+
+Chain::DeviceLevel* Chain::level_of(DeviceId device) noexcept EVENFLOW_REALTIME
+{
+    for (std::size_t place = 0; place < entries_.size(); ++place) {
+        if (id_of(entries_[place]) == device) {
+            return levels_[place].get();
+        }
+        if (auto* const stack = std::get_if<StackNode>(&entries_[place])) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                if (DeviceLevel* const found = layer->chain.level_of(device)) {
+                    return found;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+void Chain::measure(std::size_t place) noexcept EVENFLOW_REALTIME
+{
+    DeviceLevel& level = *levels_[place];
+    level.meter.configure(meter_slot_frames_);
+    level.meter.add(block_.left, block_.right, block_.frames);
+    level.measured = true;
+}
+
+void Chain::publish_levels(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    for (const std::unique_ptr<DeviceLevel>& level : levels_) {
+        if (!std::exchange(level->measured, false)) {
+            level->meter.configure(meter_slot_frames_);
+            level->meter.add_silence(frames);
+        }
+        level->level.publish(level->meter.take());
+    }
 }
 
 void Chain::reserve_block(std::size_t frames)
@@ -477,21 +528,39 @@ std::optional<DeviceId> Chain::take_broken() noexcept EVENFLOW_REALTIME
     return std::nullopt;
 }
 
+void Chain::reset(Entry& entry) noexcept EVENFLOW_REALTIME
+{
+    if (auto* const effect = std::get_if<EffectNode>(&entry)) {
+        effect->reset();
+    } else if (auto* const plugin = std::get_if<Plugin>(&entry);
+               plugin != nullptr && plugin->hosted != nullptr) {
+        plugin->hosted->reset();
+        if (plugin->side != nullptr) {
+            plugin->side->delay.clear();
+        }
+    } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+        for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+            layer->chain.reset();
+            layer->align.clear();
+        }
+    }
+}
+
 void Chain::reset() noexcept EVENFLOW_REALTIME
 {
     for (Entry& entry : entries_) {
-        if (auto* const effect = std::get_if<EffectNode>(&entry)) {
-            effect->reset();
-        } else if (auto* const plugin = std::get_if<Plugin>(&entry);
-                   plugin != nullptr && plugin->hosted != nullptr) {
-            plugin->hosted->reset();
-            if (plugin->side != nullptr) {
-                plugin->side->delay.clear();
-            }
+        reset(entry);
+    }
+}
+
+void Chain::reset(DeviceId device) noexcept EVENFLOW_REALTIME
+{
+    for (Entry& entry : entries_) {
+        if (id_of(entry) == device) {
+            reset(entry);
         } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
-                layer->chain.reset();
-                layer->align.clear();
+                layer->chain.reset(device);
             }
         }
     }
@@ -744,8 +813,14 @@ void Chain::run_effects_to(std::size_t end) noexcept EVENFLOW_REALTIME
         if (auto* const effect = std::get_if<EffectNode>(&entries_[place_])) {
             effect->process(*block_.values, block_.time, block_.left, block_.right,
                             block_.frames, block_.fade_frames, block_.listened == effect->id);
+            if (effect->enabled) {
+                measure(place_);
+            }
         } else if (auto* const stack = std::get_if<StackNode>(&entries_[place_])) {
             run_stack(*stack);
+            if (stack->enabled) {
+                measure(place_);
+            }
         }
     }
 }
@@ -952,9 +1027,21 @@ void Chain::take_sides() noexcept EVENFLOW_REALTIME
         notes_->end(instrument_->sandbox().ended_notes(instrument_->slot()));
     }
     instrument_ = nullptr;
-    for (Entry& entry : entries_) {
-        auto* const plugin = std::get_if<Plugin>(&entry);
-        if (plugin == nullptr || !plugin->sent_to) {
+    for (std::size_t entry = 0; entry < entries_.size(); ++entry) {
+        auto* const plugin = std::get_if<Plugin>(&entries_[entry]);
+        if (plugin == nullptr || !std::exchange(plugin->sent, false)) {
+            continue;
+        }
+        const float* const left = plugin->hosted->sandbox().output(plugin->hosted->slot(), 0);
+        const float* const right = plugin->hosted->sandbox().output(plugin->hosted->slot(), 1);
+        DeviceLevel& level = *levels_[entry];
+        level.meter.configure(meter_slot_frames_);
+        level.meter.add_each(
+            block_.frames,
+            [left](std::size_t n) noexcept EVENFLOW_REALTIME { return static_cast<double>(left[n]); },
+            [right](std::size_t n) noexcept EVENFLOW_REALTIME { return static_cast<double>(right[n]); });
+        level.measured = true;
+        if (!plugin->sent_to) {
             continue;
         }
         const Sandbox& sandbox = plugin->hosted->sandbox();
@@ -973,6 +1060,7 @@ void Chain::forget_further() noexcept EVENFLOW_REALTIME
     for (Entry& entry : entries_) {
         if (auto* const plugin = std::get_if<Plugin>(&entry)) {
             plugin->sent_to = std::nullopt;
+            plugin->sent = false;
             for (Further& output : plugin->further) {
                 output.played = false;
             }
@@ -1060,6 +1148,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
             return true;
         }
         end_stack(*stack);
+        measure(place_);
         ++place_;
     }
     const std::size_t head = next_running(place_);
@@ -1113,6 +1202,7 @@ bool Chain::send_next(BlockSandboxes& sandboxes) noexcept EVENFLOW_REALTIME
         }
         const SandboxSlot slot = hosted.slot();
         sandbox->add_to_block(slot, !is_head, hosted.take_reset());
+        plugin->sent = true;
         if (plugin->wanted != 0) {
             plugin->sent_to = sandbox->want_outputs(plugin->wanted);
         }
@@ -1168,6 +1258,7 @@ void Chain::late(const Sandbox& sandbox) noexcept EVENFLOW_REALTIME
         for (Entry& entry : entries_) {
             if (auto* const plugin = std::get_if<Plugin>(&entry)) {
                 plugin->sent_to = std::nullopt;
+                plugin->sent = false;
             }
         }
         fall_silent();
@@ -1187,9 +1278,11 @@ void Chain::finish() noexcept EVENFLOW_REALTIME
             place_ < entries_.size() ? std::get_if<StackNode>(&entries_[place_]) : nullptr;
         stack != nullptr && stack->active) {
         end_stack(*stack);
+        measure(place_);
         ++place_;
     }
     run_effects_to(entries_.size());
+    publish_levels(block_.frames);
     state_ = State::idle;
     in_ = nullptr;
 }
@@ -1224,6 +1317,7 @@ void Chain::skip(const DestinationValues& values, const ModulationTime& time,
             }
         }
     }
+    publish_levels(frames);
 }
 
 bool Chain::take_over_from(Chain& old) noexcept EVENFLOW_REALTIME
@@ -1271,6 +1365,12 @@ bool Chain::take_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
 
 void Chain::take_sound_from(Chain& old) noexcept EVENFLOW_REALTIME
 {
+    for (std::size_t place = 0; place < entries_.size(); ++place) {
+        if (DeviceLevel* const before = old.level_of(id_of(entries_[place]))) {
+            levels_[place]->meter = before->meter;
+            levels_[place]->level = std::move(before->level);
+        }
+    }
     for (Entry& entry : entries_) {
         if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {

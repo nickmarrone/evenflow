@@ -343,6 +343,18 @@ TEST_CASE("Resizing a fitted editor refits it", "[app][MID-20]")
     CHECK(rig.editor.height() == area_height);
 }
 
+TEST_CASE("A taller editor shows more above and below what was in the middle", "[app][MID-20]")
+{
+    Rig rig;
+    const auto middle = rig.editor.pitch_at(area_height / 2);
+    REQUIRE(middle);
+    rig.editor.set_size(area_width, area_height * 2);
+    CHECK(rig.editor.pitch_at(area_height) == middle);
+    CHECK(rig.editor.pitch_at(0) > *middle);
+    rig.editor.set_size(area_width, area_height / 2);
+    CHECK(rig.editor.pitch_at(area_height / 4) == middle);
+}
+
 TEST_CASE("Double-clicking empty space adds a note of one grid step at velocity 100",
           "[app][MID-21]")
 {
@@ -1606,6 +1618,7 @@ TEST_CASE("A value typed sets the selected notes' velocity, clamped to 1..127", 
     rig.put(note(64, 8 * step_ticks, step_ticks, 90));
     rig.session.save();
     CHECK_FALSE(rig.editor.selected_velocity().has_value()); // none selected
+    CHECK(rig.editor.selection_text().empty());
 
     // With nothing selected, nothing changes.
     CHECK_FALSE(rig.editor.set_velocity(rig.target(), 30).dirty.has_value());
@@ -1614,6 +1627,7 @@ TEST_CASE("A value typed sets the selected notes' velocity, clamped to 1..127", 
     (void)rig.press(4 * step_ticks, 62);
     (void)rig.press(8 * step_ticks, 64, true);
     CHECK(rig.editor.selected_velocity() == 90);
+    CHECK(rig.editor.selection_text() == "2 notes chosen: D4 and E4");
     CHECK(rig.editor.set_velocity(rig.target(), 33).message.empty());
     CHECK(velocity_at(rig, 0) == 50);
     CHECK(velocity_at(rig, 1) == 33);
@@ -1800,4 +1814,44 @@ TEST_CASE("An edit that is refused makes no sound", "[app][MID-28]")
     CHECK_FALSE(rig.editor.double_click(rig.target(), area_width + 50, 60).message.empty());
     rig.device.step(64);
     CHECK(rig.heard().empty());
+}
+
+TEST_CASE("Notes are chosen, added and made longer without the mouse", "[app][UI-64][MID-22]")
+{
+    Rig rig;
+    const auto chosen = [&rig] {
+        const auto notes = rig.selected_notes();
+        REQUIRE(notes.size() == 1);
+        return notes.front();
+    };
+    // The first of a clip, and one after it.
+    REQUIRE(rig.editor.add_next(rig.target()).message.empty());
+    const MidiNote first = chosen();
+    CHECK(first.start == 0);
+    CHECK(first.length == rig.editor.grid_step());
+    REQUIRE(rig.editor.add_next(rig.target()).message.empty());
+    CHECK(chosen().start == first.length);
+    CHECK(chosen().pitch == first.pitch);
+
+    // To the one before it and back, and no further than the ends.
+    (void)rig.editor.select_next(rig.target(), true);
+    CHECK(chosen() == first);
+    (void)rig.editor.select_next(rig.target(), true);
+    CHECK(chosen() == first);
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().start == first.length);
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().start == first.length);
+
+    REQUIRE(rig.editor.lengthen(rig.target(), 1).message.empty());
+    CHECK(chosen().length == 2 * first.length);
+    REQUIRE(rig.editor.lengthen(rig.target(), -1).message.empty());
+    CHECK(chosen().length == first.length);
+
+    // One out of sight comes into view.
+    rig.put(note(5, bar - quarter, quarter));
+    (void)rig.editor.select_next(rig.target(), false);
+    CHECK(chosen().pitch == 5);
+    // At the end there is no room for another.
+    CHECK_FALSE(rig.editor.add_next(rig.target()).message.empty());
 }

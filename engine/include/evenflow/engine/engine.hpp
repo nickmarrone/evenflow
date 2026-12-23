@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
+#include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -101,6 +102,10 @@ struct TrackPlayback {
     // The clip launched to play from the next quantization boundary, if any
     // (GRID-5), or by a Next Action within the next bar (NEXT-7).
     std::optional<ClipId> pending;
+    // How long it is until that one starts, and until a stop that waits, if any (UI-70).
+    // Nothing until the transport has begun to run.
+    std::optional<Tick> pending_left;
+    std::optional<Tick> stop_left;
     // How long it is until the Next Action of the clip playing is due, if it has one
     // (UI-35).
     std::optional<Tick> next_left;
@@ -110,6 +115,20 @@ struct TrackPlayback {
 struct HandPress {
     ModulatorId modulator{};
     bool held = true;
+};
+
+// A control that a hand has taken over from the Range mapping that drives it (MOD-24).
+struct HeldControl {
+    ModulationDestination destination{};
+    AmountId mapping{};
+    double value = 0.0; // of the control, in the Destination's own units
+
+    friend bool operator==(const HeldControl&, const HeldControl&) = default;
+};
+// One taken over, moved on or, if not `holds`, given back (Engine::take_over()).
+struct HandMove {
+    HeldControl control{};
+    bool holds = true;
 };
 
 // The engine: everything that makes sound, driven block by block by an audio
@@ -305,6 +324,8 @@ public:
     // std::invalid_argument, changing nothing, for an empty name, a name used
     // twice or an offset beyond max_midi_offset_ms.
     void set_midi_outputs(std::vector<MidiOutputPort> ports);
+    // Whether any of them sends clock while the transport plays.
+    [[nodiscard]] bool sends_clock() const noexcept;
 
     // The MIDI input ports of the device, in the order of
     // AudioBlock::midi_inputs: each one's name, which a MIDI Track's input may
@@ -367,7 +388,11 @@ public:
     // problem of kind cv_clipping, its subject the channel, is posted when an
     // output starts to clip.
     [[nodiscard]] bool cv_clipping(std::uint32_t channel) const noexcept;
-    // The same for the CV output a CV level device sends to, with everything
+    // The voltage at the CV output on `channel` as of the last block, with its
+    // calibration (CV-3), for the UI (UI-59). None where there is no CV output, or
+    // before anything plays.
+    [[nodiscard]] std::optional<double> cv_volts(std::uint32_t channel) const noexcept;
+    // The same as cv_clipping() for the CV output a CV level device sends to, with everything
     // else that goes there. False for a device that sends to none there is.
     [[nodiscard]] bool cv_level_clipping(DeviceId device) const noexcept;
 
@@ -426,6 +451,23 @@ public:
     // The same for every track (GRID-42). The transport runs on.
     bool stop_all() noexcept;
 
+    // Silences everything at once (TR-14): the transport stops where it is, clips, notes and
+    // launches end, and once what sounds has faded out, in a few milliseconds, all effects
+    // and plugins are emptied. Gates and clocks go to 0 V and pitches stay. Every MIDI
+    // output is told to end its notes and sounds. Changes nothing in the Project.
+    void stop_all_sound() noexcept { silence_requested_.store(true, std::memory_order_release); }
+
+    // Empties the effects and plugins of one track, Group or Return, or of `main_track`
+    // (SIG-6): its sound fades out and in again, in a few milliseconds each, and its clip
+    // plays on. No other track changes. Returns false if too many commands are waiting.
+    bool clear_sound(TrackId track) noexcept { return clears_.try_push(Clear{track, {}}); }
+    // The same for one Device of its chain alone (UI-104), in a Stack or not: the others keep
+    // what sounds in them.
+    bool clear_sound(TrackId track, DeviceId device) noexcept
+    {
+        return clears_.try_push(Clear{track, device});
+    }
+
     // Drops the launches and stops that have not happened yet (GRID-41): all of them,
     // those of a track or of a Group's tracks, or those that launching a Scene asked for.
     // What is playing plays on. Each returns false if too many commands are waiting.
@@ -480,6 +522,19 @@ public:
     // A press and a let-go at once, for an LFO.
     bool retrigger_lfo(ModulatorId lfo) noexcept;
 
+    // Puts a control that the Range mapping `mapping` drives where a hand has it: the
+    // mapping waits until it is released (MOD-24), and its value goes there from where it
+    // is. It is no part of the Project: undo, saving and stopping the transport do not
+    // touch it, and it ends when the mapping goes.
+    void take_over(const ModulationDestination& destination, AmountId mapping, double value);
+    // Gives it back to its mapping, in release_seconds (MOD-25), or all of them.
+    void release(const ModulationDestination& destination);
+    void release_all();
+    // Those held, in the order they were taken.
+    [[nodiscard]] std::span<const HeldControl> held_controls() const noexcept { return held_; }
+    [[nodiscard]] const HeldControl* held(const ModulationDestination& destination) const noexcept;
+    static constexpr double release_seconds = 0.05;
+
     // Frees the graphs the audio thread has finished with, and with them the
     // audio of clips no longer in the Project. update() calls it too; call it
     // regularly, as from a UI timer, so memory is not held after edits.
@@ -500,6 +555,9 @@ public:
     [[nodiscard]] LevelReading track_level(TrackId track) noexcept;
     // A Layer's level after its strip (STK-10), as track_level() is a track's.
     [[nodiscard]] LevelReading layer_level(LayerId layer) noexcept;
+    // What a Device puts out (UI-82), in the same way: silence while it is switched off or
+    // cannot play.
+    [[nodiscard]] LevelReading device_level(DeviceId device) noexcept;
     [[nodiscard]] LevelReading main_level() noexcept { return main_level_.read(); }
 
     // What a Destination's Offsets move it to (MOD-6) at the last frame rendered,
@@ -510,6 +568,11 @@ public:
     // level, that sends to no CV output there is. Call from the UI thread.
     [[nodiscard]] std::optional<double>
     modulated(const ModulationDestination& destination) noexcept;
+    // The Base Value of one that a Range mapping drives, before the Offsets: where the
+    // mapping, or the hand that holds it, puts it. None without one, or if it has not been
+    // played yet. UI thread.
+    [[nodiscard]] std::optional<double>
+    driven_base(const ModulationDestination& destination) noexcept;
     // How late the Amount's modulation gets to what it moves (FOL-7, FOL-8, UI-37),
     // in the graph that plays. None if it is not there. UI thread.
     [[nodiscard]] std::optional<ModulationLateness> amount_lateness(AmountId amount) noexcept;
@@ -539,7 +602,7 @@ public:
     }
 
     // Asks the audio thread to post one ProblemKind::test problem, to check the
-    // path from the engine to the status area. Any thread, real-time safe.
+    // path from the engine to the status bar. Any thread, real-time safe.
     void request_test_problem() noexcept
     {
         test_problem_requested_.store(true, std::memory_order_release);
@@ -577,6 +640,12 @@ private:
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply_retriggers() noexcept EVENFLOW_REALTIME;
+    void apply_hands() noexcept EVENFLOW_REALTIME;
+    // Sends what waits in unsent_hands_, as far as there is room.
+    void send_hands();
+    void send_hand(const HeldControl& control, bool holds);
+    // Lets go of the controls whose Range mapping is not in the Project any more.
+    void let_go_of_gone(const Project& project);
     void apply(const ClipCommand& command, const TransportBlock& transport) noexcept
         EVENFLOW_REALTIME;
 
@@ -585,6 +654,7 @@ private:
     static constexpr std::size_t preview_capacity = 64;
     static constexpr std::size_t bend_capacity = 256;
     static constexpr std::size_t retrigger_capacity = 64;
+    static constexpr std::size_t hand_capacity = 256;
 
     Transport transport_;
     Metronome metronome_;
@@ -592,6 +662,7 @@ private:
     SpscQueue<Problem, problem_capacity> problems_;
     std::atomic<std::uint64_t> dropped_problems_{0};
     std::atomic<bool> test_problem_requested_{false};
+    std::atomic<bool> silence_requested_{false};
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
@@ -610,6 +681,11 @@ private:
     SpscQueue<PreviewCommand, preview_capacity> previews_;
     SpscQueue<BendCommand, bend_capacity> bends_;
     SpscQueue<HandPress, retrigger_capacity> retriggers_;
+    SpscQueue<HandMove, hand_capacity> hands_;
+    // UI thread only: the controls held, and the moves the queue had no room for, one for
+    // each control at most.
+    std::vector<HeldControl> held_;
+    std::vector<HandMove> unsent_hands_;
 
     // UI thread only: what update() last compiled, to compile it again if the
     // device's rate changes, and the converted audio made for it.
@@ -647,6 +723,12 @@ private:
     DeviceId listened_{}; // what it was told to listen to
 
     // Audio thread only (and prepare(), while no block is processed).
+    // The tracks whose sound is to be cleared.
+    struct Clear {
+        TrackId track;
+        std::optional<DeviceId> device; // all of its chain, without one
+    };
+    SpscQueue<Clear, command_capacity> clears_;
     // Launches that arrived in a block where the transport was stopped, kept
     // for one block: the transport's play sent with them may come one block
     // later (see launch_clip()).
@@ -661,6 +743,15 @@ private:
     std::vector<MidiBuffer> rest_midi_out_;
     std::vector<MidiBuffer*> rest_midi_outputs_;
     std::size_t fade_frames_ = 1;
+    // Audio thread only: stopping all sound (TR-14). The outputs fade out; all is emptied;
+    // and after some blocks, in which plugins empty themselves, the outputs open again.
+    void begin_silence() noexcept EVENFLOW_REALTIME;
+    void end_notes(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
+    void silence_outputs(const AudioBlock& block, std::size_t first,
+                         std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void go_on_clearing() noexcept EVENFLOW_REALTIME;
+    Clearing silence_;
+    bool notes_end_ = false; // in the block to come
     // Audio thread (and prepare()): how long a previewed note lasts, in frames.
     std::uint32_t preview_frames_ = 1;
     double seconds_per_frame_ = 0.0;

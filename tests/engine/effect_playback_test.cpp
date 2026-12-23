@@ -594,6 +594,88 @@ TEST_CASE("An effect before a plugin that is missing plays on, though nothing is
     CHECK(static_cast<double>(heard[0].back()) == Approx(-before));
 }
 
+TEST_CASE("A delay switched off dies away within a few seconds, whatever its feedback",
+          "[engine][FX-6][DLY-4]")
+{
+    struct Case {
+        double feedback;
+        double time; // ms
+        bool ping_pong;
+    };
+    const Case set = GENERATE(Case{110.0, 250.0, false}, Case{100.0, 100.0, false},
+                              Case{99.0, 400.0, false}, Case{110.0, 900.0, true});
+    CAPTURE(set.feedback, set.time, set.ping_pong);
+    // Half a second of a low tone, then nothing.
+    Channels tone(2, std::vector<float>(48000, 0.0f));
+    for (std::vector<float>& side : tone) {
+        for (std::size_t n = 0; n < 24000; ++n) {
+            side[n] = 0.5f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 200.0
+                                                         * static_cast<double>(n) / 48000.0));
+        }
+    }
+    Song song(tone);
+    const DeviceId delay = song.add_effect(song.track, EffectKind::delay);
+    const auto setting = [&](std::size_t which, double value) {
+        song.project.set_effect_setting(song.track, delay, which, value);
+    };
+    setting(DelaySetting::synced, 0.0);
+    setting(DelaySetting::left_time, set.time);
+    setting(DelaySetting::right_time, set.time);
+    setting(DelaySetting::feedback, set.feedback);
+    setting(DelaySetting::ping_pong, set.ping_pong ? 1.0 : 0.0);
+    setting(DelaySetting::mix, 100.0);
+    song.play();
+    const auto level = [](const RenderedChannels& heard) {
+        double energy = 0.0;
+        for (const std::vector<float>& side : heard) {
+            for (const float sample : side) {
+                energy += static_cast<double>(sample) * static_cast<double>(sample);
+            }
+        }
+        return 10.0 * std::log10(energy / static_cast<double>(2 * heard[0].size()) + 1e-30);
+    };
+    (void)song.render(48000 * 4);
+    const RenderedChannels before = song.render(48000 * 2);
+    const double running = level(before);
+    REQUIRE(running > -40.0);
+
+    song.project.set_device(song.track, delay, &EffectDevice::enabled, false);
+    song.engine.update(song.project);
+    const RenderedChannels after = song.render(48000);
+    CHECK(largest_step(after) < 1.5f * largest_step(before)); // no click
+    (void)song.render(48000 * 6);
+    CHECK(level(song.render(48000 * 2)) < running - 60.0);
+
+    // Its feedback is still what the user set.
+    const auto devices = song.project.tracks().front().devices_of<EffectDevice>();
+    CHECK(devices.front()->values[DelaySetting::feedback] == set.feedback);
+}
+
+TEST_CASE("A delay with an ordinary feedback rings out as though it were still on",
+          "[engine][FX-6][DLY-4]")
+{
+    const auto tail = [](bool switched_off) {
+        Song song(impulses());
+        const DeviceId delay = song.add_effect(song.track, EffectKind::delay);
+        const auto setting = [&](std::size_t which, double value) {
+            song.project.set_effect_setting(song.track, delay, which, value);
+        };
+        setting(DelaySetting::synced, 0.0);
+        setting(DelaySetting::left_time, 250.0);
+        setting(DelaySetting::right_time, 250.0);
+        setting(DelaySetting::feedback, 60.0);
+        setting(DelaySetting::mix, 100.0);
+        song.play();
+        (void)song.render(6000); // both impulses are in, and none has come out
+        if (switched_off) {
+            song.project.set_device(song.track, delay, &EffectDevice::enabled, false);
+            song.engine.update(song.project);
+        }
+        return song.render(48000 * 3);
+    };
+    CHECK(tail(true) == tail(false));
+}
+
 TEST_CASE("A delay switched off rings out, its input closes, and the dry signal goes on",
           "[engine][FX-6][FX-5][DLY-4]")
 {

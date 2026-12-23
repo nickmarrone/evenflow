@@ -6,23 +6,36 @@
 // before the app exits.
 
 #include "audio_controller.hpp"
+#include "parts.hpp"
+#include <evenflow/app/window_frame.hpp>
+#include <evenflow/app/look.hpp>
 #include "chain_view.hpp"
 #include "clip_view.hpp"
 #include "detail_area.hpp"
 #include "grid_view.hpp"
+#include "find_panel.hpp"
 #include "history_window.hpp"
 #include "juce_text.hpp"
+#include "left_panel.hpp"
 #include "media_link_actions.hpp"
 #include "mixer_view.hpp"
+#include "part_keys.hpp"
+#include "patch_view.hpp"
 #include "modulation_view.hpp"
+#include "report_window.hpp"
 #include "settings_folder.hpp"
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
-#include "status_area.hpp"
+#include "problem_list.hpp"
+#include "status_bar.hpp"
 #include "transport_bar.hpp"
 #include "typing.hpp"
+#include "look_and_feel.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
+#ifdef EVENFLOW_HAS_WINDOW_PROBE
+#include "parts_sheet.hpp"
+#endif
 #endif
 
 #include <evenflow/app/app_preferences.hpp>
@@ -30,6 +43,8 @@
 #include <evenflow/app/clipboard.hpp>
 #include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/crash_handler.hpp>
+#include <evenflow/app/crash_report.hpp>
 #include <evenflow/app/history_model.hpp>
 #include <evenflow/app/media_relink_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -50,7 +65,10 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <sys/utsname.h>
+
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -83,60 +101,23 @@ std::string no_screen_message()
            + ". Start Evenflow from a terminal of the desktop, or set both as they are there.";
 }
 
-// One line saying whether audio is running, and the button for the settings.
-class StatusView final : public juce::Component {
+// The window's content (UI-50): the transport bar at the top, the Grid with the mixer
+// strips under it, the lower area, the left panel beside them, and the status bar with
+// the problems (UI-22) and whether audio runs.
+class MainView final : public juce::Component,
+                       public SourceGuide,
+                       private juce::KeyListener,
+                       private juce::FocusChangeListener {
 public:
-    explicit StatusView(const juce::String& status)
-    {
-        line_.setTitle("State");
-        line_.setFont(juce::FontOptions(14.0f));
-        line_.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-        set_status(status);
-        addAndMakeVisible(line_);
-        addAndMakeVisible(settings_);
-    }
-
-    void set_status(const juce::String& status)
-    {
-        line_.setText(status, juce::dontSendNotification);
-    }
-
-    juce::TextButton& settings_button() { return settings_; }
-
-    void resized() override
-    {
-        auto area = getLocalBounds();
-        settings_.setBounds(area.removeFromRight(160).reduced(2));
-        line_.setBounds(area);
-    }
-
-    void paint(juce::Graphics& g) override
-    {
-        g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
-    }
-
-private:
-    juce::Label line_;
-    juce::TextButton settings_{"Settings..."};
-};
-
-// The window's content: the transport bar at the top (UI-1), the Grid in the
-// middle with the mixer strips under it, the detail area (UI-4) of the selected
-// track's chain and the selected clip, then a line saying whether audio runs,
-// and the problems status area (UI-22) at the bottom.
-class MainView final : public juce::Component, private juce::FocusChangeListener {
-public:
-    static constexpr int status_area_height = 52; // two messages
-    static constexpr int audio_status_height = 28;
-    // The Grid keeps at least this much, as long as the detail area has its own least.
-    static constexpr int min_grid_height = 180;
-
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
              NoteEditorModel& notes, PluginEditorsModel& editors, PresetsModel& presets,
              const PluginCatalog& plugins, AudioController& audio,
-             juce::KeyListener& keys, std::function<void()> show_settings)
-        : session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid), grid_(grid, scroll_),
+             juce::KeyListener& keys, juce::MenuBarModel& menus,
+             std::function<void()> show_settings, FrameChoices& choices,
+             std::function<void()> keep_choices)
+        : choices_(choices), keep_choices_(std::move(keep_choices)),
+          session_(session), clipboard_(session, engine, chain), audio_(audio), transport_bar_(engine, session, grid, menus), grid_(grid, clips, scroll_),
           modulation_model_(session, engine,
                             [&chain](const std::optional<std::string>& output) {
                                 return chain.cv_span_volts(output);
@@ -144,8 +125,10 @@ public:
           chain_(chain, modulation_model_, editors, presets, plugins, keys),
           modulation_(modulation_model_, presets),
           clip_(clips, notes), scene_(session.grid()),
-          detail_(grid, chain_, modulation_, clip_, scene_),
-          mixer_(mixer, grid, modulation_model_, scroll_), status_(audio.status_line()),
+          perform_model_(session, engine, mixer, chain, modulation_model_), perform_(perform_model_),
+          detail_(grid, chain_, modulation_, clip_, scene_, perform_, modulation_model_),
+          left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
+          mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
@@ -155,37 +138,121 @@ public:
         grid_.setTitle("Grid");
         mixer_.setTitle("Mixer");
         chain_.setTitle("Chain");
-        modulation_.setTitle("Modulation");
+        modulation_.setTitle("Source");
         modulation_model_.set_default_presets(
             [&presets](const std::string& kind) { return presets.default_for(kind); });
-        modulation_model_.set_open_stacks([&chain] { return chain.open_stacks(); });
         clip_.setTitle("Clip");
-        status_.setTitle("Audio status");
-        problems_.setTitle("Problems");
+        status_.setTitle("Status bar");
+        problems_.setTitle("Problem list");
+        find_.setTitle("Find");
+        detail_.setTitle("Lower area");
+        perform_.setTitle("Perform");
+        grid_.list_sounding(perform_model_);
+        perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        left_.setTitle("Left panel");
+        scene_.setTitle("Scene");
+        addAndMakeVisible(left_);
         addAndMakeVisible(transport_bar_);
         addAndMakeVisible(grid_);
         addAndMakeVisible(detail_);
         addAndMakeVisible(mixer_);
         addAndMakeVisible(status_);
-        addAndMakeVisible(problems_);
-        status_.settings_button().onClick = std::move(show_settings);
-        audio.on_status_changed = [this] { status_.set_status(audio_.status_line()); };
+        addChildComponent(patch_); // under the lists, over all the rest
+        addChildComponent(problems_);
+        addChildComponent(find_);
+        status_.on_settings = show_settings;
+        status_.show_audio(audio_.runs_on());
+        audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
         // Missing media (AUD-50, UI-22): the same actions from the Grid's
-        // menus, the clip area and the status area.
+        // menus, the clip area and the status bar.
         grid_.add_media_items = [this](juce::PopupMenu& menu) { media_.add_menu_items(menu); };
         grid_.link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_link_file = [this](const std::filesystem::path& file) { media_.choose_file(file); };
         clip_.on_search_folder = [this] { media_.search_folder(); };
-        mixer_.on_height_changed = [this] { resized(); };
-        mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
-        problems_.on_media_clicked = [this] {
-            juce::PopupMenu menu;
-            media_.add_menu_items(menu);
-            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&problems_));
+        mixer_.hide_rows(choices_.hidden_rows);
+        mixer_.on_height_changed = [this] {
+            // Also when the number of Sends changes, which is no choice.
+            if (const auto& hidden = mixer_.hidden_rows(); hidden != choices_.hidden_rows) {
+                choices_.hidden_rows = hidden;
+                keep_choices_();
+            }
+            resized();
         };
-        // Plugins that crashed (PLG-12): reloaded together here, one by one on
-        // their track's chain.
-        problems_.on_crash_clicked = [&session] { (void)session.reload_crashed_plugins(); };
+        mixer_.show_all_rows(choices_.strips_whole);
+        mixer_.on_all_rows = [this](bool all) {
+            choices_.strips_whole = all;
+            mixer_.show_all_rows(all);
+            changed();
+        };
+        transport_bar_.on_patch = [this](const TransportBar::Patch& patch) {
+            choices_.patch_view = patch.on;
+            choices_.all_cables = patch.all;
+            choices_.cable_opacity = patch.opacity;
+            changed();
+        };
+        transport_bar_.on_layout = [this](WindowLayout layout) { show_layout(layout); };
+        patch_.label_room = [this](int wanted) {
+            return patch_.getLocalArea(&detail_, detail_.label_room(wanted));
+        };
+        patch_.on_message = [this](const std::string& message) { modulation_.say(message); };
+        patch_.on_selected = [this](const juce::String& tag) { transport_bar_.show_selected(tag); };
+        patch_.on_go = [this](const engine::ModulationDestination& to) { go_to(to); };
+        left_.on_message = [this](const std::string& message) { modulation_.say(message); };
+        left_.on_fold = [this] {
+            choices_.left_open = !frame().left_open;
+            changed();
+        };
+        detail_.on_height_dragged = [this](int height) {
+            choices_.own_lower_height() = std::max(1, height);
+            // What the window has room for, so that a drag back moves it at once.
+            choices_.own_lower_height() = frame().lower.height;
+            changed();
+        };
+        detail_.on_fill = [this] { fill_or_restore(); };
+        mixer_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        grid_.is_over = [&mixer](std::size_t track) { return mixer.track_meter(track).clipped; };
+        grid_.on_message = [this](const std::string& message) { status_.show_message(message); };
+        session.edit_lock().on_held_back = [this] {
+            status_.show_message(EditLock::message);
+        };
+        status_.on_problems = [this] {
+            if (problems_.isVisible()) {
+                problems_.close();
+            } else {
+                problems_.open();
+            }
+        };
+        find_.on_search = [&session](const std::string& text) {
+            return find_in(session.project(), text);
+        };
+        find_.on_go = [this](const Found& to) { go_to(to); };
+        find_.on_resize = [this] { place_find(); };
+        problems_.on_resize = [this] { place_problems(); };
+        problems_.is_searching = [this] { return media_.searching(); };
+        problems_.on_act = [this, &session, show_settings](StatusModel::Action action,
+                                                           const StatusModel::Entry& entry,
+                                                           juce::Component& from) {
+            switch (action) {
+            case StatusModel::Action::reload:
+                // All that crashed (PLG-12); one by one on their track's chain.
+                (void)session.reload_crashed_plugins();
+                break;
+            case StatusModel::Action::search_folder:
+                if (media_.searching()) {
+                    media_.stop_searching();
+                } else {
+                    media_.search_folder();
+                }
+                break;
+            case StatusModel::Action::link_file:
+                if (const auto file = StatusModel::missing_file(entry, session.project())) {
+                    media_.link(*file, from);
+                }
+                break;
+            case StatusModel::Action::settings: show_settings(); break;
+            case StatusModel::Action::reset: break; // the list does that itself
+            }
+        };
         // Space plays and stops from wherever the user last clicked, so a click
         // on a button does not make the button take the space bar.
         stop_buttons_taking_focus(*this);
@@ -197,8 +264,234 @@ public:
 
     GridView& grid() { return grid_; }
 
+    // ---- What moves a control (UI-92, UI-93) ----------------------------------
+    [[nodiscard]] std::optional<Waiting> waiting_source() const override
+    {
+        const auto source = modulation_model_.waiting();
+        if (!source) {
+            return std::nullopt;
+        }
+        return Waiting{.kind = source_kind(session_.project(), *source),
+                       .tag = session_.project().tag_of(*source)};
+    }
+    void list_sources(juce::Component& at, const ControlModulation& modulation) override
+    {
+        juce::PopupMenu menu;
+        const juce::Component::SafePointer<MainView> self(this);
+        for (const ControlModulation::From& from : modulation.sources) {
+            juce::PopupMenu::Item item(juce::String(from.tag) + "  "
+                                       + juce::String::fromUTF8(
+                                           modulation_model_.name_of(from.source).c_str())
+                                       + (from.range ? " (Range)" : " (Offset)"));
+            item.setColour(parts::to_juce(look::source_colour(from.kind)))
+                .setAction([self, source = from.source] {
+                    if (self != nullptr) {
+                        self->go_to(source);
+                    }
+                });
+            menu.addItem(item);
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
+    }
+    [[nodiscard]] bool shows_jacks(const juce::Component& part) const override
+    {
+        return choices_.patch_view && isParentOf(&part);
+    }
+    // Perform or Build (UI-51). Only what is seen changes (UI-52).
+    void show_layout(WindowLayout layout)
+    {
+        choices_.layout = layout;
+        changed();
+    }
+    // Patch view on or off (UI-94), as its button does.
+    void switch_patch_view()
+    {
+        choices_.patch_view = !choices_.patch_view;
+        changed();
+    }
+    // Shows the control of it, wherever it is (UI-97).
+    void go_to(const engine::ModulationDestination& destination)
+    {
+        const engine::Project& project = session_.project();
+        const auto track = [this](engine::TrackId id) {
+            if (choices_.lower_fills) {
+                fill_or_restore(); // the strips are out of sight
+            }
+            grid_.go_to(id);
+        };
+        const auto device = [this, &project](engine::DeviceId id) {
+            if (const engine::Track* const on = project.track_with(id)) {
+                grid_.go_to(on->id);
+                detail_.show_chain();
+                chain_.go_to(id);
+            }
+        };
+        std::visit(
+            [&]<class To>(const To& to) {
+                if constexpr (requires { to.track; }) {
+                    track(to.track);
+                } else if constexpr (requires { to.device; }) {
+                    device(to.device);
+                } else if constexpr (requires { to.stack; }) {
+                    device(to.stack);
+                } else if constexpr (requires { to.modulator; }) {
+                    go_to(engine::ModulationSource{to.modulator});
+                } else if constexpr (requires { to.macro; }) {
+                    go_to(engine::ModulationSource{to.macro});
+                } else if constexpr (requires { to.layer; }) {
+                    const engine::Track* const on = project.track_with(to.layer);
+                    const engine::StackDevice* const stack = project.stack_of(to.layer);
+                    if (on != nullptr && stack != nullptr) {
+                        grid_.go_to(on->id);
+                        detail_.show_chain();
+                        chain_.go_to(to.layer, stack->id);
+                    }
+                } else {
+                    const auto& all = project.amounts();
+                    const auto amount = std::ranges::find(all, to.amount,
+                                                          &engine::ModulationAmount::id);
+                    if (amount != all.end()) {
+                        go_to(engine::ModulationSource{amount->source});
+                    }
+                }
+            },
+            destination);
+    }
+    void release(const engine::ModulationDestination& destination) override
+    {
+        modulation_model_.release(destination);
+    }
+    void add_perform_item(juce::PopupMenu& menu,
+                          const engine::ModulationDestination& destination) override
+    {
+        const PerformModel::Choice choice = perform_model_.choice(destination);
+        if (!choice.offered) {
+            return;
+        }
+        juce::PopupMenu::Item item("Show in Perform"
+                                   + (choice.why_not.empty()
+                                          ? juce::String()
+                                          : " (" + juce::String(choice.why_not) + ")"));
+        item.setTicked(choice.shown)
+            .setEnabled(choice.why_not.empty())
+            .setAction([self = juce::Component::SafePointer<MainView>(this), destination,
+                        show = !choice.shown] {
+                if (self != nullptr) {
+                    const std::string message =
+                        self->perform_model_.show_in_perform(destination, show);
+                    if (!message.empty()) {
+                        self->grid_.show_message(message);
+                    }
+                }
+            });
+        menu.addItem(item);
+    }
+    // Shows its settings and mappings, wherever it is.
+    void go_to(const engine::ModulationSource& source)
+    {
+        // Its track first, as only what is on the selected one is listed.
+        const auto on = modulation_model_.track_owning(source);
+        const auto shown = modulation_model_.view().track;
+        if (on && !(shown && shown->track == on)) {
+            grid_.go_to(*on);
+        }
+        modulation_model_.select(source);
+        detail_.show_source();
+    }
+
+    // Esc ends the wait for what a Source is to move (UI-93), wherever the focus is.
+    void parentHierarchyChanged() override
+    {
+        juce::Component* const window = getTopLevelComponent();
+        if (window != keys_from_) {
+            stop_listening();
+            if (window != this) {
+                keys_from_ = window;
+                window->addKeyListener(this);
+            }
+        }
+    }
+    bool keyPressed(const juce::KeyPress& key, juce::Component*) override
+    {
+        if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
+            return true;
+        }
+        const auto shift = juce::ModifierKeys::shiftModifier;
+        if (key == juce::KeyPress(juce::KeyPress::F6Key)
+            || key == juce::KeyPress(juce::KeyPress::F6Key, shift, 0)) {
+            next_area(key.getModifiers().isShiftDown());
+            return true;
+        }
+        if (auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+            is_menu_key(key) && isParentOf(focused)) {
+            key_mouse::open_menu(*focused, focused->getLocalBounds().getCentre());
+            return true;
+        }
+        if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
+            return false;
+        }
+        modulation_model_.cancel_mapping();
+        return true;
+    }
+    using juce::Component::keyPressed;
+    void stop_listening()
+    {
+        if (keys_from_ != nullptr) {
+            keys_from_->removeKeyListener(this);
+        }
+        keys_from_ = nullptr;
+    }
+
+    static constexpr std::size_t area_count = 7;
+    [[nodiscard]] std::array<juce::Component*, area_count> areas()
+    {
+        return {&transport_bar_, &left_, &grid_, &mixer_, &detail_, &status_, &problems_};
+    }
+    // From area to area, in the order they are read (UI-64). In one that was left before,
+    // the keys go back to where they were.
+    void next_area(bool back)
+    {
+        const auto all = areas();
+        const auto count = static_cast<int>(all.size());
+        const auto* const focused = juce::Component::getCurrentlyFocusedComponent();
+        int at = back ? count : -1; // of the area that has the keys now
+        for (int n = 0; n < count; ++n) {
+            const auto* const area = all[static_cast<std::size_t>(n)];
+            if (focused != nullptr && (area == focused || area->isParentOf(focused))) {
+                at = n;
+            }
+        }
+        for (int step = 1; step <= count; ++step) {
+            const int to = ((at + (back ? -step : step)) % count + count) % count;
+            juce::Component& area = *all[static_cast<std::size_t>(to)];
+            if (!area.isShowing()) {
+                continue;
+            }
+            auto* const before = left_at_[static_cast<std::size_t>(to)].getComponent();
+            auto* const into = before != nullptr && before->isShowing() && before->isEnabled()
+                                   ? before
+                               : area.getWantsKeyboardFocus()
+                                   ? &area
+                                   : juce::KeyboardFocusTraverser().getDefaultComponent(&area);
+            if (into != nullptr) {
+                key_mouse::keys_went();
+                into->grabKeyboardFocus();
+                return;
+            }
+        }
+    }
+
+    // The lower area fills the window, or gives the Grid its place back (UI-54).
+    void fill_or_restore()
+    {
+        choices_.lower_fills = !choices_.lower_fills;
+        changed();
+    }
+
     ~MainView() override
     {
+        stop_listening();
+        session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
         audio_.on_status_changed = nullptr;
     }
@@ -237,6 +530,9 @@ public:
     [[nodiscard]] std::string pastes() const { return clipboard_.holds(); }
     void paste()
     {
+        if (session_.edit_lock().holds_back()) {
+            return;
+        }
         std::string message;
         try {
             message = clipboard_.paste();
@@ -265,24 +561,74 @@ public:
 
     void resized() override
     {
-        auto area = getLocalBounds();
-        transport_bar_.setBounds(area.removeFromTop(48));
-        problems_.setBounds(area.removeFromBottom(status_area_height));
-        status_.setBounds(area.removeFromBottom(audio_status_height));
-        // The strips get the height they want, up to a part of the window. The
-        // Grid and the detail area share what their fixed rows leave: the rows
-        // that can be hidden, their outputs and Sends, come from the Grid.
-        const int mixer_height = std::clamp(
-            mixer_.wanted_height(), MixerView::min_height,
-            std::max(MixerView::min_height,
-                     std::min(area.getHeight() * 2 / 5,
-                              area.getHeight() - DetailArea::min_height - min_grid_height)));
-        const int shared = area.getHeight() - mixer_height;
-        const int detail_share = (area.getHeight() - MixerView::min_height) * 11 / 20;
-        detail_.setBounds(area.removeFromBottom(std::max(
-            DetailArea::min_height, std::min(detail_share, shared - min_grid_height))));
-        mixer_.setBounds(area.removeFromBottom(mixer_height));
-        grid_.setBounds(area);
+        const Frame now = frame();
+        const auto place = [](juce::Component& area, const FrameArea& where) {
+            area.setBounds(where.x, where.y, where.width, where.height);
+        };
+        transport_bar_.show_layout(choices_.layout);
+        grid_.show_layout(choices_.layout);
+        mixer_.show_layout(choices_.layout);
+        detail_.show_layout(choices_.layout);
+        left_.show_large(choices_.layout == WindowLayout::perform);
+        left_.show_open(now.left_open);
+        detail_.show_filled(choices_.lower_fills);
+        grid_.setVisible(!choices_.lower_fills);
+        mixer_.setVisible(!choices_.lower_fills);
+        place(transport_bar_, now.transport);
+        place(left_, now.left);
+        place(grid_, now.grid);
+        place(mixer_, now.strips);
+        place(detail_, now.lower);
+        place(status_, now.status);
+        patch_.setBounds(getLocalBounds());
+        left_.show_jacks(choices_.patch_view);
+        transport_bar_.show_patch(
+            {choices_.patch_view, choices_.all_cables, choices_.cable_opacity});
+        patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
+        place_problems();
+        place_find();
+    }
+
+    // Finds something by its name (UI-77).
+    void find() { find_.open(); }
+    void go_to(const Found& to)
+    {
+        if (choices_.lower_fills && to.kind != Found::Kind::device
+            && to.kind != Found::Kind::source) {
+            fill_or_restore(); // the Grid is out of sight
+        }
+        switch (to.kind) {
+        case Found::Kind::track: grid_.go_to(to.track); break;
+        case Found::Kind::scene: grid_.go_to(to.scene); break;
+        case Found::Kind::clip: grid_.go_to(to.track, to.clip); break;
+        case Found::Kind::device:
+            grid_.go_to(to.track);
+            detail_.show_chain();
+            chain_.go_to(to.device);
+            break;
+        case Found::Kind::source: go_to(to.modulator); break;
+        }
+    }
+
+    // Under the transport bar, in the middle.
+    void place_find()
+    {
+        const Frame now = frame();
+        const int width = std::min(FindPanel::widest, getWidth() - 16);
+        find_.setBounds((getWidth() - width) / 2, now.transport.bottom() + 8, width,
+                        find_.wanted_height());
+    }
+
+    // Over the lower left, as high as it needs to be, up to the transport bar.
+    void place_problems()
+    {
+        const Frame now = frame();
+        const int margin = 8;
+        const int width = std::min(ProblemList::widest, getWidth() - 2 * margin);
+        problems_.setSize(width, problems_.getHeight()); // which its rows' heights go by
+        const int room = now.status.y - now.transport.bottom() - 2 * margin;
+        const int height = std::min(problems_.wanted_height(), std::max(0, room));
+        problems_.setBounds(margin, now.status.y - 2 - height, width, height);
     }
 
 private:
@@ -298,9 +644,57 @@ private:
 
     enum class Part { grid, chain, modulation, other };
 
+    [[nodiscard]] Frame frame() const
+    {
+        const bool perform = choices_.layout == WindowLayout::perform;
+        return frame_of(getWidth(), getHeight(), choices_,
+                        {.strips_least = MixerView::min_height,
+                         .strips_whole = perform ? strip_height_in_perform : mixer_.wanted_height(),
+                         .lower_least = perform ? DetailArea::min_height_in_perform
+                                                : DetailArea::min_height,
+                         .lower_wanted = perform ? DetailArea::wanted_height_in_perform
+                                                 : DetailArea::wanted_height});
+    }
+
+    void changed()
+    {
+        resized();
+        keep_choices_();
+    }
+
     void globalFocusChanged(juce::Component* focused) override
     {
         part_ = part_with(focused).value_or(part_);
+        if (focused == nullptr || !isParentOf(focused)) {
+            return;
+        }
+        const auto all = areas();
+        for (std::size_t n = 0; n < all.size(); ++n) {
+            if (all[n] == focused || all[n]->isParentOf(focused)) {
+                left_at_[n] = focused;
+            }
+        }
+        // What Tab goes to is brought into sight; what is clicked is there already.
+        if (juce::Component::isMouseButtonDownAnywhere()) {
+            return;
+        }
+        for (auto* part = focused; part != nullptr && part != this;) {
+            auto* const view = part->findParentComponentOfClass<juce::Viewport>();
+            if (view == nullptr || view->getViewedComponent() == nullptr) {
+                break;
+            }
+            const auto bounds =
+                view->getViewedComponent()->getLocalArea(focused, focused->getLocalBounds())
+                    .expanded(8);
+            const auto seen = view->getViewArea();
+            const auto along = [](int from, int size, int least, int most) {
+                return least < from ? least : most > from + size ? std::min(least, most - size) : from;
+            };
+            view->setViewPosition(
+                along(seen.getX(), seen.getWidth(), bounds.getX(), bounds.getRight()),
+                along(seen.getY(), seen.getHeight(), bounds.getY(), bounds.getBottom()));
+            part = view;
+        }
     }
 
     // The part clicked last. The call above comes some time after the focus moved, and a key
@@ -327,6 +721,11 @@ private:
     }
 
     Part part_ = Part::grid;
+    // Where the keys were last in each area (next_area()).
+    std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
+    juce::Component::SafePointer<juce::Component> keys_from_; // the window
+    FrameChoices& choices_;
+    std::function<void()> keep_choices_;
     ProjectSession& session_;
     Clipboard clipboard_;
     AudioController& audio_;
@@ -341,10 +740,15 @@ private:
     ModulationView modulation_;
     ClipView clip_;
     SceneView scene_;
+    PerformModel perform_model_;
+    PerformView perform_;
     DetailArea detail_; // shows the four above
+    LeftPanel left_;
+    PatchView patch_{modulation_model_, left_};
     MixerView mixer_;
-    StatusView status_;
-    StatusArea problems_;
+    StatusBar status_;
+    ProblemList problems_;
+    FindPanel find_;
     MediaLinkActions media_;
 };
 
@@ -357,6 +761,7 @@ enum CommandId : juce::CommandID {
     play_stop_command,
     launch_command,
     stop_all_command,
+    stop_all_sound_command,
     cancel_launches_command,
     nudge_back_command,
     nudge_forward_command,
@@ -371,7 +776,14 @@ enum CommandId : juce::CommandID {
     redo_command,
     history_command,
     plugin_windows_command,
+    fill_command,
+    perform_command,
+    build_command,
+    patch_view_command,
+    lock_command,
     new_command,
+    report_command,
+    find_command,
 };
 
 // The menu bar: File, with New, Open, Save, Save As and Quit; Edit, with the
@@ -396,11 +808,13 @@ public:
             menu.addCommandItem(&commands_, undo_command);
             menu.addCommandItem(&commands_, redo_command);
             menu.addCommandItem(&commands_, history_command);
+            menu.addCommandItem(&commands_, find_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, play_stop_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, launch_command);
             menu.addCommandItem(&commands_, stop_all_command);
+            menu.addCommandItem(&commands_, stop_all_sound_command);
             menu.addCommandItem(&commands_, cancel_launches_command);
             menu.addCommandItem(&commands_, nudge_back_command);
             menu.addCommandItem(&commands_, nudge_forward_command);
@@ -415,6 +829,13 @@ public:
             return menu;
         }
         if (index == 2) {
+            menu.addCommandItem(&commands_, fill_command);
+            menu.addSeparator();
+            menu.addCommandItem(&commands_, perform_command);
+            menu.addCommandItem(&commands_, build_command);
+            menu.addSeparator();
+            menu.addCommandItem(&commands_, patch_view_command);
+            menu.addCommandItem(&commands_, lock_command);
             menu.addCommandItem(&commands_, plugin_windows_command);
             return menu;
         }
@@ -426,6 +847,7 @@ public:
         menu.addCommandItem(&commands_, collect_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, settings_command);
+        menu.addCommandItem(&commands_, report_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, juce::StandardApplicationCommandIDs::quit);
         return menu;
@@ -444,31 +866,33 @@ public:
                ClipModel& clips, MediaRelinkModel& relink, NoteEditorModel& notes,
                PluginEditorsModel& editors, PresetsModel& presets, const PluginCatalog& plugins,
                AudioController& audio, juce::ApplicationCommandManager& commands, juce::MenuBarModel& menu,
-               std::function<void()> show_settings)
+               std::function<void()> show_settings, FrameChoices& choices,
+               std::function<void()> keep_choices)
         : DocumentWindow(application_name,
                          juce::Desktop::getInstance().getDefaultLookAndFeel().findColour(
                              juce::ResizableWindow::backgroundColourId),
                          DocumentWindow::allButtons),
           engine_(engine), status_(status), session_(session), chain_(chain), clips_(clips), relink_(relink), notes_(notes), editors_(editors), presets_(presets), plugins_(plugins), audio_(audio),
-          keys_(*commands.getKeyMappings()),
-          show_settings_(std::move(show_settings))
+          keys_(*commands.getKeyMappings()), menu_(menu),
+          show_settings_(std::move(show_settings)), choices_(choices),
+          keep_choices_(std::move(keep_choices))
     {
         setUsingNativeTitleBar(true);
-        setMenuBar(&menu);
         addKeyListener(&keys_);
         show_project();
         setResizable(true, true);
+        // The least size is the content's (UI-53); the menus stand above it.
+        setResizeLimits(frame_least_width, frame_least_height, 1 << 15, 1 << 15);
         // Tall enough for some rows of the Grid above the detail area, if
         // the screen is.
         int height = 900;
         if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
             height = std::min(height, juce::roundToInt(screen->userBounds.getHeight()) - 40);
         }
-        centreWithSize(1280, height);
+        centreWithSize(1440, std::max(height, frame_least_height));
         setVisible(true);
     }
 
-    ~MainWindow() override { setMenuBar(nullptr); }
 
     MainWindow(const MainWindow&) = delete;
     MainWindow& operator=(const MainWindow&) = delete;
@@ -488,7 +912,7 @@ public:
                                      session_.mixer(), chain_, clips_, relink_, notes_, editors_,
                                      presets_,
                                      plugins_, audio_,
-                                     keys_, show_settings_),
+                                     keys_, menu_, show_settings_, choices_, keep_choices_),
                         false);
         show_title();
     }
@@ -534,8 +958,31 @@ private:
     const PluginCatalog& plugins_;
     AudioController& audio_;
     juce::KeyListener& keys_; // the keys of the menu commands
+    juce::MenuBarModel& menu_;
     std::function<void()> show_settings_;
+    FrameChoices& choices_;
+    std::function<void()> keep_choices_;
 };
+
+// The system and what it runs on, for a report.
+std::string system_text()
+{
+    juce::String name;
+    for (const juce::String& line : juce::StringArray::fromLines(
+             juce::File("/etc/os-release").loadFileAsString())) {
+        if (line.startsWith("PRETTY_NAME=")) {
+            name = line.fromFirstOccurrenceOf("=", false, false).unquoted();
+        }
+    }
+    utsname kernel{};
+    (void)::uname(&kernel);
+    const auto text = [](const char* of_kernel) { return juce::String::fromUTF8(of_kernel); };
+    return (name + ", " + text(kernel.sysname) + " " + text(kernel.release) + " "
+            + text(kernel.machine) + ", "
+            + juce::SystemStats::getCpuModel() + ", "
+            + juce::String(juce::SystemStats::getNumCpus()) + " threads")
+        .toStdString();
+}
 
 class Application final : public juce::JUCEApplication, private juce::Timer {
 public:
@@ -555,7 +1002,11 @@ public:
             quit();
             return;
         }
+#if !EVENFLOW_SANITIZED
+        (void)install_crash_handler(reports_.folder());
+#endif
         juce::LookAndFeel::setDefaultLookAndFeel(&look_);
+        focus_mark_ = std::make_unique<FocusMark>();
         scratch_folder_ = make_scratch_folder();
         // The preferences the user left (UI-10); a file that cannot be read
         // means the defaults, and the window says so.
@@ -567,6 +1018,7 @@ public:
             engine_, path_of(scratch_folder_), engine::MediaServices{}, ProjectSession::Clock{},
             preferences_.default_launch_quantization);
         use_preferences();
+        choices_ = load_frame_choices(path_of(settings_folder()));
         guard_ = std::make_unique<UnsavedChangesGuard>(*session_, prompts());
         load_midi_ports();
         audio_.start();
@@ -580,7 +1032,8 @@ public:
         window_ = std::make_unique<MainWindow>(engine_, status_, *session_, *chain_, *clips_, *relink_, *notes_,
                                                *editors_, *presets_, plugins_->catalog(),
                                                audio_, commands_, *menu_,
-                                               [this] { show_settings(); });
+                                               [this] { show_settings(); }, choices_,
+                                               [this] { keep_choices(); });
         status_.replace(engine::ProblemKind::plugin_scan, plugins_->catalog().problems());
         if (!preferences_trouble.empty()) {
             status_.report(preferences_problem, "Using the default preferences: "
@@ -594,9 +1047,15 @@ public:
             upkeep_->tick();
             editors_->follow();
         });
-        edits_timer_.start(edits_milliseconds, [this] { session_->editor().poll(); });
+        edits_timer_.start(edits_milliseconds, [this] {
+            session_->editor().poll();
+            follow_actions();
+        });
+        keep_crash_state();
+        offer_crash_report();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
+        parts_sheet_ = open_parts_sheet_if_asked();
 #endif
     }
 
@@ -606,10 +1065,15 @@ public:
         // goes away.
         stopTimer();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
+        parts_sheet_.reset();
         probe_.reset();
 #endif
         edits_timer_.stopTimer();
         upkeep_timer_.stopTimer();
+        if (choices_timer_.running()) {
+            choices_timer_.stopTimer();
+            (void)save_frame_choices(path_of(settings_folder()), choices_);
+        }
         upkeep_.reset();
         // A scan still running ends at once, even if a plugin hangs in it, so
         // quitting never waits for it (PLG-2).
@@ -618,6 +1082,7 @@ public:
         }
         chooser_.reset();
         save_chooser_.reset();
+        report_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -641,6 +1106,7 @@ public:
         if (quit_confirmed_) {
             scratch_folder_.deleteRecursively();
         }
+        focus_mark_.reset();
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     }
 
@@ -663,11 +1129,15 @@ public:
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, collect_command,
                            play_stop_command,
-                           launch_command, stop_all_command, cancel_launches_command,
+                           launch_command, stop_all_command, stop_all_sound_command,
+                           cancel_launches_command,
                            nudge_back_command, nudge_forward_command, copy_command, paste_command, duplicate_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command});
+                           history_command, plugin_windows_command, fill_command,
+                           perform_command, build_command,
+                           patch_view_command, lock_command,
+                           report_command, find_command});
     }
 
     void getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info) override
@@ -700,6 +1170,10 @@ public:
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::spaceKey, 0);
+            break;
+        case report_command:
+            info.setInfo("Export Report...", "Shows what Evenflow is doing, to save as a file for "
+                         "whoever looks for a fault", "File", 0);
             break;
         case settings_command:
             info.setInfo("Settings...", "Opens the audio, MIDI, plugin and general settings",
@@ -739,6 +1213,35 @@ public:
             info.setActive(editors_ != nullptr && editors_->any_open());
             break;
         }
+        case find_command:
+            info.setInfo("Find...", "Finds a track, Scene, clip or device by its name", "Edit", 0);
+            info.addDefaultKeypress('f', command);
+            info.setActive(main_view() != nullptr);
+            break;
+        case fill_command:
+            info.setInfo("Fill Window with Lower Area",
+                         "Makes the lower area fill the window, or brings the Grid back", "View", 0);
+            info.addDefaultKeypress('l', command);
+            info.setTicked(choices_.lower_fills);
+            break;
+        case perform_command:
+        case build_command: {
+            const bool perform = id == perform_command;
+            info.setInfo(perform ? "Perform" : "Build",
+                         perform ? "Large, for playing live" : "Everything, for making tracks",
+                         "View", 0);
+            info.setTicked((choices_.layout == WindowLayout::perform) == perform);
+            break;
+        }
+        case patch_view_command:
+            info.setInfo("Patch View", "Shows the mappings as cables, or hides them", "View", 0);
+            info.setTicked(choices_.patch_view);
+            break;
+        case lock_command:
+            info.setInfo("Lock", "Holds back edits by accident; playing goes on", "View", 0);
+            info.setTicked(session_ && session_->edit_lock().on());
+            info.setActive(session_ != nullptr);
+            break;
         case launch_command:
             info.setInfo("Launch Selection", "Launches the selected clip, Group's Slot or Scene", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::returnKey, 0);
@@ -753,6 +1256,13 @@ public:
                          "Stops every track's clip on the next boundary; the Transport runs on",
                          "Edit", 0);
             info.addDefaultKeypress('.', command);
+            info.setActive(session_ != nullptr);
+            break;
+        case stop_all_sound_command:
+            info.setInfo("Stop All Sound",
+                         "Silences everything at once: clips, notes, effects and plugins", "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::spaceKey,
+                                    command | juce::ModifierKeys::shiftModifier);
             info.setActive(session_ != nullptr);
             break;
         case cancel_launches_command:
@@ -867,8 +1377,43 @@ public:
         case history_command:
             show_history();
             return true;
+        case report_command:
+            show_report("What Evenflow is doing now. Read it, and save it for whoever looks "
+                        "for the fault.",
+                        "Evenflow report\n" + describe(situation()));
+            return true;
         case plugin_windows_command:
             hide_or_show_plugin_windows();
+            return true;
+        case find_command:
+            if (main_view() != nullptr) {
+                main_view()->find();
+            }
+            return true;
+        case fill_command:
+            if (main_view() != nullptr) {
+                main_view()->fill_or_restore();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case perform_command:
+        case build_command:
+            if (main_view() != nullptr) {
+                main_view()->show_layout(info.commandID == perform_command
+                                             ? WindowLayout::perform
+                                             : WindowLayout::build);
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case patch_view_command:
+            if (main_view() != nullptr) {
+                main_view()->switch_patch_view();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case lock_command:
+            session_->edit_lock().set(!session_->edit_lock().on());
+            commands_.commandStatusChanged();
             return true;
         case copy_command:
         case paste_command:
@@ -876,6 +1421,11 @@ public:
         case stop_all_command:
             if (session_ != nullptr) {
                 session_->grid().stop_all();
+            }
+            return true;
+        case stop_all_sound_command:
+            if (session_ != nullptr) {
+                session_->grid().stop_all_sound();
             }
             return true;
         case cancel_launches_command:
@@ -927,6 +1477,16 @@ private:
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_autosave_interval(preferences_.autosave_interval);
+    }
+
+    // The sizes of the window (UI-55). A drag changes them many times, so they are written
+    // once it rests.
+    void keep_choices()
+    {
+        choices_timer_.start(500, [this] {
+            choices_timer_.stopTimer();
+            (void)save_frame_choices(path_of(settings_folder()), choices_);
+        });
     }
 
     void save_preferences()
@@ -1052,6 +1612,69 @@ private:
 
     // The history list (PRJ-32), in a window of its own, made on first use. A
     // jump changes what Undo and Redo are called, so the menu is told.
+    // What a report says of the app (UI-39, UI-40).
+    Situation situation()
+    {
+        Situation now;
+        now.version = std::string(engine::version());
+        now.commit = std::string(built_from());
+        now.system = system_;
+        now.audio = audio_.status_line().toStdString();
+        if (const auto* const display =
+                juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const auto size = display->logicalBounds.toNearestInt();
+            now.display = std::to_string(size.getWidth()) + " x "
+                          + std::to_string(size.getHeight()) + ", scale "
+                          + juce::String(display->scale, 2).toStdString()
+                          + ", X11, drawn without the graphics card";
+        }
+        now.cpu_load = engine_.performance().cpu_load();
+        now.dropouts = engine_.performance().dropouts();
+        if (session_ != nullptr && plugins_ != nullptr) {
+            now.plugins = plugins_of(session_->project(), plugins_->catalog());
+            now.actions = last_actions(session_->history());
+        }
+        now.problems = status_.entries();
+        return now;
+    }
+
+    // Keeps what a crash would report up to date: each second, and as soon as a step is
+    // done or taken back, so that the last one is in it.
+    void keep_crash_state() { set_crash_state(describe(situation())); }
+    void follow_actions()
+    {
+        const auto now = std::pair{session_->history().size(), session_->history().position()};
+        if (std::exchange(actions_seen_, now) != now) {
+            keep_crash_state();
+        }
+    }
+
+    // Offers the report of the crash that ended Evenflow last time, once (UI-39).
+    void offer_crash_report()
+    {
+        reports_.drop_old();
+        const auto report = reports_.waiting();
+        if (!report) {
+            return;
+        }
+        const juce::String text = juce::File(report->string()).loadFileAsString();
+        show_report("Evenflow crashed when it last ran. This report says where. Read it, and "
+                    "save it for whoever looks for the cause; nothing is sent by itself.",
+                    with_places(text.toStdString(),
+                                path_of(juce::File::getSpecialLocation(
+                                    juce::File::currentExecutableFile))));
+        report_window_->on_closed = [this] { reports_.dealt_with(); };
+    }
+
+    void show_report(const juce::String& heading, std::string report)
+    {
+        report_window_.reset(); // the one before is of another time
+        report_window_ = std::make_unique<ReportWindow>("Report", *window_,
+                                                        *commands_.getKeyMappings(), heading,
+                                                        std::move(report));
+        report_window_->bring_forward();
+    }
+
     void show_history()
     {
         try {
@@ -1151,7 +1774,7 @@ private:
         if (info.invocationMethod == InvocationInfo::fromKeyPress) {
             auto* focused = juce::Component::getCurrentlyFocusedComponent();
             if (focused == nullptr || (focused != grid && !grid->isParentOf(focused))) {
-                return false;
+                return true; // the key is not for the Grid, and there is nothing to do
             }
         }
         switch (info.commandID) {
@@ -1296,6 +1919,7 @@ private:
     void timerCallback() override
     {
         session_->poll_autosave();
+        keep_crash_state();
     }
 
     // A Project with a recovery copy newer than its saved document asks first
@@ -1412,6 +2036,7 @@ private:
     // Calls a function now and then on the message thread.
     class PollTimer final : private juce::Timer {
     public:
+        [[nodiscard]] bool running() const { return isTimerRunning(); }
         void start(int milliseconds, std::function<void()> tick)
         {
             tick_ = std::move(tick);
@@ -1429,15 +2054,17 @@ private:
 
     // Before everything that shows, which uses it.
     AppLookAndFeel look_;
+    std::unique_ptr<FocusMark> focus_mark_;
     juce::File scratch_folder_;
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.
     engine::Engine engine_;
-    // What the status area shows, kept for the life of the app (UI-22).
+    // What the status bar shows, kept for the life of the app (UI-22).
     StatusModel status_;
     std::unique_ptr<ProjectSession> session_;
     AppPreferences preferences_;
+    FrameChoices choices_; // of the window
     std::unique_ptr<UnsavedChangesGuard> guard_;
     // The scan for plugins and the chain area's model, which refer to the
     // session and the engine.
@@ -1454,6 +2081,7 @@ private:
     PollTimer upkeep_timer_;
     // Hands the engine the last of a drag (ProjectEditor::poll()).
     PollTimer edits_timer_;
+    PollTimer choices_timer_;
     std::unique_ptr<Upkeep> upkeep_;
     AudioController audio_{engine_, status_, application_name.toStdString()};
     juce::ApplicationCommandManager commands_;
@@ -1462,10 +2090,16 @@ private:
     std::unique_ptr<SettingsWindow> settings_window_;
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
+    const CrashReports reports_{path_of(settings_folder()) / "reports"};
+    const std::string system_ = system_text();
+    // How many steps there were and where in them it stood, when last looked at.
+    std::pair<std::size_t, std::size_t> actions_seen_{};
+    std::unique_ptr<ReportWindow> report_window_;
     std::unique_ptr<juce::FileChooser> chooser_;
     std::unique_ptr<juce::FileChooser> save_chooser_;
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
     std::unique_ptr<WindowProbe> probe_;
+    std::unique_ptr<juce::Component> parts_sheet_;
 #endif
     // Who waits for save_chooser_'s folder; empty when nobody does.
     std::function<void(std::optional<std::filesystem::path>)> folder_reply_;

@@ -68,7 +68,7 @@ struct SessionOutcome {
     bool open = false;
     std::string backend_name;
     std::string description; // of the open backend, if any
-    // Set when something went wrong, in words for the status area (UI-22):
+    // Set when something went wrong, in words for the status bar (UI-22):
     // nothing could be opened, or the new settings failed and the old ones were
     // restored.
     std::optional<std::string> trouble;

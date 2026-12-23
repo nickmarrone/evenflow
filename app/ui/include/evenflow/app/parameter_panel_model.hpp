@@ -36,6 +36,8 @@ struct ParameterSource {
     // sets it in place of the control; and where it is now, if the engine has
     // played it. Without this, or the two below, nothing can be mapped.
     std::function<ControlModulation(engine::DeviceId, std::uint32_t)> modulation = {};
+    // Takes over one that a Range mapping sets (MOD-24); false for any other.
+    std::function<bool(engine::DeviceId, std::uint32_t, double)> take_over = {};
     // Whether a Source is picked to map (MOD-10), and the click that maps it: a
     // message for the user, or an empty string.
     std::function<bool()> mapping = {};
@@ -143,7 +145,7 @@ public:
     // Sets a parameter's value, within its range (a stepped parameter's to a
     // whole number), and sends it to the plugin. Returns a message for the
     // user, or an empty string: it says why nothing was sent for a parameter
-    // that is not listed, one that a Range mapping sets (MOD-5), a value that is
+    // that is not listed, a value that is
     // not a number, or a plugin that cannot take it.
     // The values of one drag, passed with its Gesture, are one undo step.
     std::string set_value(std::uint32_t id, double value, Gesture gesture = {});

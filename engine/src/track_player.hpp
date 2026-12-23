@@ -157,6 +157,9 @@ public:
     // How long after the block begun the Next Action of the clip playing is due, if it has
     // one (UI-35).
     [[nodiscard]] std::optional<Tick> next_left() const noexcept { return next_left_; }
+    // The same for the clip that is pending(), and for a stop that waits (UI-70).
+    [[nodiscard]] std::optional<Tick> pending_left() const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::optional<Tick> stop_left() const noexcept EVENFLOW_REALTIME;
 
     // A clip starting or stopping in the block begun, also for what it triggers (MOD-21):
     // on which frame of the block.
@@ -305,6 +308,7 @@ private:
     Into ahead_into_{};      // and how far in
     std::optional<ClipId> next_clip_{}; // pending by a Next Action
     std::optional<Tick> next_left_{};
+    std::optional<Tick> waits_left_{}; // of waiting_
     std::array<Change, max_changes> changes_{};
     std::size_t change_count_ = 0;
     std::size_t next_change_ = 0; // the first of them yet to be made

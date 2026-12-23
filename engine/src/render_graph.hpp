@@ -76,6 +76,7 @@
 // stays on the audio thread.
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -287,6 +288,8 @@ struct TrackPlaying {
     // its clip, which is silent while the track only carries what is soloed (MIX-10).
     GainRamp input_share;
     GainRamp clip_share;
+    // Lets no more out of its chain while that is being emptied (SIG-6).
+    ChainClearing clearing;
     // The level of what the track puts out, after its strip (MIX-5): the
     // audio thread measures it and publishes it after each block.
     LevelMeter meter;
@@ -298,7 +301,10 @@ struct TrackPlaying {
     Published<std::uint64_t> clip;
     Published<double> progress;
     Published<std::uint64_t> pending;
-    // One more than the ticks left until its Next Action is due, or 0 if it has none.
+    // One more than the ticks left until that starts, until a stop that waits, and until its
+    // Next Action is due, or 0 where there is none.
+    Published<std::uint64_t> pending_left;
+    Published<std::uint64_t> stop_left;
     Published<std::uint64_t> next_left;
 };
 
@@ -553,6 +559,7 @@ struct CvLine {
         std::size_t clip_hold = 0;
         // For the UI: a dynamic line clipped lately.
         Published<bool> dynamic_clipping;
+        Published<float> dynamic_sample; // the last one of a dynamic line
     };
     Playing playing{};
 
@@ -567,6 +574,13 @@ struct CvLine {
                                               / calibration.gain;
         clipped = std::abs(asked) > span_volts;
         return static_cast<float>(std::clamp(asked, -span_volts, span_volts) / span_volts);
+    }
+    // The voltage at the output now, for the UI: what sample_for() asked for, with what
+    // the calibration takes away put back.
+    [[nodiscard]] double volts_now() const noexcept
+    {
+        const float now = dynamic ? playing.dynamic_sample.read() : sample;
+        return static_cast<double>(now) * span_volts * calibration.gain + calibration.offset_volts;
     }
     // Clipping now, as far as the UI can tell.
     [[nodiscard]] bool is_clipping() const noexcept
@@ -593,6 +607,8 @@ struct MainNode {
     // How many frames late the sum is that goes into the chain (LAT-1).
     std::size_t input_latency = 0;
     Chain chain;
+    // As a track's (SIG-6).
+    ChainClearing clearing;
     // After the chain: makes up for what its plugins that are skipped report (TRK-3),
     // so switching one moves nothing.
     DelayLine<2> delay;
@@ -804,6 +820,24 @@ public:
     {
         destinations_.retrigger(modulator, held);
     }
+    // The same for a control taken over from its Range mapping by hand, and given back
+    // (MOD-24, MOD-25); also before the graph is handed over.
+    void take_over(const ModulationDestination& destination, AmountId mapping,
+                   double setting) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.take_over(destination, mapping, setting);
+    }
+    void release(const ModulationDestination& destination, AmountId mapping,
+                 std::size_t glide_frames) noexcept EVENFLOW_REALTIME
+    {
+        destinations_.release(destination, mapping, glide_frames);
+    }
+    // Any thread: its Base Value, in its own units, as its Range mapping or a hand sets it.
+    [[nodiscard]] std::optional<double>
+    base_setting(const ModulationDestination& destination) const noexcept
+    {
+        return destinations_.base_setting(destination);
+    }
     // Any thread: a Destination's value at the last frame run, as it is
     // rendered (a volume as a gain), or nothing while no modulation moves it
     // (MOD-6).
@@ -890,6 +924,15 @@ public:
         EVENFLOW_REALTIME;
     void follow_broken_loops() noexcept EVENFLOW_REALTIME;
     void forget_broken_loops() noexcept EVENFLOW_REALTIME;
+    // Audio thread, between two blocks: empties every chain, delay and loop, plugins
+    // included, so that nothing that sounded is heard again (TR-14).
+    void forget_all_sound() noexcept EVENFLOW_REALTIME;
+    // Audio thread, before a block: starts to clear the sound of a track, or of Main
+    // (SIG-6). Then after each block, for all that are being cleared.
+    // With a `device`, only that one of its chain is emptied.
+    void clear_sound(TrackId track, std::optional<DeviceId> device,
+                     std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    void go_on_clearing(std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, before mix_tracks() for the same frames: begins the chain of each
     // track of `stage` that needs rounds (Chain::needs_rounds()), with the track's
     // sound, in parallel on `bus.pool` (RT-3). Returns whether there is any. Their
@@ -993,6 +1036,8 @@ public:
     [[nodiscard]] TrackNode* find(TrackId id) noexcept EVENFLOW_REALTIME;
     // A Layer of a Stack on any track or Main; null if none has it.
     [[nodiscard]] LayerNode* find_layer(LayerId id) noexcept;
+    // The level of a Device, on a track or on Main; null if it is on none.
+    [[nodiscard]] Chain::DeviceLevel* find_level(DeviceId id) noexcept;
     [[nodiscard]] const TrackNode* find(TrackId id) const noexcept EVENFLOW_REALTIME;
 
     // Audio thread, as this graph replaces `previous`: each track found in

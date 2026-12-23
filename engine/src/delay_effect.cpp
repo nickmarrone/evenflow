@@ -23,6 +23,7 @@ constexpr double glide_ninety_seconds = 0.1;
 constexpr double filter_settle_seconds = 0.05;
 constexpr double limiter_knee_db = -6.0;
 constexpr double limiter_ceiling = 1.0;
+constexpr double dying_seconds = 6.0; // switched off, its echoes fall by 60 dB in this at most
 constexpr double loud_write = 1e-6;
 constexpr double tiny = 1e-25; // far below -120 dBFS, but above subnormals
 constexpr double glide_snap = 1e-4;
@@ -148,6 +149,7 @@ void DelayEffect::initialize(const Values& values, double ticks_per_frame) noexc
     low_cut_mix_.set_target(values.low_cut >= 0.5 ? 1.0 : 0.0, 0);
     high_cut_mix_.set_target(values.high_cut >= 0.5 ? 1.0 : 0.0, 0);
     freeze_share_.set_target(freeze_on_ ? 1.0 : 0.0, 0);
+    dying_share_.set_target(switched_on_ ? 0.0 : 1.0, 0);
     input_open_.set_target(freeze_on_ ? 0.0 : 1.0, 0);
     initialized_ = true;
 }
@@ -175,6 +177,13 @@ void DelayEffect::set_fade_mode(bool fade) noexcept EVENFLOW_REALTIME
         }
     }
     fade_mode_ = fade;
+}
+
+double DelayEffect::dying_feedback() const noexcept EVENFLOW_REALTIME
+{
+    // The echo of the slower side has to lose 60 dB in `dying_seconds`.
+    const double round = std::max(targets_[0], targets_[1]) / sample_rate_;
+    return std::pow(10.0, -3.0 * round / dying_seconds);
 }
 
 void DelayEffect::set_freeze(bool freeze) noexcept EVENFLOW_REALTIME
@@ -400,6 +409,8 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
         steady_low_g = std::tan(std::numbers::pi * low / sample_rate_);
         steady_high_g = std::tan(std::numbers::pi * high / sample_rate_);
     }
+    dying_share_.set_target(switched_on_ ? 0.0 : 1.0, control_fade_frames_);
+    const double dying = dying_feedback();
     for (std::size_t n = 0; n < frames; ++n) {
         if (!steady) {
             load(values, settings, n);
@@ -543,7 +554,11 @@ void DelayEffect::process(Settings settings, const ModulationTime& time, double*
             shape_filters(0, normal_l, low_mix, high_mix, low_active, high_active, low_g, high_g);
         const double shaped_r =
             shape_filters(1, normal_r, low_mix, high_mix, low_active, high_active, low_g, high_g);
-        const double feedback = std::clamp(values.feedback * 0.01, 0.0, 1.1);
+        double feedback = std::clamp(values.feedback * 0.01, 0.0, 1.1);
+        const double dying_share = dying_share_.next();
+        if (dying_share > 0.0 && feedback > dying) {
+            feedback += dying_share * (dying - feedback);
+        }
         const double limited_l = soft_limit(feedback * shaped_l);
         const double limited_r = soft_limit(feedback * shaped_r);
         const double scaled_l = in_gain == 1.0 ? in_l : in_l * in_gain;
@@ -635,6 +650,8 @@ void DelayEffect::skip(Settings settings, const ModulationTime& time,
     low_cut_mix_.advance(frames);
     high_cut_mix_.advance(frames);
     freeze_share_.advance(frames);
+    dying_share_.set_target(switched_on_ ? 0.0 : 1.0, control_fade_frames_);
+    dying_share_.advance(frames);
     input_open_.advance(frames);
     advance_time(0, targets_[0], frames);
     advance_time(1, targets_[1], frames);
@@ -683,6 +700,7 @@ void DelayEffect::reset() noexcept EVENFLOW_REALTIME
     low_cut_mix_ = {};
     high_cut_mix_ = {};
     freeze_share_ = {};
+    dying_share_ = {};
     input_open_ = {};
     last_loud_ = {};
 }

@@ -129,7 +129,7 @@ std::set<std::string> shortcuts_in(const std::string& text)
     for (std::size_t at = text.find(call); at != std::string::npos; at = text.find(call, at + 1)) {
         const std::size_t key = at + call.size();
         // The comma after the key, which can be a comma itself.
-        const std::size_t comma = text.find(", ", key + 1);
+        const std::size_t comma = text.find(',', key + 2);
         shortcuts.insert(with_shortcuts_spelled(
             text.substr(key, comma - key), text.substr(comma, text.find(");", comma) - comma)));
     }
@@ -225,7 +225,7 @@ std::set<std::string> test_titles()
 
 } // namespace
 
-TEST_CASE("Every control of the window has a test", "[app][UI-20]")
+TEST_CASE("Every control of the window has a test", "[app][UI-20][UI-66]")
 {
     const auto tables = listed();
     std::map<std::string, std::set<std::string>> in_source;
@@ -262,9 +262,10 @@ TEST_CASE("Every test the list of controls names exists", "[app][UI-20][UI-38][T
     const auto titles = test_titles();
     std::size_t rows = 0;
     for (const auto& [file, table] : listed()) {
-        const bool there = fs::exists(source / "app/src" / (file + ".cpp"));
+        const bool there = fs::exists(source / "app/src" / (file + ".cpp"))
+                           || fs::exists(source / "app/src" / (file + ".hpp"));
         if (!there) {
-            FAIL_CHECK("there is no app/src/" << file << ".cpp");
+            FAIL_CHECK("there is no app/src/" << file << ".cpp or .hpp");
         }
         for (const Row& row : table) {
             ++rows;

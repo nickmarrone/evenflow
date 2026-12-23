@@ -24,8 +24,6 @@
 using namespace evenflow::engine;
 using evenflow::app::control_modulation;
 using evenflow::app::ControlModulation;
-using evenflow::app::driven_refusal;
-using evenflow::app::refusal_while_driven;
 
 namespace {
 
@@ -74,8 +72,8 @@ struct EveryKind {
 
 } // namespace
 
-TEST_CASE("Every control a mapping reaches shows its modulation, and refuses while driven",
-          "[app][MOD-5][MOD-6][MOD-12]")
+TEST_CASE("Every control a mapping reaches shows its modulation, and is taken over while driven",
+          "[app][MOD-5][MOD-6][MOD-12][MOD-24][MOD-25][UI-92]")
 {
     static_assert(std::variant_size_v<ModulationDestination> == 13,
                   "a new kind of Destination needs an example in EveryKind");
@@ -96,16 +94,37 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and refuses whi
             CHECK(shown.modulated);
             CHECK_FALSE(shown.driven);
             CHECK_FALSE(shown.now); // the engine has not played
-            CHECK(refusal_while_driven(every.project, destination).empty());
+            CHECK_FALSE(evenflow::app::take_over(every.project, engine, destination, 0.0));
         }
+    }
+
+    SECTION("a mapped one names its Sources by their tags, a Range first (UI-92)")
+    {
+        const ModulationDestination volume = TrackVolumeDestination{every.audio};
+        const NoteValueSource velocity{.track = every.midi, .value = NoteValue::velocity};
+        const AmountId second = every.project.add_offset(every.other, volume, 0.1);
+        every.project.add_offset(velocity, volume, 0.1);
+        every.project.set_amount_range(second, -6.0, 0.0);
+        const ControlModulation shown = control_modulation(every.project, engine, volume);
+        std::string tags;
+        for (const ControlModulation::From& from : shown.sources) {
+            tags += from.tag + " ";
+        }
+        CHECK(tags == "L2 L1 N1 ");
+        CHECK(shown.sources.front().range);
+        CHECK(shown.sources.front().source == ModulationSource{every.other});
+        CHECK(shown.sources.front().kind == evenflow::app::look::Source::lfo);
+        CHECK(shown.sources.back().kind == evenflow::app::look::Source::note);
     }
 
     SECTION("with nothing mapped, there is nothing to show")
     {
         const ModulationDestination other = TrackVolumeDestination{every.midi};
-        CHECK(control_modulation(every.project, engine, other) == ControlModulation{});
+        CHECK(control_modulation(every.project, engine, other)
+              == ControlModulation{.destination = other});
         CHECK_FALSE(control_modulation(every.project, engine, other).any());
-        CHECK(refusal_while_driven(every.project, other).empty());
+        CHECK_FALSE(evenflow::app::take_over(every.project, engine, other, 0.0));
+        CHECK(engine.held_controls().empty());
     }
 
     SECTION("a Range mapping sets each, and each says so alike")
@@ -120,7 +139,18 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and refuses whi
             const ControlModulation shown = control_modulation(every.project, engine, destination);
             CHECK(shown.driven);
             CHECK_FALSE(shown.modulated);
-            CHECK(refusal_while_driven(every.project, destination) == driven_refusal);
+            CHECK(shown.low == end);
+            CHECK(shown.high == end);
+            CHECK_FALSE(shown.held);
+
+            // Its control takes it over, and shows what the hand has set.
+            CHECK(evenflow::app::take_over(every.project, engine, destination, 0.25));
+            const ControlModulation held = control_modulation(every.project, engine, destination);
+            CHECK(held.held);
+            CHECK(held.shown(7.0) == 0.25);
+            REQUIRE(held.destination);
+            engine.release(*held.destination);
+            CHECK_FALSE(control_modulation(every.project, engine, destination).held);
         }
     }
 

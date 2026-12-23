@@ -14,9 +14,25 @@ _Avoid_: Set, session, song
 The linear view, where clips sit at positions in time.
 _Avoid_: Arrangement
 
+**With the Timeline**, **with the Grid**:
+What a track plays from. It is with one or the other, never both.
+
+**Back to Timeline**:
+Brings a track that is with the Grid back to its clips on the Timeline.
+_Avoid_: Return to Timeline (a Return is a track)
+
 **Grid**:
 The performance view, where clips are launched live rather than placed in time.
 _Avoid_: Session view
+
+**Perform**:
+The layout of the window for playing live, large enough to read at arm's length.
+
+**Build**:
+The layout of the window for making tracks, from which everything can be reached.
+
+**Lock**:
+A switch against accidental edits. It never holds back playing.
 
 **Scene**:
 A row of the Grid whose clips launch together.
@@ -40,6 +56,26 @@ The one play, stop and musical position that drives the whole Project, whether o
 **Tick**:
 The unit of musical time: 80 640 to the quarter note. Positions and lengths are whole ticks; the Transport's position also carries a fraction of a tick.
 _Avoid_: PPQ, pulse
+
+**Locate**:
+To move the Transport to a place on the Timeline.
+
+**Loop range**:
+The part of the Timeline that plays round and round while its switch is on.
+_Avoid_: Loop alone, which is a clip's
+
+**Time selection**:
+A span of time over one or more rows of the Timeline.
+
+**Tempo change**, **time signature change**:
+A place on the Timeline from which another tempo or time signature counts. A *ramp* goes evenly from one tempo change to the next.
+
+**Record**:
+To write what is played into the Timeline.
+
+**Stop all sound**:
+Silences everything at once: stops the Transport and empties every Device.
+_Avoid_: Panic
 
 ### Tracks and clips
 
@@ -70,8 +106,18 @@ A piece of audio or notes that sits in a Slot or on the Timeline.
 An envelope inside a Grid clip that sets a parameter's Base Value while the clip plays.
 
 **Clip Modulation**:
-An envelope inside a clip that is a Modulation Source, offsetting a parameter while the clip plays.
+A Modulation Source of a track whose curve comes from the clip that plays. The mapping is the track's, the envelope each clip's.
 _Avoid_: Clip envelope (ambiguous between the two kinds)
+
+**Crossfade**:
+The span in which one audio clip fades out while the next fades in.
+
+**Consolidate**:
+To replace several clips of a track by one that sounds the same.
+
+**Export**:
+To render the Timeline into audio files.
+_Avoid_: Bounce, which is meant for single tracks
 
 **Tap Point**:
 A place in a track where its signal can be taken for use elsewhere: before its effects, after them, or after its strip.
@@ -112,10 +158,19 @@ A third-party Device in VST3, CLAP, AU or LV2 format.
 **Sandbox**:
 A separate process that runs plugins, so a crashing plugin cannot take the app down.
 
+**Clear sound**:
+Empties the Devices of one Chain of what still sounds in them, while its clip plays on.
+
 ### Modulation
 
 **Modulation Source**:
-Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV.
+Anything whose changing value can drive a parameter: a Modulator, Macro, Clip Modulation, MIDI or CV input, or the pitch, gate or velocity of a voice sent as CV. *Source* alone means the same.
+
+**Tag**:
+A letter and a number that name a Source wherever it is mapped, such as L1.
+
+**Patch view**:
+Shows Sources and Destinations as jacks and the mappings between them as cables.
 
 **Modulator**:
 A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random. It belongs to a Track, a Stack or the Project.
@@ -142,6 +197,22 @@ The Modulation Amount mode that adds to a Destination's Base Value. Several can 
 **Range**:
 The Modulation Amount mode that sets a Destination's Base Value absolutely, between a minimum and a maximum. A Destination has at most one.
 _Avoid_: Macro mapping (Range is not limited to Macros)
+
+**Automation**:
+The change of a parameter's Base Value over the time of the Timeline, written as Points.
+_Avoid_: Automation envelope
+
+**Lane**:
+The row under a track that holds the Automation of one Destination.
+
+**Point**:
+A place in a Lane or in an envelope of a clip, with a time and a value.
+
+**Take over**:
+To move by hand a control that a Range, Automation or Clip Automation drives. What drives it waits until the control is released.
+
+**Release**:
+Gives a control that was taken over back to what drives it.
 
 **Base Value**:
 The value of a parameter before Offset modulation, as set by its control, its automation, or a Range mapping.
