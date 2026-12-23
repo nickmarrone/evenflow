@@ -79,13 +79,15 @@ inline constexpr int row_gap = 2;
 class Rows {
 public:
     Rows() = default;
-    explicit Rows(std::vector<int> heights);
+    // `under` each there is room for what else belongs to it, its Lanes; none for no row, or
+    // one for each.
+    explicit Rows(std::vector<int> heights, const std::vector<int>& under = {});
 
     [[nodiscard]] std::size_t count() const noexcept { return heights_.size(); }
     [[nodiscard]] int y(std::size_t row) const { return starts_.at(row); }
     [[nodiscard]] int height(std::size_t row) const { return heights_.at(row); }
     [[nodiscard]] int content_height() const noexcept { return starts_.empty() ? 0 : starts_.back(); }
-    // The row under `offset`; a gap belongs to the row before it.
+    // The row under `offset`; a gap, and the room under a row, belong to the row before.
     [[nodiscard]] std::optional<std::size_t> at(int offset) const noexcept;
     friend bool operator==(const Rows&, const Rows&) = default;
 

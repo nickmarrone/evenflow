@@ -627,6 +627,9 @@ public:
         // What is known of it, for an effect's or a Modulator's setting: it may be a switch
         // or a list.
         const engine::EffectSetting* setting = nullptr;
+        // Its values, and the one that it is set to itself, in its own units.
+        engine::DestinationRange range{};
+        double own = 0.0;
     };
     // None if it is not there, or its range is not known, as while its plugin is not loaded.
     [[nodiscard]] std::optional<ControlView>
@@ -634,6 +637,9 @@ public:
     // The value of the Destination, in its own units, where its control shows `value`.
     [[nodiscard]] double own_value(const engine::ModulationDestination& destination,
                                    double value) const;
+    // And back.
+    [[nodiscard]] double control_value(const engine::ModulationDestination& destination,
+                                       double own) const;
     // Any setting of a Modulator, by its place in engine::modulator_settings(), in its own
     // units. A rate, a cycle or a length makes it go by that. Taken over while a Range
     // mapping drives it (MOD-24).

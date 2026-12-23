@@ -139,7 +139,8 @@ public:
           mixer_(mixer, grid, modulation_model_, scroll_),
           timeline_model_(session.editor(), engine, grid),
           timeline_editor_(session.editor(), grid, timeline_model_),
-          timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_,
+          lanes_model_(session, engine, modulation_model_),
+          timeline_(timeline_model_, timeline_editor_, grid, mixer, modulation_model_, lanes_model_,
                     [&audio] { return audio.settings().cv_outputs(); }),
           status_(engine, session, status),
           problems_(status),
@@ -312,6 +313,13 @@ public:
     {
         juce::PopupMenu menu;
         const juce::Component::SafePointer<MainView> self(this);
+        if (modulation.lane && modulation.destination) {
+            menu.addItem("Automation", [self, destination = *modulation.destination] {
+                if (self != nullptr) {
+                    self->show_lane(destination);
+                }
+            });
+        }
         for (const ControlModulation::From& from : modulation.sources) {
             juce::PopupMenu::Item item(juce::String(from.tag) + "  "
                                        + juce::String::fromUTF8(
@@ -437,9 +445,32 @@ public:
     {
         modulation_model_.release(destination);
     }
-    void add_perform_item(juce::PopupMenu& menu,
-                          const engine::ModulationDestination& destination) override
+    void show_lane(const engine::ModulationDestination& destination) override
     {
+        if (choices_.layout == WindowLayout::perform) {
+            grid_.show_message("Lanes are open in Build only.");
+            return;
+        }
+        if (const std::string refused = lanes_model_.show(destination); !refused.empty()) {
+            grid_.show_message(refused);
+            return;
+        }
+        if (!choices_.timeline || choices_.lower_fills) {
+            show_timeline(true);
+        }
+        timeline_.reveal_lane(destination);
+    }
+    void add_control_items(juce::PopupMenu& menu,
+                           const engine::ModulationDestination& destination) override
+    {
+        if (engine::can_be_automated(destination) && session_.project().has(destination)) {
+            menu.addItem("Show Automation",
+                         [self = juce::Component::SafePointer<MainView>(this), destination] {
+                             if (self != nullptr) {
+                                 self->show_lane(destination);
+                             }
+                         });
+        }
         const PerformModel::Choice choice = perform_model_.choice(destination);
         if (!choice.offered) {
             return;
@@ -941,6 +972,7 @@ private:
     MixerView mixer_;
     TimelineModel timeline_model_;
     TimelineEditor timeline_editor_;
+    LanesModel lanes_model_;
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;

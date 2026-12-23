@@ -114,6 +114,7 @@ enum class Mark : std::uint8_t {
     offset, // hatched, which nothing else is
     range, // a band with ends, and a hollow handle
     held, // a Range that waits while the control is taken over (MOD-24)
+    lane, // where a Lane has it, while that waits for the hand (UI-127)
 };
 struct SliderStyle {
     PartStyle groove;
@@ -121,6 +122,7 @@ struct SliderStyle {
     std::optional<PartStyle> mark;
     bool hatched = false;
     bool ends = false; // the mark has an end stop on both sides
+    bool place = false; // the mark is one place, and not a span
 };
 [[nodiscard]] SliderStyle slider(Mark mark, Source source, bool in_use = true) noexcept;
 // The frame around a control that a Source, waiting to be mapped, can move.

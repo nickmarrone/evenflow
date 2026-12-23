@@ -17,6 +17,7 @@ says "None:" and why.
 | --- | --- |
 | `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
 | `Chain`, `Source`, `Clip`, `Scene` | The lower area shows what is selected |
+| `Automation`, in the list of what moves a control; `Show Automation` | The list of what moves a control leads to its lane; Show Automation opens the lane of a control, whose sign leads there |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
@@ -189,6 +190,30 @@ says "None:" and why.
 | `Rows`, the scroll bar, and the wheel | In the smallest window four rows are in sight, and any is brought there |
 | `Time`, the scroll bar | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
+| `Lanes of Main and Returns`, the scroll bar, and the wheel | All lanes with automation are opened at once, each of its own height |
+
+## The points of a lane (`curve_view`)
+
+| Control | Test |
+| --- | --- |
+| `Points: <lane>`: a double-click on an empty place or a point, a drag of a point, of a line with Alt, and over an empty place | A lane is opened for any parameter of a track, and its points made with the mouse; Points are moved, bent, held, typed and deleted with the mouse |
+| `Points: <lane>`: the arrows, with Ctrl and Shift, Ctrl+Return, Delete, Ctrl+A | Points are made, moved and deleted with the keys |
+| `Hold`, `Straight Line`, `Type Position and Value...` with `Position of the point` and `Value of the point` | Points are moved, bent, held, typed and deleted with the mouse |
+| `Delete Point`, `Delete Points`, `Select All Points` | Points are made, moved and deleted with the keys |
+
+## The lanes of the Timeline (`lane_rows`)
+
+| Control | Test |
+| --- | --- |
+| `Points: <lane>` | A lane is opened for any parameter of a track, and its points made with the mouse |
+| `Lanes: <track>` | A lane is opened for any parameter of a track, and its points made with the mouse; All lanes with automation are opened at once, each of its own height |
+| `+ Lane` (`Add lane: <track>`) | A lane is opened for any parameter of a track, and its points made with the mouse |
+| `Show all with automation` | All lanes with automation are opened at once, each of its own height |
+| `Lane: <lane>`: a click, and its lower edge | Points are made, moved and deleted with the keys; All lanes with automation are opened at once, each of its own height |
+| `Close Lane` in its menu | All lanes with automation are opened at once, each of its own height |
+| `Close lane: <lane>` | Show Automation opens the lane of a control, whose sign leads there |
+| `Delete Automation` | Show Automation opens the lane of a control, whose sign leads there |
+| `Release` (`Release lane: <lane>`) | A lane says that it is held, rests or is driven |
 
 ## The detail area (`detail_area`)
 
@@ -241,6 +266,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `+ Device`; an Instrument's `Replace...` (`Choose`), its round switch (`Power`), and `Remove` in its menu (`Device menu`) | An Instrument is chosen, switched off, replaced and removed |
+| `Show Automation of <parameter>` in the menu of a plugin | The parameter last moved in a plugin's window has its lane opened from the card |
 | An Instrument's and an Effect's `A` and `B` (`State A`, `State B`), and `Copy to the other state` in its menu | A device is switched between its states A and B, which are made the same |
 | An Effect's round switch (`Power`), and `Move left`, `Move right`, `Remove` in its menu (`Device menu`); its `Caption` and `State` | Effects are added, moved, switched off and removed |
 | `Duplicate` in a card's menu; a card is dragged by its head | A card is dragged by its head, and copied from its menu |
@@ -381,6 +407,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Jack` | A cable is dragged from jack to jack, and its plug moved and pulled out |
+| `Automation`, the bent line | Show Automation opens the lane of a control, whose sign leads there |
 | `Moved by <tags>` | The tag at a control lists what moves it, and leads to each |
 | `Release <tag>` (`Release`, or the tag where there is no room) | What a Range sets is taken over by hand and released |
 | `Map here` | An LFO is mapped to the mixer, and the mappings are set |
@@ -487,6 +514,7 @@ It is there for the tests only.
 
 | Control | Test |
 | --- | --- |
+| `Show Automation` | Show Automation opens the lane of a control, whose sign leads there |
 | `Show in Perform` | Controls are chosen for Perform with a right-click, and played there |
 
 ## Any slider (`value_slider`)

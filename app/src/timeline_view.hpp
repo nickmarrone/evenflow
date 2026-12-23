@@ -3,11 +3,13 @@
 
 #include "carrying.hpp"
 #include "choice_box.hpp"
+#include "lane_rows.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
 #include "value_slider.hpp"
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/lanes_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
@@ -46,6 +48,8 @@ namespace evenflow::app {
 //     onto a row, and clips dragged over the switch above go to the Grid.
 //   - From an empty place in the upper part of a row a rectangle selects clips; the lower part
 //     of a row selects time, on clips too.
+//   - The bent line in a head opens the Lanes of the track under its row (LaneRows). Those of
+//     Main and the Returns stay at the bottom, while the rows scroll.
 //   - The lower edge of a head is dragged to make the row higher or lower.
 //   - The wheel goes up and down, with Shift along the time, and with Ctrl it zooms around
 //     the pointer.
@@ -64,7 +68,7 @@ class TimelineView final : public juce::Component,
                            private juce::ScrollBar::Listener {
 public:
     TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                 ModulationModel& modulation,
+                 ModulationModel& modulation, LanesModel& lanes,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
 
@@ -85,6 +89,8 @@ public:
     void zoom(double factor);
     // Brings the row of the track into sight.
     void reveal(std::size_t track);
+    // The same for an open Lane, which the keys go to.
+    void reveal_lane(const engine::ModulationDestination& destination);
     // The positions of the tracks whose rows are in sight, the first and the last.
     [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> in_sight() const;
     void rename(engine::TrackId track);
@@ -139,6 +145,9 @@ private:
     void set_scroll(int y);
     void time_moved();
     void place_rows();
+    void place_lanes();
+    void set_pinned_scroll(int y);
+    [[nodiscard]] LaneRows::Surroundings lane_surroundings();
     void place_line();
     void place_time_bar();
     void set_taller(std::optional<engine::TrackId> track, int taller);
@@ -158,12 +167,14 @@ private:
     GridModel& grid_;
     MixerModel& mixer_;
     ModulationModel& modulation_;
+    LanesModel& lanes_model_;
     std::function<std::vector<engine::CvOutput>()> cv_outputs_;
     TimelineLook look_;
     timeline_layout::Sizes sizes_ = timeline_layout::build_sizes;
     std::vector<Row> rows_;
     timeline_layout::Rows heights_;
     int scroll_y_ = 0;
+    int pinned_y_ = 0; // so far are the Lanes without a row scrolled
     TimelineModel::Now now_;
     bool waits_ = false; // Follow does, for the user looks elsewhere
     double moved_by_hand_ = 0.0; // when the view last was, in ms
@@ -174,6 +185,11 @@ private:
     juce::Component heads_clip_;
     std::unique_ptr<Heads> heads_;
     std::unique_ptr<Clips> clips_;
+    juce::Component pinned_heads_clip_; // the Lanes of Main and the Returns, at the bottom
+    juce::Component pinned_heads_;
+    juce::Component pinned_curves_clip_;
+    juce::Component pinned_curves_;
+    std::unique_ptr<LaneRows> lanes_; // in the components before
     std::unique_ptr<PositionLine> line_;
     juce::TextButton loop_{"Loop"};
     juce::TextButton follow_{"Follow"};
@@ -183,6 +199,7 @@ private:
     ChoiceBox step_;
     juce::ScrollBar time_bar_{false};
     juce::ScrollBar rows_bar_{true};
+    juce::ScrollBar pinned_bar_{true};
     std::unique_ptr<juce::TextEditor> editor_;
     engine::TrackId renaming_{};
 };

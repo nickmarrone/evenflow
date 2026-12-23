@@ -48,7 +48,7 @@ void ValueSlider::mouseDown(const juce::MouseEvent& event)
                              }
                          });
         }
-        add_perform_item(menu);
+        add_control_items(menu);
         if (menu.getNumItems() > 0) {
             menu.showMenuAsync(
                 juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());

@@ -25,6 +25,8 @@ enum class Weight { regular, semi_bold, bold };
 [[nodiscard]] juce::Typeface::Ptr typeface(Weight weight);
 [[nodiscard]] float width_of(const juce::String& text, const juce::Font& font);
 
+// The sign of automation: a line that rises in a bend.
+void paint_bent_line(juce::Graphics& g, juce::Rectangle<float> area, engine::Colour colour);
 // The fill and the outline, within `area`.
 void paint_shape(juce::Graphics& g, juce::Rectangle<float> area, const look::PartStyle& style,
                  float corner = 3.0F);

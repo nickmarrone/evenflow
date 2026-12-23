@@ -74,7 +74,7 @@ bool SourceTag::show(const ControlModulation& modulation)
     const auto* const guide = SourceGuide::current();
     const bool jack = guide != nullptr && modulation.destination && guide->shows_jacks(*this);
     if (jack == jack_ && modulation.sources == modulation_.sources && modulation.held == modulation_.held
-        && modulation.automated == modulation_.automated
+        && modulation.automated == modulation_.automated && modulation.lane == modulation_.lane
         && modulation.destination == modulation_.destination) {
         return false;
     }
@@ -83,14 +83,20 @@ bool SourceTag::show(const ControlModulation& modulation)
     jack_ = jack;
     const bool to_lane = held() && modulation.automated;
     if (modulation.sources.empty() && !to_lane) {
-        setTitle("Jack");
-        setVisible(jack);
-        return (jack ? wanted_width() : 0) != before;
+        show(look::Source::note, {}, 0);
+        setTitle(modulation.lane ? "Automation" : "Jack");
+        setTooltip(modulation.lane ? "This has automation; click for its lane" : list_tip);
+        setVisible(jack || modulation.lane);
+        return (isVisible() ? wanted_width() : 0) != before;
     }
-    juce::String title = "Moved by";
+    juce::StringArray by;
+    if (modulation.lane) {
+        by.add("automation");
+    }
     for (const ControlModulation::From& from : modulation.sources) {
-        title << (&from == &modulation.sources.front() ? " " : ", ") << juce::String(from.tag);
+        by.add(juce::String(from.tag));
     }
+    juce::String title = "Moved by " + by.joinIntoString(", ");
     if (held()) {
         title = "Release "
                 + juce::String(to_lane ? "automation" : modulation.sources.front().tag);
@@ -134,7 +140,11 @@ int SourceTag::wanted_width() const
     if (held()) {
         return juce::roundToInt(parts::width_of(release_text(), tag_font())) + 8;
     }
-    const float more = more_ > 0 ? parts::width_of(more_text(), tag_font()) + 3.0F : 0.0F;
+    if (tag_.isEmpty()) {
+        return sign_width;
+    }
+    const float more = (more_ > 0 ? parts::width_of(more_text(), tag_font()) + 3.0F : 0.0F)
+                       + (modulation_.lane ? static_cast<float>(sign_width) : 0.0F);
     return juce::roundToInt(parts::width_of(tag_, tag_font()) + more) + 4;
 }
 
@@ -150,9 +160,19 @@ void SourceTag::paintButton(juce::Graphics& g, bool over, bool)
         const auto field = area.withSizeKeepingCentre(area.getWidth(), std::min(area.getHeight(), 18.0F));
         g.setColour(parts::to_juce(over ? look::muted : look::ink));
         g.fillRoundedRectangle(field, 3.0F);
+        if (small_ && modulation_.automated) { // no room for the word
+            parts::paint_bent_line(g, field.withSizeKeepingCentre(11.0F, 8.0F),
+                                   look::ink_on_light);
+            return;
+        }
         g.setColour(parts::to_juce(look::ink_on_light));
         g.drawText(release_text(), field, juce::Justification::centred, false);
         return;
+    }
+    if (modulation_.lane) {
+        const auto sign = area.removeFromLeft(static_cast<float>(sign_width));
+        parts::paint_bent_line(g, sign.withSizeKeepingCentre(11.0F, 8.0F),
+                               over || modulation_.automated ? look::ink : look::muted);
     }
     g.setColour(parts::to_juce(over ? look::ink : look::source_colour(kind_)));
     g.drawText(tag_, area.removeFromLeft(parts::width_of(tag_, font) + 1.0F),
@@ -167,6 +187,13 @@ void SourceTag::clicked()
         if (held() && modulation_.destination) {
             const engine::ModulationDestination destination = *modulation_.destination;
             guide->release(destination);
+            return;
+        }
+        if (modulation_.lane && modulation_.destination
+            && (modulation_.sources.empty()
+                || (isMouseOver() && getMouseXYRelative().x < sign_width))) {
+            const engine::ModulationDestination destination = *modulation_.destination;
+            guide->show_lane(destination);
             return;
         }
         guide->list_sources(*this, modulation_);

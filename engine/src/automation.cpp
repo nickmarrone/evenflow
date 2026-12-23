@@ -3,7 +3,9 @@
 #include <evenflow/engine/automation.hpp>
 
 #include <evenflow/engine/destination_kinds.hpp>
+#include <evenflow/engine/lfo.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <variant>
 
@@ -12,6 +14,30 @@ namespace evenflow::engine {
 bool can_be_automated(const ModulationDestination& destination) noexcept
 {
     return !std::holds_alternative<VoicePitchDestination>(destination);
+}
+
+bool holds_after(const AutomationPoint& point, const DestinationRange& range) noexcept
+{
+    return point.hold || range.steps > 1;
+}
+
+double travel_at(const AutomationPoints& points, const DestinationRange& range, Tick tick) noexcept
+{
+    const auto travel = [&range](const AutomationPoint& point) {
+        return std::clamp(range.travel_of_setting(point.value), 0.0, 1.0);
+    };
+    const auto next = std::ranges::upper_bound(points, tick, {}, &AutomationPoint::tick);
+    if (next == points.begin()) {
+        return travel(points.front());
+    }
+    const AutomationPoint& from = *(next - 1);
+    const double start = travel(from);
+    if (next == points.end() || holds_after(from, range)) {
+        return start;
+    }
+    const double part = static_cast<double>(tick - from.tick)
+                        / static_cast<double>(next->tick - from.tick);
+    return start + bent(part, from.curve) * (travel(*next) - start);
 }
 
 std::optional<std::string> points_refusal(const Project& project,

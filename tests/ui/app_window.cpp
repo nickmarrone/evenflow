@@ -68,7 +68,7 @@ constexpr std::string_view roles[] = {"block", "next change", "next action", "st
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
     "notes", "lane", "velocity", "wave", "marker", "anchor",
     "jack", "cable", "away", "still sounding", "clip", "ruler", "loop", "loop start", "loop end",
-    "mark", "timeline", "time selection", "landing", "fade"};
+    "mark", "timeline", "time selection", "landing", "fade", "point", "hand"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -626,10 +626,10 @@ void AppWindow::click_at(const Path& path, Point offset, const std::string& held
     click_point({target.x + offset.x, target.y + offset.y}, Button::left, 1, held);
 }
 
-void AppWindow::double_click_at(const Path& path, Point offset)
+void AppWindow::double_click_at(const Path& path, Point offset, const std::string& held)
 {
     const Part target = ready(path);
-    click_point({target.x + offset.x, target.y + offset.y}, Button::left, 2, {});
+    click_point({target.x + offset.x, target.y + offset.y}, Button::left, 2, held);
 }
 
 void AppWindow::right_click_at(const Path& path, Point offset)

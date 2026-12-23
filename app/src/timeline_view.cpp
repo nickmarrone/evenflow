@@ -313,6 +313,7 @@ public:
     struct Head {
         explicit Head(engine::TrackId of) : track(of), level(true) {}
         BackButton back{"Back"};
+        LanesButton lanes;
         GridModel::Side side{};
         engine::TrackId track;
         LevelControls level;
@@ -353,6 +354,11 @@ public:
                 }
             };
             addChildComponent(head.back);
+            head.lanes.onClick = [this, track = row.track] {
+                owner_.lanes_model_.switch_track(track);
+                owner_.place_rows();
+            };
+            addChildComponent(head.lanes);
         }
         all_ = std::move(heads);
     }
@@ -371,8 +377,12 @@ public:
             head.level.name(owner_.rows_[n].name);
             auto side = owner_.grid_.side(*at);
             head.back.show(owner_.rows_[n].name, side, owner_.large());
-            if (side != head.side) {
+            const int before = head.lanes.wanted_width();
+            head.lanes.show(owner_.rows_[n].name, owner_.lanes_model_.automated(head.track),
+                            owner_.lanes_model_.unfolded(head.track));
+            if (side != head.side || before != head.lanes.wanted_width()) {
                 head.side = std::move(side);
+                place_lanes_button(n);
                 repaint(bounds_of(n));
             }
             tagged |= head.level.show(owner_.mixer_.strip(*at), owner_.mixer_.track_meter(*at),
@@ -411,6 +421,8 @@ public:
             level.place_buttons(mute, solo);
             all_[n]->back.setBounds(solo.getRight() + 6, solo.getY(),
                                     getWidth() - solo.getRight() - 10, tall);
+            all_[n]->lanes.setVisible(!large); // Perform has none (UI-131)
+            place_lanes_button(n);
         }
     }
 
@@ -544,6 +556,13 @@ public:
     }
 
 private:
+    // Under the name.
+    void place_lanes_button(std::size_t n)
+    {
+        const auto name = name_bounds(n);
+        all_[n]->lanes.setBounds(name.getX() + 4, name.getBottom() + 2,
+                                 all_[n]->lanes.wanted_width(), 20);
+    }
     [[nodiscard]] int name_width() const { return owner_.large() ? 130 : 112; }
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t n) const
     {
@@ -562,7 +581,8 @@ private:
     [[nodiscard]] std::optional<std::size_t> edge_at(juce::Point<int> at) const
     {
         const auto row = row_at(at.y);
-        return row && at.y >= bounds_of(*row).getBottom() - edge_reach / 2 ? row : std::nullopt;
+        const int below = row ? at.y - bounds_of(*row).getBottom() : 0;
+        return row && below >= -edge_reach / 2 && below < layout::row_gap ? row : std::nullopt;
     }
     [[nodiscard]] static juce::String volts_text(const TimelineModel::Voltage& voltage)
     {
@@ -575,7 +595,9 @@ private:
             return;
         }
         const std::string& plays = all_[n]->side.plays;
-        auto area = name_bounds(n).translated(0, name_bounds(n).getHeight()).withTrimmedLeft(8);
+        auto area = name_bounds(n)
+                        .translated(0, name_bounds(n).getHeight())
+                        .withTrimmedLeft(owner_.large() ? 8 : 8 + all_[n]->lanes.wanted_width());
         g.setColour(parts::to_juce(plays.empty() ? look::muted : look::ink));
         g.setFont(parts::font(owner_.large() ? 15.0F : look::usual_text));
         if (plays.empty()) {
@@ -1456,10 +1478,10 @@ public:
 // ---- The view ----------------------------------------------------------------------------
 
 TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                           ModulationModel& modulation,
+                           ModulationModel& modulation, LanesModel& lanes,
                            std::function<std::vector<engine::CvOutput>()> cv_outputs)
     : model_(model), edits_(edits), grid_(grid), mixer_(mixer), modulation_(modulation),
-      cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
+      lanes_model_(lanes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
       ruler_(std::make_unique<Ruler>(*this)), heads_(std::make_unique<Heads>(*this)),
       clips_(std::make_unique<Clips>(*this)), line_(std::make_unique<PositionLine>()),
       row_height_(row_height_control())
@@ -1517,7 +1539,8 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     };
     time_bar_.setTitle("Time");
     rows_bar_.setTitle("Rows");
-    for (juce::ScrollBar* const bar : {&time_bar_, &rows_bar_}) {
+    pinned_bar_.setTitle("Lanes of Main and Returns");
+    for (juce::ScrollBar* const bar : {&time_bar_, &rows_bar_, &pinned_bar_}) {
         bar->setAutoHide(false);
         bar->addListener(this);
         addAndMakeVisible(*bar);
@@ -1528,6 +1551,11 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
         addAndMakeVisible(part);
     }
     heads_clip_.addAndMakeVisible(*heads_);
+    addAndMakeVisible(pinned_heads_clip_);
+    addAndMakeVisible(pinned_curves_clip_);
+    pinned_heads_clip_.addAndMakeVisible(pinned_heads_);
+    pinned_curves_clip_.addAndMakeVisible(pinned_curves_);
+    lanes_ = std::make_unique<LaneRows>(lanes_model_, lane_surroundings());
     addChildComponent(*line_);
     sync_rows();
     startTimerHz(refreshes_per_second);
@@ -1577,6 +1605,7 @@ void TimelineView::show_layout(WindowLayout wanted)
         wanted == WindowLayout::perform ? layout::perform_sizes : layout::build_sizes;
     if (sizes != sizes_) {
         sizes_ = sizes;
+        heads_->show_state();
         resized();
         repaint();
     }
@@ -1621,9 +1650,22 @@ void TimelineView::resized()
     const int top = sizes_.rows_y();
     const int bottom = std::max(top, getHeight() - bar_room);
     ruler_->setBounds(time_x, 0, wide, top);
-    heads_clip_.setBounds(0, top, sizes_.head_width, bottom - top);
-    clips_->setBounds(time_x, top, wide, bottom - top);
-    rows_bar_.setBounds(time_x + wide + (bar_room - bar_width) / 2, top, bar_width, bottom - top);
+    // Those without a row have as much as they need, up to half of it all; then they scroll.
+    const int all_pinned = large() ? 0 : lanes_->room_without_row();
+    const int pinned = std::min(all_pinned, (bottom - top) / 2);
+    const int rows_end = bottom - pinned;
+    const int bar_x = time_x + wide + (bar_room - bar_width) / 2;
+    heads_clip_.setBounds(0, top, sizes_.head_width, rows_end - top);
+    clips_->setBounds(time_x, top, wide, rows_end - top);
+    rows_bar_.setBounds(bar_x, top, bar_width, rows_end - top);
+    pinned_heads_clip_.setBounds(0, rows_end, sizes_.head_width, pinned);
+    pinned_curves_clip_.setBounds(time_x, rows_end, wide, pinned);
+    pinned_bar_.setBounds(bar_x, rows_end, bar_width, pinned);
+    pinned_heads_.setSize(sizes_.head_width, all_pinned);
+    pinned_curves_.setSize(wide, all_pinned);
+    pinned_bar_.setRangeLimits(0.0, std::max(all_pinned, 1), juce::dontSendNotification);
+    pinned_bar_.setVisible(all_pinned > pinned);
+    set_pinned_scroll(pinned_y_);
     time_bar_.setBounds(time_x, bottom + (bar_room - bar_width) / 2, wide, bar_width);
     row_height_.setBounds(72, bottom, 60, bar_room);
     step_.setBounds(178, bottom + 1, 96, bar_room - 2);
@@ -1679,17 +1721,24 @@ void TimelineView::sync_rows()
 
 void TimelineView::place_rows()
 {
+    if (!large() && lanes_->room_without_row() != pinned_heads_.getHeight()) {
+        resized(); // which comes back here
+        return;
+    }
     std::vector<int> heights;
+    std::vector<int> under;
     for (const Row& row : rows_) {
+        under.push_back(large() ? 0 : lanes_->room_under(row.track));
         heights.push_back(std::min(sizes_.row_height + look_.taller_of(static_cast<std::uint64_t>(row.track)),
                                    layout::most_row_height));
     }
-    heights_ = layout::Rows(std::move(heights));
+    heights_ = layout::Rows(std::move(heights), under);
     heads_->setSize(sizes_.head_width, std::max(heights_.content_height(), 1));
     heads_->place();
     heads_->repaint();
     clips_->repaint();
     set_scroll(scroll_y_);
+    place_lanes();
     if (editor_) {
         finish_rename(false);
     }
@@ -1705,6 +1754,86 @@ void TimelineView::set_scroll(int y)
     rows_bar_.setCurrentRange(scroll_y_, seen, juce::dontSendNotification);
     rows_bar_.setVisible(all > seen);
     clips_->repaint();
+    place_lanes();
+}
+
+void TimelineView::set_pinned_scroll(int y)
+{
+    const int seen = pinned_heads_clip_.getHeight();
+    pinned_y_ = std::clamp(y, 0, std::max(0, pinned_heads_.getHeight() - seen));
+    pinned_heads_.setTopLeftPosition(0, -pinned_y_);
+    pinned_curves_.setTopLeftPosition(0, -pinned_y_);
+    pinned_bar_.setCurrentRange(pinned_y_, seen, juce::dontSendNotification);
+}
+
+// ---- The Lanes ---------------------------------------------------------------------------
+
+LaneRows::Surroundings TimelineView::lane_surroundings()
+{
+    const auto position_of = [this](engine::TrackId track) { return grid_.track_position(track); };
+    return {.time = {.sight = [this] { return look_.sight; },
+                     .marks = [this] { return marks(); },
+                     .snapped = [this](Tick tick) { return edits_.snapped(tick, look_.sight); },
+                     .step = [this] { return edits_.step(look_.sight); },
+                     .position_text =
+                         [this](Tick tick) {
+                             return clip_region::format_position(tick, now_.signature);
+                         },
+                     .position_of =
+                         [this](const std::string& text) {
+                             return clip_region::parse_position(text, now_.signature);
+                         },
+                     .value_text = {},
+                     .value_of = {},
+                     .keep = {},
+                     .go_along =
+                         [this](int by) { set_sight(layout::scrolled(look_.sight, by), true); },
+                     .say = {}},
+            .say = [this](const std::string& refused) { say(refused); },
+            .name_of =
+                [this, position_of](engine::TrackId track) {
+                    const auto at = position_of(track);
+                    return at ? utf8(grid_.track_name(*at)) : juce::String("Main");
+                },
+            .colour_of =
+                [this, position_of](engine::TrackId track) {
+                    const auto at = position_of(track);
+                    return parts::to_juce(at ? grid_.track_colour(*at).value_or(look::muted)
+                                             : look::muted);
+                },
+            .changed = [this] { place_rows(); }};
+}
+
+void TimelineView::place_lanes()
+{
+    std::vector<LaneRows::Place> places;
+    if (!large()) {
+        for (std::size_t n = 0; n < rows_.size() && n < heights_.count(); ++n) {
+            const int y = heights_.y(n) + heights_.height(n) + layout::row_gap;
+            places.push_back({.track = rows_[n].track, .heads_y = y, .curves_y = y - scroll_y_});
+        }
+        places.push_back({});
+    }
+    lanes_->place(places, *heads_, *clips_, pinned_heads_, pinned_curves_);
+}
+
+void TimelineView::reveal_lane(const engine::ModulationDestination& destination)
+{
+    sync_rows();
+    place_rows();
+    auto* const head = lanes_->head_of(destination);
+    if (head == nullptr) {
+        return;
+    }
+    const auto show = [head](int from, int seen) {
+        return std::clamp(from, head->getBottom() - seen, std::max(head->getY(), 0));
+    };
+    if (head->getParentComponent() == &pinned_heads_) {
+        set_pinned_scroll(show(pinned_y_, pinned_heads_clip_.getHeight()));
+    } else {
+        set_scroll(show(scroll_y_, clips_->getHeight()));
+    }
+    lanes_->focus_on(destination);
 }
 
 void TimelineView::reveal(std::size_t track)
@@ -1782,6 +1911,7 @@ void TimelineView::time_moved()
     place_line();
     ruler_->repaint();
     clips_->repaint();
+    lanes_->repaint_curves();
 }
 
 void TimelineView::place_time_bar()
@@ -1800,7 +1930,7 @@ void TimelineView::place_line()
     if (shown) {
         const int top = sizes_.rows_y() - 6;
         line_->setBounds(clips_->getX() + static_cast<int>(std::lround(x)) - line_width / 2, top,
-                         line_width, clips_->getBottom() - top);
+                         line_width, pinned_curves_clip_.getBottom() - top);
     }
 }
 
@@ -1846,6 +1976,11 @@ void TimelineView::mouseWheelMove(const juce::MouseEvent& event,
     } else if (event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY)) {
         const float along = wheel.deltaX != 0.0F ? wheel.deltaX : wheel.deltaY;
         set_sight(layout::scrolled(look_.sight, static_cast<double>(-along * pixels_per_wheel_unit)), true);
+    } else if (pinned_heads_clip_.contains(event.getEventRelativeTo(&pinned_heads_clip_).getPosition())
+               || pinned_curves_clip_.contains(
+                   event.getEventRelativeTo(&pinned_curves_clip_).getPosition())) {
+        set_pinned_scroll(pinned_y_
+                          - static_cast<int>(std::lround(wheel.deltaY * pixels_per_wheel_unit)));
     } else {
         set_scroll(scroll_y_
                    - static_cast<int>(std::lround(wheel.deltaY * pixels_per_wheel_unit)));
@@ -1856,6 +1991,8 @@ void TimelineView::scrollBarMoved(juce::ScrollBar* bar, double new_start)
 {
     if (bar == &rows_bar_) {
         set_scroll(static_cast<int>(std::lround(new_start)));
+    } else if (bar == &pinned_bar_) {
+        set_pinned_scroll(static_cast<int>(std::lround(new_start)));
     } else {
         set_sight({.first = new_start, .zoom = look_.sight.zoom}, true);
     }
@@ -2023,6 +2160,9 @@ void TimelineView::timerCallback()
     show_state();
     heads_->show_state();
     clips_->repaint_changed();
+    if (lanes_->show_state()) {
+        place_rows(); // undone, or a parameter has gone
+    }
 }
 
 } // namespace evenflow::app
