@@ -75,7 +75,7 @@ TEST_CASE("An Effect Stack is added with one Layer, whose chain is then shown",
 }
 
 TEST_CASE("Devices added in a Layer go in its chain, and nested Stacks show their path",
-          "[app][STK-3][UI-32]")
+          "[app][STK-3][UI-32][UI-84]")
 {
     Rig rig;
     REQUIRE(rig.chain.add_effect_stack(rig.view().target).empty());
@@ -100,6 +100,9 @@ TEST_CASE("Devices added in a Layer go in its chain, and nested Stacks show thei
     CHECK(view.path[1].name == "Effect Stack: Layer 1");
     CHECK(view.path[2].name == "Effect Stack: Layer 1");
     CHECK(view.path[1].layer == first.layer);
+    CHECK(view.path[0].stack.empty());
+    CHECK(view.path[2].stack == "Effect Stack");
+    CHECK(view.path[2].layer_name == "Layer 1");
 
     rig.chain.show_layer(view.path[1].layer);
     view = rig.view();

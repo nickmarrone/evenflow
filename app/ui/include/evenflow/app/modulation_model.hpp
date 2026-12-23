@@ -556,6 +556,9 @@ public:
     // Those that a track's strip shows: of the first Stack in its chain, the ones that
     // move something.
     [[nodiscard]] std::vector<MacroView> strip_macros(engine::TrackId track) const;
+    // All those of one Stack, in order (UI-84); none if the track has no such Stack.
+    [[nodiscard]] std::vector<MacroView> macros_of(engine::TrackId track,
+                                                   engine::DeviceId stack) const;
     // In percent, reset to `default_value`.
     [[nodiscard]] static ControlSpec macro_control(double default_value = 0.0);
     // Refused while a Range mapping drives it (MOD-5).

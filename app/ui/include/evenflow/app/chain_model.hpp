@@ -326,8 +326,10 @@ public:
     // A step of the path to the chain shown: the track, then each Stack with the
     // Layer of it that leads on. Showing `layer` (none for the track) goes back there.
     struct PathStep {
-        std::string name;
+        std::string name; // both, for a Stack: "Effect Stack: Layer 1"
         engine::LayerId layer{};
+        std::string stack = {}; // empty for the track
+        std::string layer_name = {};
     };
 
     // What a MIDI Track plays live, and when (TRK-10, TRK-11).

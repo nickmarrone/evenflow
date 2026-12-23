@@ -2295,6 +2295,24 @@ std::vector<ModulationModel::MacroView> ModulationModel::strip_macros(engine::Tr
     return macros;
 }
 
+std::vector<ModulationModel::MacroView> ModulationModel::macros_of(engine::TrackId id,
+                                                                   engine::DeviceId stack_id) const
+{
+    std::vector<MacroView> macros;
+    const engine::Track* const track = track_of(session_.project(), id);
+    if (track == nullptr) {
+        return macros;
+    }
+    for (const engine::StackDevice* const stack : track->devices_of<engine::StackDevice>()) {
+        if (stack->id == stack_id) {
+            for (std::size_t n = 0; n < stack->macros.size(); ++n) {
+                macros.push_back(macro_view(*track, *stack, n));
+            }
+        }
+    }
+    return macros;
+}
+
 ControlSpec ModulationModel::macro_control(double default_value)
 {
     return {.min = 0.0,
