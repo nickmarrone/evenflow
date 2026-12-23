@@ -386,6 +386,7 @@ says "None:" and why.
 | `LFO name`, `On`, `Colour` (`Default` and the colours), `Duplicate` (`With Its Mappings`, `Without Mappings`), `Move to` (the owners) | A Modulator is named, coloured, switched off, duplicated and moved |
 | `Presets` | A Modulator's settings are saved as a preset and loaded onto another |
 | `About this Source` | None: only a line of text |
+| `Clip Modulation` in the menu of `+ Source` | Clip Modulation is added to a track, set and mapped |
 
 ## The settings of a Source (`source_settings`)
 
