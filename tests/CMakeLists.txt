@@ -24,6 +24,7 @@ add_executable(evenflow_tests
     app/presets_model_test.cpp
     app/macro_model_test.cpp
     app/perform_model_test.cpp
+    app/still_sounding_test.cpp
     app/stack_modulator_model_test.cpp
     app/clip_model_test.cpp
     app/clip_region_test.cpp

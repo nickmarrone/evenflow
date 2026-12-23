@@ -22,6 +22,7 @@ constexpr int field_height = 24;
 constexpr int button_height = 26;
 constexpr int large_button_height = 46;
 constexpr int names_width = 80;
+constexpr int small_change_height = 76; // over what still sounds
 constexpr int rows = 2 + NextActionEditor::wide_rows;
 
 } // namespace
@@ -93,8 +94,20 @@ void NextPanel::show_large(bool large)
     }
 }
 
+void NextPanel::list_sounding(PerformModel& model)
+{
+    sounding_ = std::make_unique<SoundingList>(model);
+    sounding_->setTitle("Still sounding");
+    sounding_->on_message = [this](const std::string& message) { told(message); };
+    addChildComponent(*sounding_);
+    resized();
+}
+
 juce::Rectangle<int> NextPanel::change_bounds() const
 {
+    if (lists_sounding()) {
+        return getLocalBounds().withHeight(small_change_height);
+    }
     return large_ ? getLocalBounds().withTrimmedBottom(large_button_height + margin)
                   : getLocalBounds().withHeight(change_height);
 }
@@ -107,6 +120,13 @@ bool NextPanel::room_for_clip() const
 
 void NextPanel::show_state()
 {
+    if (large_ && sounding_ != nullptr) {
+        sounding_->refresh();
+    }
+    if (sounding_ != nullptr && sounding_->isVisible() != (large_ && !sounding_->empty())) {
+        sounding_->setVisible(!sounding_->isVisible());
+        repaint(); // the change gives it room, or takes it back
+    }
     auto next = grid_.next_change();
     if (next != next_) {
         next_ = std::move(next);
@@ -153,6 +173,12 @@ void NextPanel::resized()
     stop_all_.setBounds(buttons.removeFromLeft(wide));
     buttons.removeFromLeft(8);
     cancel_.setBounds(buttons.removeFromLeft(wide));
+    if (sounding_ != nullptr) {
+        sounding_->setBounds(getLocalBounds()
+                                 .withTrimmedTop(small_change_height)
+                                 .withBottom(getHeight() - high - margin - 4)
+                                 .reduced(6, 0));
+    }
     area.removeFromTop(change_height + title_height);
     area.setWidth(std::min(area.getWidth(), 300));
     const auto next_row = [&area] { return area.removeFromTop(row).withHeight(field_height); };
@@ -216,6 +242,15 @@ void NextPanel::paint(juce::Graphics& g)
     g.drawText("the selected clip", title, juce::Justification::centredLeft, true);
 }
 
+juce::String NextPanel::next_track() const
+{
+    const juce::String track =
+        next_->track < grid_.track_count() ? utf8(grid_.track_name(next_->track)) : juce::String();
+    return track + (next_->others > 0
+                        ? " and " + juce::String(static_cast<int>(next_->others)) + " more"
+                        : juce::String());
+}
+
 void NextPanel::paint_large(juce::Graphics& g) const
 {
     auto area = change_bounds().reduced(margin + 2, 0);
@@ -228,17 +263,29 @@ void NextPanel::paint_large(juce::Graphics& g) const
         }
     };
     using enum parts::Weight;
+    if (lists_sounding() && next_) {
+        area.removeFromTop(10);
+        g.setFont(parts::font(14.0F));
+        g.setColour(parts::to_juce(look::muted));
+        g.drawText("Next", area.removeFromTop(16), juce::Justification::centredLeft, false);
+        const auto left = utf8(next_->left);
+        const auto large = parts::font(44.0F, bold);
+        g.setFont(large);
+        g.setColour(parts::to_juce(look::ink));
+        g.drawText(left,
+                   area.removeFromLeft(std::max(116, juce::roundToInt(parts::width_of(left, large)) + 14)),
+                   juce::Justification::centredLeft, false);
+        area.removeFromTop(4);
+        line(next_track(), 21, 18.0F, semi_bold, look::ink);
+        line("then " + utf8(next_->coming), 21, 16.0F, regular, look::ink);
+        return;
+    }
     line(next_ ? "Next" : "Nothing waits", 30, 16.0F, regular, look::muted);
     if (!next_) {
         return;
     }
     line(utf8(next_->left), 72, 72.0F, bold, look::ink);
-    const juce::String track =
-        next_->track < grid_.track_count() ? utf8(grid_.track_name(next_->track)) : juce::String();
-    line(track + (next_->others > 0
-                      ? " and " + juce::String(static_cast<int>(next_->others)) + " more"
-                      : juce::String()),
-         30, 22.0F, semi_bold, look::ink);
+    line(next_track(), 30, 22.0F, semi_bold, look::ink);
     if (!next_->playing.empty()) {
         line(utf8(next_->playing), 25, 18.0F, regular, look::muted);
     }

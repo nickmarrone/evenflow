@@ -199,6 +199,7 @@ if(EVENFLOW_WITH_JACK)
         src/source_displays.cpp
         src/source_settings.cpp
         src/perform_view.cpp
+        src/sounding_list.cpp
         src/source_tags.cpp
     )
     target_link_libraries(evenflow_app PRIVATE

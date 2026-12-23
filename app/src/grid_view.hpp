@@ -75,6 +75,8 @@ public:
 
     // Large in Perform (UI-100), as the strips under it.
     void show_layout(WindowLayout layout);
+    // Where *Still sounding* in Perform looks (UI-105).
+    void list_sounding(PerformModel& model) { next_.list_sounding(model); }
 
     void paint(juce::Graphics& g) override;
     void resized() override;

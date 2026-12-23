@@ -112,6 +112,13 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Launch mode`, `Launch quantization`, `Next Action`, `Stop all clips`, `Cancel waiting` | The next change is shown, with how the selected clip is launched |
+| `Still sounding` in Perform | What still sounds is listed in Perform, and cleared there |
+
+## What still sounds (`sounding_list`)
+
+| Control | Test |
+| --- | --- |
+| A row (`<track>`), `Clear sound of <track>` (`Clear`) | What still sounds is listed in Perform, and cleared there |
 
 ## The mixer (`mixer_view`)
 

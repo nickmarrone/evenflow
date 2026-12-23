@@ -310,6 +310,143 @@ std::string PerformModel::clear_sound()
                : std::string("The sound could not be cleared.");
 }
 
+namespace {
+
+// Whether anything of `from` can be heard through `into`.
+bool goes_into(const engine::Track& from, const engine::Track& into)
+{
+    using Kind = engine::AudioOutput::Kind;
+    if (into.audio_input.track == from.id) {
+        return true;
+    }
+    if (from.audio_output.kind == Kind::track ? from.audio_output.track == into.id
+                                              : from.audio_output.kind == Kind::main_or_group
+                                                    && from.group == into.id) {
+        return true;
+    }
+    return std::ranges::any_of(from.sends, [&](const engine::Send& send) {
+        return send.to == into.id && std::isfinite(send.level_db);
+    });
+}
+
+} // namespace
+
+bool PerformModel::is_fed(const engine::Track& track) const
+{
+    const std::vector<engine::Track>& tracks = session_.project().tracks();
+    if (track.id == engine::main_track) {
+        return std::ranges::any_of(tracks, [this](const engine::Track& each) {
+            return engine_.playback(each.id).clip || mixer_.sounds(each.id);
+        });
+    }
+    if (engine_.playback(track.id).clip) {
+        return true;
+    }
+    // Back along the ways into it, each track once: they can go in a loop.
+    std::vector<const engine::Track*> into{&track};
+    for (std::size_t n = 0; n < into.size(); ++n) {
+        for (const engine::Track& from : tracks) {
+            if (std::ranges::find(into, &from) != into.end() || from.id == track.id
+                || !goes_into(from, *into[n])) {
+                continue;
+            }
+            if (engine_.playback(from.id).clip || mixer_.sounds(from.id)) {
+                return true;
+            }
+            into.push_back(&from);
+        }
+    }
+    return false;
+}
+
+void PerformModel::list_devices(const engine::Track& track, std::vector<Still>& into) const
+{
+    const auto now = [this](engine::DeviceId device, std::size_t setting) {
+        const auto control =
+            modulation_.control(engine::EffectSettingDestination{device, setting});
+        return control ? control->modulation.now.value_or(control->value) : 0.0;
+    };
+    for (const engine::EffectDevice* const effect : track.devices_of<engine::EffectDevice>()) {
+        const auto freeze = freeze_of(effect->effect);
+        if (!effect->enabled || !freeze) {
+            continue;
+        }
+        Still still{.track = track.id,
+                    .device = effect->id,
+                    .name = track.id == engine::main_track ? "Main" : track.name,
+                    .what = device_name(*effect)};
+        const bool frozen = now(effect->id, *freeze) >= 0.5;
+        if (frozen) {
+            still.what += ", frozen";
+        }
+        if (effect->effect == engine::EffectKind::delay) {
+            const double feedback = now(effect->id, engine::DelaySetting::feedback);
+            still.grows = feedback >= 100.0;
+            if (still.grows) {
+                still.what += ", " + std::to_string(std::lround(feedback)) + "% feedback";
+            }
+        }
+        if (frozen || still.grows) {
+            into.push_back(std::move(still));
+        }
+    }
+}
+
+std::vector<PerformModel::Still> PerformModel::still_sounding(double seconds)
+{
+    std::vector<Still> list;
+    std::vector<Ringing> ringing;
+    const auto look_at = [&](const engine::Track& track) {
+        const std::size_t before = list.size();
+        list_devices(track, list);
+        const auto known = std::ranges::find(ringing_, track.id, &Ringing::track);
+        Ringing now = known != ringing_.end() ? *known : Ringing{.track = track.id};
+        if (is_fed(track)) {
+            return;
+        }
+        if (mixer_.sounds(track.id)) {
+            now.sounded += seconds;
+            now.silent = 0.0;
+        } else if ((now.silent += seconds) >= quiet_after) {
+            return;
+        }
+        ringing.push_back(now);
+        if (list.size() == before && now.sounded >= rings_after) {
+            list.push_back({.track = track.id,
+                            .name = track.id == engine::main_track ? "Main" : track.name,
+                            .what = "rings out"});
+        }
+    };
+    for (const engine::Track& track : session_.project().tracks()) {
+        look_at(track);
+    }
+    look_at(session_.project().main());
+    ringing_ = std::move(ringing);
+    return list;
+}
+
+std::string PerformModel::clear(const Still& still)
+{
+    if (still.device == engine::DeviceId{}) {
+        return engine_.clear_sound(still.track) ? std::string()
+                                                : std::string("The sound could not be cleared.");
+    }
+    const engine::Track* const track = session_.project().track_with(still.device);
+    const auto* const effect =
+        track != nullptr ? track->device<engine::EffectDevice>(still.device) : nullptr;
+    const auto freeze = effect != nullptr ? freeze_of(effect->effect) : std::nullopt;
+    if (freeze) {
+        const auto frozen =
+            modulation_.control(engine::EffectSettingDestination{still.device, *freeze});
+        if (frozen && frozen->value >= 0.5) {
+            if (std::string reason = set_frozen(still.device, false); !reason.empty()) {
+                return reason;
+            }
+        }
+    }
+    return clear_sound(still.device);
+}
+
 std::optional<engine::TrackId>
 PerformModel::place_of(const engine::ModulationDestination& destination) const
 {

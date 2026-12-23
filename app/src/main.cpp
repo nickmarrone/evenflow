@@ -145,6 +145,7 @@ public:
         find_.setTitle("Find");
         detail_.setTitle("Lower area");
         perform_.setTitle("Perform");
+        grid_.list_sounding(perform_model_);
         perform_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         left_.setTitle("Left panel");
         scene_.setTitle("Scene");

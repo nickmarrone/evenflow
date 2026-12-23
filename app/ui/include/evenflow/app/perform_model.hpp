@@ -77,6 +77,27 @@ public:
     // Of the whole track.
     std::string clear_sound();
 
+    // What sounds though no clip plays it (UI-105): a track, or a Device that is frozen or
+    // has a feedback of 100 % or more, which is listed also while a clip plays.
+    struct Still {
+        engine::TrackId track{};
+        engine::DeviceId device{}; // none: the track's sound as a whole
+        std::string name;          // the track's
+        std::string what;          // "Delay, 104% feedback", "Reverb, frozen", "rings out"
+        bool grows = false;        // it does not end by itself, and gets no quieter
+        friend bool operator==(const Still&, const Still&) = default;
+    };
+    // `seconds` since the last call, which comes after MixerModel::poll_meters() at a rate
+    // like its own. A track is there once it has sounded for `rings_after`, so that the end
+    // of a clip is not taken for one, and goes when it has been silent for `quiet_after`.
+    // One whose Device is listed is not listed itself, nor one that only passes on what
+    // comes from another track.
+    static constexpr double rings_after = 0.3;
+    static constexpr double quiet_after = 0.5;
+    [[nodiscard]] std::vector<Still> still_sounding(double seconds);
+    // Clears it. A frozen Device is let go too, as one undo step.
+    std::string clear(const Still& still);
+
     // *Show in Perform* (PRJ-43), for the menu of a control anywhere.
     struct Choice {
         bool offered = false; // it can be shown there
@@ -97,12 +118,24 @@ private:
     [[nodiscard]] std::optional<Control>
     control_of(const engine::ModulationDestination& destination, bool mapping) const;
 
+    // Its clip plays, or something that goes into it is fed or sounds.
+    [[nodiscard]] bool is_fed(const engine::Track& track) const;
+    void list_devices(const engine::Track& track, std::vector<Still>& into) const;
+
+    // How long a track has sounded with nothing to feed it, and then been silent.
+    struct Ringing {
+        engine::TrackId track{};
+        double sounded = 0.0;
+        double silent = 0.0;
+    };
+
     ProjectSession& session_;
     engine::Engine& engine_;
     MixerModel& mixer_;
     ChainModel& chain_;
     ModulationModel& modulation_;
     ParameterSource parameters_;
+    std::vector<Ringing> ringing_;
 };
 
 } // namespace evenflow::app

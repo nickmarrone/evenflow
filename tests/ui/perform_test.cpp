@@ -272,3 +272,40 @@ TEST_CASE("Devices are switched, frozen and cleared one by one in Perform",
         app.wait_until(level, "is silent", is_silent);
     }
 }
+
+TEST_CASE("What still sounds is listed in Perform, and cleared there", "[ui][UI-105][serial]")
+{
+    AppWindow app{{.sound = true}};
+    write_tone(app.home() / "tone.wav", 4.0);
+    import_file(app, app.home() / "tone.wav", "Audio 1, 2");
+    app.choose({"Transport", "choice:Launch quantization"}, "None");
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.wait_value({"Chain", "Track"}, "Audio 1");
+    app.click({"Chain", "+ Device"});
+    app.pick({"Delay"});
+    const Path feedback{"Chain", "component:Effect 1 settings", "slider:Feedback"};
+    app.set(feedback, "110");
+    app.click({"Transport", "button:Perform"});
+
+    // A delay that never ends is there also before anything has sounded in it.
+    const Path row{"Still sounding", "still sounding:Audio 1"};
+    app.wait_value(row, "Delay, 110% feedback");
+    app.click({"Transport", "button:Build"});
+    app.wait_gone(row);
+    app.set(feedback, "95");
+    app.click({"Transport", "button:Perform"});
+    wait_on(app, {"Transport", "button:Perform"});
+    app.wait_gone(row);
+    CHECK_FALSE(app.shows({"Still sounding"}));
+
+    launch(app, {"Grid", "slot:Audio 1, 2"});
+    const Path level{"Mixer", "Audio 1 level", "meter:Peak"};
+    app.wait_until(level, "shows the tone", [](const Part& part) { return part.value != "silent"; });
+    CHECK_FALSE(app.shows(row));
+    app.click({"Grid", "Stop Audio 1"});
+    app.wait_value(row, "rings out");
+    app.click({"Still sounding", "button:Clear sound of Audio 1"});
+    app.wait_gone(row);
+    app.wait_until(level, "is silent", [](const Part& part) { return part.value == "silent"; });
+}

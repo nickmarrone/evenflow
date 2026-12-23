@@ -67,7 +67,7 @@ constexpr std::string_view roles[] = {"block", "next change", "next action", "st
     // What views paint themselves (painted_parts()).
     "slot", "stop mark", "track", "scene", "note", "meter", "line", "handle", "key", "time",
     "notes", "lane", "velocity", "wave", "marker", "anchor",
-    "jack", "cable", "away"};
+    "jack", "cable", "away", "still sounding"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {

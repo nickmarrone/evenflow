@@ -84,6 +84,7 @@ The switch **Perform | Build** in the transport bar, also in **View**, changes b
 - Clips, Scenes and the names of the tracks are large. The strips have the level, **M** and **S**.
 - **Next Actions**, the row above the Scenes, says for each track how long it is until its [Next Action](grid.md#next-actions) and what comes then: a clip, "Stop", "Plays on", or "By chance" until the last bar, when the clip that was drawn is named.
 - The panel at the right counts down to the next change on any track, large, with what plays now and what follows.
+- **Still sounding**, under it, is there only while something sounds that no clip plays, such as the echoes of a stopped track. It also lists every Device that is frozen, and every Delay whose feedback is 100% or more. **Clear** ends one of them, and lets go of a frozen Device.
 - The CV outputs in the left panel show their voltage, and a bar for where it is within the span set for the output, with a mark at 0 V. An output that clips has a warning sign.
 - The lower area has two tabs of the selected track. **Controls** has large versions of the controls you play: the [Macros](stacks.md#macros) of the track's first Stack, then those you chose. **Devices** switches each Device on and off, freezes a Delay or a Reverb, and has **Clear**, which ends what sounds in that Device alone. **Clear sound of** the track, at the right of the tabs, does it for all of them.
 
