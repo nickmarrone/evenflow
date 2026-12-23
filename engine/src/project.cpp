@@ -186,6 +186,15 @@ void Project::set_time_signature(TimeSignature signature)
     time_signature_ = signature;
 }
 
+void Project::set_loop_range(const LoopRange& range)
+{
+    if (!range.valid()) {
+        throw std::invalid_argument(
+            "Project: the loop range is at least a 1/16 note long and starts at tick 0 or later");
+    }
+    loop_range_ = range;
+}
+
 void Project::set_track_volume(TrackId track, double volume_db)
 {
     auto& strip = find_track(tracks_, track).mixer;
@@ -3672,6 +3681,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.scenes_ = scenes_;
     shot.tempo_ = tempo_;
     shot.time_signature_ = time_signature_;
+    shot.loop_range_ = loop_range_;
     shot.launch_quantization_ = launch_quantization_;
     shot.next_actions_ = next_actions_;
     shot.main_ = main_;
@@ -3775,6 +3785,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     scenes_ = snapshot.scenes_;
     tempo_ = snapshot.tempo_;
     time_signature_ = snapshot.time_signature_;
+    loop_range_ = snapshot.loop_range_;
     launch_quantization_ = snapshot.launch_quantization_;
     next_actions_ = snapshot.next_actions_;
     main_ = snapshot.main_;
@@ -3787,6 +3798,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
 bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || a.tempo_ != b.tempo_ || a.time_signature_ != b.time_signature_
+        || a.loop_range_ != b.loop_range_
         || a.launch_quantization_ != b.launch_quantization_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_

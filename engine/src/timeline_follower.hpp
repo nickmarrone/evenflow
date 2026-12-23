@@ -34,6 +34,12 @@ public:
     // Then, once all is known that happens in it: what to get ready for after the block.
     static void look_ahead(const TransportBlock& block, const TimelineRuns& runs,
                            ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    // Gets ready what the Timeline has at `at`, to start there in `lead` frames.
+    static void look_to(const TickPosition& at, const TickRate& rate, std::size_t lead,
+                        const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
+    // Whether there is something to get ready for that.
+    [[nodiscard]] static bool takes_time(const TimelineRuns& runs, Tick at) noexcept
+        EVENFLOW_REALTIME;
 
 private:
     // Has the right thing sound on the first frame that plays, if it began before that.

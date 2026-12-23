@@ -48,6 +48,8 @@ public:
     {
         return runs_;
     }
+    // The one that sounds at `tick`, by its ticks: null if none does.
+    [[nodiscard]] const TimelineRun* at(Tick tick) const noexcept EVENFLOW_REALTIME;
     // The position of the first that starts at `tick` or later.
     [[nodiscard]] std::size_t first_from(Tick tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const ClipNode* find(ClipId id) const noexcept EVENFLOW_REALTIME;

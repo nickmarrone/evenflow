@@ -622,7 +622,7 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
     next_left_.reset();
     waits_left_.reset();
     if (!block.playing()) {
-        sound.nothing_ahead();
+        sound.get_ready(std::nullopt);
         return;
     }
     if (waiting_.kind != Action::Kind::none && !waiting_.held) {

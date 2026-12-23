@@ -121,6 +121,31 @@ public:
             sound_.get_ready(std::nullopt, ClipPlayer::timeline_place);
         }
     }
+    // Then gets ready what the Timeline has at `at`, to which the transport goes in `lead`
+    // frames, or where it stands (TR-15); nothing without. `anew` if that has changed.
+    void prepare_at(const std::optional<TickPosition>& at, const TickRate& rate, std::size_t lead,
+                    bool anew, const TrackClips& clips) noexcept EVENFLOW_REALTIME
+    {
+        if (anew) {
+            sound_.drop_ready(ClipPlayer::jump_place);
+        }
+        if (at && clips.timeline != nullptr && !launches_.has_track()) {
+            TimelineFollower::look_to(*at, rate, lead, *clips.timeline, sound_);
+        } else {
+            sound_.get_ready(std::nullopt, ClipPlayer::jump_place);
+        }
+    }
+    // Whether that takes some time, and whether it is done.
+    [[nodiscard]] bool takes_time_at(Tick tick, const TrackClips& clips) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return clips.timeline != nullptr && !launches_.has_track()
+               && TimelineFollower::takes_time(*clips.timeline, tick);
+    }
+    [[nodiscard]] bool is_prepared() const noexcept
+    {
+        return sound_.is_ready(ClipPlayer::jump_place);
+    }
     // See ClipPlayer.
     void render_midi(const TransportBlock& block, const TrackClips& clips,
                      BlockNotes& out) noexcept EVENFLOW_REALTIME

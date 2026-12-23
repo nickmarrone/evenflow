@@ -34,10 +34,11 @@ public:
 
     constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
                              std::uint32_t frames, Tick first_tick, Tick end_tick,
-                             const Events& events, const Meter& meter = {}) noexcept
+                             const Events& events, const Meter& meter = {},
+                             const std::optional<LoopRange>& loop = {}) noexcept
         : playing_(playing), start_(start), rate_(rate), frames_(frames),
           first_tick_(first_tick), end_tick_(end_tick), events_(events),
-          meter_(meter)
+          meter_(meter), loop_(loop)
     {
     }
 
@@ -66,6 +67,9 @@ public:
     [[nodiscard]] constexpr std::uint32_t frames() const noexcept { return frames_; }
     // The bars, for the whole block (TR-13).
     [[nodiscard]] constexpr const Meter& meter() const noexcept { return meter_; }
+    // The loop range that it will go round in, if it plays on: none if that is off, or if the
+    // transport came from after its end (TR-19).
+    [[nodiscard]] constexpr const std::optional<LoopRange>& loop() const noexcept { return loop_; }
 
     // The ticks whose events sound in this block: first_tick() <= t < end_tick().
     [[nodiscard]] constexpr Tick first_tick() const noexcept { return first_tick_; }
@@ -92,6 +96,7 @@ private:
     Tick end_tick_;
     Events events_;
     Meter meter_;
+    std::optional<LoopRange> loop_;
 };
 
 // The transport as last reported by the audio thread, for display. The
@@ -148,8 +153,9 @@ public:
     // one command: two calls before the next block still stop and then return. Returns false if too
     // many commands are waiting (nothing is sent).
     bool stop() noexcept;
-    // Sets the position while the transport is stopped, to a tick from 0 on (TR-15); while it
-    // plays nothing happens. Returns false as play() does.
+    // Goes to a tick from 0 on (TR-15): at once while the transport is stopped, and while it
+    // plays when the audio thread says so (jump_now()). A later one takes its place. Returns
+    // false as play() does.
     bool locate(Tick tick) noexcept;
     // Sets the tempo (TR-4). Only the latest value set before a block counts.
     void set_tempo(Tempo tempo) noexcept;
@@ -182,6 +188,21 @@ public:
     // with its next start.
     void stop_at_once() noexcept EVENFLOW_REALTIME { stops_at_once_ = true; }
 
+    // The range to go round in, from here on (TR-18), which does nothing while a clock is
+    // followed (SYNC-15). The end of the range is where a block ends too: when end_before()
+    // has been called for it, go_round() is, and process_rest().
+    void set_loop(const std::optional<LoopRange>& range) noexcept EVENFLOW_REALTIME
+    {
+        loop_ = range;
+    }
+    void go_round() noexcept EVENFLOW_REALTIME;
+
+    // Where it is to go while it plays, until jump_now().
+    [[nodiscard]] std::optional<Tick> jump_waits() const noexcept { return jump_to_; }
+    // Before process(): the block it starts plays from there, its first sample on that tick.
+    // To what plays, the song position has moved(). Nothing if none waits.
+    void jump_now() noexcept EVENFLOW_REALTIME { jumps_now_ = true; }
+
     // A tempo or a time signature that comes in the middle of a block, as a Scene's does
     // (GRID-45), ends the block there: the rest is a block of its own, which process_rest()
     // plays. `block` is what process() has just returned, and holds `tick`. With no frames
@@ -202,6 +223,7 @@ private:
     // Starts where the clock source is, if that plays, or else from the position.
     void start_playing(const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
     void halt() noexcept EVENFLOW_REALTIME;
+    void jump() noexcept EVENFLOW_REALTIME;
     // From `position`, with its ticks yet to sound.
     void place(TickPosition position) noexcept EVENFLOW_REALTIME;
     // What the clock source did in this block.
@@ -215,6 +237,9 @@ private:
     void publish(Tempo tempo) noexcept EVENFLOW_REALTIME;
     // Plays from the position, at `rate_`.
     [[nodiscard]] TransportBlock advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // The range that will bring it back, from `first_tick` on.
+    [[nodiscard]] std::optional<LoopRange> loop_from(Tick first_tick) const noexcept
+        EVENFLOW_REALTIME;
     void take_time_signature() noexcept EVENFLOW_REALTIME;
     void change_time_signature(const TimeSignature& signature) noexcept EVENFLOW_REALTIME;
     // The position has moved: back before the last change of the time signature, that is
@@ -258,6 +283,11 @@ private:
     Tick next_tick_ = 0;
     // Where it was last located to or started from (TR-21).
     TickPosition home_;
+    std::optional<Tick> jump_to_{};
+    bool jumps_now_ = false;
+    std::optional<LoopRange> loop_{};
+    // The tick it has played on from since it was last somewhere else.
+    Tick came_from_ = 0;
     Meter meter_;
     std::int32_t taken_signature_ = packed(TimeSignature{}); // the last one requested
     std::int32_t taken_tempo_ = Tempo{}.hundredths_of_bpm();

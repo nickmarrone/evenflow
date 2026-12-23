@@ -676,6 +676,7 @@ private:
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
+    LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;
     Track main_;
@@ -729,6 +730,14 @@ public:
     // Throws std::invalid_argument unless the signature is valid
     // (TimeSignature::valid()); the Project is then unchanged.
     void set_time_signature(TimeSignature signature);
+
+    // The loop range (TR-18), the first four bars of 4/4 until set, and whether it is on.
+    // The switch is saved, but an undo leaves it as it is.
+    [[nodiscard]] const LoopRange& loop_range() const noexcept { return loop_range_; }
+    [[nodiscard]] bool loops() const noexcept { return loops_; }
+    // Throws std::invalid_argument unless the range is valid (LoopRange::valid()).
+    void set_loop_range(const LoopRange& range);
+    void set_loops(bool on) noexcept { loops_ = on; }
 
     // The global launch quantization (TR-10), one bar until set.
     [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
@@ -1593,6 +1602,7 @@ private:
     std::vector<ModulationAmount> amounts_;
     Tempo tempo_;
     TimeSignature time_signature_;
+    LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
     bool next_actions_ = true;
     Track main_;
@@ -1604,6 +1614,7 @@ private:
     // The Groups that are folded, in no order. One that is gone may be among
     // them, for when an undo brings it back.
     std::vector<TrackId> folded_;
+    bool loops_ = false;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

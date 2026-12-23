@@ -146,6 +146,12 @@ std::size_t TimelineRuns::first_from(Tick tick) const noexcept EVENFLOW_REALTIME
                                     - runs_.begin());
 }
 
+const TimelineRun* TimelineRuns::at(Tick tick) const noexcept EVENFLOW_REALTIME
+{
+    const std::size_t next = first_from(tick + 1);
+    return next > 0 && tick < runs_[next - 1].end ? &runs_[next - 1] : nullptr;
+}
+
 const ClipNode* TimelineRuns::find(ClipId id) const noexcept EVENFLOW_REALTIME
 {
     const auto found =

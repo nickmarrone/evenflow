@@ -1388,9 +1388,15 @@ void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first
 {
     const Tick per_pulse = ticks_per_quarter_note / settings.pulses_per_quarter;
     const double period_frames = static_cast<double>(per_pulse) / transport.rate().ticks_per_sample();
+    std::size_t at = first;
+    if (transport.starts() && playing.high_left > 0 && count > 0) {
+        // The place has changed under one still high: it is over, and a pulse there rises a
+        // frame late, as a reset does.
+        playing.high_left = 0;
+        at = first + 1;
+    }
     // The pulse in progress runs up to frame `until`, leaving the frame before
     // the next pulse low.
-    std::size_t at = first;
     const auto run_to = [&](std::size_t until, bool before_pulse) {
         const std::size_t room = until - at;
         const std::size_t high = std::min<std::size_t>(
@@ -1410,7 +1416,9 @@ void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first
         if (start >= end) {
             break;
         }
-        run_to(start, true);
+        if (start > at) {
+            run_to(start, true);
+        }
         playing.high_left = width_frames(period_frames, seconds_per_frame);
     }
     // A pulse on the very next frame, in the next chunk or block, needs the last
@@ -1667,6 +1675,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
       hardware_(hardware.size()),
       project_quantization_(project.launch_quantization())
 {
+    if (project.loops()) {
+        loop_ = project.loop_range();
+    }
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id,
                                     .tempo = scene.tempo,

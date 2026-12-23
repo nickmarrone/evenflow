@@ -199,7 +199,7 @@ public:
     void start(ClipId id, const AudioClipNode& clip, std::size_t fade_frames,
                Into into = {}) noexcept EVENFLOW_REALTIME;
     // How many clips can be got ready side by side, each in a place of its own.
-    static constexpr std::size_t most_prepared = 2;
+    static constexpr std::size_t most_prepared = 3;
     // In `place`, gets `clip` ready to start() in `lead` frames, after the `frames` frames now
     // rendered: in High quality, what its stretcher must be fed before it gives
     // the clip's first sample, a little in each call. The stretcher is the
@@ -211,6 +211,11 @@ public:
         EVENFLOW_REALTIME;
     void drop_prepared(std::size_t place) noexcept EVENFLOW_REALTIME;
     void drop_prepared() noexcept EVENFLOW_REALTIME;
+    // Whether nothing is left to do for the clip there until it starts.
+    [[nodiscard]] bool is_ready(std::size_t place) const noexcept
+    {
+        return prepared_[place].voice.audio != nullptr && prepared_[place].steps == 0;
+    }
     // The clip got ready there; audio is nullptr if none is.
     [[nodiscard]] const Voice& prepared(std::size_t place) const noexcept
     {

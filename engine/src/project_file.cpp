@@ -1499,6 +1499,18 @@ struct ProjectFileAccess {
         project.launch_quantization_ = *quantization(root, "launch_quantization");
         project.next_actions_ =
             root.find("next_actions") == nullptr || boolean(root, "next_actions");
+        if (root.find("loop_range") != nullptr) {
+            const Value& range = member(root, "loop_range");
+            const auto start = whole_number(range, "start");
+            const auto end = whole_number(range, "end");
+            constexpr auto most = static_cast<std::uint64_t>(std::numeric_limits<Tick>::max());
+            project.loop_range_ = {.start = static_cast<Tick>(std::min(start, most)),
+                                   .end = static_cast<Tick>(std::min(end, most))};
+            if (!project.loop_range_.valid()) {
+                invalid(range, "the loop range must be at least a 1/16 note long");
+            }
+            project.loops_ = boolean(range, "on");
+        }
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         read_devices(main, project.main_, ids);
@@ -2634,6 +2646,13 @@ std::string project_document(const Project& project)
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
     if (!project.next_actions()) {
         root.add("next_actions", Value::boolean(false));
+    }
+    if (project.loops() || project.loop_range() != LoopRange{}) {
+        Value& range = root.add("loop_range", Value::object(true));
+        range.add("start",
+                  Value::integer(static_cast<std::uint64_t>(project.loop_range().start)));
+        range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
+        range.add("on", Value::boolean(project.loops()));
     }
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));

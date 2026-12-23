@@ -112,14 +112,27 @@ public:
         double rate = 0.0;     // ticks per frame there, or 0 for the same as now
         Into into{};           // how far in it starts
     };
-    // Two clips can be got ready side by side, each in a place of its own: what is next in the
-    // Grid, and on the Timeline. Without one, what was got ready in that place
+    // Clips can be got ready side by side, each in a place of its own: what is next in the
+    // Grid, and on the Timeline, and what is on that where the transport goes next, or will
+    // start. Without one, what was got ready in that place
     // is dropped, unless it starts in the block.
     static constexpr std::size_t grid_place = 0;
     static constexpr std::size_t timeline_place = 1;
+    static constexpr std::size_t jump_place = 2;
     void get_ready(const std::optional<Ahead>& ahead, std::size_t place = grid_place) noexcept
         EVENFLOW_REALTIME;
-    // Nothing is to be ready: the transport stands.
+    // Drops what was got ready in the place, to do so anew.
+    void drop_ready(std::size_t place) noexcept EVENFLOW_REALTIME
+    {
+        ahead_[place].reset();
+        audio_.drop_prepared(place);
+    }
+    // Whether what is to be ready there is.
+    [[nodiscard]] bool is_ready(std::size_t place) const noexcept
+    {
+        return !ahead_[place] || audio_.is_ready(place);
+    }
+    // Nothing is to be ready.
     void nothing_ahead() noexcept EVENFLOW_REALTIME;
 
     // ---- Between blocks -----------------------------------------------------------
@@ -156,7 +169,8 @@ public:
     // that it must be got ready: render_audio() would do nothing (SIG-3).
     [[nodiscard]] bool idle() const noexcept
     {
-        return next_change_ == change_count_ && !ahead_[0] && !ahead_[1] && audio_.idle();
+        return next_change_ == change_count_ && is_ready(grid_place) && is_ready(timeline_place)
+               && is_ready(jump_place) && audio_.idle();
     }
     // The clip playing (not one fading out).
     [[nodiscard]] std::optional<ClipId> playing() const noexcept EVENFLOW_REALTIME;
