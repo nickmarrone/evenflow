@@ -11,6 +11,7 @@
 #include <evenflow/engine/timeline_edit.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -605,4 +606,164 @@ TEST_CASE("The selected audio clips are reversed, and turned back", "[app][TED-1
     CHECK(rig.project.track(rig.sound).timeline == before);
     REQUIRE(rig.editor.undo());
     CHECK(rig.timeline.clips(1, 0, 9 * bar).front().reversed);
+}
+
+// ---- Automation ---------------------------------------------------------------------------
+
+namespace {
+
+// "Keys" has a clip from bar 2 to bar 4. Its volume is up over that, from -20 dB to -10 dB, and
+// the strength of an LFO of its own goes with it.
+struct Automated : Rig {
+    ClipId clip = put(keys, 2 * bar);
+    ModulationDestination volume = TrackVolumeDestination{keys};
+    AmountId strength;
+    ModulationDestination own; // which only this track has
+
+    Automated()
+    {
+        const ModulatorId lfo = project.add_lfo(keys);
+        strength = project.add_offset(lfo, TrackPanDestination{keys}, 0.5);
+        own = AmountDestination{strength};
+        (void)editor.edit("Automate", [&] {
+            project.set_automation(volume, {{.tick = 0, .value = -20.0, .hold = true},
+                                            {.tick = 2 * bar, .value = -10.0, .hold = true},
+                                            {.tick = 4 * bar, .value = -20.0}});
+            project.set_automation(own, {{.tick = 0, .value = 0.0, .hold = true},
+                                         {.tick = 2 * bar, .value = 1.0, .hold = true},
+                                         {.tick = 4 * bar, .value = 0.0}});
+        });
+        ready();
+    }
+    [[nodiscard]] double at(const ModulationDestination& destination, Tick tick) const
+    {
+        const AutomationLane* const lane = project.lane(destination);
+        if (lane == nullptr) {
+            return -1'000.0;
+        }
+        const auto reach = destination_reach(project, {}, destination);
+        return reach->range.setting_at(travel_at(lane->points(), reach->range, tick));
+    }
+};
+
+bool near(double a, double b)
+{
+    return std::abs(a - b) < 1.0e-6;
+}
+
+} // namespace
+
+TEST_CASE("A moved clip has its automation with it, or not, by the switch", "[app][TED-17]")
+{
+    Automated rig;
+    TimelineEditor& edits = rig.edits;
+    CHECK(edits.automation_follows());
+    const bool follows = GENERATE(true, false);
+    CAPTURE(follows);
+    edits.set_automation_follows(follows);
+
+    edits.select(rig.clip);
+    edits.begin_drag(rig.clip, Grip::move, 2 * bar);
+    edits.drag(8 * bar, 0, false, true, sight);
+    REQUIRE(edits.finish_drag().empty());
+    CHECK(rig.on(rig.keys) == Spans{{8 * bar, 10 * bar}});
+    CHECK(near(rig.at(rig.volume, 9 * bar), follows ? -10.0 : -20.0));
+    CHECK(near(rig.at(rig.volume, 3 * bar), follows ? -20.0 : -10.0));
+    CHECK(near(rig.at(rig.own, 9 * bar), follows ? 1.0 : 0.0));
+    CHECK(near(rig.at(rig.volume, 11 * bar), -20.0));
+    REQUIRE(rig.editor.undo()); // one step
+    CHECK(near(rig.at(rig.volume, 3 * bar), -10.0));
+    CHECK(rig.on(rig.keys) == Spans{{2 * bar, 4 * bar}});
+}
+
+TEST_CASE("On another track only what every track has goes with a clip", "[app][TED-17]")
+{
+    Automated rig;
+    TimelineEditor& edits = rig.edits;
+    edits.select(rig.clip);
+    edits.begin_drag(rig.clip, Grip::move, 2 * bar);
+    edits.drag(2 * bar, 2, false, true, sight); // "Bass" is two rows down
+    REQUIRE(edits.finish_drag().empty());
+    CHECK(rig.on(rig.bass) == Spans{{2 * bar, 4 * bar}});
+    const ModulationDestination there = TrackVolumeDestination{rig.bass};
+    CHECK(near(rig.at(there, 3 * bar), -10.0));
+    CHECK(near(rig.at(there, bar), 0.0)); // its own around it
+    CHECK(near(rig.at(there, 5 * bar), 0.0));
+    CHECK(near(rig.at(rig.volume, 3 * bar), -20.0));
+    CHECK(near(rig.at(rig.own, 3 * bar), 1.0)); // stays where it was
+}
+
+TEST_CASE("Copies, duplicates and pastes bring their automation, and deleting leaves it",
+          "[app][TED-15][TED-17]")
+{
+    Automated rig;
+    TimelineEditor& edits = rig.edits;
+    edits.select(rig.clip);
+    REQUIRE(edits.duplicate().empty());
+    CHECK(rig.on(rig.keys) == Spans{{2 * bar, 4 * bar}, {4 * bar, 6 * bar}});
+    CHECK(near(rig.at(rig.volume, 3 * bar), -10.0));
+    CHECK(near(rig.at(rig.volume, 5 * bar), -10.0));
+    CHECK(near(rig.at(rig.own, 5 * bar), 1.0));
+    CHECK(near(rig.at(rig.volume, 7 * bar), -20.0));
+
+    edits.select(rig.clip);
+    const CopiedClips copied = edits.copied();
+    REQUIRE(edits.remove().empty());
+    CHECK(near(rig.at(rig.volume, 3 * bar), -10.0)); // is still there
+    REQUIRE(edits.put(copied, rig.bass, 10 * bar).empty());
+    CHECK(near(rig.at(TrackVolumeDestination{rig.bass}, 11 * bar), -10.0));
+    REQUIRE(edits.put(copied, rig.keys, 10 * bar).empty());
+    CHECK(near(rig.at(rig.own, 11 * bar), 1.0));
+
+    // With copies too, dragged with Ctrl.
+    edits.select(rig.project.track(rig.keys).timeline.back().id());
+    edits.begin_drag(edits.clips().front(), Grip::move, 10 * bar);
+    edits.drag(14 * bar, 0, true, true, sight);
+    REQUIRE(edits.finish_drag().empty());
+    CHECK(near(rig.at(rig.volume, 11 * bar), -10.0));
+    CHECK(near(rig.at(rig.volume, 15 * bar), -10.0));
+}
+
+TEST_CASE("A time selection has the open lanes of its tracks", "[app][TED-15]")
+{
+    Automated rig;
+    TimelineEditor& edits = rig.edits;
+    edits.set_automation_follows(false);
+    edits.set_open_lanes([&](const ModulationDestination& lane) { return lane == rig.volume; });
+    edits.select_time(3 * bar, 5 * bar, 0, 0);
+    const CopiedClips copied = edits.copied();
+    REQUIRE(copied.rows.size() == 1);
+    REQUIRE(copied.rows[0].automation.size() == 1);
+    CHECK(copied.rows[0].automation[0].parts.size() == 1);
+    REQUIRE(edits.duplicate().empty());
+    CHECK(near(rig.at(rig.volume, 5 * bar + quarter), -10.0));
+    CHECK(near(rig.at(rig.volume, 6 * bar + quarter), -20.0));
+    CHECK(near(rig.at(rig.own, 5 * bar + quarter), 0.0)); // is not open
+    REQUIRE(edits.time()->from == 5 * bar);
+
+    edits.select_time(2 * bar, 4 * bar, 0, 0);
+    REQUIRE(edits.remove("Cut").empty());
+    CHECK(near(rig.at(rig.volume, 3 * bar), -20.0));
+    CHECK(near(rig.at(rig.own, 3 * bar), 1.0));
+}
+
+TEST_CASE("Inserted and removed time moves the automation of all tracks and of Main",
+          "[app][TED-16]")
+{
+    Automated rig;
+    rig.project.set_automation(MainVolumeDestination{},
+                               {{.tick = 0, .value = 0.0, .hold = true},
+                                {.tick = 2 * bar, .value = -6.0}});
+    rig.ready();
+    TimelineEditor& edits = rig.edits;
+    edits.select_time(bar, 3 * bar, 2, 2);
+    REQUIRE(edits.insert_time().empty());
+    CHECK(near(rig.at(rig.volume, 3 * bar), -20.0));
+    CHECK(near(rig.at(rig.volume, 5 * bar), -10.0));
+    CHECK(near(rig.at(MainVolumeDestination{}, 3 * bar), 0.0));
+    CHECK(near(rig.at(MainVolumeDestination{}, 4 * bar), -6.0));
+    REQUIRE(edits.remove_time().empty());
+    CHECK(near(rig.at(rig.volume, 3 * bar), -10.0));
+    CHECK(near(rig.at(MainVolumeDestination{}, 2 * bar), -6.0));
+    CHECK(near(rig.at(MainVolumeDestination{}, 2 * bar - 1), 0.0));
 }

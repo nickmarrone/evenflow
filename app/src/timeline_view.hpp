@@ -189,6 +189,7 @@ private:
     juce::Component pinned_heads_;
     juce::Component pinned_curves_clip_;
     juce::Component pinned_curves_;
+    juce::TextButton draw_{"Draw"};
     std::unique_ptr<LaneRows> lanes_; // in the components before
     std::unique_ptr<PositionLine> line_;
     juce::TextButton loop_{"Loop"};

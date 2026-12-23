@@ -213,3 +213,183 @@ TEST_CASE("What is selected of a curve stays so when it changes from elsewhere",
     editor.show({{.tick = 10}}, percent, 0.0);
     CHECK(ticks(editor) == std::vector<Tick>{10});
 }
+
+// ---- A stretch of time --------------------------------------------------------------------
+
+namespace {
+
+constexpr evenflow::engine::DestinationRange unit{.min = 0.0, .max = 1.0};
+using Handle = PointEditor::Handle;
+
+// Up from 0.2 to 0.6 from tick 100 to 300, and flat around it.
+PointEditor hill()
+{
+    PointEditor editor;
+    editor.show({{.tick = 100, .value = 0.2}, {.tick = 200, .value = 0.6},
+                 {.tick = 300, .value = 0.4}},
+                unit, 0.0);
+    editor.select_time(100, 300);
+    return editor;
+}
+
+} // namespace
+
+TEST_CASE("The sides of a time selection stretch the curve in it", "[app][AUT-16]")
+{
+    PointEditor editor = hill();
+    REQUIRE(editor.frame());
+    CHECK(editor.frame()->low == Approx(0.2));
+    CHECK(editor.frame()->high == Approx(0.6));
+    editor.begin_frame(Handle::end);
+    editor.drag(200, 0.3); // up and down does nothing here
+    CHECK(editor.travel_at(300) == Approx(0.6));
+    CHECK(editor.travel_at(500) == Approx(0.4));
+    CHECK(editor.time()->to == 500);
+    editor.drag(-100, 0.0);
+    CHECK(editor.travel_at(150) == Approx(0.6));
+    CHECK(editor.travel_at(200) == Approx(0.4));
+    CHECK(editor.travel_at(280) == Approx(0.4)); // and no jump where it was
+    CHECK(editor.finish_drag());
+
+    editor = hill();
+    editor.begin_frame(Handle::start);
+    editor.drag(-100, 0.0);
+    CHECK(editor.travel_at(0) == Approx(0.2));
+    CHECK(editor.travel_at(150) == Approx(0.6));
+    editor.cancel_drag();
+    CHECK(editor.points() == hill().points());
+    CHECK(editor.time() == PointEditor::Span{100, 300});
+}
+
+TEST_CASE("The edges of a time selection scale the curve, and its corners skew it",
+          "[app][AUT-16]")
+{
+    PointEditor editor = hill();
+    editor.begin_frame(Handle::top);
+    editor.drag(50, 0.4);
+    CHECK(editor.travel_at(100) == Approx(0.2));
+    CHECK(editor.travel_at(200) == Approx(1.0));
+    CHECK(editor.travel_at(299) == Approx(0.6).margin(0.01));
+    editor.cancel_drag();
+    editor.begin_frame(Handle::bottom);
+    editor.drag(0, -0.2);
+    CHECK(editor.travel_at(100) == Approx(0.0).margin(1.0e-9));
+    CHECK(editor.travel_at(200) == Approx(0.6));
+    editor.cancel_drag();
+    editor.begin_frame(Handle::end_corner);
+    editor.drag(0, 0.2);
+    CHECK(editor.travel_at(100) == Approx(0.2));
+    CHECK(editor.travel_at(200) == Approx(0.7));
+    CHECK(editor.travel_at(299) == Approx(0.6).margin(0.01));
+    editor.cancel_drag();
+    editor.begin_frame(Handle::start_corner);
+    editor.drag(0, 0.2);
+    CHECK(editor.travel_at(100) == Approx(0.4));
+    CHECK(editor.travel_at(299) == Approx(0.4).margin(0.01));
+}
+
+TEST_CASE("A shape fills the time selected, between the values selected", "[app][AUT-15]")
+{
+    using enum evenflow::engine::AutomationShape;
+    PointEditor editor = hill();
+    CHECK_FALSE(PointEditor().insert_shape(sine, 1));
+    CHECK(editor.insert_shape(ramp_up, 2)); // nothing is selected but time: the whole range
+    CHECK(editor.travel_at(100) == Approx(0.0));
+    CHECK(editor.travel_at(150) == Approx(0.5));
+    CHECK(editor.travel_at(200) == Approx(0.0));
+
+    editor = hill();
+    editor.select_within(100, 300, 0.0, 1.0, false);
+    CHECK(editor.insert_shape(square, 1));
+    CHECK(editor.travel_at(150) == Approx(0.6));
+    CHECK(editor.travel_at(250) == Approx(0.2));
+    CHECK(editor.travel_at(300) == Approx(0.4)); // as it was after it
+
+    editor = hill();
+    CHECK(editor.insert_shape(line, 5));
+    CHECK(editor.travel_at(200) == Approx(0.3));
+}
+
+TEST_CASE("Drawing by the grid holds a value for each step, else follows the hand",
+          "[app][AUT-14]")
+{
+    PointEditor editor;
+    editor.show({}, unit, 0.5);
+    editor.begin_draw(100);
+    editor.draw(120, 0.2);
+    editor.draw(420, 0.8); // over two steps at once
+    editor.draw(430, 0.9);
+    CHECK(editor.travel_at(99) == Approx(0.5));
+    CHECK(editor.travel_at(150) == Approx(0.2));
+    CHECK(editor.travel_at(250) == Approx(0.4));
+    CHECK(editor.travel_at(350) == Approx(0.6));
+    CHECK(editor.travel_at(499) == Approx(0.9));
+    CHECK(editor.travel_at(500) == Approx(0.5));
+    CHECK(editor.finish_drag());
+
+    editor.show({}, unit, 0.5);
+    editor.begin_draw(std::nullopt);
+    for (int n = 0; n <= 100; ++n) {
+        editor.draw(100 + n * 5, 0.2 + 0.006 * n);
+    }
+    editor.draw(500, 0.9); // back over some of it
+    CHECK(editor.finish_drag());
+    CHECK(editor.travel_at(300) == Approx(0.44).margin(0.011));
+    CHECK(editor.travel_at(500) == Approx(0.9).margin(0.011));
+    CHECK(editor.travel_at(601) == Approx(0.5));
+    CHECK(editor.points().size() < 10);
+
+    const PointEditor::Points before = editor.points();
+    editor.begin_draw(std::nullopt);
+    editor.draw(0, 0.0);
+    editor.draw(900, 0.0);
+    editor.cancel_drag();
+    CHECK(editor.points() == before);
+}
+
+TEST_CASE("Points are copied to another parameter, by the time or alone", "[app][AUT-18]")
+{
+    PointEditor from = hill();
+    const auto time = from.copied();
+    REQUIRE(time);
+    PointEditor to;
+    const auto pan = evenflow::engine::DestinationRange::pan();
+    to.show({}, pan, 0.0);
+    CHECK(to.paste(*time, 1'000));
+    CHECK(to.time() == PointEditor::Span{1'000, 1'200});
+    CHECK(to.travel_at(999) == Approx(0.5));
+    CHECK(to.travel_at(1'000) == Approx(0.2));
+    CHECK(to.travel_at(1'100) == Approx(0.6));
+    CHECK(to.travel_at(1'200) == Approx(0.5));
+
+    from.clear_selection();
+    CHECK_FALSE(from.copied());
+    from.select(1);
+    const auto one = from.copied();
+    REQUIRE(one);
+    to.show({}, unit, 0.0);
+    CHECK(to.paste(*one, 50));
+    CHECK(to.points() == PointEditor::Points{{.tick = 50, .value = 0.6}});
+
+    from.select_time(100, 300);
+    CHECK(from.duplicate());
+    CHECK(from.travel_at(400) == Approx(0.6));
+    CHECK(from.time() == PointEditor::Span{300, 500});
+}
+
+TEST_CASE("A curve is simplified in the time selected, or all of it", "[app][AUT-17]")
+{
+    PointEditor editor;
+    PointEditor::Points points;
+    for (int n = 0; n <= 20; ++n) {
+        points.push_back({.tick = n * 10, .value = 0.05 * n});
+    }
+    editor.show(points, unit, 0.0);
+    editor.select_time(100, 200);
+    CHECK(editor.simplify(0.01));
+    CHECK(editor.points().size() == 12);
+    editor.clear_selection();
+    CHECK(editor.simplify(0.01));
+    CHECK(editor.points().size() == 2);
+    CHECK_FALSE(editor.simplify(0.01));
+}

@@ -2,10 +2,13 @@
 #pragma once
 
 #include <evenflow/engine/automation.hpp>
+#include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/destination_range.hpp>
 
 #include <cstddef>
+#include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace evenflow::app {
@@ -44,8 +47,12 @@ public:
     void select_up_to(std::size_t point);
     // Those in the rectangle; with `added`, to those selected.
     void select_within(Tick from, Tick to, double low, double high, bool added);
-    void select_all();
-    void clear_selection() { selected_.clear(); }
+    void select_all(); // and the time from the first to the last
+    void clear_selection()
+    {
+        selected_.clear();
+        time_.reset();
+    }
     // The one after or before those selected, or the first or last of all.
     void select_next(bool forward);
 
@@ -77,12 +84,70 @@ public:
     bool finish_drag();
     void cancel_drag();
 
+    // ---- A stretch of time (AUT-15 to AUT-17) --------------------------------------------
+    struct Span {
+        Tick from = 0;
+        Tick to = 0;
+        friend bool operator==(const Span&, const Span&) = default;
+    };
+    // Drops it if it is nothing long. Which points are selected stays as it is.
+    void select_time(Tick from, Tick to);
+    [[nodiscard]] const std::optional<Span>& time() const noexcept { return time_; }
+    // Around what the curve does in it, as travels.
+    struct Frame {
+        Span time;
+        double low = 0.0;
+        double high = 0.0;
+        friend bool operator==(const Frame&, const Frame&) = default;
+    };
+    [[nodiscard]] std::optional<Frame> frame() const;
+    // Its sides stretch the curve in time, its upper and lower edge scale it, and its corners
+    // raise or lower that end more than the other. Then drag() and finish_drag().
+    enum class Handle { start, end, top, bottom, start_corner, end_corner };
+    void begin_frame(Handle handle);
+
+    // Fills the time selected, between the lowest and the highest of the points selected in it,
+    // or over the whole range if they are not two values. The line goes from what is at its
+    // start to what is at its end.
+    bool insert_shape(engine::AutomationShape shape, int cycles);
+    // In the time selected, or all of it.
+    bool simplify(double tolerance);
+
+    // ---- Drawing (AUT-14) ----------------------------------------------------------------
+    // A held value for each `step` of the grid; without one, a line that goes along, which
+    // finish_drag() simplifies.
+    void begin_draw(std::optional<Tick> step);
+    void draw(Tick tick, double travel);
+
+    // ---- Copying (AUT-18) ----------------------------------------------------------------
+    struct Copied {
+        Points points{}; // from tick 0 on
+        Tick length = 0;
+        bool whole = false; // of all the time, else only these points
+        engine::DestinationRange range{};
+    };
+    // The time selected, else the points selected; none for neither.
+    [[nodiscard]] std::optional<Copied> copied() const;
+    // At `at`, and selects what it put there.
+    bool paste(const Copied& what, Tick at);
+    // The time selected, right after itself.
+    bool duplicate();
+
 private:
     struct Before {
         Points points;
         std::vector<std::size_t> selected;
         std::optional<std::size_t> bent{};
+        std::optional<Span> time{};
+        std::optional<Handle> handle{}; // of the frame
     };
+    struct Stroke {
+        std::optional<Tick> step;
+        std::map<Tick, double> travels{}; // where the hand was, without a step
+        std::optional<std::pair<Tick, double>> last{};
+    };
+    void reshape(const Before& before, Tick by, double travel_by);
+    void select_in_time();
 
     // points_ and selected_, from those before.
     void move(const Before& before, Tick by, double travel_by);
@@ -91,7 +156,9 @@ private:
     engine::DestinationRange range_;
     double level_ = 0.0;
     std::vector<std::size_t> selected_; // in order
-    std::optional<Before> before_;      // the drag that goes on
+    std::optional<Span> time_;
+    std::optional<Before> before_; // the drag that goes on
+    std::optional<Stroke> stroke_; // that, if it draws
 };
 
 } // namespace evenflow::app

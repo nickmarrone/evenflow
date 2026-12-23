@@ -376,7 +376,7 @@ std::string TimelineEditor::finish_drag()
         std::vector<ClipId> moved;
         std::string refused = editor_.edit(
             drag.copy ? "Copy Clip" : "Move Clip",
-            [&] { moved = project_.move_clips(to, drag.copy); });
+            [&] { moved = carry(to, drag.copy); });
         if (!moved.empty()) {
             clips_ = std::move(moved);
         }
@@ -397,6 +397,69 @@ std::string TimelineEditor::finish_drag()
         });
     }
     return {};
+}
+
+// ---- Automation ----------------------------------------------------------------------------
+
+engine::DestinationSurroundings TimelineEditor::around() const
+{
+    return around_ ? around_() : engine::DestinationSurroundings{};
+}
+
+void TimelineEditor::put_parts(const std::vector<engine::LanePart>& parts, TrackId from,
+                               TrackId to, Tick start, Tick end)
+{
+    for (const engine::LanePart& part : parts) {
+        const auto destination =
+            from == to ? std::optional(part.destination) : engine::on_track(part.destination, to);
+        if (destination) {
+            engine::put_automation(project_, around(), *destination, start, end, part.points);
+        }
+    }
+}
+
+std::vector<ClipId> TimelineEditor::carry(const std::vector<engine::Project::ClipMove>& moves,
+                                          bool copy)
+{
+    struct Taken {
+        TrackId from;
+        Tick start = 0;
+        Tick end = 0;
+        std::vector<engine::LanePart> parts;
+    };
+    std::vector<Taken> taken;
+    if (follows_) {
+        for (const auto& move : moves) {
+            const TrackId from = project_.find_clip(move.clip)->track;
+            const TimelineClip& clip = *find(move.clip);
+            taken.push_back({from, clip.position, end_of(clip),
+                             engine::automation_of(project_, around(), from, clip.position,
+                                                   end_of(clip))});
+        }
+    }
+    auto moved = project_.move_clips(moves, copy);
+    if (!copy) {
+        for (std::size_t n = 0; n < taken.size(); ++n) {
+            const Taken& one = taken[n];
+            for (const engine::LanePart& part : one.parts) {
+                // What does not go along stays where it was.
+                if (moves[n].track == one.from || engine::on_track(part.destination, one.from)) {
+                    engine::put_automation(project_, around(), part.destination, one.start,
+                                           one.end, {});
+                }
+            }
+        }
+    }
+    for (std::size_t n = 0; n < taken.size(); ++n) {
+        put_parts(taken[n].parts, taken[n].from, moves[n].track, moves[n].position,
+                  moves[n].position + taken[n].end - taken[n].start);
+    }
+    return moved;
+}
+
+bool TimelineEditor::takes(const engine::ModulationDestination& lane) const
+{
+    return follows_ || (is_open_ && is_open_(lane));
 }
 
 // ---- Fades ---------------------------------------------------------------------------------
@@ -531,7 +594,7 @@ std::string TimelineEditor::move_by(int steps, int rows, const timeline_layout::
         return {};
     }
     const auto to = moves(clips_, by, rows);
-    return editor_.edit("Move Clip", [&] { (void)project_.move_clips(to); });
+    return editor_.edit("Move Clip", [&] { (void)carry(to, false); });
 }
 
 std::string TimelineEditor::change_by(Grip grip, int steps, const timeline_layout::Sight& sight)
@@ -591,7 +654,18 @@ CopiedClips TimelineEditor::copied()
     Tick first = time_ ? time_->from : std::numeric_limits<Tick>::max();
     for (const TrackId id : time_ ? time_->tracks : tracks()) {
         const engine::Track& track = project_.track(id);
-        CopiedClips::Row row{.midi = track.kind == engine::TrackKind::midi};
+        CopiedClips::Row row{.midi = track.kind == engine::TrackKind::midi, .track = id};
+        const auto take = [&](Tick from, Tick to) {
+            auto parts = engine::automation_of(
+                project_, around(), id, from, to,
+                [this](const engine::ModulationDestination& lane) { return takes(lane); });
+            if (!parts.empty()) {
+                row.automation.push_back({from, to, std::move(parts)});
+            }
+        };
+        if (time_) {
+            take(time_->from, time_->to);
+        }
         for (const TimelineClip& clip : track.timeline) {
             if (time_) {
                 if (clip.position >= time_->to || end_of(clip) <= time_->from) {
@@ -610,6 +684,9 @@ CopiedClips TimelineEditor::copied()
                 }
             } else if (is_selected(clip.id())) {
                 row.clips.push_back(clip);
+                if (follows_) {
+                    take(clip.position, end_of(clip));
+                }
                 first = std::min(first, clip.position);
             }
         }
@@ -620,13 +697,17 @@ CopiedClips TimelineEditor::copied()
                 row.clips[n].crossfade.reset();
             }
         }
-        if (!row.clips.empty()) {
+        if (!row.clips.empty() || !row.automation.empty()) {
             copied.rows.push_back(std::move(row));
         }
     }
     for (CopiedClips::Row& row : copied.rows) {
         for (TimelineClip& clip : row.clips) {
             clip.position -= first;
+        }
+        for (CopiedClips::Row::Automation& one : row.automation) {
+            one.from -= first;
+            one.to -= first;
         }
     }
     return copied;
@@ -641,6 +722,15 @@ std::string TimelineEditor::remove(const char* name)
         if (time_) {
             for (const TrackId track : time_->tracks) {
                 project_.clear_timeline(track, time_->from, time_->to);
+                // Deleting clips leaves the automation; an open lane is selected itself.
+                for (const engine::LanePart& part :
+                     engine::automation_of(project_, around(), track, time_->from, time_->to,
+                                           is_open_ ? is_open_ : [](const auto&) {
+                                               return false;
+                                           })) {
+                    engine::put_automation(project_, around(), part.destination, time_->from,
+                                           time_->to, {});
+                }
             }
         } else {
             for (const ClipId clip : clips_) {
@@ -687,6 +777,9 @@ std::vector<ClipId> TimelineEditor::place(const CopiedClips& clips, Tick at,
             placed.push_back(project_.place_clip(tracks[n], *clip, at + clip->position));
         }
         std::reverse(placed.begin() + static_cast<std::ptrdiff_t>(before), placed.end());
+        for (const CopiedClips::Row::Automation& one : clips.rows[n].automation) {
+            put_parts(one.parts, clips.rows[n].track, tracks[n], at + one.from, at + one.to);
+        }
     }
     return placed;
 }
@@ -710,17 +803,15 @@ std::string TimelineEditor::duplicate()
         }
     }
     for (const TrackId track : time_ ? time_->tracks : tracks()) {
-        const auto& timeline = project_.track(track).timeline;
-        if (std::ranges::any_of(timeline, [&](const TimelineClip& clip) {
-                return time_ ? clip.position < time_->to && end_of(clip) > time_->from
-                             : is_selected(clip.id());
+        if (std::ranges::any_of(clips.rows, [&](const CopiedClips::Row& row) {
+                return row.track == track;
             })) {
             onto.push_back(track);
         }
     }
     std::vector<ClipId> made;
     std::string refused = editor_.edit("Duplicate Clip", [&] { made = place(clips, at, onto); });
-    if (!made.empty()) {
+    if (!made.empty() || (time_ && refused.empty() && !editor_.holds_back())) {
         if (time_) {
             // The copy, so that doing it again goes on.
             const Tick lasts = time_->to - time_->from;
@@ -765,7 +856,12 @@ std::string TimelineEditor::insert_time()
         return "Select as much time as to insert first.";
     }
     return editor_.edit("Insert Time",
-                        [&] { project_.insert_time(time_->from, time_->to - time_->from); });
+                        [&] {
+                            const Tick lasts = time_->to - time_->from;
+                            project_.insert_time(time_->from, lasts);
+                            engine::insert_automation_time(project_, around(), time_->from,
+                                                           lasts);
+                        });
 }
 
 std::string TimelineEditor::remove_time()
@@ -774,7 +870,10 @@ std::string TimelineEditor::remove_time()
         return "Select the time to remove first.";
     }
     std::string refused =
-        editor_.edit("Remove Time", [&] { project_.remove_time(time_->from, time_->to); });
+        editor_.edit("Remove Time", [&] {
+            project_.remove_time(time_->from, time_->to);
+            engine::remove_automation_time(project_, around(), time_->from, time_->to);
+        });
     if (refused.empty()) {
         time_.reset(); // what is there now is something else
     }

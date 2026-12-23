@@ -130,6 +130,9 @@ public:
     void set_reference_media_in_place(bool reference);
     // Whether launching the selected Scene selects the next (GRID-43).
     void set_selects_next_scene(bool on);
+    // Whether clips take the automation of their track along (TED-17); for what edits them.
+    void set_automation_follows(bool follows) noexcept { automation_follows_ = follows; }
+    [[nodiscard]] bool automation_follows() const noexcept { return automation_follows_; }
     // How often the Project is autosaved (PRJ-20), from now on and for every
     // Project the session shows; a minute until set.
     void set_autosave_interval(std::chrono::seconds interval)
@@ -244,6 +247,7 @@ private:
     std::optional<int> migrated_from_;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     bool reference_media_in_place_ = false;
+    bool automation_follows_ = true;
     bool selects_next_scene_ = false;
     std::uint64_t generation_ = 0;
     std::optional<engine::PluginParameterDestination> touched_;

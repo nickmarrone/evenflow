@@ -638,6 +638,11 @@ public:
     [[nodiscard]] double own_value(const engine::ModulationDestination& destination,
                                    double value) const;
     // And back.
+    // What the range of a Destination can depend on.
+    [[nodiscard]] engine::DestinationSurroundings surroundings() const
+    {
+        return {.plugins = &engine_.plugins(), .cv_span = cv_span_};
+    }
     [[nodiscard]] double control_value(const engine::ModulationDestination& destination,
                                        double own) const;
     // Any setting of a Modulator, by its place in engine::modulator_settings(), in its own

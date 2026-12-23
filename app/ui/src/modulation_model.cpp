@@ -928,7 +928,7 @@ std::optional<ModulationModel::Reach> ModulationModel::reach_of(
 {
     const engine::Project& project = session_.project();
     const auto reach = engine::destination_reach(
-        project, {.plugins = &engine_.plugins(), .cv_span = cv_span_}, destination);
+        project, surroundings(), destination);
     if (!reach) {
         return std::nullopt;
     }

@@ -51,6 +51,7 @@ says "None:" and why.
 | `Stop All Clips`, `Ctrl+.`; `Cancel Pending Launches`, `Ctrl+Shift+.` | Stop marks, cancelling what waits, and stopping everything |
 | `Group`, `Ctrl+G`; `Ungroup`, `Ctrl+Shift+G` | Tracks are grouped, dragged into a Group and out of it, and ungrouped |
 | `Copy`, `Ctrl+C`; `Paste`, `Ctrl+V`, named by what is pasted (`Paste Track`) | Devices, Layers, Modulators and tracks are copied and pasted; Clips are cut, copied, pasted, duplicated, split and deleted |
+| `Automation Follows Clips` in *Edit > Clips and Time* | Clips take their automation along until that is switched off |
 | `Clips and Time` in the menu *Edit*; `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
 | `Crossfade` in *Edit > Clips and Time* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
@@ -191,6 +192,7 @@ says "None:" and why.
 | `Time`, the scroll bar | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
 | `Lanes of Main and Returns`, the scroll bar, and the wheel | All lanes with automation are opened at once, each of its own height |
+| `Draw` | Automation is drawn by the grid, and with Alt as the hand goes |
 
 ## The points of a lane (`curve_view`)
 
@@ -200,6 +202,9 @@ says "None:" and why.
 | `Points: <lane>`: the arrows, with Ctrl and Shift, Ctrl+Return, Delete, Ctrl+A | Points are made, moved and deleted with the keys |
 | `Hold`, `Straight Line`, `Type Position and Value...` with `Position of the point` and `Value of the point` | Points are moved, bent, held, typed and deleted with the mouse |
 | `Delete Point`, `Delete Points`, `Select All Points` | Points are made, moved and deleted with the keys |
+| `Points: <lane>`: a drag while `Draw` is on | Automation is drawn by the grid, and with Alt as the hand goes |
+| `Time selected`, and the handles of its frame: `Stretch at the start`, `Stretch at the end`, `Scale from below`, `Scale from above`, `Skew at the start`, `Skew at the end`; `Insert Shape`, with a shape and its cycles; `Cut`, `Copy`, `Paste`, `Duplicate` | The time selected in a lane is filled, stretched, scaled, copied and simplified |
+| `Simplify` | A lane is simplified from its menu |
 
 ## The lanes of the Timeline (`lane_rows`)
 

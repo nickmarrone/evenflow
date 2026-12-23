@@ -133,6 +133,17 @@ TEST_CASE("Selecting the next Scene on launch is off until chosen, and kept", "[
     CHECK(load_app_preferences(file) == preferences);
 }
 
+TEST_CASE("Automation follows clips until switched off, which is kept", "[app][TED-17]")
+{
+    TempFolder folder;
+    const auto file = app_preferences_file(folder.path());
+    CHECK(AppPreferences{}.automation_follows_clips);
+    AppPreferences preferences;
+    preferences.automation_follows_clips = false;
+    REQUIRE(save_app_preferences(file, preferences));
+    CHECK(load_app_preferences(file) == preferences);
+}
+
 TEST_CASE("The autosave interval and the default launch quantization are saved and loaded",
           "[app][UI-10][PRJ-20][TR-10]")
 {

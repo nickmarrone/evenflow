@@ -856,7 +856,8 @@ public:
     void clear_timeline(TrackId track, Tick from, Tick to);
     // Puts `length` ticks with nothing in them at `at` on every track (TED-16). What is from
     // there on comes later, a clip across it is cut in two, and the loop range moves along or
-    // gets longer. Throws std::invalid_argument for a place or a length below 0.
+    // gets longer. Throws std::invalid_argument for a place or a length below 0. The automation
+    // moves with insert_automation_time() (automation_span.hpp).
     void insert_time(Tick at, Tick length);
     // Takes the time from `from` up to `to` out of every track, with what is in it; what is
     // after it comes sooner. The loop range stays as long as it has to be, at least.

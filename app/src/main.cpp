@@ -147,6 +147,11 @@ public:
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
+        timeline_editor_.set_surroundings([this] { return modulation_model_.surroundings(); });
+        timeline_editor_.set_open_lanes([this](const engine::ModulationDestination& lane) {
+            return lanes_model_.is_open(lane);
+        });
+        follow_choices();
         // What a screen reader calls the parts of the window.
         transport_bar_.setTitle("Transport");
         grid_.setTitle("Grid");
@@ -678,6 +683,11 @@ public:
     }
     void insert_time() { grid_.show_message(timeline_editor_.insert_time()); }
     void remove_time() { grid_.show_message(timeline_editor_.remove_time()); }
+    // What the user chose for all Projects.
+    void follow_choices()
+    {
+        timeline_editor_.set_automation_follows(session_.automation_follows());
+    }
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
@@ -704,7 +714,7 @@ public:
     void copy()
     {
         if (on_clips()) {
-            if (CopiedClips clips = timeline_editor_.copied(); clips.count() > 0) {
+            if (CopiedClips clips = timeline_editor_.copied(); !clips.rows.empty()) {
                 clipboard_.copy_clips(std::move(clips));
                 grid_.show_message({});
             } else {
@@ -1004,6 +1014,7 @@ enum CommandId : juce::CommandID {
     crop_command,
     insert_time_command,
     remove_time_command,
+    automation_follows_command,
     delete_command,
     group_command,
     ungroup_command,
@@ -1072,6 +1083,8 @@ public:
             timeline.addCommandItem(&commands_, crop_command);
             timeline.addCommandItem(&commands_, insert_time_command);
             timeline.addCommandItem(&commands_, remove_time_command);
+            timeline.addSeparator();
+            timeline.addCommandItem(&commands_, automation_follows_command);
             menu.addSubMenu("Clips and Time", timeline);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
@@ -1403,7 +1416,7 @@ public:
                            cut_command, copy_command, paste_command, duplicate_command,
                            split_command, crossfade_command, reverse_command, crop_command,
                            insert_time_command,
-                           remove_time_command, delete_command,
+                           remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
                            history_command, plugin_windows_command, fill_command,
@@ -1652,6 +1665,13 @@ public:
             info.addDefaultKeypress('i', command | juce::ModifierKeys::shiftModifier);
             info.setActive(main_view() != nullptr && main_view()->time_selected());
             break;
+        case automation_follows_command:
+            info.setInfo("Automation Follows Clips",
+                         "Clips that are moved, copied or duplicated take the automation of their "
+                         "track along",
+                         "Edit", 0);
+            info.setTicked(preferences_.automation_follows_clips);
+            break;
         case copy_command:
             info.setInfo("Copy", "Copies the selected clips, tracks, devices or Modulator", "Edit", 0);
             info.addDefaultKeypress('c', command);
@@ -1799,6 +1819,12 @@ public:
                 commands_.commandStatusChanged();
             }
             return true;
+        case automation_follows_command: {
+            AppPreferences changed = preferences_;
+            changed.automation_follows_clips = !changed.automation_follows_clips;
+            change_preferences(changed);
+            return true;
+        }
         case crop_command:
         case insert_time_command:
         case remove_time_command:
@@ -1889,6 +1915,10 @@ private:
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         session_->set_selects_next_scene(preferences_.select_next_scene);
+        session_->set_automation_follows(preferences_.automation_follows_clips);
+        if (main_view() != nullptr) {
+            main_view()->follow_choices();
+        }
         session_->set_autosave_interval(preferences_.autosave_interval);
     }
 

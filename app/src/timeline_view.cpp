@@ -1522,6 +1522,9 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     row_height_.onValueChange = [this] {
         set_taller(std::nullopt, static_cast<int>(std::lround(row_height_.getValue())));
     };
+    draw_.setClickingTogglesState(true);
+    draw_.setTooltip("Dragging in a lane draws: a value for each step that Snap has, or with Alt "
+                     "held a line that follows the hand");
     step_.setTitle("Snap");
     step_.setTooltip("What clips and the loop range snap to when they are dragged: lines this "
                      "far apart, or those in sight. Alt held does not snap");
@@ -1547,7 +1550,7 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     }
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
              &loop_, &follow_, &all_, &counts_, ruler_.get(), &heads_clip_, clips_.get(),
-             &row_height_, &step_}) {
+             &row_height_, &step_, &draw_}) {
         addAndMakeVisible(part);
     }
     heads_clip_.addAndMakeVisible(*heads_);
@@ -1618,6 +1621,7 @@ void TimelineView::set_look(const TimelineLook& look)
     counts_.follow(look_.in_time ? 2 : 1);
     step_.follow(look_.step ? static_cast<int>(*look_.step) + 2 : 1);
     edits_.set_step(look_.step);
+    lanes_model_.open_again(look_.lanes, look_.unfolded);
     place_rows();
     time_moved();
     show_state();
@@ -1668,7 +1672,9 @@ void TimelineView::resized()
     set_pinned_scroll(pinned_y_);
     time_bar_.setBounds(time_x, bottom + (bar_room - bar_width) / 2, wide, bar_width);
     row_height_.setBounds(72, bottom, 60, bar_room);
-    step_.setBounds(178, bottom + 1, 96, bar_room - 2);
+    step_.setBounds(178, bottom + 1, 86, bar_room - 2);
+    draw_.setBounds(268, bottom + 1, 46, bar_room - 2);
+    draw_.setVisible(!large()); // Perform has no lanes
 
     auto switches = juce::Rectangle<int>(6, 11, sizes_.head_width - 12, 24);
     for (const auto& [button, width] : {std::pair{&loop_, 48}, {&follow_, 56}, {&all_, 68}}) {
@@ -1788,6 +1794,10 @@ LaneRows::Surroundings TimelineView::lane_surroundings()
                      .keep = {},
                      .go_along =
                          [this](int by) { set_sight(layout::scrolled(look_.sight, by), true); },
+                     .draws = [this] { return draw_.getToggleState(); },
+                     .position = [this] { return now_.position; },
+                     .copy = {},
+                     .copied = {},
                      .say = {}},
             .say = [this](const std::string& refused) { say(refused); },
             .name_of =
@@ -1815,6 +1825,13 @@ void TimelineView::place_lanes()
         places.push_back({});
     }
     lanes_->place(places, *heads_, *clips_, pinned_heads_, pinned_curves_);
+    auto open = lanes_model_.remembered();
+    auto unfolded = lanes_model_.remembered_unfolded();
+    if (open != look_.lanes || unfolded != look_.unfolded) {
+        look_.lanes = std::move(open);
+        look_.unfolded = std::move(unfolded);
+        look_changed();
+    }
 }
 
 void TimelineView::reveal_lane(const engine::ModulationDestination& destination)

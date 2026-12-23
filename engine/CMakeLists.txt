@@ -6,6 +6,8 @@ add_subdirectory(kernels)
 add_library(evenflow_engine
     src/audio_data.cpp
     src/automation.cpp
+    src/automation_edit.cpp
+    src/automation_span.cpp
     src/automation_player.cpp
     src/autosave.cpp
     src/background_worker.cpp

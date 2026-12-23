@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <iterator>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -37,6 +39,54 @@ bool same_word(std::string_view a, std::string_view b)
     });
 }
 
+// The numbers that make up a Destination: its ids, and which setting it is.
+template <class To, class Each>
+void each_number(To& to, const Each& each)
+{
+    if constexpr (requires { to.track; }) {
+        each(to.track);
+    }
+    if constexpr (requires { to.to; }) {
+        each(to.to);
+    }
+    if constexpr (requires { to.device; }) {
+        each(to.device);
+    }
+    if constexpr (requires { to.amount; }) {
+        each(to.amount);
+    }
+    if constexpr (requires { to.modulator; }) {
+        each(to.modulator);
+    }
+    if constexpr (requires { to.layer; }) {
+        each(to.layer);
+    }
+    if constexpr (requires { to.stack; }) {
+        each(to.stack);
+    }
+    if constexpr (requires { to.macro; }) {
+        each(to.macro);
+    }
+    if constexpr (requires { to.parameter; }) {
+        each(to.parameter);
+    }
+    if constexpr (requires { to.setting; }) {
+        each(to.setting);
+    }
+}
+
+// The kind of that key, as it is at first.
+template <std::size_t N = 0>
+std::optional<engine::ModulationDestination> of_kind(std::string_view key)
+{
+    if constexpr (N < std::variant_size_v<engine::ModulationDestination>) {
+        const engine::ModulationDestination one{std::in_place_index<N>};
+        return engine::destination_key(one) == key ? std::optional(one) : of_kind<N + 1>(key);
+    } else {
+        return std::nullopt;
+    }
+}
+
 } // namespace
 
 LanesModel::LanesModel(ProjectSession& session, engine::Engine& engine,
@@ -57,6 +107,88 @@ void LanesModel::look_after()
     std::erase_if(open_, [this](const Open& each) {
         return !session_.project().has(each.destination);
     });
+}
+
+std::string LanesModel::text_of(const Destination& destination)
+{
+    std::string text(engine::destination_key(destination));
+    std::visit(
+        [&text](const auto& to) {
+            each_number(to, [&text](const auto& number) {
+                text += ' ' + std::to_string(static_cast<std::uint64_t>(number));
+            });
+        },
+        destination);
+    return text;
+}
+
+std::optional<LanesModel::Destination> LanesModel::destination_from(std::string_view text)
+{
+    const auto word = [&text] {
+        const std::size_t end = std::min(text.find(' '), text.size());
+        const std::string_view first = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        return first;
+    };
+    auto destination = of_kind(word());
+    if (!destination) {
+        return std::nullopt;
+    }
+    bool good = true;
+    std::visit(
+        [&](auto& to) {
+            each_number(to, [&]<class Number>(Number& number) {
+                const std::string_view digits = word();
+                std::uint64_t value = 0;
+                const auto read =
+                    std::from_chars(digits.data(), digits.data() + digits.size(), value);
+                good = good && read.ec == std::errc() && read.ptr == digits.data() + digits.size();
+                number = static_cast<Number>(value);
+                good = good && static_cast<std::uint64_t>(number) == value;
+            });
+        },
+        *destination);
+    return good && text.empty() ? destination : std::nullopt;
+}
+
+std::vector<TimelineLook::Lane> LanesModel::remembered()
+{
+    look_after();
+    std::vector<TimelineLook::Lane> lanes;
+    for (const Open& each : open_) {
+        lanes.push_back({text_of(each.destination), each.taller});
+    }
+    return lanes;
+}
+
+std::vector<std::uint64_t> LanesModel::remembered_unfolded()
+{
+    look_after();
+    std::vector<std::uint64_t> tracks;
+    for (const TrackId track : unfolded_) {
+        if (has_row(track)) {
+            tracks.push_back(static_cast<std::uint64_t>(track));
+        }
+    }
+    return tracks;
+}
+
+void LanesModel::open_again(const std::vector<TimelineLook::Lane>& lanes,
+                            const std::vector<std::uint64_t>& unfolded)
+{
+    open_.clear();
+    unfolded_.clear();
+    for (const TimelineLook::Lane& lane : lanes) {
+        const auto destination = destination_from(lane.parameter);
+        if (destination && session_.project().has(*destination)
+            && engine::can_be_automated(*destination)
+            && std::ranges::find(open_, *destination, &Open::destination) == open_.end()) {
+            open_.push_back({*destination, std::max(lane.taller, 0)});
+        }
+    }
+    for (const std::uint64_t track : unfolded) {
+        unfolded_.push_back(static_cast<TrackId>(track));
+    }
 }
 
 TrackId LanesModel::track_of(const Destination& destination) const
