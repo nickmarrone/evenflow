@@ -28,6 +28,17 @@
 namespace evenflow::engine {
 namespace {
 
+std::optional<ClipId> clip_in_slot(const Slot& slot) noexcept
+{
+    if (slot.clip) {
+        return slot.clip->id;
+    }
+    if (slot.midi_clip) {
+        return slot.midi_clip->id;
+    }
+    return std::nullopt;
+}
+
 void check_next_action(const NextAction& action)
 {
     if (!valid(action)) {
@@ -2609,7 +2620,7 @@ const AudioClip& Project::copy_clip(TrackId from_track, std::size_t from_scene, 
 const MidiClip& Project::copy_midi_clip(TrackId from_track, std::size_t from_scene,
                                         TrackId to_track, std::size_t to_scene)
 {
-    const MidiClip& source = midi_clip_in(from_track, from_scene);
+    const MidiClip& source = midi_clip_in(clip_at(from_track, from_scene));
     Slot& to = slot(to_track, to_scene);
     require_midi_track(find_track(tracks_, to_track));
     MidiClip copy = copy_of(source);
@@ -2890,32 +2901,68 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
     return clips.size();
 }
 
-AudioClip& Project::clip_in(TrackId track, std::size_t scene)
+std::optional<ClipPlace> Project::find_clip(ClipId id) const
 {
-    auto& clip = slot(track, scene).clip;
+    for (const Track& track : tracks_) {
+        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
+            const Slot& slot = track.slots[scene];
+            if (slot.clip && slot.clip->id == id) {
+                return ClipPlace{.track = track.id, .scene = scene, .audio = &*slot.clip};
+            }
+            if (slot.midi_clip && slot.midi_clip->id == id) {
+                return ClipPlace{.track = track.id, .scene = scene, .midi = &*slot.midi_clip};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+ClipId Project::clip_at(TrackId track, std::size_t scene) const
+{
+    const Track& on = find_track(tracks_, track);
+    if (scene >= on.slots.size()) {
+        throw std::out_of_range("Project: no such Scene");
+    }
+    const std::optional<ClipId> clip = clip_in_slot(on.slots[scene]);
     if (!clip) {
         throw std::invalid_argument("Project: the Slot holds no clip");
     }
     return *clip;
 }
 
-template <typename Change>
-void Project::change_clip(TrackId track, std::size_t scene, Change change)
+ClipPlace Project::where_is(ClipId id) const
 {
-    Slot& target = slot(track, scene);
-    if (target.midi_clip) {
-        change(*target.midi_clip);
-    } else if (target.clip) {
-        change(*target.clip);
+    const std::optional<ClipPlace> place = find_clip(id);
+    if (!place) {
+        throw std::out_of_range("Project: no such clip");
+    }
+    return *place;
+}
+
+AudioClip& Project::clip_in(ClipId id)
+{
+    const ClipPlace place = where_is(id);
+    if (place.audio == nullptr) {
+        throw std::invalid_argument("Project: this is no audio clip");
+    }
+    return *slot(place.track, place.scene).clip;
+}
+
+template <typename Change>
+void Project::change_clip(ClipId id, Change change)
+{
+    const ClipPlace place = where_is(id);
+    if (place.midi != nullptr) {
+        change(midi_clip_in(id));
     } else {
-        throw std::invalid_argument("Project: the Slot holds no clip");
+        change(clip_in(id));
     }
 }
 
-void Project::set_clip_launch_quantization(TrackId track, std::size_t scene,
+void Project::set_clip_launch_quantization(ClipId id,
                                            std::optional<LaunchQuantization> quantization)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.launch_quantization = quantization; });
+    change_clip(id, [&](auto& clip) { clip.launch_quantization = quantization; });
 }
 
 void Project::set_stop_mark(TrackId track, std::size_t scene, bool on)
@@ -2923,28 +2970,27 @@ void Project::set_stop_mark(TrackId track, std::size_t scene, bool on)
     slot(track, scene).stop_mark = on;
 }
 
-void Project::set_clip_legato(TrackId track, std::size_t scene, bool legato)
+void Project::set_clip_legato(ClipId id, bool legato)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.legato = legato; });
+    change_clip(id, [&](auto& clip) { clip.legato = legato; });
 }
 
-void Project::set_clip_next_action(TrackId track, std::size_t scene, const NextAction& action)
+void Project::set_clip_next_action(ClipId id, const NextAction& action)
 {
-    change_clip(track, scene, [&](auto& clip) {
+    change_clip(id, [&](auto& clip) {
         check_next_action(action);
         clip.next_action = action;
     });
 }
 
-void Project::set_clip_launch_mode(TrackId track, std::size_t scene, LaunchMode mode)
+void Project::set_clip_launch_mode(ClipId id, LaunchMode mode)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.launch_mode = mode; });
+    change_clip(id, [&](auto& clip) { clip.launch_mode = mode; });
 }
 
-void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t start,
-                              std::optional<std::size_t> end)
+void Project::set_clip_region(ClipId id, std::size_t start, std::optional<std::size_t> end)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (clip.offline()) {
         throw std::invalid_argument("Project: an offline clip has no file to play a part of");
     }
@@ -2957,9 +3003,9 @@ void Project::set_clip_region(TrackId track, std::size_t scene, std::size_t star
     clip.end = end;
 }
 
-void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
+void Project::set_clip_stretch(ClipId id, bool stretch)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (stretch && clip.anchors.empty()) {
         if (clip.offline()) {
             // Fitting needs the file's length (AUD-50).
@@ -2973,14 +3019,14 @@ void Project::set_clip_stretch(TrackId track, std::size_t scene, bool stretch)
     }
 }
 
-void Project::set_clip_stretch_mode(TrackId track, std::size_t scene, StretchMode mode)
+void Project::set_clip_stretch_mode(ClipId id, StretchMode mode)
 {
-    clip_in(track, scene).stretch_mode = mode;
+    clip_in(id).stretch_mode = mode;
 }
 
-void Project::set_clip_transpose(TrackId track, std::size_t scene, int semitones)
+void Project::set_clip_transpose(ClipId id, int semitones)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (semitones < -AudioClip::max_transpose || semitones > AudioClip::max_transpose) {
         throw std::invalid_argument("Project: a clip is transposed by at most 48 semitones");
     }
@@ -2991,9 +3037,9 @@ void Project::set_clip_transpose(TrackId track, std::size_t scene, int semitones
     clip.transpose = semitones;
 }
 
-void Project::set_clip_detune_cents(TrackId track, std::size_t scene, double cents)
+void Project::set_clip_detune_cents(ClipId id, double cents)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     // NaN fails both tests.
     if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
         throw std::invalid_argument("Project: a clip is detuned by at most 50 cents");
@@ -3005,14 +3051,14 @@ void Project::set_clip_detune_cents(TrackId track, std::size_t scene, double cen
     clip.detune_cents = cents;
 }
 
-void Project::set_clip_preserve_formants(TrackId track, std::size_t scene, bool preserve)
+void Project::set_clip_preserve_formants(ClipId id, bool preserve)
 {
-    clip_in(track, scene).preserve_formants = preserve;
+    clip_in(id).preserve_formants = preserve;
 }
 
-void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anchor> anchors)
+void Project::set_clip_anchors(ClipId id, std::vector<Anchor> anchors)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (clip.offline()) {
         // Anchors are frames of the file (AUD-50): none can be checked.
         throw std::invalid_argument("Project: an offline clip has no file to place Anchors in");
@@ -3024,15 +3070,14 @@ void Project::set_clip_anchors(TrackId track, std::size_t scene, std::vector<Anc
     clip.anchors = std::move(anchors);
 }
 
-void Project::set_clip_source_tempo(TrackId track, std::size_t scene, Tempo tempo)
+void Project::set_clip_source_tempo(ClipId id, Tempo tempo)
 {
-    clip_in(track, scene).source_tempo = tempo;
+    clip_in(id).source_tempo = tempo;
 }
 
-void Project::set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
-                                   std::optional<Tick> end)
+void Project::set_clip_tick_region(ClipId id, Tick start, std::optional<Tick> end)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (start < 0 || (!end && clip.anchors.empty())) {
         throw std::invalid_argument("Project: a clip's start is a tick from 0, and without an "
                                     "end the clip needs Anchors");
@@ -3046,10 +3091,10 @@ void Project::set_clip_tick_region(TrackId track, std::size_t scene, Tick start,
     clip.end_tick = end;
 }
 
-void Project::set_clip_loop(TrackId track, std::size_t scene, bool loop,
+void Project::set_clip_loop(ClipId id, bool loop,
                             std::optional<Tick> loop_start, std::optional<Tick> loop_length)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     if (loop) {
         if (!clip.stretch) {
             throw std::invalid_argument("Project: only a stretched clip can loop");
@@ -3065,9 +3110,9 @@ void Project::set_clip_loop(TrackId track, std::size_t scene, bool loop,
     clip.loop_length = loop_length;
 }
 
-void Project::set_clip_gain_db(TrackId track, std::size_t scene, double gain_db)
+void Project::set_clip_gain_db(ClipId id, double gain_db)
 {
-    AudioClip& clip = clip_in(track, scene);
+    AudioClip& clip = clip_in(id);
     // NaN fails the first test; -infinity (silence) is allowed.
     if (!(gain_db <= AudioClip::max_gain_db)) {
         throw std::invalid_argument("Project: a clip's gain is at most +24 dB");
@@ -3075,33 +3120,32 @@ void Project::set_clip_gain_db(TrackId track, std::size_t scene, double gain_db)
     clip.gain_db = gain_db;
 }
 
-void Project::set_clip_declick(TrackId track, std::size_t scene, bool declick)
+void Project::set_clip_declick(ClipId id, bool declick)
 {
-    clip_in(track, scene).declick = declick;
+    clip_in(id).declick = declick;
 }
 
-void Project::set_clip_active(TrackId track, std::size_t scene, bool active)
+void Project::set_clip_active(ClipId id, bool active)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.active = active; });
+    change_clip(id, [&](auto& clip) { clip.active = active; });
 }
 
-void Project::set_clip_name(TrackId track, std::size_t scene, std::string name)
+void Project::set_clip_name(ClipId id, std::string name)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.name = std::move(name); });
+    change_clip(id, [&](auto& clip) { clip.name = std::move(name); });
 }
 
-void Project::set_clip_colour(TrackId track, std::size_t scene, std::optional<Colour> colour)
+void Project::set_clip_colour(ClipId id, std::optional<Colour> colour)
 {
-    change_clip(track, scene, [&](auto& clip) { clip.colour = colour; });
+    change_clip(id, [&](auto& clip) { clip.colour = colour; });
 }
 
-void Project::set_clip_time_signature(TrackId track, std::size_t scene,
-                                      std::optional<TimeSignature> signature)
+void Project::set_clip_time_signature(ClipId id, std::optional<TimeSignature> signature)
 {
     if (signature && !signature->valid()) {
         throw std::invalid_argument("Project: a time signature is 1 to 99 over 1, 2, 4, 8 or 16");
     }
-    change_clip(track, scene, [&](auto& clip) { clip.time_signature = signature; });
+    change_clip(id, [&](auto& clip) { clip.time_signature = signature; });
 }
 
 void Project::remove_clip(TrackId track, std::size_t scene)
@@ -3173,14 +3217,13 @@ std::vector<TrackId> Project::loop_of_midi_input(TrackId track, TrackId from) co
     return loop;
 }
 
-MidiClip& Project::midi_clip_in(TrackId track, std::size_t scene)
+MidiClip& Project::midi_clip_in(ClipId id)
 {
-    Slot& target = slot(track, scene);
-    require_midi_track(find_track(tracks_, track));
-    if (!target.midi_clip) {
-        throw std::invalid_argument("Project: the Slot holds no MIDI clip");
+    const ClipPlace place = where_is(id);
+    if (place.midi == nullptr) {
+        throw IncompatibleSlot("Project: this is no MIDI clip");
     }
-    return *target.midi_clip;
+    return *slot(place.track, place.scene).midi_clip;
 }
 
 const MidiClip& Project::create_midi_clip(TrackId track, std::size_t scene)
@@ -3233,21 +3276,19 @@ std::vector<ClipId> Project::import_midi_file(TrackId track, std::size_t scene,
     return ids;
 }
 
-void Project::add_midi_note(TrackId track, std::size_t scene, const MidiNote& note)
+void Project::add_midi_note(ClipId id, const MidiNote& note)
 {
-    add_note(midi_clip_in(track, scene).notes, note);
+    add_note(midi_clip_in(id).notes, note);
 }
 
-void Project::place_midi_notes(TrackId track, std::size_t scene,
-                               std::span<const NotePlacement> placements, bool copy)
+void Project::place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy)
 {
-    place_notes(midi_clip_in(track, scene).notes, placements, copy);
+    place_notes(midi_clip_in(id).notes, placements, copy);
 }
 
-void Project::remove_midi_notes(TrackId track, std::size_t scene,
-                                std::span<const std::size_t> indices)
+void Project::remove_midi_notes(ClipId id, std::span<const std::size_t> indices)
 {
-    MidiClip& clip = midi_clip_in(track, scene);
+    MidiClip& clip = midi_clip_in(id);
     std::vector<bool> doomed(clip.notes.size(), false);
     for (const std::size_t index : indices) {
         if (index >= doomed.size()) {
@@ -3262,18 +3303,18 @@ void Project::remove_midi_notes(TrackId track, std::size_t scene,
     std::erase_if(clip.notes, [&](const MidiNote&) { return doomed[position++]; });
 }
 
-void Project::remove_midi_note(TrackId track, std::size_t scene, std::size_t index)
+void Project::remove_midi_note(ClipId id, std::size_t index)
 {
-    MidiClip& clip = midi_clip_in(track, scene);
+    MidiClip& clip = midi_clip_in(id);
     if (index >= clip.notes.size()) {
         throw std::out_of_range("Project: no such note");
     }
     clip.notes.erase(clip.notes.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
-void Project::set_midi_clip_length(TrackId track, std::size_t scene, Tick length)
+void Project::set_midi_clip_length(ClipId id, Tick length)
 {
-    MidiClip& clip = midi_clip_in(track, scene);
+    MidiClip& clip = midi_clip_in(id);
     if (length <= 0 || length < clip.end.value_or(0) || clip.start >= length) {
         throw std::invalid_argument(
             "Project: a clip's length is above 0 and reaches past its region's start and end");
@@ -3281,10 +3322,9 @@ void Project::set_midi_clip_length(TrackId track, std::size_t scene, Tick length
     clip.length = length;
 }
 
-void Project::set_midi_clip_region(TrackId track, std::size_t scene, Tick start,
-                                   std::optional<Tick> end)
+void Project::set_midi_clip_region(ClipId id, Tick start, std::optional<Tick> end)
 {
-    MidiClip& clip = midi_clip_in(track, scene);
+    MidiClip& clip = midi_clip_in(id);
     if (start < 0 || end.value_or(clip.length) > clip.length || start >= end.value_or(clip.length)) {
         throw std::invalid_argument(
             "Project: a clip's start must be before its end, and its end within the clip");
@@ -3293,10 +3333,10 @@ void Project::set_midi_clip_region(TrackId track, std::size_t scene, Tick start,
     clip.end = end;
 }
 
-void Project::set_midi_clip_loop(TrackId track, std::size_t scene, bool loop,
+void Project::set_midi_clip_loop(ClipId id, bool loop,
                                  std::optional<Tick> loop_start, std::optional<Tick> loop_length)
 {
-    MidiClip& clip = midi_clip_in(track, scene);
+    MidiClip& clip = midi_clip_in(id);
     const Tick begin = loop_start.value_or(clip.start);
     if (begin < 0 || loop_length.value_or(clip.region_end() - begin) <= 0) {
         throw std::invalid_argument(
@@ -3410,17 +3450,6 @@ Track head_of(const Track& track)
 }
 
 // The id of the clip in the Slot, if it holds one.
-std::optional<ClipId> clip_in_slot(const Slot& slot) noexcept
-{
-    if (slot.clip) {
-        return slot.clip->id;
-    }
-    if (slot.midi_clip) {
-        return slot.midi_clip->id;
-    }
-    return std::nullopt;
-}
-
 // The element of `items` that `matches`, trying position `hint` first; null if
 // none does.
 template <typename Items, typename Matches>

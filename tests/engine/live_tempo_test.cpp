@@ -94,7 +94,7 @@ struct Stretched {
         project.set_launch_quantization(LaunchQuantization::none());
         const auto file = sources.write("loop.wav", float_wav_file(rate, source));
         clip = project.import_audio_clip(track, 0, file, true).id;
-        project.set_clip_stretch_mode(track, 0, mode);
+        project.set_clip_stretch_mode(project.clip_at(track, 0), mode);
         heard.resize(2);
     }
 
@@ -187,7 +187,7 @@ TEST_CASE("A stretched clip at its own tempo plays its file bit-identically",
         // 100 BPM, 2.8 ticks a frame.
         const Samples mono = noise(230'400, 3);
         Stretched grid({mono}, mode);
-        grid.project.set_clip_loop(grid.track, 0, false);
+        grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0), false);
         grid.edited();
         grid.engine.transport().set_tempo(Tempo::from_bpm(100.0));
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));

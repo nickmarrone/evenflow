@@ -439,12 +439,12 @@ TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][M
     const TrackId midi = project.add_midi_track("Notes");
     (void)project.create_midi_clip(midi, 0);
 
-    project.add_midi_note(midi, 0, note(60, quarter, quarter));
+    project.add_midi_note(project.clip_at(midi, 0), note(60, quarter, quarter));
     // Covers the first note's start, so the first is removed.
-    project.add_midi_note(midi, 0, note(60, quarter / 2, quarter));
-    project.add_midi_note(midi, 0, note(62, 0, quarter));
+    project.add_midi_note(project.clip_at(midi, 0), note(60, quarter / 2, quarter));
+    project.add_midi_note(project.clip_at(midi, 0), note(62, 0, quarter));
     // Starts inside the second note, which is then shortened.
-    project.add_midi_note(midi, 0, note(60, quarter, quarter));
+    project.add_midi_note(project.clip_at(midi, 0), note(60, quarter, quarter));
     const auto& notes = project.track(midi).slots[0].midi_clip->notes;
     CHECK(evenflow::engine::valid_notes(notes));
     REQUIRE(notes.size() == 3);
@@ -452,12 +452,14 @@ TEST_CASE("Adding notes to a clip keeps its notes free of overlaps", "[engine][M
     CHECK(notes[1] == note(60, quarter / 2, quarter / 2));
     CHECK(notes[2] == note(60, quarter, quarter));
 
-    CHECK_THROWS_AS(project.add_midi_note(midi, 0, note(60, 0, 0)), std::invalid_argument);
-    CHECK_THROWS_AS(project.add_midi_note(midi, 3, note(60, 0, 5)), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_midi_note(project.clip_at(midi, 0),
+        note(60, 0, 0)), std::invalid_argument);
+    CHECK_THROWS_AS(project.add_midi_note(project.clip_at(midi, 3),
+        note(60, 0, 5)), std::invalid_argument);
 
-    project.remove_midi_note(midi, 0, 0);
+    project.remove_midi_note(project.clip_at(midi, 0), 0);
     CHECK(project.track(midi).slots[0].midi_clip->notes.size() == 2);
-    CHECK_THROWS_AS(project.remove_midi_note(midi, 0, 2), std::out_of_range);
+    CHECK_THROWS_AS(project.remove_midi_note(project.clip_at(midi, 0), 2), std::out_of_range);
 }
 
 TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine][MID-3][MID-25]")
@@ -473,27 +475,27 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
 
     SECTION("Notes moving over where each other were do not remove each other")
     {
-        project.add_midi_note(midi, 0, note(60, 0, quarter));
-        project.add_midi_note(midi, 0, note(60, quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, quarter, quarter));
         // Both a quarter later: the first lands where the second was.
         const std::vector<NotePlacement> moves{{0, note(60, quarter, quarter)},
                                                {1, note(60, 2 * quarter, quarter)}};
-        project.place_midi_notes(midi, 0, moves, false);
+        project.place_midi_notes(project.clip_at(midi, 0), moves, false);
         REQUIRE(notes().size() == 2);
         CHECK(notes()[0] == note(60, quarter, quarter));
         CHECK(notes()[1] == note(60, 2 * quarter, quarter));
     }
     SECTION("A moved note that covers another's start removes it, and only its end shortens it")
     {
-        project.add_midi_note(midi, 0, note(60, 0, quarter));
-        project.add_midi_note(midi, 0, note(64, 0, quarter));
-        project.add_midi_note(midi, 0, note(64, quarter, quarter));
-        project.add_midi_note(midi, 0, note(64, 2 * quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(64, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(64, quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(64, 2 * quarter, quarter));
         // The C moves to E and lasts from 240 to 720: the E from 0 is cut
         // short where it starts, the one from 480 is covered at its start so
         // it goes, the one from 960 is not reached.
         const std::vector<NotePlacement> moves{{0, note(64, quarter / 2, quarter)}};
-        project.place_midi_notes(midi, 0, moves, false);
+        project.place_midi_notes(project.clip_at(midi, 0), moves, false);
         CHECK(evenflow::engine::valid_notes(notes()));
         REQUIRE(notes().size() == 3);
         CHECK(notes()[0] == note(64, 0, quarter / 2));
@@ -502,23 +504,23 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
     }
     SECTION("A moved note that starts inside another shortens it")
     {
-        project.add_midi_note(midi, 0, note(60, 0, 2 * quarter));
-        project.add_midi_note(midi, 0, note(62, 3 * quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, 2 * quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(62, 3 * quarter, quarter));
         const std::vector<NotePlacement> moves{{1, note(60, quarter, quarter)}};
-        project.place_midi_notes(midi, 0, moves, false);
+        project.place_midi_notes(project.clip_at(midi, 0), moves, false);
         REQUIRE(notes().size() == 2);
         CHECK(notes()[0] == note(60, 0, quarter));
         CHECK(notes()[1] == note(60, quarter, quarter));
     }
     SECTION("Moved notes that overlap each other keep the later")
     {
-        project.add_midi_note(midi, 0, note(60, 0, quarter));
-        project.add_midi_note(midi, 0, note(60, quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, quarter, quarter));
         // Both stretched to the right by half a quarter: the first now runs
         // into the second.
         const std::vector<NotePlacement> moves{{0, note(60, 0, quarter + quarter / 2)},
                                                {1, note(60, quarter, quarter + quarter / 2)}};
-        project.place_midi_notes(midi, 0, moves, false);
+        project.place_midi_notes(project.clip_at(midi, 0), moves, false);
         CHECK(evenflow::engine::valid_notes(notes()));
         REQUIRE(notes().size() == 2);
         CHECK(notes()[0] == note(60, 0, quarter));
@@ -526,10 +528,10 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
     }
     SECTION("A copy leaves the originals, which the copies cover as MID-25 says")
     {
-        project.add_midi_note(midi, 0, note(60, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, quarter));
         const std::vector<NotePlacement> copies{{0, note(60, quarter / 2, quarter)},
                                                 {0, note(67, 0, quarter)}};
-        project.place_midi_notes(midi, 0, copies, true);
+        project.place_midi_notes(project.clip_at(midi, 0), copies, true);
         CHECK(evenflow::engine::valid_notes(notes()));
         REQUIRE(notes().size() == 3);
         CHECK(notes()[0] == note(60, 0, quarter / 2));
@@ -538,20 +540,24 @@ TEST_CASE("Placing a set of notes at once keeps MID-3 and MID-25 true", "[engine
     }
     SECTION("Anything wrong changes nothing")
     {
-        project.add_midi_note(midi, 0, note(60, 0, quarter));
-        project.add_midi_note(midi, 0, note(62, quarter, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(60, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(62, quarter, quarter));
         const auto before = notes();
         const std::vector<NotePlacement> bad_note{{0, note(60, quarter, quarter)},
                                                   {1, note(62, -1, quarter)}};
-        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, bad_note, false), std::invalid_argument);
+        CHECK_THROWS_AS(project.place_midi_notes(project.clip_at(midi, 0),
+            bad_note, false), std::invalid_argument);
         const std::vector<NotePlacement> bad_index{{0, note(61, 0, quarter)}, {2, note(61, 0, 5)}};
-        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, bad_index, false), std::out_of_range);
+        CHECK_THROWS_AS(project.place_midi_notes(project.clip_at(midi, 0),
+            bad_index, false), std::out_of_range);
         const std::vector<NotePlacement> twice{{0, note(61, 0, quarter)}, {0, note(63, 0, quarter)}};
-        CHECK_THROWS_AS(project.place_midi_notes(midi, 0, twice, false), std::invalid_argument);
-        CHECK_THROWS_AS(project.place_midi_notes(midi, 3, twice, false), std::invalid_argument);
+        CHECK_THROWS_AS(project.place_midi_notes(project.clip_at(midi, 0),
+            twice, false), std::invalid_argument);
+        CHECK_THROWS_AS(project.place_midi_notes(project.clip_at(midi, 3),
+            twice, false), std::invalid_argument);
         CHECK(notes() == before);
         // Nothing to place is nothing done.
-        project.place_midi_notes(midi, 0, {}, false);
+        project.place_midi_notes(project.clip_at(midi, 0), {}, false);
         CHECK(notes() == before);
     }
 }
@@ -563,16 +569,17 @@ TEST_CASE("Removing several notes at once is all or nothing", "[engine][MID-3]")
     const TrackId midi = project.add_midi_track("Notes");
     (void)project.create_midi_clip(midi, 0);
     for (std::uint8_t pitch = 60; pitch < 65; ++pitch) {
-        project.add_midi_note(midi, 0, note(pitch, 0, quarter));
+        project.add_midi_note(project.clip_at(midi, 0), note(pitch, 0, quarter));
     }
     const auto& notes = project.track(midi).slots[0].midi_clip->notes;
     const std::vector<std::size_t> bad{1, 9};
-    CHECK_THROWS_AS(project.remove_midi_notes(midi, 0, bad), std::out_of_range);
+    CHECK_THROWS_AS(project.remove_midi_notes(project.clip_at(midi, 0), bad), std::out_of_range);
     const std::vector<std::size_t> twice{1, 1};
-    CHECK_THROWS_AS(project.remove_midi_notes(midi, 0, twice), std::invalid_argument);
+    CHECK_THROWS_AS(project.remove_midi_notes(project.clip_at(midi, 0),
+        twice), std::invalid_argument);
     CHECK(notes.size() == 5);
     const std::vector<std::size_t> some{4, 0, 2};
-    project.remove_midi_notes(midi, 0, some);
+    project.remove_midi_notes(project.clip_at(midi, 0), some);
     REQUIRE(notes.size() == 2);
     CHECK(notes[0].pitch == 61);
     CHECK(notes[1].pitch == 63);
@@ -588,47 +595,56 @@ TEST_CASE("A MIDI clip's start, end and loop have the rules of an audio clip's",
         return *project.track(midi).slots[0].midi_clip;
     };
 
-    project.set_midi_clip_region(midi, 0, quarter, 3 * quarter);
+    project.set_midi_clip_region(project.clip_at(midi, 0), quarter, 3 * quarter);
     CHECK(clip().start == quarter);
     CHECK(clip().region_end() == 3 * quarter);
     // The loop is by default the whole region.
     CHECK(clip().loop_begin() == quarter);
     CHECK(clip().loop_end() == 3 * quarter);
 
-    project.set_midi_clip_loop(midi, 0, true, 2 * quarter, quarter);
+    project.set_midi_clip_loop(project.clip_at(midi, 0), true, 2 * quarter, quarter);
     CHECK(clip().loop_begin() == 2 * quarter);
     CHECK(clip().loop_end() == 3 * quarter);
-    project.set_midi_clip_loop(midi, 0, false);
+    project.set_midi_clip_loop(project.clip_at(midi, 0), false);
     CHECK_FALSE(clip().loop);
 
-    CHECK_THROWS_AS(project.set_midi_clip_region(midi, 0, 3 * quarter, 3 * quarter), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_midi_clip_region(midi, 0, -1, std::nullopt), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_midi_clip_region(midi, 0, 0, 5 * quarter), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_midi_clip_loop(midi, 0, true, std::nullopt, 0), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_midi_clip_loop(midi, 0, true, -5, std::nullopt), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_midi_clip_length(midi, 0, 2 * quarter), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_region(project.clip_at(midi, 0),
+        3 * quarter, 3 * quarter), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_region(project.clip_at(midi, 0),
+        -1, std::nullopt), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_region(project.clip_at(midi, 0),
+        0, 5 * quarter), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_loop(project.clip_at(midi, 0),
+        true, std::nullopt, 0), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_loop(project.clip_at(midi, 0),
+        true, -5, std::nullopt), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_midi_clip_length(project.clip_at(midi, 0),
+        2 * quarter), std::invalid_argument);
     CHECK(clip().start == quarter);
 
-    project.set_midi_clip_length(midi, 0, 8 * quarter);
+    project.set_midi_clip_length(project.clip_at(midi, 0), 8 * quarter);
     CHECK(clip().length == 8 * quarter);
-    project.set_midi_clip_region(midi, 0, 0, std::nullopt);
+    project.set_midi_clip_region(project.clip_at(midi, 0), 0, std::nullopt);
     CHECK(clip().region_end() == 8 * quarter);
 
-    project.set_clip_name(midi, 0, "Bass line");
-    project.set_clip_colour(midi, 0, evenflow::engine::Colour{1, 2, 3});
-    project.set_clip_active(midi, 0, false);
-    project.set_clip_time_signature(midi, 0, TimeSignature{.numerator = 6, .denominator = 8});
-    project.set_clip_launch_quantization(midi, 0, evenflow::engine::LaunchQuantization::none());
+    project.set_clip_name(project.clip_at(midi, 0), "Bass line");
+    project.set_clip_colour(project.clip_at(midi, 0), evenflow::engine::Colour{1, 2, 3});
+    project.set_clip_active(project.clip_at(midi, 0), false);
+    project.set_clip_time_signature(project.clip_at(midi, 0),
+        TimeSignature{.numerator = 6, .denominator = 8});
+    project.set_clip_launch_quantization(project.clip_at(midi, 0),
+        evenflow::engine::LaunchQuantization::none());
     CHECK(clip().name == "Bass line");
     CHECK(clip().colour == evenflow::engine::Colour{1, 2, 3});
     CHECK_FALSE(clip().active);
     CHECK(clip().time_signature == TimeSignature{.numerator = 6, .denominator = 8});
     CHECK(clip().launch_quantization == evenflow::engine::LaunchQuantization::none());
-    CHECK_THROWS_AS(project.set_clip_time_signature(midi, 0, TimeSignature{.numerator = 0, .denominator = 4}),
+    CHECK_THROWS_AS(project.set_clip_time_signature(project.clip_at(midi, 0),
+        TimeSignature{.numerator = 0, .denominator = 4}),
                     std::invalid_argument);
 
     // An empty Slot has no clip to change.
-    CHECK_THROWS_AS(project.set_clip_name(midi, 1, "x"), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_clip_name(project.clip_at(midi, 1), "x"), std::invalid_argument);
 }
 
 TEST_CASE("MIDI clips move, copy and duplicate like audio clips", "[engine][GRID-6]")
@@ -638,7 +654,7 @@ TEST_CASE("MIDI clips move, copy and duplicate like audio clips", "[engine][GRID
     const TrackId first = project.add_midi_track("A");
     const TrackId second = project.add_midi_track("B");
     (void)project.create_midi_clip(first, 0);
-    project.add_midi_note(first, 0, note(60, 0, quarter));
+    project.add_midi_note(project.clip_at(first, 0), note(60, 0, quarter));
     const auto original = project.track(first).slots[0].midi_clip->id;
 
     project.move_clip(first, 0, second, 2);

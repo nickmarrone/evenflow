@@ -133,7 +133,7 @@ struct Transposed {
         project.set_launch_quantization(LaunchQuantization::none());
         const auto file = sources.write("tone.wav", float_wav_file(rate, {source}));
         clip = project.import_audio_clip(track, 0, file, true).id;
-        project.set_clip_stretch_mode(track, 0, StretchMode::high_quality);
+        project.set_clip_stretch_mode(project.clip_at(track, 0), StretchMode::high_quality);
         engine.transport().set_tempo(Tempo::from_bpm(120.0));
         engine.update(project);
     }
@@ -163,7 +163,7 @@ TEST_CASE("A transposed clip sounds at the transposed frequency, within a cent",
 {
     const int semitones = GENERATE(-24, -12, -7, -1, 1, 5, 12, 24, 36, 48);
     Transposed grid;
-    grid.project.set_clip_transpose(grid.track, 0, semitones);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), semitones);
     grid.edited();
     const double expected = Transposed::source_hz * std::pow(2.0, semitones / 12.0);
     const double heard = grid.measure();
@@ -181,8 +181,8 @@ TEST_CASE("Detune moves the pitch by cents, alone or with a transposition",
     const Case pitch = GENERATE(Case{0, 50.0}, Case{0, -50.0}, Case{0, 12.5}, Case{7, -33.0},
                                 Case{-19, 49.0});
     Transposed grid;
-    grid.project.set_clip_transpose(grid.track, 0, pitch.semitones);
-    grid.project.set_clip_detune_cents(grid.track, 0, pitch.cents);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), pitch.semitones);
+    grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), pitch.cents);
     grid.edited();
     const double expected =
         Transposed::source_hz * std::pow(2.0, (pitch.semitones + pitch.cents / 100.0) / 12.0);
@@ -196,7 +196,7 @@ TEST_CASE("A transposed clip keeps its tempo: pitch and time are independent",
           "[engine][AUD-30][AUD-43]")
 {
     Transposed grid;
-    grid.project.set_clip_transpose(grid.track, 0, 7);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 7);
     grid.edited();
     grid.engine.transport().set_tempo(Tempo::from_bpm(90.0)); // stretched by 4/3
     const double expected = Transposed::source_hz * std::pow(2.0, 7.0 / 12.0);
@@ -207,8 +207,8 @@ TEST_CASE("Preserving formants leaves the transposed pitch where it was",
           "[engine][AUD-30][AUD-43]")
 {
     Transposed grid;
-    grid.project.set_clip_transpose(grid.track, 0, 5);
-    grid.project.set_clip_preserve_formants(grid.track, 0, true);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 5);
+    grid.project.set_clip_preserve_formants(grid.project.clip_at(grid.track, 0), true);
     grid.edited();
     const double expected = Transposed::source_hz * std::pow(2.0, 5.0 / 12.0);
     CHECK(std::abs(cents_between(grid.measure(), expected)) < 1.0);
@@ -223,8 +223,8 @@ TEST_CASE("Preserving formants keeps a transposed voice's resonance where it was
     // way round.
     const auto low_over_high = [](bool preserve) {
         Transposed grid(voiced(clip_frames));
-        grid.project.set_clip_transpose(grid.track, 0, 12);
-        grid.project.set_clip_preserve_formants(grid.track, 0, preserve);
+        grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 12);
+        grid.project.set_clip_preserve_formants(grid.project.clip_at(grid.track, 0), preserve);
         grid.edited();
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
         grid.take(4 * rate);
@@ -254,7 +254,7 @@ TEST_CASE("A clip at its own speed plays its source directly only without transp
     CHECK(identical);
 
     Transposed detuned;
-    detuned.project.set_clip_detune_cents(detuned.track, 0, 1.0);
+    detuned.project.set_clip_detune_cents(detuned.project.clip_at(detuned.track, 0), 1.0);
     detuned.edited();
     REQUIRE(detuned.engine.launch_clip(detuned.track, detuned.clip));
     detuned.take(2 * rate);
@@ -270,11 +270,11 @@ TEST_CASE("Transposing a playing clip changes its pitch without a gap", "[engine
     Transposed grid;
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     grid.take(2 * rate);
-    grid.project.set_clip_transpose(grid.track, 0, 12);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 12);
     grid.edited();
     grid.take(3 * rate);
     CHECK(std::abs(cents_between(measured_hz(grid.heard, 3 * rate, 5 * rate), 880.0)) < 1.0);
-    grid.project.set_clip_transpose(grid.track, 0, 0);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 0);
     grid.edited();
     grid.take(3 * rate);
     CHECK(std::abs(cents_between(measured_hz(grid.heard, 7 * rate, 8 * rate), 440.0)) < 1.0);
@@ -285,35 +285,43 @@ TEST_CASE("Transpose and detune have limits and need High quality", "[engine][AU
     Transposed grid;
     CHECK(AudioClip::max_transpose == 48);
     CHECK(AudioClip::max_detune_cents == 50.0);
-    grid.project.set_clip_transpose(grid.track, 0, 48);
-    grid.project.set_clip_transpose(grid.track, 0, -48);
-    grid.project.set_clip_detune_cents(grid.track, 0, 50.0);
-    grid.project.set_clip_detune_cents(grid.track, 0, -50.0);
-    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.track, 0, 49), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.track, 0, -49), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.track, 0, 50.5), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.track, 0, -51.0),
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 48);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), -48);
+    grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), 50.0);
+    grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), -50.0);
+    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0),
+        49), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0),
+        -49), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0),
+        50.5), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), -51.0),
                     std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.track, 0, std::nan("")),
+    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0),
+        std::nan("")),
                     std::invalid_argument);
 
     // Not in Repitch (AUD-30), and not unstretched.
-    grid.project.set_clip_transpose(grid.track, 0, 0);
-    grid.project.set_clip_detune_cents(grid.track, 0, 0.0);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::repitch);
-    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.track, 0, 2), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.track, 0, 2.0), std::invalid_argument);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::high_quality);
-    grid.project.set_clip_stretch(grid.track, 0, false);
-    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.track, 0, 2), std::invalid_argument);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 0);
+    grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), 0.0);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
+    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0),
+        2), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0),
+        2.0), std::invalid_argument);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0),
+        StretchMode::high_quality);
+    grid.project.set_clip_stretch(grid.project.clip_at(grid.track, 0), false);
+    CHECK_THROWS_AS(grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0),
+        2), std::invalid_argument);
 }
 
 TEST_CASE("A clip switched to Repitch plays untransposed, and transposed again in High quality",
           "[engine][AUD-30][AUD-43]")
 {
     Transposed grid;
-    grid.project.set_clip_transpose(grid.track, 0, 12);
-    grid.project.set_clip_stretch_mode(grid.track, 0, StretchMode::repitch);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 12);
+    grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
     grid.edited();
     // At the clip's own speed, Repitch changes nothing.
     CHECK(std::abs(cents_between(grid.measure(), 440.0)) < 1.0);
@@ -327,9 +335,10 @@ TEST_CASE("A transposed clip survives a relaunch, loop wraps and pitch changes w
     // setting never allocate.
     Transposed grid;
     // A one-bar loop, so it wraps several times.
-    grid.project.set_clip_loop(grid.track, 0, true, 0, 4 * evenflow::engine::ticks_per_quarter_note);
-    grid.project.set_clip_transpose(grid.track, 0, 19);
-    grid.project.set_clip_detune_cents(grid.track, 0, -20.0);
+    grid.project.set_clip_loop(grid.project.clip_at(grid.track, 0),
+        true, 0, 4 * evenflow::engine::ticks_per_quarter_note);
+    grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 19);
+    grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), -20.0);
     grid.edited();
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     grid.take(5 * rate);
@@ -341,8 +350,8 @@ TEST_CASE("A transposed clip survives a relaunch, loop wraps and pitch changes w
 
     // New pitches, each a new set of stretchers, and back; with formants.
     for (const int semitones : {-30, 40, 0, -5}) {
-        grid.project.set_clip_transpose(grid.track, 0, semitones);
-        grid.project.set_clip_preserve_formants(grid.track, 0, semitones < 0);
+        grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), semitones);
+        grid.project.set_clip_preserve_formants(grid.project.clip_at(grid.track, 0), semitones < 0);
         grid.edited();
         grid.take(2 * rate);
     }

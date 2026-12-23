@@ -90,7 +90,7 @@ Played play_project(std::size_t threads)
     for (std::size_t t = 0; t < track_count; ++t) {
         tracks.push_back(project.add_audio_track("Loop " + std::to_string(t)));
         clips.push_back(project.import_audio_clip(tracks.back(), 0, file, true).id);
-        project.set_clip_stretch_mode(tracks.back(), 0, StretchMode::high_quality);
+        project.set_clip_stretch_mode(project.clip_at(tracks.back(), 0), StretchMode::high_quality);
     }
 
     Played played;
@@ -117,7 +117,7 @@ Played play_project(std::size_t threads)
     play(150, 128);
     engine->transport().set_tempo(Tempo::from_bpm(87.0));
     play(50, 128);
-    project.set_clip_stretch_mode(tracks[0], 0, StretchMode::repitch);
+    project.set_clip_stretch_mode(project.clip_at(tracks[0], 0), StretchMode::repitch);
     engine->update(project);
     play(50, 128);
     project.remove_track(tracks[1]);

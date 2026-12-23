@@ -128,7 +128,7 @@ TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio
         (void)project.add_device(synth, device);
         (void)project.create_midi_clip(synth, 0);
         for (const int pitch : chord) {
-            project.add_midi_note(synth, 0,
+            project.add_midi_note(project.clip_at(synth, 0),
                                   {.pitch = static_cast<std::uint8_t>(pitch),
                                    .start = engine::ticks_per_quarter_note,
                                    .length = 4 * engine::ticks_per_quarter_note});

@@ -56,7 +56,7 @@ struct Rig {
         for (const auto& [track, port] : {std::pair{one, "One"}, std::pair{two, "Two"}}) {
             project.set_track_midi_output(track, MidiOutputTarget{.port = port, .channel = 1});
             launches.emplace_back(track, project.create_midi_clip(track, 0).id);
-            project.add_midi_note(track, 0, MidiNote{.pitch = 60,
+            project.add_midi_note(project.clip_at(track, 0), MidiNote{.pitch = 60,
                                                      .start = ticks_per_quarter_note,
                                                      .length = ticks_per_quarter_note / 4,
                                                      .velocity = 100});

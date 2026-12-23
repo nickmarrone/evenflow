@@ -116,16 +116,16 @@ bool fits(const engine::AudioClip& clip, Layout layout)
 
 // Gives the Project `layout`, which fits(). With two Anchors or more the
 // source tempo is the one they imply.
-void apply_layout(engine::Project& project, engine::TrackId track, std::size_t scene,
-                  Layout layout, std::uint32_t sample_rate)
+void apply_layout(engine::Project& project, engine::ClipId clip, Layout layout,
+                  std::uint32_t sample_rate)
 {
     if (layout.anchors.size() >= 2) {
         layout.source_tempo = engine::Tempo::from_bpm(implied_bpm(layout.anchors, sample_rate));
     }
-    project.set_clip_anchors(track, scene, std::move(layout.anchors));
-    project.set_clip_source_tempo(track, scene, layout.source_tempo);
-    project.set_clip_tick_region(track, scene, layout.start, layout.end);
-    project.set_clip_loop(track, scene, layout.loop, layout.loop_start, layout.loop_length);
+    project.set_clip_anchors(clip, std::move(layout.anchors));
+    project.set_clip_source_tempo(clip, layout.source_tempo);
+    project.set_clip_tick_region(clip, layout.start, layout.end);
+    project.set_clip_loop(clip, layout.loop, layout.loop_start, layout.loop_length);
 }
 
 // "120", "90.5 BPM": a tempo Evenflow can have, in BPM.
@@ -205,18 +205,7 @@ std::optional<ClipModel::Place> ClipModel::find(const Target& target) const
     if (target.project != session_.generation()) {
         return std::nullopt;
     }
-    for (const engine::Track& track : session_.project().tracks()) {
-        for (std::size_t scene = 0; scene < track.slots.size(); ++scene) {
-            const engine::Slot& slot = track.slots[scene];
-            if (slot.clip && slot.clip->id == target.clip) {
-                return Place{.track = track.id, .scene = scene, .audio = &*slot.clip};
-            }
-            if (slot.midi_clip && slot.midi_clip->id == target.clip) {
-                return Place{.track = track.id, .scene = scene, .midi = &*slot.midi_clip};
-            }
-        }
-    }
-    return std::nullopt;
+    return session_.project().find_clip(target.clip);
 }
 
 engine::TimeSignature ClipModel::signature_of(const Place& place) const
@@ -272,13 +261,13 @@ Region ClipModel::region_of(const Place& place) const
 void ClipModel::apply(const Place& place, const Region& region)
 {
     engine::Project& project = session_.project();
-    const auto [track, scene] = std::pair(place.track, place.scene);
+    const engine::ClipId id = place.id();
     if (place.midi != nullptr) {
         if (region.limit > place.midi->length) {
-            project.set_midi_clip_length(track, scene, region.limit);
+            project.set_midi_clip_length(id, region.limit);
         }
-        project.set_midi_clip_region(track, scene, region.start, region.end);
-        project.set_midi_clip_loop(track, scene, region.loop, region.loop_start,
+        project.set_midi_clip_region(id, region.start, region.end);
+        project.set_midi_clip_loop(id, region.loop, region.loop_start,
                                    region.loop_length);
         return;
     }
@@ -288,7 +277,7 @@ void ClipModel::apply(const Place& place, const Region& region)
         if (region.end_or_limit() != region.limit) {
             end = static_cast<std::size_t>(region.end_or_limit());
         }
-        project.set_clip_region(track, scene, static_cast<std::size_t>(region.start), end);
+        project.set_clip_region(id, static_cast<std::size_t>(region.start), end);
         return;
     }
     // An end where the file ends stays where the file ends.
@@ -296,8 +285,8 @@ void ClipModel::apply(const Place& place, const Region& region)
     if (*end == file_end_tick(clip)) {
         end.reset();
     }
-    project.set_clip_tick_region(track, scene, region.start, end);
-    project.set_clip_loop(track, scene, region.loop, region.loop_start, region.loop_length);
+    project.set_clip_tick_region(id, region.start, end);
+    project.set_clip_loop(id, region.loop, region.loop_start, region.loop_length);
 }
 
 ClipModel::View ClipModel::view() const
@@ -525,7 +514,7 @@ std::string ClipModel::set_name(const Target& target, const std::string& name)
         return {};
     }
     return edit(target, "Rename Clip", [&](const Place& place) -> std::string {
-        session_.project().set_clip_name(place.track, place.scene, name);
+        session_.project().set_clip_name(place.id(), name);
         return {};
     });
 }
@@ -533,7 +522,7 @@ std::string ClipModel::set_name(const Target& target, const std::string& name)
 std::string ClipModel::set_colour(const Target& target, std::optional<engine::Colour> colour)
 {
     return edit(target, "Change Clip Colour", [&](const Place& place) -> std::string {
-        session_.project().set_clip_colour(place.track, place.scene, colour);
+        session_.project().set_clip_colour(place.id(), colour);
         return {};
     });
 }
@@ -541,7 +530,7 @@ std::string ClipModel::set_colour(const Target& target, std::optional<engine::Co
 std::string ClipModel::set_active(const Target& target, bool active)
 {
     return edit(target, active ? "Activate Clip" : "Deactivate Clip", [&](const Place& place) -> std::string {
-        session_.project().set_clip_active(place.track, place.scene, active);
+        session_.project().set_clip_active(place.id(), active);
         return {};
     });
 }
@@ -549,7 +538,7 @@ std::string ClipModel::set_active(const Target& target, bool active)
 std::string ClipModel::set_legato(const Target& target, bool legato)
 {
     return edit(target, "Change Legato", [&](const Place& place) -> std::string {
-        session_.project().set_clip_legato(place.track, place.scene, legato);
+        session_.project().set_clip_legato(place.id(), legato);
         return {};
     });
 }
@@ -560,7 +549,7 @@ std::string ClipModel::set_next_action(const Target& target, const engine::NextA
     return edit(
         target, "Change Next Action",
         [&](const Place& place) -> std::string {
-            session_.project().set_clip_next_action(place.track, place.scene, action);
+            session_.project().set_clip_next_action(place.id(), action);
             return {};
         },
         gesture);
@@ -569,7 +558,7 @@ std::string ClipModel::set_next_action(const Target& target, const engine::NextA
 std::string ClipModel::set_launch_mode(const Target& target, engine::LaunchMode mode)
 {
     return edit(target, "Change Launch Mode", [&](const Place& place) -> std::string {
-        session_.project().set_clip_launch_mode(place.track, place.scene, mode);
+        session_.project().set_clip_launch_mode(place.id(), mode);
         return {};
     });
 }
@@ -578,8 +567,7 @@ std::string ClipModel::set_launch_quantization(
     const Target& target, std::optional<engine::LaunchQuantization> quantization)
 {
     return edit(target, "Change Clip Launch Quantization", [&](const Place& place) -> std::string {
-        session_.project().set_clip_launch_quantization(place.track, place.scene,
-                                                        quantization);
+        session_.project().set_clip_launch_quantization(place.id(), quantization);
         return {};
     });
 }
@@ -588,7 +576,7 @@ std::string ClipModel::set_time_signature(const Target& target,
                                           std::optional<engine::TimeSignature> signature)
 {
     return edit(target, "Change Clip Time Signature", [&](const Place& place) -> std::string {
-        session_.project().set_clip_time_signature(place.track, place.scene, signature);
+        session_.project().set_clip_time_signature(place.id(), signature);
         return {};
     });
 }
@@ -603,7 +591,7 @@ std::string ClipModel::set_declick(const Target& target, bool declick)
         if (place.audio == nullptr) {
             return not_audio;
         }
-        session_.project().set_clip_declick(place.track, place.scene, declick);
+        session_.project().set_clip_declick(place.id(), declick);
         return {};
     });
 }
@@ -617,7 +605,7 @@ std::string ClipModel::set_stretch(const Target& target, bool stretch)
         if (place.audio->offline()) {
             return offline_message;
         }
-        session_.project().set_clip_stretch(place.track, place.scene, stretch);
+        session_.project().set_clip_stretch(place.id(), stretch);
         return {};
     });
 }
@@ -628,7 +616,7 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
         if (place.audio == nullptr) {
             return not_audio;
         }
-        session_.project().set_clip_stretch_mode(place.track, place.scene, mode);
+        session_.project().set_clip_stretch_mode(place.id(), mode);
         return {};
     });
 }
@@ -653,7 +641,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
                                            == engine::StretchMode::high_quality)) {
                 return need_high_quality;
             }
-            session_.project().set_clip_transpose(place.track, place.scene, semitones);
+            session_.project().set_clip_transpose(place.id(), semitones);
             return {};
         },
         gesture, gesture ? Delivery::once_still(pitch_interval) : Delivery());
@@ -677,7 +665,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
                                          == engine::StretchMode::high_quality)) {
                 return need_high_quality;
             }
-            session_.project().set_clip_detune_cents(place.track, place.scene, cents);
+            session_.project().set_clip_detune_cents(place.id(), cents);
             return {};
         },
         gesture, gesture ? Delivery::once_still(pitch_interval) : Delivery());
@@ -690,8 +678,7 @@ std::string ClipModel::set_preserve_formants(const Target& target, bool preserve
                     if (place.audio == nullptr) {
                         return not_audio;
                     }
-                    session_.project().set_clip_preserve_formants(place.track, place.scene,
-                                                                  preserve);
+                    session_.project().set_clip_preserve_formants(place.id(), preserve);
                     return {};
                 });
 }
@@ -707,7 +694,7 @@ std::string ClipModel::set_gain_db(const Target& target, double gain_db, Gesture
             if (place.audio == nullptr) {
                 return not_audio;
             }
-            session_.project().set_clip_gain_db(place.track, place.scene, gain_db);
+            session_.project().set_clip_gain_db(place.id(), gain_db);
             return {};
         },
         gesture, Delivery::every(gain_interval)); // a wheel turned without a gesture too
@@ -854,7 +841,7 @@ std::string ClipModel::add_anchor(const Target& target, Tick tick)
         if (!fits(clip, layout)) {
             return std::string("That audio is pinned by an Anchor already.");
         }
-        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+        apply_layout(session_.project(), place.id(), std::move(layout),
                      clip.audio->sample_rate());
         return std::string();
     });
@@ -881,7 +868,7 @@ std::string ClipModel::move_anchor(const Target& target, std::size_t index, Tick
             if (!fits(clip, layout)) {
                 return std::string(cannot_there);
             }
-            apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+            apply_layout(session_.project(), place.id(), std::move(layout),
                          clip.audio->sample_rate());
             return std::string();
         },
@@ -909,7 +896,7 @@ std::string ClipModel::slide_anchor(const Target& target, std::size_t index, std
             if (!fits(clip, layout)) {
                 return std::string(cannot_there);
             }
-            apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+            apply_layout(session_.project(), place.id(), std::move(layout),
                          clip.audio->sample_rate());
             return std::string();
         },
@@ -933,7 +920,7 @@ std::string ClipModel::delete_anchor(const Target& target, std::size_t index)
         if (!fits(clip, layout)) {
             return std::string(cannot_there);
         }
-        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+        apply_layout(session_.project(), place.id(), std::move(layout),
                      clip.audio->sample_rate());
         return std::string();
     });
@@ -968,7 +955,7 @@ std::string ClipModel::restretch(const Place& place, double bpm)
     if (!fits(clip, layout)) {
         return cannot_there;
     }
-    apply_layout(session_.project(), place.track, place.scene, std::move(layout), rate);
+    apply_layout(session_.project(), place.id(), std::move(layout), rate);
     return {};
 }
 
@@ -1041,7 +1028,7 @@ std::string ClipModel::set_downbeat(const Target& target, Tick tick)
         if (!fits(clip, layout)) {
             return std::string(cannot_there);
         }
-        apply_layout(session_.project(), place.track, place.scene, std::move(layout),
+        apply_layout(session_.project(), place.id(), std::move(layout),
                      clip.audio->sample_rate());
         return std::string();
     });
@@ -1068,7 +1055,7 @@ std::string ClipModel::fit_to_bars(const Target& target, int bars)
         if (!fits(clip, layout)) {
             return std::string(cannot_there);
         }
-        apply_layout(session_.project(), place.track, place.scene, std::move(layout), rate);
+        apply_layout(session_.project(), place.id(), std::move(layout), rate);
         return std::string();
     });
 }

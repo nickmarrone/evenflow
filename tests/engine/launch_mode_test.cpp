@@ -45,9 +45,9 @@ struct Rig {
             const auto file =
                 sources.write("clip" + std::to_string(scene) + ".wav", float_wav_file(48000, {samples}));
             clips.push_back(project.import_audio_clip(track, scene, file).id);
-            project.set_clip_launch_quantization(track, scene, own);
+            project.set_clip_launch_quantization(project.clip_at(track, scene), own);
         }
-        project.set_clip_launch_mode(track, 0, mode);
+        project.set_clip_launch_mode(project.clip_at(track, 0), mode);
         engine.update(project);
         renderer.emplace(engine, format);
         REQUIRE(engine.transport().play());
@@ -265,11 +265,11 @@ TEST_CASE("A MIDI clip repeats with its notes ended and begun on each boundary",
     const TrackId track = project.add_midi_track("Notes");
     project.set_track_midi_output(track, MidiOutputTarget{.port = "Synth", .channel = 1});
     const ClipId clip = project.create_midi_clip(track, 0).id;
-    project.add_midi_note(
-        track, 0, {.pitch = 60, .start = 0, .length = ticks_per_quarter_note, .velocity = 100});
-    project.set_clip_launch_quantization(
-        track, 0, LaunchQuantization{.grid = QuantizationGrid::thirty_second_note});
-    project.set_clip_launch_mode(track, 0, LaunchMode::repeat);
+    project.add_midi_note(project.clip_at(track, 0),
+        {.pitch = 60, .start = 0, .length = ticks_per_quarter_note, .velocity = 100});
+    project.set_clip_launch_quantization(project.clip_at(track, 0),
+        LaunchQuantization{.grid = QuantizationGrid::thirty_second_note});
+    project.set_clip_launch_mode(project.clip_at(track, 0), LaunchMode::repeat);
     Engine engine;
     engine.set_midi_outputs({{"Synth"}});
     LoopbackDevice device(engine, {.sample_rate = 48000.0,

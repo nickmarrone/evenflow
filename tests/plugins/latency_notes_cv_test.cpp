@@ -99,7 +99,7 @@ struct Session {
             launches.emplace_back(track, project.create_midi_clip(track, 0).id);
             std::uint8_t pitch = 72;
             for (const std::int64_t frame : frames) {
-                project.add_midi_note(track, 0, MidiNote{.pitch = pitch++,
+                project.add_midi_note(project.clip_at(track, 0), MidiNote{.pitch = pitch++,
                                                          .start = tick_at(frame),
                                                          .length = tick_at(100),
                                                          .velocity = 100});

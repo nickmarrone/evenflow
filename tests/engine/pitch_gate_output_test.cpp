@@ -99,7 +99,7 @@ struct Rig {
     {
         clip_ = project.create_midi_clip(track, 0).id;
         for (const MidiNote& note : notes) {
-            project.add_midi_note(track, 0, note);
+            project.add_midi_note(project.clip_at(track, 0), note);
         }
     }
     void update() { engine.update(project); }

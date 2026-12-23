@@ -108,8 +108,8 @@ struct Grid {
 TEST_CASE("A clip plays only between its start and end", "[engine][AUD-40]")
 {
     Grid grid(ramp(10000));
-    grid.project.set_clip_declick(grid.track, 0, false);
-    grid.project.set_clip_region(grid.track, 0, 1000, 3000);
+    grid.project.set_clip_declick(grid.project.clip_at(grid.track, 0), false);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 1000, 3000);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
 
@@ -128,8 +128,8 @@ TEST_CASE("A clip plays only between its start and end", "[engine][AUD-40]")
 TEST_CASE("Without an end a clip plays to the end of the file", "[engine][AUD-40]")
 {
     Grid grid(ramp(4000));
-    grid.project.set_clip_declick(grid.track, 0, false);
-    grid.project.set_clip_region(grid.track, 0, 3000, std::nullopt);
+    grid.project.set_clip_declick(grid.project.clip_at(grid.track, 0), false);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 3000, std::nullopt);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
 
@@ -151,8 +151,8 @@ TEST_CASE("A region is in frames of the file, whatever rate the engine plays at"
     const TrackId track = evenflow::test::add_unity_track(project, "Audio 1");
     const auto file = sources.write("slow.wav", float_wav_file(24000, {Samples(6000, 0.5f)}));
     const ClipId clip = project.import_audio_clip(track, 0, file).id;
-    project.set_clip_region(track, 0, 1000, 2000);
-    project.set_clip_declick(track, 0, false);
+    project.set_clip_region(project.clip_at(track, 0), 1000, 2000);
+    project.set_clip_declick(project.clip_at(track, 0), false);
     Engine engine;
     OfflineRenderer renderer(engine, stereo);
     engine.update(project);
@@ -170,24 +170,33 @@ TEST_CASE("Region properties refuse values that make no sense", "[engine][AUD-40
     Grid grid(ramp(1000));
     const auto& clip = *grid.project.track(grid.track).slots[0].clip;
 
-    CHECK_THROWS_AS(grid.project.set_clip_region(grid.track, 0, 500, 500), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_region(grid.track, 0, 600, 500), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_region(grid.track, 0, 0, 1001), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_region(grid.track, 0, 1000, std::nullopt),
+    CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 0),
+        500, 500), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 0),
+        600, 500), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 0),
+        0, 1001), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 0),
+        1000, std::nullopt),
                     std::invalid_argument);
     CHECK(clip.start == 0);
     CHECK_FALSE(clip.end.has_value());
 
-    CHECK_THROWS_AS(grid.project.set_clip_gain_db(grid.track, 0, 24.5), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_gain_db(grid.track, 0, std::nan("")),
+    CHECK_THROWS_AS(grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0),
+        24.5), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0),
+        std::nan("")),
                     std::invalid_argument);
-    CHECK_NOTHROW(grid.project.set_clip_gain_db(grid.track, 0, 24.0));
+    CHECK_NOTHROW(grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0), 24.0));
     CHECK_NOTHROW(
-        grid.project.set_clip_gain_db(grid.track, 0, -std::numeric_limits<double>::infinity()));
+        grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0),
+            -std::numeric_limits<double>::infinity()));
 
     // Nothing in an empty Slot.
-    CHECK_THROWS_AS(grid.project.set_clip_active(grid.track, 3, false), std::invalid_argument);
-    CHECK_THROWS_AS(grid.project.set_clip_region(grid.track, 99, 0, 1), std::out_of_range);
+    CHECK_THROWS_AS(grid.project.set_clip_active(grid.project.clip_at(grid.track, 3),
+        false), std::invalid_argument);
+    CHECK_THROWS_AS(grid.project.set_clip_region(grid.project.clip_at(grid.track, 99),
+        0, 1), std::out_of_range);
 }
 
 TEST_CASE("Gain scales the clip in decibels", "[engine][AUD-42]")
@@ -201,7 +210,7 @@ TEST_CASE("Gain scales the clip in decibels", "[engine][AUD-42]")
                             Case{24.0, std::pow(10.0, 24.0 / 20.0)}, Case{-20.0, 0.1}}) {
         CAPTURE(test.db);
         Grid grid(source);
-        grid.project.set_clip_gain_db(grid.track, 0, test.db);
+        grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0), test.db);
         grid.edited();
         OfflineRenderer renderer(grid.engine, stereo);
         REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
@@ -217,7 +226,8 @@ TEST_CASE("Gain scales the clip in decibels", "[engine][AUD-42]")
 TEST_CASE("Minus infinity decibels silences the clip", "[engine][AUD-42]")
 {
     Grid grid(ramp(2000));
-    grid.project.set_clip_gain_db(grid.track, 0, -std::numeric_limits<double>::infinity());
+    grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0),
+        -std::numeric_limits<double>::infinity());
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
@@ -235,7 +245,7 @@ TEST_CASE("Gain changes on a playing clip are smooth and take effect at once",
     const auto before = renderer.render(1000);
     REQUIRE(before[0].back() == 0.5f);
 
-    grid.project.set_clip_gain_db(grid.track, 0, -12.0);
+    grid.project.set_clip_gain_db(grid.project.clip_at(grid.track, 0), -12.0);
     grid.edited();
     const auto after = renderer.render(2000);
 
@@ -256,7 +266,7 @@ TEST_CASE("Declick fades the clip in and out where it starts and ends inside the
           "[engine][AUD-44]")
 {
     Grid grid(Samples(20000, 0.5f));
-    grid.project.set_clip_region(grid.track, 0, 2000, 6000);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 2000, 6000);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
@@ -276,8 +286,8 @@ TEST_CASE("Declick fades the clip in and out where it starts and ends inside the
 TEST_CASE("With declick off a clip starts and ends on its markers as stored", "[engine][AUD-44]")
 {
     Grid grid(Samples(20000, 0.5f));
-    grid.project.set_clip_region(grid.track, 0, 2000, 6000);
-    grid.project.set_clip_declick(grid.track, 0, false);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 2000, 6000);
+    grid.project.set_clip_declick(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
@@ -302,7 +312,7 @@ TEST_CASE("A clip that plays the whole file plays it exactly as stored", "[engin
 TEST_CASE("An inactive clip does not play when launched", "[engine][AUD-46]")
 {
     Grid grid(ramp(5000));
-    grid.project.set_clip_active(grid.track, 0, false);
+    grid.project.set_clip_active(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
 
@@ -312,7 +322,7 @@ TEST_CASE("An inactive clip does not play when launched", "[engine][AUD-46]")
     CHECK_FALSE(grid.engine.playback(grid.track).clip.has_value());
 
     // Active again, it plays.
-    grid.project.set_clip_active(grid.track, 0, true);
+    grid.project.set_clip_active(grid.project.clip_at(grid.track, 0), true);
     grid.edited();
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     const auto again = renderer.render(100);
@@ -324,7 +334,7 @@ TEST_CASE("Launching an inactive clip leaves the clip playing alone", "[engine][
 {
     Grid grid(Samples(48000, 0.5f));
     const ClipId other = grid.add(1, "other", Samples(48000, 0.25f));
-    grid.project.set_clip_active(grid.track, 1, false);
+    grid.project.set_clip_active(grid.project.clip_at(grid.track, 1), false);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
@@ -344,7 +354,7 @@ TEST_CASE("Making a playing clip inactive fades it out", "[engine][AUD-46][AUD-4
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     const auto before = renderer.render(1000);
 
-    grid.project.set_clip_active(grid.track, 0, false);
+    grid.project.set_clip_active(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
     const auto after = renderer.render(2000);
 
@@ -358,7 +368,8 @@ TEST_CASE("Making a playing clip inactive fades it out", "[engine][AUD-46][AUD-4
 TEST_CASE("Making a clip inactive cancels its pending launch", "[engine][AUD-46]")
 {
     Grid grid(Samples(48000, 0.5f));
-    grid.project.set_clip_launch_quantization(grid.track, 0, LaunchQuantization{});
+    grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.track, 0),
+        LaunchQuantization{});
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.transport().play());
@@ -368,7 +379,7 @@ TEST_CASE("Making a clip inactive cancels its pending launch", "[engine][AUD-46]
     (void)renderer.render(64);
     REQUIRE(grid.engine.playback(grid.track).pending == grid.clip);
 
-    grid.project.set_clip_active(grid.track, 0, false);
+    grid.project.set_clip_active(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
     (void)renderer.render(64);
     CHECK_FALSE(grid.engine.playback(grid.track).pending.has_value());
@@ -382,7 +393,7 @@ TEST_CASE("Moving the end behind the play position fades the clip out", "[engine
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     const auto before = renderer.render(5000);
 
-    grid.project.set_clip_region(grid.track, 0, 0, 2000);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 0, 2000);
     grid.edited();
     const auto after = renderer.render(2000);
 
@@ -402,7 +413,7 @@ TEST_CASE("Moving the end ahead of the position shortens the clip without a clic
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     const auto before = renderer.render(5000);
 
-    grid.project.set_clip_region(grid.track, 0, 0, 6000);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 0, 6000);
     grid.edited();
     const auto after = renderer.render(3000);
 
@@ -416,14 +427,14 @@ TEST_CASE("Moving the end into the final fade of a playing clip does not step",
           "[engine][AUD-40][AUD-48]")
 {
     Grid grid(Samples(48000, 0.5f));
-    grid.project.set_clip_region(grid.track, 0, 0, 6000);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 0, 6000);
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     // Part way down the end fade.
     const auto before = renderer.render(6000 - fade_frames / 2);
 
-    grid.project.set_clip_region(grid.track, 0, 0, 20000);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 0, 20000);
     grid.edited();
     const auto after = renderer.render(2000);
 
@@ -441,7 +452,7 @@ TEST_CASE("Moving the start does not move a clip already playing", "[engine][AUD
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     const auto before = renderer.render(1000);
 
-    grid.project.set_clip_region(grid.track, 0, 5000, std::nullopt);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 5000, std::nullopt);
     grid.edited();
     const auto after = renderer.render(1000);
     CHECK(std::equal(after[0].begin(), after[0].end(), source.begin() + 1000));
@@ -451,7 +462,8 @@ TEST_CASE("Moving the start does not move a clip already playing", "[engine][AUD
 TEST_CASE("A pending launch plays the region it has when its boundary comes", "[engine][AUD-48]")
 {
     Grid grid(Samples(96000, 0.5f));
-    grid.project.set_clip_launch_quantization(grid.track, 0, LaunchQuantization{});
+    grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.track, 0),
+        LaunchQuantization{});
     grid.edited();
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.transport().play());
@@ -460,8 +472,8 @@ TEST_CASE("A pending launch plays the region it has when its boundary comes", "[
     (void)renderer.render(64);
     REQUIRE(grid.engine.playback(grid.track).pending == grid.clip);
 
-    grid.project.set_clip_region(grid.track, 0, 1000, 2000);
-    grid.project.set_clip_declick(grid.track, 0, false);
+    grid.project.set_clip_region(grid.project.clip_at(grid.track, 0), 1000, 2000);
+    grid.project.set_clip_declick(grid.project.clip_at(grid.track, 0), false);
     grid.edited();
     // One bar at 120 bpm in 4/4 is two seconds.
     const auto played = renderer.render(100000);
@@ -488,15 +500,17 @@ TEST_CASE("Name, colour and time signature belong to the clip", "[engine][AUD-45
     CHECK_FALSE(clip.colour.has_value()); // the track's
     const auto file = clip.file;
 
-    grid.project.set_clip_name(grid.track, 0, "Kick loop");
-    grid.project.set_clip_colour(grid.track, 0, Colour{.red = 255, .green = 128, .blue = 0});
-    grid.project.set_clip_time_signature(grid.track, 0, TimeSignature{.numerator = 7, .denominator = 8});
+    grid.project.set_clip_name(grid.project.clip_at(grid.track, 0), "Kick loop");
+    grid.project.set_clip_colour(grid.project.clip_at(grid.track, 0),
+        Colour{.red = 255, .green = 128, .blue = 0});
+    grid.project.set_clip_time_signature(grid.project.clip_at(grid.track, 0),
+        TimeSignature{.numerator = 7, .denominator = 8});
     CHECK(clip.name == "Kick loop");
     CHECK(clip.file == file); // never renames the file
     CHECK(clip.colour == Colour{.red = 255, .green = 128, .blue = 0});
     CHECK(clip.time_signature == TimeSignature{.numerator = 7, .denominator = 8});
-    CHECK_THROWS_AS(grid.project.set_clip_time_signature(
-                        grid.track, 0, TimeSignature{.numerator = 4, .denominator = 3}),
+    CHECK_THROWS_AS(grid.project.set_clip_time_signature(grid.project.clip_at(grid.track, 0),
+        TimeSignature{.numerator = 4, .denominator = 3}),
                     std::invalid_argument);
 
     // Display only: it changes nothing the engine plays.
@@ -504,6 +518,6 @@ TEST_CASE("Name, colour and time signature belong to the clip", "[engine][AUD-45
     OfflineRenderer renderer(grid.engine, stereo);
     REQUIRE(grid.engine.launch_clip(grid.track, grid.clip));
     CHECK(renderer.render(100)[0] == ramp(100));
-    grid.project.set_clip_colour(grid.track, 0, std::nullopt);
+    grid.project.set_clip_colour(grid.project.clip_at(grid.track, 0), std::nullopt);
     CHECK_FALSE(clip.colour.has_value());
 }

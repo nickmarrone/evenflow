@@ -52,11 +52,10 @@ struct Song {
     {
         for (std::size_t scene = 0; scene < 3; ++scene) {
             (void)project.create_midi_clip(notes, scene);
-            project.set_midi_clip_length(notes, scene, bar);
-            project.set_midi_clip_loop(notes, scene, true);
+            project.set_midi_clip_length(project.clip_at(notes, scene), bar);
+            project.set_midi_clip_loop(project.clip_at(notes, scene), true);
             for (int n = 0; n < 4; ++n) {
-                project.add_midi_note(
-                    notes, scene,
+                project.add_midi_note(project.clip_at(notes, scene),
                     {.pitch = static_cast<std::uint8_t>(40 + 20 * static_cast<int>(scene) + n),
                      .start = n * quarter,
                      .length = quarter / 2,
@@ -313,9 +312,9 @@ TEST_CASE("What a Scene's tempo changes sounds the same wherever the blocks end"
         const auto file = folder.write("sound.wav", float_wav_file(48'000, {sound}));
         for (std::size_t scene = 0; scene < 2; ++scene) {
             (void)project.import_audio_clip(track, scene, file);
-            project.set_clip_stretch(track, scene, true);
-            project.set_clip_stretch_mode(track, scene, StretchMode::repitch);
-            project.set_clip_source_tempo(track, scene, Tempo::from_bpm(120.0));
+            project.set_clip_stretch(project.clip_at(track, scene), true);
+            project.set_clip_stretch_mode(project.clip_at(track, scene), StretchMode::repitch);
+            project.set_clip_source_tempo(project.clip_at(track, scene), Tempo::from_bpm(120.0));
         }
         project.set_scene_tempo(1, slow);
         project.set_scene_time_signature(1, three_four);

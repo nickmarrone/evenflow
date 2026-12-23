@@ -119,7 +119,7 @@ struct Rig {
     {
         const ClipId id = project.create_midi_clip(track, 0).id;
         for (const MidiNote& each : notes) {
-            project.add_midi_note(track, 0, each);
+            project.add_midi_note(project.clip_at(track, 0), each);
         }
         return id;
     }

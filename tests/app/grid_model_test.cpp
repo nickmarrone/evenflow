@@ -130,8 +130,8 @@ TEST_CASE("A playing clip's progress runs through its region", "[app][AUD-40][UI
     const auto file =
         app.sources.write("level.wav", float_wav_file(48000, {std::vector<float>(4800, 0.5f)}));
     REQUIRE(grid.import_file(0, 1, file).empty());
-    app.project.set_clip_stretch(app.project.tracks()[0].id, 1, false);
-    app.project.set_clip_region(app.project.tracks()[0].id, 1, 1200, 3600);
+    app.project.set_clip_stretch(app.project.clip_at(app.project.tracks()[0].id, 1), false);
+    app.project.set_clip_region(app.project.clip_at(app.project.tracks()[0].id, 1), 1200, 3600);
     app.engine.update(app.project);
     OfflineRenderer renderer(app.engine, stereo);
 
@@ -365,7 +365,7 @@ TEST_CASE("A stretched clip's progress runs through its region in ticks", "[app]
     REQUIRE(grid.import_file(0, 1, file).empty());
     // The fitted clip is one bar of 322 560 ticks; play its second half.
     const auto track = app.project.tracks()[0].id;
-    app.project.set_clip_tick_region(track, 1, 161'280, std::nullopt);
+    app.project.set_clip_tick_region(app.project.clip_at(track, 1), 161'280, std::nullopt);
     app.engine.update(app.project);
     OfflineRenderer renderer(app.engine, stereo);
 
@@ -1475,7 +1475,7 @@ TEST_CASE("What happens next is told, with how long that is", "[app][UI-70][UI-7
 
     // One that is switched off says so.
     CHECK(grid.slot(bass, 0).active);
-    app.project.set_clip_active(second, 0, false);
+    app.project.set_clip_active(app.project.clip_at(second, 0), false);
     CHECK_FALSE(grid.slot(bass, 0).active);
 }
 
@@ -1494,7 +1494,7 @@ TEST_CASE("What plays and what comes is told for the next change and for each Ne
     grid.rename_clip(bass, 0, "Root");
     grid.rename_clip(bass, 1, "Walk");
     const auto set = [&](engine::NextAction action) {
-        app.project.set_clip_next_action(id, 0, action);
+        app.project.set_clip_next_action(app.project.clip_at(id, 0), action);
         app.engine.update(app.project);
     };
     grid.set_launch_quantization(engine::LaunchQuantization::none());

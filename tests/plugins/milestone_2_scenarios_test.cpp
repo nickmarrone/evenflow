@@ -136,7 +136,7 @@ struct Session {
         const TrackId track = project.add_midi_track(name);
         playing.emplace_back(track, project.create_midi_clip(track, 0).id);
         for (const MidiNote& note : notes) {
-            project.add_midi_note(track, 0, note);
+            project.add_midi_note(project.clip_at(track, 0), note);
         }
         return track;
     }
@@ -257,13 +257,14 @@ TEST_CASE("Eight tracks in Groups in a Group sound as the same mix made by hand"
     const double strip = [] {
         Session session;
         (void)session.audio("One", {Samples(480, 0.5f), Samples(480, 0.5f)});
-        session.project.set_clip_declick(session.playing[0].first, 0, false);
+        session.project.set_clip_declick(session.project.clip_at(session.playing[0].first, 0),
+            false);
         return static_cast<double>(session.play(240)[0][200]) / 0.5;
     }();
     for (const std::vector<Samples>& half : sums) {
         Session session;
         const TrackId track = session.audio("Half", half);
-        session.project.set_clip_declick(track, 0, false);
+        session.project.set_clip_declick(session.project.clip_at(track, 0), false);
         squeeze(session, track);
         const RenderedChannels heard = session.play(length);
         for (std::size_t side = 0; side < 2; ++side) {
@@ -299,7 +300,7 @@ TEST_CASE("A kick pumps the bass from the sample it is heard on, muted or not",
     std::fill(hit.begin() + kick_at, hit.begin() + kick_at + 6'000, 0.9f);
     const TrackId bass = session.audio("Bass", {Samples(length, 0.25f), Samples(length, 0.25f)});
     const TrackId kick = session.audio("Kick", {hit, hit});
-    session.project.set_clip_declick(kick, 0, false);
+    session.project.set_clip_declick(session.project.clip_at(kick, 0), false);
     session.project.set_track_pan(bass, -1.0);
     session.project.set_track_pan(kick, 1.0);
     session.project.set_track_mute(kick, muted);

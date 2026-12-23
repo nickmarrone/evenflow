@@ -176,7 +176,7 @@ TEST_CASE("A plugin that crashes during playback goes silent, and a reload resto
     const DeviceId crash =
         rig.project.set_instrument(rig.notes, found_plugin(tp::Kind::crash));
     const ClipId clip = rig.project.create_midi_clip(rig.notes, 0).id;
-    rig.project.add_midi_note(rig.notes, 0,
+    rig.project.add_midi_note(rig.project.clip_at(rig.notes, 0),
                               MidiNote{.pitch = static_cast<std::uint8_t>(tp::crash_note_key),
                                        .start = ticks_per_quarter_note / 16,
                                        .length = ticks_per_quarter_note,

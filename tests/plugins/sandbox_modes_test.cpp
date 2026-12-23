@@ -457,7 +457,7 @@ TEST_CASE("An Instrument and an effect of another vendor sound as they do in one
         (void)session.project.set_instrument(notes, installed.instrument_c);
         (void)session.project.add_plugin_effect(notes, installed.effect_b);
         const ClipId clip = session.project.create_midi_clip(notes, 0).id;
-        session.project.add_midi_note(notes, 0,
+        session.project.add_midi_note(session.project.clip_at(notes, 0),
                                       MidiNote{.pitch = 69, .start = 0,
                                                .length = 4 * ticks_per_quarter_note,
                                                .velocity = 100});
@@ -542,8 +542,7 @@ TEST_CASE("A plugin that crashes leaves the plugins in other Sandboxes playing",
     const TrackId notes = played.session.project.add_midi_track("Crash");
     (void)played.session.project.set_instrument(notes, installed.crash);
     const ClipId clip = played.session.project.create_midi_clip(notes, 0).id;
-    played.session.project.add_midi_note(
-        notes, 0,
+    played.session.project.add_midi_note(played.session.project.clip_at(notes, 0),
         MidiNote{.pitch = static_cast<std::uint8_t>(tp::crash_note_key),
                  .start = ticks_per_quarter_note / 16, .length = ticks_per_quarter_note, .velocity = 100});
     played.session.engine.update(played.session.project);

@@ -249,7 +249,8 @@ TEST_CASE("A clip's own launch quantization overrides the global one", "[engine]
 
     SECTION("None: at once")
     {
-        grid.project.set_clip_launch_quantization(grid.track, 0, LaunchQuantization::none());
+        grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.track, 0),
+            LaunchQuantization::none());
         grid.start();
         (void)grid.render_until(30'000);
         REQUIRE(grid.engine.launch_clip(grid.track, clip));
@@ -258,8 +259,8 @@ TEST_CASE("A clip's own launch quantization overrides the global one", "[engine]
     }
     SECTION("A quarter note: on the next beat")
     {
-        grid.project.set_clip_launch_quantization(
-            grid.track, 0, LaunchQuantization{.grid = QuantizationGrid::quarter_note});
+        grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.track, 0),
+            LaunchQuantization{.grid = QuantizationGrid::quarter_note});
         grid.start();
         (void)grid.render_until(30'000);
         REQUIRE(grid.engine.launch_clip(grid.track, clip));
@@ -273,7 +274,8 @@ TEST_CASE("A track's stop control stops its clip at the next global boundary", "
     Grid grid; // global: 1 bar
     const ClipId clip = grid.import(0, "level", 200'000, 0.5f);
     // The clip's own quantization is for launching it, not for stopping.
-    grid.project.set_clip_launch_quantization(grid.track, 0, LaunchQuantization::none());
+    grid.project.set_clip_launch_quantization(grid.project.clip_at(grid.track, 0),
+        LaunchQuantization::none());
     grid.start();
     (void)grid.render_until(10'000);
     REQUIRE(grid.engine.launch_clip(grid.track, clip));

@@ -263,7 +263,7 @@ TEST_CASE("Notes that come in play along with the track's clip", "[engine][MID-4
     const ClipId clip = rig.project.create_midi_clip(rig.one, 0).id;
     // At 120 BPM a quarter note is 24 000 frames: the clip's note runs from
     // frame 1 000 to 3 000.
-    rig.project.add_midi_note(rig.one, 0,
+    rig.project.add_midi_note(rig.project.clip_at(rig.one, 0),
                               MidiNote{.pitch = 60,
                                        .start = ticks_per_quarter_note / 24,
                                        .length = ticks_per_quarter_note / 12,

@@ -44,6 +44,18 @@ test::Bytes loop(int seconds, unsigned variant)
     return test::wav_file({.sample_rate = 48000}, data);
 }
 
+// Edits the clip in the track's first Slot by the arguments that name it: milestone 1 names a
+// clip by its Slot, later versions by its id.
+template <typename Project>
+void edit_first_clip(const Project& project, engine::TrackId track, auto edit)
+{
+    if constexpr (requires { project.clip_at(track, 0); }) {
+        edit(project.clip_at(track, 0));
+    } else {
+        edit(track, 0);
+    }
+}
+
 double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks)
 {
     constexpr std::size_t frames = 128;
@@ -57,9 +69,10 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
         const engine::TrackId track = project.add_audio_track("Loop");
         project.set_track_volume(track, -24.0);
         (void)project.import_audio_clip(track, 0, file, true);
-        project.set_clip_stretch_mode(track, 0,
-                                      t % 4 == 0 ? engine::StretchMode::high_quality
-                                                 : engine::StretchMode::repitch);
+        const auto mode = t % 4 == 0 ? engine::StretchMode::high_quality
+                                     : engine::StretchMode::repitch;
+        edit_first_clip(project, track,
+                        [&](auto... clip) { project.set_clip_stretch_mode(clip..., mode); });
         if (t % 4 == 1) {
             const engine::ModulatorId lfo = project.add_lfo();
             project.set_lfo_rate(lfo, 1.0 + t);
@@ -70,11 +83,12 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
         const engine::TrackId track = project.add_midi_track("Notes");
         (void)project.create_midi_clip(track, 0);
         for (int n = 0; n < 16; ++n) {
-            project.add_midi_note(track, 0,
-                                  {.pitch = static_cast<std::uint8_t>(40 + n),
-                                   .start = n * engine::ticks_per_quarter_note / 4,
-                                   .length = engine::ticks_per_quarter_note / 8,
-                                   .velocity = 100});
+            const engine::MidiNote note{.pitch = static_cast<std::uint8_t>(40 + n),
+                                        .start = n * engine::ticks_per_quarter_note / 4,
+                                        .length = engine::ticks_per_quarter_note / 8,
+                                        .velocity = 100};
+            edit_first_clip(project, track,
+                            [&](auto... clip) { project.add_midi_note(clip..., note); });
         }
     }
     engine::Engine engine;

@@ -996,3 +996,17 @@ TEST_CASE("The transpose and detune sliders cover the ranges, in whole steps", "
     detune.set_value(-75.0);
     CHECK(detune.value() == -50.0);
 }
+
+TEST_CASE("A clip moved while a field of it is typed in still gets the edit", "[app][UI-4][GRID-6]")
+{
+    Rig rig;
+    const auto target = rig.select_midi();
+    const std::size_t other = rig.session.grid().add_midi_track();
+    REQUIRE(rig.session.grid().move_clip(rig.midi_track, 0, other, 3).empty());
+    CHECK(rig.clips.set_name(target, "Riff").empty());
+    CHECK(rig.clips.set_position(target, Field::end, "1.3").empty());
+    const auto& moved = rig.session.project().tracks().at(other).slots.at(3).midi_clip;
+    REQUIRE(moved);
+    CHECK(moved->name == "Riff");
+    CHECK(moved->end == 2 * evenflow::engine::ticks_per_quarter_note);
+}

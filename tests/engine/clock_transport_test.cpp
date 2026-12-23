@@ -69,7 +69,7 @@ struct Rig {
         project.set_track_midi_output(track, MidiOutputTarget{.port = "Out", .channel = 1});
         clip = project.create_midi_clip(track, 0).id;
         for (int beat = 0; beat < 4; ++beat) {
-            project.add_midi_note(track, 0,
+            project.add_midi_note(project.clip_at(track, 0),
                                   MidiNote{.pitch = 60,
                                            .start = beat * ticks_per_quarter_note,
                                            .length = ticks_per_quarter_note / 8,

@@ -60,8 +60,8 @@ struct Song {
     void add_clip(std::size_t scene, Tick length)
     {
         project.create_midi_clip(track, scene);
-        project.set_midi_clip_length(track, scene, length);
-        project.add_midi_note(track, scene,
+        project.set_midi_clip_length(project.clip_at(track, scene), length);
+        project.add_midi_note(project.clip_at(track, scene),
                               {.pitch = static_cast<std::uint8_t>(60 + scene),
                                .start = 0,
                                .length = std::min(beat / 4, length / 2),
@@ -73,7 +73,7 @@ struct Song {
     }
     void set(std::size_t scene, const NextAction& action)
     {
-        project.set_clip_next_action(track, scene, action);
+        project.set_clip_next_action(project.clip_at(track, scene), action);
     }
     void launch_scene(std::size_t scene)
     {
@@ -162,8 +162,8 @@ TEST_CASE("In a run of one, and with no other that is active, a choice means Aga
     CHECK(alone.play(3) == std::vector{62, 62, 62});
 
     Song passed({0, 1, 2});
-    passed.project.set_clip_active(passed.track, 0, false);
-    passed.project.set_clip_active(passed.track, 2, false);
+    passed.project.set_clip_active(passed.project.clip_at(passed.track, 0), false);
+    passed.project.set_clip_active(passed.project.clip_at(passed.track, 2), false);
     passed.set(1, next_to(what));
     passed.launch(1);
     CHECK(passed.play(3) == std::vector{61, 61, 61});
@@ -172,7 +172,7 @@ TEST_CASE("In a run of one, and with no other that is active, a choice means Aga
 TEST_CASE("Clips that are not active are passed over", "[engine][NEXT-4]")
 {
     Song song({0, 1, 2});
-    song.project.set_clip_active(song.track, 1, false);
+    song.project.set_clip_active(song.project.clip_at(song.track, 1), false);
     song.set(0, next_to(NextChoice::next));
     song.set(2, next_to(NextChoice::previous));
     song.launch(0);
@@ -245,8 +245,8 @@ TEST_CASE("A clip without a loop hands over as it ends, or later by a fixed time
           "[engine][NEXT-5][NEXT-6]")
 {
     Song song({0, 1});
-    song.project.set_midi_clip_loop(song.track, 0, false);
-    song.project.set_midi_clip_loop(song.track, 1, false);
+    song.project.set_midi_clip_loop(song.project.clip_at(song.track, 0), false);
+    song.project.set_midi_clip_loop(song.project.clip_at(song.track, 1), false);
     song.set(0, next_to(NextChoice::next));
     song.set(1, {.on = true, .a = {.what = NextChoice::next}, .fixed = true, .length = 2 * beat});
     song.launch(0);
@@ -449,9 +449,9 @@ TEST_CASE("Audio hands over without a gap, stretched or not", "[engine][NEXT-6]"
         project.import_audio_clip(
             track, scene,
             folder.write(scene == 0 ? "a.wav" : "b.wav", float_wav_file(48000, {level})));
-        project.set_clip_stretch(track, scene, stretched);
-        project.set_clip_loop(track, scene, false);
-        project.set_clip_next_action(track, scene, next_to(NextChoice::next));
+        project.set_clip_stretch(project.clip_at(track, scene), stretched);
+        project.set_clip_loop(project.clip_at(track, scene), false);
+        project.set_clip_next_action(project.clip_at(track, scene), next_to(NextChoice::next));
     }
     Engine engine;
     engine.update(project);
@@ -480,7 +480,7 @@ TEST_CASE("A Next Action's numbers are held to their ranges", "[engine][NEXT-2][
     CHECK_THROWS_AS(song.set(0, {.chance = -1}), std::invalid_argument);
     CHECK_THROWS_AS(song.set(0, {.times = 0}), std::invalid_argument);
     CHECK_THROWS_AS(song.set(0, {.length = 0}), std::invalid_argument);
-    CHECK_THROWS_AS(song.project.set_clip_next_action(song.track, 1, {}),
+    CHECK_THROWS_AS(song.project.set_clip_next_action(song.project.clip_at(song.track, 1), {}),
                     std::invalid_argument);
     CHECK(song.project.track(song.track).slots[0].midi_clip->next_action == NextAction{});
 }
@@ -550,7 +550,7 @@ TEST_CASE("A Scene's linked time goes by its longest clip, or it is four bars",
     Song song({0, 1});
     const TrackId other = song.project.add_midi_track("Longer");
     song.project.create_midi_clip(other, 0);
-    song.project.set_midi_clip_length(other, 0, 3 * beat);
+    song.project.set_midi_clip_length(song.project.clip_at(other, 0), 3 * beat);
     NextAction next = next_to(NextChoice::next);
     std::uint64_t due = 0;
     SECTION("once") { due = 3; }
@@ -593,10 +593,10 @@ TEST_CASE("Audio that is not stretched gives way to its Scene's Next Action too"
     const TrackId audio = song.project.add_audio_track("Audio");
     song.project.import_audio_clip(audio, 0, file);
     song.project.import_audio_clip(audio, 3, file);
-    song.project.set_clip_stretch(audio, 0, false);
+    song.project.set_clip_stretch(song.project.clip_at(audio, 0), false);
     NextAction clips = next_to(NextChoice::jump);
     clips.a.scene = song.project.scenes()[3].id;
-    song.project.set_clip_next_action(audio, 0, clips);
+    song.project.set_clip_next_action(song.project.clip_at(audio, 0), clips);
     song.project.set_scene_next_action(0, next_to(NextChoice::next));
     song.launch_scene(0);
     song.device.step(length + 640);
@@ -705,7 +705,7 @@ TEST_CASE("What a Next Action does is known before, unless chance decides it",
     CHECK(outcome(2) == launches(0));
     song.set(2, next_to(NextChoice::previous));
     CHECK(outcome(2) == launches(1));
-    song.project.set_clip_active(song.track, 1, false); // passed over
+    song.project.set_clip_active(song.project.clip_at(song.track, 1), false); // passed over
     CHECK(outcome(2) == launches(0));
     song.set(4, next_to(NextChoice::next));
     CHECK(outcome(4) == launches(4));

@@ -49,7 +49,7 @@ void fill(Fixture& f)
     const TrackId audio = p.add_audio_track("Drums");
     const auto kick = f.sources.write("kick.wav", float_wav_file(48000, {std::vector<float>(64, 0.5f)}));
     (void)p.import_audio_clip(audio, 0, kick);
-    p.set_clip_gain_db(audio, 0, -3.0);
+    p.set_clip_gain_db(p.clip_at(audio, 0), -3.0);
     p.set_track_volume(audio, -6.0);
     p.set_track_colour(audio, Colour{.red = 10, .green = 20, .blue = 30});
     (void)p.add_plugin_effect(audio, plugin("org.test.delay", {"audio-effect"}));
@@ -57,7 +57,7 @@ void fill(Fixture& f)
     const TrackId midi = p.add_midi_track("Keys");
     (void)p.create_midi_clip(midi, 1);
     for (int n = 0; n < 8; ++n) {
-        p.add_midi_note(midi, 1, MidiNote{.pitch = static_cast<std::uint8_t>(60 + n),
+        p.add_midi_note(p.clip_at(midi, 1), MidiNote{.pitch = static_cast<std::uint8_t>(60 + n),
                                           .start = n * 960,
                                           .length = 480,
                                           .velocity = 90});
@@ -85,7 +85,7 @@ TEST_CASE("Restoring a snapshot puts the document back as it was, with its ids",
 
     const TrackId drums = p.tracks()[0].id;
     const TrackId keys = p.tracks()[1].id;
-    p.remove_midi_note(keys, 1, 3);
+    p.remove_midi_note(p.clip_at(keys, 1), 3);
     p.move_clip(drums, 0, drums, 3);
     p.remove_track(drums);
     p.rename_track(keys, "Piano");
@@ -136,9 +136,9 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
         const TrackId track = p.add_midi_track("MIDI " + std::to_string(t));
         for (std::size_t scene = 0; scene < p.scene_count(); ++scene) {
             (void)p.create_midi_clip(track, scene);
-            p.set_midi_clip_length(track, scene, 500 * 960);
+            p.set_midi_clip_length(p.clip_at(track, scene), 500 * 960);
             for (int n = 0; n < 500; ++n) {
-                p.add_midi_note(track, scene,
+                p.add_midi_note(p.clip_at(track, scene),
                                 MidiNote{.pitch = 60, .start = n * 960, .length = 480,
                                          .velocity = 100});
             }
@@ -156,7 +156,8 @@ TEST_CASE("Snapshots taken one after another share what did not change", "[engin
     // One note in one clip: that clip, not the others, of 500 notes each. The rest is the
     // track's head and the outline, which grow with what a Track and a Scene hold.
     const TrackId track = p.tracks()[3].id;
-    p.add_midi_note(track, 2, MidiNote{.pitch = 64, .start = 0, .length = 240, .velocity = 80});
+    p.add_midi_note(p.clip_at(track, 2),
+        MidiNote{.pitch = 64, .start = 0, .length = 240, .velocity = 80});
     const ProjectSnapshot note = p.snapshot(&same);
     CHECK_FALSE(note == same);
     CHECK(note.bytes_beyond(same) < 900 * sizeof(MidiNote));

@@ -97,7 +97,7 @@ struct Rig {
     // Puts a note in the clip without going through the editor.
     void put(const MidiNote& n)
     {
-        session.project().add_midi_note(track, 0, n);
+        session.project().add_midi_note(session.project().clip_at(track, 0), n);
         engine.update(session.project());
         editor.refresh();
     }
@@ -194,8 +194,10 @@ TEST_CASE("Time runs across, fitted to the clip, and pitch runs down from 127",
 TEST_CASE("A clip with notes starts scrolled to them", "[app][MID-20]")
 {
     Rig rig;
-    rig.session.project().add_midi_note(rig.track, 0, note(100, 0, quarter));
-    rig.session.project().add_midi_note(rig.track, 0, note(96, quarter, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(100, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(96, quarter, quarter));
     rig.session.grid().select_track(rig.track_index);
     rig.editor.refresh();
     rig.session.grid().select_slot(rig.track_index, 0);
@@ -242,8 +244,10 @@ TEST_CASE("The time axis has the clip's bars, beats and steps, in its own time s
     CHECK(lines.front().label == "1");
 
     // 3/4 of its own, on a clip of two bars of that.
-    rig.session.project().set_clip_time_signature(rig.track, 0, TimeSignature{3, 4});
-    rig.session.project().set_midi_clip_length(rig.track, 0, 6 * quarter);
+    rig.session.project().set_clip_time_signature(rig.session.project().clip_at(rig.track, 0),
+        TimeSignature{3, 4});
+    rig.session.project().set_midi_clip_length(rig.session.project().clip_at(rig.track, 0),
+        6 * quarter);
     CHECK(rig.editor.refresh());
     CHECK(rig.editor.view().signature == TimeSignature{3, 4});
     lines = rig.editor.grid_lines();
@@ -255,7 +259,8 @@ TEST_CASE("The time axis has the clip's bars, beats and steps, in its own time s
     CHECK(count(lines, Kind::beat) == 4);
 
     // In 6/8 a beat is an eighth note.
-    rig.session.project().set_clip_time_signature(rig.track, 0, TimeSignature{6, 8});
+    rig.session.project().set_clip_time_signature(rig.session.project().clip_at(rig.track, 0),
+        TimeSignature{6, 8});
     rig.editor.refresh();
     lines = rig.editor.grid_lines();
     CHECK(count(lines, Kind::bar) == 2);
@@ -401,9 +406,12 @@ TEST_CASE("The step is the one the zoom gives", "[app][MID-21]")
 TEST_CASE("Double-clicking a note deletes it, and only it", "[app][MID-21]")
 {
     Rig rig;
-    rig.session.project().add_midi_note(rig.track, 0, note(60, 0, quarter));
-    rig.session.project().add_midi_note(rig.track, 0, note(60, quarter, quarter));
-    rig.session.project().add_midi_note(rig.track, 0, note(62, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, quarter, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(62, 0, quarter));
     rig.editor.refresh();
     rig.session.save();
     REQUIRE_FALSE(rig.session.has_unsaved_changes());
@@ -424,7 +432,8 @@ TEST_CASE("Double-clicking a note deletes it, and only it", "[app][MID-21]")
 TEST_CASE("A very short note can still be hit", "[app][MID-21]")
 {
     Rig rig;
-    rig.session.project().add_midi_note(rig.track, 0, note(60, quarter, 10));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, quarter, 10));
     rig.editor.refresh();
     CHECK(rig.editor.note_at(rig.editor.x_of(quarter), rig.editor.y_of(60) + 2).has_value());
     CHECK(rig.editor.note_at(rig.editor.x_of(quarter) + 3, rig.editor.y_of(60) + 2).has_value());
@@ -441,7 +450,7 @@ TEST_CASE("A new note never changes one of the same pitch", "[app][MID-3][MID-21
 
     SECTION("it ends where the next note starts")
     {
-        project.add_midi_note(rig.track, 0, note(60, 3 * step + step / 2, step));
+        project.add_midi_note(project.clip_at(rig.track, 0), note(60, 3 * step + step / 2, step));
         rig.editor.refresh();
         CHECK(rig.click(3 * step, 60).message.empty());
         CHECK(rig.clip().notes
@@ -449,7 +458,7 @@ TEST_CASE("A new note never changes one of the same pitch", "[app][MID-3][MID-21
     }
     SECTION("it starts after an earlier note that its step starts in")
     {
-        project.add_midi_note(rig.track, 0, note(60, 4 * step, step / 2));
+        project.add_midi_note(project.clip_at(rig.track, 0), note(60, 4 * step, step / 2));
         rig.editor.refresh();
         // Empty space in the second half of the step.
         CHECK(rig.click(4 * step + step / 2, 60, 4).message.empty());
@@ -459,7 +468,7 @@ TEST_CASE("A new note never changes one of the same pitch", "[app][MID-3][MID-21
     }
     SECTION("a note of another pitch does not matter")
     {
-        project.add_midi_note(rig.track, 0, note(61, 3 * step, 2 * step));
+        project.add_midi_note(project.clip_at(rig.track, 0), note(61, 3 * step, 2 * step));
         rig.editor.refresh();
         CHECK(rig.click(3 * step, 60).message.empty());
         CHECK(rig.clip().notes.size() == 2);
@@ -487,7 +496,8 @@ TEST_CASE("A note at the end of the clip is cut to fit it", "[app][MID-21]")
     Rig rig;
     // The clip is 322 560 ticks; the grid step is 20 160: make the last step
     // shorter than that.
-    rig.session.project().set_midi_clip_length(rig.track, 0, bar - 5000);
+    rig.session.project().set_midi_clip_length(rig.session.project().clip_at(rig.track, 0),
+        bar - 5000);
     rig.editor.refresh();
     const Tick step = rig.editor.grid_step();
     CHECK(rig.click(bar - 5000 - 1000, 60).message.empty());
@@ -499,10 +509,14 @@ TEST_CASE("A note at the end of the clip is cut to fit it", "[app][MID-21]")
 TEST_CASE("Notes past the part that plays are marked silent", "[app][MID-10][MID-20]")
 {
     Rig rig;
-    rig.session.project().set_midi_clip_region(rig.track, 0, bar / 4, bar / 2);
-    rig.session.project().add_midi_note(rig.track, 0, note(60, 0, bar / 8));
-    rig.session.project().add_midi_note(rig.track, 0, note(60, bar / 4, bar / 8));
-    rig.session.project().add_midi_note(rig.track, 0, note(60, bar / 2, bar / 8));
+    rig.session.project().set_midi_clip_region(rig.session.project().clip_at(rig.track, 0),
+        bar / 4, bar / 2);
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, 0, bar / 8));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, bar / 4, bar / 8));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, bar / 2, bar / 8));
     rig.editor.refresh();
     CHECK(rig.editor.region_start_x() == rig.editor.x_of(bar / 4));
     CHECK(rig.editor.region_end_x() == rig.editor.x_of(bar / 2));
@@ -516,9 +530,10 @@ TEST_CASE("Notes past the part that plays are marked silent", "[app][MID-10][MID
 TEST_CASE("Only the notes in view are drawn, however many the clip has", "[app][MID-20]")
 {
     Rig rig;
-    rig.session.project().set_midi_clip_length(rig.track, 0, 256 * bar);
+    rig.session.project().set_midi_clip_length(rig.session.project().clip_at(rig.track, 0),
+        256 * bar);
     for (Tick n = 0; n < 4000; ++n) {
-        rig.session.project().add_midi_note(rig.track, 0,
+        rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
                                             note(static_cast<std::uint8_t>(55 + n % 10), n * bar / 16, bar / 32));
     }
     rig.session.grid().select_track(rig.track_index);
@@ -601,14 +616,17 @@ TEST_CASE("refresh says when something drawn has changed, and not otherwise", "[
     Rig rig;
     CHECK_FALSE(rig.editor.refresh());
     // A change from outside the editor.
-    rig.session.project().add_midi_note(rig.track, 0, note(60, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, 0, quarter));
     CHECK(rig.editor.refresh());
     CHECK_FALSE(rig.editor.refresh());
     // The same count of notes, but a note moved.
-    rig.session.project().remove_midi_note(rig.track, 0, 0);
-    rig.session.project().add_midi_note(rig.track, 0, note(61, 0, quarter));
+    rig.session.project().remove_midi_note(rig.session.project().clip_at(rig.track, 0), 0);
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(61, 0, quarter));
     CHECK(rig.editor.refresh());
-    rig.session.project().set_midi_clip_region(rig.track, 0, 0, bar / 2);
+    rig.session.project().set_midi_clip_region(rig.session.project().clip_at(rig.track, 0),
+        0, bar / 2);
     CHECK(rig.editor.refresh());
     CHECK_FALSE(rig.editor.refresh());
     // Scrolling is the view's own business: the call says it moved.
@@ -621,7 +639,8 @@ TEST_CASE("A note added while a clip plays is heard on its next pass", "[app][MI
     Rig rig;
     const Tick step = rig.editor.grid_step();
     REQUIRE(step == bar / 16);
-    rig.session.project().add_midi_note(rig.track, 0, note(60, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, 0, quarter));
     rig.editor.refresh();
     rig.engine.update(rig.session.project());
     const ClipId clip = rig.target().clip;
@@ -656,8 +675,10 @@ TEST_CASE("A note added while a clip plays is heard on its next pass", "[app][MI
 TEST_CASE("A deleted note falls silent on the clip's next pass", "[app][MID-21][RT-2]")
 {
     Rig rig;
-    rig.session.project().add_midi_note(rig.track, 0, note(60, 0, quarter));
-    rig.session.project().add_midi_note(rig.track, 0, note(64, quarter, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(60, 0, quarter));
+    rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+        note(64, quarter, quarter));
     rig.editor.refresh();
     rig.engine.update(rig.session.project());
     REQUIRE(rig.engine.launch_clip(rig.track, rig.target().clip));
@@ -791,7 +812,7 @@ TEST_CASE("The selection goes with notes that are gone and with the clip", "[app
     rig.put(note(60, 0, step_ticks));
     rig.put(note(64, 5 * step_ticks, step_ticks));
     rig.editor.select_all(rig.target());
-    rig.session.project().remove_midi_note(rig.track, 0, 0);
+    rig.session.project().remove_midi_note(rig.session.project().clip_at(rig.track, 0), 0);
     CHECK(rig.editor.refresh());
     CHECK(rig.editor.selected_count() == 1);
 
@@ -1198,8 +1219,9 @@ TEST_CASE("Edits to a clip that has gone, or a Project that was replaced, do not
     {
         (void)rig.press(step_ticks, 60);
         (void)rig.drag_to(4 * step_ticks, 60);
-        rig.session.project().remove_midi_note(rig.track, 0, 0);
-        rig.session.project().add_midi_note(rig.track, 0, note(70, 0, step_ticks));
+        rig.session.project().remove_midi_note(rig.session.project().clip_at(rig.track, 0), 0);
+        rig.session.project().add_midi_note(rig.session.project().clip_at(rig.track, 0),
+            note(70, 0, step_ticks));
         rig.editor.refresh();
         CHECK(rig.release_at(4 * step_ticks, 60).message.empty());
         CHECK(rig.clip().notes == std::vector{note(70, 0, step_ticks)});
@@ -1238,7 +1260,8 @@ Tick moved_start(Rig& rig, Tick distance, bool free = false)
 {
     // Room for a move of any step up to a whole note, and a note wide enough to
     // be pressed on its body.
-    rig.session.project().set_midi_clip_length(rig.track, 0, 4 * bar);
+    rig.session.project().set_midi_clip_length(rig.session.project().clip_at(rig.track, 0),
+        4 * bar);
     rig.engine.update(rig.session.project());
     rig.editor.refresh();
     const MidiNote start = loose_note();

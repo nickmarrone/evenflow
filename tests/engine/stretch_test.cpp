@@ -179,7 +179,7 @@ TEST_CASE("Importing with a fit turns Stretch on, loops, and fits the clip to th
     // The guess follows the Project's tempo and time signature as they are.
     OneClip other(false);
     other.project.set_tempo(Tempo::from_bpm(180.0));
-    other.project.set_clip_stretch(other.track, 0, true);
+    other.project.set_clip_stretch(other.project.clip_at(other.track, 0), true);
     CHECK(other.clip().anchors[1].tick == 8 * bar);
 }
 
@@ -189,17 +189,19 @@ TEST_CASE("Without a fit a clip plays at its own speed and cannot loop", "[engin
     CHECK_FALSE(plain.clip().stretch);
     CHECK_FALSE(plain.clip().loop);
     CHECK(plain.clip().anchors.empty());
-    CHECK_THROWS_AS(plain.project.set_clip_loop(plain.track, 0, true), std::invalid_argument);
+    CHECK_THROWS_AS(plain.project.set_clip_loop(plain.project.clip_at(plain.track, 0),
+        true), std::invalid_argument);
     CHECK_FALSE(plain.clip().loop);
-    plain.project.set_clip_loop(plain.track, 0, false);
+    plain.project.set_clip_loop(plain.project.clip_at(plain.track, 0), false);
 
     // Stretch on, it can; off again, the loop ends.
-    plain.project.set_clip_stretch(plain.track, 0, true);
-    plain.project.set_clip_loop(plain.track, 0, true, 0, bar);
+    plain.project.set_clip_stretch(plain.project.clip_at(plain.track, 0), true);
+    plain.project.set_clip_loop(plain.project.clip_at(plain.track, 0), true, 0, bar);
     CHECK(plain.clip().loop);
-    plain.project.set_clip_stretch(plain.track, 0, false);
+    plain.project.set_clip_stretch(plain.project.clip_at(plain.track, 0), false);
     CHECK_FALSE(plain.clip().loop);
-    CHECK_THROWS_AS(plain.project.set_clip_loop(plain.track, 0, true), std::invalid_argument);
+    CHECK_THROWS_AS(plain.project.set_clip_loop(plain.project.clip_at(plain.track, 0),
+        true), std::invalid_argument);
 }
 
 TEST_CASE("A stretched clip's Anchors, region and loop are checked and kept", "[engine][AUD-11][AUD-21][AUD-41]")
@@ -208,41 +210,50 @@ TEST_CASE("A stretched clip's Anchors, region and loop are checked and kept", "[
     const std::size_t frames = one.clip().audio->frames();
     SECTION("Anchors")
     {
-        CHECK_THROWS_AS(one.project.set_clip_anchors(one.track, 0, {}), std::invalid_argument);
+        CHECK_THROWS_AS(one.project.set_clip_anchors(one.project.clip_at(one.track, 0),
+            {}), std::invalid_argument);
         CHECK_THROWS_AS(
-            one.project.set_clip_anchors(one.track, 0, {{0, 0}, {frames + 1, bar}}),
+            one.project.set_clip_anchors(one.project.clip_at(one.track, 0),
+                {{0, 0}, {frames + 1, bar}}),
             std::invalid_argument);
-        CHECK_THROWS_AS(one.project.set_clip_anchors(one.track, 0, {{0, 0}, {10, 0}}),
+        CHECK_THROWS_AS(one.project.set_clip_anchors(one.project.clip_at(one.track, 0),
+            {{0, 0}, {10, 0}}),
                         std::invalid_argument);
         CHECK(one.clip().anchors.size() == 2);
-        one.project.set_clip_anchors(one.track, 0, {{0, 0}, {frames / 2, bar}, {frames, 3 * bar}});
+        one.project.set_clip_anchors(one.project.clip_at(one.track, 0),
+            {{0, 0}, {frames / 2, bar}, {frames, 3 * bar}});
         CHECK(one.clip().anchors.size() == 3);
         CHECK(one.clip().region_end_tick() == 3 * bar);
     }
     SECTION("the region, in ticks")
     {
-        one.project.set_clip_tick_region(one.track, 0, bar, 2 * bar);
+        one.project.set_clip_tick_region(one.project.clip_at(one.track, 0), bar, 2 * bar);
         CHECK(one.clip().start_tick == bar);
         CHECK(one.clip().end_tick == 2 * bar);
-        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.track, 0, 2 * bar, 2 * bar),
+        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.project.clip_at(one.track, 0),
+            2 * bar, 2 * bar),
                         std::invalid_argument);
-        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.track, 0, -1, std::nullopt),
+        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.project.clip_at(one.track, 0),
+            -1, std::nullopt),
                         std::invalid_argument);
-        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.track, 0, 5 * bar, std::nullopt),
+        CHECK_THROWS_AS(one.project.set_clip_tick_region(one.project.clip_at(one.track, 0),
+            5 * bar, std::nullopt),
                         std::invalid_argument);
         // The end back to the audio's.
-        one.project.set_clip_tick_region(one.track, 0, 0, std::nullopt);
+        one.project.set_clip_tick_region(one.project.clip_at(one.track, 0), 0, std::nullopt);
         CHECK(one.clip().region_end_tick() == 4 * bar);
     }
     SECTION("the loop")
     {
-        one.project.set_clip_loop(one.track, 0, true, bar, 2 * bar);
+        one.project.set_clip_loop(one.project.clip_at(one.track, 0), true, bar, 2 * bar);
         CHECK(one.clip().loop_start == bar);
         CHECK(one.clip().loop_length == 2 * bar);
-        CHECK_THROWS_AS(one.project.set_clip_loop(one.track, 0, true, bar, 0), std::invalid_argument);
-        CHECK_THROWS_AS(one.project.set_clip_loop(one.track, 0, true, -1, bar), std::invalid_argument);
+        CHECK_THROWS_AS(one.project.set_clip_loop(one.project.clip_at(one.track, 0),
+            true, bar, 0), std::invalid_argument);
+        CHECK_THROWS_AS(one.project.set_clip_loop(one.project.clip_at(one.track, 0),
+            true, -1, bar), std::invalid_argument);
         CHECK(one.clip().loop_length == 2 * bar);
-        one.project.set_clip_loop(one.track, 0, false);
+        one.project.set_clip_loop(one.project.clip_at(one.track, 0), false);
         CHECK_FALSE(one.clip().loop);
     }
 }

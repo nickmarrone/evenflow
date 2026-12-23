@@ -65,7 +65,7 @@ struct Session {
         notes = project.add_midi_track("Notes");
         device = project.set_instrument(notes, plugin);
         (void)project.create_midi_clip(notes, 0);
-        project.add_midi_note(notes, 0,
+        project.add_midi_note(project.clip_at(notes, 0),
                               MidiNote{.pitch = 60,
                                        .start = 0,
                                        .length = ticks_per_quarter_note,
