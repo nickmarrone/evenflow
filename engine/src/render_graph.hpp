@@ -685,9 +685,10 @@ public:
     // after what is there (TRK-21).
     void add_hardware(std::span<float* const> outputs, std::size_t first,
                       std::size_t frames) const noexcept EVENFLOW_REALTIME;
-    // Audio thread, as add_hardware(): adds what the track sends on, after its strip.
-    void add_track(TrackId track, float* left, float* right, std::size_t frames) const noexcept
-        EVENFLOW_REALTIME;
+    // Audio thread, as add_hardware(): adds what the track sends on, after its strip, or
+    // what goes into that.
+    void add_track(TrackId track, float* left, float* right, std::size_t frames,
+                   bool before_strip = false) const noexcept EVENFLOW_REALTIME;
     // How late that is where it goes, but for the track's own delay (TRK-30).
     [[nodiscard]] std::size_t output_latency(TrackId track) const noexcept;
     // One for each CV output, in the order the outputs were given (CV-1).

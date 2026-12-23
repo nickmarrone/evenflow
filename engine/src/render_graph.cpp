@@ -2790,14 +2790,14 @@ void RenderGraph::add_hardware(std::span<float* const> outputs, std::size_t firs
     }
 }
 
-void RenderGraph::add_track(TrackId id, float* left, float* right, std::size_t frames) const
-    noexcept EVENFLOW_REALTIME
+void RenderGraph::add_track(TrackId id, float* left, float* right, std::size_t frames,
+                            bool before_strip) const noexcept EVENFLOW_REALTIME
 {
     const TrackNode* const track = find(id);
     if (track == nullptr) {
         return;
     }
-    track->strip.apply([&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
+    const auto add = [&](auto left_gain, auto right_gain) noexcept EVENFLOW_REALTIME {
         const double* const from_left = track->block.out_left.data();
         const double* const from_right = track->block.out_right.data();
         for (std::size_t n = 0; n < frames; ++n) {
@@ -2805,7 +2805,13 @@ void RenderGraph::add_track(TrackId id, float* left, float* right, std::size_t f
             right[n] =
                 static_cast<float>(static_cast<double>(right[n]) + right_gain(n) * from_right[n]);
         }
-    });
+    };
+    if (before_strip) {
+        const auto as_it_is = [](std::size_t) noexcept EVENFLOW_REALTIME { return 1.0; };
+        add(as_it_is, as_it_is);
+    } else {
+        track->strip.apply(add);
+    }
 }
 
 std::size_t RenderGraph::output_latency(TrackId id) const noexcept

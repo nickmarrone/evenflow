@@ -36,6 +36,7 @@ add_executable(evenflow_tests
     app/grid_layout_test.cpp
     app/grid_model_test.cpp
     app/export_model_test.cpp
+    app/consolidator_test.cpp
     app/history_model_test.cpp
     app/look_test.cpp
     app/window_frame_test.cpp
@@ -238,6 +239,7 @@ add_executable(evenflow_tests
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
     engine/timeline_export_test.cpp
+    engine/consolidate_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp

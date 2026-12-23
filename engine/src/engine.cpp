@@ -674,7 +674,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             for (const TrackOutput& output : track_outputs_) {
                 if (output.left < block.outputs.size() && output.right < block.outputs.size()) {
                     current->add_track(output.track, block.outputs[output.left] + done,
-                                       block.outputs[output.right] + done, count);
+                                       block.outputs[output.right] + done, count,
+                                       output.before_strip);
                 }
             }
         }

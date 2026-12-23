@@ -19,6 +19,7 @@ add_library(evenflow_engine
     src/chain.cpp
     src/clip_places.cpp
     src/clip_player.cpp
+    src/consolidate.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
     src/compressed_decoders.cpp

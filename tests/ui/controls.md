@@ -56,6 +56,7 @@ says "None:" and why.
 | `Clips and Time` in the menu *Edit*; `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
 | `Crossfade` in *Edit > Clips and Time* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
+| `Consolidate` in *Edit > Clips and Time*, `Ctrl+M` | Pieces of a clip become one with Ctrl+M, and are there again after Undo |
 | `Take the Tempo from This Clip` in *Edit > Clips and Time* | The tempo is taken from a clip, by the menu |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+E` | Clips are cut, copied, pasted, duplicated, split and deleted |
 | `Duplicate`, `Ctrl+D` | Clips are made, renamed, coloured, moved, copied and deleted; Tracks are added, renamed, coloured, moved, copied and deleted; Devices, Layers, Modulators and tracks are copied and pasted |

@@ -19,10 +19,11 @@
 
 namespace evenflow::engine {
 
-// One file: Main's (EXP-5), or what a track sends on after its strip (EXP-4).
+// One file: Main's (EXP-5), or what a track sends on after its strip (EXP-4), or puts into it.
 struct ExportFile {
     std::filesystem::path path;
     std::optional<TrackId> track = {}; // none for Main
+    bool before_strip = false;         // of a track
 };
 
 struct ExportSettings {

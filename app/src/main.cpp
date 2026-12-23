@@ -129,6 +129,7 @@ public:
           session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_editor_(open.timeline_editor),
+          consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
@@ -683,6 +684,22 @@ public:
     void split_clips() { grid_.show_message(timeline_editor_.split()); }
     void crossfade_clips() { grid_.show_message(timeline_editor_.crossfade()); }
     void reverse_clips() { grid_.show_message(timeline_editor_.reverse()); }
+    void consolidate()
+    {
+        const std::string refusal = consolidator_.begin();
+        grid_.show_message(!refusal.empty()          ? refusal
+                           : consolidator_.running() ? "The clips are consolidated in the background."
+                                                     : "");
+    }
+    // Often, while the clips are rendered.
+    void poll_consolidating()
+    {
+        const bool ran = consolidator_.running();
+        const std::string failure = consolidator_.poll();
+        if (ran && !consolidator_.running()) {
+            grid_.show_message(failure.empty() ? "The clips are consolidated." : failure);
+        }
+    }
     // What a recording has come to (UI-130).
     void show_recorded(const RecordModel::Result& result)
     {
@@ -971,6 +988,7 @@ private:
     LanesModel& lanes_model_;
     PerformModel& perform_model_;
     TimelineEditor& timeline_editor_;
+    Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
     TransportBar transport_bar_;
@@ -1013,6 +1031,7 @@ enum CommandId : juce::CommandID {
     split_command,
     crossfade_command,
     reverse_command,
+    consolidate_command,
     take_tempo_command,
     crop_command,
     insert_time_command,
@@ -1083,6 +1102,7 @@ public:
             timeline.addCommandItem(&commands_, split_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, consolidate_command);
             timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
             timeline.addCommandItem(&commands_, insert_time_command);
@@ -1332,6 +1352,9 @@ public:
                 result && main_view() != nullptr) {
                 main_view()->show_recorded(*result);
             }
+            if (main_view() != nullptr) {
+                main_view()->poll_consolidating();
+            }
             follow_actions();
         });
         keep_crash_state();
@@ -1417,7 +1440,7 @@ public:
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
                            split_command, crossfade_command, reverse_command,
-                           take_tempo_command, crop_command, insert_time_command,
+                           consolidate_command, take_tempo_command, crop_command, insert_time_command,
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
@@ -1648,6 +1671,14 @@ public:
                          "Edit", 0);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case consolidate_command:
+            info.setInfo("Consolidate",
+                         "Makes one clip that sounds the same of the selected clips of each "
+                         "track, or of what is in a time selection",
+                         "Edit", 0);
+            info.addDefaultKeypress('m', command);
+            info.setActive(main_view() != nullptr && main_view()->clips_selected());
+            break;
         case take_tempo_command:
             info.setInfo("Take the Tempo from This Clip",
                          "Writes tempo changes over the length of the selected audio clip of the "
@@ -1867,6 +1898,11 @@ public:
         case reverse_command:
             if (main_view() != nullptr) {
                 main_view()->reverse_clips();
+            }
+            return true;
+        case consolidate_command:
+            if (main_view() != nullptr) {
+                main_view()->consolidate();
             }
             return true;
         case take_tempo_command:

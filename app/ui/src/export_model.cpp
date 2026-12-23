@@ -55,21 +55,6 @@ std::string_view extension_of(AudioFileKind kind)
     return kind == AudioFileKind::aiff ? ".aiff" : kind == AudioFileKind::flac ? ".flac" : ".wav";
 }
 
-// What every system takes as a file's name.
-std::string as_file_name(std::string_view name)
-{
-    std::string made;
-    for (const char each : name) {
-        const bool refused = static_cast<unsigned char>(each) < 0x20
-                             || std::string_view("/\\:*?\"<>|").find(each) != std::string_view::npos;
-        made.push_back(refused ? '_' : each);
-    }
-    while (!made.empty() && (made.back() == ' ' || made.back() == '.')) {
-        made.pop_back();
-    }
-    return made.empty() ? "_" : made;
-}
-
 // Whether a track has sound of its own to write: a MIDI Track without an Instrument has none.
 bool makes_sound(const engine::Track& track)
 {
@@ -295,7 +280,7 @@ std::vector<ExportModel::File> ExportModel::files() const
     // Two names that differ in case only are one file on some systems.
     std::set<std::string> taken;
     for (File& file : found) {
-        const std::string base = as_file_name(session_.title() + " " + file.name);
+        const std::string base = engine::as_file_name(session_.title() + " " + file.name);
         std::string name = base;
         const auto lower = [](std::string text) {
             std::ranges::transform(text, text.begin(), [](char each) {

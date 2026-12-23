@@ -321,6 +321,8 @@ public:
         TrackId track{};
         std::uint32_t left = 0;
         std::uint32_t right = 0;
+        // What its chain puts out instead, before the volume, pan and Mute (TED-9).
+        bool before_strip = false;
     };
     // Before prepare(), for an export.
     void set_track_outputs(std::vector<TrackOutput> outputs) { track_outputs_ = std::move(outputs); }

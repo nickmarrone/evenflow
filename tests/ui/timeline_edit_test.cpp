@@ -373,6 +373,22 @@ TEST_CASE("Fades are dragged at a clip's corners or typed, and clips that touch 
     app.wait_value(field("Crossfade"), "0");
 }
 
+TEST_CASE("Pieces of a clip become one with Ctrl+M, and are there again after Undo", "[ui][TED-9]")
+{
+    AppWindow app(with_song());
+    open_song(app);
+    write_tone(app.home() / "Tone.wav", 48.0);
+    app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
+    app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
+    app.wait_for(time_selected);
+    app.press("ctrl+m");
+    app.wait_for(clip("Tone consolidated"));
+    app.pick_from_menu({"Edit", "Undo Consolidate"});
+    app.wait_gone(clip("Tone consolidated"));
+    app.pick_from_menu({"Edit", "Clips and Time", "Consolidate"});
+    app.wait_for(clip("Tone consolidated"));
+}
+
 TEST_CASE("A clip is reversed from the menu, and in its tab", "[ui][TED-10][UI-122]")
 {
     AppWindow app(with_song());

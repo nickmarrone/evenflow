@@ -162,7 +162,10 @@ TimelineExport::State TimelineExport::render()
     for (std::size_t n = 0; n < outputs.size(); ++n) {
         if (const std::optional<TrackId> track = settings_.files[n].track) {
             outputs[n].left = channels;
-            tracks.push_back({.track = *track, .left = channels, .right = channels + 1});
+            tracks.push_back({.track = *track,
+                              .left = channels,
+                              .right = channels + 1,
+                              .before_strip = settings_.files[n].before_strip});
             channels += 2;
         }
     }
