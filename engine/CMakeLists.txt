@@ -100,6 +100,7 @@ add_library(evenflow_engine
     src/reverse.cpp
     src/recording.cpp
     src/audio_file_writer.cpp
+    src/flac_writer.cpp
     src/timeline_export.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp

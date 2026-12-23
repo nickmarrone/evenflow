@@ -2,7 +2,6 @@
 
 #include <evenflow/engine/timeline_export.hpp>
 
-#include <evenflow/engine/audio_file_writer.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 
@@ -132,7 +131,8 @@ TimelineExport::State TimelineExport::render()
     std::vector<Output> outputs(settings_.files.size());
     for (std::size_t n = 0; n < outputs.size(); ++n) {
         outputs[n].file = std::make_unique<AudioFileWriter>(settings_.files[n].path,
-                                                            settings_.sample_rate);
+                                                            settings_.sample_rate, settings_.format,
+                                                            static_cast<std::uint32_t>(n));
     }
 
     project_.set_loops(settings_.as_loop);
@@ -255,6 +255,9 @@ TimelineExport::State TimelineExport::render()
     }
     for (Output& output : outputs) {
         output.file->finish();
+        written_.push_back({.clipped = output.file->clipped(),
+                            .peak = output.file->peak(),
+                            .frames = output.file->frames()});
     }
     return State::done;
 }

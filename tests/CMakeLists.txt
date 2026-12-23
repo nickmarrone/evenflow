@@ -98,6 +98,7 @@ add_executable(evenflow_tests
     app/window_controls_test.cpp
     app/window_look_test.cpp
     engine/audio_file_test.cpp
+    engine/audio_file_writer_test.cpp
     engine/autosave_test.cpp
     engine/audio_formats_test.cpp
     engine/clip_playback_test.cpp

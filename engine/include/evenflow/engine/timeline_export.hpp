@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/audio_file_writer.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/project.hpp>
@@ -35,6 +36,7 @@ struct ExportSettings {
     // The files are to be played round and round: what still sounds at their end is in their
     // beginning, and `tail` does not count (EXP-10).
     bool as_loop = false;
+    AudioFileFormat format = {};
     std::uint32_t sample_rate = 48'000;
     // As long as the device's blocks, which is what a loop of Sends takes (EXP-13).
     std::uint32_t block_frames = 512;
@@ -52,7 +54,7 @@ struct ExportSettings {
 // Project's order; with `inside_groups` those in Groups too (EXP-4).
 [[nodiscard]] std::vector<TrackId> tracks_to_export(const Project& project, bool inside_groups);
 
-// Renders the Timeline into stereo WAV files of 32-bit floats, in one pass: what Main and the
+// Renders the Timeline into stereo files, in one pass: what Main and the
 // tracks put out when it plays from `from`, with nothing held and no Clip of the Grid (EXP-2),
 // without the latency that is compensated (EXP-3).
 //
@@ -88,6 +90,13 @@ public:
     {
         return progress_.load(std::memory_order_relaxed);
     }
+    // What became of each file, in their order, once it is done.
+    struct Written {
+        std::uint64_t clipped = 0; // samples cut off at 0 dBFS (EXP-8)
+        float peak = 0.0F;         // 1 is 0 dBFS
+        std::uint64_t frames = 0;
+    };
+    [[nodiscard]] const std::vector<Written>& written() const noexcept { return written_; }
     // Why it failed, for the user, once it has.
     [[nodiscard]] const std::string& failure() const noexcept { return failure_; }
 
@@ -98,7 +107,9 @@ private:
 
     Project project_;
     ExportSettings settings_;
-    std::string failure_; // the thread's until state_ says failed
+    // The thread's until state_ says that it has ended.
+    std::string failure_;
+    std::vector<Written> written_;
     std::atomic<bool> cancelled_{false};
     std::atomic<double> progress_{0.0};
     std::atomic<State> state_{State::loading};

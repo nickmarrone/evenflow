@@ -39,7 +39,7 @@ detect_audio_file_kind(std::span<const std::uint8_t> head) noexcept;
 // The format is found from the file's contents.
 //
 // WAV: integer samples of 8 (unsigned), 16, 24 or 32 bits, and 32- or 64-bit
-// floating-point samples, also in the extensible layout. AIFF and AIFF-C:
+// floating-point samples, also in the extensible layout and as RF64, for files over 4 GB. AIFF and AIFF-C:
 // integer samples of 1 to 32 bits (also little-endian "sowt") and 32- or
 // 64-bit floating point. FLAC, Ogg Vorbis and MP3 are decoded. Integer
 // samples are scaled so that full scale is -1 to just under 1; floating-point

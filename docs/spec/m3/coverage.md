@@ -152,9 +152,9 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | EXP-3 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
 | EXP-4 | `engine/timeline_export_test.cpp` |
 | EXP-5 | `engine/timeline_export_test.cpp` |
-| EXP-6 | Not built yet: #436 |
-| EXP-7 | Not built yet: #436 |
-| EXP-8 | Not built yet: #436 |
+| EXP-6 | `engine/audio_file_writer_test.cpp` |
+| EXP-7 | `engine/audio_file_writer_test.cpp` |
+| EXP-8 | `engine/audio_file_writer_test.cpp` |
 | EXP-9 | `engine/timeline_export_test.cpp` |
 | EXP-10 | `engine/timeline_export_test.cpp` |
 | EXP-11 | `engine/timeline_export_test.cpp`, `plugins/export_plugins_test.cpp` |
@@ -210,7 +210,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 |---|---|
 | TEST-13 | `engine/timeline_playback_test.cpp` |
 | TEST-14 | `engine/timeline_edit_test.cpp`, `app/timeline_editor_test.cpp` |
-| TEST-15 | `engine/timeline_export_test.cpp`. Not built yet: #436 |
+| TEST-15 | `engine/audio_file_writer_test.cpp`, `engine/timeline_export_test.cpp` |
 | TEST-16 | Not built yet: #440 |
 | TEST-17 | `plugins/plugin_transport_test.cpp`, `plugins/export_plugins_test.cpp` |
 | 29 | Not built yet: #442 |

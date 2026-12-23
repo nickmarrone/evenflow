@@ -226,7 +226,7 @@ std::optional<AudioFileKind> detect_audio_file_kind(std::span<const std::uint8_t
                                  return static_cast<std::uint8_t>(c) == b;
                              });
     };
-    if (starts("RIFF") && starts("WAVE", 8)) {
+    if ((starts("RIFF") || starts("RF64")) && starts("WAVE", 8)) {
         return AudioFileKind::wav;
     }
     if (starts("FORM") && (starts("AIFF", 8) || starts("AIFC", 8))) {
