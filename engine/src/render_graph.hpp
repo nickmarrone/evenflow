@@ -559,6 +559,7 @@ struct CvLine {
         std::size_t clip_hold = 0;
         // For the UI: a dynamic line clipped lately.
         Published<bool> dynamic_clipping;
+        Published<float> dynamic_sample; // the last one of a dynamic line
     };
     Playing playing{};
 
@@ -573,6 +574,13 @@ struct CvLine {
                                               / calibration.gain;
         clipped = std::abs(asked) > span_volts;
         return static_cast<float>(std::clamp(asked, -span_volts, span_volts) / span_volts);
+    }
+    // The voltage at the output now, for the UI: what sample_for() asked for, with what
+    // the calibration takes away put back.
+    [[nodiscard]] double volts_now() const noexcept
+    {
+        const float now = dynamic ? playing.dynamic_sample.read() : sample;
+        return static_cast<double>(now) * span_volts * calibration.gain + calibration.offset_volts;
     }
     // Clipping now, as far as the UI can tell.
     [[nodiscard]] bool is_clipping() const noexcept

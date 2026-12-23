@@ -101,7 +101,10 @@ std::string no_screen_message()
 // The window's content (UI-50): the transport bar at the top, the Grid with the mixer
 // strips under it, the lower area, the left panel beside them, and the status bar with
 // the problems (UI-22) and whether audio runs.
-class MainView final : public juce::Component, private juce::FocusChangeListener {
+class MainView final : public juce::Component,
+                       public SourceGuide,
+                       private juce::KeyListener,
+                       private juce::FocusChangeListener {
 public:
     MainView(engine::Engine& engine, StatusModel& status, ProjectSession& session, GridModel& grid,
              MixerModel& mixer, ChainModel& chain, ClipModel& clips, MediaRelinkModel& relink,
@@ -120,7 +123,7 @@ public:
           modulation_(modulation_model_, presets),
           clip_(clips, notes), scene_(session.grid()),
           detail_(grid, chain_, modulation_, clip_, scene_, modulation_model_),
-          left_(modulation_model_),
+          left_(modulation_model_, engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(mixer, grid, modulation_model_, scroll_), status_(engine, session, status),
           problems_(status),
           media_(relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -131,10 +134,9 @@ public:
         grid_.setTitle("Grid");
         mixer_.setTitle("Mixer");
         chain_.setTitle("Chain");
-        modulation_.setTitle("Modulation");
+        modulation_.setTitle("Source");
         modulation_model_.set_default_presets(
             [&presets](const std::string& kind) { return presets.default_for(kind); });
-        modulation_model_.set_open_stacks([&chain] { return chain.open_stacks(); });
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
@@ -174,6 +176,7 @@ public:
             mixer_.show_all_rows(all);
             changed();
         };
+        left_.on_message = [this](const std::string& message) { modulation_.say(message); };
         left_.on_fold = [this] {
             choices_.left_open = !frame().left_open;
             changed();
@@ -237,6 +240,77 @@ public:
 
     GridView& grid() { return grid_; }
 
+    // ---- What moves a control (UI-92, UI-93) ----------------------------------
+    [[nodiscard]] std::optional<Waiting> waiting_source() const override
+    {
+        const auto source = modulation_model_.waiting();
+        if (!source) {
+            return std::nullopt;
+        }
+        return Waiting{.kind = source_kind(session_.project(), *source),
+                       .tag = session_.project().tag_of(*source)};
+    }
+    void list_sources(juce::Component& at, const ControlModulation& modulation) override
+    {
+        juce::PopupMenu menu;
+        const juce::Component::SafePointer<MainView> self(this);
+        for (const ControlModulation::From& from : modulation.sources) {
+            juce::PopupMenu::Item item(juce::String(from.tag) + "  "
+                                       + juce::String::fromUTF8(
+                                           modulation_model_.name_of(from.source).c_str())
+                                       + (from.range ? " (Range)" : " (Offset)"));
+            item.setColour(parts::to_juce(look::source_colour(from.kind)))
+                .setAction([self, source = from.source] {
+                    if (self != nullptr) {
+                        self->go_to(source);
+                    }
+                });
+            menu.addItem(item);
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
+    }
+    // Shows its settings and mappings, wherever it is.
+    void go_to(const engine::ModulationSource& source)
+    {
+        // Its track first, as only what is on the selected one is listed.
+        const auto on = modulation_model_.track_owning(source);
+        const auto shown = modulation_model_.view().track;
+        if (on && !(shown && shown->track == on)) {
+            grid_.go_to(*on);
+        }
+        modulation_model_.select(source);
+        detail_.show_source();
+    }
+
+    // Esc ends the wait for what a Source is to move (UI-93), wherever the focus is.
+    void parentHierarchyChanged() override
+    {
+        juce::Component* const window = getTopLevelComponent();
+        if (window != keys_from_) {
+            stop_listening();
+            if (window != this) {
+                keys_from_ = window;
+                window->addKeyListener(this);
+            }
+        }
+    }
+    bool keyPressed(const juce::KeyPress& key, juce::Component*) override
+    {
+        if (key != juce::KeyPress::escapeKey || !modulation_model_.waiting()) {
+            return false;
+        }
+        modulation_model_.cancel_mapping();
+        return true;
+    }
+    using juce::Component::keyPressed;
+    void stop_listening()
+    {
+        if (keys_from_ != nullptr) {
+            keys_from_->removeKeyListener(this);
+        }
+        keys_from_ = nullptr;
+    }
+
     // The lower area fills the window, or gives the Grid its place back (UI-54).
     void fill_or_restore()
     {
@@ -246,6 +320,7 @@ public:
 
     ~MainView() override
     {
+        stop_listening();
         juce::Desktop::getInstance().removeFocusChangeListener(this);
         audio_.on_status_changed = nullptr;
     }
@@ -427,6 +502,7 @@ private:
     }
 
     Part part_ = Part::grid;
+    juce::Component::SafePointer<juce::Component> keys_from_; // the window
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
     ProjectSession& session_;

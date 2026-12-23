@@ -34,12 +34,6 @@ juce::String default_output(const MixerModel::OutputView& view)
     return view.group.empty() ? juce::String("Main") : utf8(view.group);
 }
 
-void cover(juce::TextButton& map)
-{
-    map.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
-    map.setMouseClickGrabsKeyboardFocus(false);
-}
-
 } // namespace
 
 // What is behind the strips.
@@ -140,7 +134,7 @@ MixerView::Strip::Strip()
     volume_modulation.map.setTooltip("Modulates this volume with the Source picked");
     pan_modulation.map.setTooltip("Modulates this pan with the Source picked");
     map_mute.setTooltip("Modulates this mute with the Source picked");
-    cover(map_mute);
+    map_mute.set_small(true); // the button is narrow
 }
 
 MixerView::SendRow::SendRow(engine::TrackId to_return)
@@ -480,9 +474,12 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     strips.addAndMakeVisible(s.meter); // over the fader's empty side
     strips.addAndMakeVisible(s.mute);
     strips.addAndMakeVisible(s.solo);
+    strips.addChildComponent(s.volume_modulation.tag);
+    strips.addChildComponent(s.mute_tag);
     strips.addChildComponent(s.volume_modulation.map);
     strips.addChildComponent(s.map_mute);
     s.pane->rows.addAndMakeVisible(s.pan);
+    s.pane->rows.addChildComponent(s.pan_modulation.tag);
     s.pane->rows.addChildComponent(s.pan_modulation.map);
 }
 
@@ -511,6 +508,7 @@ void MixerView::make_send(SendRow& row, engine::TrackId track, juce::Component& 
     row.modulated.map.onClick = [this, track, to = row.to] { told(modulation_.click_track_send(track, to)); };
     home.addChildComponent(row.pre);
     home.addChildComponent(row.level);
+    home.addChildComponent(row.modulated.tag);
     home.addChildComponent(row.modulated.map);
 }
 
@@ -536,7 +534,7 @@ bool MixerView::sync_sends(Strip& strip, engine::TrackId track,
     return true;
 }
 
-void MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
+bool MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
                           const juce::String& track)
 {
     const juce::String title = track + " send to " + utf8(view.name);
@@ -546,7 +544,7 @@ void MixerView::show_send(SendRow& row, const MixerModel::SendView& view,
     row.pre.setToggleState(view.pre_fader, juce::dontSendNotification);
     row.pre.setButtonText(view.pre_fader ? "Pre" : "Post");
     row.level.follow(MixerModel::control_from_volume(view.level_db));
-    row.modulated.show(
+    return row.modulated.show(
         row.level, view.modulation,
         [&row](double level_db) {
             return row.level.getTextFromValue(MixerModel::control_from_volume(level_db));
@@ -589,13 +587,14 @@ bool MixerView::sync_macros(Strip& strip, const std::vector<ModulationModel::Mac
         row.modulated.map.onClick = [this, id = macro.id] { told(modulation_.click_macro(id)); };
         strip.pane->rows.addChildComponent(row.name);
         strip.pane->rows.addChildComponent(row.value);
+        strip.pane->rows.addChildComponent(row.modulated.tag);
         strip.pane->rows.addChildComponent(row.modulated.map);
     }
     strip.macros = std::move(rows);
     return true;
 }
 
-void MixerView::show_macro(MacroRow& row, const ModulationModel::MacroView& view,
+bool MixerView::show_macro(MacroRow& row, const ModulationModel::MacroView& view,
                            const juce::String& track)
 {
     const juce::String title = track + " Macro " + utf8(view.name);
@@ -612,7 +611,7 @@ void MixerView::show_macro(MacroRow& row, const ModulationModel::MacroView& view
         row.value.set_spec(ModulationModel::macro_control(view.default_value));
     }
     row.value.follow(view.value);
-    row.modulated.show(
+    return row.modulated.show(
         row.value, view.modulation,
         [&row](double value) { return row.value.getTextFromValue(100.0 * value); },
         modulation_.mapping() && row.value.isVisible());
@@ -674,6 +673,11 @@ void MixerView::layout_level(Strip& strip, juce::Rectangle<int> area)
     area.removeFromBottom(5);
     strip.volume.setBounds(area);
     strip.volume_modulation.map.setBounds(area);
+    // Over the meter, beside the number.
+    const int tag = strip.volume_modulation.tag.isVisible()
+                        ? strip.volume_modulation.tag.wanted_width()
+                        : 0;
+    strip.volume_modulation.tag.setBounds(area.withHeight(number_height).removeFromRight(tag));
     strip.meter.setBounds(area.withTrimmedTop(number_height + 1).removeFromRight(meter_width));
 }
 
@@ -687,8 +691,12 @@ void MixerView::layout(Strip& strip, int x, int width)
         return juce::Rectangle<int>(x + part.x, part.y - down, part.width, part.height);
     };
     layout_level(strip, at(places.level, 0));
-    strip.mute.setBounds(at(places.mute, 0));
-    strip.map_mute.setBounds(strip.mute.getBounds());
+    strip.map_mute.setBounds(at(places.mute, 0));
+    auto mute = strip.map_mute.getBounds();
+    if (strip.mute_tag.isVisible()) {
+        strip.mute_tag.setBounds(mute.removeFromRight(strip.mute_tag.wanted_width()));
+    }
+    strip.mute.setBounds(mute);
     strip.solo.setBounds(at(places.solo, 0));
 
     const auto shown = [this](Kind kind) {
@@ -716,14 +724,12 @@ void MixerView::layout(Strip& strip, int x, int width)
         const std::size_t place = rows_[n].place;
         switch (rows_[n].kind) {
             case Kind::pan:
-                strip.pan.setBounds(area);
-                strip.pan_modulation.map.setBounds(area);
+                strip.pan_modulation.place(strip.pan, area);
                 break;
             case Kind::send:
                 if (place < strip.sends.size()) {
                     strip.sends[place]->pre.setBounds(end(pre_width));
-                    strip.sends[place]->level.setBounds(area);
-                    strip.sends[place]->modulated.map.setBounds(area);
+                    strip.sends[place]->modulated.place(strip.sends[place]->level, area);
                 }
                 break;
             case Kind::input: strip.input.setBounds(area); break;
@@ -742,26 +748,25 @@ void MixerView::layout(Strip& strip, int x, int width)
                     macro.name.setText("M" + juce::String(static_cast<int>(place) + 1),
                                        juce::dontSendNotification);
                     macro.name.setBounds(area.removeFromLeft(macro_name_width));
-                    macro.value.setBounds(area);
-                    macro.modulated.map.setBounds(area);
+                    macro.modulated.place(macro.value, area);
                 }
                 break;
         }
     }
 }
 
-void MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
+bool MixerView::show_mute(Strip& strip, const MixerModel::StripView& view)
 {
-    strip.mute.setToggleState(view.mute, juce::dontSendNotification);
     const ControlModulation& modulation = view.mute_modulation;
     strip.mute.setEnabled(!modulation.driven);
     const bool muted = modulation.now ? *modulation.now >= 0.5 : view.mute;
-    strip.mute.setButtonText(!modulation.any() ? "M" : muted ? "M on" : "M off");
+    strip.mute.setToggleState(muted, juce::dontSendNotification);
     const auto tint = modulation.driven      ? parts::to_juce(look::well)
                       : modulation.modulated ? parts::to_juce(look::mix(look::field, look::meter, 0.4))
                                              : strip.mute.getLookAndFeel().findColour(
                                                    juce::TextButton::buttonColourId);
     strip.mute.setColour(juce::TextButton::buttonColourId, tint);
+    return strip.mute_tag.show(modulation);
 }
 
 void MixerView::show_solo(Strip& strip, const MixerModel::StripView& view)
@@ -1002,6 +1007,7 @@ void MixerView::timerCallback()
 void MixerView::show_state()
 {
     bool sends_changed = false;
+    bool tagged = false; // or no longer: the control beside it has another width
     StripContent content;
     std::vector<juce::String> send_names;
     for (std::size_t n = 0; n < strips_.size(); ++n) {
@@ -1016,7 +1022,7 @@ void MixerView::show_state()
         name_controls(strip, name);
         strip.volume.follow(MixerModel::control_from_volume(view.volume_db));
         strip.pan.follow(MixerModel::control_from_pan(view.pan));
-        show_mute(strip, view);
+        tagged |= show_mute(strip, view);
         show_solo(strip, view);
         show_output(strip, view.output);
         show_input(strip, view.input);
@@ -1025,22 +1031,22 @@ void MixerView::show_state()
         content.tap = content.tap || (view.input && view.input->chosen.track);
         // MOD-6: the mark, and the value moving.
         const bool mapping = modulation_.mapping();
-        strip.volume_modulation.show(
+        tagged |= strip.volume_modulation.show(
             strip.volume, view.volume_modulation,
             [&strip](double volume_db) {
                 return strip.volume.getTextFromValue(MixerModel::control_from_volume(volume_db));
             },
             mapping);
-        strip.pan_modulation.show(
-            strip.pan, view.pan_modulation,
-            [&strip](double pan) {
-                return strip.pan.getTextFromValue(MixerModel::control_from_pan(pan));
-            },
-            mapping);
-        strip.map_mute.setVisible(mapping);
+        tagged |= strip.pan_modulation.show(
+                     strip.pan, view.pan_modulation,
+                     [&strip](double pan) {
+                         return strip.pan.getTextFromValue(MixerModel::control_from_pan(pan));
+                     },
+                     mapping);
+        strip.map_mute.offer(mapping);
         sends_changed |= sync_sends(strip, ids_[n], view.sends);
         for (std::size_t send = 0; send < view.sends.size(); ++send) {
-            show_send(*strip.sends[send], view.sends[send], name);
+            tagged |= show_send(*strip.sends[send], view.sends[send], name);
         }
         if (send_names.empty()) {
             for (const MixerModel::SendView& send : view.sends) {
@@ -1051,7 +1057,7 @@ void MixerView::show_state()
         const auto macros = modulation_.strip_macros(ids_[n]);
         sends_changed |= sync_macros(strip, macros);
         for (std::size_t macro = 0; macro < macros.size(); ++macro) {
-            show_macro(*strip.macros[macro], macros[macro], name);
+            tagged |= show_macro(*strip.macros[macro], macros[macro], name);
         }
         content.macros = std::max(content.macros, macros.size());
     }
@@ -1062,6 +1068,8 @@ void MixerView::show_state()
     if (sends_changed || content != content_) {
         content_ = content;
         rows_changed();
+    } else if (tagged) {
+        resized();
     }
     main_->volume.follow(MixerModel::control_from_volume(model_.main_volume_db()));
     main_->meter.show(model_.main_meter());

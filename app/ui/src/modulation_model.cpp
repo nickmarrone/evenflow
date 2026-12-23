@@ -880,6 +880,92 @@ std::string ModulationModel::mapped_voices(const engine::ModulationDestination& 
                      : std::string();
 }
 
+std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const View& view) const
+{
+    const engine::Project& project = session_.project();
+    const auto item = [&project](const engine::ModulationSource& source, const std::string& name) {
+        return SourceItem{.source = source,
+                          .kind = source_kind(project, source),
+                          .tag = project.tag_of(source),
+                          .name = name,
+                          .colour = {},
+                          .mappings = static_cast<std::size_t>(std::ranges::count(
+                              project.amounts(), source, &engine::ModulationAmount::source)),
+                          .output = {},
+                          .target = {}};
+    };
+    using Kind = SourceGroup::Kind;
+    SourceGroup track{.kind = Kind::track, .of = view.track_name, .target = view.track, .items = {}};
+    SourceGroup notes{.kind = Kind::notes, .of = view.track_name, .target = {}, .items = {}};
+    SourceGroup whole{.kind = Kind::project, .of = {}, .target = view.project, .items = {}};
+    const auto add = [&](const auto& modulators) {
+        for (const auto& modulator : modulators) {
+            SourceItem shown = item(modulator.id, modulator.name);
+            shown.on = modulator.modulator.on;
+            shown.colour = modulator.modulator.colour;
+            shown.output = modulator.output;
+            shown.target = modulator.target;
+            (modulator.target == view.project ? whole : track).items.push_back(std::move(shown));
+        }
+    };
+    add(view.lfos);
+    add(view.envelopes);
+    add(view.sequencers);
+    add(view.followers);
+    add(view.randoms);
+    for (const MacroView& macro : view.macros) {
+        track.items.push_back(item(macro.id, macro.name));
+        track.items.back().colour = macro.colour;
+    }
+    for (const NoteView& note : view.notes) {
+        notes.items.push_back(item(note.source, note.name));
+    }
+    for (const VoiceView& voice : view.voices) {
+        notes.items.push_back(item(voice.source, voice.name));
+    }
+    std::vector<SourceGroup> groups;
+    if (view.track) {
+        groups.push_back(std::move(track));
+    }
+    if (!notes.items.empty()) {
+        groups.push_back(std::move(notes));
+    }
+    groups.push_back(std::move(whole));
+    return groups;
+}
+
+std::string ModulationModel::tag_of(const engine::ModulationSource& source) const
+{
+    return session_.project().tag_of(source);
+}
+
+look::Source ModulationModel::kind_of(const engine::ModulationSource& source) const
+{
+    return source_kind(session_.project(), source);
+}
+
+std::optional<engine::TrackId>
+ModulationModel::track_owning(const engine::ModulationSource& source) const
+{
+    const engine::Project& project = session_.project();
+    if (const auto* const modulator = std::get_if<engine::ModulatorId>(&source)) {
+        return project.modulator_owner(*modulator).track;
+    }
+    if (const auto* const note = std::get_if<engine::NoteValueSource>(&source)) {
+        return note->track;
+    }
+    const auto* const voice = std::get_if<engine::VoiceSource>(&source);
+    const engine::Track* const track = voice != nullptr
+                                           ? project.track_with(voice->device)
+                                           : project.track_with(std::get<engine::MacroId>(source));
+    return track != nullptr ? std::optional(track->id) : std::nullopt;
+}
+
+std::string ModulationModel::name_of(const engine::ModulationSource& source) const
+{
+    return full_name(session_.project(), source);
+}
+
 ModulationModel::View ModulationModel::view() const
 {
     View view;
@@ -1043,7 +1129,8 @@ ModulationModel::View ModulationModel::view() const
         const engine::Track& track = *view.track->track == engine::main_track
                                          ? project.main()
                                          : project.track(*view.track->track);
-        const std::vector<const engine::StackDevice*> stacks = stacks_listed(track);
+        const std::vector<const engine::StackDevice*> stacks =
+            track.devices_of<engine::StackDevice>();
         for (const engine::StackDevice* const stack : stacks) {
             const Target target{session_.generation(), *view.track->track, stack->id};
             view.owners.push_back({target, track.name + ": " + stack->name});
@@ -1069,7 +1156,7 @@ ModulationModel::View ModulationModel::view() const
         view.touched = TouchedView{
             .destination = *touched,
             .name = destination_name(*touched),
-            .mappable = view.mapping && parameter && engine::is_destination(*parameter),
+            .mappable = parameter && engine::is_destination(*parameter),
             .voices = mapped_voices(*touched)};
     }
     if (!view.selected) {
@@ -2148,26 +2235,6 @@ double ModulationModel::lfo_control_from_setting(LfoSetting setting, double valu
     return value < 0.5 ? engine::Lfo::min_steps - 1.0 : value + engine::Lfo::min_steps - 1.0;
 }
 
-std::vector<const engine::StackDevice*>
-ModulationModel::stacks_listed(const engine::Track& track) const
-{
-    std::vector<const engine::StackDevice*> stacks;
-    for (const engine::DeviceId open :
-         open_stacks_ ? open_stacks_() : std::vector<engine::DeviceId>{}) {
-        if (const auto* const stack = track.device<engine::StackDevice>(open)) {
-            stacks.push_back(stack);
-        }
-    }
-    if (stacks.empty()) {
-        for (const engine::Device& device : track.devices) {
-            if (const auto* const stack = std::get_if<engine::StackDevice>(&device)) {
-                stacks.push_back(stack);
-            }
-        }
-    }
-    return stacks;
-}
-
 // ---- Macros -------------------------------------------------------------------
 
 ModulationModel::MacroView ModulationModel::macro_view(const engine::Track& track,
@@ -2340,6 +2407,15 @@ void ModulationModel::start_mapping(const engine::ModulationSource& source)
 {
     select(source);
     mapping_ = Picked{session_.generation(), source};
+}
+
+std::string ModulationModel::map_strength(const engine::ModulationSource& source,
+                                          engine::AmountId amount)
+{
+    const std::optional<Picked> waited = std::exchange(mapping_, Picked{session_.generation(), source});
+    std::string said = click_amount(amount);
+    mapping_ = waited;
+    return said;
 }
 
 bool ModulationModel::mapping() const

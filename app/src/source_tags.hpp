@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/app/control_modulation.hpp>
+#include <evenflow/app/look.hpp>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <optional>
+#include <string>
+
+namespace evenflow::app {
+
+// What the main window knows of the Sources, for the tags and the Map buttons in it and in
+// the windows of plugins: they ask it, so that no view between has to pass it on.
+class SourceGuide {
+public:
+    struct Waiting {
+        look::Source kind = look::Source::note;
+        std::string tag;
+    };
+
+    SourceGuide() { current_ = this; }
+    virtual ~SourceGuide()
+    {
+        if (current_ == this) {
+            current_ = nullptr;
+        }
+    }
+    // The one there is; null without a window.
+    [[nodiscard]] static SourceGuide* current() noexcept { return current_; }
+    SourceGuide(const SourceGuide&) = delete;
+    SourceGuide& operator=(const SourceGuide&) = delete;
+    SourceGuide(SourceGuide&&) = delete;
+    SourceGuide& operator=(SourceGuide&&) = delete;
+
+    // The Source that waits for what it is to move; none when no mapping is being made.
+    [[nodiscard]] virtual std::optional<Waiting> waiting_source() const = 0;
+    // Lists what moves a control, at its tag; each leads to its Source.
+    virtual void list_sources(juce::Component& at, const ControlModulation& modulation) = 0;
+
+private:
+    static inline SourceGuide* current_ = nullptr;
+};
+
+// The tag of a Source on a field of its colour, before its name.
+class TagChip final : public juce::Component {
+public:
+    TagChip();
+    void show(look::Source kind, const juce::String& tag);
+    void paint(juce::Graphics& g) override;
+    static void paint(juce::Graphics& g, juce::Rectangle<float> area, look::Source kind,
+                      const juce::String& tag);
+
+private:
+    look::Source kind_ = look::Source::note;
+    juce::String tag_;
+};
+
+// The tag of the first Source that moves a control, in its colour, and how many more there
+// are (UI-92). A click lists them all.
+class SourceTag final : public juce::Button {
+public:
+    SourceTag();
+
+    // Hidden when nothing moves the control. True when the room it wants has changed.
+    bool show(const ControlModulation& modulation);
+    // Only a picture of one, for the sheet of parts.
+    void show(look::Source kind, const juce::String& tag, int more);
+    [[nodiscard]] int wanted_width() const;
+
+    void paintButton(juce::Graphics& g, bool over, bool down) override;
+    void clicked() override;
+
+private:
+    [[nodiscard]] juce::String more_text() const;
+
+    ControlModulation modulation_;
+    look::Source kind_ = look::Source::note;
+    juce::String tag_;
+    int more_ = 0;
+};
+
+// Lies over a control that the waiting Source can move: a frame in the Source's colour, with
+// a plus and its tag at the right end (UI-93). A click maps it.
+class MapButton final : public juce::Button {
+public:
+    static constexpr int sign_height = 18;
+
+    explicit MapButton(const juce::String& title = "Map here");
+
+    // Shows it for the Source that waits, if `can` be moved by it. `voices` is what it would
+    // get of a Source with a value for each voice (VOX-5): "Per voice", "Mono", or nothing.
+    void offer(bool can, const std::string& voices = {});
+    void offer(const std::optional<SourceGuide::Waiting>& source, const std::string& voices = {});
+    // Only the frame and the plus, where there is no room for the tag.
+    void set_small(bool small) { small_ = small; }
+    [[nodiscard]] int sign_width() const;
+
+    void paintButton(juce::Graphics& g, bool over, bool down) override;
+
+private:
+    look::Source kind_ = look::Source::note;
+    bool small_ = false;
+};
+
+} // namespace evenflow::app

@@ -89,21 +89,25 @@ click Transport > Stop
 
 # Modulators
 click Grid > track:MIDI 1
-click Modulation > + Track Envelope
-wait Modulation > Envelope name
-picture modulation-envelope.png of Modulation
+click + Source
+pick Envelope
+wait component:Source > Envelope name
+picture modulation-envelope.png of component:Source
 click Grid > track:Audio 1
-click Modulation > + Track Follower
-wait Modulation > Follows
-picture modulation-follower.png of Modulation
-click Modulation > + Track Sequencer
-wait Modulation > Steps
-move Modulation > Steps by 300,-40
-picture modulation-sequencer.png of Modulation
-click Modulation > + Track Random
-wait Modulation > Character
-choose Modulation > Character = Wander
-picture modulation-random.png of Modulation
+click + Source
+pick Follower
+wait component:Source > Follows
+picture modulation-follower.png of component:Source
+click + Source
+pick Step sequencer
+wait component:Source > Steps
+move component:Source > Steps by 300,-40
+picture modulation-sequencer.png of component:Source
+click + Source
+pick Random
+wait component:Source > Character
+choose component:Source > Character = Wander
+picture modulation-random.png of component:Source
 
 # An Instrument Stack with a split keyboard
 resize Untitled - Evenflow to 4880,1900

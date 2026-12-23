@@ -75,7 +75,7 @@ struct EveryKind {
 } // namespace
 
 TEST_CASE("Every control a mapping reaches shows its modulation, and refuses while driven",
-          "[app][MOD-5][MOD-6][MOD-12]")
+          "[app][MOD-5][MOD-6][MOD-12][UI-92]")
 {
     static_assert(std::variant_size_v<ModulationDestination> == 13,
                   "a new kind of Destination needs an example in EveryKind");
@@ -98,6 +98,25 @@ TEST_CASE("Every control a mapping reaches shows its modulation, and refuses whi
             CHECK_FALSE(shown.now); // the engine has not played
             CHECK(refusal_while_driven(every.project, destination).empty());
         }
+    }
+
+    SECTION("a mapped one names its Sources by their tags, a Range first (UI-92)")
+    {
+        const ModulationDestination volume = TrackVolumeDestination{every.audio};
+        const NoteValueSource velocity{.track = every.midi, .value = NoteValue::velocity};
+        const AmountId second = every.project.add_offset(every.other, volume, 0.1);
+        every.project.add_offset(velocity, volume, 0.1);
+        every.project.set_amount_range(second, -6.0, 0.0);
+        const ControlModulation shown = control_modulation(every.project, engine, volume);
+        std::string tags;
+        for (const ControlModulation::From& from : shown.sources) {
+            tags += from.tag + " ";
+        }
+        CHECK(tags == "L2 L1 N1 ");
+        CHECK(shown.sources.front().range);
+        CHECK(shown.sources.front().source == ModulationSource{every.other});
+        CHECK(shown.sources.front().kind == evenflow::app::look::Source::lfo);
+        CHECK(shown.sources.back().kind == evenflow::app::look::Source::note);
     }
 
     SECTION("with nothing mapped, there is nothing to show")

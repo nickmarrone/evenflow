@@ -104,7 +104,7 @@ TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
     app.click({"Show the chain"});
     app.wait_value({"Chain", "Track"}, "MIDI 1");
     CHECK(app.part({"Show the chain"}).on);
-    CHECK_FALSE(app.shows({"Modulation"}));
+    CHECK_FALSE(app.shows({"component:Source"}));
     app.click({"Grid", "slot:MIDI 1, 1"});
     app.wait_for({"component:Clip", "editor:Name"});
     CHECK(app.part({"Show the clip"}).on);
@@ -123,13 +123,12 @@ TEST_CASE("The lower area shows what is selected", "[ui][UI-4][UI-80]")
     CHECK_FALSE(app.shows({"Chain"}));
 
     // A Source shows its tab, also when it was selected already.
-    app.click({"Show the Source"});
-    app.click({"Modulation", "+ Project LFO"});
-    app.wait_value({"Modulation", "LFO name"}, "Project LFO 1");
+    add_source(app, "LFO", "Project LFO 1");
+    app.wait_value({"component:Source", "LFO name"}, "Project LFO 1");
     app.click({"Open left panel"});
     app.click({"Show the chain"});
-    app.click({"Left panel", "Project LFO 1"});
-    app.wait_value({"Modulation", "LFO name"}, "Project LFO 1");
+    app.click(listed("Project LFO 1"));
+    app.wait_value({"component:Source", "LFO name"}, "Project LFO 1");
     CHECK(app.part({"Show the Source"}).on);
     CHECK_FALSE(app.shows({"Chain"}));
 }

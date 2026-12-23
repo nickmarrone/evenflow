@@ -2,20 +2,358 @@
 
 #include "left_panel.hpp"
 
+#include "keyboard_focus.hpp"
+#include "modulation_view.hpp"
+#include "painted_parts.hpp"
 #include "parts.hpp"
+#include "source_tags.hpp"
 
 #include <evenflow/app/look.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <utility>
 
 namespace evenflow::app {
 
 namespace {
+
 constexpr int refreshes_per_second = 10;
 constexpr int header_height = 38;
+constexpr int head_height = 30;
 constexpr int row_pitch = 28;
+constexpr int group_gap = 8;
 constexpr int fold_size = 26;
+constexpr int cv_title_height = 28;
+constexpr int cv_pitch = 26;
+constexpr int scroll_bar_width = 6;
+constexpr float tag_width = 30.0F;
+constexpr float picture_width = 46.0F;
+constexpr std::size_t picture_points = 46; // 4.6 seconds
+
+juce::String utf8(const std::string& text)
+{
+    return juce::String::fromUTF8(text.c_str());
+}
+
+juce::String volts_text(double volts)
+{
+    // Not "-0.00".
+    const double shown = std::abs(volts) < 0.005 ? 0.0 : volts;
+    return juce::String(shown, 2) + " V";
+}
+
 } // namespace
 
-LeftPanel::LeftPanel(ModulationModel& model) : model_(model)
+// ---- A Source ---------------------------------------------------------------------------
+
+// Its tag, name, picture and how much it moves; folded, only the tag.
+class LeftPanel::SourceRow final : public juce::Button {
+public:
+    SourceRow() : juce::Button({}) { keep_focus_away(*this); }
+
+    std::function<void()> on_menu;
+
+    void show(const ModulationModel::SourceItem& item, bool selected, bool open)
+    {
+        if (item.output) {
+            outputs_.push_back(*item.output);
+            if (outputs_.size() > picture_points) {
+                outputs_.pop_front();
+            }
+        }
+        const juce::String name = utf8(item.name);
+        const auto count = static_cast<int>(item.mappings);
+        setTitle(name);
+        const juce::String moves = count == 1 ? juce::String("1 mapping")
+                                              : juce::String(count) + " mappings";
+        setDescription(utf8(item.tag) + ", " + moves + (item.on ? "" : ", off"));
+        // Folded, the name is only here.
+        setTooltip(utf8(item.tag) + " " + name + ": " + moves + (item.on ? "" : ", off")
+                   + ". Click for its settings, right-click to map it");
+        setToggleState(selected, juce::dontSendNotification);
+        open_ = open;
+        item_ = item;
+        repaint();
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool) override
+    {
+        const auto whole = getLocalBounds().toFloat();
+        auto area = whole.reduced(2.0F);
+        const auto kind = item_.on ? item_.kind : look::Source::note;
+        if (open_) {
+            g.setColour(parts::to_juce(look::panel));
+            g.fillRoundedRectangle(area, 3.0F);
+        }
+        TagChip::paint(g, open_ ? area.removeFromLeft(tag_width) : area, kind, utf8(item_.tag));
+        if (open_) {
+            if (item_.colour) {
+                g.setColour(parts::to_juce(*item_.colour));
+                g.fillRect(area.withWidth(3.0F).translated(2.0F, 0.0F));
+            }
+            area.removeFromLeft(9.0F);
+            area.removeFromRight(6.0F);
+            g.setColour(parts::to_juce(look::muted));
+            g.setFont(parts::font());
+            const auto count = area.removeFromRight(22.0F);
+            if (item_.mappings != 0) {
+                g.drawText(juce::String(static_cast<int>(item_.mappings)), count,
+                           juce::Justification::centredRight, false);
+            }
+            if (item_.output) {
+                paint_picture(g, area.removeFromRight(picture_width).reduced(0.0F, 4.0F), kind);
+                area.removeFromRight(6.0F);
+            }
+            g.setColour(parts::to_juce(item_.on ? look::ink : look::muted));
+            g.setFont(parts::font(look::usual_text, getToggleState() ? parts::Weight::semi_bold
+                                                                    : parts::Weight::regular));
+            g.drawText(utf8(item_.name), area, juce::Justification::centredLeft, true);
+        }
+        if (getToggleState() || over) {
+            g.setColour(parts::to_juce(getToggleState() ? look::ink : look::edge));
+            g.drawRoundedRectangle(whole.reduced(1.0F), 3.0F, getToggleState() ? 2.0F : 1.0F);
+        }
+    }
+
+    // Its output over the last seconds, newest at the right.
+    void paint_picture(juce::Graphics& g, juce::Rectangle<float> area, look::Source kind) const
+    {
+        juce::Path path;
+        float x = area.getRight() - static_cast<float>(outputs_.size());
+        for (std::size_t n = 0; n < outputs_.size(); ++n, x += 1.0F) {
+            const float y =
+                area.getCentreY() - static_cast<float>(outputs_[n]) * area.getHeight() / 2.0F;
+            if (n == 0) {
+                path.startNewSubPath(x, y);
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        g.setColour(parts::to_juce(look::source_colour(kind)));
+        g.strokePath(path, juce::PathStrokeType(1.4F));
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        if (event.mods.isPopupMenu()) {
+            if (on_menu) {
+                on_menu();
+            }
+            return;
+        }
+        juce::Button::mouseDown(event);
+    }
+    void mouseUp(const juce::MouseEvent& event) override
+    {
+        if (!event.mods.isPopupMenu()) {
+            juce::Button::mouseUp(event);
+        }
+    }
+
+    ModulationModel::SourceItem item_;
+    std::deque<double> outputs_;
+    bool open_ = true;
+};
+
+// ---- A group's head ---------------------------------------------------------------------
+
+// Its name, which folds it, whose it is, and what adds to it.
+class LeftPanel::GroupHead final : public juce::Component {
+public:
+    GroupHead(Kind kind, bool adds) : fold(kind)
+    {
+        fold.setTitle(name_of(kind));
+        fold.setTooltip("Folds or opens this group");
+        add.setTitle(kind == Kind::project ? "Add to the Project" : "Add to this track");
+        add.setTooltip(kind == Kind::project
+                           ? "Adds a Modulator to the Project, for every track"
+                           : "Adds a Modulator to this track, which goes with it");
+        keep_focus_away(fold);
+        keep_focus_away(add);
+        addAndMakeVisible(fold);
+        addChildComponent(add);
+        add.setVisible(adds);
+    }
+
+    static const char* name_of(Kind kind)
+    {
+        return kind == Kind::track   ? "This track"
+               : kind == Kind::notes ? "Notes and voices"
+                                     : "Project";
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(2, 2);
+        if (add.isVisible()) {
+            add.setBounds(area.removeFromRight(56));
+            area.removeFromRight(4);
+        }
+        fold.setBounds(area);
+    }
+
+    class Fold final : public juce::Button {
+    public:
+        explicit Fold(Kind kind) : juce::Button({}), kind_(kind) {}
+        juce::String of;
+
+    private:
+        void paintButton(juce::Graphics& g, bool over, bool) override
+        {
+            auto area = getLocalBounds().toFloat();
+            const auto sign = area.removeFromLeft(14.0F).getCentre();
+            juce::Path arrow;
+            if (getToggleState()) { // folded
+                arrow.addTriangle(-3.0F, -5.0F, -3.0F, 5.0F, 4.0F, 0.0F);
+            } else {
+                arrow.addTriangle(-5.0F, -3.0F, 5.0F, -3.0F, 0.0F, 4.0F);
+            }
+            g.setColour(parts::to_juce(over ? look::live : look::ink));
+            g.fillPath(arrow, juce::AffineTransform::translation(sign));
+            area.removeFromLeft(4.0F);
+            const auto font = parts::font(look::usual_text, parts::Weight::semi_bold);
+            const juce::String name = name_of(kind_);
+            g.setColour(parts::to_juce(look::ink));
+            g.setFont(font);
+            g.drawText(name, area, juce::Justification::centredLeft, true);
+            area.removeFromLeft(parts::width_of(name, font) + 8.0F);
+            g.setColour(parts::to_juce(look::muted));
+            g.setFont(parts::font());
+            g.drawText(of, area, juce::Justification::centredLeft, true);
+        }
+
+        Kind kind_;
+    };
+
+    Fold fold;
+    juce::TextButton add{"+ Add"};
+};
+
+// ---- The CV outputs ---------------------------------------------------------------------
+
+// Each with its number, name and voltage; folded, its number and a bar.
+class LeftPanel::CvList final : public juce::Component, public PaintsParts {
+public:
+    CvList() { setTitle("CV outputs"); }
+
+    struct Output {
+        juce::String name;
+        double span = 0.0;
+        std::optional<double> volts;
+        bool clipping = false;
+        friend bool operator==(const Output&, const Output&) = default;
+    };
+
+    // Whether there are more or fewer of them now.
+    bool show(std::vector<Output> outputs, bool open)
+    {
+        const bool other = outputs.size() != outputs_.size();
+        if (other || open != open_ || outputs != outputs_) {
+            outputs_ = std::move(outputs);
+            open_ = open;
+            repaint();
+        }
+        return other;
+    }
+    [[nodiscard]] int wanted_height() const
+    {
+        return static_cast<int>(outputs_.size()) * cv_pitch;
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        for (std::size_t n = 0; n < outputs_.size(); ++n) {
+            const Output& output = outputs_[n];
+            auto row = bounds_of(n).toFloat().withTrimmedBottom(2.0F);
+            const juce::String number(static_cast<int>(n) + 1);
+            g.setColour(parts::to_juce(look::panel));
+            g.fillRoundedRectangle(row, 2.0F);
+            if (open_) {
+                g.setColour(parts::to_juce(look::field));
+                const auto place = row.removeFromLeft(20.0F);
+                g.fillRoundedRectangle(place, 2.0F);
+                g.setColour(parts::to_juce(look::ink));
+                g.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
+                g.drawText(number, place, juce::Justification::centred, false);
+                auto volts = row.removeFromRight(72.0F).reduced(2.0F, 1.0F);
+                if (output.clipping) {
+                    g.setColour(parts::to_juce(look::warning));
+                    g.fillRoundedRectangle(volts, 2.0F);
+                    parts::paint_warning(
+                        g, volts.withWidth(18.0F).withSizeKeepingCentre(10.0F, 10.0F),
+                        look::ink_on_light);
+                }
+                g.setColour(parts::to_juce(output.clipping ? look::ink_on_light : look::ink));
+                g.drawText(text_of(output), volts.withTrimmedRight(4.0F),
+                           juce::Justification::centredRight, false);
+                g.setColour(parts::to_juce(look::ink));
+                g.setFont(parts::font());
+                g.drawText(output.name, row.withTrimmedLeft(8.0F), juce::Justification::centredLeft,
+                           true);
+                continue;
+            }
+            const auto colour =
+                parts::to_juce(output.clipping ? look::warning : look::meter);
+            auto bar = row.removeFromBottom(7.0F).reduced(2.0F, 1.0F);
+            g.setColour(parts::to_juce(look::well));
+            g.fillRect(bar);
+            const float half = bar.getWidth() / 2.0F;
+            const double part =
+                output.span > 0.0 ? std::clamp(output.volts.value_or(0.0) / output.span, -1.0, 1.0)
+                                  : 0.0;
+            const float end = bar.getCentreX() + static_cast<float>(part) * half;
+            g.setColour(colour);
+            g.fillRect(juce::Rectangle<float>::leftTopRightBottom(
+                std::min(bar.getCentreX(), end), bar.getY(), std::max(bar.getCentreX(), end),
+                bar.getBottom()));
+            g.setColour(parts::to_juce(look::ink));
+            g.fillRect(bar.getCentreX() - 0.5F, bar.getY() - 1.0F, 1.0F, bar.getHeight() + 2.0F);
+            g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
+            if (output.clipping) {
+                parts::paint_warning(g, row.removeFromRight(12.0F).withSizeKeepingCentre(9.0F, 9.0F),
+                                     look::warning);
+            }
+            g.drawText(number, row, juce::Justification::centred, false);
+        }
+    }
+
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        std::vector<PaintedPart> parts;
+        for (std::size_t n = 0; n < outputs_.size(); ++n) {
+            parts.push_back({.role = "text",
+                             .name = "CV " + juce::String(static_cast<int>(n) + 1) + " "
+                                     + outputs_[n].name,
+                             .value = text_of(outputs_[n])
+                                      + (outputs_[n].clipping ? ", clipping" : ""),
+                             .bounds = bounds_of(n)});
+        }
+        return parts;
+    }
+
+private:
+    static juce::String text_of(const Output& output)
+    {
+        return output.volts ? volts_text(*output.volts) : juce::String("off");
+    }
+    [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t n) const
+    {
+        return {0, static_cast<int>(n) * cv_pitch, getWidth(), cv_pitch};
+    }
+
+    std::vector<Output> outputs_;
+    bool open_ = false;
+};
+
+// ---- The panel --------------------------------------------------------------------------
+
+LeftPanel::LeftPanel(ModulationModel& model, const engine::Engine& engine,
+                     std::function<std::vector<engine::CvOutput>()> cv_outputs)
+    : model_(model), engine_(engine), cv_outputs_(std::move(cv_outputs)),
+      cv_(std::make_unique<CvList>())
 {
     fold_.setMouseClickGrabsKeyboardFocus(false);
     fold_.onClick = [this] {
@@ -25,10 +363,12 @@ LeftPanel::LeftPanel(ModulationModel& model) : model_(model)
     };
     addAndMakeVisible(fold_);
     viewport_.setViewedComponent(&list_, false);
-    viewport_.setScrollBarsShown(true, false);
-    addChildComponent(viewport_);
+    cv_viewport_.setViewedComponent(cv_.get(), false);
+    for (juce::Viewport* const viewport : {&viewport_, &cv_viewport_}) {
+        viewport->setScrollBarThickness(scroll_bar_width);
+        addAndMakeVisible(viewport);
+    }
     show_open(false);
-    sync();
     startTimerHz(refreshes_per_second);
 }
 
@@ -41,7 +381,11 @@ void LeftPanel::show_open(bool open)
 {
     open_ = open;
     fold_.show("left panel", !open);
-    viewport_.setVisible(open);
+    for (juce::Viewport* const viewport : {&viewport_, &cv_viewport_}) {
+        // Folded, there is no room for a bar; the wheel still scrolls it.
+        viewport->setScrollBarsShown(open, false, true, false);
+    }
+    sync();
     resized();
     repaint();
 }
@@ -54,34 +398,105 @@ void LeftPanel::timerCallback()
 void LeftPanel::sync()
 {
     const ModulationModel::View view = model_.view();
-    std::vector<Row> rows;
-    const auto add = [&rows](const auto& modulators) {
-        for (const auto& modulator : modulators) {
-            rows.push_back({modulator.id, juce::String::fromUTF8(modulator.name.c_str())});
+    groups_ = model_.source_groups(view);
+    std::string structure;
+    for (const auto& group : groups_) {
+        structure += "|" + std::to_string(static_cast<int>(group.kind)) + group.of;
+        for (const auto& item : group.items) {
+            structure += "," + item.tag;
         }
-    };
-    add(view.lfos);
-    add(view.envelopes);
-    add(view.sequencers);
-    add(view.followers);
-    add(view.randoms);
-    if (rows != rows_) {
-        rows_ = std::move(rows);
-        buttons_.clear();
-        for (const Row& row : rows_) {
-            auto button = std::make_unique<juce::TextButton>(row.name);
-            button->setMouseClickGrabsKeyboardFocus(false);
-            button->onClick = [this, id = row.id] { model_.select(id); };
-            list_.addAndMakeVisible(*button);
-            buttons_.push_back(std::move(button));
+    }
+    if (structure != structure_) {
+        structure_ = std::move(structure);
+        rebuild();
+    }
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        for (std::size_t n = 0; n < groups_[g].items.size(); ++n) {
+            const auto& item = groups_[g].items[n];
+            rows_[g][n]->show(item, view.selected == item.source, open_);
         }
+    }
+    std::vector<CvList::Output> outputs;
+    for (const engine::CvOutput& output : cv_outputs_()) {
+        outputs.push_back({.name = utf8(output.name),
+                           .span = output.span_volts,
+                           .volts = engine_.cv_volts(output.channel),
+                           .clipping = engine_.cv_clipping(output.channel)});
+    }
+    if (cv_->show(std::move(outputs), open_)) {
         resized();
         repaint();
     }
-    for (std::size_t row = 0; row < rows_.size(); ++row) {
-        buttons_[row]->setToggleState(view.selected == engine::ModulationSource{rows_[row].id},
-                                      juce::dontSendNotification);
+}
+
+void LeftPanel::rebuild()
+{
+    heads_.clear();
+    rows_.clear();
+    for (const auto& group : groups_) {
+        const Kind kind = group.kind;
+        GroupHead& head =
+            *heads_.emplace_back(std::make_unique<GroupHead>(kind, group.target.has_value()));
+        head.fold.of = kind == Kind::project ? juce::String() : utf8(group.of);
+        head.fold.setToggleState(folded(kind), juce::dontSendNotification);
+        head.fold.onClick = [this, kind, &fold = head.fold] {
+            bool& now = folded_[static_cast<std::size_t>(kind)];
+            now = !now;
+            fold.setToggleState(now, juce::dontSendNotification);
+            layout_sources();
+        };
+        head.add.onClick = [this, kind, &add = head.add] { show_add_menu(kind, add); };
+        list_.addChildComponent(head);
+        auto& rows = rows_.emplace_back();
+        for (const auto& item : group.items) {
+            SourceRow& row = *rows.emplace_back(std::make_unique<SourceRow>());
+            row.onClick = [this, source = item.source] { model_.select(source); };
+            row.on_menu = [this, item, &row] { show_source_menu(item, row); };
+            list_.addChildComponent(row);
+        }
     }
+    layout_sources();
+}
+
+void LeftPanel::show_source_menu(const ModulationModel::SourceItem& source, juce::Component& at)
+{
+    const juce::Component::SafePointer<LeftPanel> self(this);
+    juce::PopupMenu menu;
+    menu.addSectionHeader(utf8(source.tag) + "  " + utf8(source.name));
+    menu.addItem("Map", [self, which = source.source] {
+        if (self != nullptr) {
+            self->model_.select(which);
+            self->model_.start_mapping(which);
+        }
+    });
+    const auto* const id = std::get_if<engine::ModulatorId>(&source.source);
+    if (id != nullptr && source.target) {
+        menu.addItem("Remove", [self, target = *source.target, which = *id] {
+            if (self != nullptr) {
+                const std::string said = self->model_.remove_modulator(target, which);
+                if (self != nullptr && self->on_message) {
+                    self->on_message(said);
+                }
+            }
+        });
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
+}
+
+void LeftPanel::show_add_menu(Kind group, juce::Component& at)
+{
+    const auto found =
+        std::ranges::find(groups_, group, &ModulationModel::SourceGroup::kind);
+    if (found == groups_.end() || !found->target) {
+        return;
+    }
+    juce::PopupMenu menu;
+    add_modulator_items(menu, *this, model_, *found->target, [this](const std::string& said) {
+        if (on_message) {
+            on_message(said);
+        }
+    });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&at));
 }
 
 void LeftPanel::paint(juce::Graphics& g)
@@ -89,33 +504,64 @@ void LeftPanel::paint(juce::Graphics& g)
     g.fillAll(parts::to_juce(look::ground));
     g.setColour(parts::to_juce(look::line));
     g.fillRect(getLocalBounds().removeFromRight(1));
-    if (!open_) {
-        return;
-    }
-    auto area = getLocalBounds().reduced(10, 0);
-    g.setColour(parts::to_juce(look::ink));
-    g.setFont(parts::font(14.0F, parts::Weight::semi_bold));
-    g.drawText("Sources", area.removeFromTop(header_height), juce::Justification::centredLeft);
-    if (rows_.empty()) {
-        g.setColour(parts::to_juce(look::muted));
-        g.setFont(parts::font(look::usual_text));
-        g.drawText("No Modulators yet", area.removeFromTop(row_pitch),
+    g.setFont(parts::font(open_ ? 14.0F : look::smallest_text, parts::Weight::semi_bold));
+    if (open_) {
+        g.setColour(parts::to_juce(look::ink));
+        g.drawText("Sources", getLocalBounds().reduced(10, 0).removeFromTop(header_height),
                    juce::Justification::centredLeft);
+    }
+    if (cv_viewport_.isVisible()) {
+        const auto title = juce::Rectangle<int>(0, cv_viewport_.getY() - cv_title_height,
+                                                getWidth() - 1, cv_title_height);
+        g.setColour(parts::to_juce(look::line));
+        g.fillRect(title.withHeight(1).reduced(8, 0));
+        g.setColour(parts::to_juce(open_ ? look::ink : look::muted));
+        g.drawText(open_ ? "CV outputs" : "CV", open_ ? title.withTrimmedLeft(10) : title,
+                   open_ ? juce::Justification::centredLeft : juce::Justification::centred);
     }
 }
 
 void LeftPanel::resized()
 {
-    auto area = getLocalBounds();
+    auto area = getLocalBounds().withTrimmedRight(1);
     auto header = area.removeFromTop(header_height).reduced(6, 6);
     fold_.setBounds(header.removeFromRight(fold_size).withHeight(fold_size));
-    viewport_.setBounds(area.withTrimmedLeft(8).withTrimmedRight(4));
-    const int width = viewport_.getWidth() - viewport_.getScrollBarThickness();
-    list_.setSize(juce::jmax(0, width), static_cast<int>(buttons_.size()) * row_pitch);
-    for (std::size_t row = 0; row < buttons_.size(); ++row) {
-        buttons_[row]->setBounds(0, static_cast<int>(row) * row_pitch, list_.getWidth(),
-                                 row_pitch - 2);
+    area = open_ ? area.withTrimmedLeft(8).withTrimmedRight(4) : area.reduced(4, 0);
+    // The CV outputs have the room they want, up to half of it.
+    const int wanted = cv_->wanted_height();
+    cv_viewport_.setVisible(wanted != 0);
+    if (wanted != 0) {
+        area.removeFromBottom(4);
+        cv_viewport_.setBounds(area.removeFromBottom(std::min(wanted, area.getHeight() / 2)));
+        area.removeFromBottom(cv_title_height);
+        cv_->setSize(std::max(0, cv_viewport_.getWidth() - (open_ ? scroll_bar_width : 0)), wanted);
     }
+    viewport_.setBounds(area);
+    layout_sources();
+}
+
+void LeftPanel::layout_sources()
+{
+    const int width = std::max(0, viewport_.getWidth() - (open_ ? scroll_bar_width : 0));
+    int y = 0;
+    for (std::size_t g = 0; g < heads_.size(); ++g) {
+        heads_[g]->setVisible(open_);
+        if (open_) {
+            heads_[g]->setBounds(0, y, width, head_height);
+            y += head_height;
+        }
+        // The strip shows the tags of all of them.
+        const bool shown = !open_ || !folded(groups_[g].kind);
+        for (const auto& row : rows_[g]) {
+            row->setVisible(shown);
+            if (shown) {
+                row->setBounds(0, y, width, row_pitch);
+                y += row_pitch;
+            }
+        }
+        y += open_ || !rows_[g].empty() ? group_gap : 0;
+    }
+    list_.setSize(width, y);
 }
 
 } // namespace evenflow::app

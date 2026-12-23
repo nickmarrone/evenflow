@@ -39,11 +39,11 @@ You can then move from Layer to Layer with one control, or let an LFO or a step 
 
 A **Macro** is a control of the Stack that moves as many others as you like.
 
-1. Open the Stack. Its Macros are in the list at the left of the modulation panel.
-2. Click **Map** beside one, then the button on the control it should move. The Macro takes the name of the control.
+1. Click the Stack's track. Its Macros are in the left panel, under *This track*.
+2. Click one, then **Map**, then the control it should move. The Macro takes the name of the control.
 3. Do the same for more controls. On the right, the minimum and maximum say how far each one goes.
 
-Click a Macro in the list for its value, its name and its colour. **Set default** makes the value it has the one it goes back to. **+ Macro** in the path adds one, up to 16.
+Click a Macro in the panel for its value, its name and its colour. **Set default** makes the value it has the one it goes back to. **+ Macro** in the path adds one, up to 16.
 
 The Macros of the first Stack on a track are also in its strip in the mixer, once they move something. An LFO can move a Macro like any other control.
 

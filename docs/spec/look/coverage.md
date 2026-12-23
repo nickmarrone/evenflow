@@ -17,7 +17,7 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | UI-56 | `app/status_text_test.cpp`, `ui/main_window_test.cpp`. The layout, *Patch view* and *Lock* come with their tickets |
 | UI-57 | `app/project_session_test.cpp`, `app/status_model_test.cpp`, `app/status_text_test.cpp`, `ui/main_window_test.cpp`, `ui/status_bar_test.cpp` |
 | UI-58 | `app/status_model_test.cpp`, `ui/status_bar_test.cpp` |
-| UI-59 | Not built yet: #369 |
+| UI-59 | `engine/cv_modulation_test.cpp`, `ui/left_panel_test.cpp` |
 | UI-60 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; that no text is smaller, and which colours there are: `app/window_look_test.cpp` |
 | UI-61 | `app/look_test.cpp`, `ui/parts_sheet_test.cpp`; by eye |
 | UI-62 | `app/look_test.cpp` |
@@ -55,11 +55,11 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 
 | Requirement | Checked by |
 |---|---|
-| UI-90 | Not built yet: #369 |
-| MOD-23 | Not built yet: #369 |
-| UI-91 | Not built yet: #369 |
-| UI-92 | Not built yet: #369 |
-| UI-93 | Not built yet: #369 |
+| UI-90 | `app/modulation_model_test.cpp`, `app/macro_model_test.cpp`, `ui/left_panel_test.cpp` |
+| MOD-23 | `engine/source_tag_test.cpp`, `app/modulation_model_test.cpp`, `ui/left_panel_test.cpp` |
+| UI-91 | `ui/modulation_view_test.cpp` |
+| UI-92 | `ui/left_panel_test.cpp`, `ui/modulation_view_test.cpp` |
+| UI-93 | `ui/left_panel_test.cpp`, `ui/modulation_view_test.cpp` |
 | UI-94 | Not built yet: #372 |
 | UI-95 | Not built yet: #372 |
 | UI-96 | Not built yet: #372 |
@@ -92,4 +92,4 @@ The CTest `spec.coverage.look` fails if a requirement or scenario has no row, if
 | 25 | Not built yet: #377 |
 | 26 | `ui/status_bar_test.cpp` |
 | 27 | Not built yet: #374 |
-| 28 | Not built yet: #369 |
+| 28 | `app/milestone_2_project_test.cpp` |

@@ -36,7 +36,6 @@ struct Rig {
 
     Rig()
     {
-        modulation.set_open_stacks([this] { return chain.open_stacks(); });
         session.grid().select_track(0);
         REQUIRE(chain.add_effect_stack(chain.view().target).empty());
     }
@@ -130,13 +129,12 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK(rig.modulation.view().selected == engine::ModulationSource{rig.macros().back().id});
 }
 
-TEST_CASE("The Macros listed are those of the Stacks shown, and a strip has the first Stack's",
-          "[app][MAC-6][UI-32]")
+TEST_CASE("The Macros of every Stack on the track are listed, and a strip has the first Stack's",
+          "[app][MAC-6][UI-32][UI-90]")
 {
     Rig rig;
     const auto outer = rig.chain.view().target;
     REQUIRE(rig.chain.add_effect_stack(outer).empty());
-    // The inner one is shown: both are on the way there.
     REQUIRE(rig.macros().size() == 16);
     CHECK(rig.macros()[0].name == "Effect Stack: Macro 1");
     CHECK(rig.modulation.strip_macros(rig.track()).empty());
@@ -152,7 +150,7 @@ TEST_CASE("The Macros listed are those of the Stacks shown, and a strip has the 
     CHECK(on_strip[0].id == rig.macros()[2].id);
     CHECK(on_strip[0].value == Approx(50.0)); // where the pan was, in the middle
 
-    // Out of the Stacks, those in the track's own chain.
+    // Whatever the lower area shows.
     rig.chain.show_layer({});
-    CHECK(rig.macros().size() == 8);
+    CHECK(rig.macros().size() == 16);
 }

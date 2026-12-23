@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "source_tags.hpp"
 #include "typing.hpp"
 #include "value_slider.hpp"
 
@@ -36,9 +37,15 @@ public:
         int more = 0;
     };
     void show(const Moved& moved);
+    // The tag alone: of what moves it, whose list it opens.
+    void show_sources(const ControlModulation& modulation);
+    void set_name(const juce::String& name); // only what it says
     // The Source, by its kind and tag, that waits for what it is to move; none when
     // no mapping is being made, or this control cannot be moved.
     void offer_mapping(std::optional<look::Source> source, const juce::String& tag = {});
+    // For the Source that waits in the window, if it can move this.
+    void offer_mapping(bool can, const std::string& voices = {});
+    [[nodiscard]] MapButton& map_button() noexcept { return map_; }
 
     // The user has changed it.
     std::function<void()> on_change;
@@ -51,22 +58,22 @@ public:
     std::function<void()> on_map; // maps the waiting Source to it
 
     void paint(juce::Graphics& g) override;
-    void paintOverChildren(juce::Graphics& g) override;
     void resized() override;
     void enablementChanged() override;
 
 private:
     [[nodiscard]] bool held() const { return moved_.mark.kind == look::Mark::held; }
     void show_value();
+    void offered();
 
     juce::String name_;
     ValueSlider slider_;
     TypingLabel value_;
     juce::TextButton release_{"Release"};
-    juce::TextButton map_;
+    SourceTag tag_;
+    MapButton map_;
     Moved moved_;
     int room_ = 0;
-    std::optional<look::Source> offered_;
 };
 
 } // namespace evenflow::app

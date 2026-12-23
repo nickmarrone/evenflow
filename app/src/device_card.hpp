@@ -11,6 +11,7 @@
 namespace evenflow::app {
 
 class FoldButton;
+class PowerButton;
 
 // The card of a Device in the Chain tab (UI-82), open or folded: its name, its round
 // switch, its state in words, and the button that folds it. What is in an open card
@@ -49,10 +50,9 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
-    class Power;
 
     juce::String name_;
-    std::unique_ptr<Power> power_;
+    std::unique_ptr<PowerButton> power_;
     std::unique_ptr<FoldButton> fold_;
     look::CardState state_ = look::CardState::on;
     MeterModel::View level_;

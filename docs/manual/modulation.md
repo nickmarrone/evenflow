@@ -14,14 +14,16 @@ In Evenflow they can move nearly everything. This chapter shows it with an LFO; 
 
 ![An LFO on the Pad track that moves its volume](pictures/modulation.png)
 
-The panel at the bottom of the window has the Modulators on the left, and on the right the settings of the selected one and what it moves.
+What moves a control is a **Source**. The panel at the left of the window lists them in groups: those of the selected track, those that each of its notes has, and those of the whole Project. Each has a **tag**, a letter for its kind and a number, such as L1 for the first LFO, and you see that tag wherever the Source moves something. Fold the panel with the arrows, and the tags stay.
+
+Click a Source, and the **Source** tab at the bottom of the window shows its settings on the left and what it moves on the right.
 
 ## Make an LFO move something
 
-1. Click a track's name, then **+ Track LFO**.
-2. Click **Map** beside the new LFO. Every control that it can move now shows a button, and **Map** turns into **Cancel**, should you change your mind.
-3. Click the button on the control, such as a track's volume. The LFO starts to move it.
-4. On the right, the line with the control's name shows how far the LFO moves it. Change the strength.
+1. Click a track's name, then **+ Add** beside *This track* in the left panel, and choose **LFO**. **+ Source** in the Source tab does the same.
+2. Click **Map**. Every control that the LFO can move now has a frame in its colour, with a plus. Should you change your mind, press Esc or click **Cancel mapping**.
+3. Click a control with a frame, such as a track's volume. The LFO starts to move it.
+4. On the right of the Source tab, the line with the control's name shows how far the LFO moves it. Change the strength.
 
 Do the same again to let the LFO move another control as well.
 
@@ -30,14 +32,14 @@ An LFO can move:
 - volume, pan and mute in the mixer
 - a track's [Sends](routing.md#returns-and-sends)
 - the controls of Evenflow's [effects](effects.md), the strips of a [Stack's](stacks.md) Layers, its Layer Selector and its Macros
-- any parameter of a plugin: open its [parameter list](plugins.md#the-parameter-list), or move the control in the plugin's own window, and after **Map** click the button **Touched**, which names it, in the modulation panel
+- any parameter of a plugin: open its [parameter list](plugins.md#the-parameter-list), or move the control in the plugin's own window, and then click **Touched parameter** in the Source tab
 - the [level of a CV output, and the pitch of a CV voice](cv-and-sync.md)
 - the strength of another mapping, so that one LFO fades another in and out
 - the settings of another Modulator, such as an LFO's rate
 
-It is shown for the track that it belongs to, but it can move the controls of any track. A **Project LFO** (**+ Project LFO**) is shown whichever track you select. **x** removes an LFO and everything it does.
+It is listed for the track that it belongs to, but it can move the controls of any track. One added to the *Project* is listed whichever track you select. The cross in the Source tab removes an LFO and everything it does. A right-click on a Source in the left panel has **Map** and **Remove** too.
 
-A Modulator's panel also has its name, its colour, and a switch **On** that lets go of all it moves. **Duplicate** copies it with its mappings or without, **Move to** gives it to another track, and **Presets** keeps its settings for later. The picture **Output** shows what it puts out.
+The Source tab also has its name, its colour, and a switch that lets go of all it moves. **Duplicate** copies it with its mappings or without, **Move to** gives it to another track, and **Presets** keeps its settings for later. The moving picture shows what it puts out.
 
 ## How a mapping works
 
@@ -53,10 +55,10 @@ Click **Offset** or **Range** to change from one to the other. The sound stays t
 
 - The small slider is the **curve**: above 0, the LFO gets to its ends sooner; below 0, later.
 - **Bipolar** moves the control both ways from where it is. Click it for **Unipolar**, which moves it one way only.
-- **Map** on the line lets another LFO move this strength.
-- **x** removes the mapping.
+- **+** lets another Source move this strength.
+- The cross removes the mapping.
 
-A control that is moved shows its value of the moment in a second colour.
+A control that is moved shows the tag of the Source beside it. Hatching shows how far an Offset takes it, and a band where a Range takes it. Click the tag to see all that moves the control, and choose one to go to it.
 
 A mapping that says how late it is moves something that is heard before the sound the Modulator listens to.
 
@@ -64,7 +66,7 @@ A mapping that says how late it is moves something that is heard before the soun
 
 | Setting | |
 | --- | --- |
-| Rate, beside its name | With **Sync** on, the length of a cycle in notes or bars. With Sync off, the speed in cycles per second (Hz), from 0.01 to 40 |
+| **Rate** | With **Sync** on, the length of a cycle in notes or bars. With Sync off, the speed in cycles per second (Hz), from 0.01 to 40 |
 | Waveform | Sine, triangle, ramp up, ramp down, square, or random |
 | **Shape** | Leans the waveform to one side, such as a square with short pulses. Not for random |
 | **Steps** | Makes a staircase of 2 to 24 steps. Not for square and random, which have steps already |
@@ -82,7 +84,7 @@ A mapping that says how late it is moves something that is heard before the soun
 
 ![An envelope](pictures/modulation-envelope.png)
 
-Click **+ Track Envelope**. On a MIDI Track each note starts it, and on another track each launch of a clip.
+Add an **Envelope**. On a MIDI Track each note starts it, and on another track each launch of a clip.
 
 It waits for **Delay**, rises in **Attack**, stays at the top for **Hold**, falls in **Decay** to **Sustain**, and stays there until the note ends. Then it falls to nothing in **Release**.
 
@@ -95,7 +97,7 @@ It waits for **Delay**, rises in **Attack**, stays at the top for **Hold**, fall
 
 ![A follower](pictures/modulation-follower.png)
 
-Click **+ Track Follower**. It measures the sound of its own track before the effects, or of the track you choose under **Follows**. Map it to a volume with a negative strength, and that track makes room; map it to a filter's frequency, and louder playing opens it.
+Add a **Follower**. It measures the sound of its own track before the effects, or of the track you choose under **Follows**. Map it to a volume with a negative strength, and that track makes room; map it to a filter's frequency, and louder playing opens it.
 
 - **Gain** brings a quiet sound up, so that the follower uses its whole range.
 - **Rise** and **Fall** are how fast it follows.
@@ -107,7 +109,7 @@ Click **+ Track Follower**. It measures the sound of its own track before the ef
 
 ![A step sequencer](pictures/modulation-sequencer.png)
 
-Click **+ Track Sequencer**, and draw across the steps. For one step, click it and type its value.
+Add a **Step sequencer**, and draw across the steps. For one step, click it and type its value.
 
 - **Count** is the number of steps, up to 64, and **Length** the time each lasts. Without **Sync** it is a rate.
 - **<** and **>** move all steps by one place.
@@ -118,7 +120,7 @@ Click **+ Track Sequencer**, and draw across the steps. For one step, click it a
 
 ![A random Modulator](pictures/modulation-random.png)
 
-Click **+ Track Random**, and choose under **Character** how it moves:
+Add a **Random** Modulator, and choose under **Character** how it moves:
 
 - **Drift** goes slowly and smoothly to one random value after another.
 - **Wander** is smooth too, but stays near where it was for a while. **Step Size** is how far it may go at a time.
@@ -131,7 +133,7 @@ A song sounds the same each time you play it from the start. If you don't like w
 
 ## One for each note
 
-On a MIDI Track, an envelope, an LFO, a step sequencer or a random Modulator can have a copy for each note: tick **Per voice**. In a chord, each note then has its own movement from its own start. A new envelope on a MIDI Track is per voice from the beginning.
+On a MIDI Track, an envelope, an LFO, a step sequencer or a random Modulator can have a copy for each note: click **Per voice**. In a chord, each note then has its own movement from its own start. A new envelope on a MIDI Track is per voice from the beginning.
 
 This needs a control that can differ from note to note:
 
@@ -141,8 +143,8 @@ This needs a control that can differ from note to note:
 
 Everything else has one value for all notes. The mapping then says *Mono*, and the control follows the most recent note.
 
-A MIDI Track has three more entries in the list, to map like the rest: **Note velocity**, **Note pitch**, and **Note random**, a new random value for each note.
+A MIDI Track has three more Sources, under *Notes and voices*, to map like the rest: **Note velocity** (N1), **Note pitch** (N2), and **Note random** (N3), a new random value for each note.
 
 ## CV voices as Sources
 
-The pitch, the gate and the velocity of each voice of a [pitch and gate device](cv-and-sync.md#play-notes-over-cv) are in the list on the left as well. Map them in the same way, for example the velocity of a note to the volume of another track.
+The pitch, the gate and the velocity of each voice of a [pitch and gate device](cv-and-sync.md#play-notes-over-cv) are in the left panel as well. Map them in the same way, for example the velocity of a note to the volume of another track.

@@ -13,6 +13,7 @@
 #include "keyboard_focus.hpp"
 #include "meter_bar.hpp"
 #include "named_row.hpp"
+#include "setting_cell.hpp"
 #include "painted_parts.hpp"
 #include "tap_points.hpp"
 #include "track_text.hpp"
@@ -304,7 +305,7 @@ protected:
     }
 
     // `title` is what a screen reader calls a button whose text is its value.
-    void add_button(juce::TextButton& button, const juce::String& tooltip,
+    void add_button(juce::Button& button, const juce::String& tooltip,
                     const juce::String& title = {})
     {
         if (title.isNotEmpty()) {
@@ -401,137 +402,6 @@ std::string key_of(engine::DeviceId device)
 {
     return std::to_string(static_cast<std::uint64_t>(device));
 }
-
-// One setting of an effect of Evenflow's own (FX-8), in a cell: a slider with its value over
-// it, a switch or a list, made from the effect's table.
-class SettingCell final : public juce::Component, public juce::SettableTooltipClient {
-public:
-    using Setting = ChainModel::EffectSettingView;
-
-    // `shown_name` is what it says; its own name is the setting's.
-    SettingCell(const Setting& setting, const juce::String& shown_name)
-    {
-        setInterceptsMouseClicks(false, true);
-        const juce::String name(setting.name);
-        switch (setting.type) {
-        case Setting::Type::flag:
-            toggle_ = std::make_unique<juce::ToggleButton>();
-            toggle_->onClick = [this] { tell(toggle_->getToggleState() ? 1.0 : 0.0, {}); };
-            row_ = std::make_unique<NamedRow>(shown_name, *toggle_, 34);
-            break;
-        case Setting::Type::list:
-            list_ = std::make_unique<ChoiceBox>();
-            for (std::size_t n = 0; n < setting.choices.size(); ++n) {
-                list_->addItem(juce::String(setting.choices[n]), static_cast<int>(n) + 1);
-            }
-            list_->on_choice = [this] { tell(list_->getSelectedId() - 1, {}); };
-            row_ = std::make_unique<NamedRow>(shown_name, *list_);
-            break;
-        case Setting::Type::number:
-        case Setting::Type::decibels:
-            number_ = std::make_unique<ControlCell>(shown_name, setting.control);
-            number_->slider().setTooltip(name + "; double-click for the default");
-            number_->on_change = [this] { tell(number_->slider().getValue(), number_->slider().gesture()); };
-            addAndMakeVisible(*number_);
-            break;
-        }
-        if (row_) {
-            addAndMakeVisible(*row_);
-        }
-        control().setTitle(name);
-        keep_focus_away(control());
-        modulated_.now.setTitle(name + " now");
-        addChildComponent(modulated_.now);
-        // Over the control while a Source is picked to map (MOD-10).
-        modulated_.map.setTitle("Map " + name);
-        modulated_.map.setTooltip("Modulates this setting with the Source picked");
-        modulated_.map.onClick = [this] {
-            if (on_map) {
-                on_map();
-            }
-        };
-        addChildComponent(modulated_.map);
-    }
-
-    std::function<void(double, Gesture)> on_set;
-    std::function<void()> on_map;
-
-    void show(const Setting& setting, bool mapping)
-    {
-        const bool mappable = mapping && setting.modulatable;
-        const NowText text = [&](double value) { return text_of(setting, value); };
-        bool moved = false;
-        if (number_) {
-            number_->follow(setting.value);
-            moved = modulated_.show(number_->slider(), setting.modulation, text, mappable);
-            number_->setEnabled(number_->slider().isEnabled());
-        } else {
-            if (toggle_) {
-                toggle_->setToggleState(setting.value >= 0.5, juce::dontSendNotification);
-            } else {
-                list_->follow(static_cast<int>(setting.value) + 1);
-            }
-            moved = modulated_.show(control(), setting.modulation, text, mappable);
-        }
-        if (moved) {
-            resized();
-        }
-    }
-
-    void resized() override
-    {
-        const auto area = getLocalBounds();
-        const bool moves = modulated_.now.isVisible();
-        if (number_) {
-            number_->keep(moves ? now_width : 0);
-            number_->setBounds(area);
-            modulated_.now.setBounds(area.withTrimmedTop(18).removeFromRight(now_width));
-            modulated_.map.setBounds(area.withTrimmedTop(16));
-        } else {
-            row_->keep(moves ? now_width : 0);
-            row_->setBounds(area);
-            modulated_.now.setBounds(area.withTrimmedLeft(area.getWidth() - now_width));
-            modulated_.map.setBounds(area.withTrimmedLeft(area.getWidth() / 2).reduced(0, 4));
-        }
-    }
-
-private:
-    static constexpr int now_width = 54;
-
-    [[nodiscard]] juce::Component& control() const
-    {
-        return number_   ? static_cast<juce::Component&>(number_->slider())
-               : toggle_ ? static_cast<juce::Component&>(*toggle_)
-                         : static_cast<juce::Component&>(*list_);
-    }
-
-    void tell(double value, Gesture gesture)
-    {
-        if (on_set) {
-            on_set(value, gesture);
-        }
-    }
-
-    // What the setting's value is now, in words.
-    [[nodiscard]] juce::String text_of(const Setting& setting, double value) const
-    {
-        if (number_) {
-            return number_->slider().getTextFromValue(value);
-        }
-        if (toggle_) {
-            return value >= 0.5 ? "On" : "Off";
-        }
-        const auto choice = static_cast<std::size_t>(std::max(value, 0.0));
-        return choice < setting.choices.size() ? juce::String(setting.choices[choice])
-                                               : juce::String();
-    }
-
-    std::unique_ptr<ControlCell> number_;
-    std::unique_ptr<juce::ToggleButton> toggle_;
-    std::unique_ptr<ChoiceBox> list_;
-    std::unique_ptr<NamedRow> row_;
-    ModulatedControl modulated_;
-};
 
 // The settings of an effect of Evenflow's own that are in one part of its card. It covers
 // that part, and lets the mouse through beside them.
@@ -2566,8 +2436,8 @@ public:
         addChildComponent(added_);
         // Over the pitch's button while a Source is picked to map (MOD-10).
         add_button(map_, "Modulates this voice's pitch with the Source picked");
-        map_.setColour(juce::TextButton::buttonColourId, parts::to_juce(look::source_colour(look::Source::note)));
         map_.setTitle("Map pitch");
+        addChildComponent(tag_);
         map_.onClick = [this] { done(modulation().click_voice_pitch(device_, voice_)); };
         map_.setVisible(false);
     }
@@ -2581,7 +2451,9 @@ public:
         }
         const auto pitch = rows_[0].getBounds();
         added_.setBounds(pitch.withTrimmedLeft(pitch.getWidth() - added_width));
-        map_.setBounds(pitch.reduced(0, 4));
+        tag_.setBounds(added_.getBounds().translated(-tag_.wanted_width(), 0)
+                           .withWidth(tag_.wanted_width()));
+        map_.setBounds(pitch);
     }
 
     void update(const ChainModel::View& view) override
@@ -2597,18 +2469,20 @@ public:
         // MOD-6: the value moving; there is no control to mark.
         const ControlModulation& pitch = voice.pitch_modulation;
         added_.setVisible(pitch.any());
-        rows_[0].keep(pitch.any() ? added_width : 0);
+        if (tag_.show(pitch)) {
+            tag_.setBounds(added_.getBounds().translated(-tag_.wanted_width(), 0)
+                               .withWidth(tag_.wanted_width()));
+        }
+        rows_[0].keep(pitch.any() ? added_width + tag_.wanted_width() : 0);
         if (pitch.any()) {
             added_.setText(pitch.now ? juce::String(*pitch.now >= 0.0 ? "+" : "")
                                            + juce::String(*pitch.now, 2) + " st"
                                      : juce::String("~"),
                            juce::dontSendNotification);
         }
-        map_.setVisible(modulation().mapping());
-        // VOX-5: said before it is mapped.
-        const std::string voices =
-            modulation().mapped_voices(engine::VoicePitchDestination{device_, voice_});
-        map_.setButtonText("Map pitch" + juce::String(voices.empty() ? "" : ": " + voices));
+        // VOX-5: what a voice gets is said before it is mapped.
+        map_.offer(modulation().mapping(),
+                   modulation().mapped_voices(engine::VoicePitchDestination{device_, voice_}));
     }
     void paint(juce::Graphics&) override {}
 
@@ -2636,7 +2510,8 @@ private:
     std::array<NamedRow, count> rows_;
     engine::DeviceId device_{};
     juce::Label added_;
-    juce::TextButton map_{"Map pitch"};
+    MapButton map_{"Map pitch"};
+    SourceTag tag_;
 };
 
 // The pitch and gate device (CV-10..CV-17), which takes the Instrument's place.
@@ -3082,6 +2957,7 @@ public:
         addAndMakeVisible(selector_);
         modulated_.now.setTitle("Layer Selector now");
         addChildComponent(modulated_.now);
+        addChildComponent(modulated_.tag);
         add_button(modulated_.map, "Modulates the Layer Selector with the Source picked",
                    "Map Layer Selector");
         modulated_.map.onClick = [this] { done(modulation().click_layer_selector(stack_)); };
@@ -3134,6 +3010,9 @@ public:
         modulated_.map.setBounds(row);
         if (modulated_.now.isVisible()) {
             modulated_.now.setBounds(row.removeFromRight(40));
+        }
+        if (modulated_.tag.isVisible()) {
+            modulated_.tag.setBounds(row.removeFromRight(modulated_.tag.wanted_width()));
         }
         selector_.setBounds(row);
     }
@@ -3219,6 +3098,7 @@ public:
         // Over the controls while a Source is picked to map (MOD-10).
         for (ModulatedControl* control : {&volume_modulation_, &pan_modulation_}) {
             addChildComponent(control->now);
+            addChildComponent(control->tag);
             add_button(control->map, "Modulates this with the Source picked");
             control->map.setVisible(false);
         }
@@ -3237,6 +3117,8 @@ public:
             done(modulation().click_layer_setting(layer_, engine::LayerSetting::mute));
         };
         map_mute_.setVisible(false);
+        map_mute_.set_small(true);
+        addChildComponent(mute_tag_);
         mute_now_.setTitle("Layer mute now");
         addChildComponent(mute_now_);
         last_reading_ = juce::Time::getMillisecondCounterHiRes();
@@ -3283,7 +3165,8 @@ public:
                     [this](double pan) { return pan_.getTextFromValue(MixerModel::control_from_pan(pan)); },
                     mapping)
                 || moved;
-        map_mute_.setVisible(mapping);
+        map_mute_.offer(mapping);
+        moved = mute_tag_.show(found->mute_modulation) || moved;
         moved = show_modulation(mute_, mute_now_, found->mute_modulation, [](double on) {
                     return juce::String(on >= 0.5 ? "muted" : "heard");
                 }) || moved;
@@ -3330,6 +3213,9 @@ public:
         if (mute_now_.isVisible()) {
             mute_now_.setBounds(top.removeFromRight(50));
         }
+        if (mute_tag_.isVisible()) {
+            mute_tag_.setBounds(top.removeFromRight(mute_tag_.wanted_width()));
+        }
         show_.setBounds(top.removeFromRight(56));
         top.removeFromRight(gap);
         name_.setBounds(top);
@@ -3357,6 +3243,9 @@ private:
         modulated.map.setBounds(area);
         if (modulated.now.isVisible()) {
             modulated.now.setBounds(area.removeFromRight(50));
+        }
+        if (modulated.tag.isVisible()) {
+            modulated.tag.setBounds(area.removeFromRight(modulated.tag.wanted_width()));
         }
         slider.setBounds(area);
     }
@@ -3432,7 +3321,8 @@ private:
     double last_reading_ = 0.0;
     ModulatedControl volume_modulation_;
     ModulatedControl pan_modulation_;
-    juce::TextButton map_mute_{"Map mute"};
+    MapButton map_mute_{"Map mute"};
+    SourceTag mute_tag_;
     juce::Label mute_now_;
     std::optional<engine::Colour> colour_;
     std::string shown_name_;

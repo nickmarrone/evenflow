@@ -1524,6 +1524,9 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
             if (output != nullptr) {
                 output[n] = sample;
             }
+            if (n + 1 == count) {
+                line.playing.dynamic_sample.publish(sample);
+            }
         }
         std::size_t& left = line.playing.clip_hold;
         left = clipped_any ? hold : left - std::min(left, count);

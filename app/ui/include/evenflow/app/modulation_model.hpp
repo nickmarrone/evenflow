@@ -3,6 +3,7 @@
 
 #include <evenflow/app/preset_use.hpp>
 #include <evenflow/app/control_model.hpp>
+#include <evenflow/app/control_modulation.hpp>
 #include <evenflow/app/parameter_panel_model.hpp>
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -280,7 +281,7 @@ public:
     struct TouchedView {
         engine::PluginParameterDestination destination;
         std::string name; // "Bass: Gain (Amp)"
-        // A Source is picked, and this can be modulated.
+        // This can be modulated.
         bool mappable = false;
         // As mapped_voices().
         std::string voices;
@@ -326,6 +327,29 @@ public:
         // Click it with click_plugin_parameter().
         std::optional<TouchedView> touched;
     };
+
+    // A Source as the left panel lists it (UI-90).
+    struct SourceItem {
+        engine::ModulationSource source;
+        look::Source kind = look::Source::note;
+        std::string tag;
+        std::string name;
+        bool on = true;
+        std::optional<engine::Colour> colour; // its own
+        std::size_t mappings = 0;
+        std::optional<double> output; // a Modulator's now, -1 to +1
+        std::optional<Target> target; // where a Modulator is
+    };
+    struct SourceGroup {
+        enum class Kind : std::uint8_t { track, notes, project };
+        Kind kind = Kind::project;
+        std::string of;               // the track's name
+        std::optional<Target> target; // what a Modulator added to it goes to
+        std::vector<SourceItem> items;
+    };
+    // The Sources in sight: those of the selected track and its Stacks, those its notes and
+    // voices are, if it has any, and the Project's.
+    [[nodiscard]] std::vector<SourceGroup> source_groups(const View& view) const;
 
     // The LFOs of the Project and of the selected track (the clip's or Slot's
     // track too), and the selected one's Amounts.
@@ -529,11 +553,6 @@ public:
 
     // ---- Macros (MAC-1 to MAC-6) ----------------------------------------------
 
-    // Says which Stacks are open, for the Macros in the view.
-    void set_open_stacks(std::function<std::vector<engine::DeviceId>()> open)
-    {
-        open_stacks_ = std::move(open);
-    }
     // Those that a track's strip shows: of the first Stack in its chain, the ones that
     // move something.
     [[nodiscard]] std::vector<MacroView> strip_macros(engine::TrackId track) const;
@@ -558,6 +577,18 @@ public:
     // Picks the Source of the next mapping, and selects it.
     void start_mapping(const engine::ModulationSource& source);
     void cancel_mapping() noexcept { mapping_.reset(); }
+    // The one picked, if it is still there.
+    [[nodiscard]] std::optional<engine::ModulationSource> waiting() const
+    {
+        return mapping() ? std::optional(mapping_->source) : std::nullopt;
+    }
+    // Its name with where it is, such as "Drums: LFO 1".
+    [[nodiscard]] std::string tag_of(const engine::ModulationSource& source) const;
+    [[nodiscard]] look::Source kind_of(const engine::ModulationSource& source) const;
+    // The track it is on; none for the Project's.
+    [[nodiscard]] std::optional<engine::TrackId>
+    track_owning(const engine::ModulationSource& source) const;
+    [[nodiscard]] std::string name_of(const engine::ModulationSource& source) const;
     // A Source is picked and is still there.
     [[nodiscard]] bool mapping() const;
     // How the Source picked would work there (VOX-5): "Per voice", "Mono", or empty if it has
@@ -589,6 +620,9 @@ public:
     // The same for the strength of another mapping, or of one of the Source's own
     // (MOD-7). Refused on a Range mapping, which has none.
     std::string click_amount(engine::AmountId amount);
+    // Maps `source` to the strength of `amount` at once, and leaves the selected Source
+    // selected.
+    std::string map_strength(const engine::ModulationSource& source, engine::AmountId amount);
 
     // Where the parameter panel of a plugin gets its parameters, sends its values
     // and maps (PLG-20). The model must outlive it.
@@ -672,16 +706,11 @@ public:
 private:
     engine::ModulatorId with_default(engine::ModulatorId added);
     DefaultPreset default_preset_;
-    // The Stacks whose Macros and Modulators are in the view: those on the way to the
-    // chain shown, or else those in the track's own chain.
-    [[nodiscard]] std::vector<const engine::StackDevice*>
-    stacks_listed(const engine::Track& track) const;
     [[nodiscard]] MacroView macro_view(const engine::Track& track,
                                        const engine::StackDevice& stack, std::size_t place) const;
     template <class Change>
     std::string change_macro(engine::MacroId macro, std::string name, Gesture gesture,
                              Delivery delivery, Change&& change);
-    std::function<std::vector<engine::DeviceId>()> open_stacks_;
 
     struct Picked {
         std::uint64_t project = 0;

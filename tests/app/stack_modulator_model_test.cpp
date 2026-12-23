@@ -32,7 +32,6 @@ struct Rig {
 
     Rig()
     {
-        modulation.set_open_stacks([this] { return chain.open_stacks(); });
         session.grid().select_track(0);
         REQUIRE(chain.add_effect_stack(chain.view().target).empty());
     }

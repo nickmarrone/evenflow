@@ -262,9 +262,10 @@ TEST_CASE("Every test the list of controls names exists", "[app][UI-20][UI-38][T
     const auto titles = test_titles();
     std::size_t rows = 0;
     for (const auto& [file, table] : listed()) {
-        const bool there = fs::exists(source / "app/src" / (file + ".cpp"));
+        const bool there = fs::exists(source / "app/src" / (file + ".cpp"))
+                           || fs::exists(source / "app/src" / (file + ".hpp"));
         if (!there) {
-            FAIL_CHECK("there is no app/src/" << file << ".cpp");
+            FAIL_CHECK("there is no app/src/" << file << ".cpp or .hpp");
         }
         for (const Row& row : table) {
             ++rows;

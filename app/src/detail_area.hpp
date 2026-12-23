@@ -33,7 +33,7 @@ public:
     static constexpr int wanted_height = 344;
 
     DetailArea(const GridModel& grid, ChainView& chain, ModulationView& modulation,
-               ClipView& clip, SceneView& scene, const ModulationModel& sources);
+               ClipView& clip, SceneView& scene, ModulationModel& sources);
 
     // The height the user drags the area to, and the button that fills the window.
     std::function<void(int)> on_height_dragged;
@@ -41,6 +41,7 @@ public:
     void show_filled(bool filled);
     // Whatever is selected.
     void show_chain() { pick(Shown::chain); }
+    void show_source() { pick(Shown::source); }
     ~DetailArea() override;
 
     DetailArea(const DetailArea&) = delete;
@@ -77,11 +78,13 @@ private:
     ModulationView& modulation_;
     ClipView& clip_;
     SceneView& scene_;
-    const ModulationModel& sources_;
+    ModulationModel& sources_;
     TabButton chain_button_{"Chain"};
     TabButton clip_button_{"Clip"};
     TabButton scene_button_{"Scene"};
     TabButton source_button_{"Source"};
+    // While a Source waits for what it is to move (UI-93).
+    juce::TextButton cancel_mapping_{"Cancel mapping"};
     juce::TextButton fill_{"Fill"};
     Edge edge_{*this};
     // The selection the area last followed.

@@ -20,6 +20,10 @@
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <regex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -193,4 +197,64 @@ TEST_CASE("A Project with everything of milestone 2 in it is saved, undone and r
     CHECK(std::ranges::any_of(heard[0], [](float sample) { return sample != 0.0f; }));
     next.open_recovered(folder);
     CHECK(project_document(next.project()) == edited);
+}
+
+TEST_CASE("A Project from milestone 2 opens, sounds as before, and gets tags that it keeps",
+          "[app][MOD-23][acceptance][scenario-28]")
+{
+    TempFolder scratch;
+    TempFolder elsewhere;
+    const auto file = scratch.write(
+        "tone.wav", float_wav_file(48'000, {std::vector<float>(96'000, 0.25f)}));
+    const std::filesystem::path folder = elsewhere.path() / "Song";
+    Engine engine;
+    ProjectSession made(engine, scratch.path() / "Untitled");
+    use_everything(made.project(), file);
+    made.save_as(folder);
+    const RenderedChannels before = play(made.project());
+
+    // The tags are all that the file has more than milestone 2 wrote.
+    const std::filesystem::path document = folder / "project.json";
+    const auto text_of = [&document] {
+        std::ifstream in(document);
+        return std::string{std::istreambuf_iterator<char>(in), {}};
+    };
+    const std::string old = std::regex_replace(text_of(), std::regex(R"("tag": \d+,?\s*)"), "");
+    REQUIRE(old.find("\"tag\"") == std::string::npos);
+    std::ofstream(document) << old;
+
+    ProjectSession opened(engine, scratch.path() / "Untitled 2");
+    opened.open(folder);
+    CHECK(play(opened.project()) == before);
+    // Each Modulator and Macro has one, and no two are the same.
+    const auto tags = [](const Project& project) {
+        std::vector<std::string> found;
+        const auto add = [&](const std::vector<Modulator>& modulators) {
+            for (const Modulator& modulator : modulators) {
+                found.push_back(project.tag_of(modulator.id));
+            }
+        };
+        add(project.modulators());
+        for (const Track& track : project.tracks()) {
+            add(track.modulators);
+            for (const StackDevice* const stack : track.devices_of<StackDevice>()) {
+                add(stack->modulators);
+                for (const Macro& macro : stack->macros) {
+                    found.push_back(project.tag_of(macro.id));
+                }
+            }
+        }
+        return found;
+    };
+    const std::vector<std::string> given = tags(opened.project());
+    CHECK(given.size() == 4 + 2 * Macro::new_count);
+    CHECK(std::ranges::find(given, "L1") != given.end());
+    CHECK(std::ranges::find(given, "M16") != given.end());
+    CHECK(std::set(given.begin(), given.end()).size() == given.size());
+
+    opened.save_as(elsewhere.path() / "Song again");
+    ProjectSession again(engine, scratch.path() / "Untitled 3");
+    again.open(elsewhere.path() / "Song again");
+    CHECK(tags(again.project()) == given);
+    CHECK(play(again.project()) == before);
 }
