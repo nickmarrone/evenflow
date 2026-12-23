@@ -33,7 +33,10 @@ The main window is rebuilt to the [approved design](../design/README.md): two la
 
 ## Milestone 3: Timeline and automation
 
+Detailed in [m3/](m3/README.md).
+
 - The Timeline view, and how tracks switch between Grid clips and the Timeline.
+- Recording a performance in the Grid into the Timeline.
 - Track automation; Clip Automation and Clip Modulation.
 - Tempo and time-signature changes over time.
 - Export of the Main mix and of individual tracks.

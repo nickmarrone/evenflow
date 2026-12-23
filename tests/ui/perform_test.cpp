@@ -60,6 +60,8 @@ TEST_CASE("Changing the layout leaves what plays, waits and is selected, and Loc
         app.wait_until({"Grid", std::string("slot:MIDI 1, ") + scene}, "has a clip",
                        [](const Part& part) { return !part.value.empty(); });
     }
+    // The second clip has to wait until the end of the test, however slow the computer is.
+    app.set({"Transport", "slider:Tempo"}, "20");
     app.choose({"Transport", "choice:Launch quantization"}, "8 bars");
     launch(app, {"Grid", "slot:MIDI 1, 1"});
     wait_on(app, {"Grid", "slot:MIDI 1, 1"});
