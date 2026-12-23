@@ -7,6 +7,7 @@ from parts import button, chip, cv_large, cv_row, field, fold_button, num, overv
 from projects import Track
 import devices
 import perform
+import timeline as song_view
 
 TOP, STATUS, GAP = 52, 30, 6
 
@@ -79,7 +80,7 @@ def widths(p, tracks, first=0):
     return [w + wider for w in ws], n
 
 
-def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device', view=None, held=(), still=(), after=None, problems=None):
+def draw(name, w, h, project, perform=False, left=None, first=0, later=False, tab=None, lower_h=None, content=None, mapping=None, more=(), select=None, title=None, add='+ Device', view=None, held=(), still=(), after=None, problems=None, song=None):
     if title and title[1].startswith('Scene'):
         project = copy.copy(project)
         project.selected_slot = None
@@ -91,12 +92,20 @@ def draw(name, w, h, project, perform=False, left=None, first=0, later=False, ta
         project.launch = (s.clips[3], s.colour, project.launch[2])
     p = Plan(w, h, perform, project, left, lower_h, bool(view))
     p.content, p.more, p.title, p.add = content, more, title, add
+    p.song = song
+    if song:
+        project = song_view.project_for(project, song)
+    if song and song.show == 'Grid':  # a line under the names says which is with the Timeline
+        p.line = 26
+        p.scenes -= 1
+        p.grid -= p.pitch
+        p.y_grid += p.pitch
     c = Canvas(name, w, h)
     c.map, c.patch, c.held, p.still = mapping, view and view(c), held, still
     if problems:
         project = copy.copy(project)
         project.problems = problems
-    transport(c, p, project, later)
+    transport(c, p, project, later or bool(song))
     left_panel(c, p, project, later)
     if not p.filled:
         grid(c, p, project, first, later)
@@ -314,21 +323,26 @@ def grid(c, p, pr, first, later):
     big = p.perform
     T = pr.tracks
     ws, count = widths(p, T, first)
-    timeline = later
+    timeline = later or bool(p.song and p.song.show == 'Timeline')
     # the row above: what is shown, and every track
     y = p.y_strip_top
     # Grid | Timeline is shown once there is a Timeline; until then its place is free
-    if timeline:
-        segments(c, p.gx, y, ['Grid', 'Timeline'], 'Timeline', 28, 14 if big else 13, [p.scene_w * .42, p.scene_w * .58], 'Grid or Timeline')
+    if timeline or p.song:
+        segments(c, p.gx, y, ['Grid', 'Timeline'], 'Timeline' if timeline else 'Grid', 28, 14 if big else 13, [p.scene_w * .42, p.scene_w * .58], 'Grid or Timeline')
     add = 78
-    ox, ow = p.tx, p.w - GAP - p.tx - add - 6
+    ox = p.tx
+    if p.song and any(p.song.clips.get(k) for k in p.song.with_grid):
+        wd = 160 if big else 132
+        song_view.back(c, ox, y + 14, wd, None, 'All', big, 'All back to Timeline')
+        ox += wd + 6
+    ow = p.w - GAP - ox - add - 6
     seen = list(range(first, first + count))
     if timeline:
         seen = [0, len(T) - 1]
     overview(c, ox, y, ow, 28, T, (seen[0], seen[-1]))
     button(c, p.w - GAP - add, y, add, 28, '+ Track')
     if timeline:
-        timeline_view(c, p, pr)
+        timeline_view(c, p, pr) if later else song_view.view(c, p, pr, p.song)
     else:
         # Scenes
         c.box(p.gx, p.y_head, p.scene_w, p.head, 'panel', name='Scenes head')
@@ -406,6 +420,8 @@ def column(c, p, pr, t, x, w):
     sel = t.name == pr.selected
     with c.area(t.name + ' column', x, p.y_head, w, p.y_low - p.y_head):
         track_head(c, x, p.y_head, w, p.head, t, sel, p.perform, bars=bars_of(pr, t))
+        if p.song:
+            song_view.row_in_grid(c, p, x, p.y_grid - p.line - 2, w, p.line, t, p.song)
         if p.perform:
             y = p.y_head + p.head
             c.box(x, y, w, p.wait - 2, 'bar', name='Next Action')
