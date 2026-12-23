@@ -1376,7 +1376,7 @@ void Engine::set_recording(bool on) noexcept
     if (records()) {
         return;
     }
-    while (recorded_.try_pop()) {
+    while (recorded_->try_pop()) {
         // Of the one before.
     }
     recording_overran_.store(false, std::memory_order_relaxed);
