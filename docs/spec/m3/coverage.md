@@ -50,8 +50,8 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | REC-1 | `engine/recording_test.cpp`, `app/record_model_test.cpp`, `ui/record_test.cpp` |
 | REC-2 | `engine/recording_test.cpp` |
 | REC-3 | `engine/recording_test.cpp` |
-| REC-4 | Not built yet: #433 |
-| REC-5 | Not built yet: #433 |
+| REC-4 | `engine/recording_moves_test.cpp`, `app/record_model_test.cpp`, `plugins/plugin_edits_test.cpp` |
+| REC-5 | `engine/recording_moves_test.cpp` |
 | REC-6 | `engine/recording_test.cpp`, `app/record_model_test.cpp` |
 | REC-7 | `engine/recording_test.cpp` |
 | REC-8 | `engine/recording_test.cpp` |
@@ -216,7 +216,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | 29 | Not built yet: #442 |
 | 30 | Not built yet: #442 |
 | 31 | Not built yet: #442 |
-| 32 | Not built yet: #442 |
+| 32 | `engine/recording_moves_test.cpp` |
 | 33 | Not built yet: #442 |
 | 34 | Not built yet: #442 |
 | 35 | Not built yet: #442 |

@@ -7,6 +7,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/record_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
+#include <evenflow/app/mixer_model.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -14,6 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -182,4 +184,36 @@ TEST_CASE("A recording that is not kept up with ends and says so", "[app][REC-9]
     const auto result = rig.record().take_result();
     REQUIRE(result);
     CHECK(result->message.starts_with("Recording ended: too much happened at once."));
+}
+
+TEST_CASE("A control moved while it records is taken over, and is no edit", "[app][REC-4]")
+{
+    Rig rig;
+    const TrackVolumeDestination volume{rig.track};
+    MixerModel& mixer = rig.session.mixer();
+    const auto& tracks = rig.project().tracks();
+    const auto column = static_cast<std::size_t>(
+        std::ranges::find(tracks, rig.track, &Track::id) - tracks.begin());
+    const double own = rig.project().track(rig.track).mixer.volume_db;
+    rig.record().toggle();
+    REQUIRE(rig.engine.transport().play());
+    rig.run();
+    REQUIRE(rig.engine.recording_now());
+    const std::size_t steps = rig.session.history().position();
+    (void)mixer.set_volume_db(column, -20.0);
+    CHECK(rig.session.history().position() == steps);
+    CHECK(rig.engine.held(volume) != nullptr);
+    rig.run(48'000);
+    rig.record().toggle();
+    rig.run();
+    CHECK(rig.project().track(rig.track).mixer.volume_db == own);
+    REQUIRE(rig.project().lane(volume) != nullptr);
+    const auto result = rig.record().take_result();
+    REQUIRE(result);
+    CHECK(result->message == "Recorded into the Timeline: Keys.");
+    // Without a recording, moving one that nothing drives is an edit.
+    CHECK(rig.session.undo());
+    rig.engine.release(volume);
+    (void)mixer.set_volume_db(column, -15.0);
+    CHECK(rig.project().track(rig.track).mixer.volume_db == -15.0);
 }

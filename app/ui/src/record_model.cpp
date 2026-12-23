@@ -13,15 +13,20 @@ namespace {
 // After so many polls without a word from the engine, no audio is running.
 constexpr int most_polls = 10;
 
-std::string names_of(const engine::Project& project, const std::vector<engine::TrackId>& tracks)
+std::string names_of(const engine::Project& project, const engine::Recording::Written& written)
 {
+    const std::vector<engine::TrackId>& tracks = written.tracks;
     constexpr std::size_t most = 4;
     std::string names;
     for (std::size_t n = 0; n < std::min(tracks.size(), most); ++n) {
-        names += (n == 0 ? "" : ", ") + project.track(tracks[n]).name;
+        names += n == 0 ? "" : ", ";
+        names += tracks[n] == engine::main_track ? "Main" : project.track(tracks[n]).name;
     }
     if (tracks.size() > most) {
         names += " and " + std::to_string(tracks.size() - most) + " more";
+    }
+    if (written.tempo) {
+        names += tracks.empty() ? "the tempo" : ", and the tempo";
     }
     return names;
 }
@@ -104,18 +109,19 @@ void RecordModel::write(engine::Tick until)
     const engine::Recording recording = std::move(*recording_);
     recording_.reset();
     ending_.reset();
-    std::vector<engine::TrackId> tracks;
+    engine::Recording::Written written;
     try {
         // What was played is not lost if Lock was switched on in the meantime.
         const std::string refused = editor_.edit(played("Record"), [&] {
-            tracks = recording.write(editor_.project(), around(), until);
+            written = recording.write(editor_.project(), around(), until);
         });
         result_ = Result{
             .message = !refused.empty() ? refused
-                       : tracks.empty()
-                           ? "Nothing was recorded: no track was with the Grid."
-                           : "Recorded into the Timeline: " + names_of(editor_.project(), tracks) + ".",
-            .written = refused.empty() && !tracks.empty()};
+                       : !written.anything()
+                           ? "Nothing was recorded: no track was with the Grid, and no control "
+                             "was moved."
+                           : "Recorded into the Timeline: " + names_of(editor_.project(), written) + ".",
+            .written = refused.empty() && written.anything()};
     } catch (const std::exception& error) {
         result_ = Result{.message = std::string("What was recorded could not be written: ")
                                     + error.what()};

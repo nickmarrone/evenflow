@@ -128,6 +128,9 @@ struct HandPress {
 struct HeldControl {
     ModulationDestination destination{};
     double value = 0.0; // of the control, in the Destination's own units
+    // Nothing else drives it: it is held for the recording (REC-4), and then for as long as it
+    // is not released.
+    bool alone = false;
 
     friend bool operator==(const HeldControl&, const HeldControl&) = default;
 };
@@ -517,6 +520,11 @@ public:
         return recorded_.try_pop();
     }
     // The tick up to which it is recorded.
+    // Whether it records at this moment, rather than wait for the transport.
+    [[nodiscard]] bool recording_now() const noexcept
+    {
+        return records() && recording_now_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] Tick recorded_until() const noexcept
     {
         return recorded_until_.load(std::memory_order_acquire);
@@ -695,7 +703,12 @@ private:
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
     void apply_retriggers() noexcept EVENFLOW_REALTIME;
-    void apply_hands() noexcept EVENFLOW_REALTIME;
+    // Tells the recording, if there is one; without room it ends.
+    void tell(const RecordedEvent& event) noexcept EVENFLOW_REALTIME
+    {
+        recorded_all_ = recorded_all_ && recorded_.try_push(event);
+    }
+    void apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // Sends what waits in unsent_hands_, as far as there is room.
     void send_hands();
     void send_hand(const HeldControl& control, bool holds);
@@ -746,9 +759,14 @@ private:
     std::uint32_t recordings_ = 0; // UI thread: how many there were
     std::atomic<bool> recording_overran_{false};
     std::atomic<Tick> recorded_until_{0};
+    std::atomic<bool> recording_now_{false};
     // Audio thread only: the tick after the last one recorded, while it records.
     std::optional<Tick> records_from_{};
     std::uint32_t records_for_ = 0; // which recording that is
+    bool recorded_all_ = true;      // the queue had room so far
+    // What it was last told.
+    std::optional<Tempo> recorded_tempo_{};
+    std::optional<TimeSignature> recorded_signature_{};
     // UI thread: the last tempo and time signature the Transport was given, or gave.
     Tempo known_tempo_;
     TimeSignature known_signature_;

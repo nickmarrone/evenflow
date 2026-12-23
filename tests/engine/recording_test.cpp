@@ -348,7 +348,7 @@ TEST_CASE("Recorded audio gives the same samples", "[engine][REC-7]")
     REQUIRE(recording.ended());
 
     Project after = sound.project;
-    CHECK(recording.write(after, nothing_around, 0) == std::vector{sound.track});
+    CHECK(recording.write(after, nothing_around, 0).tracks == std::vector{sound.track});
     const auto until = static_cast<std::size_t>(
         frame_of(engine.recorded_until(), 0, sound.project.tempo()));
     std::swap(after, sound.project);

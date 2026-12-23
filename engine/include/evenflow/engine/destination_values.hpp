@@ -172,6 +172,10 @@ public:
     std::vector<Index> add_clip_automation(const ModulationDestination& destination,
                                            const std::vector<AutomationPlayer::OfClip>& clips);
 
+    // After connect(): a hand may take it over though nothing drives it, as while a performance
+    // is recorded (REC-4). What it goes back to is the control's own value.
+    void set_by_hand(const ModulationDestination& destination);
+
     // After connect(), for Sources made from audio (FOL-7). Where the Destination's
     // value is first needed; until set, at the block's start.
     void set_use(Index destination, DestinationUse use);
@@ -603,12 +607,13 @@ private:
         std::optional<RangeMapping> mapping{}; // at most one (MOD-5)
         std::optional<LanePlace> lane{};
         std::optional<LanePlace> clips{};
+        bool by_hand = false; // set_by_hand()
         Hand hand{};
         // For base_setting(): NaN while the control sets the Base Value.
         Published<double> base_shown{std::numeric_limits<double>::quiet_NaN()};
         [[nodiscard]] bool driven() const noexcept EVENFLOW_REALTIME
         {
-            return mapping.has_value() || lane.has_value() || clips.has_value();
+            return mapping.has_value() || lane.has_value() || clips.has_value() || by_hand;
         }
         double base = 0.0;
         // The Base Value as it is now, in the Destination's units.

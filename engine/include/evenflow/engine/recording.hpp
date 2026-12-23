@@ -8,12 +8,15 @@
 // Project: at the end as one edit, and before that into the copy that is saved for recovery.
 
 #include <evenflow/engine/destination_kinds.hpp>
+#include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -30,6 +33,10 @@ struct RecordedEvent {
         goes_on,   // its clip, which played already, is there in it
         stops,
         with_timeline, // the track is with its Timeline again
+        moves,     // a hand has the control at `value` from here on
+        lets_go,   // and here it is released
+        tempo,     // here on it is `tempo`, set by a Scene or the user; without one the song's
+        signature, // the same for the time signature
     };
     Kind kind = Kind::begins;
     Tick tick = 0;
@@ -38,6 +45,10 @@ struct RecordedEvent {
     // How far in: in ticks of the clip, or for an audio clip without Stretch in seconds of its
     // file.
     double place = 0.0;
+    ModulationDestination destination{};
+    double value = 0.0;
+    std::optional<Tempo> tempo{};
+    std::optional<TimeSignature> signature{};
 };
 
 // The clip as it is on a Timeline when it plays from `at` up to `until` and is at `place`, in the
@@ -59,10 +70,22 @@ public:
     // Ends it there, if nothing more is to come.
     void end(Tick at);
 
+    // Moves that come this soon after each other are one movement, which a line follows; after
+    // a longer rest the value steps (REC-4).
+    static constexpr double one_movement = 0.05; // in seconds
+    // How far, of the travel, the curve may be from the moves for a point to be left out. With
+    // what a hand moves from one block to the next, that stays within the 0.5 % of REC-4.
+    static constexpr double tolerance = 0.003;
+
+    struct Written {
+        std::vector<TrackId> tracks{}; // Main too
+        bool tempo = false;            // or the time signature
+        [[nodiscard]] bool anything() const noexcept { return tempo || !tracks.empty(); }
+    };
     // Puts what is recorded up to `now` into the Timelines, and into the Lanes there, which
-    // rested, the values that counted (REC-2, REC-3). Tracks that are gone are left out. Returns
-    // those that have some.
-    std::vector<TrackId> write(Project& project, const DestinationSurroundings& around,
+    // rested, the values that counted: those of the controls, of the clips and of the hand
+    // (REC-2 to REC-5). What is gone is left out.
+    Written write(Project& project, const DestinationSurroundings& around,
                                Tick now) const;
 
 private:
@@ -75,17 +98,47 @@ private:
     };
     // A stretch of the time that a track was with the Grid.
     struct Span {
+        std::size_t stretch = 0;
         TrackId track{};
         Tick from = 0;
         std::optional<Tick> until{};
         std::vector<Piece> pieces{};
     };
 
+    // A control in a hand.
+    struct Hand {
+        std::size_t stretch = 0;
+        ModulationDestination destination{};
+        std::vector<std::pair<Tick, double>> moves{}; // at least one
+        std::optional<Tick> until{};
+        bool goes_on = false; // where the transport went to
+    };
+    template <class Value>
+    using Set = std::vector<std::pair<Tick, std::optional<Value>>>;
+    // The transport went on from here to there.
+    struct Stretch {
+        Tick from = 0;
+        std::optional<Tick> until{};
+        // How it was at the start, and what came after.
+        Set<Tempo> tempos{};
+        Set<TimeSignature> signatures{};
+    };
+
+    [[nodiscard]] Hand* hand_on(const ModulationDestination& destination);
+    void close_all(Tick at);
+    [[nodiscard]] bool write_tempo(Project& project, Tick now) const;
+    void write_span(Project& project, const DestinationSurroundings& around, const Span& span,
+                    Tick until) const;
+    static void write_hand(Project& project, const DestinationSurroundings& around,
+                           const Hand& hand, Tick until);
+
     [[nodiscard]] Span* open(TrackId track);
     static void close(Span& span, Tick at);
     static void start(Span& span, const Project& project, const RecordedEvent& event);
 
+    std::vector<Stretch> stretches_;
     std::vector<Span> spans_; // in the order they were played
+    std::vector<Hand> hands_; // the same
     bool begun_ = false;
     bool ended_ = false;
 };
