@@ -957,15 +957,16 @@ public:
         }
         const auto arrow = arrow_of(key);
         const auto mods = key.getModifiers();
+        const bool alt = alt_held(key);
         if (hold_ != Hold::none || !arrow || mods.isCommandDown() || edits.clips().empty()) {
             return hold_ != Hold::none || keys_.key_pressed(key);
         }
         const auto& sight = owner_.look_.sight;
-        if (!mods.isShiftDown() && !mods.isAltDown()) {
+        if (!mods.isShiftDown() && !alt) {
             owner_.say(edits.move_by(arrow->x, arrow->y, sight));
         } else if (arrow->x != 0) {
             const auto grip = !mods.isShiftDown() ? TimelineEditor::Grip::slip
-                              : mods.isAltDown()  ? TimelineEditor::Grip::start
+                              : alt               ? TimelineEditor::Grip::start
                                                   : TimelineEditor::Grip::end;
             owner_.say(edits.change_by(grip, arrow->x, sight));
         }
