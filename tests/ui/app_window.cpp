@@ -526,6 +526,13 @@ void AppWindow::wait_until(const Path& path, const std::string& what,
     });
 }
 
+void AppWindow::keep_picture(const std::string& name) const
+{
+    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
+    std::filesystem::create_directories(folder);
+    save_picture(folder / (name + ".png"));
+}
+
 void AppWindow::wait_for(const Path& path) const
 {
     wait_until(words(path) + " shows", [&] { return shows(path); });

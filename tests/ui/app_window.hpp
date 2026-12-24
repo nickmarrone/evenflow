@@ -201,6 +201,8 @@ public:
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
+    // Into the build's folder ui-pictures, for a person to look at.
+    void keep_picture(const std::string& name) const;
     // The colour of the screen there, as six hexadecimal digits.
     [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 

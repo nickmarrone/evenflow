@@ -553,7 +553,7 @@ TEST_CASE("Transients are shown over the waveform, and added, dragged and delete
         return Path{"component:Clip", "Waveform", "transient:Transient " + std::to_string(number)};
     };
     app.wait_for(transient(4));
-    app.save_picture("clip-transients");
+    app.keep_picture("clip-transients");
     app.wait_value(transient(3), "50.0 %");
     const Path from = in_clip("Tempo from");
     app.wait_value(from, "Tempo: as a loop");
@@ -597,6 +597,10 @@ TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AU
     app.pick({"Find the tempo again"});
     app.wait_value(from, "Tempo: as a loop");
     app.wait_value(in_clip("editor:Source tempo"), "120.00");
+    app.wait_gone(anchor(4));
+    app.click(in_clip("Fit to bars"));
+    app.pick({"Follow the beats", "An Anchor on every beat"});
+    app.wait_for(anchor(4));
 }
 
 TEST_CASE("Anchors are set on the transients, and the hits quantized, from the bar over the "
@@ -625,7 +629,7 @@ TEST_CASE("Anchors are set on the transients, and the hits quantized, from the b
     app.wait_value(in_clip("editor:Quantize strength"), "100 %");
     app.click(in_clip("button:Quantize"));
     app.wait_for(anchor(6));
-    app.save_picture("clip-quantized");
+    app.keep_picture("clip-quantized");
     app.click_at(waveform, {static_cast<int>(std::lround(0.58 * wave.width)), 120});
     app.wait_until(place, "is on the step", [](const Part& part) {
         return part.value == "Anchor 4 of 6, at 1.3.3";
@@ -648,7 +652,7 @@ TEST_CASE("A clip is cut into slices, which the waveform shows, and how they pla
     app.choose(in_clip("choice:Stretch mode"), "Slices");
     app.wait_for(slice(4));
     CHECK_FALSE(app.shows(slice(5)));
-    app.save_picture("clip-slices");
+    app.keep_picture("clip-slices");
     app.choose(in_clip("choice:Cut at"), "1/8");
     app.wait_for(slice(8));
     app.enter(in_clip("editor:Slice length"), "60");

@@ -401,9 +401,7 @@ TEST_CASE("The velocities, a controller or a curve show below the notes", "[ui][
     const Part area = app.part(bend);
     app.double_click_at(bend, {app.part(in_editor("note:C4 at 1.00")).x - area.x, 6});
     app.wait_for({"component:Clip", "Points: Pitch bend", "point:1.2"});
-    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
-    std::filesystem::create_directories(folder);
-    app.save_picture(folder / "controller-below-the-notes.png");
+    app.keep_picture("controller-below-the-notes");
     app.choose(which, "CC 1: Modulation wheel (not drawn yet)");
     app.wait_for({"component:Clip", "Points: CC 1: Modulation wheel"});
     app.choose(which, "Pitch bend");
