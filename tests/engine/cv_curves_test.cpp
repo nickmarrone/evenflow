@@ -122,7 +122,7 @@ TEST_CASE("Clip Automation counts while its clip plays, and lets go where it was
     CvControl& control = built.add<CvControl>(CvControl::settings_of(0.9),
                                               CvControl::Kind::smooth);
     CvClipAutomation& automation = built.add<CvClipAutomation>({}, clips, DestinationRange{});
-    for (const auto [from, to] : {std::pair{CvAutomation::travel, CvControl::clips},
+    for (const auto& [from, to] : {std::pair{CvAutomation::travel, CvControl::clips},
                                   std::pair{CvAutomation::on, CvControl::clips_on}}) {
         built.join(1, 0);
         built.patch.cables.back().output = from;
