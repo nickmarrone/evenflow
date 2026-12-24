@@ -154,6 +154,9 @@ struct PitchGateVoiceOutputs {
     std::optional<std::string> gate{};
     // Velocity is optional by nature (CV-14): used only when assigned.
     std::optional<std::string> velocity{};
+    // The pitch table of that pitch output that it uses, by name (TUN-10), or none. One that
+    // is not there does nothing: the voice plays at 1 V per octave.
+    std::optional<std::string> pitch_table{};
 
     template <typename Self, typename Settings>
     static void describe(Self& voice, Settings& settings)
@@ -161,6 +164,7 @@ struct PitchGateVoiceOutputs {
         settings.output("pitch", voice.pitch);
         settings.output("gate", voice.gate);
         settings.output("velocity", voice.velocity);
+        settings.table("pitch_table", voice.pitch_table);
     }
 
     friend bool operator==(const PitchGateVoiceOutputs&, const PitchGateVoiceOutputs&) = default;

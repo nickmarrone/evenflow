@@ -764,6 +764,23 @@ TEST_CASE("The pitch and gate device is saved with its track, on one line (CV-10
     CHECK(opened.add_device(midi, CvLevelDevice{}) == project.add_device(midi, CvLevelDevice{}));
 }
 
+TEST_CASE("The pitch table a voice uses is saved by its name", "[engine][TUN-10][PRJ-5]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId midi = project.add_midi_track("Notes");
+    (void)project.add_device(midi, PitchGateDevice{});
+    CHECK(project_document(project).find("pitch_table") == std::string::npos);
+    set_pitch_gate(project, midi, &PitchGateDevice::voices,
+                   std::vector<PitchGateVoiceOutputs>{{.pitch = "Pitch", .pitch_table = "Osc"}});
+    std::string document = project_document(project);
+    const std::string named = "\"pitch_table\": \"Osc\"";
+    REQUIRE(document.find(named) != std::string::npos);
+    check_same(project, read_project_document(document, folder.path()));
+    document.replace(document.find(named), named.size(), "\"pitch_table\": \"\"");
+    CHECK_THROWS_AS(read_project_document(document, folder.path()), ProjectFileError);
+}
+
 TEST_CASE("A document without a pitch and gate device, or with its settings left out, opens",
           "[engine][CV-10][PRJ-2]")
 {

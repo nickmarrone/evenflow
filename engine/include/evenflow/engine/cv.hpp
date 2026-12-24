@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/pitch_table.hpp>
+
 #include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -94,6 +97,8 @@ struct CvOutput {
     // applied) for the calibration flow, whatever the Project asks (CV-3). Not
     // a setting: Engine::hold_cv_test_level() sets it.
     std::optional<double> test_volts;
+    // Those made for it, each with a name of its own (TUN-10).
+    std::vector<PitchTable> pitch_tables;
 
     friend bool operator==(const CvOutput&, const CvOutput&) = default;
 };

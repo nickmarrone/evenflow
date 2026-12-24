@@ -364,6 +364,12 @@ public:
     {
         add(key, name ? Value::string(*name) : Value{});
     }
+    void table(std::string_view key, const std::optional<std::string>& name)
+    {
+        if (name) {
+            add(key, Value::string(*name));
+        }
+    }
     template <typename... Limits>
     void number(std::string_view key, double value, Limits...)
     {
@@ -1211,6 +1217,14 @@ public:
             name = engine::text(object_, key);
         }
         limits().output(key, name);
+    }
+    void table(std::string_view key, std::optional<std::string>& name) const
+    {
+        name.reset();
+        if (has(key)) {
+            name = engine::text(object_, key);
+            limits().table(key, name);
+        }
     }
     template <typename... Limits>
     void number(std::string_view key, double& value, Limits... least_most) const

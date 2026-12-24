@@ -187,6 +187,8 @@ struct PitchGateNode final : SourceFeed {
     PitchGateDevice settings;
     // One for each voice, in voice order.
     std::vector<VoiceLines> lines;
+    // What puts its pitch in tune (TUN-8); without points, nothing does.
+    std::vector<PitchTable> tables;
     std::vector<Rendered> rendered;
     // Each voice's held notes, gate and retrigger countdown: what this node is
     // doing, which the track's device in the next graph takes over. Not a plain
@@ -1172,7 +1174,7 @@ public:
 private:
     // Adds a voice's pitch to `volts` where a per-voice Source moves it (VOX-3): by the value
     // of the note it plays, among `voices`, which are its track's.
-    void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, double* volts,
+    void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, const PitchTable& table, double* volts,
                          std::size_t count) noexcept EVENFLOW_REALTIME;
     // A Stack's node, with its Layers' strips and empty chains for their devices.
     [[nodiscard]] StackNode stack_node(const StackDevice& device, double sample_rate);

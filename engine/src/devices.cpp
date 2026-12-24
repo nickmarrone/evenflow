@@ -23,6 +23,10 @@ public:
             hold(*name);
         }
     }
+    void table(std::string_view key, const std::optional<std::string>& name) noexcept
+    {
+        output(key, name);
+    }
     void name(std::string_view, const std::string& text) noexcept { hold(text); }
     void text(std::string_view, const std::string& text) noexcept { hold(text); }
 

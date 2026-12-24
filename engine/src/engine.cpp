@@ -958,6 +958,11 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
         if (output.test_volts && !std::isfinite(*output.test_volts)) {
             throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
         }
+        if (!std::ranges::all_of(output.pitch_tables,
+                                 [](const PitchTable& table) { return is_valid(table); })) {
+            throw std::invalid_argument(
+                "Engine::set_outputs: a pitch table has a name and points that rise");
+        }
         if (output.name.empty()) {
             throw std::invalid_argument("Engine::set_outputs: a CV output has a name");
         }
