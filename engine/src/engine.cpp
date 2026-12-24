@@ -9,6 +9,7 @@
 #include <evenflow/engine/resample.hpp>
 
 #include "block_renderer.hpp"
+#include "program_memory.hpp"
 #include "render_graph.hpp"
 #include "scene_player.hpp"
 #include "sound_takes.hpp"
@@ -64,6 +65,9 @@ void Engine::prepare(const AudioFormat& format)
     // `!(a && b)` also refuses NaN.
     if (!(rate >= 1.0 && rate <= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))) {
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
+    }
+    if (format.realtime) {
+        bring_in_program();
     }
     close_recording(); // which no block does now
     transport_.prepare(static_cast<std::uint32_t>(rate));

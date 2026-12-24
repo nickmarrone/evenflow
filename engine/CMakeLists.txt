@@ -90,6 +90,7 @@ add_library(evenflow_engine
     src/process.cpp
     src/reverb_effect.cpp
     src/reverb_tank.cpp
+    src/program_memory.cpp
     src/realtime_priority.cpp
     src/mix_routes.cpp
     src/send_node.cpp

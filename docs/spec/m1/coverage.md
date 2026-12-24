@@ -33,7 +33,7 @@ The files under `tests/ui/` work the app through its real window ([how](../../te
 | IO-4 | `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `engine/cv_output_test.cpp` |
 | IO-5 | `app/audio_session_test.cpp`, `engine/transport_test.cpp`, `plugins/sandbox_test.cpp` |
 | IO-6 | `app/jack_client_test.cpp` |
-| RT-1 | RealtimeSanitizer, in every test CI runs with the `rtsan` preset; for one, `plugins/plugin_effect_playback_test.cpp`, `plugins/sandbox_modes_test.cpp`, `plugins/sandbox_test.cpp` |
+| RT-1 | RealtimeSanitizer, in every test CI runs with the `rtsan` preset; for one, `engine/program_memory_test.cpp`, `plugins/plugin_effect_playback_test.cpp`, `plugins/sandbox_modes_test.cpp`, `plugins/sandbox_test.cpp` |
 | RT-2 | `engine/clip_playback_test.cpp`, `engine/destination_values_test.cpp`, `engine/graphs_in_play_test.cpp` |
 | RT-3 | `engine/parallel_render_test.cpp`, `engine/realtime_priority_test.cpp`, `engine/stretch_ahead_test.cpp`, `engine/worker_pool_test.cpp` |
 | RT-4 | `engine/performance_monitor_test.cpp`, `engine/stretch_ahead_test.cpp` |
