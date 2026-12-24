@@ -250,9 +250,8 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("declick", Value::boolean(clip.declick));
     add_launching(value, clip);
     value.add("stretch", Value::boolean(clip.stretch));
-    value.add("stretch_mode", Value::string(clip.stretch_mode == StretchMode::high_quality
-                                                ? "high_quality"
-                                                : "repitch"));
+    value.add("stretch_mode", Value::string(std::string(
+                                  word_for(clip.stretch_mode, stretch_mode_words))));
     value.add("transpose", Value::number(clip.transpose));
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
@@ -343,11 +342,7 @@ public:
     template <typename Word, std::size_t Count>
     void word(std::string_view key, Word value, const std::array<SettingWord<Word>, Count>& words)
     {
-        for (const SettingWord<Word>& one : words) {
-            if (one.value == value) {
-                add(key, Value::string(std::string(one.word)));
-            }
-        }
+        add(key, Value::string(std::string(word_for(value, words))));
     }
     void name(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
     void text(std::string_view key, const std::string& value) { add(key, Value::string(value)); }
@@ -1181,12 +1176,9 @@ public:
         if (!has(key)) {
             return;
         }
-        const std::string& read = engine::text(object_, key);
-        for (const SettingWord<Word>& one : words) {
-            if (read == one.word) {
-                value = one.value;
-                return;
-            }
+        if (const auto read = value_for(engine::text(object_, key), words)) {
+            value = *read;
+            return;
         }
         invalid(member(object_, key), quoted(key) + " must be " + limits().choices(words));
     }
@@ -2793,10 +2785,8 @@ private:
         clip.declick = boolean(value, "declick");
         read_launching(value, clip);
         clip.stretch = boolean(value, "stretch");
-        if (const std::string mode = text(value, "stretch_mode"); mode == "repitch") {
-            clip.stretch_mode = StretchMode::repitch;
-        } else if (mode == "high_quality") {
-            clip.stretch_mode = StretchMode::high_quality;
+        if (const auto mode = value_for(text(value, "stretch_mode"), stretch_mode_words)) {
+            clip.stretch_mode = *mode;
         } else {
             invalid(member(value, "stretch_mode"),
                     "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");

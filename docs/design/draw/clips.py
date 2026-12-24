@@ -76,7 +76,7 @@ MODULATION = ('C1', 'Breath', 'source Random', [(.05, .5), (.25, .85), (.5, .3),
 AUTOMATION = ('', 'Filter: Frequency', 'ink', [(.0, .2), (.5, .75), (.52, .3), (1, .6)])
 
 
-def panel(c, x, y, H, audio, name, tint, on_timeline=False):
+def panel(c, x, y, H, audio, name, tint, on_timeline=False, stretch=None):
     """The settings at the left. Returns where the picture of the clip starts."""
     w = 140
     clip = [('Name', name, 'field'), ('Colour', "Track's", 'menu'), ('Signature', "Project's", 'menu'), ('Active', '', 'on')] + ([('Declick', '', 'on')] if audio else [])
@@ -93,20 +93,34 @@ def panel(c, x, y, H, audio, name, tint, on_timeline=False):
             c.text(X, y + 17, 'Stretch', 14, 600)
             switch(c, X + ww - 28, y + 17, True, 'Stretch')
             c.target(X + ww - 32, y + 5, 32, 24, 'Stretch')
-            field(c, X, y + 31, ww, 24, 'High quality', menu=True, name='Stretch mode')
+            field(c, X, y + 31, ww, 24, stretch or 'High quality', menu=True, name='Stretch mode')
             c.text(X, y + 73, 'Tempo', 13, fill='muted')
             field(c, X + 42, y + 61, 58, 24, '172.00', name='Source tempo')
             button(c, X + 104, y + 61, 28, 24, '/2', name='Halve the tempo')
             button(c, X + 136, y + 61, 28, 24, 'x2', name='Double the tempo')
-            field(c, X, y + 89, 86, 24, 'Fit to bars', menu=True)
-            c.text(X + 92, y + 101, 'Formants', 13, fill='muted')
-            switch(c, X + ww - 28, y + 101, False, 'Keep formants')
-            c.target(X + 88, y + 89, ww - 88, 24, 'Keep formants')
+            if stretch == 'Slices':
+                slices(c, X, y, ww)
+            else:
+                field(c, X, y + 89, 86, 24, 'Fit to bars', menu=True)
+                c.text(X + 92, y + 101, 'Formants', 13, fill='muted')
+                switch(c, X + ww - 28, y + 101, False, 'Keep formants')
+                c.target(X + 88, y + 89, ww - 88, 24, 'Keep formants')
             for i, q in enumerate([('Transpose', '0 st', .5), ('Detune', '0 ct', .5), ('Gain', '-1.5 dB', .66)]):
-                param(c, X, y + 114 + i * 32, ww, q)
+                param(c, X, y + (146 if stretch == 'Slices' else 114) + i * 32, ww, q)
             X += ww + 16
         (placed(c, X, y + 6, w + 44, audio) if on_timeline else launching(c, X, y + 6, w + 44))
     return x + full + 6
+
+
+def slices(c, X, y, ww):
+    """What Slices have in place of Fit to bars and formants."""
+    c.text(X, y + 101, 'Cut at', 13, fill='muted')
+    field(c, X + 42, y + 89, ww - 42, 24, 'Transients', menu=True, name='Cut at')
+    c.text(X, y + 129, 'Length', 13, fill='muted')
+    field(c, X + 42, y + 117, 52, 24, '100 %', name='Length of the slices')
+    c.text(X + 110, y + 129, 'Fill', 13, fill='muted')
+    switch(c, X + ww - 28, y + 129, True, 'Fill')
+    c.target(X + 106, y + 117, ww - 106, 24, 'Fill')
 
 
 def ruler(c, x, y, w, bars, loop):
@@ -180,7 +194,7 @@ BLACK = (1, 3, 6, 8, 10)
 NAMES = 'C C# D D# E F F# G G# A A# B'.split()
 
 
-def notes(c, x, y, W, H, pr, t, room):
+def notes(c, x, y, W, H, pr, t, room, under=None):
     X = panel(c, x, y, H, False, 'Stabs', 'Blue')
     w = x + W - X
     with c.area('Notes', X, y, w, H, 'panel', r=4, clip=True):
@@ -200,8 +214,8 @@ def notes(c, x, y, W, H, pr, t, room):
         ox, ow = kx + kw, w - 16 - kw
         ruler(c, ox, y + 30, ow, 2, (0, 1))
         gy = y + 74
-        vh = 44
-        gh = H - 74 - vh - 14
+        vh = 70 if under else 44
+        gh = H - 74 - vh - 14 - (28 if under else 0)
         lo, hi = 56, 75
         rh = gh / (hi - lo)
         Y = lambda n: gy + (hi - 1 - n) * rh
@@ -214,8 +228,11 @@ def notes(c, x, y, W, H, pr, t, room):
         for i in range(1, 8):
             c.box(ox + ow * i / 8, gy, 1, gh, 'edge' if i == 4 else 'line', name='Beat line')
         vy = gy + gh + 6
-        c.text(kx, vy + vh / 2, 'Velocity', 12, fill='muted')
-        c.box(ox, vy, ow, vh, 'well', name='Velocity lane')
+        if under:
+            under(c, kx, vy, w - 16, ox, ow, vh)
+        else:
+            c.text(kx, vy + vh / 2, 'Velocity', 12, fill='muted')
+            c.box(ox, vy, ow, vh, 'well', name='Velocity lane')
         for i, (a, l, n, v) in enumerate(NOTES):
             nx, nw = ox + ow * a / 32, ow * l / 32 - 2
             on = i in CHOSEN
@@ -224,8 +241,10 @@ def notes(c, x, y, W, H, pr, t, room):
                 c.box(nx - 1, Y(n) - 1.5, nw + 2, rh + 2, None, r=3, stroke='ink', sw=2, name='Chosen')
                 c.text(nx + 6, Y(n) + rh / 2 - .4, f'{NAMES[n % 12]}{n // 12 - 1}', 12, 600, 'ink on light')
             vx = nx + [0, 5, 10][sum(1 for q in NOTES[:i] if q[0] == a)]
-            c.box(vx, vy + vh * (1 - v / 127), 3, vh * v / 127, 'ink' if on else 'track Blue', name='Velocity')
-        c.target(ox, vy, ow, vh, 'Velocity lane')
+            if not under:
+                c.box(vx, vy + vh * (1 - v / 127), 3, vh * v / 127, 'ink' if on else 'track Blue', name='Velocity')
+        if not under:
+            c.target(ox, vy, ow, vh, 'Velocity lane')
         c.box(ox + ow * .3, gy, 2, gh, 'live', name='Playhead')
 
 

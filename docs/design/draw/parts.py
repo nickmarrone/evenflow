@@ -178,6 +178,45 @@ def fold_button(c, x, y, opened, w=28):
     c.target(x, y, w, 26, 'Fold')
 
 
+def record_sign(c, cx, cy, d, colour, solid=False, name='Record sign'):
+    """A ring with a dot: Record. A disc: it records now."""
+    if solid:
+        c.dot(cx - d / 2, cy - d / 2, d, colour, name=name)
+        return
+    c.dot(cx - d / 2, cy - d / 2, d, None, colour, 2 if d > 11 else 1.6, name)
+    c.dot(cx - d / 5, cy - d / 5, d * .4, colour, name='Dot')
+
+
+def arm(c, x, y, w, h, state, name):
+    """Round, unlike Mute and Solo. state: off, armed, records, none (no input) or missing."""
+    look = {'off': ('field', 'edge'), 'armed': ('ink', None), 'records': ('stop all', 'white'), 'none': ('panel', 'edge'), 'missing': ('panel', 'warning')}[state]
+    c.box(x, y, w, h, look[0], r=h / 2, stroke=look[1], sw=1.5 if state == 'records' else 1, dash=[3, 3] if state == 'none' else None, name=name + ' arm', edge=True)
+    cx, cy, d = x + w / 2, y + h / 2, h * .5
+    if state == 'missing':
+        warn_sign(c, cx - d / 2, cy - .5, d)
+    elif state == 'none':
+        c.box(cx - d / 2, cy - 1, d, 2, 'muted', name='No input')
+    elif state == 'off':
+        c.dot(cx - d / 2, cy - d / 2, d, None, 'ink', 1.6, 'Not armed')
+    else:
+        record_sign(c, cx, cy, d, 'white' if state == 'records' else 'ink on light', state == 'records')
+    c.target(x, y, w, h, name + ' arm')
+
+
+def input_level(c, x, y, h, t):
+    """What comes in, beside the arm button: two bars for sound, one for notes."""
+    level = getattr(t, 'coming', 0)
+    over = level > 1
+    for k in ((0,) if t.kind != 'Audio' else (0, 1)):
+        w = 9 if t.kind != 'Audio' else 4
+        c.box(x + k * 5, y, w, h, 'well', name='Input level')
+        lv = min(1, level * (1 - .12 * k)) * h
+        if lv > 1:
+            c.box(x + k * 5, y + h - lv, w, lv, 'ink' if t.kind != 'Audio' else 'meter', name='Level')
+    if over:
+        c.box(x - 1, y, 11, 6, 'warning', name='The input clipped', edge='t')
+
+
 # ---------------------------------------------------------------- the Grid
 def stop_mark(c, x, y, w, h, name, colour='ink', s=9):
     c.box(x + (w - s) / 2, y + (h - s) / 2, s, s, colour, name='Stop', edge=True)
@@ -212,6 +251,10 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
     """Solid only while it plays. Dashed: waiting. Struck play sign: switched off."""
     size = 22 if big else 13
     name = t.clips[i] if t.kind != 'Group' and i < len(t.clips) else ''
+    rec = getattr(t, 'rec', {}).get(i)  # what an armed track's Slot does: (kind, words, part done)
+    if rec and not name:
+        return recording_slot(c, x, y, w, h, *rec, selected, big)
+    adds = rec and (30 if big else 24)
     state = 'Empty'
     if t.kind == 'Group':
         k = [m for m in _tracks(t) if i < len(m.clips) and m.clips[i]]
@@ -247,7 +290,7 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
             c.box(x, y, w, h, 'tint ' + t.colour, name='Clip')
             c.box(x, y, 4, h, 'track ' + t.colour, name='Colour', edge=False)
         if big:
-            c.text(x + 9, y + 15, name, size, 600 if state in ('Playing', 'Waiting') else 400, fg, width=w - 13)
+            c.text(x + 9, y + 15, name, size, 600 if state in ('Playing', 'Waiting') else 400, fg, width=w - 13 - (adds or 0))
             by = y + h - 9
             if state == 'Waiting':
                 c.text(x + 9, y + 32, t.waiting[1], 15, 700, fg)
@@ -268,7 +311,7 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
             elif state != 'Off':
                 play_sign(c, x + 9, cy - (1 if state == 'Playing' else 0), 9, fg, hollow=state != 'Playing')
             left = x + (23 if state == 'Off' else 21)
-            room = w - 24 - (2 if state == 'Off' else 0) - (text_width(t.stops, 12, 700) + 5 if t.stops else 0)
+            room = w - 24 - (2 if state == 'Off' else 0) - (text_width(t.stops, 12, 700) + 5 if t.stops else 0) - (adds or 0)
             if state == 'Waiting':
                 tw = text_width(t.waiting[1], 12, 700)
                 c.text(x + w - 5, cy, t.waiting[1], 12, 700, fg, 'right')
@@ -294,9 +337,41 @@ def slot(c, x, y, w, h, t, i, selected=False, big=False):
             if not (big and t.stops):
                 c.box(px, y + h - (11 if big else 3), pw * t.playing[1], 4 if big else 3, 'ink on light', name='Progress')
         c.target(x, y, 24, h, 'Launch ' + name)
-        c.target(x + 24, y, w - 24, h, name)
+        c.target(x + 24, y, w - 24 - (adds or 0), h, name)
+        if adds:  # Add notes
+            on = rec[0] == 'adds'
+            c.box(x + w - adds, y, adds, h, 'stop all' if on else 'field', stroke='white' if on else 'edge', sw=1.5 if on else 1, name='Add notes', edge='tb')
+            s = 12 if big else 9
+            c.path(x + w - adds / 2 - s / 2, cy - s / 2, f'M{s / 2} 0V{s}M0 {s / 2}H{s}', stroke='white' if on else 'ink', sw=2, name='Add')
+            c.target(x + w - adds, y, adds, h, 'Add notes to ' + name)
     if selected:
         c.box(x, y, w, h, None, stroke='ink' if state != 'Playing' else 'ink on light', sw=2, name='Selected, inside')
+        c.box(x - 2, y - 2, w + 4, h + 4, None, stroke='ink', sw=2, name='Selected')
+
+
+def recording_slot(c, x, y, w, h, kind, words, done, selected, big):
+    """An empty Slot of an armed track: ready, waits, records or ends."""
+    fg = 'white' if kind in ('records', 'ends') else 'ink'
+    if kind == 'ready':
+        c.box(x, y, w, h, None, stroke='edge', name='Slot that can record', edge=True)
+    elif kind == 'waits':
+        c.box(x, y, w, h, 'ground', stroke='ink', sw=2, dash=[5, 4], name='Waits to record', edge=True)
+    else:
+        c.box(x, y, w, h, 'stop all', stroke='white', sw=1.5, dash=[5, 4] if kind == 'ends' else None, name='Records', edge=True)
+    d = 16 if big else 11
+    cy = y + (15 if big and words else h / 2)
+    record_sign(c, x + 7 + d / 2, cy, d, fg, kind in ('records', 'ends'))
+    if words:
+        size = 18 if big else 13
+        c.text(x + 13 + d, cy, words[0], size, 600, fg, width=w - 17 - d)
+        if big and len(words) > 1:
+            c.text(x + 9, y + 30, words[1], 13, 600, fg, width=w - 12)
+    if done:
+        c.box(x + 2, y + h - 4, (w - 4) * done, 3, 'white', name='Progress')
+    c.target(x, y, 24, h, 'Record here')
+    c.target(x + 24, y, w - 24, h, 'Slot')
+    if selected:
+        c.box(x, y, w, h, None, stroke='ink', sw=2, name='Selected, inside')
         c.box(x - 2, y - 2, w + 4, h + 4, None, stroke='ink', sw=2, name='Selected')
 
 
@@ -425,9 +500,15 @@ def strip(c, x, y, w, h, t, rows, big=False, returns=('A', 'B')):
         if t.kind != 'Main' and t.kind != 'Return' and t.kind != 'Group' and not t.playing:
             live = 0
         meter_pair(c, mx, top, H, live, mw, t.clips_over)
+        if getattr(t, 'arm', None) in ('armed', 'records') or getattr(t, 'coming', 0):
+            c.text(mx - 13, top + 4, 'In', 12, fill='muted', align='centre')
+            input_level(c, mx - 18, top + 13, H - 13, t)
         c.target(mx - 4, top, 2 * mw + 8, 24, t.name + ' clip light')
+    armed = getattr(t, 'arm', None)
     if not main:
-        bw = (W - 4) / 2
+        bw = (W - 8) / 3 if armed else (W - 4) / 2
+        if armed:
+            arm(c, X + 2 * (bw + 4), my, bw, ms, armed, t.name)
         if c.patch:
             bw = (W - 26) / 2
             c.patch.jack(X + bw + 13, my + ms / 2, t.name + ' mute')

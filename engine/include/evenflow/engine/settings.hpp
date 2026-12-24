@@ -31,6 +31,9 @@
 // A document may leave any setting out, which gives it its default: so adding
 // one does not change the schema.
 
+#include <array>
+#include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace evenflow::engine {
@@ -41,5 +44,31 @@ struct SettingWord {
     Value value;
     std::string_view word;
 };
+
+// The word for `value`, which has one in every table: empty if not.
+template <typename Value, std::size_t Count>
+[[nodiscard]] constexpr std::string_view
+word_for(Value value, const std::array<SettingWord<Value>, Count>& words) noexcept
+{
+    for (const SettingWord<Value>& one : words) {
+        if (one.value == value) {
+            return one.word;
+        }
+    }
+    return {};
+}
+
+// What `word` says, or none if it is not in the table.
+template <typename Value, std::size_t Count>
+[[nodiscard]] constexpr std::optional<Value>
+value_for(std::string_view word, const std::array<SettingWord<Value>, Count>& words) noexcept
+{
+    for (const SettingWord<Value>& one : words) {
+        if (one.word == word) {
+            return one.value;
+        }
+    }
+    return std::nullopt;
+}
 
 } // namespace evenflow::engine

@@ -3,7 +3,9 @@
 
 #include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/settings.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -19,6 +21,15 @@ enum class StretchMode : std::uint8_t {
     // Time and pitch change independently, through Rubber Band (ADR 0009).
     high_quality,
 };
+
+inline constexpr std::array<SettingWord<StretchMode>, 2> stretch_mode_words{
+    {{StretchMode::repitch, "repitch"}, {StretchMode::high_quality, "high_quality"}}};
+
+// Whether a clip in `mode` can be transposed: its pitch does not hang on its speed (AUD-30).
+[[nodiscard]] constexpr bool moves_pitch_alone(StretchMode mode) noexcept
+{
+    return mode != StretchMode::repitch;
+}
 
 // An Anchor ties a frame of the clip's file to a musical position in the clip
 // (AUD-21). Between two Anchors the audio is stretched evenly.

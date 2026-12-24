@@ -40,13 +40,6 @@ constexpr int loop_height = 10;
 // How near a click must be to an Anchor line to take hold of it, in pixels.
 constexpr int anchor_grab = 5;
 
-juce::String mode_name(engine::StretchMode mode)
-{
-    return mode == engine::StretchMode::high_quality ? "High quality" : "Repitch";
-}
-
-constexpr std::array stretch_modes{engine::StretchMode::repitch, engine::StretchMode::high_quality};
-
 int settings_width(bool midi)
 {
     return 2 * padding + clip_width + plays_width + launch_width + 2 * column_gap
@@ -615,10 +608,14 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
                      target, item == 0 ? std::nullopt
                                        : std::optional(launch_quantization_choices().at(item - 1)));
              });
+    juce::StringArray stretch_modes;
+    for (const auto& mode : engine::stretch_mode_words) {
+        stretch_modes.add(juce::String(stretch_mode_name(mode.value)));
+    }
     add_list(mode_, "Stretch mode", "How the clip is stretched to the tempo",
-             {mode_name(stretch_modes[0]), mode_name(stretch_modes[1])},
+             stretch_modes,
              [this](const ClipModel::Target& target, std::size_t item) {
-                 return model_.set_stretch_mode(target, stretch_modes.at(item));
+                 return model_.set_stretch_mode(target, engine::stretch_mode_words.at(item).value);
              });
     add_button(legato_, "Starts as far in as the clip it replaces is");
     legato_.onClick = [this] { done(model_.set_legato(view_.target, legato_.getToggleState())); };
@@ -885,12 +882,12 @@ void ClipView::refresh()
                                   : juce::String("Global"));
     if (audio) {
         stretch_.setToggleState(view_.stretch, juce::dontSendNotification);
-        mode_.show_text(mode_name(view_.stretch_mode));
+        mode_.show_text(juce::String(stretch_mode_name(view_.stretch_mode)));
         mode_.setEnabled(view_.stretch);
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
         reversed_.setToggleState(view_.reversed, juce::dontSendNotification);
         gain_.follow(ClipModel::control_from_gain(view_.gain_db));
-        // Pitch moves only in High quality, with Stretch on (AUD-30).
+        // Pitch moves only in some modes, with Stretch on (AUD-30).
         for (juce::Component* component : std::initializer_list<juce::Component*>{
                  &transpose_, &detune_, &formants_}) {
             component->setEnabled(view_.can_transpose);

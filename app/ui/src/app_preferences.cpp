@@ -27,8 +27,7 @@ std::string to_text(const AppPreferences& preferences)
     std::ostringstream out;
     out << settings_header(file_format);
     out << "default_stretch_mode\t"
-        << (preferences.default_stretch_mode == engine::StretchMode::high_quality ? "high_quality"
-                                                                                  : "repitch")
+        << engine::word_for(preferences.default_stretch_mode, engine::stretch_mode_words)
         << '\n';
     out << "reference_media_in_place\t" << (preferences.reference_media_in_place ? "true" : "false")
         << '\n';
@@ -54,11 +53,8 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
         // one line from a newer version does not lose the others.
         const std::string_view word = fields.size() == 2 ? fields[1] : std::string_view();
         if (key == "default_stretch_mode") {
-            if (word == "high_quality") {
-                preferences.default_stretch_mode = engine::StretchMode::high_quality;
-            } else if (word == "repitch") {
-                preferences.default_stretch_mode = engine::StretchMode::repitch;
-            }
+            preferences.default_stretch_mode = engine::value_for(word, engine::stretch_mode_words)
+                                                   .value_or(preferences.default_stretch_mode);
         } else if (key == "reference_media_in_place") {
             if (word == "true" || word == "false") {
                 preferences.reference_media_in_place = word == "true";

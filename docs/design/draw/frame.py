@@ -7,6 +7,7 @@ from parts import button, chip, cv_large, cv_row, field, fold_button, num, overv
 from projects import Track
 import devices
 import perform
+import recording
 import timeline as song_view
 
 TOP, STATUS, GAP = 52, 30, 6
@@ -128,7 +129,10 @@ def transport(c, p, pr, later):
             c.target(x, 10, tw + 16, 32, s)
             x += tw + 16
         x += 6
-        if later:
+        rec = p.song and p.song.record
+        if rec:
+            x = recording.buttons(c, x, rec, p)
+        elif later:
             c.box(x, 8, 40, 36, 'field', r=3, stroke='edge', name='Record', edge=True)
             c.dot(x + 11, 17, 18, None, 'ink', 2, 'Record ring', edge=True)
             c.dot(x + 16, 22, 8, 'ink', name='Record dot')
@@ -159,19 +163,23 @@ def transport(c, p, pr, later):
         x += t + 44
         # from the right: what says how the window is used
         r = p.w - 8
-        r -= 62
-        c.box(r, 10, 62, 32, 'field', r=3, stroke='edge', name='Lock', edge=True)
+        tight = rec and p.w < 1400  # only the signs, while Record needs the room
+        lw, pw = (32, 32) if tight else (62, 96)
+        r -= lw
+        c.box(r, 10, lw, 32, 'field', r=3, stroke='edge', name='Lock', edge=True)
         c.path(r + 10, 18, 'M2 8V5A4 4 0 0 1 9.5 3.2', stroke='ink', sw=2, name='Shackle')
         c.box(r + 9, 25, 14, 10, 'ink', r=1, name='Lock body')
-        c.text(r + 29, 26, 'Lock', 14)
-        c.target(r, 10, 62, 32, 'Lock')
-        r -= 6 + 96
+        if not tight:
+            c.text(r + 29, 26, 'Lock', 14)
+        c.target(r, 10, lw, 32, 'Lock')
+        r -= 6 + pw
         on = bool(c.patch)
-        c.box(r, 10, 96, 32, 'ink' if on else 'field', r=3, stroke=None if on else 'edge', name='Patch view', edge=True)
+        c.box(r, 10, pw, 32, 'ink' if on else 'field', r=3, stroke=None if on else 'edge', name='Patch view', edge=True)
         c.dot(r + 8, 18, 16, 'nickel dark' if on else 'nickel', name='Jack')
         c.dot(r + 12, 22, 8, 'well', name='Hole')
-        c.text(r + 30, 26, 'Patch view', 14, 400, 'ink on light' if on else 'ink')
-        c.target(r, 10, 96, 32, 'Patch view')
+        if not tight:
+            c.text(r + 30, 26, 'Patch view', 14, 400, 'ink on light' if on else 'ink')
+        c.target(r, 10, pw, 32, 'Patch view')
         if on:
             r -= 8 + 122
             c.text(r, 12, 'Cables', 12, fill='muted')
@@ -189,9 +197,10 @@ def transport(c, p, pr, later):
             x += wd + gap
         c.text(x, 12, 'Metronome', 12, fill='muted')
         button(c, x, 21, 34, 24, 'Off', name='Metronome')
-        slider(c, x + 40, 33, 44, .5, handle=(6, 13))
-        c.target(x + 38, 21, 48, 24, 'Metronome volume')
-        x += 88 + gap
+        if not tight:
+            slider(c, x + 40, 33, 44, .5, handle=(6, 13))
+            c.target(x + 38, 21, 48, 24, 'Metronome volume')
+        x += (54 if tight else 88) + gap
         c.text(x, 12, 'Next Actions', 12, fill='muted')
         button(c, x, 21, 58, 24, 'On', on=True, name='Next Actions')
         x += 62
@@ -426,6 +435,8 @@ def column(c, p, pr, t, x, w):
             y = p.y_head + p.head
             c.box(x, y, w, p.wait - 2, 'bar', name='Next Action')
             nx = {'Breaks': ('4.2.2', 'Amen full'), 'Pad': ('4.2.2', 'Wide'), 'Keys': ('8.2.2', 'Chords'), 'Vox': ('0.2.2', 'Hook')}.get(t.name)
+            for kind, words, _ in getattr(t, 'rec', {}).values():  # a recording that starts or ends counts too
+                nx = (words[0], 'records') if kind == 'waits' else ('4.2.2', 'then plays') if kind == 'records' else nx
             if nx:
                 c.text(x + 7, y + 12, nx[0], 20, 700)
                 c.text(x + 7, y + 32, nx[1], 15, width=w - 12)
@@ -684,7 +695,7 @@ def status(c, p, pr):
             x += bw + 10
             t = c.text(x, cy, title, size, 600, 'warning')
             if p.w > 1300:
-                c.text(x + t + 10, cy, text, size, width=p.w - 640 - x - t)
+                c.text(x + t + 10, cy, text, size, width=p.w - (640 if not (p.song and p.song.record) else 740) - x - t)
         else:
             c.text(x, cy, 'No problems', size, fill='muted')
         r = p.w - 8
@@ -692,6 +703,8 @@ def status(c, p, pr):
         r -= bw
         button(c, r, y + 3, bw, 24, 'Settings...', size=size)
         items = [('', 'JACK, 48 kHz, 128 frames'), ('Saved', pr.saved), ('CPU', '18 %' if not pr.empty else '2 %'), ('Dropouts', '0'), ('Clock out', 'sending' if not pr.empty else 'off')]
+        if p.song and p.song.record and p.song.record.get('disk'):
+            items.append(('Disk', p.song.record['disk']))
         for l, v in items:
             r -= 16
             vw = text_width(v, size, 400 if not l else 600)

@@ -341,7 +341,7 @@ ClipModel::View ClipModel::view() const
         view.transpose = clip.transpose;
         view.detune_cents = clip.detune_cents;
         view.preserve_formants = clip.preserve_formants;
-        view.can_transpose = clip.stretch && clip.stretch_mode == engine::StretchMode::high_quality;
+        view.can_transpose = clip.can_transpose();
         return view;
     }
     const Region region = region_of(place);
@@ -370,7 +370,7 @@ ClipModel::View ClipModel::view() const
     view.transpose = clip.transpose;
     view.detune_cents = clip.detune_cents;
     view.preserve_formants = clip.preserve_formants;
-    view.can_transpose = clip.stretch && clip.stretch_mode == engine::StretchMode::high_quality;
+    view.can_transpose = clip.can_transpose();
     view.overview = clip.overview;
     view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
@@ -884,6 +884,17 @@ const char* const need_high_quality =
     "Only a stretched clip in High quality can be transposed or detuned.";
 }
 
+std::string stretch_mode_name(engine::StretchMode mode)
+{
+    switch (mode) {
+    case engine::StretchMode::repitch:
+        return "Repitch";
+    case engine::StretchMode::high_quality:
+        return "High quality";
+    }
+    return {};
+}
+
 std::string ClipModel::set_transpose(const Target& target, int semitones, Gesture gesture)
 {
     semitones = std::clamp(semitones, -engine::AudioClip::max_transpose,
@@ -894,9 +905,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
             if (place.audio == nullptr) {
                 return not_audio;
             }
-            if (semitones != 0 && !(place.audio->stretch
-                                    && place.audio->stretch_mode
-                                           == engine::StretchMode::high_quality)) {
+            if (semitones != 0 && !place.audio->can_transpose()) {
                 return need_high_quality;
             }
             session_.project().set_clip_transpose(place.id(), semitones);
@@ -918,9 +927,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
             if (place.audio == nullptr) {
                 return not_audio;
             }
-            if (cents != 0.0 && !(place.audio->stretch
-                                  && place.audio->stretch_mode
-                                         == engine::StretchMode::high_quality)) {
+            if (cents != 0.0 && !place.audio->can_transpose()) {
                 return need_high_quality;
             }
             session_.project().set_clip_detune_cents(place.id(), cents);
