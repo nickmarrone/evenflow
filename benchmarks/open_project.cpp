@@ -6,6 +6,7 @@
 // clips on the Timeline and 100 000 points in under 3 seconds more than its files take to read.
 
 #include "benchmark.hpp"
+#include "disk_files.hpp"
 #include "projects.hpp"
 
 #include <evenflow/app/project_session.hpp>
@@ -16,72 +17,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <future>
 #include <iomanip>
 #include <memory>
 #include <sstream>
 #include <vector>
-
-#ifdef __linux__
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 
 namespace evenflow::benchmark {
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-// Makes the next read of every file in `folder` come from the disk, as it does
-// after the computer starts. Returns false where the system has no way to.
-bool forget_cached_files([[maybe_unused]] const std::filesystem::path& folder)
-{
-#ifdef __linux__
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
-        if (!entry.is_regular_file()) {
-            continue;
-        }
-        const int file = ::open(entry.path().c_str(), O_RDONLY | O_CLOEXEC);
-        if (file < 0) {
-            return false;
-        }
-        const bool forgotten =
-            ::fsync(file) == 0 && ::posix_fadvise(file, 0, 0, POSIX_FADV_DONTNEED) == 0;
-        ::close(file);
-        if (!forgotten) {
-            return false;
-        }
-    }
-    return true;
-#else
-    return false;
-#endif
-}
-
-// Waits until `worker` has done everything asked of it so far.
-void wait_for(engine::BackgroundWorker& worker)
-{
-    std::promise<void> done;
-    worker.post([&done] { done.set_value(); });
-    done.get_future().wait();
-}
-
-// How long the files in `folder` take to read, one after another.
-double seconds_to_read(const std::filesystem::path& folder)
-{
-    std::vector<char> into(1U << 20U);
-    const auto begin = Clock::now();
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".wav") {
-            std::ifstream file(entry.path(), std::ios::binary);
-            while (file.read(into.data(), static_cast<std::streamsize>(into.size()))) {
-            }
-        }
-    }
-    return std::chrono::duration<double>(Clock::now() - begin).count();
-}
 
 } // namespace
 

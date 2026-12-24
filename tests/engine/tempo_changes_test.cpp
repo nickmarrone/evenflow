@@ -323,13 +323,13 @@ TEST_CASE("A stretched clip keeps to its ticks through a steep ramp", "[engine][
         return std::pair(rendered(song.project, block, 0, 850'000),
                          played(song.project.tempo_map(), 0, ticks));
     };
-    // In Repitch each beat is on its sample.
+    // In Tape each beat is on its sample.
     const auto [clicks, at] = play(StretchMode::repitch, 0.0);
     for (const auto& [tick, frame] : at) {
         CAPTURE(tick);
         CHECK(std::abs(loudest(clicks, frame, 4'000) - frame) <= 1);
     }
-    // In High quality it is where it is in Repitch, to a millisecond, and once the tempo has
+    // In Smooth it is where it is in Tape, to a millisecond, and once the tempo has
     // held for a beat to the frame that a step is off at most.
     const double cycle = GENERATE(60.1, 220.9);
     const auto exact = play(StretchMode::repitch, cycle).first;

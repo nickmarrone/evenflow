@@ -15,6 +15,7 @@
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_delay.hpp>
 #include <evenflow/engine/midi_ports.hpp>
+#include <evenflow/engine/oscillator_link.hpp>
 #include <evenflow/engine/performance_monitor.hpp>
 #include <evenflow/engine/plugin_host.hpp>
 #include <evenflow/engine/problem.hpp>
@@ -303,6 +304,7 @@ public:
     // positive finite number of volts, an empty name, or a name or channel used
     // twice.
     void set_cv_outputs(std::vector<CvOutput> outputs);
+    [[nodiscard]] const std::vector<CvOutput>& cv_outputs() const noexcept { return cv_outputs_; }
 
     // The two outputs Main goes to (TRK-13): the first two until set_outputs() says
     // otherwise.
@@ -343,6 +345,13 @@ public:
     // plays or a test runs, for a CV output, and for a channel the device does not have.
     bool begin_round_trip_test(std::uint32_t output, std::uint32_t input);
     [[nodiscard]] RoundTripTest& round_trip_test() noexcept { return round_trip_test_; }
+
+    // Takes these CV outputs, by name, from the graph for the tuner, and hears the input
+    // channel (TUN-3, TUN-13): oscillator_link() plays them, in that order. False, doing
+    // nothing, while it runs already or no device does, and for an output or an input there
+    // is not.
+    bool begin_oscillator_link(const std::vector<std::string>& outputs, std::uint32_t input);
+    [[nodiscard]] OscillatorLink& oscillator_link() noexcept { return oscillator_link_; }
 
     // ---- Arming (TRK-37) ----------------------------------------------------
     // A state of the engine, not of the Project: it is not saved and no undo step
@@ -828,6 +837,8 @@ public:
 
 private:
     // UI thread. Compiles `project` for the device rate and hands it over.
+    // Notes, or offline waits for, the transients that cut clips and are still looked for.
+    void await_transients(const Project& project);
     void compile(const Project& project);
     void hold_starts(RenderGraph& graph);
     struct Converted;
@@ -840,7 +851,7 @@ private:
     // Converts the audio of every clip that at_device_rate() will be asked for and
     // has no copy of, several at a time: a Project may open with hundreds.
     void convert_clips(const Project& project);
-    // The stretchers for `track`'s clips in High quality (AUD-30).
+    // The stretchers for `track`'s clips in Smooth (AUD-30).
     std::shared_ptr<StretcherPool> stretchers_for(TrackId track, const PitchSetting& pitch);
 
     // Audio thread only.
@@ -950,6 +961,8 @@ private:
     };
     Preparing preparing_;
     bool waits_for_disk_ = false; // AudioFormat::waits_for_disk
+    // What cuts clips in the graph and is still looked for (AUD-51).
+    std::vector<std::shared_ptr<const FoundTransients>> awaited_;
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
@@ -1048,13 +1061,15 @@ private:
     std::vector<TrackId> armed_; // in the order they were
     InputMeters input_meters_;
     RoundTripTest round_trip_test_;
+    OscillatorLink oscillator_link_;
     std::vector<const float*> heard_inputs_; // while that runs
     bool played_ = false;                    // the transport, in the block before
+    bool silenced_ = false;                  // Stop all sound came in this block
     std::vector<MidiOutputPort> midi_outputs_;
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
-    // Each track's stretchers for each pitch setting its clips in High quality
+    // Each track's stretchers for each pitch setting its clips in Smooth
     // have (AUD-43), made when first asked for and kept while a clip uses them,
     // so that every graph gives a playing voice the same ones; made again for a
     // new device rate.

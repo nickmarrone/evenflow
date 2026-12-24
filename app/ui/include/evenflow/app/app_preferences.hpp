@@ -30,8 +30,8 @@ inline constexpr std::array<int, 8> kept_minutes_choices{0, 1, 2, 5, 10, 15, 20,
 // between runs, beside the audio and plugin settings and never in a Project
 // (PRJ-5).
 struct AppPreferences {
-    // The Stretch mode a clip is imported with (AUD-31): High quality unless
-    // the user chose Repitch.
+    // The Stretch mode a clip is imported with (AUD-31): Smooth unless
+    // the user chose Tape.
     engine::StretchMode default_stretch_mode = engine::StretchMode::high_quality;
 
     // Whether an imported file is referenced where it is rather than copied

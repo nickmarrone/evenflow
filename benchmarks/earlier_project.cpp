@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What a Project with nothing newer than milestone 1 or 2 in it costs, for PERF-7 and PERF-12:
+// What a Project with nothing newer than milestone 1, 2 or 3 in it costs, for PERF-7, PERF-12 and PERF-19:
 // prints the percentage of one core that playing it takes. against_milestone.py builds this file
 // as it is in this version and in the earlier one, and compares. So it may only use what both
 // have.
@@ -19,6 +19,12 @@
 #include <evenflow/engine/effects.hpp>
 #endif
 
+#if __has_include(<evenflow/engine/automation.hpp>)
+#define EVENFLOW_HAS_MILESTONE_3 1
+#include <evenflow/engine/automation.hpp>
+#include <evenflow/engine/tempo_map.hpp>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -30,6 +36,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -86,6 +93,42 @@ void add_milestone_2([[maybe_unused]] engine::Project& project)
 #endif
 }
 
+// Each track's clip on the Timeline too, a bar at a time, with automation of its volume and
+// pan and a ramp of the tempo.
+void add_milestone_3([[maybe_unused]] engine::Project& project)
+{
+#ifdef EVENFLOW_HAS_MILESTONE_3
+    constexpr engine::Tick bar = 4 * engine::ticks_per_quarter_note;
+    constexpr engine::Tick bars = 64;
+    std::vector<engine::TrackId> tracks;
+    for (const engine::Track& track : project.tracks()) {
+        if (track.kind == engine::TrackKind::audio || track.kind == engine::TrackKind::midi) {
+            tracks.push_back(track.id);
+        }
+    }
+    for (const engine::TrackId track : tracks) {
+        const engine::TimelineClip whole = project.as_on_timeline(project.clip_at(track, 0));
+        engine::AutomationPoints volume;
+        engine::AutomationPoints pan;
+        for (engine::Tick at = 0; at < bars; ++at) {
+            engine::TimelineClip placed = whole;
+            placed.length = bar;
+            (void)project.place_clip(track, std::move(placed), at * bar);
+            volume.push_back({.tick = at * bar, .value = at % 2 == 0 ? -30.0 : -24.0});
+            pan.push_back({.tick = at * bar, .value = at % 2 == 0 ? -0.5 : 0.5});
+        }
+        project.set_automation(engine::TrackVolumeDestination{track}, std::move(volume));
+        project.set_automation(engine::TrackPanDestination{track}, std::move(pan));
+    }
+    using engine::Tempo;
+    project.set_tempo_changes(
+        {{.tick = 0, .tempo = Tempo::from_bpm(120.0), .ramps = true},
+         {.tick = bars * bar, .tempo = Tempo::from_bpm(126.0)}});
+#else
+    throw std::runtime_error("this version is older than milestone 3");
+#endif
+}
+
 double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks, int milestone)
 {
     constexpr std::size_t frames = 128;
@@ -121,8 +164,11 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
                             [&](auto... clip) { project.add_midi_note(clip..., note); });
         }
     }
-    if (milestone == 2) {
+    if (milestone >= 2) {
         add_milestone_2(project);
+    }
+    if (milestone >= 3) {
+        add_milestone_3(project);
     }
     engine::Engine engine;
     engine.set_render_threads(1);
@@ -130,7 +176,11 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
     engine::OfflineRenderer renderer(
         engine, engine::AudioFormat{
                     .sample_rate = 48000.0, .max_block_frames = frames, .output_channels = 2});
-    if (!engine.launch_scene(project.scenes().front().id)) {
+    if (milestone >= 3) {
+        if (!engine.transport().play()) {
+            throw std::runtime_error("the engine did not play");
+        }
+    } else if (!engine.launch_scene(project.scenes().front().id)) {
         throw std::runtime_error("the engine took no launch");
     }
     (void)renderer.render(64 * frames);
@@ -151,7 +201,7 @@ double percent_of_a_core(const std::filesystem::path& folder, std::size_t blocks
 int main(int argc, char** argv)
 {
     if (argc != 4) {
-        std::cerr << "usage: earlier-project <new folder> <blocks> <milestone, 1 or 2>\n";
+        std::cerr << "usage: earlier-project <new folder> <blocks> <milestone, 1 to 3>\n";
         return 2;
     }
     try {

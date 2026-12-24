@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include <evenflow/engine/beats.hpp>
 #include <evenflow/engine/reverse.hpp>
 #include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/takes.hpp>
@@ -3234,21 +3235,33 @@ Tempo AudioClip::implied_tempo() const
     return Tempo::from_bpm(bpm);
 }
 
-void Project::fit(AudioClip& clip, const FileTempo& metadata) const
+void Project::take(AudioClip& clip, FittedAnchors fitted)
 {
-    if (clip.audio) {
-        if (auto fitted = fit_anchors_from_metadata(clip.audio->frames(), clip.audio->sample_rate(),
-                                                    metadata)) {
-            clip.anchors = std::move(fitted->anchors);
-            clip.source_tempo = fitted->source_tempo;
-            return;
-        }
-    }
-    FittedAnchors fitted = fit_anchors(clip.audio ? clip.audio->frames() : 0,
-                                       clip.audio ? clip.audio->sample_rate() : 1, tempo(),
-                                       time_signature());
     clip.anchors = std::move(fitted.anchors);
     clip.source_tempo = fitted.source_tempo;
+    clip.tempo_from = fitted.from;
+    clip.tempo_sure = fitted.sure;
+}
+
+void Project::fit(AudioClip& clip, const FileTempo& metadata,
+                  std::span<const Transient> transients, std::size_t heard) const
+{
+    const std::size_t frames = clip.audio ? clip.audio->frames() : 0;
+    const std::uint32_t rate = clip.audio ? clip.audio->sample_rate() : 1;
+    if (auto fitted = fit_anchors_from_metadata(frames, rate, metadata)) {
+        take(clip, std::move(*fitted));
+        return;
+    }
+    auto told = fit_anchors_from_transients(transients, heard, frames, rate, tempo(),
+                                            time_signature());
+    const bool in_doubt = told && !told->sure;
+    if (told && told->sure) {
+        take(clip, std::move(*told));
+        return;
+    }
+    FittedAnchors fitted = fit_anchors(frames, rate, tempo(), time_signature());
+    fitted.sure = !in_doubt;
+    take(clip, std::move(fitted));
 }
 
 const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
@@ -3278,6 +3291,24 @@ void read_from(const AudioData& audio, const std::filesystem::path& file)
 
 } // namespace
 
+namespace {
+
+// Those that count for a clip that is new, within what was listened to.
+std::vector<Transient> telling_transients(const std::optional<std::vector<Transient>>& all,
+                                          std::size_t heard)
+{
+    std::vector<Transient> telling;
+    if (all) {
+        std::ranges::copy_if(*all, std::back_inserter(telling), [heard](const Transient& each) {
+            return each.frame < heard
+                   && each.strength_db >= weakest_transient_db(AudioClip{}.transient_sensitivity);
+        });
+    }
+    return telling;
+}
+
+} // namespace
+
 AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tempo,
                               MediaStorage storage)
 {
@@ -3288,25 +3319,47 @@ AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tem
     std::filesystem::path stored = storage == MediaStorage::reference
                                        ? reference_in_place(file)
                                        : copy_into_project(file, folder_);
-    std::shared_ptr<const WaveformOverview> overview;
-    if (const AudioClip* shared = loaded(stored)) {
+    const AudioClip* const shared = loaded(stored);
+    if (shared != nullptr) {
         audio = shared->audio;
-        overview = shared->overview;
     } else {
-        const std::filesystem::path own = stored.is_absolute() ? stored : folder_ / stored;
-        read_from(*audio, own);
-        overview = start_overview(own, audio);
+        read_from(*audio, stored.is_absolute() ? stored : folder_ / stored);
+    }
+    // Its transients tell its tempo, so they are found now. That takes a second for ten
+    // minutes; of what is longer, the beginning will do.
+    const std::size_t heard = std::min<std::size_t>(
+        audio->frames(), std::size_t{600} * audio->sample_rate());
+    std::optional<std::vector<Transient>> transients;
+    if (fit_to_tempo && !tempo_metadata.bpm && !tempo_metadata.beats) {
+        if (shared != nullptr && shared->found_transients && shared->found_transients->complete()) {
+            const auto all = shared->found_transients->all();
+            transients.emplace(all.begin(), all.end());
+        } else {
+            transients = find_transients(*audio, heard);
+        }
+    }
+    const std::vector<Transient> telling = telling_transients(transients, heard);
+    Analysis analysis;
+    if (shared != nullptr) {
+        analysis = {.overview = shared->overview, .transients = shared->found_transients};
+    } else {
+        if (heard < audio->frames()) {
+            transients.reset(); // the rest is looked at in the background
+        }
+        analysis = start_analysis(stored.is_absolute() ? stored : folder_ / stored, audio,
+                                  std::move(transients));
     }
     AudioClip clip;
     clip.id = ClipId{new_id()};
     clip.name = utf8(file.stem());
     clip.file = std::move(stored);
     clip.audio = std::move(audio);
-    clip.overview = std::move(overview);
+    clip.overview = std::move(analysis.overview);
+    clip.found_transients = std::move(analysis.transients);
     if (fit_to_tempo) {
         clip.stretch = true;
         clip.loop = true;
-        fit(clip, tempo_metadata);
+        fit(clip, tempo_metadata, telling, heard);
     }
     return clip;
 }
@@ -3418,7 +3471,7 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
         stored = storage == MediaStorage::reference ? reference_in_place(file)
                                                     : copy_into_project(file, folder_);
     }
-    std::shared_ptr<const WaveformOverview> overview;
+    Analysis analysis;
     // Shared with a clip that has the file loaded, unless the file has changed
     // since and what that clip holds does not fit these.
     const AudioClip* shared = loaded(stored);
@@ -3426,16 +3479,17 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
             return media_mismatch(*clip, shared->audio).has_value();
         })) {
         audio = shared->audio;
-        overview = shared->overview;
+        analysis = {.overview = shared->overview, .transients = shared->found_transients};
     } else {
         const std::filesystem::path own = stored.is_absolute() ? stored : folder_ / stored;
         read_from(*audio, own);
-        overview = start_overview(own, audio);
+        analysis = start_analysis(own, audio);
     }
     for (AudioClip* clip : clips) {
         clip->file = stored;
         clip->audio = audio;
-        clip->overview = overview;
+        clip->overview = analysis.overview;
+        clip->found_transients = analysis.transients;
         clip->fault.reset();
     }
     return clips.size();
@@ -3660,11 +3714,15 @@ TimelineClip Project::recorded_clip(const std::filesystem::path& stored,
     clip.id = ClipId{new_id()};
     clip.name = utf8(stored.stem());
     clip.file = stored;
+    clip.tempo_from = TempoFrom::recording;
     if (const AudioClip* const shared = audio ? loaded(stored) : nullptr) {
         clip.audio = shared->audio;
         clip.overview = shared->overview;
+        clip.found_transients = shared->found_transients;
     } else if (audio) {
-        clip.overview = start_overview(folder_ / stored, audio);
+        Analysis analysis = start_analysis(folder_ / stored, audio);
+        clip.overview = std::move(analysis.overview);
+        clip.found_transients = std::move(analysis.transients);
         clip.audio = std::move(audio);
     }
     TimelineClip placed;
@@ -4237,7 +4295,14 @@ void Project::set_clip_stretch(ClipId id, bool stretch)
             // Fitting needs the file's length (AUD-50).
             throw std::invalid_argument("Project: an offline clip has no file to fit to the tempo");
         }
-        fit(clip, {});
+        const std::size_t frames = clip.audio->frames();
+        if (clip.found_transients && !clip.found_transients->complete()) {
+            const std::size_t heard =
+                std::min(frames, std::size_t{600} * clip.audio->sample_rate());
+            fit(clip, {}, telling_transients(find_transients(*clip.audio, heard), heard), heard);
+        } else {
+            fit(clip, {}, counted_transients(clip), frames);
+        }
     }
     if (clip.stretch != stretch && !(clip.automation.empty() && clip.curves.empty())) {
         // It stays at the same sound (CLA-2).
@@ -4280,6 +4345,14 @@ void Project::set_clip_stretch_mode(ClipId id, StretchMode mode)
     clip_in(id).stretch_mode = mode;
 }
 
+void Project::set_clip_slices(ClipId id, const SliceSettings& slices)
+{
+    if (!(slices.length >= SliceSettings::least_length && slices.length <= 1.0)) {
+        throw std::invalid_argument("The length of the slices is from 1 to 100 %");
+    }
+    clip_in(id).slices = slices;
+}
+
 void Project::set_clip_transpose(ClipId id, int semitones)
 {
     AudioClip& clip = clip_in(id);
@@ -4287,7 +4360,7 @@ void Project::set_clip_transpose(ClipId id, int semitones)
         throw std::invalid_argument("Project: a clip is transposed by at most 48 semitones");
     }
     if (semitones != 0 && !clip.can_transpose()) {
-        throw std::invalid_argument("Project: only a stretched clip in High quality can be "
+        throw std::invalid_argument("Project: only a stretched clip in Smooth can be "
                                     "transposed");
     }
     clip.transpose = semitones;
@@ -4301,7 +4374,7 @@ void Project::set_clip_detune_cents(ClipId id, double cents)
         throw std::invalid_argument("Project: a clip is detuned by at most 50 cents");
     }
     if (cents != 0.0 && !clip.can_transpose()) {
-        throw std::invalid_argument("Project: only a stretched clip in High quality can be "
+        throw std::invalid_argument("Project: only a stretched clip in Smooth can be "
                                     "detuned");
     }
     clip.detune_cents = cents;
@@ -4323,12 +4396,213 @@ void Project::set_clip_anchors(ClipId id, std::vector<Anchor> anchors)
         throw std::invalid_argument(
             "Project: Anchors need at least one, with frames and ticks that increase, in the file");
     }
+    const Tempo before = clip.implied_tempo();
     clip.anchors = std::move(anchors);
+    if (clip.implied_tempo() != before) {
+        clip.tempo_from = TempoFrom::user;
+        clip.tempo_sure = true;
+    }
+}
+
+bool Project::find_tempo_again(ClipId id)
+{
+    AudioClip& clip = clip_in(id);
+    if (!clip.stretch || clip.offline()) {
+        throw std::invalid_argument("Project: only a stretched clip with its file has a tempo");
+    }
+    if (!clip.found_transients || !clip.found_transients->complete()) {
+        return false;
+    }
+    const FileTempo metadata =
+        clip.reversed ? FileTempo{}
+                      : read_file_tempo(clip.file.is_absolute() ? clip.file : folder_ / clip.file);
+    AudioClip fitted = clip;
+    fit(fitted, metadata, counted_transients(clip), clip.audio->frames());
+    const Tick before = placed_end(id);
+    clip.anchors = std::move(fitted.anchors);
+    clip.source_tempo = fitted.source_tempo;
+    clip.tempo_from = fitted.tempo_from;
+    clip.tempo_sure = fitted.tempo_sure;
+    clip.start_tick = 0;
+    clip.end_tick.reset();
+    clip.loop_start.reset();
+    clip.loop_length.reset();
+    pin_end(id);
+    settle(id, before);
+    return true;
+}
+
+namespace {
+
+// Two Anchors nearer to each other than that, in seconds, would tell a speed of rounding.
+constexpr double least_between_anchors = 0.01;
+
+// A transient of a clip, with the time at which it is heard.
+struct TimedTransient {
+    std::size_t frame = 0;
+    double tick = 0.0;
+};
+std::vector<TimedTransient> timed_transients(const AudioClip& clip, Project::Frames part)
+{
+    if (!clip.stretch || clip.offline()) {
+        throw std::invalid_argument("Project: only a stretched clip with its file has Anchors");
+    }
+    const AnchorMap map(clip.anchors, 1.0,
+                        frames_per_tick(clip.audio->sample_rate(), clip.source_tempo));
+    std::vector<TimedTransient> all;
+    for (const std::size_t frame : transients_of(clip)) {
+        if (frame >= part.first && frame < part.last) {
+            all.push_back({.frame = frame, .tick = map.tick_at(static_cast<double>(frame))});
+        }
+    }
+    return all;
+}
+
+} // namespace
+
+std::size_t Project::set_anchors_on_transients(ClipId id, Frames part)
+{
+    const AudioClip& clip = clip_in(id);
+    std::vector<Anchor> anchors = clip.anchors;
+    const auto beside = static_cast<std::size_t>(least_between_anchors
+                                                 * (clip.audio ? clip.audio->sample_rate() : 0));
+    std::size_t came = 0;
+    for (const TimedTransient& each : timed_transients(clip, part)) {
+        const Tick tick = static_cast<Tick>(std::llround(each.tick));
+        const auto next = std::ranges::lower_bound(anchors, each.frame, {}, &Anchor::sample);
+        const bool taken =
+            tick < 0 || (next != anchors.end() && next->sample - each.frame <= beside)
+            || (next != anchors.begin() && each.frame - std::prev(next)->sample <= beside);
+        if (!taken) {
+            anchors.insert(next, {.sample = each.frame, .tick = tick});
+            ++came;
+        }
+    }
+    if (came > 0) {
+        const TempoFrom from = clip.tempo_from;
+        const bool sure = clip.tempo_sure;
+        set_clip_anchors(id, std::move(anchors));
+        AudioClip& changed = clip_in(id); // the tempo is what it was
+        changed.tempo_from = from;
+        changed.tempo_sure = sure;
+    }
+    return came;
+}
+
+std::size_t Project::quantize_transients(ClipId id, Tick step, double strength, Frames part)
+{
+    if (step <= 0 || !(strength >= 0.0 && strength <= 1.0)) {
+        throw std::invalid_argument("Project: Quantize needs a step, and a strength from 0 to 1");
+    }
+    const AudioClip& clip = clip_in(id);
+    const std::vector<TimedTransient> all = timed_transients(clip, part);
+    if (strength == 0.0) {
+        return 0;
+    }
+    const auto start = static_cast<double>(clip.start_tick);
+    const auto end = static_cast<double>(clip.region_end_tick());
+    struct Moved {
+        std::size_t frame = 0;
+        Tick step = 0;
+        double from = 0.0;
+    };
+    std::vector<Moved> moved;
+    for (const TimedTransient& each : all) {
+        const Tick to = static_cast<Tick>(std::llround(each.tick / static_cast<double>(step))) * step;
+        const double off = std::abs(each.tick - static_cast<double>(to));
+        if (each.tick < start - static_cast<double>(step) / 2.0 || to < clip.start_tick
+            || static_cast<double>(to) >= end || off * 2.0 >= static_cast<double>(step)) {
+            continue;
+        }
+        if (!moved.empty() && moved.back().step == to) {
+            if (off < std::abs(moved.back().from - static_cast<double>(to))) {
+                moved.back() = {.frame = each.frame, .step = to, .from = each.tick};
+            }
+            continue;
+        }
+        moved.push_back({.frame = each.frame, .step = to, .from = each.tick});
+    }
+    if (moved.empty()) {
+        return 0;
+    }
+    std::vector<Anchor> anchors;
+    for (const Moved& each : moved) {
+        const double tick = each.from + strength * (static_cast<double>(each.step) - each.from);
+        anchors.push_back({.sample = each.frame, .tick = static_cast<Tick>(std::llround(tick))});
+    }
+    // Of the Anchors there were, the ends stay where they can, and the others where no hit is
+    // near: they hold the tempo of what has none.
+    std::vector<Anchor> whole = anchors;
+    for (std::size_t n = 0; n < clip.anchors.size(); ++n) {
+        const Anchor& before = clip.anchors[n];
+        const bool is_end = n == 0 || n + 1 == clip.anchors.size();
+        const bool in_the_way = std::ranges::any_of(anchors, [&](const Anchor& hit) {
+            return hit.sample == before.sample || hit.tick == before.tick
+                   || (hit.sample < before.sample) != (hit.tick < before.tick)
+                   || (!is_end && std::abs(hit.tick - before.tick) < step);
+        });
+        if (!in_the_way) {
+            whole.push_back(before);
+        }
+    }
+    std::ranges::sort(whole, {}, &Anchor::sample);
+    if (!valid_anchors(whole, clip.audio->frames())) {
+        return 0;
+    }
+    if (whole.size() >= 2) {
+        set_clip_anchors(id, std::move(whole));
+    }
+    return moved.size();
+}
+
+bool Project::follow_beats(ClipId id, Follow follow)
+{
+    AudioClip& clip = clip_in(id);
+    if (!clip.stretch || clip.offline()) {
+        throw std::invalid_argument("Project: only a stretched clip with its file has beats");
+    }
+    const std::uint32_t rate = clip.audio->sample_rate();
+    const std::vector<Beat> beats = engine::follow_beats(
+        counted_transients(clip), clip.audio->frames(), rate, clip.implied_tempo().bpm());
+    if (beats.empty()) {
+        return false;
+    }
+    const AnchorMap map(clip.anchors, 1.0, frames_per_tick(rate, clip.source_tempo));
+    const Tick first = static_cast<Tick>(std::llround(
+                           map.tick_at(beats.front().frame)
+                           / static_cast<double>(ticks_per_quarter_note)))
+                       * ticks_per_quarter_note;
+    const Tick every =
+        follow == Follow::bars
+            ? clip.time_signature.value_or(time_signature()).ticks_per_bar()
+            : ticks_per_quarter_note;
+    std::vector<Anchor> anchors;
+    for (std::size_t n = 0; n < beats.size(); ++n) {
+        const Tick tick = first + static_cast<Tick>(n) * ticks_per_quarter_note;
+        if (beats[n].told && tick >= 0 && tick % every == 0) {
+            anchors.push_back(
+                {.sample = static_cast<std::size_t>(std::llround(beats[n].frame)), .tick = tick});
+        }
+    }
+    if (anchors.size() < 2 || !valid_anchors(anchors, clip.audio->frames())) {
+        return false;
+    }
+    set_clip_anchors(id, std::move(anchors));
+    clip.source_tempo = clip.implied_tempo();
+    clip.tempo_from = TempoFrom::transients;
+    clip.tempo_sure = true;
+    return true;
 }
 
 void Project::set_clip_source_tempo(ClipId id, Tempo tempo)
 {
-    clip_in(id).source_tempo = tempo;
+    AudioClip& clip = clip_in(id);
+    const Tempo before = clip.implied_tempo();
+    clip.source_tempo = tempo;
+    if (clip.implied_tempo() != before) {
+        clip.tempo_from = TempoFrom::user;
+        clip.tempo_sure = true;
+    }
 }
 
 void Project::set_clip_tick_region(ClipId id, Tick start, std::optional<Tick> end)
@@ -4574,6 +4848,125 @@ void Project::dismiss_gaps(ClipId id)
     clip_in(id).gaps.clear();
 }
 
+namespace {
+
+// Those of the file, for a clip that has its audio.
+std::size_t turned(const AudioClip& clip, std::size_t frame)
+{
+    return clip.reversed ? clip.audio->frames() - std::min(frame, clip.audio->frames()) : frame;
+}
+
+// Two this near to each other are the same one: found ones never are. So what the user removed
+// stays away if a newer Evenflow finds it a little beside.
+bool same_transient(const AudioClip& clip, std::size_t a, std::size_t b)
+{
+    return (a > b ? a - b : b - a) <= clip.audio->sample_rate() / 500;
+}
+
+auto same_as(const AudioClip& clip, std::size_t frame)
+{
+    return [&clip, frame](std::size_t other) { return same_transient(clip, frame, other); };
+}
+
+// `frame` as the clip counts, as one of the file.
+std::size_t transient_in_file(const AudioClip& clip, std::size_t frame)
+{
+    if (!clip.audio || frame >= clip.audio->frames()) {
+        throw std::invalid_argument("There is no audio there");
+    }
+    return std::min(turned(clip, frame), clip.audio->frames() - 1);
+}
+
+} // namespace
+
+std::vector<Transient> counted_transients(const AudioClip& clip)
+{
+    if (!clip.audio) {
+        return {};
+    }
+    std::vector<Transient> all;
+    if (clip.found_transients) {
+        for (const Transient& each : clip.found_transients->all()) {
+            if (each.strength_db >= weakest_transient_db(clip.transient_sensitivity)
+                && std::ranges::none_of(clip.removed_transients, same_as(clip, each.frame))
+                && std::ranges::none_of(clip.added_transients, same_as(clip, each.frame))) {
+                all.push_back(each);
+            }
+        }
+    }
+    for (const std::size_t frame : clip.added_transients) {
+        if (frame < clip.audio->frames()) {
+            all.push_back({.frame = frame, .strength_db = 0.0F});
+        }
+    }
+    for (Transient& each : all) {
+        each.frame = std::min(turned(clip, each.frame), clip.audio->frames() - 1);
+    }
+    std::ranges::sort(all, {}, &Transient::frame);
+    return all;
+}
+
+std::vector<std::size_t> transients_of(const AudioClip& clip)
+{
+    std::vector<std::size_t> frames;
+    for (const Transient& each : counted_transients(clip)) {
+        frames.push_back(each.frame);
+    }
+    return frames;
+}
+
+void Project::set_transient_sensitivity(ClipId id, double sensitivity)
+{
+    if (!(sensitivity >= 0.0 && sensitivity <= 1.0)) {
+        throw std::invalid_argument("The Sensitivity is from 0 to 100 %");
+    }
+    clip_in(id).transient_sensitivity = sensitivity;
+}
+
+void Project::add_transient(ClipId id, std::size_t frame)
+{
+    AudioClip& clip = clip_in(id);
+    const std::size_t in_file = transient_in_file(clip, frame);
+    std::erase_if(clip.removed_transients, same_as(clip, in_file));
+    if (std::ranges::none_of(transients_of(clip), same_as(clip, frame))) {
+        clip.added_transients.push_back(in_file);
+        std::ranges::sort(clip.added_transients);
+    }
+}
+
+void Project::remove_transient(ClipId id, std::size_t frame)
+{
+    AudioClip& clip = clip_in(id);
+    const std::size_t in_file = transient_in_file(clip, frame);
+    if (std::ranges::none_of(transients_of(clip), same_as(clip, frame))) {
+        throw std::invalid_argument("There is no transient there");
+    }
+    std::erase_if(clip.added_transients, same_as(clip, in_file));
+    // One of those found may be there too, also one that counts at another Sensitivity.
+    if (clip.found_transients) {
+        for (const Transient& found : clip.found_transients->all()) {
+            if (same_transient(clip, found.frame, in_file)
+                && std::ranges::none_of(clip.removed_transients, same_as(clip, found.frame))) {
+                clip.removed_transients.push_back(found.frame);
+            }
+        }
+    }
+    std::ranges::sort(clip.removed_transients);
+}
+
+void Project::move_transient(ClipId id, std::size_t from, std::size_t to)
+{
+    (void)transient_in_file(clip_in(id), to); // before anything changes
+    remove_transient(id, from);
+    AudioClip& clip = clip_in(id);
+    const std::size_t in_file = transient_in_file(clip, to);
+    // Exactly there, also right beside where one was found.
+    if (std::ranges::none_of(transients_of(clip), same_as(clip, to))) {
+        clip.added_transients.push_back(in_file);
+        std::ranges::sort(clip.added_transients);
+    }
+}
+
 void Project::place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy)
 {
     place_notes(midi_clip_in(id).notes, placements, copy);
@@ -4693,6 +5086,7 @@ bool Project::let_go_of_unreadable()
                                            + sound->source()->why()};
         clip.audio.reset();
         clip.overview.reset();
+        clip.found_transients.reset();
         any = true;
     });
     return any;
@@ -4703,18 +5097,22 @@ void Project::load_media(AudioClip& clip)
     if (const AudioClip* shared = loaded(clip.file)) {
         clip.audio = shared->audio;
         clip.overview = shared->overview;
+        clip.found_transients = shared->found_transients;
         return;
     }
     // An absolute path (a file referenced in place, PRJ-4) replaces the
     // folder.
     const std::filesystem::path file = folder_ / clip.file;
     auto audio = sound_opener()(file);
-    clip.overview = start_overview(file, audio);
+    Analysis analysis = start_analysis(file, audio);
+    clip.overview = std::move(analysis.overview);
+    clip.found_transients = std::move(analysis.transients);
     clip.audio = std::move(audio);
 }
 
-std::shared_ptr<const WaveformOverview>
-Project::start_overview(const std::filesystem::path& stored, const std::shared_ptr<const AudioData>& audio)
+Project::Analysis Project::start_analysis(const std::filesystem::path& stored,
+                                          const std::shared_ptr<const AudioData>& audio,
+                                          std::optional<std::vector<Transient>> transients)
 {
     (void)cache();
     if (!services_.worker) {
@@ -4744,7 +5142,41 @@ Project::start_overview(const std::filesystem::path& stored, const std::shared_p
             }
         }
     });
-    return overview;
+    // After it, as it takes longer and is wanted later.
+    auto found = std::make_shared<FoundTransients>();
+    if (transients) {
+        found->set(std::move(*transients));
+    }
+    services_.worker->post([cache = services_.cache, found,
+                            weak = std::weak_ptr<const AudioData>(audio), stored] {
+        std::string hash;
+        try {
+            hash = cache->known_hash(stored);
+            if (found->complete()) {
+                cache->store_transients(hash, *found);
+                return;
+            }
+            if (cache->load_transients(hash, *found)) {
+                return;
+            }
+        } catch (const std::exception&) {
+            hash.clear(); // look for them without the cache
+        }
+        try {
+            if (const auto strong = weak.lock(); strong && !found->complete()) {
+                found->set(find_transients(*strong));
+                if (!hash.empty()) {
+                    cache->store_transients(hash, *found);
+                }
+            }
+        } catch (const std::exception&) {
+            // The file cannot be read: its clips say so where it matters.
+        }
+        if (!found->complete()) {
+            found->set({}); // nobody waits for them in vain
+        }
+    });
+    return {.overview = std::move(overview), .transients = std::move(found)};
 }
 
 // ---- Undo (PRJ-30) ----------------------------------------------------------

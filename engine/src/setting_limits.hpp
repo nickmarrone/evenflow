@@ -39,6 +39,13 @@ public:
         }
     }
 
+    void table(std::string_view key, const std::optional<std::string>& name) const
+    {
+        if (name && name->empty()) {
+            refuse_(key, quoted(key) + " must name a pitch table, or none");
+        }
+    }
+
     void number(std::string_view key, double value) const
     {
         if (!std::isfinite(value)) {

@@ -75,6 +75,7 @@ void Engine::prepare(const AudioFormat& format)
     rest_inputs_.assign(format.input_channels, nullptr);
     heard_inputs_.assign(format.input_channels, nullptr);
     round_trip_test_.reset();
+    oscillator_link_.reset();
     rest_midi_in_.assign(format.midi_input_ports, MidiBuffer{});
     rest_midi_out_.assign(format.midi_output_ports, MidiBuffer{});
     rest_midi_inputs_.clear();
@@ -232,6 +233,7 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
             process_block(block);
         }
     }
+    oscillator_link_.process(block, rests || std::exchange(silenced_, false));
     sounds_->write(block.inputs, device_frame_, block.frames, device_lost_some_, device_lost_,
                    fade_frames_);
     if (RenderGraph* const graph = graphs_.playing()) {
@@ -283,6 +285,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
     if (silences) {
         transport_.stop_at_once();
+        silenced_ = true;
     }
     if (jump_is_ready()) {
         transport_.jump_now();
@@ -897,6 +900,7 @@ void Engine::release() noexcept
 {
     closed_.store(false, std::memory_order_release);
     released_.store(true, std::memory_order_seq_cst);
+    oscillator_link_.end();
 }
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
@@ -958,6 +962,11 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
         if (output.test_volts && !std::isfinite(*output.test_volts)) {
             throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
         }
+        if (!std::ranges::all_of(output.pitch_tables,
+                                 [](const PitchTable& table) { return is_valid(table); })) {
+            throw std::invalid_argument(
+                "Engine::set_outputs: a pitch table has a name and points that rise");
+        }
         if (output.name.empty()) {
             throw std::invalid_argument("Engine::set_outputs: a CV output has a name");
         }
@@ -969,6 +978,7 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
         }
     }
     require_channels(hardware, outputs, "Engine::set_outputs");
+    oscillator_link_.end(); // which may hold one that goes
     // Main first: until the graph compiled here plays, what is written to a CV
     // output covers Main, and Main has left the channels that become CV.
     main_outputs_.store(main, std::memory_order_relaxed);
@@ -1000,6 +1010,22 @@ bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
         return false;
     }
     return round_trip_test_.begin(output, input, static_cast<double>(device_rate_));
+}
+
+bool Engine::begin_oscillator_link(const std::vector<std::string>& outputs, std::uint32_t input)
+{
+    if (!prepared() || input >= rest_inputs_.size()) {
+        return false;
+    }
+    std::vector<CvOutput> held;
+    for (const std::string& name : outputs) {
+        const auto found = std::ranges::find(cv_outputs_, name, &CvOutput::name);
+        if (found == cv_outputs_.end()) {
+            return false;
+        }
+        held.push_back(*found);
+    }
+    return oscillator_link_.begin(std::move(held), input);
 }
 
 namespace {
@@ -1175,7 +1201,11 @@ bool Engine::cv_level_clipping(DeviceId device) const noexcept
 
 bool Engine::poll_plugins()
 {
-    if (!plugins_.collect_changes() || !compiled_project_) {
+    const bool changed = plugins_.collect_changes();
+    // The slices of clips whose transients have been found since.
+    const bool found = std::ranges::any_of(
+        awaited_, [](const auto& each) { return each->complete(); });
+    if (!compiled_project_ || (!changed && !found)) {
         return false;
     }
     compile(*compiled_project_);
@@ -1360,6 +1390,32 @@ void Engine::hold_starts(RenderGraph& graph)
     held_starts_ = std::move(starts); // what was held till now goes only then
 }
 
+void Engine::await_transients(const Project& project)
+{
+    awaited_.clear();
+    const auto look = [this](const AudioClip* clip) {
+        if (clip == nullptr || !clip->stretch || clip->stretch_mode != StretchMode::slices
+            || clip->slices.cut_at != CutAt::transients || !clip->found_transients) {
+            return;
+        }
+        // Offline, nothing is rendered without them (DSK-8 says the same of the sound).
+        while (waits_for_disk_ && !clip->found_transients->complete()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!clip->found_transients->complete()) {
+            awaited_.push_back(clip->found_transients);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        for (const Slot& slot : track.slots) {
+            look(slot.clip.audio());
+        }
+        for (const TimelineClip& placed : track.timeline) {
+            look(placed.clip.audio());
+        }
+    }
+}
+
 void Engine::compile(const Project& project)
 {
     for (Converted& entry : converted_) {
@@ -1369,6 +1425,7 @@ void Engine::compile(const Project& project)
         entry.used = false;
     }
     convert_clips(project);
+    await_transients(project);
     // Loads that finished since are in this graph.
     (void)plugins_.collect_changes();
     block_renderer_->set_plugin_wait(plugins_.hosting().wait);

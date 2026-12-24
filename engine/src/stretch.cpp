@@ -2,9 +2,12 @@
 
 #include <evenflow/engine/stretch.hpp>
 
+#include <evenflow/engine/beats.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -74,7 +77,67 @@ std::optional<FittedAnchors> fit_anchors_from_metadata(std::size_t frames,
     }
     return FittedAnchors{
         .anchors = {Anchor{.sample = 0, .tick = 0}, Anchor{.sample = frames, .tick = end_tick}},
-        .source_tempo = Tempo::from_bpm(bpm)};
+        .source_tempo = Tempo::from_bpm(bpm),
+        .from = TempoFrom::file};
+}
+
+std::optional<FittedAnchors> fit_anchors_from_transients(std::span<const Transient> transients,
+                                                         std::size_t heard, std::size_t frames,
+                                                         std::uint32_t sample_rate,
+                                                         Tempo project_tempo,
+                                                         const TimeSignature& signature)
+{
+    if (frames == 0 || sample_rate == 0) {
+        return std::nullopt;
+    }
+    constexpr double min_bpm = Tempo::min_hundredths_of_bpm / 100.0;
+    constexpr double max_bpm = Tempo::max_hundredths_of_bpm / 100.0;
+    const double quarters_per_bar = static_cast<double>(signature.ticks_per_bar())
+                                    / static_cast<double>(ticks_per_quarter_note);
+    const double seconds = static_cast<double>(frames) / static_cast<double>(sample_rate);
+    std::optional<FittedAnchors> loop;
+    double least = 0.0;
+    for (const int bars : heard == frames ? std::vector{1, 2, 4, 8, 16} : std::vector<int>{}) {
+        const double beats = bars * quarters_per_bar;
+        const double bpm = beats * 60.0 / seconds;
+        const double distance = std::abs(std::log(bpm / project_tempo.bpm()));
+        if (bpm < min_bpm || bpm > max_bpm || (loop && distance >= least)
+            || !fits_beats(transients, frames, sample_rate, beats)) {
+            continue;
+        }
+        least = distance;
+        loop = FittedAnchors{
+            .anchors = {Anchor{.sample = 0, .tick = 0},
+                        Anchor{.sample = frames,
+                               .tick = static_cast<Tick>(bars) * signature.ticks_per_bar()}},
+            .source_tempo = Tempo::from_bpm(bpm),
+            .from = TempoFrom::loop};
+    }
+    if (loop) {
+        return loop;
+    }
+    const auto found = find_tempo(transients, heard, sample_rate);
+    if (!found || found->bpm < min_bpm || found->bpm > max_bpm) {
+        return std::nullopt;
+    }
+    // Whole bars back from the first beat, as far as the file goes: an intro without a beat
+    // belongs to the music too.
+    const double beat = 60.0 / found->bpm * sample_rate;
+    const double bar = beat * quarters_per_bar;
+    const double downbeat = found->first_beat - std::floor(found->first_beat / bar) * bar;
+    const double beats = std::floor((static_cast<double>(frames) - downbeat) / beat);
+    if (beats < 1.0) {
+        return std::nullopt;
+    }
+    return FittedAnchors{
+        .anchors = {Anchor{.sample = static_cast<std::size_t>(std::llround(downbeat)), .tick = 0},
+                    Anchor{.sample = std::min(
+                               static_cast<std::size_t>(std::llround(downbeat + beats * beat)),
+                               frames),
+                           .tick = static_cast<Tick>(beats) * ticks_per_quarter_note}},
+        .source_tempo = Tempo::from_bpm(found->bpm),
+        .from = TempoFrom::transients,
+        .sure = found->sure};
 }
 
 bool valid_anchors(std::span<const Anchor> anchors, std::size_t frames) noexcept

@@ -34,6 +34,7 @@ namespace evenflow::app {
 struct CvOutputChoice {
     std::string name;
     double span_volts = engine::default_cv_span_volts;
+    std::vector<std::string> pitch_tables = {}; // the names of those made for it (TUN-10)
     friend bool operator==(const CvOutputChoice&, const CvOutputChoice&) = default;
 };
 
@@ -166,6 +167,11 @@ public:
         CvOutputView pitch;
         CvOutputView gate;
         CvOutputView velocity;
+        // The pitch table it uses (TUN-10), whether the pitch output has it now, and those
+        // there are to choose from.
+        std::optional<std::string> table = {};
+        bool table_found = true;
+        std::vector<std::string> tables = {};
         // Mappings add to its pitch (CV-17); its now is what they add, in
         // semitones, once the engine has played them.
         ControlModulation pitch_modulation = {};
@@ -439,6 +445,17 @@ public:
     std::string set_pitch_gate_output(const Target& target, std::size_t voice,
                                       PitchGateOutput which,
                                       const std::optional<std::string>& output);
+    // Has a voice use a pitch table of its pitch output, or none (TUN-10).
+    std::string set_pitch_table(const Target& target, std::size_t voice,
+                                const std::optional<std::string>& table)
+    {
+        return set_pitch_tables(target, {{voice, table}});
+    }
+    // The same for several, in one step.
+    using VoiceTable = std::pair<std::size_t, std::optional<std::string>>;
+    std::string set_pitch_tables(const Target& target, const std::vector<VoiceTable>& tables);
+    // The device itself as the Project has it, for the tuner (TUN-1); none once it is gone.
+    [[nodiscard]] std::optional<engine::PitchGateDevice> pitch_gate(const Target& target) const;
     // Gives the device this many voices, 1 to 16 (CV-10). Voices added send
     // nothing until their outputs are chosen; fewer takes the last ones away.
     std::string set_pitch_gate_voices(const Target& target, std::size_t count);

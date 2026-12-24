@@ -187,6 +187,8 @@ struct PitchGateNode final : SourceFeed {
     PitchGateDevice settings;
     // One for each voice, in voice order.
     std::vector<VoiceLines> lines;
+    // What puts its pitch in tune (TUN-8); without points, nothing does.
+    std::vector<PitchTable> tables;
     std::vector<Rendered> rendered;
     // Each voice's held notes, gate and retrigger countdown: what this node is
     // doing, which the track's device in the next graph takes over. Not a plain
@@ -551,9 +553,9 @@ struct SelectedAudio {
 };
 using AudioSelector = std::function<SelectedAudio(const AudioClip&)>;
 
-// Gives the stretchers of a track that holds a clip in High quality (AUD-30),
+// Gives the stretchers of a track that holds a clip in Smooth (AUD-30),
 // the same for the track and pitch setting (AUD-43) in every graph; or null, and the clip plays with
-// Repitch.
+// Tape.
 using StretcherSelector =
     std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
@@ -699,9 +701,9 @@ public:
     // port's position in its list being its index (TRK-10, TRK-12). The ports'
     // offsets are in frames at `sample_rate`.
     // Each track's plugins play the instances `resolve` gives (none: every
-    // plugin is missing), and an Audio Track's clips in High quality play
+    // plugin is missing), and an Audio Track's clips in Smooth play
     // through the stretchers `stretchers` gives for the track (none: they play
-    // with Repitch). A track whose output is a hardware output goes to the one of
+    // with Tape). A track whose output is a hardware output goes to the one of
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
     // those of `by_hand` though nothing drives them. A hardware input is likewise one of
     // `hardware_inputs`, or silent (TRK-32).
@@ -1172,7 +1174,7 @@ public:
 private:
     // Adds a voice's pitch to `volts` where a per-voice Source moves it (VOX-3): by the value
     // of the note it plays, among `voices`, which are its track's.
-    void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, double* volts,
+    void add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice, const PitchTable& table, double* volts,
                          std::size_t count) noexcept EVENFLOW_REALTIME;
     // A Stack's node, with its Layers' strips and empty chains for their devices.
     [[nodiscard]] StackNode stack_node(const StackDevice& device, double sample_rate);

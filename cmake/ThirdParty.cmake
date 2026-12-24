@@ -276,7 +276,7 @@ if(APPLE)
 endif()
 target_link_libraries(evenflow_third_party_rubberband PRIVATE evenflow::kernels)
 # Debug builds optimise it too: without, tests that play minutes of audio in
-# High quality take minutes.
+# Smooth take minutes.
 if(NOT MSVC)
     target_compile_options(evenflow_third_party_rubberband PRIVATE $<$<CONFIG:Debug>:-O2>)
 endif()

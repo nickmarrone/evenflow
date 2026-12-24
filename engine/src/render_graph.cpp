@@ -2,6 +2,8 @@
 
 #include "render_graph.hpp"
 
+#include "slice_voice.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <span>
@@ -1568,7 +1570,7 @@ void ClockNode::render_pulses(const TransportBlock& transport, std::size_t first
 }
 
 void RenderGraph::add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rendered& voice,
-                                  double* volts, std::size_t count) noexcept EVENFLOW_REALTIME
+                                  const PitchTable& table, double* volts, std::size_t count) noexcept EVENFLOW_REALTIME
 {
     const std::uint64_t track = voices.track();
     double added = 0.0;
@@ -1587,7 +1589,8 @@ void RenderGraph::add_voice_pitch(const NoteVoices& voices, PitchGateNode::Rende
                                    VoicePitchDestination::max_semitones);
             }
         }
-        volts[n] += voice.pitch_volts[n] + added / 12.0;
+        const double asked = voice.pitch_volts[n] + added / 12.0;
+        volts[n] += asked + table.added_at(asked);
     }
     destinations_.show(voice.added_pitch, added);
 }
@@ -1633,11 +1636,13 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                 PitchGateNode::Rendered& voice = node.rendered[v];
                 if (double* const volts = scratch(lines.pitch)) {
                     if (destinations_.hears_voices(voice.added_pitch)) {
-                        add_voice_pitch(track.playing.voices, voice, volts, count);
+                        add_voice_pitch(track.playing.voices, voice, node.tables[v], volts,
+                                        count);
                     } else {
                         const DestinationBlock added = destinations_.at(voice.added_pitch);
                         for (std::size_t n = 0; n < count; ++n) {
-                            volts[n] += voice.pitch_volts[n] + added.at(n) / 12.0;
+                            const double asked = voice.pitch_volts[n] + added.at(n) / 12.0;
+                            volts[n] += asked + node.tables[v].added_at(asked);
                         }
                     }
                 }
@@ -2097,6 +2102,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 pitch_gate.lines.push_back({.pitch = dynamic_line_of(voice.pitch),
                                             .gate = dynamic_line_of(voice.gate),
                                             .velocity = dynamic_line_of(voice.velocity)});
+                PitchTable& table = pitch_gate.tables.emplace_back();
+                if (const std::ptrdiff_t line = pitch_gate.lines.back().pitch;
+                    line != PitchGateNode::no_line && voice.pitch_table) {
+                    const auto& all = cv_outputs[static_cast<std::size_t>(line)].pitch_tables;
+                    const auto found =
+                        std::ranges::find(all, *voice.pitch_table, &PitchTable::name);
+                    if (found != all.end()) {
+                        table = *found;
+                    }
+                }
                 const std::size_t v = pitch_gate.rendered.size();
                 const auto source = [&](VoiceOutput output) {
                     const VoiceSource from{.device = device.id, .voice = v, .output = output};
@@ -2258,7 +2273,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 const Tick loop_start = clip.loop_start.value_or(clip.start_tick);
                 const Tick loop_length = clip.loop_length.value_or(end - loop_start);
                 const bool loops = clip.loop && loop_length > 0;
-                plan = std::make_shared<const StretchPlan>(StretchPlan{
+                const double frame_scale = static_cast<double>(played.sample_rate())
+                                           / static_cast<double>(clip.audio->sample_rate());
+                StretchPlan made{
                     .stretchers = clip.stretch_mode == StretchMode::high_quality && stretchers
                                       ? stretchers(track.id,
                                                    {.scale = clip.sounding_pitch_scale(),
@@ -2267,8 +2284,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                                         && clip.preserve_formants})
                                       : nullptr,
                     .map = AnchorMap(clip.anchors,
-                                     static_cast<double>(played.sample_rate())
-                                         / static_cast<double>(clip.audio->sample_rate()),
+                                     frame_scale,
                                      frames_per_tick(played.sample_rate(), clip.source_tempo),
                                      played.sample_rate()),
                     .start_tick = static_cast<double>(clip.start_tick),
@@ -2276,7 +2292,12 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .loop = loops,
                     .loop_start_tick = static_cast<double>(loop_start),
                     .loop_end_tick = static_cast<double>(loop_start + loop_length),
-                    .pitch_scale = clip.sounding_pitch_scale()});
+                    .pitch_scale = clip.sounding_pitch_scale()};
+                if (clip.stretch_mode == StretchMode::slices && made.start_tick < made.end_tick) {
+                    made.slices = std::make_shared<const SlicePlan>(
+                        slice(clip, made, frame_scale, played.frames(), played.sample_rate()));
+                }
+                plan = std::make_shared<const StretchPlan>(std::move(made));
             }
             return AudioClipNode{.audio = audio,
                                  .turned = turned,

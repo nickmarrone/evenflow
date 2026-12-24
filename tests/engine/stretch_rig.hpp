@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// A track of clips in High quality, played below the engine's surface, where a test
+// A track of clips in Smooth, played below the engine's surface, where a test
 // can count what their stretchers are fed and when.
 
 #include "../../engine/src/track_player.hpp"

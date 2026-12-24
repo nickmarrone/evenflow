@@ -28,7 +28,7 @@ At the right, beside **Settings...**, it says what Evenflow plays through.
 **Dropouts** in the status bar counts them. They mean that the computer did not finish in time.
 
 - Make the buffer larger. With PipeWire, for example: `pw-metadata -n settings 0 clock.force-quantum 512` (0 goes back to normal). With ALSA, set the buffer size in **Settings... > Audio**.
-- Set **Stretch** to *Repitch*, or off, for clips where you do not hear the difference.
+- Set **Stretch** to *Tape*, or off, for clips where you do not hear the difference.
 - Close other programs, and switch off plugins that you do not need.
 
 Make sure that you run the `release` build. A `debug` build is many times slower.

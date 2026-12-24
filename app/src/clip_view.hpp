@@ -120,6 +120,22 @@ private:
         };
         std::optional<Drag> drag_;
         std::optional<double> selects_from_; // while the mouse selects
+        std::vector<ClipModel::View::Transient> transients_;
+        std::vector<double> cuts_;
+        // Where a click is: at a transient near it, unless Alt is held (AUD-59).
+        [[nodiscard]] double snapped(const juce::MouseEvent& event) const;
+        // Of the slice from cuts_[n] on.
+        [[nodiscard]] juce::Rectangle<int> slice_area(std::size_t n) const;
+        template <class Marks>
+        [[nodiscard]] std::optional<std::size_t> mark_at(const Marks& marks, int x) const;
+        // The one whose mark is within a few pixels of `x`, if any.
+        [[nodiscard]] std::optional<std::size_t> transient_at(int x) const;
+        struct TransientDrag {
+            std::size_t index = 0;
+            Gesture gesture;
+            ClipModel::Target target;
+        };
+        std::optional<TransientDrag> transient_drag_;
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
         bool reversed_ = false; // the overview is the file's, from its start
@@ -194,7 +210,14 @@ private:
     [[nodiscard]] juce::Rectangle<int> message_area() const;
     // The menu of the waveform at `position` (0 to 1) of the file, with the
     // Anchor `at` under the pointer, if any.
-    void show_anchor_menu(double position, std::optional<std::size_t> at);
+    // `anchor` and `transient`: those that are there.
+    // The commands that find its tempo (AUD-57, AUD-58).
+    // The part selected, or the whole clip.
+    [[nodiscard]] ClipModel::Part part_or_all() const;
+    void add_tempo_items(juce::PopupMenu& menu);
+    [[nodiscard]] juce::Rectangle<int> tempo_from_area() const;
+    void show_wave_menu(double position, std::optional<std::size_t> anchor,
+                        std::optional<std::size_t> transient);
     void show_menu(juce::PopupMenu& menu, juce::Component& under);
 
     ClipModel& model_;
@@ -222,10 +245,15 @@ private:
     juce::ToggleButton stretch_;
     ChoiceBox mode_;
     TextField tempo_{"Tempo"};
+    // In Slices (AUD-62, AUD-63).
+    ChoiceBox cut_at_;
+    NamedRow cut_at_row_{"Cut at", cut_at_};
+    TextField slice_length_{"Length"};
+    juce::ToggleButton fill_{"Fill"};
     juce::TextButton halve_{"/2"};
     juce::TextButton double_{"x2"};
     juce::TextButton fit_{"Fit to bars"};
-    // Pitch (AUD-43): only a stretched clip in High quality has them.
+    // Pitch (AUD-43): only a stretched clip in Smooth or Slices has them.
     juce::ToggleButton formants_{"Formants"};
     ControlCell transpose_{"Transpose", ClipModel::transpose_control()};
     ControlCell detune_{"Detune", ClipModel::detune_control()};
@@ -256,6 +284,13 @@ private:
     juce::TextButton add_anchor_{"Add Anchor here"};
     juce::TextButton downbeat_{"Set downbeat here"};
     juce::TextButton delete_anchor_{"Delete Anchor"};
+    juce::TextButton anchors_on_all_{"Anchors on all"};
+    // How Quantize is set stays so from clip to clip.
+    juce::TextButton quantize_{"Quantize"};
+    ChoiceBox quantize_step_;
+    TypingLabel quantize_strength_;
+    double strength_ = 1.0;
+    ControlCell sensitivity_{"Sensitivity", ClipModel::sensitivity_control()};
     Waveform waveform_;
     // For a clip that is offline (AUD-50); in place of the waveform.
     juce::TextButton link_file_{"Link file..."};

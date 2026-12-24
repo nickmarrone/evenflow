@@ -5,6 +5,7 @@
 //                          of each channel in turn as 32-bit floats
 //   overview/<hash>.peaks  "EVOV" 1, channels, peak count, then each channel's
 //                          peaks as min, max floats
+//   transients/<hash>.hits "EVTR" 1, count, then a frame and a strength for each
 // Numbers are little-endian 32- or 64-bit; the float samples are stored as
 // they are in memory on a little-endian machine.
 
@@ -44,7 +45,11 @@ static_assert(std::endian::native == std::endian::little,
 
 constexpr std::array<char, 4> decoded_magic{'E', 'V', 'D', 'C'};
 constexpr std::array<char, 4> overview_magic{'E', 'V', 'O', 'V'};
+constexpr std::array<char, 4> transients_magic{'E', 'V', 'T', 'R'};
 constexpr std::uint32_t entry_version = 1;
+// Raised when find_transients() finds others than before.
+constexpr std::uint32_t transients_version = 1;
+constexpr std::size_t transient_size = sizeof(std::uint64_t) + sizeof(float);
 
 std::string environment(const char* name)
 {
@@ -269,6 +274,11 @@ std::optional<AudioFileKind> kind_of(const fs::path& file)
     return detect_audio_file_kind(std::span(head).first(static_cast<std::size_t>(in.gcount())));
 }
 
+fs::path transients_path(const fs::path& folder, const std::string& hash)
+{
+    return folder / "transients" / (hash + ".hits");
+}
+
 fs::path overview_path(const fs::path& folder, const std::string& hash)
 {
     return folder / "overview" / (hash + ".peaks");
@@ -330,8 +340,10 @@ std::string DecodeCache::known_hash(const fs::path& file) const
     if (trouble) {
         return content_hash(file); // which says what is wrong
     }
+    // libc++ counts in 128 bits, of which it needs 64 for some centuries yet.
+    const auto time = static_cast<long long>(changed.time_since_epoch().count());
     const std::string about = utf8(whole) + '\n' + std::to_string(size) + '\n'
-                              + std::to_string(changed.time_since_epoch().count());
+                              + std::to_string(time);
     const fs::path entry =
         folder_ / "known"
         / detail::sha256_hex(std::vector<std::uint8_t>(about.begin(), about.end()));
@@ -426,6 +438,49 @@ bool DecodeCache::load_overview(const std::string& hash, WaveformOverview& overv
         return false;
     }
     return overview.restore(peaks);
+}
+
+bool DecodeCache::load_transients(const std::string& hash, FoundTransients& transients) const
+{
+    const std::vector<std::uint8_t> bytes = read_entry(transients_path(folder_, hash));
+    Reader r(bytes);
+    std::uint32_t version = 0;
+    std::uint64_t count = 0;
+    if (!r.tag(transients_magic) || !r.u32(version) || version != transients_version
+        || !r.u64(count) || r.left() / transient_size != count || r.left() % transient_size != 0) {
+        return false;
+    }
+    std::vector<Transient> all(static_cast<std::size_t>(count));
+    for (Transient& each : all) {
+        std::uint64_t frame = 0;
+        if (!r.u64(frame) || !r.raw(&each.strength_db, sizeof each.strength_db)) {
+            return false;
+        }
+        each.frame = static_cast<std::size_t>(frame);
+    }
+    transients.set(std::move(all));
+    return true;
+}
+
+void DecodeCache::store_transients(const std::string& hash,
+                                   const FoundTransients& transients) const noexcept
+{
+    try {
+        if (!transients.complete()) {
+            return;
+        }
+        Writer w;
+        w.tag(transients_magic);
+        w.u32(transients_version);
+        w.u64(transients.all().size());
+        for (const Transient& each : transients.all()) {
+            w.u64(each.frame);
+            w.raw(&each.strength_db, sizeof each.strength_db);
+        }
+        (void)write_entry(transients_path(folder_, hash), w.bytes());
+    } catch (...) {
+        // The cache is best effort.
+    }
 }
 
 void DecodeCache::store_overview(const std::string& hash,

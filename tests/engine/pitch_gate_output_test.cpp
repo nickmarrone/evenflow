@@ -30,12 +30,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 using evenflow::engine::AudioFormat;
 using evenflow::engine::ClipId;
 using evenflow::engine::CvLevelDevice;
+using evenflow::engine::CvOutput;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::LoopbackDevice;
@@ -46,6 +48,7 @@ using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::PitchGateDevice;
 using evenflow::engine::PitchGateVoiceOutputs;
+using evenflow::engine::PitchTable;
 using evenflow::engine::Problem;
 using evenflow::engine::ProblemKind;
 using evenflow::engine::Project;
@@ -737,6 +740,121 @@ TEST_CASE("Acceptance scenario 58: a clip bends the pitch, and has the bend from
     }
     CHECK(rig.all(pitch_channel, 1'000 - from, 2'000 - from, sample(4.0 / 12.0 + 1.0)));
     CHECK(rig.all(pitch_channel, 2'000 - from, 2'900 - from, sample(4.0 / 12.0 - 0.5)));
+}
+
+namespace {
+
+// An oscillator that is off by an offset, a scale and a bow: the octaves above its lowest C
+// that it plays at a voltage.
+double octaves_at(double volts)
+{
+    return 0.03 + 0.985 * volts - 0.006 * volts * volts;
+}
+
+void use_table(Rig& rig, const std::string& table)
+{
+    std::vector<PitchGateVoiceOutputs> voices =
+        rig.project.track(rig.track).pitch_gate()->voices;
+    voices[0].pitch_table = table;
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::voices, voices);
+}
+
+// The table that puts it right, at every third semitone of `octaves` either way.
+PitchTable table_for_it(const std::string& name, int octaves)
+{
+    PitchTable table{.name = name, .points = {}};
+    for (int step = -4 * octaves; step <= 4 * octaves; ++step) {
+        const double wanted = step / 4.0;
+        double volts = wanted;
+        for (int turn = 0; turn < 50; ++turn) {
+            volts += wanted - octaves_at(volts);
+        }
+        table.points.push_back({wanted, volts - wanted});
+    }
+    return table;
+}
+
+} // namespace
+
+TEST_CASE("A pitch table goes straight between its notes, and holds beyond them", "[engine][TUN-8]")
+{
+    const PitchTable table{.name = "Osc", .points = {{-1.0, 0.1}, {0.0, 0.0}, {2.0, -0.4}}};
+    CHECK(is_valid(table));
+    CHECK(table.added_at(-1.0) == 0.1);
+    CHECK(std::abs(table.added_at(-0.25) - 0.025) < 1e-12);
+    CHECK(table.added_at(0.0) == 0.0);
+    CHECK(std::abs(table.added_at(0.5) + 0.1) < 1e-12);
+    CHECK(table.added_at(2.0) == -0.4);
+    CHECK(table.added_at(5.0) == -0.4);
+    CHECK(table.added_at(-5.0) == 0.1);
+
+    CHECK_FALSE(is_valid(PitchTable{.name = "", .points = table.points}));
+    CHECK_FALSE(is_valid(PitchTable{.name = "One", .points = {{0.0, 0.0}}}));
+    CHECK_FALSE(is_valid(PitchTable{.name = "Twice", .points = {{0.0, 0.0}, {0.0, 0.1}}}));
+}
+
+TEST_CASE("A glide through a pitch table is in tune with the oscillator all the way",
+          "[engine][TUN-8][CV-35]")
+{
+    // What was asked for, without the table, and what is sent with it.
+    const bool calibrated = GENERATE(false, true);
+    CAPTURE(calibrated);
+    const evenflow::engine::CvCalibration calibration =
+        calibrated ? evenflow::engine::CvCalibration{0.2, 0.9} : evenflow::engine::CvCalibration{};
+    constexpr std::size_t frames = 24'000;
+    const auto played = [&](bool tabled) {
+        Rig rig;
+        CvOutput output{"Pitch", 2, 10.0, calibration};
+        output.pitch_tables = {table_for_it("Other", 1), table_for_it("Osc", 3)};
+        rig.engine.set_cv_outputs({output});
+        rig.clip({note(60, 0, frames)});
+        set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 24.0);
+        set_pitch_gate(rig.project, rig.track, &PitchGateDevice::transpose, 5);
+        if (tabled) {
+            use_table(rig, "Osc");
+        }
+        rig.project.set_controller_curve(
+            rig.clip_, {},
+            {{.tick = 0, .value = -8'000.0}, {.tick = tick_at(frames), .value = 8'000.0}});
+        rig.launch();
+        rig.run(frames);
+        std::vector<double> volts;
+        for (std::size_t n = 0; n < frames; ++n) {
+            volts.push_back(calibration.offset_volts
+                            + calibration.gain * 10.0
+                                  * static_cast<double>(rig.tap.output(pitch_channel, n)));
+        }
+        return volts;
+    };
+    const std::vector<double> asked = played(false);
+    const std::vector<double> sent = played(true);
+    REQUIRE(asked.back() - asked.front() > 3.0);
+    double most_cents = 0.0;
+    double most_without = 0.0;
+    for (std::size_t n = 0; n < frames; ++n) {
+        most_cents = std::max(most_cents, 1'200.0 * std::abs(octaves_at(sent[n]) - asked[n]));
+        most_without = std::max(most_without, 1'200.0 * std::abs(octaves_at(asked[n]) - asked[n]));
+    }
+    CHECK(most_without > 30.0);
+    CHECK(most_cents < 1.0);
+}
+
+TEST_CASE("Without its pitch table a voice plays at 1 V per octave", "[engine][TUN-10]")
+{
+    Rig rig;
+    CvOutput output{"Pitch", 2, 10.0};
+    output.pitch_tables = {{.name = "Osc", .points = {{0.0, 0.5}, {1.0, 0.5}}}};
+    rig.engine.set_cv_outputs({output});
+    const std::string table = GENERATE("Osc", "Elsewhere");
+    CAPTURE(table);
+    use_table(rig, table);
+    rig.clip({note(72, 0, 1'000)});
+    rig.launch();
+    rig.run(1'000);
+    CHECK(rig.all(pitch_channel, 0, 1'000, sample(table == "Osc" ? 1.5 : 1.0)));
+
+    output.pitch_tables = {{.name = "One", .points = {{0.0, 0.0}}}};
+    CHECK_THROWS_AS(rig.engine.set_cv_outputs({output}), std::invalid_argument);
 }
 
 TEST_CASE("The pedal holds a gate until both the key and the pedal are up", "[engine][MID-42]")

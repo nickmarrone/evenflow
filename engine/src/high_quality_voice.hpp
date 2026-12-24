@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// Stretched voices in High quality (AUD-30): the clip's audio goes through a
+// Stretched voices in Smooth (AUD-30): the clip's audio goes through a
 // StretchEngine in the order the Anchors and the loop play it, and the engine's
 // output is what the track hears.
 

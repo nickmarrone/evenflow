@@ -25,7 +25,7 @@ using evenflow::engine::StretchMode;
 using evenflow::test::TempFolder;
 using Catch::Matchers::ContainsSubstring;
 
-TEST_CASE("New clips start in High quality unless the user chose otherwise", "[app][AUD-31]")
+TEST_CASE("New clips start in Smooth unless the user chose otherwise", "[app][AUD-31]")
 {
     const AppPreferences preferences;
     CHECK(preferences.default_stretch_mode == StretchMode::high_quality);

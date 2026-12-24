@@ -65,7 +65,7 @@ struct PitchSetting {
     friend constexpr bool operator==(const PitchSetting&, const PitchSetting&) noexcept = default;
 };
 
-// Rubber Band in real-time mode (AUD-30's High quality), moving the pitch as
+// Rubber Band in real-time mode (AUD-30's Smooth), moving the pitch as
 // `pitch` says. UI thread; allocates, and for a pitch other than 1 readies
 // everything its audio-thread calls will need.
 [[nodiscard]] std::unique_ptr<StretchEngine> make_rubber_band_engine(std::uint32_t sample_rate,

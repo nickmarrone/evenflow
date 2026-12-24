@@ -284,6 +284,11 @@ TEST_CASE("Listen rests while Main is recorded", "[app][TAKE-8][TRK-33]")
     CHECK(rig.takes.listens(rig.track, 2));
     // Stopping the transport ended the recording.
     rig.bench.run_until([&] { return !rig.bench.engine.records_main(); });
+    // What was recorded is then on that track, and sounds too.
+    rig.bench.run_until([&] { return !rig.bench.clips(whole).empty(); });
+    CHECK(rig.bench.session->editor()
+              .edit("Mute", [&] { rig.project().set_track_mute(whole, true); })
+              .empty());
     CHECK(near(rig.level_at(beat), 0.3F));
 }
 

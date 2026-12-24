@@ -7,6 +7,7 @@
 #include "../engine/wav_writer.hpp"
 #include "vcv_rig.hpp"
 
+#include <evenflow/app/voice_tuner.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -23,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -194,6 +196,66 @@ TEST_CASE("A calibrated chord plays in tune in Rack, with its gates on the audio
             INFO("note " << chord[n] << ": " << heard[n] << " Hz, for " << expected << " Hz, "
                          << cents_between(heard[n], expected) << " cents off");
             CHECK(std::fabs(cents_between(heard[n], expected)) < 1.0);
+        }
+        CHECK(rig.rack.stop());
+    } catch (const Unavailable& reason) {
+        SKIP(reason.what());
+    }
+}
+
+// The same patch, whose outputs and oscillators are off by more than a semitone at the
+// ends, tuned without calibrating anything (CV-35).
+TEST_CASE("Rack's oscillators are tuned to within 2 cents over their range",
+          "[vcv][tuner][TEST-3][TEST-22][TUN-9][CV-35][acceptance][scenario-57]")
+{
+    constexpr std::array<double, 4> gains{0.97, 0.985, 0.94, 0.99};
+    constexpr std::array<double, 4> offsets{0.05, -0.03, 0.12, -0.08};
+    try {
+        Rig rig("calibrated_chord.json", 16);
+        engine::Engine& engine = rig.app.engine();
+        engine::PitchGateDevice device;
+        device.voices.clear();
+        std::vector<engine::CvOutput> outputs;
+        for (std::uint32_t v = 0; v < gains.size(); ++v) {
+            const std::string number = std::to_string(v + 1);
+            device.voices.push_back({.pitch = "Pitch " + number, .gate = "Gate " + number});
+            outputs.emplace_back("Pitch " + number, 2 + v);
+            outputs.emplace_back("Gate " + number, 6 + v);
+        }
+        engine.set_cv_outputs(outputs);
+        // Each oscillator comes back on an input of its own.
+        for (std::uint32_t v = 0; v < gains.size(); ++v) {
+            INFO("voice " << v + 1);
+            using Tuner = evenflow::app::VoiceTuner;
+            Tuner tuner(engine, device,
+                        {.voices = {v},
+                         .input = v,
+                         .lowest = 36,
+                         .highest = 84,
+                         .round_trip_frames = 4'096});
+            const auto until = std::chrono::steady_clock::now() + seconds(60);
+            while (tuner.step() != Tuner::Step::done && tuner.step() != Tuner::Step::trouble
+                   && tuner.step() != Tuner::Step::stopped
+                   && std::chrono::steady_clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+                (void)tuner.poll();
+                if (tuner.step() == Tuner::Step::by_hand && tuner.heard()) {
+                    tuner.go_on();
+                }
+            }
+            INFO("trouble " << static_cast<int>(tuner.trouble()) << " at note " << tuner.note());
+            REQUIRE(tuner.step() == Tuner::Step::done);
+            const Tuner::Voice& voice = tuner.voices().at(0);
+            CHECK(voice.was_cents() > 30.0);
+            CHECK(voice.left_cents < 2.0);
+            const engine::PitchTable table = voice.table();
+            CHECK(table.points.size() == 17);
+            for (int note = 36; note <= 84; ++note) {
+                INFO("note " << note);
+                const double asked = (note - 60) / 12.0;
+                const double played = offsets[v] + gains[v] * (asked + table.added_at(asked));
+                CHECK(std::fabs(1'200.0 * (played - asked)) < 2.0);
+            }
         }
         CHECK(rig.rack.stop());
     } catch (const Unavailable& reason) {

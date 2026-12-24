@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -177,12 +178,12 @@ TEST_CASE("A clip's gain, pitch and Stretch mode are set",
     app.click(in_clip("Keep formants"));
     wait_on(app, in_clip("Keep formants"));
 
-    // Repitch has the tempo move the pitch, so there is no other way to.
-    choose_for(app, "choice:Stretch mode", "Repitch");
+    // Tape has the tempo move the pitch, so there is no other way to.
+    choose_for(app, "choice:Stretch mode", "Tape");
     for (const char* part : {"slider:Transpose", "slider:Detune", "Keep formants"}) {
         app.wait_until(in_clip(part), "is off", is_disabled);
     }
-    choose_for(app, "choice:Stretch mode", "High quality");
+    choose_for(app, "choice:Stretch mode", "Smooth");
     app.wait_until(in_clip("slider:Transpose"), "is on", is_enabled);
     app.click(in_clip("Stretch"));
     app.wait_until(in_clip("choice:Stretch mode"), "is off", is_disabled);
@@ -538,4 +539,132 @@ TEST_CASE("A part of the waveform is selected, and the clip cropped to it", "[ui
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "87.5 %");
     app.pick_from_menu({"Edit", "Undo Crop"});
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "100.0 %");
+}
+
+TEST_CASE("Transients are shown over the waveform, and added, dragged and deleted there",
+          "[ui][AUD-51][AUD-53][UI-149]")
+{
+    AppWindow app;
+    // Two seconds of a tone that is struck each half a second.
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_value(in_clip("editor:Name"), "struck");
+    const auto transient = [](int number) {
+        return Path{"component:Clip", "Waveform", "transient:Transient " + std::to_string(number)};
+    };
+    app.wait_for(transient(4));
+    app.keep_picture("clip-transients");
+    app.wait_value(transient(3), "50.0 %");
+    const Path from = in_clip("Tempo from");
+    app.wait_value(from, "Tempo: as a loop");
+    const Path sensitivity = in_clip("slider:Sensitivity");
+    CHECK(app.value(sensitivity) == "50%");
+    app.set(sensitivity, "0");
+    app.wait_gone(transient(3));
+    app.press("ctrl+z");
+    app.wait_for(transient(4));
+
+    const Part wave = app.part(waveform);
+    const auto x = [&](double position) {
+        return static_cast<int>(std::lround(position * wave.width));
+    };
+    const int top = app.part(transient(3)).y - wave.y + 4;
+    app.drag_at(waveform, {x(0.5), top}, {x(0.6), top});
+    app.wait_until(transient(3), "has moved", [](const Part& part) {
+        return part.value.starts_with("60.") || part.value.starts_with("59.");
+    });
+    app.press("ctrl+z");
+    app.wait_value(transient(3), "50.0 %");
+
+    app.right_click_at(waveform, {x(0.6), 100});
+    app.pick({"Add transient here"});
+    app.wait_for(transient(5));
+    app.right_click_at(waveform, {x(0.6), 100});
+    app.pick({"Delete transient"});
+    app.wait_gone(transient(5));
+}
+
+TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AUD-57][AUD-58]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav", 4); // fewer hits tell no beats
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    const Path from = in_clip("Tempo from");
+    app.wait_value(from, "Tempo: as a loop");
+    app.click(in_clip("button:Halve the tempo"));
+    app.wait_value(from, "Tempo: as set");
+    app.click(in_clip("Fit to bars"));
+    app.pick({"Find the tempo again"});
+    app.wait_value(from, "Tempo: as a loop");
+    app.wait_value(in_clip("editor:Source tempo"), "120.00");
+    app.wait_gone(anchor(4));
+    app.click(in_clip("Fit to bars"));
+    app.pick({"Follow the beats", "An Anchor on every beat"});
+    app.wait_for(anchor(4));
+}
+
+TEST_CASE("Anchors are set on the transients, and the hits quantized, from the bar over the "
+          "waveform", "[ui][AUD-59][AUD-60][UI-149]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_for(anchor(2));
+    // A place near a transient is at it, unless Alt is held.
+    const Part wave = app.part(waveform);
+    const int beside = wave.width / 2 + 5;
+    const Path place = in_clip("Place chosen");
+    app.click_at(waveform, {beside, 120});
+    app.wait_value(place, "No Anchor at 1.3.1");
+    app.click(in_clip("Anchors on all"));
+    app.wait_for(anchor(5));
+    app.press("ctrl+z");
+    app.wait_gone(anchor(5));
+
+    // One in between moves to the nearest sixteenth.
+    app.right_click_at(waveform, {static_cast<int>(std::lround(0.58 * wave.width)), 100});
+    app.pick({"Add transient here"});
+    app.choose(in_clip("choice:Quantize to"), "1/8");
+    app.enter(in_clip("editor:Quantize strength"), "100");
+    app.wait_value(in_clip("editor:Quantize strength"), "100 %");
+    app.click(in_clip("button:Quantize"));
+    app.wait_for(anchor(6));
+    app.keep_picture("clip-quantized");
+    app.click_at(waveform, {static_cast<int>(std::lround(0.58 * wave.width)), 120});
+    app.wait_until(place, "is on the step", [](const Part& part) {
+        return part.value == "Anchor 4 of 6, at 1.3.3";
+    });
+}
+
+TEST_CASE("A clip is cut into slices, which the waveform shows, and how they play is set",
+          "[ui][AUD-61][AUD-62][AUD-63][UI-149]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_for(anchor(2));
+    const auto slice = [](int n) {
+        Path path = waveform;
+        path.push_back("slice:Slice " + std::to_string(n));
+        return path;
+    };
+    CHECK_FALSE(app.shows(in_clip("editor:Slice length")));
+    app.choose(in_clip("choice:Stretch mode"), "Slices");
+    app.wait_for(slice(4));
+    CHECK_FALSE(app.shows(slice(5)));
+    app.keep_picture("clip-slices");
+    app.choose(in_clip("choice:Cut at"), "1/8");
+    app.wait_for(slice(8));
+    app.enter(in_clip("editor:Slice length"), "60");
+    app.wait_value(in_clip("editor:Slice length"), "60 %");
+    const Path fill = in_clip("toggle:Fill");
+    app.click(fill);
+    wait_off(app, fill);
+    // Another mode has none of it, and it is there again after.
+    app.choose(in_clip("choice:Stretch mode"), "Tape");
+    app.wait_gone(slice(1));
+    CHECK_FALSE(app.shows(fill));
+    app.choose(in_clip("choice:Stretch mode"), "Slices");
+    app.wait_for(slice(8));
+    app.wait_value(in_clip("editor:Slice length"), "60 %");
 }

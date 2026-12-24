@@ -31,6 +31,7 @@
 #include <optional>
 #include <vector>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -181,8 +182,10 @@ void save_project(const Project& project, const DurableObserver& observer = {},
 // `folder`. The plugins' state goes across as save_project() has it: written
 // from `states`, or, for a plugin with none to give, carried over from its
 // file in the old folder (or `states.folders`), which stays as it was.
+// The files `copied`, and nothing else, are in `folder` already (MediaCopies).
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer = {}, const PluginStateSource& states = {});
+                     const DurableObserver& observer = {}, const PluginStateSource& states = {},
+                     const std::set<std::filesystem::path>& copied = {});
 
 // Opens the Project in `folder`: reads its document with
 // read_project_document(). Throws ProjectFileError (or NewerProjectError) if

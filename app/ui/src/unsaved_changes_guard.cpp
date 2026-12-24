@@ -3,12 +3,17 @@
 #include <evenflow/app/unsaved_changes_guard.hpp>
 
 #include <exception>
+#include <filesystem>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace evenflow::app {
 
-UnsavedChangesGuard::UnsavedChangesGuard(ProjectSession& session, Prompts prompts)
-    : session_(session), prompts_(std::move(prompts))
+UnsavedChangesGuard::UnsavedChangesGuard(ProjectSession& session, Prompts prompts,
+                                         std::uintmax_t background_bytes, bool may_link)
+    : session_(session), prompts_(std::move(prompts)), background_bytes_(background_bytes),
+      may_link_(may_link)
 {
 }
 
@@ -111,6 +116,11 @@ void UnsavedChangesGuard::save_now(std::function<void(bool)> done)
         write(done);
         return;
     }
+    ask_folder(std::move(done));
+}
+
+void UnsavedChangesGuard::ask_folder(std::function<void(bool)> done)
+{
     // Save As: the folder comes from the user, who may cancel.
     prompts_.choose_folder([this, done = std::move(done)](
                                std::optional<std::filesystem::path> folder) {
@@ -118,15 +128,85 @@ void UnsavedChangesGuard::save_now(std::function<void(bool)> done)
             done(false);
             return;
         }
-        try {
-            session_.save_as(*folder);
-        } catch (const std::exception& error) {
-            prompts_.report_error(std::string("Could not save the Project: ") + error.what());
-            done(false);
-            return;
-        }
-        done(true);
+        save_into(*folder, done);
     });
+}
+
+bool UnsavedChangesGuard::save_as(std::function<void(bool saved)> done)
+{
+    if (waiting_) {
+        return false;
+    }
+    waiting_ = true;
+    ask_folder([this, done = std::move(done)](bool saved) {
+        waiting_ = false;
+        if (done) {
+            done(saved);
+        }
+    });
+    return true;
+}
+
+void UnsavedChangesGuard::save_into(const std::filesystem::path& folder,
+                                    const std::function<void(bool)>& done)
+{
+    session_.finish_recordings(); // so that no file still grows
+    std::vector<engine::MediaCopies::File> files = session_.files_to_save_as(folder);
+    std::uintmax_t bytes = 0;
+    std::erase_if(files, [&](const engine::MediaCopies::File& file) {
+        std::error_code trouble;
+        const std::uintmax_t size = std::filesystem::file_size(file.from, trouble);
+        if (trouble || (may_link_ && engine::can_link(file.from, folder))) {
+            return true;
+        }
+        bytes += size;
+        return false;
+    });
+    if (files.empty() || bytes < background_bytes_) {
+        write_into(folder, {}, done);
+        return;
+    }
+    try {
+        saving_ = std::make_unique<Saving>(Saving{
+            folder, done, std::make_unique<const engine::MediaCopies>(std::move(files), folder)});
+    } catch (const std::exception& error) {
+        prompts_.report_error(std::string("Could not save the Project: ") + error.what());
+        done(false);
+    }
+}
+
+void UnsavedChangesGuard::write_into(const std::filesystem::path& folder,
+                                     const std::set<std::filesystem::path>& copied,
+                                     const std::function<void(bool)>& done)
+{
+    try {
+        session_.save_as(folder, copied);
+    } catch (const std::exception& error) {
+        prompts_.report_error(std::string("Could not save the Project: ") + error.what());
+        done(false);
+        return;
+    }
+    done(true);
+}
+
+void UnsavedChangesGuard::poll()
+{
+    using State = engine::MediaCopies::State;
+    if (!saving_ || saving_->copies->state() == State::running) {
+        return;
+    }
+    const std::unique_ptr<Saving> ended = std::move(saving_);
+    if (ended->copies->state() == State::failed) {
+        prompts_.report_error("Could not save the Project: " + ended->copies->failure());
+        ended->done(false);
+        return;
+    }
+    write_into(ended->folder, ended->copies->copied(), ended->done);
+}
+
+std::optional<double> UnsavedChangesGuard::saving() const
+{
+    return saving_ ? std::optional(saving_->copies->progress()) : std::nullopt;
 }
 
 } // namespace evenflow::app

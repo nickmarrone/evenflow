@@ -65,6 +65,16 @@ public:
         setVisible(false);
     }
 
+    // The keyboard comes here first: the page has it, if it uses keys itself.
+    void focusGained(FocusChangeType cause) override
+    {
+        if (page_ != nullptr && page_->getWantsKeyboardFocus()) {
+            page_->grabKeyboardFocus();
+        } else {
+            DocumentWindow::focusGained(cause);
+        }
+    }
+
 private:
     Page* page_ = nullptr; // the window's content, which it owns
 };

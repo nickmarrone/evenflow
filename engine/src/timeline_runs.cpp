@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 
 namespace evenflow::engine {
 namespace {
@@ -61,7 +62,11 @@ bool goes_on(const AudioClip& clip, std::int64_t plays_for, const AudioClip& nex
     if (!clip.stretch) {
         return clip.region_end() == next.start;
     }
-    return clip.stretch_mode == next.stretch_mode && clip.transpose == next.transpose
+    return clip.stretch_mode == next.stretch_mode && clip.slices == next.slices
+           && clip.transient_sensitivity == next.transient_sensitivity
+           && clip.added_transients == next.added_transients
+           && clip.removed_transients == next.removed_transients
+           && clip.transpose == next.transpose
            && clip.detune_cents == next.detune_cents
            && clip.preserve_formants == next.preserve_formants
            && clip.source_tempo == next.source_tempo && clip.anchors == next.anchors
@@ -212,6 +217,10 @@ void TimelineRuns::finish()
         }
     }
     std::ranges::sort(by_id_);
+    from_disk_ = std::ranges::any_of(runs_, [](const TimelineRun& run) {
+        const auto* const audio = std::get_if<AudioClipNode>(&run.clip.content);
+        return audio != nullptr && audio->audio != nullptr && audio->audio->disk() != nullptr;
+    });
 }
 
 std::size_t TimelineRuns::first_from(Tick tick) const noexcept EVENFLOW_REALTIME

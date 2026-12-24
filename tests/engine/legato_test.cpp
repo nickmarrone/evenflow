@@ -117,7 +117,7 @@ using Begun = std::vector<std::pair<std::uint64_t, int>>;
 TEST_CASE("Stretched loops swapped with Legato at any moment stay in phase",
           "[engine][GRID-36][RT-1]")
 {
-    // At its own speed High quality plays the file itself; Repitch is exact at any.
+    // At its own speed Smooth plays the file itself; Tape is exact at any.
     const bool high_quality = GENERATE(true, false);
     const double bpm = high_quality ? 120.0 : GENERATE(120.0, 100.0, 133.37);
     CAPTURE(high_quality, bpm);

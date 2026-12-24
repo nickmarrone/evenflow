@@ -7,7 +7,7 @@ Each milestone ends with something usable and a set of acceptance tests. Linux i
 A plain UI on Linux, Grid only. Detailed in [m1/](m1/README.md).
 
 - Audio Tracks and MIDI Tracks into Main; volume, pan, mute, solo.
-- Audio clips stretched to tempo (Repitch and one high-quality mode) and launched from Slots and Scenes.
+- Audio clips stretched to tempo (Tape and one high-quality mode) and launched from Slots and Scenes.
 - MIDI clips from `.mid` import and a minimal note editor, driving a VST3 or CLAP instrument in a Sandbox.
 - An LFO Modulator reaching any parameter, plugin parameter or CV output, in Offset or Range mode.
 - Polyphonic pitch/gate CV, CV modulation, clock and reset out, with two-point calibration per output.

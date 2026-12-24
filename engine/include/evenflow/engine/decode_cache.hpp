@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/transients.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <cstdint>
@@ -71,6 +72,9 @@ public:
 
     // Stores a complete overview under `hash`; does nothing if it cannot.
     void store_overview(const std::string& hash, const WaveformOverview& overview) const noexcept;
+    // The same for its transients (AUD-51).
+    [[nodiscard]] bool load_transients(const std::string& hash, FoundTransients& transients) const;
+    void store_transients(const std::string& hash, const FoundTransients& transients) const noexcept;
 
 private:
     // Decodes the file `bytes` of the content `hash`, or takes it from the cache.

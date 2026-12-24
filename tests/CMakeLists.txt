@@ -61,6 +61,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/round_trip_test.cpp
+    app/voice_tuner_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp
@@ -132,11 +133,13 @@ add_executable(evenflow_tests
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
     engine/pitch_gate_device_test.cpp
+    engine/heard_pitch_test.cpp
     engine/pitch_gate_output_test.cpp
     engine/voice_allocation_test.cpp
     engine/voice_modulation_document_test.cpp
     engine/voice_modulation_test.cpp
-    engine/stretch_test.cpp
+    engine/slices_test.cpp
+  engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp
     engine/transpose_test.cpp
@@ -276,8 +279,11 @@ add_executable(evenflow_tests
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/disk_sound_test.cpp
+    engine/beats_test.cpp
+    engine/drum_loops.cpp
     engine/from_disk_test.cpp
     engine/spsc_queue_test.cpp
+    engine/transients_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
     engine/voltage_delay_test.cpp
@@ -379,6 +385,14 @@ if(EVENFLOW_WITH_JACK)
         EVENFLOW_CRASH_PROBE="$<TARGET_FILE:evenflow_crash_probe>")
     add_dependencies(evenflow_tests evenflow_crash_probe)
 
+    # An oscillator that follows a voltage, out of tune, for the tuner (TUN-1).
+    add_executable(evenflow_test_oscillator test_oscillator/main.cpp)
+    evenflow_target_defaults(evenflow_test_oscillator)
+    target_link_libraries(evenflow_test_oscillator PRIVATE PkgConfig::JACK)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_TEST_OSCILLATOR="$<TARGET_FILE:evenflow_test_oscillator>")
+    add_dependencies(evenflow_tests evenflow_test_oscillator)
+
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
@@ -415,6 +429,7 @@ if(EVENFLOW_WITH_JACK)
         ui/settings_window_test.cpp
         ui/status_bar_test.cpp
         ui/transport_bar_test.cpp
+        ui/tuner_window_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE
         EVENFLOW_APP="$<TARGET_FILE:evenflow_app>"
@@ -445,8 +460,9 @@ if(EVENFLOW_WITH_JACK)
             LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4
             ${evenflow_test_properties})
     endfunction()
-    evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]" "")
+    evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]~[tuner]" "")
     evenflow_add_vcv_test(vcv.calibrated-chord "[vcv][chord]" "CV-3;CV-6;CV-10;CV-11;CV-13")
+    evenflow_add_vcv_test(vcv.tuner "[vcv][tuner]" "TUN-9;TEST-22;CV-35")
     evenflow_add_vcv_test(vcv.clocked-sequencer "[vcv][sequencer]" "CV-30;CV-31;CV-32;CV-33")
 endif()
 

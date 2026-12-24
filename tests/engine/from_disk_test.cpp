@@ -6,6 +6,7 @@
 #include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/disk_sound.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -77,6 +78,7 @@ public:
     [[nodiscard]] std::size_t frames() const noexcept override { return frames_; }
     void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
     {
+        frames_read += count;
         while (stands_still) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -88,6 +90,7 @@ public:
             into[0][n] = sample(first + n);
         }
     }
+    mutable std::atomic<std::size_t> frames_read{0};
     std::atomic<bool> stands_still{false};
     std::atomic<bool> is_gone{false};
     std::atomic<int> takes_ms{0}; // for each part
@@ -168,7 +171,7 @@ struct Live {
 } // namespace
 
 TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
-          "[engine][DSK-1][DSK-4][DSK-8][TEST-13]")
+          "[engine][DSK-1][DSK-4][DSK-8][AUD-65][TEST-13]")
 {
     const std::uint32_t file_rate = GENERATE(48'000U, 44'100U);
     const std::uint32_t block = GENERATE(128U, 1'000U);
@@ -187,7 +190,7 @@ TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
         project.set_launch_quantization(LaunchQuantization::none());
         TempFolder sources;
         const auto file = sources.write("noise.wav", float_wav_file(file_rate, noise));
-        for (int kind = 0; kind < 8; ++kind) {
+        for (int kind = 0; kind < 11; ++kind) {
             const TrackId track = project.add_audio_track("Track");
             const ClipId source = project.import_audio_clip(track, 0, file, true).id;
             project.set_clip_anchors(source, {{.sample = 0, .tick = 0},
@@ -199,16 +202,21 @@ TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
             };
             project.set_clip_stretch(source, kind != 0 && kind != 1);
             if (kind >= 2) {
-                project.set_clip_stretch_mode(source, kind % 2 == 0 ? StretchMode::repitch
-                                                                    : StretchMode::high_quality);
+                project.set_clip_stretch_mode(source, kind >= 8       ? StretchMode::slices
+                                                      : kind % 2 == 0 ? StretchMode::repitch
+                                                                      : StretchMode::high_quality);
                 project.set_clip_tick_region(source, quarter / 2, 4 * bar);
             } else {
                 project.set_clip_region(source, 1'234, 8 * file_rate);
             }
-            if (kind == 1 || kind == 6 || kind == 7) {
+            if (kind >= 9) {
+                project.set_clip_slices(source, {.cut_at = CutAt::eighth, .length = 0.9});
+                project.set_clip_transpose(source, kind == 9 ? 7 : -5);
+            }
+            if (kind == 1 || kind == 6 || kind == 7 || kind == 9) {
                 project.reverse_clip(source);
             }
-            if (kind == 4 || kind == 5) {
+            if (kind == 4 || kind == 5 || kind == 10) {
                 project.set_clip_loop(source, true, bar, quarter);
             }
             place(kind * quarter / 3);
@@ -318,9 +326,12 @@ TEST_CASE("A stretched loop does not need what comes after its end", "[engine][D
         Engine engine;
         engine.prepare({.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2});
         engine.update(copy);
-        // Its picture is made of all of it.
-        const auto overview = copy.track(track).timeline[0].clip.audio()->overview;
-        for (int wait = 0; wait < 5'000 && !overview->complete(); ++wait) {
+        // Its picture is made of all of it, and its transients are looked for in all of it.
+        const AudioClip& of = *copy.track(track).timeline[0].clip.audio();
+        for (int wait = 0; wait < 5'000
+                           && !(of.overview->complete() && of.found_transients
+                                && of.found_transients->complete());
+             ++wait) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         part->read_past = false;
@@ -506,4 +517,51 @@ TEST_CASE("A file that cannot be read any more takes its clips offline, and the 
     live.engine.update(live.project);
     live.run(second / 10);
     CHECK(live.heard.back() == 0.25F);
+}
+
+TEST_CASE("Undoing a recording of an hour copies and reads no sound", "[engine][PRJ-53]")
+{
+    TempFolder folder;
+    Project project{folder.path()};
+    const TrackId track = add_unity_track(project, "Audio");
+    Engine engine;
+    engine.prepare({.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2});
+    engine.update(project);
+    evenflow::app::UndoHistory history{project};
+    const auto drive = std::make_shared<Drive>(3'600 * second);
+    const auto edit = [&](const char* name, const auto& make) {
+        make();
+        history.record(name);
+        engine.update(project);
+    };
+    ClipId clip{};
+    edit("Record", [&] {
+        TimelineClip placed = project.recorded_clip(
+            "media/hour.wav",
+            std::make_shared<const AudioData>(drive, std::make_shared<DiskReader>()));
+        placed.clip.audio()->end = 3'600 * second;
+        clip = project.place_clip(track, std::move(placed), 0);
+    });
+    // What looks at it in the background reads it once.
+    const AudioClip recorded = *project.track(track).timeline[0].clip.audio();
+    for (int wait = 0; wait < 60'000 && !recorded.found_transients->complete(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(recorded.overview->complete());
+    REQUIRE(recorded.found_transients->complete());
+    drive->frames_read = 0;
+    edit("Split", [&] { (void)project.split_clip(clip, 100 * bar); });
+    edit("Reverse", [&] { project.reverse_clip(clip); });
+    for (int again = 0; again < 3; ++again) {
+        while (history.undo()) {
+            engine.update(project);
+        }
+        CHECK(project.track(track).timeline.empty());
+        while (history.redo()) {
+            engine.update(project);
+        }
+    }
+    CHECK(project.track(track).timeline.size() == 2);
+    CHECK(drive->frames_read == 0);
+    engine.release();
 }

@@ -43,7 +43,7 @@ With the user, on 2026-12-22: tracks are rows in the Timeline, behind a *Grid | 
 
 ## Where it is hard
 
-- **Jumping with stretched clips** ([TR-15](01-timeline.md)). A clip in High quality must hear a tenth of a second of audio before it sounds. With many of them, a jump at once is not possible without a dropout, so it comes up to half a second later. The loop knows its jump ahead and has no such wait.
+- **Jumping with stretched clips** ([TR-15](01-timeline.md)). A clip in Smooth must hear a tenth of a second of audio before it sounds. With many of them, a jump at once is not possible without a dropout, so it comes up to half a second later. The loop knows its jump ahead and has no such wait.
 - **Tempo ramps and stretching ahead** ([TMP-5](06-tempo.md)). One step of the stretcher is begun before its block, at a tempo it has to foresee.
 - **Splitting blocks** ([TMP-3](06-tempo.md), [TR-19](01-timeline.md)). A block is at one tempo, so each step of a ramp and each return of the loop splits it. Each part is a round trip to the Sandboxes. The shortest step, at 999 BPM, is 3.8 ms, more than a block of 128 frames at 48 kHz, so small buffers are split once at most; a block of 4096 frames may be split over twenty times.
 - **Plugins across a jump** ([TR-16](01-timeline.md)). They cannot be told what they would have played before it. Their notes end, their parameters get the value of the new place, and what rings in them rings on.

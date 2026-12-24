@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""PERF-7, PERF-12: a Project with nothing newer than milestone 1 (or 2) in it costs within 5 %
+"""PERF-7, PERF-12, PERF-19: a Project with nothing newer than milestone 1 (or 2, or 3) in it costs within 5 %
 of what it did then.
 
-    benchmarks/against_milestone.py [--jobs N] 1|2
+    benchmarks/against_milestone.py [--jobs N] 1|2|3
 
-Checks the milestone's last commit out into build/milestone-1 (or -2), builds earlier_project.cpp in
+Checks the milestone's last commit out into build/milestone-1 (or -2, -3), builds earlier_project.cpp in
 Release against that engine and against this one, and runs both in turns. Returns 1 if the
 target is missed. Run it on an otherwise idle machine. The first run takes some minutes, for the
 other engine; later ones build only what changed.
@@ -22,8 +22,9 @@ from pathlib import Path
 LAST = {
     1: "77ea7572f40c404113a59c375eefb707090ef5b9",  # the merge just before milestone 2's spec
     2: "abea721e72834d6c28fba5c12f4d2849a9bef090",  # the merge just before milestone 3's first
+    3: "a6a3759c76d72fdf827c8f3db4e60c66be60842a",  # the merge just before milestone 4's spec
 }
-REQUIREMENT = {1: "PERF-7", 2: "PERF-12"}
+REQUIREMENT = {1: "PERF-7", 2: "PERF-12", 3: "PERF-19"}
 TARGET = 5.0  # %
 ROUNDS = 7
 BLOCKS = 3000  # 8 s of sound at 128 frames
@@ -47,8 +48,10 @@ def old_source(milestone):
                 path = line.split("=")[1].strip()
                 shutil.copytree(SOURCE / path, folder / path, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns(".git"))
-        with (folder / "benchmarks" / "CMakeLists.txt").open("a") as lists:
-            lists.write(f"""
+        lists = folder / "benchmarks" / "CMakeLists.txt"
+        text = lists.read_text()
+        if PROGRAM not in text:  # milestone 1 had none yet
+            lists.write_text(text + f"""
 add_executable({PROGRAM} earlier_project.cpp)
 target_include_directories({PROGRAM} PRIVATE "${{PROJECT_SOURCE_DIR}}/tests/engine")
 target_link_libraries({PROGRAM} PRIVATE evenflow::engine)

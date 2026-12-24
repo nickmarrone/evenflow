@@ -125,6 +125,9 @@ public:
                     const std::function<bool(const Part&)>& condition) const;
     void wait_until(const std::string& what, const std::function<bool()>& condition) const;
 
+    // Starts another program on the app's JACK server, for as long as the test runs.
+    void start_beside(const std::filesystem::path& program, std::vector<std::string> args);
+
     // ---- Doing ------------------------------------------------------------------
 
     // Keys held are named as in press(): "shift", "ctrl+shift".
@@ -201,6 +204,8 @@ public:
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }
+    // Into the build's folder ui-pictures, for a person to look at.
+    void keep_picture(const std::string& name) const;
     // The colour of the screen there, as six hexadecimal digits.
     [[nodiscard]] std::string colour_at(Point at) const { return desktop_->colour_at(at); }
 
@@ -233,6 +238,7 @@ private:
     std::filesystem::path log_;
     std::unique_ptr<Desktop> desktop_;
     std::unique_ptr<support::PipeWireDaemon> sound_;
+    std::vector<std::unique_ptr<support::ChildProcess>> beside_;
     std::unique_ptr<support::ChildProcess> app_;
     Point last_click_{-1, -1};
     Button last_button_ = Button::left;

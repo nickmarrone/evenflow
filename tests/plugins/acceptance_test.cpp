@@ -169,7 +169,7 @@ TEST_CASE("A Project that uses everything opens as it was saved, and plays the s
 {
     Everywhere everywhere;
     Project& project = everywhere.project;
-    // Beside the LFO's track: a clip in High quality, notes, and poly CV, clock
+    // Beside the LFO's track: a clip in Smooth, notes, and poly CV, clock
     // and a plugin on their tracks, each as the other scenarios use them.
     const TrackId loop = project.add_audio_track("Loop");
     const auto bar = everywhere.sources.write(

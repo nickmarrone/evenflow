@@ -33,6 +33,18 @@ inline void write_tone(const std::filesystem::path& file, double seconds = 1.0,
     write_file(file, float_wav_file(sample_rate, {samples}));
 }
 
+// Two seconds, with a tone struck each half a second.
+inline void write_struck(const std::filesystem::path& file, std::size_t bars = 1)
+{
+    std::vector<float> samples(bars * 96'000);
+    for (std::size_t n = 0; n < samples.size(); ++n) {
+        const double since = static_cast<double>(n % 24'000) / 48'000.0;
+        samples[n] = static_cast<float>(0.7 * std::sin(2.0 * std::numbers::pi * 440.0 * since)
+                                        * std::exp(-since / 0.08));
+    }
+    write_file(file, float_wav_file(48'000, {samples}));
+}
+
 // A bar of four quarter notes from C4 up, at 120 BPM.
 inline void write_midi(const std::filesystem::path& file)
 {

@@ -283,32 +283,32 @@ void TimelineFollower::ask_ahead(const TransportBlock& block, const TimelineRuns
                        Pace(rate.at(at.tick), rate.song(), at, loop));
         }
     };
-    // What starts from `from` on, up to `until`, which is so many samples off as if `later`.
-    const auto look = [&](Tick from, Tick until, Tick later) noexcept EVENFLOW_REALTIME {
+    // Once for all of them: along a ramp of the tempo this takes some looking.
+    const Tick far = rate.advance(block.start(), frames).tick;
+    const auto look = [&](Tick from, Tick until) noexcept EVENFLOW_REALTIME {
         for (std::size_t n = runs.first_from(from); n < runs.all().size(); ++n) {
             const TimelineRun& run = runs.all()[n];
-            if (run.start >= until
-                || rate.samples_until(block.start(), run.start + later) > frames) {
+            if (run.start > until) {
                 return;
             }
             ask(run, {.tick = run.start}, {});
         }
     };
-    look(block.end_tick(), loop ? loop->end : std::numeric_limits<Tick>::max(), 0);
-    if (!loop || rate.samples_until(block.start(), loop->end) > frames) {
+    look(block.end_tick(), loop ? std::min(loop->end - 1, far) : far);
+    if (!loop || loop->end > far) {
         return;
     }
     const TickPosition back{.tick = loop->start};
     if (const TimelineRun* const run = runs.at(loop->start); run != nullptr) {
         ask(*run, back, into_run(*run, back, loop->start, rate));
     }
-    look(loop->start + 1, loop->end, loop->end - loop->start);
+    look(loop->start + 1, std::min(loop->end - 1, far - (loop->end - loop->start)));
 }
 
 void TimelineFollower::look_ahead(const TransportBlock& block, const TimelineRuns& runs,
                                   ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
-    if (block.playing()) {
+    if (block.playing() && runs.any_from_disk()) {
         ask_ahead(block, runs);
     }
     std::optional<ClipPlayer::Ahead> ahead;

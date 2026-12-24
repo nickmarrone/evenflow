@@ -106,7 +106,7 @@ TEST_CASE("A Slot's launch control plays its clip and the track's stop control s
     App app;
     ProjectEditor editor(app.project, app.engine);
     GridModel grid(editor, app.engine);
-    // Repitch: the first sample is the file's own (High quality, the default,
+    // Tape: the first sample is the file's own (Smooth, the default,
     // starts from its stretcher's silence).
     grid.set_default_stretch_mode(evenflow::engine::StretchMode::repitch);
     const auto file =
@@ -1199,7 +1199,7 @@ TEST_CASE("A clip imported into the Grid starts in the default Stretch mode",
     const auto file =
         app.sources.write("loop.wav", float_wav_file(48000, {std::vector<float>(96000, 0.5f)}));
 
-    // High quality unless the setting says otherwise.
+    // Smooth unless the setting says otherwise.
     CHECK(grid.default_stretch_mode() == StretchMode::high_quality);
     REQUIRE(grid.import_file(0, 0, file).empty());
     CHECK(app.project.tracks()[0].slots[0].clip.audio()->stretch_mode == StretchMode::high_quality);

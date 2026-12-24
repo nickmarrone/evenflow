@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/path_text.hpp>
+#include <evenflow/engine/media_copies.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
@@ -252,10 +253,22 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(std::string(
                                   word_for(clip.stretch_mode, stretch_mode_words))));
+    if (clip.slices != SliceSettings{}) {
+        Value& slices = value.add("slices", Value::object());
+        slices.add("cut_at",
+                   Value::string(std::string(word_for(clip.slices.cut_at, cut_at_words))));
+        slices.add("length", Value::number(clip.slices.length));
+        slices.add("fill", Value::boolean(clip.slices.fill));
+    }
     value.add("transpose", Value::number(clip.transpose));
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
+    if (clip.tempo_from != TempoFrom::unknown) { // how it was found (AUD-54)
+        value.add("tempo_from",
+                  Value::string(std::string(word_for(clip.tempo_from, tempo_from_words))));
+        value.add("tempo_sure", Value::boolean(clip.tempo_sure));
+    }
     add_anchors(value, clip.anchors);
     if (!clip.gaps.empty()) { // where the device lost some (REC-32)
         Value& gaps = value.add("gaps", Value::array());
@@ -264,6 +277,21 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
             one.add("frame", Value::integer(gap.frame));
             one.add("lost", Value::integer(gap.lost));
         }
+    }
+    if (const AudioClip plain; clip.transient_sensitivity != plain.transient_sensitivity
+                               || clip.added_transients != plain.added_transients
+                               || clip.removed_transients != plain.removed_transients) {
+        // The user's own changes to what is found in the file (AUD-53).
+        Value& transients = value.add("transients", Value::object());
+        transients.add("sensitivity", Value::number(clip.transient_sensitivity));
+        const auto add_frames = [&transients](const char* key, const auto& frames) {
+            Value& list = transients.add(key, Value::array());
+            for (const std::size_t frame : frames) {
+                list.push(Value::integer(frame));
+            }
+        };
+        add_frames("added", clip.added_transients);
+        add_frames("removed", clip.removed_transients);
     }
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
     value.add("end_tick", tick_value(clip.end_tick));
@@ -335,6 +363,12 @@ public:
     void output(std::string_view key, const std::optional<std::string>& name)
     {
         add(key, name ? Value::string(*name) : Value{});
+    }
+    void table(std::string_view key, const std::optional<std::string>& name)
+    {
+        if (name) {
+            add(key, Value::string(*name));
+        }
     }
     template <typename... Limits>
     void number(std::string_view key, double value, Limits...)
@@ -1183,6 +1217,14 @@ public:
             name = engine::text(object_, key);
         }
         limits().output(key, name);
+    }
+    void table(std::string_view key, std::optional<std::string>& name) const
+    {
+        name.reset();
+        if (has(key)) {
+            name = engine::text(object_, key);
+            limits().table(key, name);
+        }
     }
     template <typename... Limits>
     void number(std::string_view key, double& value, Limits... least_most) const
@@ -2926,7 +2968,7 @@ private:
             clip.stretch_mode = *mode;
         } else {
             invalid(member(value, "stretch_mode"),
-                    "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
+                    "\"stretch_mode\" must be \"repitch\", \"high_quality\" or \"slices\"");
         }
         // Pitch (AUD-43) came after the first documents: without these keys, a
         // clip is not transposed.
@@ -2947,6 +2989,18 @@ private:
             }
             clip.detune_cents = cents;
         }
+        if (const Value* const slices = value.find("slices")) {
+            const auto cut_at = value_for(text(*slices, "cut_at"), cut_at_words);
+            if (!cut_at) {
+                invalid(member(*slices, "cut_at"), "\"cut_at\" is none that there is");
+            }
+            clip.slices = {.cut_at = *cut_at,
+                           .length = number(*slices, "length"),
+                           .fill = boolean(*slices, "fill")};
+            if (!(clip.slices.length >= SliceSettings::least_length && clip.slices.length <= 1.0)) {
+                invalid(member(*slices, "length"), "the length of the slices must be from 0.01 to 1");
+            }
+        }
         if (value.find("preserve_formants") != nullptr) {
             clip.preserve_formants = boolean(value, "preserve_formants");
         }
@@ -2956,6 +3010,14 @@ private:
             invalid(member(value, "source_tempo"), "the source tempo must be from 20 to 999 BPM");
         }
         clip.source_tempo = Tempo::from_bpm(bpm);
+        if (value.find("tempo_from") != nullptr) {
+            const auto from = value_for(text(value, "tempo_from"), tempo_from_words);
+            if (!from) {
+                invalid(member(value, "tempo_from"), "\"tempo_from\" is none that there is");
+            }
+            clip.tempo_from = *from;
+            clip.tempo_sure = boolean(value, "tempo_sure");
+        }
         clip.anchors = anchors(value);
         clip.start_tick = tick(value, "start_tick");
         clip.end_tick = optional_tick(value, "end_tick");
@@ -2979,6 +3041,22 @@ private:
                 .end_tick = optional_tick(*turned, "end_tick"),
                 .loop_start = optional_tick(*turned, "loop_start"),
                 .loop_length = optional_tick(*turned, "loop_length")};
+        }
+        if (const Value* const transients = value.find("transients")) {
+            clip.transient_sensitivity = number(*transients, "sensitivity");
+            if (!(clip.transient_sensitivity >= 0.0 && clip.transient_sensitivity <= 1.0)) {
+                invalid(member(*transients, "sensitivity"), "the Sensitivity must be from 0 to 1");
+            }
+            const auto frames = [transients](const char* key) {
+                std::vector<std::size_t> all;
+                for (const Value& frame : array(*transients, key)) {
+                    all.push_back(static_cast<std::size_t>(as_whole_number(frame, key)));
+                }
+                std::ranges::sort(all);
+                return all;
+            };
+            clip.added_transients = frames("added");
+            clip.removed_transients = frames("removed");
         }
         if (value.find("gaps") != nullptr) {
             for (const Value& gap : array(value, "gaps")) {
@@ -3026,6 +3104,7 @@ private:
             const bool there = fs::exists(where, ignored);
             clip.audio.reset();
             clip.overview.reset();
+            clip.found_transients.reset();
             clip.fault = there
                              ? MediaFault{.kind = MediaFault::Kind::unreadable,
                                           .message = file + " could not be read: " + error.what()}
@@ -3036,6 +3115,7 @@ private:
         if (const auto reason = media_mismatch(clip, clip.audio)) {
             clip.audio.reset();
             clip.overview.reset();
+            clip.found_transients.reset();
             clip.fault = MediaFault{.kind = MediaFault::Kind::mismatched,
                                     .message = file + " is not the file this clip was made from: "
                                                + *reason};
@@ -3364,13 +3444,13 @@ void save_project(const Project& project, const DurableObserver& observer,
 }
 
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer, const PluginStateSource& states)
+                     const DurableObserver& observer, const PluginStateSource& states,
+                     const std::set<fs::path>& copied_before)
 {
     std::error_code ignored;
     const bool existed = fs::exists(folder);
-    if (existed && !(fs::is_directory(folder) && fs::is_empty(folder))) {
-        throw fs::filesystem_error("a new Project needs a new or empty folder", folder,
-                                   std::make_error_code(std::errc::directory_not_empty));
+    if (copied_before.empty()) {
+        require_new_folder(folder);
     }
     try {
         make_folders_durably(folder, observer);
@@ -3402,6 +3482,10 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 if (!fs::is_regular_file(from, absent)) {
                     return;
                 }
+            }
+            if (copied_before.contains(to)) {
+                media_folders.insert(to.parent_path());
+                return;
             }
             try {
                 make_folders_durably(to.parent_path(), observer);

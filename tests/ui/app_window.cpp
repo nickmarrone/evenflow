@@ -71,7 +71,7 @@ constexpr std::string_view roles[] = {"block", "next change", "next action", "st
     "jack", "cable", "away", "still sounding", "clip", "ruler", "loop", "loop start", "loop end",
     "mark", "timeline", "time selection", "landing", "fade", "point", "hand", "handle",
     "tempo change", "time signature change", "take", "take row", "record control", "add notes",
-    "waits to record", "records"};
+    "waits to record", "records", "transient", "slice"};
 
 bool answers_to(const Part& part, const std::string& wanted)
 {
@@ -415,6 +415,19 @@ void AppWindow::start()
     }
 }
 
+void AppWindow::start_beside(const fs::path& program, std::vector<std::string> args)
+{
+    REQUIRE(sound_ != nullptr);
+    args.insert(args.begin(), program.string());
+    beside_.push_back(std::make_unique<support::ChildProcess>(support::ChildProcess::Spec{
+        .program = sound_->pw_jack(),
+        .args = std::move(args),
+        .working_folder = home_,
+        .environment = sound_->client_environment(),
+        .log = folder_.path() / "beside.log",
+        .hold_stdin = false}));
+}
+
 void AppWindow::crash_and_restart()
 {
     app_->kill_now();
@@ -524,6 +537,13 @@ void AppWindow::wait_until(const Path& path, const std::string& what,
         const auto found = look().find(path);
         return found.size() == 1 && condition(found.front());
     });
+}
+
+void AppWindow::keep_picture(const std::string& name) const
+{
+    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
+    std::filesystem::create_directories(folder);
+    save_picture(folder / (name + ".png"));
 }
 
 void AppWindow::wait_for(const Path& path) const

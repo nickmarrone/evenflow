@@ -93,7 +93,7 @@ def panel(c, x, y, H, audio, name, tint, on_timeline=False, stretch=None):
             c.text(X, y + 17, 'Stretch', 14, 600)
             switch(c, X + ww - 28, y + 17, True, 'Stretch')
             c.target(X + ww - 32, y + 5, 32, 24, 'Stretch')
-            field(c, X, y + 31, ww, 24, stretch or 'High quality', menu=True, name='Stretch mode')
+            field(c, X, y + 31, ww, 24, stretch or 'Smooth', menu=True, name='Stretch mode')
             c.text(X, y + 73, 'Tempo', 13, fill='muted')
             field(c, X + 42, y + 61, 58, 24, '172.00', name='Source tempo')
             button(c, X + 104, y + 61, 28, 24, '/2', name='Halve the tempo')

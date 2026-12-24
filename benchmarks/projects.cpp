@@ -43,7 +43,8 @@ std::vector<engine::TrackId> add_loops(engine::Project& project, const WorkFolde
 }
 
 std::vector<engine::TrackId> add_grouped_loops(engine::Project& project, const WorkFolder& folder,
-                                               const Options& options, JobProgress& progress)
+                                               const Options& options, JobProgress& progress,
+                                               std::size_t count)
 {
     using engine::EffectDevice;
     using engine::EffectKind;
@@ -53,7 +54,7 @@ std::vector<engine::TrackId> add_grouped_loops(engine::Project& project, const W
         returns.push_back(project.add_return("Return"));
         (void)project.add_device(returns.back(), EffectDevice::of(effect));
     }
-    auto tracks = add_loops(project, folder, options.brief ? 4 : 64, progress);
+    auto tracks = add_loops(project, folder, options.brief ? 4 : count, progress);
     const std::size_t in_a_group = options.brief ? 2 : 8;
     for (const engine::TrackId track : tracks) {
         (void)project.add_device(track, working_eq());

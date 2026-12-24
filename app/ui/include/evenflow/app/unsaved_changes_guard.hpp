@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/media_copies.hpp>
+
 #include <evenflow/app/project_session.hpp>
 
 #include <filesystem>
 #include <functional>
+#include <set>
+#include <memory>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -60,7 +65,11 @@ public:
         std::function<void(double seconds, std::function<void(bool)> reply)> confirm_loss = {};
     };
 
-    UnsavedChangesGuard(ProjectSession& session, Prompts prompts);
+    static constexpr std::uintmax_t default_background_bytes = 32U << 20U;
+    // `may_link` is for tests: without it every file is copied.
+    UnsavedChangesGuard(ProjectSession& session, Prompts prompts,
+                        std::uintmax_t background_bytes = default_background_bytes,
+                        bool may_link = true);
 
     // Runs `proceed` when the Project may be replaced or closed: now if it has
     // no unsaved changes, else after the user saves or discards. Returns false,
@@ -73,6 +82,16 @@ public:
     // false, and does nothing, if a request is already waiting for the user.
     bool save(std::function<void(bool saved)> done = {});
 
+    // Save As, to a folder that the user is asked for. `done` is told as with save().
+    bool save_as(std::function<void(bool saved)> done = {});
+
+    // Files that cannot be linked into the new folder are copied there first, in the background
+    // (PRJ-52), if they are `background_bytes` or more: it is waiting() all that while. To be
+    // called now and then; it goes on once they are there.
+    void poll();
+    // How much of them is copied, 0 to 1; nothing if none are.
+    [[nodiscard]] std::optional<double> saving() const;
+
     // True from the question until it is answered and acted on.
     [[nodiscard]] bool waiting() const noexcept { return waiting_; }
 
@@ -80,11 +99,25 @@ private:
     void answered(Answer answer, std::function<void()> proceed);
     void save_now(std::function<void(bool)> done);
     void write(const std::function<void(bool)>& done);
+    void ask_folder(std::function<void(bool)> done);
+    void save_into(const std::filesystem::path& folder, const std::function<void(bool)>& done);
+    void write_into(const std::filesystem::path& folder,
+                    const std::set<std::filesystem::path>& copied,
+                    const std::function<void(bool)>& done);
     void finish(bool go_on, const std::function<void()>& proceed);
 
     ProjectSession& session_;
     Prompts prompts_;
+    std::uintmax_t background_bytes_;
+    bool may_link_;
     bool waiting_ = false;
+    // The Save As whose files are being copied.
+    struct Saving {
+        std::filesystem::path folder;
+        std::function<void(bool)> done;
+        std::unique_ptr<const engine::MediaCopies> copies;
+    };
+    std::unique_ptr<Saving> saving_;
 };
 
 } // namespace evenflow::app

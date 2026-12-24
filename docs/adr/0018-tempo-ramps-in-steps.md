@@ -4,7 +4,7 @@ A change of tempo on the Timeline can go to the next one in a ramp. A ramp plays
 
 The time base needs this. A position is a whole tick and an exact fraction ([ADR 0006](0006-integer-tick-time-base.md)), and the fraction works because a tempo is a whole number of hundredths. With steps the position after any number of samples is the same live, in an export, at every buffer size and on every machine.
 
-A step is 31 ms at 120 BPM. In a ramp of 20 BPM over a bar a step is 0.31 BPM, which is 5 cents for a clip in Repitch: small, but a document that is saved with a ramp sounds like this from now on. Changing the length of the step later changes how every such song sounds, and moves its unstretched clips against the bars.
+A step is 31 ms at 120 BPM. In a ramp of 20 BPM over a bar a step is 0.31 BPM, which is 5 cents for a clip in Tape: small, but a document that is saved with a ramp sounds like this from now on. Changing the length of the step later changes how every such song sounds, and moves its unstretched clips against the bars.
 
 What follows from it:
 
@@ -16,5 +16,5 @@ What follows from it:
 
 - **A tempo that changes with every sample.** The position is then a sum of a square, or of a logarithm if the ramp is even in time. Neither stays in whole numbers, so positions would drift apart between buffer sizes.
 - **One tempo for each block.** Cheap, but the song would depend on the buffer size.
-- **Shorter steps.** At a 1/256 note a ramp cuts four times as many blocks, for differences nobody hears in High quality.
+- **Shorter steps.** At a 1/256 note a ramp cuts four times as many blocks, for differences nobody hears in Smooth.
 - **Steps of a fixed time.** They would not fall on the same ticks when an earlier change is moved.

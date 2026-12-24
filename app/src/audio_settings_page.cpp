@@ -266,7 +266,7 @@ private:
                 say_("Apply the settings first, then calibrate");
                 return;
             }
-            say_({});
+            say_(told_of_tables(output));
             flow_.reset(); // ends the other output's hold before this one's begins
             calibrating_ = output;
             flow_ = std::make_unique<CvCalibrationFlow>(
@@ -311,7 +311,7 @@ private:
             } else if (!flow_->enter_reading(*volts)) {
                 say_("The meter must read more at the high level than at the low one");
             } else {
-                say_({});
+                say_(told_of_tables(calibrating_));
                 finish_if_done();
                 rebuild_soon();
             }
@@ -325,6 +325,16 @@ private:
                 safe->grabKeyboardFocus();
             }
         });
+    }
+
+    // CV-35: a new calibration changes what the pitch tables were measured through, which is
+    // said for as long as it can still be left as it was.
+    [[nodiscard]] juce::String told_of_tables(const std::string& output) const
+    {
+        return draft_.pitch_tables_of(output).empty()
+                   ? juce::String()
+                   : juce::String("The pitch tables of this output will be wrong afterwards: "
+                                  "tune its oscillators again");
     }
 
     void finish_if_done()

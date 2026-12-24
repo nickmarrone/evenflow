@@ -19,6 +19,7 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
+#include <evenflow/engine/transients.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -152,6 +153,13 @@ struct AudioClip : ClipBasics {
     // after the import (AUD-4): the clip plays before it is complete. Shared
     // with the clips that share the audio.
     std::shared_ptr<const WaveformOverview> overview;
+    // The transients that were found in it (AUD-51), in the same way.
+    std::shared_ptr<const FoundTransients> found_transients{};
+    // Which of them count, 0 to 1 (AUD-53), and the user's own changes to them: frames of the
+    // file, also of a clip that plays backwards. See transients_of().
+    double transient_sensitivity = 0.5;
+    std::vector<std::size_t> added_transients{};
+    std::vector<std::size_t> removed_transients{};
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -170,12 +178,16 @@ struct AudioClip : ClipBasics {
     // them.
     bool stretch = false;
     StretchMode stretch_mode = StretchMode::repitch;
+    SliceSettings slices{}; // kept while the mode is another (AUD-66)
     // Where the audio sits in the clip (AUD-21): at least one Anchor once the
     // clip has been stretched. Between two the audio is stretched evenly; past
     // the ends, at the speed of the nearest segment, or, with one Anchor, at
     // `source_tempo`.
     std::vector<Anchor> anchors;
     Tempo source_tempo;
+    // How that tempo, or the Anchors', was found, and whether that is sure (AUD-54).
+    TempoFrom tempo_from = TempoFrom::unknown;
+    bool tempo_sure = true;
     // The part of a stretched clip that plays, in ticks of the clip (AUD-40):
     // from `start_tick` up to, not including, `end_tick`; without an end, to
     // where the file's audio ends.
@@ -184,8 +196,8 @@ struct AudioClip : ClipBasics {
 
     // Pitch (AUD-43): the clip's pitch is moved by `transpose` semitones and
     // `detune_cents` cents without changing its timing. It needs Stretch on
-    // and High quality (AUD-30); the values are kept, but do not sound, while
-    // the clip is in Repitch or unstretched. `preserve_formants` keeps the
+    // and Smooth (AUD-30); the values are kept, but do not sound, while
+    // the clip is in Tape or unstretched. `preserve_formants` keeps the
     // timbre of voices where it is when the pitch moves.
     int transpose = 0;
     double detune_cents = 0.0;
@@ -230,6 +242,14 @@ struct AudioClip : ClipBasics {
 
     friend bool operator==(const AudioClip&, const AudioClip&) = default;
 };
+
+// The transients of a clip (AUD-51, AUD-53), in order: those found that count at its
+// Sensitivity, with the user's own changes. Frames of the file as the clip counts them, so from
+// its end for one that plays backwards. None while they are still looked for, but for the
+// user's own, and none if it is offline.
+[[nodiscard]] std::vector<std::size_t> transients_of(const AudioClip& clip);
+// The same with how strong they are; the user's own are as strong as any.
+[[nodiscard]] std::vector<Transient> counted_transients(const AudioClip& clip);
 
 // A clip of notes in a Slot of a MIDI Track (MID-1..3, MID-10). It keeps no
 // link to the `.mid` file it may have been imported from, and holds its notes
@@ -1086,10 +1106,35 @@ public:
     // yet fits it as an import does (AUD-20), to the Project's tempo and time
     // signature. Turning it off ends the clip's loop (AUD-12).
     void set_clip_stretch(ClipId id, bool stretch);
+    // Fits a stretched clip to its tempo anew, as an import does (AUD-58), with the transients
+    // that count for it now. Its region and its loop go back to all of the file. False if it is
+    // still being listened to. Throws std::invalid_argument for one that is not stretched.
+    bool find_tempo_again(ClipId id);
+    // Sets an Anchor on each bar of a stretched clip, or on each beat, that its transients tell
+    // (AUD-57), in place of those it has. The music stays where it is, to the nearest beat.
+    // False, changing nothing, if they do not tell two.
+    enum class Follow : std::uint8_t { bars, beats };
+    bool follow_beats(ClipId id, Follow follow);
+    // Frames of a clip, from `first` and up to `last`.
+    struct Frames {
+        std::size_t first = 0;
+        std::size_t last = std::numeric_limits<std::size_t>::max();
+    };
+    // Sets an Anchor on each transient of a stretched clip in `part` where it is now, so that
+    // nothing is heard to change (AUD-59); none right beside one that is there. How many came.
+    std::size_t set_anchors_on_transients(ClipId id, Frames part);
+    // Moves each transient of a stretched clip in `part` towards the step of the grid nearest
+    // to it, `strength` (0 to 1) of the way (AUD-60). Of several that are nearest to the same
+    // step the nearest moves. What is between is stretched evenly. One that would come out at
+    // the clip's end or before its start stays. How many are on their way now, those that were
+    // there already included; with a strength of 0 nothing changes.
+    std::size_t quantize_transients(ClipId id, Tick step, double strength, Frames part);
     void set_clip_stretch_mode(ClipId id, StretchMode mode);
+    // Throws std::invalid_argument for a length outside its range.
+    void set_clip_slices(ClipId id, const SliceSettings& slices);
     // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
     // either way. Throws std::invalid_argument outside that, or if the clip is
-    // not stretched in High quality (AUD-30).
+    // not stretched in Smooth (AUD-30).
     void set_clip_transpose(ClipId id, int semitones);
     // Detunes by `cents`, within AudioClip::max_detune_cents either way; same
     // requirements.
@@ -1360,6 +1405,14 @@ public:
     void add_midi_note(ClipId id, const MidiNote& note);
     // Takes the marks of what was lost from the audio clip (REC-32).
     void dismiss_gaps(ClipId id);
+    // Which transients of an audio clip count (AUD-53): from 0, none that was found, to 1.
+    void set_transient_sensitivity(ClipId id, double sensitivity);
+    // The user's own changes to them, by frames as transients_of() gives them. One is added
+    // where there is none yet; one that is not there cannot be taken away or moved. They throw
+    // std::invalid_argument for a frame outside the audio, and for a clip that is offline.
+    void add_transient(ClipId id, std::size_t frame);
+    void remove_transient(ClipId id, std::size_t frame);
+    void move_transient(ClipId id, std::size_t from, std::size_t to);
     // Moves, resizes or copies several notes in one change (MID-23..25): see
     // place_notes(). Throws what it does, and for a clip that is not there as
     // add_midi_note() does; the clip is then unchanged.
@@ -1947,7 +2000,10 @@ private:
     MidiClip& midi_clip_in(ClipId id);
     // Stretches `clip` as an import does (AUD-20): from the tempo its file
     // states, if `metadata` has one, otherwise to the Project's tempo.
-    void fit(AudioClip& clip, const FileTempo& metadata) const;
+    // `transients` are those of the first `heard` frames of its file.
+    void fit(AudioClip& clip, const FileTempo& metadata, std::span<const Transient> transients,
+             std::size_t heard) const;
+    static void take(AudioClip& clip, FittedAnchors fitted);
     // The place of a clip; throws std::out_of_range if there is no such clip.
     [[nodiscard]] ClipPlace where_is(ClipId id) const;
     // The clip on the Timeline, or null if it is in a Slot; throws as where_is() does.
@@ -1970,8 +2026,15 @@ private:
     void read_from_own_files();
     [[nodiscard]] DecodeCache& cache();
     void load_media(AudioClip& clip);
-    std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
-                                                           const std::shared_ptr<const AudioData>& audio);
+    // What is found out about a file in the background.
+    struct Analysis {
+        std::shared_ptr<const WaveformOverview> overview;
+        std::shared_ptr<const FoundTransients> transients;
+    };
+    // `transients`: if they were found already.
+    Analysis start_analysis(const std::filesystem::path& stored,
+                            const std::shared_ptr<const AudioData>& audio,
+                            std::optional<std::vector<Transient>> transients = std::nullopt);
 
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;

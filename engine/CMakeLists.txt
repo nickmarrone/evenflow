@@ -27,6 +27,9 @@ add_library(evenflow_engine
     src/sound_recorder.cpp
     src/sound_memory.cpp
     src/sound_takes.cpp
+    src/media_copies.cpp
+    src/beats.cpp
+    src/transients.cpp
     src/unused_media.cpp
     src/disk_sound.cpp
     src/sound_source.cpp
@@ -47,6 +50,7 @@ add_library(evenflow_engine
     src/instrument_notes.cpp
     src/note_voices.cpp
     src/note_zones.cpp
+    src/oscillator_link.cpp
     src/pitch_gate_voice.cpp
     src/pitch_gate_voices.cpp
     src/json.cpp
@@ -93,13 +97,15 @@ add_library(evenflow_engine
     src/render_graph.cpp
     src/scene_player.cpp
     src/resample.cpp
+    src/heard_pitch.cpp
     src/round_trip_test.cpp
     src/rubber_band_engine.cpp
     src/plugin_host.cpp
     src/plugin_parameters.cpp
     src/plugin_state.cpp
     src/sandbox.cpp
-    src/stretch.cpp
+    src/slice_voice.cpp
+  src/stretch.cpp
     src/stretcher.cpp
     src/sha256.cpp
     src/built_in_presets.cpp

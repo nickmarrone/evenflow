@@ -16,7 +16,7 @@ The layers of the milestones before go on. New ones:
 
 Numbered on from the new look's.
 
-29. **A song on the Timeline.** Audio clips in Repitch, in High quality and not stretched, and MIDI clips, on eight tracks over 64 bars play from the start: every clip and note starts and ends on the sample its tick asks for, at every buffer size of TEST-13.
+29. **A song on the Timeline.** Audio clips in Tape, in Smooth and not stretched, and MIDI clips, on eight tracks over 64 bars play from the start: every clip and note starts and ends on the sample its tick asks for, at every buffer size of TEST-13.
 30. **To the Grid and back.** While that song plays, one track's Slot is launched and later sent back. The change is on the bar both times, the other tracks are the same to the sample as without it, and after the second change the track's notes and clips are where the song has them.
 31. **A Scene in the middle of a song.** A Scene with two clips, an empty Slot with a stop mark and one without is launched while the Timeline plays: two tracks play its clips, the third is silent, the fourth plays on. *All back to Timeline* brings the song back on one downbeat.
 32. **A performance becomes a song.** Scenes, single launches, nudges, Next Actions, a Scene's tempo and a filter moved by hand are recorded for two minutes. Back with the Timeline, the same clips and notes start on the same samples and the filter moves the same within 0.5 % of its travel. One undo takes it all away.

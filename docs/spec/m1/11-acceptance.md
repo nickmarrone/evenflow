@@ -12,7 +12,7 @@ Milestone 1 is done when every *must* in the milestone 1 files holds, each is co
 
 ## Scenarios
 
-1. **Stretched loop on the Grid.** Import a 4-bar drum loop recorded at 95 BPM, set the Project to 120 BPM, launch it: it plays in time with the metronome for 64 bars with drift under one sample, in both Repitch and the high-quality mode.
+1. **Stretched loop on the Grid.** Import a 4-bar drum loop recorded at 95 BPM, set the Project to 120 BPM, launch it: it plays in time with the metronome for 64 bars with drift under one sample, in both Tape and Smooth.
 2. **Scene launch.** A Scene with four clips of different lengths launches on the next bar; all four start on the same sample.
 3. **MIDI to plugin.** A MIDI clip imported from `.mid` plays a CLAP instrument and a VST3 instrument; the test plugin receives every note at the right sample offset.
 4. **LFO everywhere.** One LFO drives, at once, a track's volume (Offset), a CLAP plugin parameter (Range), a VST3 plugin parameter and a CV output. The CV output measured through the loopback matches the LFO shape within 0.1 % of the span.

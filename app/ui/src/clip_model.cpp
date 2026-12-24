@@ -21,6 +21,22 @@ namespace evenflow::app {
 
 namespace {
 
+std::string tempo_from_text(engine::TempoFrom from, bool sure)
+{
+    using enum engine::TempoFrom;
+    std::string text;
+    switch (from) {
+    case unknown: return {};
+    case file: text = "as its file says"; break;
+    case loop: text = "as a loop"; break;
+    case transients: text = "from its transients"; break;
+    case length: text = "from its length"; break;
+    case recording: text = "as recorded"; break;
+    case user: text = "as set"; break;
+    }
+    return "Tempo: " + text + (sure ? "" : ", not sure");
+}
+
 using clip_region::Region;
 using engine::Tick;
 
@@ -338,6 +354,7 @@ ClipModel::View ClipModel::view() const
         view.declick = clip.declick;
         view.stretch = clip.stretch;
         view.stretch_mode = clip.stretch_mode;
+        view.slices = clip.slices;
         view.transpose = clip.transpose;
         view.detune_cents = clip.detune_cents;
         view.preserve_formants = clip.preserve_formants;
@@ -367,14 +384,20 @@ ClipModel::View ClipModel::view() const
     view.reversed = clip.reversed.has_value();
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
+    view.slices = clip.slices;
     view.transpose = clip.transpose;
     view.detune_cents = clip.detune_cents;
     view.preserve_formants = clip.preserve_formants;
     view.can_transpose = clip.can_transpose();
     view.overview = clip.overview;
+    view.transient_sensitivity = clip.transient_sensitivity;
     view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
         const auto frames = static_cast<double>(clip.audio->frames());
+        for (const std::size_t frame : engine::transients_of(clip)) {
+            view.transients.push_back(
+                {.frame = frame, .position = static_cast<double>(frame) / frames});
+        }
         if (by_ticks(clip)) {
             const engine::AnchorMap map = anchor_map(clip);
             std::size_t hint = 0;
@@ -390,10 +413,30 @@ ClipModel::View ClipModel::view() const
                      .text = clip_region::format_position(anchor.tick, anchor_signature)});
             }
             view.source_tempo = format_tempo(clip.implied_tempo());
+            view.tempo_from = tempo_from_text(clip.tempo_from, clip.tempo_sure);
             view.markers = {.start = at(region.start),
                             .end = at(region.end_or_limit()),
                             .loop_start = at(region.loop_begin()),
                             .loop_end = at(region.loop_begin() + region.loop_span())};
+            if (clip.stretch_mode == engine::StretchMode::slices) {
+                const Tick from = clip.loop ? std::min(region.start, region.loop_begin())
+                                            : region.start;
+                const Tick to = clip.loop ? region.loop_begin() + region.loop_span()
+                                          : region.end_or_limit();
+                view.cuts = {at(from)};
+                if (const Tick step = engine::ticks_of(clip.slices.cut_at); step > 0) {
+                    for (Tick tick = (from / step + 1) * step; tick < to; tick += step) {
+                        view.cuts.push_back(at(tick));
+                    }
+                } else {
+                    for (const View::Transient& each : view.transients) {
+                        if (each.position > at(from) && each.position < at(to)) {
+                            view.cuts.push_back(each.position);
+                        }
+                    }
+                }
+                view.cuts.push_back(at(to));
+            }
         } else {
             view.markers.start = static_cast<double>(region.start) / frames;
             view.markers.end = static_cast<double>(region.end_or_limit()) / frames;
@@ -629,19 +672,30 @@ std::string ClipModel::set_fade(const Target& target, Edge edge, const std::stri
         });
 }
 
+namespace {
+
+// A number typed with or without its "%".
+std::optional<double> typed_percent(const std::string& text)
+{
+    std::istringstream typed(text);
+    typed.imbue(std::locale::classic());
+    double percent = 0.0;
+    return typed >> percent ? std::optional(percent) : std::nullopt;
+}
+
+} // namespace
+
 std::string ClipModel::set_fade_curve(const Target& target, Edge edge, const std::string& text)
 {
     return edit_placed(
         target, "Change Fade Curve",
         [&](const Place&, const engine::TimelineClip& clip) -> std::string {
-            std::istringstream typed(text);
-            typed.imbue(std::locale::classic());
-            double percent = 0.0;
-            if (!(typed >> percent) || !(std::abs(percent) <= 100.0)) {
+            const auto percent = typed_percent(text);
+            if (!percent || !(std::abs(*percent) <= 100.0)) {
                 return "Type a curve from -100 to 100 %.";
             }
             engine::Fade fade = edge == Edge::start ? clip.fade_in : clip.fade_out;
-            fade.curve = percent / 100.0;
+            fade.curve = *percent / 100.0;
             edge == Edge::start ? session_.project().set_clip_fade_in(target.clip, fade)
                                 : session_.project().set_clip_fade_out(target.clip, fade);
             return {};
@@ -879,18 +933,55 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
     });
 }
 
+std::string ClipModel::edit_slices(const Target& target,
+                                   const std::function<void(engine::SliceSettings&)>& change)
+{
+    return edit(target, "Change Slices", [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        engine::SliceSettings slices = place.audio->slices;
+        change(slices);
+        session_.project().set_clip_slices(place.id(), slices);
+        return {};
+    });
+}
+
+std::string ClipModel::set_cut_at(const Target& target, engine::CutAt cut)
+{
+    return edit_slices(target, [cut](engine::SliceSettings& slices) { slices.cut_at = cut; });
+}
+
+std::string ClipModel::set_slice_length(const Target& target, const std::string& percent)
+{
+    const auto typed = typed_percent(percent);
+    if (!typed) {
+        return "The length of the slices is from 1 to 100 %.";
+    }
+    return edit_slices(target, [typed](engine::SliceSettings& slices) {
+        slices.length = std::clamp(*typed / 100.0, engine::SliceSettings::least_length, 1.0);
+    });
+}
+
+std::string ClipModel::set_slice_fill(const Target& target, bool fill)
+{
+    return edit_slices(target, [fill](engine::SliceSettings& slices) { slices.fill = fill; });
+}
+
 namespace {
-const char* const need_high_quality =
-    "Only a stretched clip in High quality can be transposed or detuned.";
+const char* const need_pitch =
+    "Only a stretched clip in Smooth or Slices can be transposed or detuned.";
 }
 
 std::string stretch_mode_name(engine::StretchMode mode)
 {
     switch (mode) {
     case engine::StretchMode::repitch:
-        return "Repitch";
+        return "Tape";
     case engine::StretchMode::high_quality:
-        return "High quality";
+        return "Smooth";
+    case engine::StretchMode::slices:
+        return "Slices";
     }
     return {};
 }
@@ -906,7 +997,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
                 return not_audio;
             }
             if (semitones != 0 && !place.audio->can_transpose()) {
-                return need_high_quality;
+                return need_pitch;
             }
             session_.project().set_clip_transpose(place.id(), semitones);
             return {};
@@ -928,7 +1019,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
                 return not_audio;
             }
             if (cents != 0.0 && !place.audio->can_transpose()) {
-                return need_high_quality;
+                return need_pitch;
             }
             session_.project().set_clip_detune_cents(place.id(), cents);
             return {};
@@ -1168,6 +1259,106 @@ std::string ClipModel::slide_anchor(const Target& target, std::size_t index, std
         gesture);
 }
 
+template <class Make>
+std::string ClipModel::edit_transients(const Target& target, EditName name, Make&& make,
+                                       Gesture gesture)
+{
+    return edit(
+        target, std::move(name),
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return "Only an audio clip has transients.";
+            }
+            if (place.audio->offline()) {
+                return offline_message;
+            }
+            return make(place, engine::transients_of(*place.audio));
+        },
+        gesture, gesture ? Delivery::every(gain_interval) : Delivery());
+}
+
+namespace {
+
+constexpr const char* no_such_transient = "That transient is no longer there.";
+
+std::size_t frame_at(const engine::AudioClip& clip, double position)
+{
+    const auto frames = static_cast<double>(clip.audio->frames());
+    return static_cast<std::size_t>(
+        std::llround(std::clamp(position * frames, 0.0, std::max(frames - 1.0, 0.0))));
+}
+
+} // namespace
+
+std::string ClipModel::set_transient_sensitivity(const Target& target, double sensitivity,
+                                                 Gesture gesture)
+{
+    if (std::isnan(sensitivity)) {
+        return "That is not a Sensitivity.";
+    }
+    return edit_transients(
+        target, "Change Sensitivity",
+        [&](const Place& place, const std::vector<std::size_t>&) -> std::string {
+            session_.project().set_transient_sensitivity(place.id(),
+                                                         std::clamp(sensitivity, 0.0, 1.0));
+            return {};
+        },
+        gesture);
+}
+
+std::string ClipModel::add_transient(const Target& target, double position)
+{
+    return edit_transients(
+        target, "Add Transient",
+        [&](const Place& place, const std::vector<std::size_t>& before) -> std::string {
+            session_.project().add_transient(place.id(), frame_at(*place.audio, position));
+            return find(target) && engine::transients_of(*find(target)->audio) == before
+                       ? "There is a transient there already."
+                       : "";
+        });
+}
+
+std::string ClipModel::move_transient(const Target& target, std::size_t index, double position,
+                                      Gesture gesture)
+{
+    return edit_transients(
+        target, "Move Transient",
+        [&](const Place& place, const std::vector<std::size_t>& all) -> std::string {
+            if (index >= all.size()) {
+                return no_such_transient;
+            }
+            // As far from the next as two have to be.
+            const std::size_t apart = place.audio->audio->sample_rate() / 500 + 1;
+            const std::size_t low = index > 0 ? all[index - 1] + apart : 0;
+            const std::size_t high = index + 1 < all.size() ? all[index + 1]
+                                                            : place.audio->audio->frames() - 1;
+            if (index + 1 < all.size() && low + apart > high) {
+                return "There is no room for it to move.";
+            }
+            const std::size_t to =
+                std::clamp(frame_at(*place.audio, position), std::min(low, high),
+                           index + 1 < all.size() ? high - apart : high);
+            if (to != all[index]) {
+                session_.project().move_transient(place.id(), all[index], to);
+            }
+            return {};
+        },
+        gesture);
+}
+
+std::string ClipModel::delete_transient(const Target& target, std::size_t index)
+{
+    return edit_transients(
+        target, "Delete Transient",
+        [&](const Place& place, const std::vector<std::size_t>& all) -> std::string {
+            if (index >= all.size()) {
+                return no_such_transient;
+            }
+            session_.project().remove_transient(place.id(), all[index]);
+            return {};
+        });
+}
+
 std::string ClipModel::delete_anchor(const Target& target, std::size_t index)
 {
     return edit_anchors(target, "Delete Anchor", [&](const Place& place, const engine::AudioClip& clip) {
@@ -1249,6 +1440,108 @@ std::string ClipModel::double_source_tempo(const Target& target)
         const double bpm = implied_bpm_of(clip) * 2.0;
         return is_tempo(bpm) ? restretch(place, bpm) : std::string("That tempo is too fast.");
     });
+}
+
+namespace {
+
+engine::Project::Frames frames_of(const engine::AudioClip& clip, ClipModel::Part part)
+{
+    const auto [from, to] = std::minmax(part.from, part.to);
+    const std::size_t frames = clip.audio->frames();
+    return {.first = frame_at(clip, from),
+            .last = to >= 1.0 ? frames : frame_at(clip, to)};
+}
+
+constexpr const char* no_transients = "There are no transients there.";
+
+} // namespace
+
+std::string ClipModel::set_anchors_on_transients(const Target& target, Part part)
+{
+    return edit_anchors(target, "Set Anchors at Transients",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            const auto frames = frames_of(clip, part);
+                            const auto all = engine::transients_of(clip);
+                            if (std::ranges::none_of(all, [&](std::size_t frame) {
+                                    return frame >= frames.first && frame < frames.last;
+                                })) {
+                                return no_transients;
+                            }
+                            (void)session_.project().set_anchors_on_transients(place.id(), frames);
+                            return {};
+                        });
+}
+
+std::span<const ClipModel::QuantizeStep> ClipModel::quantize_steps()
+{
+    constexpr Tick quarter = engine::ticks_per_quarter_note;
+    static constexpr std::array<QuantizeStep, 8> steps{{{"1/4", quarter},
+                                                        {"1/4 triplet", quarter * 2 / 3},
+                                                        {"1/8", quarter / 2},
+                                                        {"1/8 triplet", quarter / 3},
+                                                        {"1/16", quarter / 4},
+                                                        {"1/16 triplet", quarter / 6},
+                                                        {"1/32", quarter / 8},
+                                                        {"1/32 triplet", quarter / 12}}};
+    return steps;
+}
+
+std::string ClipModel::quantize(const Target& target, std::size_t step, double strength, Part part)
+{
+    return edit_anchors(
+        target, "Quantize Clip",
+        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+            if (step >= quantize_steps().size() || std::isnan(strength)) {
+                return could_not;
+            }
+            strength = std::clamp(strength, 0.0, 1.0);
+            const std::size_t moved = session_.project().quantize_transients(
+                place.id(), quantize_steps()[step].ticks, strength, frames_of(clip, part));
+            return moved == 0 && strength > 0.0 ? no_transients : "";
+        });
+}
+
+double ClipModel::transient_near(const Target& target, double position, double reach) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || place->audio->offline()
+        || place->audio->audio->frames() == 0) {
+        return position;
+    }
+    const auto frames = static_cast<double>(place->audio->audio->frames());
+    double near = position;
+    for (const std::size_t frame : engine::transients_of(*place->audio)) {
+        const double at = static_cast<double>(frame) / frames;
+        if (const double off = std::abs(at - position); off <= reach) {
+            reach = off;
+            near = at;
+        }
+    }
+    return near;
+}
+
+std::string ClipModel::find_tempo_again(const Target& target)
+{
+    return edit_anchors(target, "Find Tempo Again",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            if (!session_.project().find_tempo_again(place.id())) {
+                                return "Its transients are still being looked for.";
+                            }
+                            return clip.tempo_sure ? "" : "Its transients do not agree on a tempo.";
+                        });
+}
+
+std::string ClipModel::follow_beats(const Target& target, Follow follow)
+{
+    return edit_anchors(target, "Follow the Beats",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            if (session_.project().follow_beats(place.id(), follow)) {
+                                return {};
+                            }
+                            return clip.found_transients && !clip.found_transients->complete()
+                                       ? "Its transients are still being looked for."
+                                       : "Its transients tell no beats that can be followed.";
+                        });
 }
 
 std::string ClipModel::set_downbeat(const Target& target, Tick tick)
@@ -1351,6 +1644,11 @@ ControlSpec ClipModel::detune_control()
             .default_value = 0.0,
             .unit = "ct",
             .decimals = 0};
+}
+
+ControlSpec ClipModel::sensitivity_control()
+{
+    return {.min = 0.0, .max = 100.0, .default_value = 50.0, .unit = "%", .decimals = 0};
 }
 
 double ClipModel::gain_from_control(double value) noexcept

@@ -111,23 +111,23 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| AUD-51 | Not built yet: #499 |
-| AUD-52 | Not built yet: #499 |
-| AUD-53 | Not built yet: #499 |
-| AUD-54 | Not built yet: #500 |
-| AUD-55 | Not built yet: #500 |
-| AUD-56 | Not built yet: #500 |
-| AUD-57 | Not built yet: #500 |
-| AUD-58 | Not built yet: #500 |
-| AUD-59 | Not built yet: #501 |
-| AUD-60 | Not built yet: #501 |
-| AUD-61 | Not built yet: #502 |
-| AUD-62 | Not built yet: #502 |
-| AUD-63 | Not built yet: #502 |
-| AUD-64 | Not built yet: #502 |
-| AUD-65 | Not built yet: #502 |
-| AUD-66 | Not built yet: #502 |
-| AUD-67 | Not built yet: #503 |
+| AUD-51 | `engine/transients_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-52 | `engine/transients_test.cpp` |
+| AUD-53 | `engine/transients_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-54 | `engine/beats_test.cpp`; `app/clip_model_test.cpp` |
+| AUD-55 | `engine/beats_test.cpp` |
+| AUD-56 | `engine/beats_test.cpp` |
+| AUD-57 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-58 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-59 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-60 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-61 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-62 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-63 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-64 | `engine/slices_test.cpp` |
+| AUD-65 | `engine/slices_test.cpp`; `engine/from_disk_test.cpp`; `app/clip_model_test.cpp` |
+| AUD-66 | `engine/slices_test.cpp` |
+| AUD-67 | `app/clip_model_test.cpp` |
 
 ## Hardware Instruments and Hardware Effects
 
@@ -155,20 +155,20 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TUN-1 | Not built yet: #509 |
-| TUN-2 | Not built yet: #509 |
-| TUN-3 | Not built yet: #508 |
-| TUN-4 | Not built yet: #508 |
-| TUN-5 | Not built yet: #508 |
-| TUN-6 | Not built yet: #508 |
-| TUN-7 | Not built yet: #509 |
-| TUN-8 | Not built yet: #507 |
-| TUN-9 | Not built yet: #508 |
-| TUN-10 | Not built yet: #507 |
-| TUN-11 | Not built yet: #509 |
-| TUN-12 | Not built yet: #508 |
-| TUN-13 | Not built yet: #508 |
-| CV-35 | Not built yet: #507 |
+| TUN-1 | `ui/tuner_window_test.cpp` |
+| TUN-2 | `ui/tuner_window_test.cpp` |
+| TUN-3 | `app/voice_tuner_test.cpp` |
+| TUN-4 | `engine/heard_pitch_test.cpp` |
+| TUN-5 | `app/voice_tuner_test.cpp` |
+| TUN-6 | `app/voice_tuner_test.cpp`. That the user is asked to mute the others comes with #509 |
+| TUN-7 | `ui/tuner_window_test.cpp` |
+| TUN-8 | `engine/pitch_gate_output_test.cpp` |
+| TUN-9 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
+| TUN-10 | `engine/pitch_gate_output_test.cpp`; `engine/project_file_test.cpp`; `app/audio_settings_test.cpp`; `app/chain_devices_test.cpp`; `ui/chain_view_test.cpp` |
+| TUN-11 | `app/voice_tuner_test.cpp`; `ui/tuner_window_test.cpp` |
+| TUN-12 | `app/voice_tuner_test.cpp` |
+| TUN-13 | `app/voice_tuner_test.cpp` |
+| CV-35 | `engine/pitch_gate_output_test.cpp`; `ui/settings_window_test.cpp`; `app/voice_tuner_test.cpp` |
 
 ## Project and performance
 
@@ -178,14 +178,14 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
-| PRJ-52 | Not built yet: #497 |
-| PRJ-53 | Not built yet: #497 |
-| PERF-14 | Not built yet: #513 |
-| PERF-15 | Not built yet: #513 |
-| PERF-16 | Not built yet: #513 |
-| PERF-17 | Not built yet: #513 |
-| PERF-18 | Not built yet: #513 |
-| PERF-19 | Not built yet: #513 |
+| PRJ-52 | `app/unsaved_changes_guard_test.cpp` |
+| PRJ-53 | `engine/from_disk_test.cpp` |
+| PERF-14 | The benchmark `recorded-inputs` |
+| PERF-15 | The benchmark `from-the-disk` |
+| PERF-16 | The benchmark `sound-in-memory` |
+| PERF-17 | The benchmark `found-transients` |
+| PERF-18 | The benchmark `slices` |
+| PERF-19 | `benchmarks/against_milestone.py`, which compares with milestone 3's engine |
 
 ## The window
 
@@ -200,9 +200,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | UI-148 | `ui/take_rows_test.cpp` |
-| UI-149 | Not built yet: #501 |
+| UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
-| UI-151 | Not built yet: #505 |
+| UI-151 | `ui/tuner_window_test.cpp`. The cards of the Hardware Devices come with #505 |
 | UI-152 | Not built yet: #498 |
 | UI-153 | Not built yet: #511 |
 | UI-154 | Not built yet: #511 |
@@ -271,11 +271,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
 | TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
-| TEST-21 | Not built yet: #499 |
-| TEST-22 | Not built yet: #508 |
+| TEST-21 | `engine/transients_test.cpp`; `engine/beats_test.cpp` |
+| TEST-22 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
 | TEST-23 | Not built yet: #512 |
 | TEST-24 | Not built yet: #514 |
-| TEST-25 | Not built yet: #502 |
+| TEST-25 | A person, by [the list of what to play](listening.md) |
 | 44 | Not built yet: #514 |
 | 45 | Not built yet: #514 |
 | 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |

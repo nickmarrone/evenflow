@@ -6,6 +6,7 @@
 // before the app exits.
 
 #include "audio_controller.hpp"
+#include "tuner_window.hpp"
 #include "parts.hpp"
 #include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/look.hpp>
@@ -130,8 +131,8 @@ public:
              juce::KeyListener& keys, juce::MenuBarModel& menus,
              std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices, const TimelineLooks& looks)
-        : choices_(choices), keep_choices_(std::move(keep_choices)),
-          session_(models.session), clipboard_(open.clipboard), audio_(audio),
+        : choices_(choices), keep_choices_(std::move(keep_choices)), models_(models),
+          keys_(keys), session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline),
           timeline_editor_(open.timeline_editor),
@@ -317,7 +318,41 @@ public:
         chain_.on_copy_layer = [this](engine::LayerId layer) {
             return clipboard_.copy_layer(layer);
         };
+        chain_.on_tune_voices = [this](const ChainModel::Target& target) { tune_voices(target); };
         juce::Desktop::getInstance().addFocusChangeListener(this);
+    }
+
+    // The tuner (TUN-1), of this chain's pitch and gate device: a new one each time, since the
+    // inputs may be others.
+    void tune_voices(const ChainModel::Target& target)
+    {
+        tuner_window_.reset(); // it lets go of the outputs first
+        TunerModel::Links links;
+        links.device = [this, target] { return models_.chain.pitch_gate(target); };
+        links.round_trip = [this](std::uint32_t input) {
+            return static_cast<std::uint32_t>(audio_.round_trip_frames({input}));
+        };
+        links.keep = [this, target](const std::vector<TunerModel::Kept>& kept) -> std::string {
+            const auto device = models_.chain.pitch_gate(target);
+            if (!device) {
+                return "The pitch and gate device is gone.";
+            }
+            std::vector<std::pair<std::string, engine::PitchTable>> tables;
+            std::vector<ChainModel::VoiceTable> voices;
+            for (const TunerModel::Kept& each : kept) {
+                if (each.voice < device->voices.size() && device->voices[each.voice].pitch) {
+                    tables.emplace_back(*device->voices[each.voice].pitch, each.table);
+                    voices.emplace_back(each.voice, each.table.name);
+                }
+            }
+            audio_.keep_pitch_tables(tables);
+            return models_.chain.set_pitch_tables(target, voices);
+        };
+        tuner_window_ = std::make_unique<TunerWindow>("Tune voices", *this, keys_, models_.engine,
+                                                      std::move(links),
+                                                      audio_.settings().inputs.names());
+        tuner_window_->on_closed = [this] { tuner_window_->page().stop(); };
+        tuner_window_->bring_forward();
     }
 
     GridView& grid() { return grid_; }
@@ -631,6 +666,7 @@ public:
 
     ~MainView() override
     {
+        tuner_window_.reset(); // the first: it plays through the engine and asks the chain
         stop_listening();
         session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
@@ -1090,6 +1126,9 @@ private:
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
+    ProjectModels& models_;
+    juce::KeyListener& keys_;
+    std::unique_ptr<TunerWindow> tuner_window_;
     ProjectSession& session_;
     Clipboard& clipboard_;
     AudioController& audio_;
@@ -1525,6 +1564,7 @@ public:
             if (main_view() != nullptr) {
                 main_view()->poll_consolidating();
             }
+            follow_saving();
             follow_actions();
         });
         keep_crash_state();
@@ -1594,7 +1634,7 @@ public:
             return;
         }
         finish_typing();
-        (void)guard_->request([this] {
+        once_kept([this] {
             quit_confirmed_ = true;
             quit();
         });
@@ -2091,7 +2131,7 @@ public:
         }
         switch (info.commandID) {
         case new_command:
-            (void)guard_->request([this] { start_new(); });
+            once_kept([this] { start_new(); });
             return true;
         case open_command:
             choose_project_to_open();
@@ -2882,7 +2922,7 @@ private:
                 .withButton("Not now", 0);
         juce::AlertWindow::showAsync(options, [this, folder = left.front()](int choice) {
             if (choice == 1) {
-                (void)guard_->request([this, folder] { open_unsaved(folder); });
+                once_kept([this, folder] { open_unsaved(folder); });
             }
         });
     }
@@ -2933,7 +2973,7 @@ private:
                 // The folder, or its project.json. The Project being replaced
                 // may have changes: ask only now that something will replace it.
                 const juce::File folder = chosen.isDirectory() ? chosen : chosen.getParentDirectory();
-                (void)guard_->request([this, folder] { open(folder); });
+                once_kept([this, folder] { open(folder); });
             });
     }
 
@@ -3041,21 +3081,48 @@ private:
 
     void choose_folder_to_save_as()
     {
-        choose_folder([this](std::optional<std::filesystem::path> folder) {
-            if (!folder) {
+        const bool asks = guard_->save_as([this](bool saved) {
+            if (!saved) {
                 return;
             }
-            try {
-                session_->save_as(*folder);
-                if (main_view() != nullptr) {
-                    keep_timeline_look(main_view()->timeline().look());
-                }
-                window_->show_title();
-                report_project_error({});
-            } catch (const std::exception& error) {
-                report_project_error(std::string("Could not save the Project: ") + error.what());
+            if (main_view() != nullptr) {
+                keep_timeline_look(main_view()->timeline().look());
             }
+            window_->show_title();
+            report_project_error({});
         });
+        if (!asks) {
+            show_saving();
+        }
+    }
+
+    // Runs `proceed` once nothing of the open Project can be lost, and not while it is saved.
+    void once_kept(std::function<void()> proceed)
+    {
+        if (!guard_->request(std::move(proceed))) {
+            show_saving();
+        }
+    }
+
+    // While Save As copies files (PRJ-52): how far it is.
+    void show_saving()
+    {
+        const auto done = guard_->saving();
+        if (done && main_view() != nullptr) {
+            main_view()->show_recorded(
+                {.message = "The Project is being saved: " + std::to_string(std::lround(*done * 100.0))
+                            + " %"});
+        }
+    }
+    void follow_saving()
+    {
+        const bool saved = guard_->saving().has_value();
+        guard_->poll();
+        if (guard_->saving()) {
+            show_saving();
+        } else if (saved && !session_->untitled() && main_view() != nullptr) {
+            main_view()->show_recorded({.message = "The Project is saved"});
+        }
     }
 
     // Calls a function now and then on the message thread.

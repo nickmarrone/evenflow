@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Stretched clips with Repitch follow the Project tempo, and loop (AUD-10..12,
+// Stretched clips with Tape follow the Project tempo, and loop (AUD-10..12,
 // AUD-30, AUD-33, AUD-41), rendered offline through the engine.
 
 #include "unity_level.hpp"

@@ -73,10 +73,13 @@ public:
     // The position of the first that starts at `tick` or later.
     [[nodiscard]] std::size_t first_from(Tick tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] const ClipNode* find(ClipId id) const noexcept EVENFLOW_REALTIME;
+    // Whether any of them is read from the disk as it plays (DSK-6).
+    [[nodiscard]] bool any_from_disk() const noexcept EVENFLOW_REALTIME { return from_disk_; }
 
 private:
     std::vector<TimelineRun> runs_;
     std::vector<std::pair<ClipId, std::size_t>> by_id_; // sorted
+    bool from_disk_ = false;
 };
 
 } // namespace evenflow::engine

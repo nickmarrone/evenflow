@@ -215,7 +215,7 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
     }
     SECTION("Stretch mode")
     {
-        // New clips are in High quality (AUD-31).
+        // New clips are in Smooth (AUD-31).
         CHECK(clip.stretch_mode == StretchMode::high_quality);
         message = rig.clips.set_stretch_mode(target, StretchMode::repitch);
         CHECK(clip.stretch_mode == StretchMode::repitch);
@@ -893,7 +893,7 @@ TEST_CASE("Anchors are edited only on a stretched clip, and only while it is the
     CHECK_FALSE(rig.clips.delete_anchor(audio, 0).empty());
 }
 
-TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High quality",
+TEST_CASE("Transpose, detune and formants are undoable edits of a clip in Smooth",
           "[app][AUD-30][AUD-43]")
 {
     Rig rig;
@@ -951,7 +951,7 @@ TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High q
     }
 }
 
-TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[app][AUD-30][AUD-43]")
+TEST_CASE("Transpose is unavailable in Tape and in an unstretched clip", "[app][AUD-30][AUD-43]")
 {
     Rig rig;
     const auto target = rig.select_audio();
@@ -964,8 +964,8 @@ TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[ap
 
     REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::high_quality).empty());
     REQUIRE(rig.clips.set_transpose(target, 3).empty());
-    // Switching to Repitch keeps the setting, which then does not sound; back
-    // in High quality it returns.
+    // Switching to Tape keeps the setting, which then does not sound; back
+    // in Smooth it returns.
     REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::repitch).empty());
     CHECK(rig.audio().transpose == 3);
     CHECK_FALSE(rig.clips.view().can_transpose);
@@ -1215,4 +1215,121 @@ TEST_CASE("A clip is reversed in a Slot or on the Timeline, one without a file n
     CHECK(clips.set_reversed(target, false).empty());
     CHECK_FALSE(clips.view().reversed);
     CHECK_FALSE(clips.set_reversed(rig.select(rig.notes), true).empty());
+}
+
+TEST_CASE("Transients are added, dragged and deleted in the Clip tab", "[app][AUD-53][PRJ-30]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    const auto positions = [&rig] {
+        std::vector<double> all;
+        for (const auto& each : rig.clips.view().transients) {
+            all.push_back(each.position);
+        }
+        return all;
+    };
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.view().transient_sensitivity == 0.0);
+    REQUIRE(positions().empty());
+    CHECK(rig.clips.add_transient(target, 0.25).empty());
+    CHECK(rig.clips.add_transient(target, 0.75).empty());
+    CHECK(rig.clips.add_transient(target, 0.75) == "There is a transient there already.");
+    CHECK(positions() == std::vector<double>{0.25, 0.75});
+
+    // A drag is one undo step, and goes no further than the next one.
+    const Gesture drag = Gesture::start();
+    for (const double to : {0.4, 0.6, 0.9}) {
+        CHECK(rig.clips.move_transient(target, 0, to, drag).empty());
+    }
+    REQUIRE(positions().size() == 2);
+    CHECK(positions()[0] == Approx(0.75).margin(0.001));
+    CHECK(positions()[0] < 0.75);
+    REQUIRE(rig.session.undo());
+    CHECK(positions() == std::vector<double>{0.25, 0.75});
+
+    CHECK(rig.clips.delete_transient(target, 0).empty());
+    CHECK(positions() == std::vector<double>{0.75});
+    CHECK_FALSE(rig.clips.delete_transient(target, 1).empty());
+    CHECK_FALSE(rig.clips.move_transient(target, 1, 0.1).empty());
+    CHECK_FALSE(rig.clips.add_transient(rig.select_midi(), 0.5).empty());
+}
+
+TEST_CASE("The Clip tab says where a clip's tempo comes from, and finds it again",
+          "[app][AUD-54][AUD-57][AUD-58]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.view().tempo_from == "Tempo: from its length");
+    CHECK(rig.clips.halve_source_tempo(target).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    CHECK(rig.clips.find_tempo_again(target).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: from its length");
+    CHECK(rig.clips.view().source_tempo == "120.00");
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    // A level tone has no beats.
+    CHECK_FALSE(rig.clips.follow_beats(target, ClipModel::Follow::bars).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    CHECK_FALSE(rig.clips.follow_beats(rig.select_midi(), ClipModel::Follow::bars).empty());
+}
+
+TEST_CASE("Hits are pinned and quantized from the Clip tab", "[app][AUD-59][AUD-60][PRJ-30]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK_FALSE(rig.clips.set_anchors_on_transients(target, {}).empty());
+    CHECK_FALSE(rig.clips.quantize(target, 0, 1.0, {}).empty());
+    CHECK(rig.clips.add_transient(target, 0.26).empty()); // a little after the bar's third beat
+    CHECK(rig.clips.transient_near(target, 0.265, 0.01) == Approx(0.26));
+    CHECK(rig.clips.transient_near(target, 0.28, 0.01) == 0.28);
+    // It is not in the other half.
+    CHECK_FALSE(rig.clips.quantize(target, 0, 1.0, {.from = 1.0, .to = 0.5}).empty());
+
+    CHECK(rig.clips.set_anchors_on_transients(target, {}).empty());
+    REQUIRE(rig.audio().anchors.size() == 3);
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+    CHECK(rig.clips.quantize(target, 0, 0.0, {}).empty());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+    CHECK(rig.clips.quantize(target, 0, 0.5, {}).empty());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.51 * bar).margin(400));
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.quantize(target, 0, 1.0, {}).empty());
+    REQUIRE(rig.audio().anchors.size() == 3);
+    CHECK(rig.audio().anchors[1].tick == bar / 2);
+    CHECK(rig.session.undo());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+}
+
+TEST_CASE("How a clip is sliced is set in the Clip tab", "[app][AUD-61][AUD-62][AUD-63][AUD-65]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.view().cuts.empty());
+    CHECK(rig.clips.set_stretch_mode(target, StretchMode::slices).empty());
+    CHECK(rig.clips.add_transient(target, 0.375).empty());
+    CHECK(rig.clips.view().cuts == std::vector<double>{0.0, 0.375, 1.0});
+    CHECK(rig.clips.set_cut_at(target, CutAt::quarter).empty());
+    CHECK(rig.clips.view().cuts.size() == 9); // two bars
+    CHECK(rig.clips.view().cuts[3] == Approx(0.375));
+
+    CHECK(rig.clips.set_slice_length(target, "40").empty());
+    CHECK(rig.clips.set_slice_fill(target, false).empty());
+    CHECK_FALSE(rig.clips.set_slice_length(target, "short").empty());
+    CHECK(rig.clips.view().slices
+          == SliceSettings{.cut_at = CutAt::quarter, .length = 0.4, .fill = false});
+    CHECK(rig.clips.set_slice_length(target, "0 %").empty());
+    CHECK(rig.clips.view().slices.length == 0.01);
+    CHECK(rig.clips.set_transpose(target, 3).empty());
+    CHECK(rig.session.undo());
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.view().slices.length == 0.4);
+}
+
+TEST_CASE("The Stretch modes are called Tape, Smooth and Slices", "[app][AUD-67]")
+{
+    CHECK(stretch_mode_name(StretchMode::repitch) == "Tape");
+    CHECK(stretch_mode_name(StretchMode::high_quality) == "Smooth");
+    CHECK(stretch_mode_name(StretchMode::slices) == "Slices");
 }

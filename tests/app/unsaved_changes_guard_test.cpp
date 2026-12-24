@@ -6,16 +6,21 @@
 #include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/media_copies.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using evenflow::app::ProjectSession;
@@ -384,4 +389,133 @@ TEST_CASE("Restoring a recovery copy over a current document does not ask, whate
     CHECK(app.guard.save([&](bool done) { saved = done; }));
     CHECK(saved);
     CHECK(app.user.confirmed_from.empty());
+}
+
+namespace {
+
+// A Project that was never saved, with a file of its own and one as a take, on a disk that
+// cannot link them into the new folder.
+struct Copying {
+    App app;
+    UnsavedChangesGuard guard{app.session, app.user.prompts(), 1, false};
+    fs::path folder = app.elsewhere.path() / "Song";
+    std::vector<fs::path> files;
+
+    Copying()
+    {
+        using namespace evenflow::engine;
+        Project& project = app.session.editor().project();
+        const TrackId track = project.tracks()[0].id;
+        for (const float level : {0.1F, 0.2F}) {
+            const auto file = app.elsewhere.write(
+                level < 0.15F ? "a.wav" : "b.wav",
+                evenflow::test::float_wav_file(48'000, {std::vector<float>(400'000, level)}));
+            (void)app.session.editor().edit("Import", [&] {
+                TimelineClip clip = project.read_audio_clip(file, false, MediaStorage::copy);
+                files.push_back(clip.clip.audio()->file);
+                if (level < 0.15F) {
+                    project.place_clip(track, std::move(clip), 0);
+                } else {
+                    (void)project.add_takes(track, {std::move(clip)});
+                }
+            });
+        }
+        app.user.folder = folder;
+    }
+    // Until it is over.
+    void wait()
+    {
+        for (int n = 0; n < 5'000 && guard.saving(); ++n) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            guard.poll();
+        }
+        REQUIRE_FALSE(guard.saving());
+    }
+};
+
+} // namespace
+
+TEST_CASE("The first save copies long files in the background, and goes on once they are there",
+          "[app][PRJ-52][PRJ-11]")
+{
+    Copying rig;
+    rig.app.user.answer = Answer::save;
+    CHECK(rig.guard.request(rig.app.proceed()));
+    // Nothing is a Project there yet, and everything goes on meanwhile.
+    REQUIRE(rig.guard.saving());
+    CHECK(rig.guard.waiting());
+    CHECK(rig.app.proceeded == 0);
+    CHECK(rig.app.session.untitled());
+    CHECK_FALSE(fs::exists(rig.folder / "project.json"));
+    CHECK_FALSE(rig.guard.save_as());
+    CHECK_FALSE(rig.guard.request(rig.app.proceed()));
+    (void)rig.app.session.grid().add_scene("Added meanwhile");
+    rig.wait();
+    CHECK(rig.app.user.errors.empty());
+    CHECK(rig.app.proceeded == 1);
+    CHECK_FALSE(rig.app.session.untitled());
+    CHECK_FALSE(rig.app.session.has_unsaved_changes());
+    const evenflow::engine::Project saved = evenflow::engine::open_project(rig.folder);
+    CHECK(saved.offline_media().empty());
+    CHECK(saved.tracks()[0].takes.size() == 1);
+    CHECK(saved.scenes().back().name == "Added meanwhile");
+    REQUIRE(rig.files.size() == 2);
+    for (const fs::path& file : rig.files) {
+        CHECK(fs::hard_link_count(rig.folder / file) == 1); // of its own
+    }
+}
+
+TEST_CASE("A copy that fails or is given up leaves nothing behind", "[app][PRJ-52][PRJ-10]")
+{
+    Copying rig;
+    SECTION("Given up")
+    {
+        const evenflow::engine::MediaCopies copies(rig.app.session.files_to_save_as(rig.folder),
+                                                   rig.folder);
+    }
+    SECTION("It fails")
+    {
+        // A file is where a folder has to be.
+        std::vector<evenflow::engine::MediaCopies::File> files =
+            rig.app.session.files_to_save_as(rig.folder);
+        files.push_back({.from = files[0].from, .to = files[0].to / "in" / "it"});
+        const evenflow::engine::MediaCopies copies(files, rig.folder);
+        while (copies.state() == evenflow::engine::MediaCopies::State::running) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(copies.state() == evenflow::engine::MediaCopies::State::failed);
+        CHECK_FALSE(copies.failure().empty());
+    }
+    CHECK_FALSE(fs::exists(rig.folder));
+    // It can be saved there after all.
+    CHECK(rig.guard.save_as());
+    rig.wait();
+    CHECK(fs::exists(rig.folder / "project.json"));
+}
+
+TEST_CASE("Save As does not copy over what is in a folder", "[app][PRJ-52][PRJ-11]")
+{
+    Copying rig;
+    fs::create_directories(rig.folder);
+    std::ofstream(rig.folder / "letter.txt") << "Dear";
+    std::optional<bool> saved;
+    CHECK(rig.guard.save_as([&](bool was) { saved = was; }));
+    CHECK(saved == false);
+    CHECK(rig.app.user.errors.size() == 1);
+    CHECK_FALSE(rig.guard.waiting());
+    CHECK(fs::exists(rig.folder / "letter.txt"));
+    CHECK(std::distance(fs::directory_iterator(rig.folder), fs::directory_iterator{}) == 1);
+}
+
+TEST_CASE("Files on the same disk are linked, whatever their size", "[app][PRJ-52]")
+{
+    Copying rig;
+    const fs::path file = rig.app.session.project().folder() / rig.files[0];
+    if (!evenflow::engine::can_link(file, rig.folder)) {
+        SKIP("this file system has no hard links");
+    }
+    UnsavedChangesGuard links{rig.app.session, rig.app.user.prompts(), 1};
+    CHECK(links.save_as());
+    CHECK_FALSE(links.saving());
+    CHECK(fs::hard_link_count(rig.folder / rig.files[0]) == 2);
 }
