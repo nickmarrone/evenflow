@@ -381,7 +381,7 @@ TEST_CASE("Pieces of a clip become one with Ctrl+M, and are there again after Un
 {
     AppWindow app(with_song());
     open_song(app);
-    write_tone(app.home() / "Tone.wav", 48.0);
+    write_tone(app.home() / "Tone.wav", 12.0); // no longer: a sanitizer takes its time
     app.drop_file(app.home() / "Tone.wav", clip("Stabs"));
     app.drag_at(clip("Tone"), {a_bar, 38}, {4 * a_bar, 38});
     app.wait_for(time_selected);

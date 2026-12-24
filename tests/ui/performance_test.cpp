@@ -38,7 +38,11 @@ TEST_CASE("The targets hold with the window open", "[.][benchmark][ui][TEST-12][
     app.answer_chooser("Open a Project folder", app.home() / name);
     app.wait_for({"Grid", "track:Loop"});
     launch(app, {"Grid", "scene:1"});
-    app.wait_until({"Grid", "slot:Loop, 1"}, "plays", [](const Part& part) { return part.on; });
+    app.wait_until("the Scene plays", [&app] { // on tracks that all have the same name
+        const auto slots = app.look().find({"Grid", "slot:Loop, 1"});
+        return !slots.empty()
+               && std::ranges::all_of(slots, [](const Part& slot) { return slot.on; });
+    });
 
     std::string before = app.value({"Status bar", "Dropouts"}); // from opening it
     const auto measure = [&](const char* what) {

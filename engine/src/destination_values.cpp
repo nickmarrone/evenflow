@@ -209,7 +209,7 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
     for (std::size_t n = 0; n < settings.size(); ++n) {
         const Index index =
             add(ModulatorSettingDestination{modulator.id, n}, settings[n].range());
-        destinations_[index].base = destinations_[index].last = modulator_setting(modulator, n);
+        controls_[index].base = destinations_[index].last = modulator_setting(modulator, n);
         const SettingLink link{.setting = n, .destination = index};
         if (n == ModulatorSetting::level) {
             source.level = link;
@@ -294,7 +294,7 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
 DestinationValues::Index DestinationValues::add_macro(MacroId macro, double value)
 {
     const Index own = add(MacroDestination{macro}, DestinationRange::macro());
-    destinations_[own].base = destinations_[own].last = value;
+    controls_[own].base = destinations_[own].last = value;
     const SourceIndex added = add_source(macro);
     sources_[added].macro = true;
     sources_[added].links.push_back({.destination = own});
@@ -304,8 +304,8 @@ DestinationValues::Index DestinationValues::add_macro(MacroId macro, double valu
 DestinationValues::Index DestinationValues::add(const ModulationDestination& destination,
                                                 const DestinationRange& range)
 {
-    destinations_.push_back(
-        {.id = destination, .range = range, .control = destinations_.size()});
+    controls_.push_back({.of = destinations_.size()});
+    destinations_.push_back({.id = destination, .range = range});
     return destinations_.size() - 1;
 }
 
@@ -315,7 +315,7 @@ DestinationValues::Index DestinationValues::add_reading(Index destination, std::
     const ModulationDestination id = destinations_[destination].id;
     const DestinationRange range = destinations_[destination].range;
     const Index added = add(id, range);
-    destinations_[added].control = destination;
+    controls_[added].of = destination;
     destinations_[added].reading = reading;
     return added;
 }
@@ -338,9 +338,9 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
     // Every strength first: an Amount may move that of one that comes later.
     for (const ModulationAmount& amount : amounts) {
         if (amount.mode == ModulationMode::offset) {
-            Destination& strength =
-                destinations_[add(AmountDestination{amount.id}, DestinationRange::strength())];
-            strength.base = strength.last = amount.strength;
+            const Index strength =
+                add(AmountDestination{amount.id}, DestinationRange::strength());
+            controls_[strength].base = destinations_[strength].last = amount.strength;
         }
     }
     for (const ModulationAmount& amount : amounts) {
@@ -836,7 +836,7 @@ void DestinationValues::reserve_block(std::size_t frames)
 
 void DestinationValues::set_base(Index destination, double value) noexcept EVENFLOW_REALTIME
 {
-    destinations_[destination].base = value;
+    controls_[destination].base = value;
 }
 
 void DestinationValues::set_lane_counts(Index destination, bool counts,
@@ -1694,8 +1694,14 @@ void DestinationValues::run_step(std::size_t step) noexcept EVENFLOW_REALTIME
         run(sources_[it.index], frames_, time_, ramp_frames_);
         return;
     }
+    Control& control = controls_[it.index];
+    const double base = controls_[control.of].base;
+    if (base == control.still_at) {
+        return; // `block` and `last` are as they were
+    }
     Destination& destination = destinations_[it.index];
-    run(destination, frames_, ramp_frames_);
+    const bool still = run(destination, base, frames_, ramp_frames_);
+    control.still_at = still ? base : std::numeric_limits<double>::quiet_NaN();
     destination.last = destination.block.at(frames_ - 1);
 }
 
@@ -1718,6 +1724,19 @@ double DestinationValues::run_lane(Destination& destination, LanePlace& lane,
 {
     double* const values = destination.values.data();
     const std::size_t first = destination.lateness + frames;
+    if (lane.share.settled() && lane.share.value() == 1.0 && lane.player.flowed_for(first)) {
+        // As below, where all of it is the Lane's.
+        const double before = values[frames - 1];
+        double* into = values;
+        for (const auto part : lane.player.since(first, frames)) {
+            for (std::size_t n = 0; n < part.size(); ++n) {
+                into[n] += part[n] - into[n];
+            }
+            into += part.size();
+        }
+        lane.added = values[frames - 1] - before;
+        return 0.0;
+    }
     for (std::size_t n = 0; n < frames; ++n) {
         const AutomationPlayer::Moment moment = lane.player.ago(first - n);
         const double share_before = lane.share.value();
@@ -1777,7 +1796,7 @@ std::span<const std::size_t> DestinationValues::jumps_of(Destination& destinatio
     return std::span<const std::size_t>(all.jumps).first(all.jump_count);
 }
 
-void DestinationValues::run(Destination& destination, std::size_t frames,
+bool DestinationValues::run(Destination& destination, double control, std::size_t frames,
                             std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
 {
     // Whether the Lane and the clips have a part in it: one that rests, and has done so for as
@@ -1804,7 +1823,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         // It stands still, and there is nothing else.
         LanePlace& set_by = of_clips == Part::whole ? *destination.clips : *destination.lane;
         const double travel = set_by.player.ago(1).travel;
-        destination.base_ramp.set_target(destinations_[destination.control].base, 0);
+        destination.base_ramp.set_target(control, 0);
         double before = destination.range.travel_of(destination.base_ramp.value());
         if (destination.lane && of_clips == Part::whole) {
             // Where it would be if the clip let go.
@@ -1820,13 +1839,13 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         destination.base_shown.publish(value);
         destination.shown.publish(value);
         destination.block = {.value = value, .modulated = true};
-        return;
+        return false;
     }
     GainRamp& base = destination.base_ramp;
     GainRamp& leaving = destination.leaving;
     const DestinationRange& range = destination.range;
     double* const values = destination.values.data();
-    base.set_target(destinations_[destination.control].base, range.smoothed ? ramp_frames : 0);
+    base.set_target(control, range.smoothed ? ramp_frames : 0);
     leaving.set_target(0.0, ramp_frames);
 
     Hand& hand = destination.hand;
@@ -1840,13 +1859,14 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         destination.shown.publish(std::numeric_limits<double>::quiet_NaN());
         if (base.settled()) {
             destination.block = {.value = base.value()};
-            return;
+            // What drives it, or takes it over, comes with another graph.
+            return !destination.driven();
         }
         for (std::size_t n = 0; n < frames; ++n) {
             values[n] = base.next();
         }
         destination.block = {.steady = false, .values = values};
-        return;
+        return false;
     }
 
     // How long ago the Sources were where they are for the block's first frame: as
@@ -1884,7 +1904,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         mapping.high_ramp.set_target(mapping.high, ramp_frames);
         mapping.share.set_target(1.0, ramp_frames);
         double rest = 1.0; // of what was there before
-        const double control = values[frames - 1]; // or the Lane's
+        const double before = values[frames - 1]; // the control's, or the Lane's
         const std::size_t first = first_of(mapping.shift);
         for (std::size_t n = 0; n < frames; ++n) {
             const double low = mapping.low_ramp.next();
@@ -1894,7 +1914,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
             values[n] = (1.0 - share) * values[n] + share * (low + part * (high - low));
             rest = 1.0 - share;
         }
-        mapping.added = values[frames - 1] - control;
+        mapping.added = values[frames - 1] - before;
         if (destination.lane) {
             destination.lane->added *= rest; // what of it is still heard
         }
@@ -1960,6 +1980,7 @@ void DestinationValues::run(Destination& destination, std::size_t frames,
         .steady = false, .values = values, .clamped = clamped, .modulated = true};
     destination.block.jumps = jumps_of(destination);
     destination.shown.publish(values[frames - 1]);
+    return false;
 }
 
 void DestinationValues::add_settled(Offset& offset, double* values, std::size_t frames,

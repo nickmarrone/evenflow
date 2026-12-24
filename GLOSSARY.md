@@ -71,7 +71,25 @@ A span of time over one or more rows of the Timeline.
 A place on the Timeline from which another tempo or time signature counts. A *ramp* goes evenly from one tempo change to the next.
 
 **Record**:
-To write what is played into the Timeline.
+To write what is played into the Timeline or a Slot: a performance in the Grid, and what comes in on armed tracks.
+
+**Count-in**:
+Bars of the metronome before a recording starts, while the position stands still.
+_Avoid_: Pre-roll
+
+**Punch**:
+To record only what lies inside the loop range.
+
+**Take**:
+One recording of a place on a track, kept in a row under it beside the others.
+_Avoid_: Comp, version
+
+**Use**:
+Puts a take, or a part of it, on its track.
+
+**Keep what was played**:
+Makes clips of what came in on armed tracks while nothing was recorded.
+_Avoid_: Capture, which copies playing clips into a Scene
 
 **Stop all sound**:
 Silences everything at once: stops the Transport and empties every Device.
@@ -122,6 +140,19 @@ _Avoid_: Bounce, which is meant for single tracks
 **Tap Point**:
 A place in a track where its signal can be taken for use elsewhere: before its effects, after them, or after its strip.
 
+**Arm**:
+To choose a track whose input is recorded.
+
+**Monitor**:
+Whether a track's input is heard: *Auto*, *On* or *Off*.
+
+**Round trip**:
+The time from Evenflow through the outputs and back in through the inputs.
+
+**Outboard**:
+Gear that Evenflow plays and hears: the outputs and inputs that belong to it, as set on this computer.
+_Avoid_: Insert
+
 ### Devices
 
 **Device**:
@@ -136,6 +167,10 @@ Something in a track's Chain that turns notes into sound.
 
 **Effect**:
 Something in a Chain that changes audio or notes already there.
+
+**Hardware Instrument**, **Hardware Effect**:
+A Device that sends notes or sound to gear outside the computer and brings its sound back.
+_Avoid_: External instrument, external effect
 
 **Stack**:
 Parallel Layers with shared macros, used in a Chain as a single item.
@@ -173,7 +208,17 @@ A letter and a number that name a Source wherever it is mapped, such as L1.
 Shows Sources and Destinations as jacks and the mappings between them as cables.
 
 **Modulator**:
-A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random. It belongs to a Track, a Stack or the Project.
+A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random; or that makes one from its inputs, as a CV tool does. It belongs to a Track, a Stack or the Project.
+
+**CV tool**:
+A Modulator with inputs, such as an Attenuverter or Logic: Sources go in, and a new Source comes out.
+
+**Control signal**:
+A value that moves a Destination over time, as a voltage does in a modular. It is not audio, and is worked out less often.
+_Avoid_: CV (for one that does not leave by a CV output)
+
+**Gate input**:
+An input of a CV tool that is either on or off, whatever arrives.
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.
@@ -208,6 +253,10 @@ The row under a track that holds the Automation of one Destination.
 **Point**:
 A place in a Lane or in an envelope of a clip, with a time and a value.
 
+**Controller curve**:
+What a MIDI clip holds of a pitch wheel, a pedal or another controller, over its time.
+_Avoid_: CC lane (a Lane holds Automation)
+
 **Take over**:
 To move by hand a control that a Range, Automation or Clip Automation drives. What drives it waits until the control is released.
 
@@ -220,12 +269,23 @@ The value of a parameter before Offset modulation, as set by its control, its au
 **CV**:
 A control voltage leaving or entering the computer through an audio interface.
 
+**Pitch table**:
+The corrections that put one voice's output, cable and oscillator in tune.
+_Avoid_: Tuning, which is meant for scales
+
 ### Audio
 
 **Stretch**:
-Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing.
+Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing. Its modes are *Tape*, *Smooth* and *Slices*.
 _Avoid_: Warp
 
 **Anchor**:
 A point tying a moment in a clip's audio to a musical position.
 _Avoid_: Warp marker
+
+**Transient**:
+A moment in a file where a sound begins sharply, such as the hit of a drum.
+_Avoid_: Onset
+
+**Slice**:
+The part of a clip from one cut to the next, which the Stretch mode *Slices* plays at its own speed.

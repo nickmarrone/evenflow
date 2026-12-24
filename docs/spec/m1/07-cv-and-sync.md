@@ -9,7 +9,7 @@ CV leaves the computer through DC-coupled outputs of the audio interface. Milest
 - **CV-3** Each CV output has a two-point calibration. Evenflow holds the output at a low and a high test level (defaults 0 V and the lesser of +5 V and 90 % of the span *(proposed)*, so the UltraLite calibrates within its range), the user types the voltage a meter reads for each, and Evenflow derives an offset and gain. Calibration belongs to the computer and interface, not to a Project: it is stored in the user's settings by device and channel name, and a Project refers to CV outputs by name.
 - **CV-4** A requested voltage beyond what the calibrated output can produce is clamped, and the output shows that it is clipping.
 - **CV-5** CV is written at the audio sample rate, sample-accurately, with no smoothing, filtering or dither added after the device that produces it.
-- **CV-6** CV reaches the output at the same moment as audio produced for the same musical time: latency compensation treats CV paths like audio paths.
+- **CV-6** CV reaches the output at the same moment as audio produced for the same musical time: latency compensation treats CV paths like audio paths. *From milestone 4: what goes to an Outboard leaves early ([LAT-10](../m4/01-inputs-and-monitoring.md)).*
   - *Detail (proposed).* The notes, clocks and modulation of a CV output device are all as late as Main's sound ([LAT-2](01-engine-and-audio-io.md)), but a CV modulation device's level control acts at once, as a track's volume does. When the audio engine stops, nothing still waiting is played: every CV output goes to 0 V at once ([CV-7](#cv-outputs)), and the MIDI notes that are sounding end at once.
 - **CV-7** When the audio engine stops or the device is removed, gates go to 0 V at once; pitch and modulation outputs hold their last value until the engine stops, then go to 0 V.
 
@@ -20,7 +20,7 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 - **CV-10** It has N voices, 1 to 16, default 1. Each voice has a pitch output and a gate output; each may also have a velocity output. Each is assigned to a CV output; an unassigned output is simply not sent.
 - **CV-11** Pitch is 1 V per octave. A *reference note* produces 0 V; default MIDI note 60, configurable per device. Transpose (±48 semitones) and fine tune (±100 cents) offset the pitch.
   - *Detail (proposed).* The reference note is shown by its name (60 is "C4"), and typed as a name or a number.
-- **CV-12** Pitch bend moves the pitch of every voice by up to a configurable range, default ±2 semitones.
+- **CV-12** Pitch bend moves the pitch of every voice by up to a configurable range, default ±2 semitones. *From milestone 4: the pitch wheel does it ([CV-34](../m4/01-inputs-and-monitoring.md)).*
 - **CV-13** A gate is high (default +5 V, configurable 1–10 V) while its note is held and 0 V otherwise. When a voice moves straight from one note to another, its gate drops for a *retrigger gap* (default 2 ms *(proposed)*, 0 disables) so envelopes retrigger.
 - **CV-14** Velocity, when used, maps 1–127 onto 0 V to a configurable maximum, default +5 V *(proposed)*.
 - **CV-15** Voice allocation modes:
@@ -61,7 +61,7 @@ An Instrument for MIDI Tracks that turns notes into pitch and gate voltages, pol
 
 ## MIDI clock in
 
-- **SYNC-10** The user may choose one MIDI input port as the clock source. While following it, Evenflow's tempo is derived from the incoming clock and the tempo control is shown read-only.
+- **SYNC-10** The user may choose one MIDI input port as the clock source. While following it, Evenflow's tempo is derived from the incoming clock and the tempo control is shown read-only. *From milestone 4: the source may be a CV input ([SYNC-17](../m4/11-cv-tools.md)).*
   - *Detail (proposed).* An input's Sync switch makes it the clock source. Until enough clocks have come to tell the tempo, a quarter of a beat or so, the Project's tempo plays on. The tempo followed is not saved with the Project: it has its own again when the source is turned off.
 - **SYNC-11** The derived tempo is smoothed so small timing jitter does not move it, while a real tempo change is followed within about one beat *(proposed)*. Stretched clips follow the smoothed tempo.
   - *Detail (proposed).* A jump of the tempo is followed within two beats, a large one within a few clocks; what jitter leaves unsure, a few hundredths of a BPM, does not move the tempo about. While the clock pauses the last tempo stays.

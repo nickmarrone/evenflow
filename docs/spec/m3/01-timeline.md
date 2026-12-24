@@ -15,7 +15,7 @@ Clips placed in time, and how the transport moves through them. How a track chan
 - **TLN-8** Where two clips touch and the second goes on exactly where the first leaves off, with the same file or notes and the same settings, they play as one: no declick, no new start of the stretcher, and a note across the join sounds on. The sound is the same, bit for bit, as that of one clip.
 - **TLN-9** A clip that is not active ([AUD-46](../m1/03-audio-clips.md)) or whose file is missing ([AUD-50](../m1/03-audio-clips.md)) is silent and keeps its place. Linking a missing file links it in Slots and on the Timeline together.
 - **TLN-10** The start of a clip on the Timeline is a start for a Modulator that *Launches* trigger ([MOD-21](../m2/04-modulators.md)), and its end lets go of it. A join as in TLN-8 is neither, nor is a loop pass inside a clip.
-- **TLN-11** Audio of Timeline clips is held in memory, as that of the Grid is ([GRID-20](../m1/02-transport-and-grid.md)). Clips of one file share it ([Q12](open-points.md#q12)).
+- **TLN-11** Audio of Timeline clips is held in memory, as that of the Grid is ([GRID-20](../m1/02-transport-and-grid.md)). Clips of one file share it ([Q12](open-points.md#q12)). *From milestone 4: long files play from the disk ([DSK-1](../m4/04-from-the-disk.md)).*
 - **TLN-12** A Project has no end of its own. Past the last clip the transport runs on in silence ([TR-1](../m1/02-transport-and-grid.md)). *End of the Timeline* means the end of its last clip.
 
 ## Moving the position

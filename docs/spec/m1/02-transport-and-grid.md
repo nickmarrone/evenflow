@@ -35,4 +35,4 @@
 
 ## Clip audio in memory
 
-- **GRID-20** In milestone 1, all clip audio is loaded into memory when a Project opens or a file is imported, so launching never waits for the disk *(proposed)*. *Milestone 3 keeps to this, for the Timeline too ([TLN-11](../m3/01-timeline.md)).*
+- **GRID-20** In milestone 1, all clip audio is loaded into memory when a Project opens or a file is imported, so launching never waits for the disk *(proposed)*. *Milestone 3 keeps to this, for the Timeline too ([TLN-11](../m3/01-timeline.md)).* *From milestone 4: long files play from the disk ([DSK-1](../m4/04-from-the-disk.md)).*

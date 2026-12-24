@@ -23,7 +23,7 @@ The format is set by [ADR 0008](../../adr/0008-project-folder-json.md); this fil
 
 ## Autosave and recovery
 
-- **PRJ-20** While a Project has unsaved changes, Evenflow writes a recovery copy into `autosave/` every 60 seconds *(proposed)*, or at the interval chosen in the settings ([UI-10](10-ui.md)), using the same crash-safe write, without blocking the audio thread or the UI.
+- **PRJ-20** While a Project has unsaved changes, Evenflow writes a recovery copy into `autosave/` every 60 seconds *(proposed)*, or at the interval chosen in the settings ([UI-10](10-ui.md)), using the same crash-safe write, without blocking the audio thread or the UI. *From milestone 4: a Project never saved has one from its first recording on ([REC-28](../m4/02-recording.md)).*
   - *Decided in review (2026-12-13).* A Project that was never saved has no folder, and no recovery copy is kept of it. Autosave begins with the first save.
 - **PRJ-21** On opening a Project whose recovery copy is newer than its last save, Evenflow offers to restore it, open the saved version, or show both.
   - *Decided (2026-12-22).* Choosing *Don't save* when a Project is closed gives up its changes for good: the recovery copy is removed with them, and nothing is offered the next time.

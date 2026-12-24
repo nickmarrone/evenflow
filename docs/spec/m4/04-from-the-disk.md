@@ -1,0 +1,13 @@
+# Playing from the disk
+
+Until now all sound is held in memory ([TLN-11](../m3/01-timeline.md)). Recording makes long files: ten minutes on 16 stereo tracks are 3.7 GB. This was put off to this milestone with [Q12 of milestone 3](../m3/open-points.md#q12).
+
+- **DSK-1** A sound file longer than 60 s *(proposed)* is played from the disk; a shorter one is held in memory whole. This holds for clips of the Timeline, clips in Slots, and takes. The limit is in the settings, up to *Never from the disk*. It changes nothing in the Project, and the samples are the same either way, bit for bit.
+- **DSK-2** Launching never waits for the disk ([GRID-20](../m1/02-transport-and-grid.md)). Of a clip that is played from the disk, what is needed to start it, from its start marker and from its loop's start, stays in memory for as long as the Project is open: at least 2 s of each at the clip's present speed *(proposed)*.
+- **DSK-3** A locate finds its sound within the half second of [TR-15](../m3/01-timeline.md), and the return of a loop range, known ahead, has no wait at all. *Play from here*, a nudge and a Legato launch ([GRID-51](../m2/01-launching.md), [GRID-50](../m2/01-launching.md), [GRID-36](../m2/01-launching.md)) can go to a place whose sound is not in memory. The clip then goes over once it is there, at most half a second late, and plays what it would have been at by then *(proposed)*.
+- **DSK-4** Everything works that works from memory: every Stretch mode, *Reverse*, fades and crossfades, Declick, other sample rates, and files referenced in place. Compressed files play from their decoded copy ([AUD-3](../m1/03-audio-clips.md)).
+- **DSK-5** The audio thread never waits for the disk ([RT-1](../m1/01-engine-and-audio-io.md)). Sound that is not there in time is silence, declicked at both ends, on that clip only, and the clip is in its place when it goes on. It is counted apart from dropouts, as *Disk too slow*, with the names of the tracks.
+- **DSK-6** At least 1 s of what comes next is read ahead for each clip that plays, and what starts within the next seconds is made ready before *(proposed)*. A disk that stands still for less than a second is not heard.
+- **DSK-7** A file that disappears, or cannot be read any more, while it plays makes its clips offline ([AUD-50](../m1/03-audio-clips.md)); everything else plays on. A file that another program changes while the Project is open is read anew when the Project is opened next.
+- **DSK-8** An export, *Consolidate* and *Reverse* wait for the disk and never have such a silence.
+- **TLN-13** A Project opens and can be played before long files have been looked through: what plays from the disk is not read whole on opening, but for its waveform the first time.

@@ -8,6 +8,7 @@
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/automation.hpp>
+#include <evenflow/engine/automation_player.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -595,4 +597,70 @@ TEST_CASE("Against the automation: a volume is taken over in a fade, and held un
     REQUIRE(engine.driven_base(level));
     CHECK(*engine.driven_base(level) < -3.0);
     CHECK(project_document(project) == document);
+}
+
+TEST_CASE("A Lane is the same worked out a few frames or a whole block at a time",
+          "[engine][automation][AUT-3][PERF-8]")
+{
+    // Blocks of 3 frames are too short for stretches to be filled at once.
+    const DestinationRange range = GENERATE(ten, raw);
+    std::minstd_rand random(7);
+    const auto below = [&random](unsigned count) { return static_cast<int>(random() % count); };
+    AutomationPoints points;
+    Tick tick = 0;
+    for (int n = 0; n < 60; ++n) {
+        points.push_back({.tick = tick,
+                          .value = static_cast<double>(below(11)),
+                          .curve = below(3) == 0 ? 0.5 : 0.0,
+                          .hold = below(4) == 0});
+        tick += below(5) == 0 ? 0 : below(2'000); // some at one tick
+    }
+    const auto shared = std::make_shared<const AutomationPoints>(points);
+    AutomationPlayer whole(shared, range);
+    AutomationPlayer parts(shared, range);
+    whole.reserve(100, longest);
+    parts.reserve(100, longest);
+    constexpr double per_frame = 1.37;
+    double at = 0.0;
+    for (int block = 0; block < 400; ++block) {
+        if (below(25) == 0) {
+            at = below(40'000); // a locate
+        }
+        const bool plays = below(20) != 0;
+        const bool counts = below(6) != 0;
+        const auto from = static_cast<std::size_t>(below(longest));
+        const auto time_at = [&](std::size_t frame) {
+            const double place = at + (plays ? static_cast<double>(frame) * per_frame : 0.0);
+            return ModulationTime{.ticks_per_frame = per_frame,
+                                  .tick = static_cast<Tick>(std::floor(place)),
+                                  .into_tick = place - std::floor(place),
+                                  .playing = plays};
+        };
+        whole.set_counts(counts, from);
+        whole.run(longest, time_at(0), ramp);
+        for (std::size_t n = 0; n < longest; n += 3) {
+            if (n == from / 3 * 3) {
+                parts.set_counts(counts, from - n);
+            } else {
+                parts.set_counts(n < from ? !counts : counts); // as the switch has it
+            }
+            parts.run(3, time_at(n), ramp);
+        }
+        std::size_t wrong = 0;
+        bool flowed = true;
+        for (std::size_t ago = 1; ago <= longest; ++ago) {
+            const auto a = whole.ago(ago);
+            const auto b = parts.ago(ago);
+            wrong += std::abs(a.travel - b.travel) > 1.0e-9 || a.counts != b.counts
+                     || a.jumps != b.jumps;
+            flowed = flowed && b.counts && !b.jumps;
+        }
+        INFO("block " << block << " at " << at);
+        REQUIRE(wrong == 0);
+        REQUIRE(whole.flowed_for(longest) == flowed);
+        if (whole.stood_for(longest)) {
+            CHECK(parts.stood_for(longest));
+        }
+        at += plays ? static_cast<double>(longest) * per_frame : 0.0;
+    }
 }

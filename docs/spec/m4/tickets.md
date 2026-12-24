@@ -1,0 +1,552 @@
+# Tickets for milestone 4
+
+A split into pull requests, in the order to do them. No issue has been made of any yet; then the numbers become issue numbers. The user settled the [open points](open-points.md) on 2026-12-23, except two points on control signals ([Q16](open-points.md#q16), [Q17](open-points.md#q17)), which touch T35 and T41.
+
+Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV tools are there. T16 and T17, T18, T21, T24 to T28, T32 to T34 and T35 to T44 can be moved.
+
+Three decisions have an ADR: how takes are kept ([0020](../../adr/0020-takes-in-rows-beside-the-clips.md), T11), how recordings are written ([0021](../../adr/0021-recordings-written-in-place.md), T5) and that the mix waits for hardware ([0022](../../adr/0022-the-mix-waits-for-hardware.md), T20). Every ticket puts its tests into [coverage.md](coverage.md) in place of *Not built yet*. Milestone 3 has to be accepted first ([#442](https://github.com/nickmarrone/evenflow/issues/442)).
+
+### T1
+
+**One place for the words of the Stretch modes**
+
+- *Requirements:* none of its own
+- *Blocked by:* nothing
+
+A refactoring that was put off to this milestone. The words for a mode, and the rule of when a clip can be transposed, are each written in several places; a third mode would add to all of them. `AudioClip::can_transpose()` and one table of words, as `SettingWord` has it for others.
+
+- [ ] The rule and the words exist once
+- [ ] No test's expectation changes, and `project.json` is the same
+
+### T2
+
+**Drawings of recording, takes and hardware**
+
+- *Requirements:* none of its own
+- *Blocked by:* nothing
+
+Drawings in the design's file and with its scripts, as for the Timeline: *Arm* and input levels in rows and strips, *Record* with its menu and every state, a Slot that records, take rows, the Clip tab with transients and Slices, the cards of the Hardware Devices, the tuner, the *CV* tab with tools, jacks and cables, and the settings, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
+
+- [ ] Every control of [the window's file](09-window.md) has a place
+- [ ] The check of contrast and sizes passes, and all states differ in grey
+- [ ] The user has approved them
+
+### T3
+
+**A track hears a hardware input**
+
+- *Requirements:* IO-7, IO-8, TRK-31, TRK-32, TRK-34, TRK-35, TRK-36, TRK-37, TRK-38, TRK-39
+- *Blocked by:* nothing
+
+`AudioInput` gets a hardware input by name beside a track and a plugin's output, and the monitor of three states that `MidiMonitor` has. The device's inputs reach `AudioBlock::inputs` already, and nothing reads them. Arming is a state of the engine, not of the document. With a plain choice in the strip's *Input* row, so that it can be used at once.
+
+- [ ] A stereo and a mono input come out of Main bit for bit through an empty track
+- [ ] Every line of *Auto* has a test, for sound and for notes
+- [ ] A Project opened without the input keeps its name
+- [ ] RealtimeSanitizer is content
+
+### T4
+
+**How late the inputs are**
+
+- *Requirements:* LAT-6, LAT-7, TEST-18
+- *Blocked by:* T3
+
+Ask JACK and JUCE for the capture latency beside the playback latency that LAT-3 has, measure with a test sound, keep the correction in the settings. The loopback device gets latencies that it reports or hides.
+
+- [ ] Through the loopback the hidden latency is found to the sample
+- [ ] Without a cable, or on a noisy one, it says so and changes nothing
+- [ ] On the UltraLite three measurements agree, or it is written down that they do not
+
+### T5
+
+**A recorder that never waits**
+
+- *Requirements:* REC-26, REC-29, REC-30, REC-31, TEST-19
+- *Blocked by:* T3
+
+The engine's part: a store in memory for each input, a thread that writes it, and a WAV file that grows and can be read at any moment. `AudioFileWriter` writes a finished file under another name, so this is a second way to write one, with shared code for the head.
+
+- [ ] With a disk that stands still for 10 s, 32 inputs are in their files complete
+- [ ] A full disk, then room again: nothing is missing
+- [ ] A file over 4 GB, and one that was never finished, are read by our reader
+
+### T6
+
+**Record sound into the Timeline**
+
+- *Requirements:* REC-10, REC-12, REC-14, REC-15, REC-16, REC-17, REC-18, REC-27, REC-32, REC-33, REC-35, REC-36, REC-37
+- *Blocked by:* T4, T5
+
+`Recording` gets what the inputs bring beside the events it has. The clip is made at the end, and written into the recovery copy meanwhile. Until T11 what gives way is gone but for undo.
+
+- [ ] Scenario 44 passes at every buffer size
+- [ ] Performance and inputs recorded together are one undo step
+- [ ] A dropout, a device that goes away and a changed buffer size keep what there was, in its place
+
+### T7
+
+**Record notes into the Timeline**
+
+- *Requirements:* REC-23, REC-24, REC-25
+- *Blocked by:* T6
+
+What `live_midi_` plays goes to the recorder too, with the frame it arrived on.
+
+- [ ] A note played on a click that is heard is on its tick within one sample
+- [ ] Held notes at the start, the end and across a locate come out as the spec says
+- [ ] With *Add notes*, the clip that is there keeps its other notes
+
+### T8
+
+**Recording in the window**
+
+- *Requirements:* UI-140, UI-141, UI-142, UI-143, UI-144, UI-146
+- *Blocked by:* T2, T6, T7
+
+*Arm*, levels, *Record* and its menu, the growing clip, and every message.
+
+- [ ] A window test arms a track, records from the loopback and sees the clip
+- [ ] Each state of *Record* differs in grey and says itself in words
+- [ ] What fails in T5 and T6 is said where the spec has it, without a dialog
+
+### T9
+
+**A recording survives**
+
+- *Requirements:* REC-28, REC-34, PRJ-50, TEST-20
+- *Blocked by:* T6, T7
+
+A folder for a Project without one, notes and moves written to the disk every few seconds, and what is found after a crash.
+
+- [ ] Killed at a hundred random moments, never more than 5 s are missing
+- [ ] The same in a Project that was never saved, which the first save then moves
+- [ ] No file of a recording is ever deleted without being asked for
+
+### T10
+
+**Count-in and Punch**
+
+- *Requirements:* REC-19, REC-20, REC-21
+- *Blocked by:* T8
+
+- [ ] During the count-in nothing but the click leaves any output
+- [ ] Scenario 47 passes
+- [ ] A note 50 ms early is on the start
+
+### T11
+
+**Takes in the Project**
+
+- *Requirements:* TAKE-1, TAKE-2, TAKE-4, TAKE-5, TAKE-6, TAKE-9, TAKE-11, TAKE-12, REC-11, PRJ-49
+- *Blocked by:* T7
+
+`Track` gets rows of `TimelineClip` beside its own, shared in snapshots as those are. *Use* is an edit that joins the rule of what gives way ([TED-4](../m3/03-editing.md)) and the crossfade.
+
+- [ ] A take used whole sounds as the recording did
+- [ ] TEST-14's random edits, with takes, find nothing
+- [ ] What is in use is right after any of them
+
+### T12
+
+**The loop makes takes**
+
+- *Requirements:* REC-22, TAKE-3
+- *Blocked by:* T11
+
+- [ ] A hundred passes lie one over the other to the sample
+- [ ] Scenario 46 passes in the engine
+- [ ] With nothing armed the loop range does nothing, by the test of milestone 3
+
+### T13
+
+**Takes in the window**
+
+- *Requirements:* TAKE-7, TAKE-8, TAKE-10, UI-147, UI-148
+- *Blocked by:* T8, T12
+
+- [ ] A window test chooses from three takes with the mouse, and with the keys alone
+- [ ] *Next take* works while the loop goes round, without a click
+
+### T14
+
+**Record into Slots**
+
+- *Requirements:* GRID-72, GRID-73, GRID-74, GRID-75, GRID-77, GRID-78, GRID-79
+- *Blocked by:* T8
+
+A recording as one more thing that waits for a boundary, and a clip that plays while its end still comes in. The hard part is that the audio thread plays a clip that the document has not got yet.
+
+- [ ] The loop follows on the sample, at every buffer size and with a round trip of 50 ms
+- [ ] Every way to end a recording has a test
+- [ ] Undo and redo take the clip away and bring it back
+
+### T15
+
+**Add notes to a clip that plays**
+
+- *Requirements:* GRID-76
+- *Blocked by:* T14
+
+- [ ] Notes of one pass are heard in the next, on their places
+- [ ] A note held across the end of the loop ends there
+
+### T16
+
+**Controllers, live**
+
+- *Requirements:* MID-41, MID-42, CV-34
+- *Blocked by:* nothing
+
+`Engine::set_pitch_bend()` is there and nothing calls it. The Sandbox's protocol carries notes only; it gets the other messages, and each format's way to take them.
+
+- [ ] The test plugins write down bend, pressure and controllers on their frames
+- [ ] The wheel bends a CV voice by the set range
+- [ ] The pedal holds a gate
+
+### T17
+
+**Controllers in clips**
+
+- *Requirements:* MID-43, MID-44, MID-45, UI-150
+- *Blocked by:* T7, T16
+
+- [ ] Scenario 58 passes
+- [ ] A recorded curve gives back each step of the controller
+- [ ] After a clip stops, no bend and no pedal is left hanging
+
+### T18
+
+**Keep what was played**
+
+- *Requirements:* REC-38, REC-39, UI-145
+- *Blocked by:* T11, T14
+
+The store of T5 goes round and keeps its last minutes.
+
+- [ ] Scenario 49 passes
+- [ ] The memory is that which the settings say, and is given back on disarming
+
+### T19
+
+**Playing live is not held back**
+
+- *Requirements:* LAT-8, REC-13
+- *Blocked by:* T6
+
+In `render_graph.cpp`, the delay of a track that is monitored moves ahead of its chain. Go through the design with the user first: it touches how every track is lined up.
+
+- [ ] With 2000 samples of latency elsewhere, a live note comes out as early as without
+- [ ] The track's clips are still in time with the others
+- [ ] Projects without a monitored input render the same samples as before
+
+### T20
+
+**Outboards**
+
+- *Requirements:* LAT-9, LAT-10, LAT-11, SYNC-16
+- *Blocked by:* T19
+
+Outputs that leave early. `set_midi_outputs()` has a negative offset for which the mix waits; the same for CV and audio outputs, by the round trip.
+
+- [ ] Scenario 54 passes
+- [ ] Without a track that hears it, an Outboard changes nothing
+- [ ] An output in no Outboard is as late as before
+
+### T21
+
+**Main as an input, and unused files**
+
+- *Requirements:* TRK-33, PRJ-51
+- *Blocked by:* T6
+
+- [ ] A minute of Main recorded is what went to the speakers, without the metronome
+- [ ] A file that undo, a take or the recovery copy still needs is never offered
+
+### T22
+
+**Long files play from the disk**
+
+- *Requirements:* DSK-1, DSK-2, DSK-3, DSK-4, DSK-5, DSK-6, DSK-7, DSK-8, TLN-13, PRJ-52, PRJ-53
+- *Blocked by:* T5
+
+`AudioData` becomes something that can have a part in memory and fetch the rest. What gets clips ready before a start, a jump or a loop already knows what is coming; it now asks for the sound too. May be split into Timeline and Slots.
+
+- [ ] Scenario 52 passes, bit for bit
+- [ ] A disk that is too slow silences one clip and nothing else
+- [ ] A launch of a long clip starts on its sample
+
+### T23
+
+**Settings for inputs and files**
+
+- *Requirements:* UI-152
+- *Blocked by:* T2, T4, T18, T20, T22
+
+- [ ] A window test measures through the loopback, makes an Outboard and hears it
+
+### T24
+
+**Find transients**
+
+- *Requirements:* AUD-51, AUD-52, AUD-53, TEST-21
+- *Blocked by:* nothing
+
+From the public literature on onset detection, in the engine, beside the waveform overview and cached with it.
+
+- [ ] The numbers of AUD-52 hold on the test set, on every platform the same
+
+### T25
+
+**Find the tempo**
+
+- *Requirements:* AUD-54, AUD-55, AUD-56, AUD-57, AUD-58
+- *Blocked by:* T24
+
+- [ ] The numbers of AUD-55 hold on the test set
+- [ ] An existing Project opens with the tempos it had
+- [ ] A drummer from 118 to 124 BPM is followed within 10 ms a bar
+
+### T26
+
+**Anchors on transients, and Quantize**
+
+- *Requirements:* AUD-59, AUD-60, UI-149
+- *Blocked by:* T2, T25
+
+- [ ] Scenario 53 passes up to Slices
+- [ ] *Quantize* at 0 % changes nothing, and at 100 % puts each hit within 5 ms
+
+### T27
+
+**Slices**
+
+- *Requirements:* AUD-61, AUD-62, AUD-63, AUD-64, AUD-65, AUD-66, TEST-25
+- *Blocked by:* T1, T24
+
+One more mode behind the interface of [ADR 0009](../../adr/0009-stretch-behind-one-interface.md).
+
+- [ ] At its own tempo the clip is its file, bit for bit
+- [ ] Each slice starts on its sample at every buffer size, through a ramp
+- [ ] The user has listened
+
+### T28
+
+**The final names of the modes**
+
+- *Requirements:* AUD-67
+- *Blocked by:* T27
+
+The window, the manual, the specs and the glossary. The words in `project.json` stay.
+
+- [ ] No old name is left where a user reads it
+
+### T29
+
+**Hardware Instrument**
+
+- *Requirements:* HWD-1, HWD-2, HWD-3, HWD-7, HWD-8, HWD-9, HWD-10, HWD-11, HWD-12
+- *Blocked by:* T16, T20
+
+A Device that sends early and reports its round trip as latency.
+
+- [ ] Through the loopback its sound is on the sample, with *Time* measured
+- [ ] A missing port or input is told, kept and used again when it is back
+
+### T30
+
+**Hardware Effect**
+
+- *Requirements:* HWD-4, HWD-5, HWD-6, UI-151
+- *Blocked by:* T2, T29
+
+With the cards of both. The tuner's window, also in UI-151, comes with T34.
+
+- [ ] Scenario 55 passes
+- [ ] At *Mix* 50 % a cable gives the input back without a comb
+- [ ] An output in use elsewhere cannot be chosen
+
+### T31
+
+**Export in real time**
+
+- *Requirements:* EXP-17, EXP-18, EXP-19, EXP-20, EXP-21
+- *Blocked by:* T29, T30
+
+The export runs on the device rather than off it, through the recorder of T5.
+
+- [ ] Scenario 56 passes
+- [ ] Without hardware nothing changes in an export, bytes included
+
+### T32
+
+**Pitch tables**
+
+- *Requirements:* TUN-8, TUN-10, CV-35
+- *Blocked by:* nothing
+
+- [ ] A glide through a table is within 1 cent of the simulated oscillator's truth
+- [ ] A table that is missing is told, and the voice plays at 1 V per octave
+
+### T33
+
+**Hear a pitch, and make the table**
+
+- *Requirements:* TUN-3, TUN-4, TUN-5, TUN-6, TUN-9, TUN-12, TUN-13, TEST-22
+- *Blocked by:* T4, T32
+
+- [ ] Scenario 57 passes, in the loopback and in VCV Rack
+- [ ] Sine, saw, a narrow pulse and noise beneath them are told within 0.2 cents
+- [ ] Each failure of TUN-12 has a test
+
+### T34
+
+**The tuner in the window**
+
+- *Requirements:* TUN-1, TUN-2, TUN-7, TUN-11
+- *Blocked by:* T2, T33
+
+- [ ] A window test tunes a voice with Space alone
+- [ ] The user has tuned an oscillator
+
+### T35
+
+**Modulators with inputs and several outputs**
+
+- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9, TOOL-38, TOOL-39, TOOL-40
+- *Blocked by:* nothing
+
+What all tools share, with the *Attenuverter* as the first of them. How a Modulator gets inputs and more than one output, and how control signals run at a lower rate beside the audio, touches the render graph and the Project file, so its design comes first, with an ADR.
+
+- [ ] A chain of three tools reaches a CV output on the same sample as its Source
+- [ ] A loop of tools is one block late, and nothing else is
+
+### T36
+
+**VCA, Mixer, Rectifier, Logic and Compare**
+
+- *Requirements:* TOOL-10, TOOL-13, TOOL-14, TOOL-15, TOOL-36, TOOL-37
+- *Blocked by:* T35
+
+- [ ] Every output of each is tested against a table of inputs
+
+### T37
+
+**Hold, Slew and Quantizer**
+
+- *Requirements:* TOOL-11, TOOL-12, TOOL-19, TOOL-20
+- *Blocked by:* T35
+
+- [ ] A held value is the one on the sample of the gate, at every buffer size
+
+### T38
+
+**Chance and Divider**
+
+- *Requirements:* TOOL-16, TOOL-17, TOOL-18
+- *Blocked by:* T35
+
+- [ ] Over 10,000 gates each output of Chance is chosen as often as its weight says, within 2 %, and the same each time
+
+### T39
+
+**Keyframes**
+
+- *Requirements:* TOOL-21, TOOL-22, TOOL-23, TOOL-24, TOOL-25
+- *Blocked by:* T35
+
+- [ ] Sixteen channels move over keyframes without a jump, except where *step* is chosen
+
+### T40
+
+**Segments**
+
+- *Requirements:* TOOL-26, TOOL-27, TOOL-28, TOOL-29, TOOL-30, TOOL-31
+- *Blocked by:* T35
+
+- [ ] One tool is, by its settings alone, an envelope, an LFO and a step sequencer
+- [ ] Segments are added and removed while it runs, without a jump
+
+### T41
+
+**CV tools in the window**
+
+- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35, TOOL-41
+- *Blocked by:* T2, T36, T37, T38, T39, T40
+
+The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and can come first.
+
+- [ ] A window test patches three tools with cables, and one without the mouse
+
+### T42
+
+**CV inputs as Sources**
+
+- *Requirements:* CV-36, CV-37, CV-38, CV-39, CV-40
+- *Blocked by:* T3, T35
+
+The line inputs of the UltraLite mk3 pass changes only, so gates and triggers can be tried on it, and steady voltages with VCV Rack.
+
+- [ ] Through the loopback, a voltage comes back within 0.1 % of the span
+- [ ] The user has tried *Test* on their interface
+
+### T43
+
+**Evenflow follows a clock from the modular**
+
+- *Requirements:* SYNC-17, SYNC-18
+- *Blocked by:* T42
+
+- [ ] A clock with 1 ms of jitter is followed as steadily as MIDI clock
+
+### T44
+
+**The CV tools are fast enough**
+
+- *Requirements:* PERF-20
+- *Blocked by:* T36, T37, T38, T39, T40
+
+- [ ] The target is met on the development machine, over several runs
+
+### T45
+
+**Perform, Lock, Patch view and Find**
+
+- *Requirements:* UI-153, UI-154, UI-155
+- *Blocked by:* T13, T14, T18, T30, T41
+
+- [ ] With Lock on, only a Slot of an armed track can be filled, by a test over the list of controls
+
+### T46
+
+**Everything from the keyboard**
+
+- *Requirements:* UI-156, UI-157, TEST-23
+- *Blocked by:* T15, T17, T21, T23, T26, T31, T34, T41, T42, T45
+
+Keys and names. Each window ticket brings its own; this one closes the gaps.
+
+- [ ] A window test records, chooses a take and loops a Slot without the mouse
+
+### T47
+
+**Performance**
+
+- *Requirements:* PERF-14, PERF-15, PERF-16, PERF-17, PERF-18, PERF-19
+- *Blocked by:* T12, T22, T25, T27
+
+Benchmarks beside those there are.
+
+- [ ] All targets are met on the development machine, over several runs
+
+### T48
+
+**Acceptance and the manual**
+
+- *Requirements:* PRJ-48, TEST-24, scenarios 44 to 63
+- *Blocked by:* all others
+
+The scenarios as tests, the hardware check, the manual, and `PRODUCT.md`.
+
+- [ ] No row of the coverage list says *Not built yet*
+- [ ] The user has recorded an evening with the modular

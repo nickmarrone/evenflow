@@ -43,17 +43,21 @@ Detailed in [m3/](m3/README.md).
 
 ## Milestone 4: recording
 
-- Audio and MIDI recording into Slots and the Timeline, with monitoring and count-in.
-- Takes and comping.
+Detailed in [m4/](m4/README.md).
+
+- Audio and MIDI recording into Slots and the Timeline, with monitoring, count-in and punching, placed by the measured latency.
+- Takes, and choosing from them.
+- Playing long files from the disk.
 - Automatic transient and tempo detection; a slice Stretch mode for drums; final names for the Stretch modes.
-- External instrument and external effect devices.
+- Hardware Instruments and Hardware Effects, in time with the mix; export in real time through them.
 - The oscillator tuner, calibrating a whole CV chain per voice.
+- CV tools as Modulators with inputs, CV inputs, and following a clock from the modular.
 
 ## Milestone 5: performance and the rest of the toolbox
 
 - MIDI mapping with takeover modes.
 - Grooves, tunings, MPE, tempo sync over the network (Link, shown as tempo sync).
-- The remaining audio effects (limiter, gate, saturator, distortion, chorus, phaser, flanger), all MIDI effects, CV input and the remaining CV tools.
+- The remaining audio effects (limiter, gate, saturator, distortion, chorus, phaser, flanger), all MIDI effects, and recording voltages.
 - Freeze and bounce; the browser.
 
 ## Milestone 6: release 1.0

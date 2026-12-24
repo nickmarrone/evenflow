@@ -45,11 +45,13 @@ AutomationPlayer::AutomationPlayer(std::shared_ptr<const AutomationPoints> point
 
 void AutomationPlayer::reserve(std::size_t lateness, std::size_t frames)
 {
-    if (moments_.size() < lateness + frames) {
-        moments_.assign(lateness + frames, Moment{});
+    if (travels_.size() < lateness + frames) {
+        travels_.assign(lateness + frames, 0.0);
+        marks_.assign(lateness + frames, 0);
         position_ = 0;
         known_ = 0;
         stands_ = 0;
+        flows_ = 0;
     }
 }
 
@@ -58,10 +60,94 @@ void AutomationPlayer::put(const Moment& moment) noexcept EVENFLOW_REALTIME
     const Moment before = known_ > 0 ? ago(1) : Moment{};
     const bool same = known_ > 0 && !moment.jumps && moment.travel == before.travel
                       && moment.counts == before.counts;
-    stands_ = same ? std::min(stands_ + 1, moments_.size()) : 1;
-    moments_[position_] = moment;
-    position_ = position_ + 1 == moments_.size() ? 0 : position_ + 1;
-    known_ = std::min(known_ + 1, moments_.size());
+    stands_ = same ? std::min(stands_ + 1, travels_.size()) : 1;
+    flows_ = moment.counts && !moment.jumps ? std::min(flows_ + 1, travels_.size()) : 0;
+    travels_[position_] = moment.travel;
+    marks_[position_] =
+        static_cast<std::uint8_t>((moment.counts ? 0 : rests) | (moment.jumps ? leaps : 0));
+    position_ = position_ + 1 == travels_.size() ? 0 : position_ + 1;
+    known_ = std::min(known_ + 1, travels_.size());
+}
+
+void AutomationPlayer::stand(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (frames == 0) {
+        return;
+    }
+    const Moment last = ago(1);
+    const std::size_t size = travels_.size();
+    for (std::size_t left = frames; left > 0;) {
+        const std::size_t count = std::min(left, size - position_);
+        std::fill_n(travels_.data() + position_, count, last.travel);
+        std::fill_n(marks_.data() + position_, count, last.counts ? std::uint8_t{0} : rests);
+        position_ = position_ + count == size ? 0 : position_ + count;
+        left -= count;
+    }
+    known_ = std::min(known_ + frames, size);
+    stands_ = std::min(stands_ + frames, size);
+    flows_ = last.counts ? std::min(flows_ + frames, size) : 0;
+}
+
+std::size_t AutomationPlayer::put_along(const Stretch& stretch, std::size_t at, std::size_t end,
+                                        double per_frame) noexcept EVENFLOW_REALTIME
+{
+    constexpr std::size_t few = 4;
+    const std::vector<Point>& all = points();
+    if (known_ == 0 || end - at < few) {
+        return 0;
+    }
+    if (next_ < all.size()) {
+        const double away =
+            static_cast<double>(all[next_].tick - stretch.tick) - stretch.into_tick;
+        if (per_frame > 0.0) {
+            // Up to a frame or two before the point, which run_along() looks for itself.
+            const double until = away / per_frame - 2.0;
+            if (until < static_cast<double>(at + few)) {
+                return 0;
+            }
+            end = std::min(end, static_cast<std::size_t>(std::min(until, 1.0e9)));
+        } else if (away <= stretch.slack) {
+            return 0;
+        }
+    }
+    const std::size_t frames = end - at;
+    if (next_ == 0 || next_ == all.size() || all[next_ - 1].hold
+        || all[next_ - 1].travel == all[next_].travel || per_frame == 0.0) {
+        const double travel =
+            travel_at(stretch, stretch.into_tick + static_cast<double>(at) * per_frame);
+        put({.travel = travel, .counts = counts_});
+        stand(frames - 1);
+        return frames;
+    }
+    // On its way between two points, as travel_at() has it.
+    const Point& from = all[next_ - 1];
+    const Point& to = all[next_];
+    const auto after_at = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+        return static_cast<double>(stretch.tick - from.tick)
+               + (stretch.into_tick
+                  // Of 32 bits, which the processor makes several of at once.
+                  + static_cast<double>(static_cast<std::int32_t>(n)) * per_frame);
+    };
+    if (from.curve != 0.0 || after_at(at) < stretch.per_frame - stretch.slack) {
+        return 0;
+    }
+    const auto length = static_cast<double>(to.tick - from.tick);
+    const double way = to.travel - from.travel;
+    for (std::size_t n = at; n < end;) {
+        const std::size_t count = std::min(end - n, travels_.size() - position_);
+        double* const into = travels_.data() + position_;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double part = std::min(after_at(n + i) / length, 1.0);
+            into[i] = from.travel + part * way;
+        }
+        std::fill_n(marks_.data() + position_, count, counts_ ? std::uint8_t{0} : rests);
+        position_ = position_ + count == travels_.size() ? 0 : position_ + count;
+        n += count;
+    }
+    known_ = std::min(known_ + frames, travels_.size());
+    stands_ = 1; // or more, which only takes longer
+    flows_ = counts_ ? std::min(flows_ + frames, travels_.size()) : 0;
+    return frames;
 }
 
 double AutomationPlayer::leap_to(std::size_t index) const noexcept EVENFLOW_REALTIME
@@ -163,19 +249,17 @@ void AutomationPlayer::run(std::size_t frames, std::span<const ClipPart> parts,
     }
     if (done < frames) {
         const Moment now = known_ > 0 ? ago(1) : Moment{.counts = false};
-        for (; done < frames; ++done) {
-            put({.travel = now.travel, .counts = now.counts});
-        }
+        put({.travel = now.travel, .counts = now.counts});
+        stand(frames - done - 1);
     }
 }
 
 void AutomationPlayer::rest(std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     const Moment before = known_ > 0 ? ago(1) : Moment{.counts = false};
-    for (std::size_t n = 0; n < frames; ++n) {
-        put({.travel = before.travel,
-             .counts = false,
-             .jumps = n == 0 && before.counts && !smoothed_});
+    if (frames > 0) {
+        put({.travel = before.travel, .counts = false, .jumps = before.counts && !smoothed_});
+        stand(frames - 1);
     }
     rested_ = std::min(rested_ + frames, std::numeric_limits<std::size_t>::max() / 2);
     counts_ = false;
@@ -222,6 +306,14 @@ void AutomationPlayer::run_along(std::size_t curve, const Stretch& stretch,
         rested_ = 0;
     }
     for (std::size_t n = 0; n < stretch.frames; ++n) {
+        if (!before && !starts && leaving_.settled()) {
+            const std::size_t end =
+                change_ && *change_ >= n ? std::min(*change_, stretch.frames) : stretch.frames;
+            n += put_along(stretch, n, end, per_frame);
+            if (n == stretch.frames) {
+                break;
+            }
+        }
         const double into = static_cast<double>(n) * per_frame;
         double leap = 0.0;
         bool jumps = std::exchange(starts, false);
@@ -263,12 +355,18 @@ void AutomationPlayer::take_over_from(const AutomationPlayer& previous) noexcept
     EVENFLOW_REALTIME
 {
     // As much as both hold.
-    known_ = std::min(previous.known_, moments_.size());
-    position_ = known_ == moments_.size() ? 0 : known_;
+    known_ = std::min(previous.known_, travels_.size());
+    position_ = known_ == travels_.size() ? 0 : known_;
     for (std::size_t n = 0; n < known_; ++n) {
-        moments_[n] = previous.ago(known_ - n);
+        const std::size_t at = known_ - n;
+        const std::size_t from = previous.position_ >= at
+                                     ? previous.position_ - at
+                                     : previous.position_ + previous.travels_.size() - at;
+        travels_[n] = previous.travels_[from];
+        marks_[n] = previous.marks_[from];
     }
     stands_ = std::min(previous.stands_, known_);
+    flows_ = std::min(previous.flows_, known_);
     counts_ = previous.counts_;
     next_counts_ = previous.next_counts_;
     leaving_ = previous.leaving_;
