@@ -40,7 +40,7 @@ void SoundTakes::reclaim()
 bool SoundTakes::has(TrackId track) const noexcept
 {
     return std::ranges::any_of(takes_, [track](const auto& take) {
-        return take->track == track && !take->done.load(std::memory_order_acquire)
+        return take->track == track && take->slot == nullptr && !take->done.load(std::memory_order_acquire)
                && !take->stop.load(std::memory_order_acquire);
     });
 }
@@ -71,12 +71,12 @@ void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_
             continue;
         }
         if (take->takes_tracks) {
-            // Of two takes of a track, the older one is over soon and is brought no more.
+            // Two takes of a track share it: brought_for().
             node->block.brought = {take->brought[0].data() + from, take->brought[1].data() + from};
         }
         // As a MIDI Track's (REC-15).
         node->block.clips_rest = node->block.clips_rest
-                                 || (take->state == SoundTake::State::records
+                                 || (take->state == SoundTake::State::records && !take->slot
                                      && !node->playing.player.with_grid());
     }
 }
@@ -90,12 +90,44 @@ void SoundTakes::stop_listening(RenderGraph& graph) noexcept EVENFLOW_REALTIME
     }
 }
 
+const std::array<std::vector<float>, 2>&
+SoundTakes::brought_for(const SoundTake& take) const noexcept EVENFLOW_REALTIME
+{
+    const SoundTake* last = &take;
+    for (const SoundTake* const each : active_) {
+        if (each->track == take.track && each->takes_tracks) {
+            last = each; // which listen() left there
+        }
+    }
+    return last->brought;
+}
+
 void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame,
-                       std::size_t frames, bool gap,
+                       std::size_t frames, bool gap, std::uint32_t lost,
                        std::size_t fade_frames) noexcept EVENFLOW_REALTIME
 {
     for (SoundTake* const each : active_) {
         SoundTake& take = *each;
+        std::size_t first = 0; // of the block
+        if (take.slot != nullptr) {
+            using Of = SlotRecording::State;
+            const Of slot = take.slot->state();
+            if (slot == Of::dropped) {
+                end(take);
+                continue;
+            }
+            if (slot == Of::waits) {
+                continue;
+            }
+            const std::uint64_t from = take.slot->from_frame();
+            first = static_cast<std::size_t>(from - std::min(from, frame));
+            take.begins_at = from;
+            take.state = SoundTake::State::records;
+            if (slot == Of::ended) {
+                take.state = SoundTake::State::leaves;
+                take.ends_at = take.slot->until_frame() + take.late;
+            }
+        }
         const bool waits = take.state == SoundTake::State::waits;
         if ((waits || take.state == SoundTake::State::nears)
             && take.stop.load(std::memory_order_acquire)) {
@@ -110,6 +142,7 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
             leaves ? static_cast<std::size_t>(std::min<std::uint64_t>(
                          frames, take.ends_at - std::min(take.ends_at, frame)))
                    : frames;
+        first = std::min(first, count);
         const auto from_device = [&](std::size_t side) noexcept EVENFLOW_REALTIME -> const float* {
             if (!take.input) {
                 return nullptr;
@@ -121,24 +154,25 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
         std::array<const float*, 2> sides{from_device(0), from_device(1)};
         if (take.takes_tracks || gap || take.step_left > 0) {
             const std::size_t ring = take.held[0].size();
+            const auto& brought_here = brought_for(take);
             for (std::size_t side = 0; side < 2; ++side) {
                 std::size_t at = take.held_at;
                 std::size_t left = take.step_left;
                 std::vector<float>& whole = take.whole[side];
-                for (std::size_t n = 0; n < count; ++n) {
+                for (std::size_t n = first; n < count; ++n) {
                     float sample = 0.0F;
                     if (sides[side] != nullptr && std::isfinite(sides[side][n])) {
                         sample = sides[side][n];
                     }
                     if (take.takes_tracks) {
-                        float brought = take.brought[side][n];
+                        float brought = brought_here[side][n];
                         if (ring > 0) {
                             std::swap(brought, take.held[side][at]);
                             at = at + 1 == ring ? 0 : at + 1;
                         }
                         sample += brought;
                     }
-                    if (gap && n == 0) {
+                    if (gap && n == first) {
                         take.step[side] = take.last[side] - sample;
                         left = fade_frames;
                     }
@@ -156,12 +190,21 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
                 sides[side] = whole.data();
             }
         }
-        if (count > 0) {
+        if (count > first) {
             for (std::size_t side = 0; side < 2; ++side) {
                 const float last = sides[side] != nullptr ? sides[side][count - 1] : 0.0F;
                 take.last[side] = std::isfinite(last) ? last : 0.0F;
             }
-            take.recorder->write(*take.sound, sides[0], sides[1], count);
+            for (const float*& side : sides) {
+                side = side != nullptr ? side + first : nullptr;
+            }
+            take.recorder->write(*take.sound, sides[0], sides[1], count - first);
+            if (take.slot != nullptr) {
+                if (gap) {
+                    take.slot->lose(lost);
+                }
+                take.slot->take(sides[0], sides[1], count - first);
+            }
         }
         if (leaves && frame + frames >= take.ends_at) {
             end(take);

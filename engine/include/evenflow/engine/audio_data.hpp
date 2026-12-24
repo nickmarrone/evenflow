@@ -29,6 +29,8 @@ public:
     {
         return channels_[index];
     }
+    // The same, for one whose samples are still coming in.
+    [[nodiscard]] std::span<float> samples(std::size_t index) noexcept { return channels_[index]; }
 
 private:
     std::uint32_t sample_rate_;

@@ -346,7 +346,7 @@ Every control of [the window's file](../spec/m3/09-window.md). The drawings are 
 | --- | --- |
 | *Arm* | A round button beside Mute and Solo, in the head of a row and in a strip. [recording 1], [recording 4] |
 | The level of an input | Beside *Arm* in a row, beside the meter in a strip. [recording 1], [recording 4] |
-| The menu of *Record*: *Count-in*, *Punch*, *Add notes*, *Disarm all* | The arrow beside *Record*. [recording 2] |
+| The menu of *Record*: *Count-in*, *Record length*, *Punch*, *Add notes*, *Disarm all* | The arrow beside *Record*. [recording 2] |
 | The length of what is recorded | On the red head of the clip that grows. [recording 1] |
 | How long the disk has room | Status bar, before *Clock out*. [recording 1] |
 | *Dismiss Dropout Marks* | *Edit > Clips and Time* |

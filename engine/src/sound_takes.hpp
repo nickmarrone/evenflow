@@ -8,6 +8,7 @@
 
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/slot_recording.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 
@@ -35,6 +36,8 @@ struct SoundTake {
     // How many frames after a place of the song was rendered what was played to it comes in:
     // the file goes on for as long after the end (REC-17).
     std::uint64_t late = 0;
+    // Or it is recorded into a Slot, which says from which frame of the device to which.
+    std::shared_ptr<SlotRecording> slot{};
 
     // From the UI thread, and back to it.
     std::atomic<bool> stop{false};
@@ -85,9 +88,9 @@ public:
         return active_;
     }
     // Last in the block, whose first frame is the device's `frame`. `gap`: the device lost
-    // some before it.
+    // some before it, about `lost`.
     void write(std::span<const float* const> inputs, std::uint64_t frame, std::size_t frames,
-               bool gap, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+               bool gap, std::uint32_t lost, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // After it: the graph may be on its way out by the next.
     void stop_listening(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     // Nothing more comes in, for any.
@@ -95,6 +98,9 @@ public:
 
 private:
     void end(SoundTake& take) noexcept EVENFLOW_REALTIME;
+    // What other tracks brought for the take, which two of one track share.
+    [[nodiscard]] const std::array<std::vector<float>, 2>& brought_for(const SoundTake& take) const
+        noexcept EVENFLOW_REALTIME;
     void drop_ended() noexcept EVENFLOW_REALTIME;
 
     std::vector<std::unique_ptr<SoundTake>> takes_;

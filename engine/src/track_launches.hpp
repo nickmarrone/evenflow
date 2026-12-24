@@ -73,6 +73,7 @@ public:
     // once.
     void change_to(bool grid) noexcept EVENFLOW_REALTIME
     {
+        leave_recording();
         *this = {};
         has_track_ = grid;
     }
@@ -105,6 +106,21 @@ public:
     // After an edit: a launch that waits, of a clip that is gone or no longer active, is
     // dropped.
     void follow(std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;
+    // A recording into a Slot (GRID-72) is a clip that is launched as any other: on its boundary
+    // it begins in place of what plays, launched once more it ends on that one, and its clip
+    // starts there (GRID-74). Any other launch or stop ends it too, and so does the transport
+    // when it stops; no Next Action does (GRID-78).
+    //
+    // Ends it where it has come to: the track goes, or the device does.
+    void leave_recording() noexcept EVENFLOW_REALTIME;
+    // Whether `recording` still waits to begin.
+    [[nodiscard]] bool waits_to_record(const SlotRecording& recording) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return waits_to_launch(recording.wanted().clip);
+    }
+    [[nodiscard]] bool records() const noexcept { return recording_ != nullptr; }
+
     // The clip playing is to stop on the first frame of the next block.
     void stop_now() noexcept EVENFLOW_REALTIME { now_ = {.kind = Action::Kind::stop}; }
 
@@ -117,6 +133,7 @@ public:
     // Forgets all but that.
     void reset() noexcept EVENFLOW_REALTIME
     {
+        leave_recording();
         const bool had = has_track_;
         *this = {};
         has_track_ = had;
@@ -126,10 +143,10 @@ public:
     // begun. A stopped
     // transport stops the clip playing and drops what waits (TR-2), unless that waits for it
     // to play. When the Track goes back to its Timeline, `timeline` takes up `runs`; null if
-    // it has none.
+    // it has none. `frame` is the device's on which the block begins.
     void begin_block(const TransportBlock& block, std::span<const ClipNode> clips,
-                     ClipPlayer& sound, TimelineFollower& timeline,
-                     const TimelineRuns* runs) noexcept EVENFLOW_REALTIME;
+                     ClipPlayer& sound, TimelineFollower& timeline, const TimelineRuns* runs,
+                     std::uint64_t frame) noexcept EVENFLOW_REALTIME;
 
     // The clip waiting to launch, or else the one that a Next Action launches within a bar
     // (NEXT-7).
@@ -260,6 +277,11 @@ private:
     void do_next(const Due& at, std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
         EVENFLOW_REALTIME;
     void draw(const ClipNode& clip, std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME;
+    // `clip` is recorded into its Slot: true if that begins or ends at `at`, and with it all
+    // that happens there.
+    [[nodiscard]] bool record_clip(const ClipNode& clip, const Due& at, ClipPlayer& sound) noexcept
+        EVENFLOW_REALTIME;
+    void end_recording(const Due& at) noexcept EVENFLOW_REALTIME;
     // What to get ready for after the block, and what the UI shows of it.
     void look_ahead(const TransportBlock& block, std::span<const ClipNode> clips,
                     ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
@@ -287,6 +309,10 @@ private:
     double sample_rate_ = 0.0;
     Tick nudge_ = 0;            // yet to be made
     std::uint64_t draws_ = 0;   // since the transport started (NEXT-14)
+    // What is recorded into a Slot now, which the track's clips hold, and from which tick on.
+    SlotRecording* recording_ = nullptr;
+    Tick recorded_from_ = 0;
+    std::uint64_t frame_ = 0; // the device's, on which the block begun does
 
     std::optional<ClipId> next_clip_{}; // pending by a Next Action
     std::optional<Tick> next_left_{};

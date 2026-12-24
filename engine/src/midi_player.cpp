@@ -40,11 +40,11 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
     Tick from = clip.start + into;
     Tick since = clip.start; // of the pass it is in
     if (from >= clip.segment_end() && into > 0) {
-        if (!clip.loop || clip.loop_end <= clip.loop_begin) {
+        if (!clip.goes_round()) {
             stop(frame, out); // it would be over
             return;
         }
-        from = clip.loop_begin + (from - clip.loop_begin) % (clip.loop_end - clip.loop_begin);
+        from = clip.loop_begin + (from - clip.loop_begin) % (clip.segment_end() - clip.loop_begin);
         since = clip.loop_begin;
     }
     end_all(frame, out);
@@ -127,7 +127,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
         // The end of what plays: loop back, or stop. A note that runs on is
         // ended with it (MID-11): its length was capped at this tick.
         if (segment_end_tick <= cursor) {
-            if (!clip.loop || clip.loop_end <= clip.loop_begin) {
+            if (!clip.goes_round()) {
                 stop(frame, out);
                 return;
             }

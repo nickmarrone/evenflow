@@ -32,9 +32,15 @@ struct MidiClipNode {
     bool loop = false;
     Tick loop_begin = 0;
     Tick loop_end = 0;
+    // Where that is instead, for a clip that is recorded still.
+    const Tick* open_loop_end = nullptr;
 
     // Where the part that plays ends: the loop's end, or the region's.
-    [[nodiscard]] Tick segment_end() const noexcept { return loop ? loop_end : region_end; }
+    [[nodiscard]] Tick segment_end() const noexcept 
+    {
+        return open_loop_end != nullptr ? *open_loop_end : loop ? loop_end : region_end;
+    }
+    [[nodiscard]] bool goes_round() const noexcept { return loop && segment_end() > loop_begin; }
 };
 
 // The notes of a MIDI Track's clips: at most one clip plays at a time (GRID-2).

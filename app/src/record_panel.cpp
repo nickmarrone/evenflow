@@ -14,12 +14,14 @@ RecordPanel::RecordPanel(ProjectSession& session) : session_(session)
     title_.setFont(parts::font(look::usual_text, parts::Weight::bold));
     armed_.setJustificationType(juce::Justification::centredRight);
     for (juce::Label* const label :
-         {&armed_, &count_in_help_, &punches_help_, &adds_notes_help_}) {
+         {&armed_, &count_in_help_, &length_help_, &punches_help_, &adds_notes_help_}) {
         label->setFont(parts::font());
         label->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     }
     count_in_.setFont(parts::font());
+    length_.setFont(parts::font());
     for (juce::Label* const label : {&title_, &armed_, &count_in_, &count_in_help_,
+                                     &length_, &length_help_,
                                      &punches_help_, &adds_notes_help_}) {
         label->setBorderSize({0, 0, 0, 0});
         addAndMakeVisible(label);
@@ -39,6 +41,26 @@ RecordPanel::RecordPanel(ProjectSession& session) : session_(session)
             | (n + 1 < count_ins_.size() ? juce::Button::ConnectedOnRight : 0));
         button.onClick = [this, bars] {
             session_.recorder().set_count_in(bars);
+            show_state();
+        };
+        addAndMakeVisible(button);
+    }
+    for (std::size_t n = 0; n < lengths_.size(); ++n) {
+        const int bars = engine::RecordSettings::slot_lengths[n];
+        juce::TextButton& button = lengths_[n];
+        button.setButtonText(bars == 0 ? juce::String("Open") : juce::String(bars));
+        button.setTitle(bars == 0   ? juce::String("Record length open")
+                        : bars == 1 ? juce::String("Record length 1 bar")
+                                    : "Record length " + juce::String(bars) + " bars");
+        button.setTooltip(bars == 0 ? "What is recorded into a Slot ends when its control is "
+                                      "pressed again"
+                                    : "What is recorded into a Slot ends by itself after so many "
+                                      "bars, and plays");
+        button.setConnectedEdges(
+            (n > 0 ? juce::Button::ConnectedOnLeft : 0)
+            | (n + 1 < lengths_.size() ? juce::Button::ConnectedOnRight : 0));
+        button.onClick = [this, bars] {
+            session_.slots().set_bars(bars);
             show_state();
         };
         addAndMakeVisible(button);
@@ -137,6 +159,10 @@ void RecordPanel::show_state()
         count_ins_[n].setToggleState(settings.count_in == engine::RecordSettings::count_ins[n],
                                      juce::dontSendNotification);
     }
+    for (std::size_t n = 0; n < lengths_.size(); ++n) {
+        lengths_[n].setToggleState(settings.slot_bars == engine::RecordSettings::slot_lengths[n],
+                                   juce::dontSendNotification);
+    }
     punches_.setToggleState(settings.punches, juce::dontSendNotification);
     adds_notes_.setToggleState(settings.adds_notes, juce::dontSendNotification);
 }
@@ -163,6 +189,14 @@ void RecordPanel::resized()
     }
     count_in_.setBounds(count_in);
     count_in_help_.setBounds(area.removeFromTop(18));
+    area.removeFromTop(4);
+    auto length = area.removeFromTop(26);
+    auto bars = length.removeFromRight(170);
+    for (std::size_t n = 0; n < lengths_.size(); ++n) {
+        lengths_[n].setBounds(bars.removeFromLeft(n == 0 ? 45 : 25));
+    }
+    length_.setBounds(length);
+    length_help_.setBounds(area.removeFromTop(18));
     area.removeFromTop(4);
     punches_.setBounds(area.removeFromTop(24));
     punches_help_.setBounds(area.removeFromTop(18));

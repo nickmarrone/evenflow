@@ -79,9 +79,12 @@ InputModel::View InputModel::view(engine::TrackId id) const
         return view;
     }
     view.notes = track->kind == engine::TrackKind::midi;
+    const auto slot = slots_.on(id);
+    const bool records = recorder_.records(id)
+                         || (slot && slot->state == SlotRecorder::State::records);
     view.arm = !track->can_record()       ? Arm::no_input
                : !engine_.can_arm(id)     ? Arm::missing
-               : recorder_.records(id)    ? Arm::records
+               : records                  ? Arm::records
                : engine_.is_armed(id)     ? Arm::armed
                                           : Arm::off;
     const auto found = shown_.find(id);

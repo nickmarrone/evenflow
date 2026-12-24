@@ -478,6 +478,11 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         turn_round(clip, fade_frames);
         return;
     }
+    if (voice.audio != nullptr && voice.audio == clip.from_memory && voice.plan != nullptr
+        && settings.stretch != nullptr) {
+        crossfade_playing(clip, stretched_tick(voice), fade_frames);
+        return;
+    }
     // A clip with other audio than when it started stops, and fades out; so does
     // one that has become stretched, or no longer is.
     if (voice.audio != clip.audio.get()

@@ -132,7 +132,7 @@ public:
             const std::size_t part = std::min<std::size_t>(frames, 2'048);
             session->editor().poll();
             device->step(part);
-            record().poll();
+            session->poll_recordings();
             keep_with_disk();
             frames -= part;
         }

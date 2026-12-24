@@ -53,7 +53,7 @@ Course course_of(const ClipNode& clip, const TransportBlock& block,
     if (const auto* const notes = std::get_if<MidiClipNode>(&clip.content)) {
         return from_loop({.start = static_cast<double>(notes->start),
                 .end = static_cast<double>(notes->segment_end()),
-                .loops = notes->loop && notes->loop_end > notes->loop_begin,
+                .loops = notes->goes_round(),
                 .loop_begin = static_cast<double>(notes->loop_begin),
                 .per_frame = block.playing() ? by_tempo : 0.0,
                 .notes = true});

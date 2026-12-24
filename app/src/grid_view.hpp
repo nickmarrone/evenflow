@@ -128,6 +128,11 @@ public:
     void launch_selected();
     // The same with a key, which goes down and up (GRID-30).
     void press_launch_selected();
+    // Record Scene (GRID-75), and into the next empty Slot (GRID-77).
+    void record_selected_scene();
+    void record_below();
+    // Shows what the model has to remark, if anything.
+    void tell_remark();
     void release_launch();
     // Selects and shows a track, unfolding the Groups it is in, or Main; a Scene; a clip.
     void go_to(engine::TrackId track);

@@ -156,10 +156,8 @@ void RecordModel::toggle()
         return;
     }
     result_.reset();
-    look_at_disk();
-    if (seconds_left_ && *seconds_left_ < least_room) {
-        result_ = Result{.message = "There is room for less than a minute of recording on the "
-                                    "disk. Make room there first."};
+    if (std::string refused = no_room(); !refused.empty()) {
+        result_ = Result{.message = std::move(refused)};
         return;
     }
     drain(); // what was before is not lost with this
@@ -177,21 +175,25 @@ void RecordModel::toggle()
     engine_.set_recording(true);
 }
 
+std::string RecordModel::no_room()
+{
+    look_at_disk();
+    return seconds_left_ && *seconds_left_ < least_room
+               ? "There is room for less than a minute of recording on the disk. Make room there "
+                 "first."
+               : "";
+}
+
 std::filesystem::path RecordModel::unused_file(const std::string& track) const
 {
     const std::string name = file_name_of(track);
     const auto taken = [&](const std::filesystem::path& stored) {
-        const auto same = [&](const Take& take) { return take.stored == stored; };
         std::error_code trouble;
-        return std::filesystem::exists(editor_.project().folder() / stored, trouble)
-               || std::ranges::any_of(takes_, same)
-               || std::ranges::any_of(dropped_,
-                                      [&](const auto& sound) {
-                                          return sound->file()
-                                                 == editor_.project().folder() / stored;
-                                      })
-               || std::ranges::any_of(closing_, [&](const Closing& closing) {
-                      return std::ranges::any_of(closing.takes, same);
+        const std::filesystem::path file = editor_.project().folder() / stored;
+        return std::filesystem::exists(file, trouble)
+               || std::ranges::any_of(begun_, [&](const auto& each) {
+                      const auto sound = each.lock();
+                      return sound && sound->file() == file;
                   });
     };
     for (int number = 1;; ++number) {
@@ -204,44 +206,65 @@ std::filesystem::path RecordModel::unused_file(const std::string& track) const
     }
 }
 
+std::optional<RecordModel::NewSound> RecordModel::begin_sound(engine::TrackId track)
+{
+    NewSound made{.sample_rate = engine_.device_rate(),
+                  .channels = engine_.taken_channels(track),
+                  .hardware = engine_.taken_hardware(track)};
+    if (made.channels == 0 || made.sample_rate == 0) {
+        return std::nullopt; // it has nothing to record, or not now
+    }
+    if (!recorder_ || recorder_rate_ != made.sample_rate) {
+        recorder_ = {new engine::SoundRecorder(*disk_, made.sample_rate),
+                     [disk = disk_](engine::SoundRecorder* recorder) { delete recorder; }};
+        recorder_rate_ = made.sample_rate;
+    }
+    const engine::Project& project = editor_.project();
+    made.stored = unused_file(project.track(track).name);
+    made.recorder = recorder_;
+    made.sound = recorder_->begin(project.folder() / made.stored, made.channels);
+    if (!made.sound) {
+        result_ = Result{.message = "There is no memory left to record "
+                                    + project.track(track).name + ".",
+                         .by_itself = true};
+        return std::nullopt;
+    }
+    std::erase_if(begun_, [](const auto& each) { return each.expired(); });
+    begun_.push_back(made.sound);
+    made.round_trip = round_trip_ && !made.hardware.empty() ? round_trip_(made.hardware) : 0;
+    return made;
+}
+
 std::uint64_t RecordModel::behind_disk() const noexcept
 {
     std::uint64_t most = 0;
-    for (const Take& take : takes_) {
-        const std::uint64_t written = take.sound->written(); // first: it only grows up to frames()
-        most = std::max(most, take.sound->frames() - written);
+    for (const auto& each : begun_) {
+        if (const auto sound = each.lock()) {
+            const std::uint64_t written = sound->written(); // first: it only grows up to frames()
+            most = std::max(most, sound->frames() - written);
+        }
     }
     return most;
 }
 
 void RecordModel::begin_take(engine::TrackId track)
 {
-    Take take{.track = track,
-              .sample_rate = engine_.device_rate(),
-              .hardware = engine_.taken_hardware(track),
-              .channels = engine_.taken_channels(track)};
-    if (take.channels == 0 || take.sample_rate == 0) {
-        return; // it has nothing to record, or not now
-    }
-    if (!recorder_ || recorder_rate_ != take.sample_rate) {
-        recorder_ = {new engine::SoundRecorder(*disk_, take.sample_rate),
-                     [disk = disk_](engine::SoundRecorder* recorder) { delete recorder; }};
-        recorder_rate_ = take.sample_rate;
-    }
-    const engine::Project& project = editor_.project();
-    take.stored = unused_file(project.track(track).name);
-    take.recorder = recorder_;
-    take.sound = recorder_->begin(project.folder() / take.stored, take.channels);
-    if (!take.sound) {
-        not_again_.insert(track);
-        result_ = Result{.message = "There is no memory left to record "
-                                    + project.track(track).name + ".",
-                         .by_itself = true};
+    if (engine_.taken_channels(track) == 0 || engine_.device_rate() == 0) {
         return;
     }
-    const auto begun = engine_.record_sound(
-        track, recorder_, take.sound,
-        round_trip_ && !take.hardware.empty() ? round_trip_(take.hardware) : 0);
+    std::optional<NewSound> made = begin_sound(track);
+    if (!made) {
+        not_again_.insert(track);
+        return;
+    }
+    Take take{.track = track,
+              .sample_rate = made->sample_rate,
+              .stored = std::move(made->stored),
+              .recorder = std::move(made->recorder),
+              .sound = std::move(made->sound),
+              .hardware = std::move(made->hardware),
+              .channels = made->channels};
+    const auto begun = engine_.record_sound(track, take.recorder, take.sound, made->round_trip);
     if (!begun) {
         recorder_->end(*take.sound);
         not_again_.insert(track);
@@ -320,6 +343,9 @@ void RecordModel::drain()
     while (const auto event = engine_.take_recorded()) {
         if (event->kind == engine::RecordedEvent::Kind::midi) {
             hear(*event);
+            if (hearer_) {
+                hearer_(*event);
+            }
             // The one that has ended takes what was played to its end.
             for (Closing& closing : closing_) {
                 closing.recording.take(*event, editor_.project());
@@ -331,9 +357,22 @@ void RecordModel::drain()
             lately_.push_back(*event);
         }
         if (recording_) {
-            recording_->take(*event, editor_.project());
+            held_.push_back(*event);
         }
     }
+    while (!held_.empty() && !waits_for_clip(held_.front())) {
+        if (recording_) {
+            recording_->take(held_.front(), editor_.project());
+        }
+        held_.pop_front();
+    }
+}
+
+bool RecordModel::waits_for_clip(const engine::RecordedEvent& event) const
+{
+    using Kind = engine::RecordedEvent::Kind;
+    return (event.kind == Kind::starts || event.kind == Kind::goes_on) && to_come_
+           && to_come_(event.clip);
 }
 
 bool RecordModel::records(engine::TrackId track) const
@@ -543,7 +582,7 @@ void RecordModel::poll()
     } else if (overran) {
         recording_->end(engine_.recorded_until());
         close("Recording ended: too much happened at once.");
-    } else if (ending_ && ++*ending_ > most_polls) {
+    } else if (ending_ && held_.empty() && ++*ending_ > most_polls) {
         finish();
     } else if (!ending_) {
         follow_armed();

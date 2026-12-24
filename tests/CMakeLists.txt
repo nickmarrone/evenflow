@@ -91,6 +91,7 @@ add_executable(evenflow_tests
     app/count_in_test.cpp
     app/record_notes_test.cpp
     app/record_sound_test.cpp
+    app/slot_recording_test.cpp
     app/recording_survives_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp

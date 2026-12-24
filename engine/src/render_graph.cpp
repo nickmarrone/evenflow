@@ -1800,6 +1800,31 @@ LayerNode* RenderGraph::find_layer(LayerId id) noexcept
     return nullptr;
 }
 
+namespace {
+
+// What plays from a recording into a Slot until its clip is in the Project.
+ClipNode recording_node(const std::shared_ptr<SlotRecording>& recording,
+                        const LaunchQuantization& quantization)
+{
+    ClipNode node;
+    node.id = recording->wanted().clip;
+    node.launch_quantization = quantization;
+    if (recording->has_sound()) {
+        AudioClipNode sound;
+        sound.audio = recording->head();
+        sound.settings.stretch = &recording->plan(); // the node keeps that
+        node.content = std::move(sound);
+    } else {
+        node.content = MidiClipNode{.notes = recording->notes,
+                                    .loop = true,
+                                    .open_loop_end = &recording->loop_end()};
+    }
+    node.recording = recording;
+    return node;
+}
+
+} // namespace
+
 RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const CvOutput> cv_outputs,
                          std::span<const MidiOutputPort> midi_ports,
@@ -1807,7 +1832,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          const PluginResolver& resolve, const StretcherSelector& stretchers,
                          std::span<const HardwareOutput> hardware,
                          std::span<const ModulationDestination> by_hand,
-                         std::span<const HardwareInput> hardware_inputs)
+                         std::span<const HardwareInput> hardware_inputs,
+                         std::span<const std::shared_ptr<SlotRecording>> recordings)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
@@ -2293,6 +2319,22 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 add_clip(*slot.clip.audio(), audio_of(*slot.clip.audio()));
             }
         }
+        // Last, for the Scenes know the others by their places.
+        for (const std::shared_ptr<SlotRecording>& recording : recordings) {
+            if (recording->wanted().track != track.id) {
+                continue;
+            }
+            const auto there =
+                std::ranges::find(node.clips, recording->wanted().clip, &ClipNode::id);
+            if (there == node.clips.end() && !recording->in_project) {
+                node.clips.push_back(recording_node(recording, project.launch_quantization()));
+                holds_recordings_ = true;
+            } else if (auto* const audio = there != node.clips.end()
+                                               ? std::get_if<AudioClipNode>(&there->content)
+                                               : nullptr) {
+                audio->from_memory = recording->head().get();
+            }
+        }
         const std::vector<TimelineClip> joined = joined_clips(track.timeline, project.tempo_map());
         const std::vector<CrossfadedClip> crossfades = with_crossfades(joined, project.tempo_map());
         for (std::size_t n = 0; n < crossfades.size(); ++n) {
@@ -2631,6 +2673,54 @@ void RenderGraph::follow_modulated_levels() noexcept EVENFLOW_REALTIME
             cv_lines_[node.line].dynamic = true;
         }
     }
+}
+
+void RenderGraph::begin_recordings(std::optional<Tick> asked, bool runs) noexcept EVENFLOW_REALTIME
+{
+    if (!holds_recordings_) {
+        return;
+    }
+    for (TrackNode& track : tracks_) {
+        for (const ClipNode& clip : track.clips) {
+            SlotRecording* const recording = clip.recording.get();
+            if (recording == nullptr || recording->asked
+                || recording->state() != SlotRecording::State::waits) {
+                continue;
+            }
+            if (recording->stops()) {
+                recording->drop();
+            } else if (runs) {
+                recording->asked = true;
+                track.playing.player.launch(clip, asked, clip.launch_quantization);
+            } else if (++recording->stood > 2) { // it was stopped again before it saw this
+                recording->drop();
+            }
+        }
+    }
+}
+
+void RenderGraph::end_recordings(std::uint32_t group, std::optional<Tick> asked) noexcept
+    EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        for (const ClipNode& clip : track.clips) {
+            if (clip.recording != nullptr && clip.recording->wanted().group == group
+                && clip.recording->state() == SlotRecording::State::records) {
+                track.playing.player.launch(clip, asked, clip.launch_quantization);
+            }
+        }
+    }
+}
+
+bool RenderGraph::recording_waits() const noexcept EVENFLOW_REALTIME
+{
+    return holds_recordings_
+           && std::ranges::any_of(tracks_, [](const TrackNode& track) {
+                  return std::ranges::any_of(track.clips, [](const ClipNode& clip) {
+                      return clip.recording != nullptr
+                             && clip.recording->state() == SlotRecording::State::waits;
+                  });
+              });
 }
 
 void RenderGraph::launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept

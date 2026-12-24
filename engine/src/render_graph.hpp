@@ -702,7 +702,8 @@ public:
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {},
                 std::span<const HardwareOutput> hardware = {},
                 std::span<const ModulationDestination> by_hand = {},
-                std::span<const HardwareInput> hardware_inputs = {});
+                std::span<const HardwareInput> hardware_inputs = {},
+                std::span<const std::shared_ptr<SlotRecording>> recordings = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
@@ -798,6 +799,13 @@ public:
     // launch quantization, or at once without any (TR-12). Without `asked` the
     // transport is stopped, and it waits for that to play (TR-3). Nothing happens
     // for an id the graph does not have.
+    // Launches the recordings into Slots that have not been yet, once the transport runs or
+    // is about to (GRID-72).
+    void begin_recordings(std::optional<Tick> asked, bool runs) noexcept EVENFLOW_REALTIME;
+    // Those of the group end on their next boundary.
+    void end_recordings(std::uint32_t group, std::optional<Tick> asked) noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] bool recording_waits() const noexcept EVENFLOW_REALTIME;
     void launch_clip(TrackId track, ClipId clip, std::optional<Tick> asked) noexcept
         EVENFLOW_REALTIME;
     // The clip from `place` in it (GRID-51), with the Project's launch quantization; see
@@ -1273,6 +1281,7 @@ private:
     // notes.
     bool replaced_ = false;
     LaunchQuantization project_quantization_;
+    bool holds_recordings_ = false; // into Slots
 };
 
 } // namespace evenflow::engine

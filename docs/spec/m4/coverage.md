@@ -47,14 +47,14 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-20 | `app/count_in_test.cpp`, `app/record_notes_test.cpp` |
 | REC-21 | `app/count_in_test.cpp`, `app/record_notes_test.cpp`, `ui/recording_test.cpp`, `app/loop_takes_test.cpp` |
 | REC-22 | `app/loop_takes_test.cpp` |
-| GRID-72 | Not built yet: #489 |
-| GRID-73 | Not built yet: #489 |
-| GRID-74 | Not built yet: #489 |
-| GRID-75 | Not built yet: #489 |
+| GRID-72 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
+| GRID-73 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
+| GRID-74 | `app/slot_recording_test.cpp` |
+| GRID-75 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | GRID-76 | Not built yet: #490 |
-| GRID-77 | Not built yet: #489 |
-| GRID-78 | Not built yet: #489 |
-| GRID-79 | Not built yet: #489 |
+| GRID-77 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
+| GRID-78 | `app/slot_recording_test.cpp` |
+| GRID-79 | `app/slot_recording_test.cpp` |
 | REC-23 | `app/record_notes_test.cpp` |
 | REC-24 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
 | REC-25 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
@@ -195,7 +195,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
 | UI-143 | `ui/recording_test.cpp` |
-| UI-144 | `app/input_model_test.cpp`; `ui/recording_test.cpp`. Not built yet: the Slot, #489 |
+| UI-144 | `app/input_model_test.cpp`; `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | UI-145 | Not built yet: #493 |
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |

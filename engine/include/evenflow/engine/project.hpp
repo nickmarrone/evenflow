@@ -808,10 +808,12 @@ private:
 // How it is recorded (REC-19, REC-21, REC-25).
 struct RecordSettings {
     static constexpr std::array<int, 4> count_ins{0, 1, 2, 4};
+    static constexpr std::array<int, 6> slot_lengths{0, 1, 2, 4, 8, 16};
 
     int count_in = 0;     // in bars: one of count_ins
     bool punches = false; // only what lies inside the loop range
     bool adds_notes = false;
+    int slot_bars = 0; // of a recording into a Slot (GRID-73): one of slot_lengths, 0 for Open
 
     friend constexpr bool operator==(const RecordSettings&, const RecordSettings&) = default;
 };
@@ -925,6 +927,11 @@ public:
     // It plays the same part, round its loop if it has one, and has the launch settings it had
     // in a Slot before (TLN-2). Throws std::out_of_range and IncompatibleSlot.
     ClipId put_in_slot(TrackId track, std::size_t scene, const TimelineClip& clip);
+    // The id for a clip that is recorded into a Slot (GRID-72): no other gets it. No change of
+    // the Project. put_recorded() then puts it there, into an empty Slot. That throws
+    // std::out_of_range, IncompatibleSlot, and std::invalid_argument for a Slot with a clip.
+    [[nodiscard]] ClipId reserve_clip_id() noexcept;
+    void put_recorded(TrackId track, std::size_t scene, ClipId id, AnyClip clip);
     // Makes an empty MIDI clip on the Timeline of a MIDI Track, which makes room for itself
     // (TED-18). Throws std::invalid_argument for a position below 0 or no length.
     ClipId create_midi_clip_at(TrackId track, Tick position, Tick length);

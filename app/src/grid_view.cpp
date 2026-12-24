@@ -590,6 +590,25 @@ public:
                                          .bounds = part.bounds});
                     }
                 }
+                if (slot.record != GridModel::SlotView::Record::no) {
+                    using Record = GridModel::SlotView::Record;
+                    const bool can = slot.record == Record::can;
+                    juce::String words = utf8(slot.record_words);
+                    if (!slot.record_more.empty()) {
+                        words << ", " << utf8(slot.record_more);
+                    }
+                    parts.push_back({.role = can                             ? "record control"
+                                             : slot.record == Record::waits ? "waits to record"
+                                                                             : "records",
+                                     .name = part.name,
+                                     .value = words,
+                                     .bounds = can ? part.bounds.withWidth(launch_zone)
+                                                   : part.bounds,
+                                     .on = slot.record == Record::records
+                                           || slot.record == Record::ends,
+                                     .pending = slot.record == Record::waits
+                                                || slot.record == Record::ends});
+                }
                 if (slot.stop_mark) {
                     PaintedPart mark;
                     mark.role = "stop mark";
@@ -633,6 +652,13 @@ public:
                 owner_.drag_ = Drag::started(Drag::Kind::clip, model.track_id(cell->track),
                                              model.scene_id(cell->scene));
             }
+        } else if (const auto record = model.slot(cell->track, cell->scene).record;
+                   record != GridModel::SlotView::Record::no
+                   && (record != GridModel::SlotView::Record::can
+                       || on_launch_zone(*cell, event.x))) {
+            // Its own control. What waits or records can be hit anywhere (GRID-72).
+            model.press_record(cell->track, cell->scene);
+            owner_.tell_remark();
         } else if (on_launch_zone(*cell, event.x)
                    && model.slot(cell->track, cell->scene).stop_mark) {
             model.stop(cell->track);
@@ -1687,6 +1713,7 @@ void GridView::finish_drag(juce::Point<int> point)
         const std::size_t to = layout::row_drop_index(point.y, scenes_shown(), sizes_.slot_height);
         if (from && *from != to) {
             model_.move_scene(*from, to);
+            tell_remark();
             reveal_scene(to);
         }
         break;
@@ -1975,6 +2002,11 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                              view.model_.cancel_scene_launch(scene);
                          }));
         }
+        if (model_.can_record_scene()) {
+            menu.addItem("Record Scene", with_scene(id, [](GridView& view, std::size_t) {
+                             view.record_selected_scene();
+                         }));
+        }
         menu.addItem("Rename Scene...", [self, id] {
             if (self != nullptr) {
                 self->begin_rename({RenameTarget::Kind::scene, {}, id});
@@ -1988,11 +2020,13 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         menu.addItem("Move up", selected.scene > 0, false,
                      with_scene(id, [](GridView& view, std::size_t scene) {
                          view.model_.move_scene(scene, scene - 1);
+                         view.tell_remark();
                          view.reveal_scene(scene - 1);
                      }));
         menu.addItem("Move down", selected.scene + 1 < scenes_shown(), false,
                      with_scene(id, [](GridView& view, std::size_t scene) {
                          view.model_.move_scene(scene, scene + 1);
+                         view.tell_remark();
                          view.reveal_scene(scene + 1);
                      }));
         menu.addItem("Duplicate Scene", with_scene(id, [](GridView& view, std::size_t scene) {
@@ -2009,6 +2043,7 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                              return;
                          }
                          view.model_.remove_scene(scene);
+                         view.tell_remark();
                          view.model_.clear_selection();
                      }));
         break;
@@ -2094,8 +2129,26 @@ void GridView::populate_menu(juce::PopupMenu& menu)
             add_launch();
             break;
         }
+        using Record = GridModel::SlotView::Record;
+        const Record record = model_.slot(selected.track, selected.scene).record;
+        if (!filled && record != Record::no) {
+            menu.addItem(record == Record::can     ? "Record"
+                         : record == Record::waits ? "Cancel recording"
+                                                   : "End recording",
+                         with_slot(track, scene, [](GridView& view, Cell cell) {
+                             view.model_.press_record(cell.track, cell.scene);
+                             view.tell_remark();
+                         }));
+            if (const auto stops = model_.then_stops(selected.track, selected.scene)) {
+                menu.addItem("Then stop", true, *stops,
+                             with_slot(track, scene, [stops](GridView& view, Cell cell) {
+                                 view.model_.set_then_stops(cell.track, cell.scene, !*stops);
+                             }));
+            }
+            menu.addSeparator();
+        }
         if (!filled) {
-            const bool marked = model_.slot(selected.track, selected.scene).stop_mark;
+            const bool marked = model_.has_stop_mark(selected.track, selected.scene);
             menu.addItem("Stop mark", true, marked,
                          with_slot(track, scene, [marked](GridView& view, Cell cell) {
                              view.model_.set_stop_mark(cell.track, cell.scene, !marked);
@@ -2139,6 +2192,7 @@ void GridView::delete_selected()
         }
     }
     (void)model_.delete_selection();
+    tell_remark();
     edited();
 }
 
@@ -2199,12 +2253,34 @@ void GridView::ungroup_selected()
 void GridView::launch_selected()
 {
     (void)model_.launch_selection();
+    tell_remark();
     reveal_selected_scene();
+}
+
+void GridView::tell_remark()
+{
+    if (const std::string remark = model_.take_remark(); !remark.empty()) {
+        show_message(remark);
+    }
+}
+
+void GridView::record_selected_scene()
+{
+    model_.record_selected_scene();
+    tell_remark();
+}
+
+void GridView::record_below()
+{
+    model_.record_below();
+    tell_remark();
+    edited();
 }
 
 void GridView::press_launch_selected()
 {
     (void)model_.press_launch_selection();
+    tell_remark();
     reveal_selected_scene();
 }
 
@@ -2366,6 +2442,7 @@ void GridView::move_by(juce::Point<int> way)
         const int to = static_cast<int>(now.scene) + way.y;
         if (to >= 0 && to < static_cast<int>(scenes_shown())) {
             model_.move_scene(now.scene, static_cast<std::size_t>(to));
+            tell_remark();
             reveal_scene(static_cast<std::size_t>(to));
         }
     } else if (now.kind == Kind::clip) {

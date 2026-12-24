@@ -76,6 +76,42 @@ public:
     // Where the sounds are written, for a test, from the next recorder on.
     void set_disk(std::shared_ptr<engine::RecorderDisk> disk) noexcept { disk_ = std::move(disk); }
 
+    // ---- For what is recorded into the Grid (SlotRecorder) --------------------------
+    struct NewSound {
+        std::filesystem::path stored{}; // relative to the Project's folder
+        std::uint32_t sample_rate = 0;
+        std::uint32_t channels = 0;
+        std::vector<std::uint32_t> hardware{};
+        std::shared_ptr<engine::SoundRecorder> recorder{}; // which writes what is left of it
+        std::shared_ptr<engine::RecordedSound> sound{};
+        std::uint64_t round_trip = 0;
+    };
+    // Begins a file for what the track takes in; none if that is nothing, or not now, or there
+    // is no memory left, which take_result() then says.
+    [[nodiscard]] std::optional<NewSound> begin_sound(engine::TrackId track);
+    // Nothing came of it: its file goes once it is finished.
+    void drop_sound(std::shared_ptr<engine::RecordedSound> sound)
+    {
+        dropped_.push_back(std::move(sound));
+    }
+    // Why nothing can be recorded for want of room on the disk; empty if it can.
+    [[nodiscard]] std::string no_room();
+    [[nodiscard]] std::uint64_t notes_late() const
+    {
+        return engine_.notes_late(output_latency_ ? output_latency_() : 0);
+    }
+    // Hears what armed MIDI Tracks take, recorded or not.
+    void set_hearer(std::function<void(const engine::RecordedEvent&)> hearer)
+    {
+        hearer_ = std::move(hearer);
+    }
+    // Says of a clip that the engine plays whether it is still to come into the Project. Until
+    // it is there, what is told from then on waits.
+    void set_clips_to_come(std::function<bool(engine::ClipId)> to_come)
+    {
+        to_come_ = std::move(to_come);
+    }
+
     [[nodiscard]] State state() const noexcept;
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
     void toggle();
@@ -177,6 +213,7 @@ private:
     };
 
     void drain();
+    [[nodiscard]] bool waits_for_clip(const engine::RecordedEvent& event) const;
     // Begins the sounds of the tracks that are armed, and ends those of the ones that are not
     // any more, or take something else in.
     void follow_armed();
@@ -244,6 +281,10 @@ private:
     std::vector<engine::ListedRecording> written_files_;
     std::uint64_t written_ = 0;
     std::optional<Result> result_;
+    std::function<void(const engine::RecordedEvent&)> hearer_;
+    std::function<bool(engine::ClipId)> to_come_;
+    std::deque<engine::RecordedEvent> held_; // from the first that waits for a clip on
+    std::vector<std::weak_ptr<engine::RecordedSound>> begun_; // which have their files
 };
 
 } // namespace evenflow::app

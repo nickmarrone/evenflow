@@ -4,6 +4,7 @@
 #include <evenflow/app/meter_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/record_model.hpp>
+#include <evenflow/app/slot_recorder.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -37,8 +38,8 @@ public:
     };
 
     InputModel(ProjectEditor& editor, engine::Engine& engine, MixerModel& mixer,
-               RecordModel& recorder)
-        : editor_(editor), engine_(engine), mixer_(mixer), recorder_(recorder)
+               RecordModel& recorder, const SlotRecorder& slots)
+        : editor_(editor), engine_(engine), mixer_(mixer), recorder_(recorder), slots_(slots)
     {
     }
 
@@ -68,6 +69,7 @@ private:
     engine::Engine& engine_;
     MixerModel& mixer_;
     RecordModel& recorder_;
+    const SlotRecorder& slots_;
     std::map<engine::TrackId, Shown> shown_;
 };
 

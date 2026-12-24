@@ -92,6 +92,8 @@ struct AudioClipNode {
     // Keeps the samples alive for as long as any graph holding them does.
     std::shared_ptr<const AudioData> audio;
     const AudioData* turned = nullptr; // SelectedAudio::turned
+    // The same sound in memory, which plays from when it was recorded until this has been read.
+    const AudioData* from_memory = nullptr;
     ClipSettings settings;
     // What settings.stretch points to, if the clip is stretched.
     std::shared_ptr<const StretchPlan> plan;
