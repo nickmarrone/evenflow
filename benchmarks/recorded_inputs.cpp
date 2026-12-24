@@ -115,7 +115,8 @@ Result recorded_inputs(const Options& options, JobProgress& progress)
         }
     };
     app::RecordModel& record = session.recorder();
-    keep_for(0.1);
+    // What the Timeline has where it starts is got ready while it stands.
+    keep_for(options.brief ? 0.1 : 1.0);
     if (!engine.transport().play()) {
         throw std::runtime_error("the engine did not start");
     }
