@@ -48,8 +48,10 @@ def old_source(milestone):
                 path = line.split("=")[1].strip()
                 shutil.copytree(SOURCE / path, folder / path, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns(".git"))
-        with (folder / "benchmarks" / "CMakeLists.txt").open("a") as lists:
-            lists.write(f"""
+        lists = folder / "benchmarks" / "CMakeLists.txt"
+        text = lists.read_text()
+        if PROGRAM not in text:  # milestone 1 had none yet
+            lists.write_text(text + f"""
 add_executable({PROGRAM} earlier_project.cpp)
 target_include_directories({PROGRAM} PRIVATE "${{PROJECT_SOURCE_DIR}}/tests/engine")
 target_link_libraries({PROGRAM} PRIVATE evenflow::engine)
