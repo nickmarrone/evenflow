@@ -184,6 +184,13 @@ public:
     // (TR-18).
     void hand_over() { hand_over_.soon({}); }
 
+    // What the engine is to play in place of the Project, if anything: with what is being
+    // added while it is recorded (REC-25). Asked at each hand-over.
+    using Heard = std::function<std::optional<engine::Project>()>;
+    void set_heard(Heard heard) { heard_ = std::move(heard); }
+    // When that has changed: hands it over, at most once every `interval`.
+    void hear_anew(std::chrono::milliseconds interval) { hand_over_.soon(interval); }
+
     // Call regularly: hands over what a drag held back, when it is due, and gives the
     // Project the tempo and the time signature of a Scene that has started (GRID-46), which
     // is no step.
@@ -210,6 +217,7 @@ private:
     UndoHistory history_;
     EngineHandOver hand_over_;
     const EditLock* lock_ = nullptr;
+    Heard heard_;
 
     // The controls held in the editor of a plugin, and the gesture that they, or the values
     // that come without a hold, are.

@@ -45,8 +45,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-18 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-19 | `app/count_in_test.cpp`, `ui/recording_test.cpp` |
 | REC-20 | `app/count_in_test.cpp`, `app/record_notes_test.cpp` |
-| REC-21 | `app/count_in_test.cpp`, `app/record_notes_test.cpp`, `ui/recording_test.cpp`. Not built yet: round the range, #487 |
-| REC-22 | Not built yet: #487 |
+| REC-21 | `app/count_in_test.cpp`, `app/record_notes_test.cpp`, `ui/recording_test.cpp`, `app/loop_takes_test.cpp` |
+| REC-22 | `app/loop_takes_test.cpp` |
 | GRID-72 | Not built yet: #489 |
 | GRID-73 | Not built yet: #489 |
 | GRID-74 | Not built yet: #489 |
@@ -56,8 +56,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-78 | Not built yet: #489 |
 | GRID-79 | Not built yet: #489 |
 | REC-23 | `app/record_notes_test.cpp` |
-| REC-24 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
-| REC-25 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
+| REC-24 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
+| REC-25 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
@@ -82,7 +82,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | TAKE-1 | `engine/takes_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | TAKE-2 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
-| TAKE-3 | Not built yet: #487 |
+| TAKE-3 | `app/loop_takes_test.cpp` |
 | TAKE-4 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp`, `app/record_sound_test.cpp` |
 | TAKE-5 | `engine/takes_test.cpp`. Not built yet: its tool, #488 |
 | TAKE-6 | `engine/takes_test.cpp` |
@@ -278,7 +278,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-25 | Not built yet: #502 |
 | 44 | Not built yet: #514 |
 | 45 | Not built yet: #514 |
-| 46 | Not built yet: #514 |
+| 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |
 | 47 | `app/count_in_test.cpp` |
 | 48 | Not built yet: #514 |
 | 49 | Not built yet: #514 |

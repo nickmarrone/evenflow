@@ -185,6 +185,9 @@ private:
     void change(const engine::RecordSettings& settings);
     void use(const engine::RecordSettings& settings) noexcept;
     void hear(const engine::RecordedEvent& event);
+    // While notes are added and the loop range goes round, the engine plays them already.
+    [[nodiscard]] std::optional<engine::Project> with_added_notes() const;
+    void hear_added_notes();
     void take_peaks();
     void look_at_disk();
     // That of all armed tracks; none if they have no sound.
@@ -228,6 +231,7 @@ private:
     };
     std::map<engine::TrackId, Keys> keys_; // of the MIDI Tracks
     std::optional<engine::Recording> recording_;
+    std::size_t heard_keys_ = 0; // of its notes, how many the engine was told of
     std::vector<Take> takes_; // of that one
     std::vector<std::shared_ptr<engine::RecordedSound>> dropped_; // whose files are to go
     std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed

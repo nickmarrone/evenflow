@@ -273,7 +273,11 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     if (jump_is_ready()) {
         transport_.jump_now();
     }
-    transport_.set_loop(current != nullptr && !records()
+    // Unless a track was armed when a recording began, the range does nothing then (REC-22).
+    if (!records_from_) {
+        records_round_ = any_armed();
+    }
+    transport_.set_loop(current != nullptr && (!records() || records_round_)
                             ? current->loop()
                             : std::nullopt);
     transport_.set_song(current != nullptr ? &current->song() : nullptr);
@@ -356,6 +360,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                 render();
             }
             transport_.go_round();
+            went_round_ = loop->end;
             transport = transport_.process_rest(block.frames - from);
             if (current != nullptr) {
                 for (TrackNode& track : current->tracks()) {
@@ -1639,6 +1644,7 @@ void Engine::set_recording(bool on) noexcept
 
 void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
 {
+    const std::optional<Tick> round = std::exchange(went_round_, std::nullopt);
     const std::uint32_t wanted = record_requested_.load(std::memory_order_acquire);
     using Kind = RecordedEvent::Kind;
     // Unless another was asked for meanwhile.
@@ -1702,7 +1708,10 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     const bool anew = outside_ || records_from_ != first;
     if (anew) {
         if (records_from_ && !outside_) {
-            tell({.kind = Kind::breaks, .tick = *records_from_, .frame = records_from_frame_});
+            tell({.kind = Kind::breaks,
+                  .tick = round.value_or(*records_from_), // which no sample may have reached
+                  .frame = records_from_frame_,
+                  .round = round.has_value()});
         }
         // From standing after a count-in, or straight on.
         const bool ahead = ahead_from_ && (!nears_from_ || nears_from_ == first);

@@ -73,6 +73,7 @@ struct RecordedEvent {
     MidiMessage message{};
     // `midi`: it came from a port, played to what was heard, and not from another track.
     bool from_port = false;
+    bool round = false;       // `breaks`: at the end of the loop range, to go on at its start
     bool device_gone = false; // `ends`: for want of the device, or since it was opened anew
 };
 
@@ -88,6 +89,7 @@ struct RecordedPart {
     Tempo tempo{};                 // at its start
     std::vector<RecordingGap> gaps{}; // where the device lost some (REC-32)
     bool beside = false; // the track was with the Grid: a take, and not put on the track (REC-11)
+    bool broken_off = false; // a pass of the loop range that did not come to its end: the same (TAKE-3)
 };
 
 // What was recorded of the notes of a MIDI Track in one go up to now, in ticks from `from`.
@@ -119,6 +121,16 @@ public:
     {
         notes_late_ = late;
         adds_notes_ = adds;
+    }
+    // Puts those that are added to the clips there are into a Project that is played while it
+    // goes on, so that they are heard in the next pass of the loop range, which ends at
+    // `until`, for the engine to play meanwhile: without takes, and without the keys that are
+    // still held, which are heard already.
+    void add_notes_to(Project& project, Tick until) const;
+    // How often a key was pressed or let go, or a pass ended, and with it what was held.
+    [[nodiscard]] std::size_t keys_moved() const noexcept
+    {
+        return played_.size() + stretches_.size();
     }
     // Those that are recorded, if it is `now`. A key held since before is there from the start.
     [[nodiscard]] std::vector<RecordedNotes> notes_so_far(Tick now) const;
@@ -219,6 +231,10 @@ private:
         std::vector<Mark> gaps{};
         // From which frame on what was played before it counts too.
         std::optional<std::uint64_t> ahead{};
+        // It began by going round the loop range, and ended so (REC-22).
+        bool came_round = false;
+        bool goes_round = false;
+        [[nodiscard]] bool broken_off() const noexcept { return came_round && !goes_round; }
     };
     // A sound that is recorded.
     struct Sound {
@@ -268,8 +284,11 @@ private:
             });
         }
     };
-    [[nodiscard]] SpanNotes notes_of(const NoteSpan& span, Tick until) const;
-    void write_notes(Project& project, const NoteSpan& span, Tick until, Written& written) const;
+    // With or without the keys that are held still.
+    [[nodiscard]] SpanNotes notes_of(const NoteSpan& span, Tick until, bool with_held = true) const;
+    [[nodiscard]] bool goes_round() const noexcept;
+    void write_notes(Project& project, const NoteSpan& span, Tick until, Written& written,
+                     bool meanwhile = false) const;
 
     // Which of the spans is the first of the sound.
     [[nodiscard]] std::size_t first_of(const Sound& sound) const;

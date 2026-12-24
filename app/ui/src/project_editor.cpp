@@ -14,7 +14,11 @@ ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, C
     : project_(project),
       engine_(engine),
       history_(project),
-      hand_over_([this] { engine_.update(project_); },
+      hand_over_(
+          [this] {
+              const std::optional<engine::Project> heard = heard_ ? heard_() : std::nullopt;
+              engine_.update(heard ? *heard : project_);
+          },
                  clock ? clock : Clock([] { return std::chrono::steady_clock::now(); })),
       lock_(lock),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); }))

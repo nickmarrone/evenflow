@@ -79,10 +79,12 @@ RecordModel::RecordModel(ProjectEditor& editor, engine::Engine& engine)
     : editor_(editor), engine_(engine)
 {
     use(editor_.project().record_settings());
+    editor_.set_heard([this] { return with_added_notes(); });
 }
 
 RecordModel::~RecordModel()
 {
+    editor_.set_heard({});
     drop_takes();
     std::error_code trouble;
     for (const std::shared_ptr<engine::RecordedSound>& sound : dropped_) {
@@ -168,6 +170,7 @@ void RecordModel::toggle()
         recording_->take(event, editor_.project());
     }
     engine_.set_adds_notes(settings().adds_notes);
+    heard_keys_ = recording_->keys_moved();
     not_again_.clear();
     follow_armed(); // first, so that they begin with it
     engine_.set_recording(true);
@@ -444,6 +447,16 @@ std::vector<RecordModel::Growing> RecordModel::growing() const
     if (recording_ && recording_->begun()) {
         add(*recording_, takes_, engine_.recorded_until(), engine_.adds_notes());
     }
+    // Of the passes of a loop range, those are seen that no later one covers.
+    for (std::size_t n = all.size(); n-- > 0;) {
+        const auto covered = [&](const Growing& later) {
+            return !all[n].adds && later.track == all[n].track && later.from <= all[n].from
+                   && later.until >= all[n].until;
+        };
+        if (std::any_of(all.begin() + static_cast<std::ptrdiff_t>(n) + 1, all.end(), covered)) {
+            all.erase(all.begin() + static_cast<std::ptrdiff_t>(n));
+        }
+    }
     return all;
 }
 
@@ -523,8 +536,39 @@ void RecordModel::poll()
         finish();
     } else if (!ending_) {
         follow_armed();
+        hear_added_notes();
     }
     write_closed(true);
+}
+
+std::optional<engine::Project> RecordModel::with_added_notes() const
+{
+    const bool goes_on = recording_ && recording_->begun() && engine_.adds_notes();
+    if (!goes_on && std::ranges::none_of(closing_, &Closing::adds)) {
+        return std::nullopt;
+    }
+    engine::Project heard = editor_.project();
+    for (const Closing& closing : closing_) {
+        closing.recording.add_notes_to(heard, closing.until);
+    }
+    if (goes_on) {
+        // What is played now is heard again after the end of the range.
+        const engine::Tick now = engine_.recorded_until();
+        const engine::Tick end = heard.loop_range().end;
+        recording_->add_notes_to(heard, heard.loops() ? std::max(now, end) : now);
+    }
+    return heard;
+}
+
+void RecordModel::hear_added_notes()
+{
+    using namespace std::chrono_literals;
+    if (!recording_->begun() || !engine_.adds_notes() || !editor_.project().loops()
+        || recording_->keys_moved() == heard_keys_) {
+        return;
+    }
+    heard_keys_ = recording_->keys_moved();
+    editor_.hear_anew(100ms);
 }
 
 void RecordModel::finish()
@@ -674,7 +718,7 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
     }
     // All that gives way first, so that what is recorded lies above it in one row.
     for (const auto& [take, part] : parts) {
-        if (!part.beside) {
+        if (!part.beside && !part.broken_off) {
             project.keep_as_takes(part.track, part.from, part.until);
         }
     }
@@ -690,7 +734,9 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
         clip.gaps = std::move(part.gaps);
         placed.position = part.from;
         (void)project.add_takes(part.track, {placed});
-        if (!part.beside) { // else the track has the clips that it played there (REC-11)
+        // Else the track has the clips that it played there (REC-11), or a pass that is whole
+        // (TAKE-3).
+        if (!part.beside && !part.broken_off) {
             (void)project.place_clip(part.track, std::move(placed), part.from);
         }
         if (std::ranges::find(written.tracks, part.track) == written.tracks.end()) {
@@ -728,6 +774,9 @@ void RecordModel::write(Closing& closing)
     } catch (const std::exception& error) {
         result = Result{.message = std::string("What was recorded could not be written: ")
                                    + error.what()};
+    }
+    if (closing.adds && !result.written) {
+        editor_.hear_anew({}); // without what was heard already
     }
     if (!closing.why.empty()) {
         result.message = closing.why + " " + result.message;

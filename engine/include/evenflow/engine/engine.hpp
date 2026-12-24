@@ -928,6 +928,8 @@ private:
     std::uint32_t records_for_ = 0; // which recording that is
     bool recorded_all_ = true;      // the queue had room so far
     bool outside_ = false;          // the range, after it was recorded there
+    bool records_round_ = false; // the loop range counts for this recording (REC-22)
+    std::optional<Tick> went_round_; // from there, just before this part of the block
     // The tick after the last one played on the way to the range, and from which frame on what
     // comes in counts already, also in a count-in.
     std::optional<Tick> nears_from_{};

@@ -276,7 +276,8 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
                           .from = span.from,
                           .until = until,
                           .frame = sample(span.from),
-                          .beside = span.beside};
+                          .beside = span.beside,
+                          .broken_off = stretch.broken_off()};
         std::vector<Tick> ticks{span.from};
         std::vector<Tick> ahead;
         bool steady = true; // before it
@@ -431,7 +432,7 @@ std::uint64_t Recording::notes_until() const
     return stretches_.empty() ? 0 : stretches_.back().marks.back().frame + notes_late_;
 }
 
-Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
+Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool with_held) const
 {
     const Stretch& stretch = stretches_[span.stretch];
     const double begins = frame_at(stretch, span.from, sample_rate_);
@@ -468,6 +469,9 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
     }
     const double early = early_note * sample_rate_;
     std::erase_if(keys, [&](Key& key) {
+        if (!with_held && std::isinf(key.to)) {
+            return true;
+        }
         if (key.from < begins && key.from >= begins - early && span.first) {
             key.to = std::max(key.to, begins + 1.0);
             key.from = begins;
@@ -526,13 +530,13 @@ std::vector<RecordedNotes> Recording::notes_so_far(Tick now) const
 }
 
 void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
-                            Written& written) const
+                            Written& written, bool meanwhile) const
 {
     const auto on = std::ranges::find(project.tracks(), span.track, &Track::id);
     if (until <= span.from || on == project.tracks().end()) {
         return;
     }
-    const SpanNotes made = notes_of(span, until);
+    const SpanNotes made = notes_of(span, until, !meanwhile || span.until.has_value());
     if (!made.any_heard()) {
         return; // nothing was played, and what is there stays
     }
@@ -584,11 +588,14 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
             (void)project.place_clip(span.track, std::move(*clip), from);
         }
     };
-    if (auto take = clip_over(span.from, until, made.before)) {
-        (void)project.add_takes(span.track, {std::move(*take)});
+    const Stretch& stretch = stretches_[span.stretch];
+    if (!meanwhile && !(adds_notes_ && goes_round())) {
+        if (auto take = clip_over(span.from, until, made.before)) {
+            (void)project.add_takes(span.track, {std::move(*take)});
+        }
     }
-    if (span.beside) {
-        // The track has the clips that it played there (REC-11).
+    if (span.beside || (stretch.broken_off() && !adds_notes_)) {
+        // The track has the clips that it played there (REC-11), or a pass that is whole (TAKE-3).
     } else if (!adds_notes_) {
         project.clear_timeline(span.track, span.from, until);
         place(span.from, until, made.before);
@@ -628,6 +635,25 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
     }
     if (std::ranges::find(written.tracks, span.track) == written.tracks.end()) {
         written.tracks.push_back(span.track);
+    }
+}
+
+bool Recording::goes_round() const noexcept
+{
+    return std::ranges::any_of(stretches_,
+                               [](const Stretch& stretch) { return stretch.goes_round; });
+}
+
+void Recording::add_notes_to(Project& project, Tick until) const
+{
+    if (!adds_notes_) {
+        return;
+    }
+    Written written;
+    for (const NoteSpan& span : note_spans_) {
+        if (!span.beside) {
+            write_notes(project, span, span.until.value_or(until), written, true);
+        }
     }
 }
 
@@ -707,9 +733,10 @@ void Recording::take(const RecordedEvent& event, const Project& project)
     Span* const span = open(event.track);
     switch (event.kind) {
     case Kind::nears: break; // above
-    case Kind::begins:
+    case Kind::begins: {
+        const bool round = !stretches_.empty() && stretches_.back().goes_round;
         begun_ = true;
-        stretches_.push_back({.from = event.tick});
+        stretches_.push_back({.from = event.tick, .came_round = round});
         if (event.ahead) {
             stretches_.back().marks = std::move(ahead_);
             stretches_.back().ahead = event.file_frame;
@@ -731,7 +758,9 @@ void Recording::take(const RecordedEvent& event, const Project& project)
             }
         }
         break;
+    }
     case Kind::breaks:
+        stretches_.back().goes_round = event.round;
         for (Hand& hand : hands_) {
             hand.goes_on = !hand.until;
         }
@@ -1006,7 +1035,8 @@ Recording::Written Recording::write(Project& project, const DestinationSurroundi
     // All that gives way first, so that what is recorded lies above it in one row.
     for (const NoteSpan& span : note_spans_) {
         const Tick until = span.until.value_or(now);
-        if (!adds_notes_ && !span.beside && until > span.from
+        if (!adds_notes_ && !span.beside && !stretches_[span.stretch].broken_off()
+            && until > span.from
             && std::ranges::any_of(project.tracks(),
                                    [&](const Track& track) { return track.id == span.track; })
             && notes_of(span, until).any_heard()) {
