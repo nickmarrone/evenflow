@@ -152,16 +152,23 @@ public:
 
     void update(const ChainModel::CvOutputView& output, const std::vector<CvOutputChoice>& choices)
     {
-        current_ = output.name;
-        names_.clear();
+        std::vector<std::string> names;
         for (const CvOutputChoice& choice : choices) {
-            names_.push_back(choice.name);
+            names.push_back(choice.name);
         }
-        const juce::String name = !output.name     ? none_
-                                  : !output.found ? juce::String(*output.name) + " (missing)"
-                                                  : juce::String(*output.name);
+        update(output.name, output.found, std::move(names));
+    }
+    // The same for what else is chosen by name.
+    void update(const std::optional<std::string>& chosen, bool found,
+                std::vector<std::string> choices)
+    {
+        current_ = chosen;
+        names_ = std::move(choices);
+        const juce::String name = !chosen  ? none_
+                                  : !found ? utf8(*chosen) + " (missing)"
+                                           : utf8(*chosen);
         setButtonText(name);
-        setColour(textColourOffId, output.found ? getLookAndFeel().findColour(textColourOffId)
+        setColour(textColourOffId, found ? getLookAndFeel().findColour(textColourOffId)
                                                 : parts::to_juce(look::warning));
     }
 
@@ -2450,7 +2457,8 @@ public:
     VoiceRows(ChainView& owner, const ChainModel::Target& target, std::size_t voice)
         : Card(owner, target), voice_(voice), rows_{NamedRow{row_name("pitch"), pitch_},
                                                     NamedRow{row_name("gate"), gate_},
-                                                    NamedRow{row_name("velocity"), velocity_}}
+                                                    NamedRow{row_name("velocity"), velocity_},
+                                                    NamedRow{row_name("table"), table_}}
     {
         setTitle("Voice " + juce::String(voice + 1));
         setInterceptsMouseClicks(false, true);
@@ -2460,6 +2468,15 @@ public:
                "the gate is sent to: high while a note is held");
         set_up(velocity_, &engine::PitchGateVoiceOutputs::velocity,
                "the velocity is sent to; none sends no velocity");
+        add_button(table_, "What puts the pitch in tune with the oscillator: a pitch table that "
+                           "was made for the pitch output");
+        table_.onClick = [this] {
+            show_names(table_, table_.names(), table_.current(), "None: 1 V per octave",
+                       [chain = &model(), target = target_,
+                        voice = voice_](const std::optional<std::string>& table) {
+                           return chain->set_pitch_table(target, voice, table);
+                       });
+        };
         for (NamedRow& row : rows_) {
             row.adopt();
             addAndMakeVisible(row);
@@ -2479,11 +2496,13 @@ public:
         map_.setVisible(false);
     }
 
-    static constexpr std::size_t count = 3;
+    // How many rows it has: that of the table only with one to choose, or chosen (TUN-10).
+    [[nodiscard]] std::size_t count() const { return has_table_ ? rows_.size() : rows_.size() - 1; }
 
     void place_rows(const std::vector<FrameArea>& places, std::size_t first)
     {
-        for (std::size_t n = 0; n < count && first + n < places.size(); ++n) {
+        rows_.back().setVisible(has_table_);
+        for (std::size_t n = 0; n < count() && first + n < places.size(); ++n) {
             rows_[n].setBounds(rectangle(places[first + n]));
         }
         const auto pitch = rows_[0].getBounds();
@@ -2503,6 +2522,8 @@ public:
         pitch_.update(voice.pitch, view.cv_outputs);
         gate_.update(voice.gate, view.cv_outputs);
         velocity_.update(voice.velocity, view.cv_outputs);
+        table_.update(voice.table, voice.table_found, voice.tables);
+        has_table_ = voice.table || !voice.tables.empty();
         // MOD-6: the value moving; there is no control to mark.
         const ControlModulation& pitch = voice.pitch_modulation;
         added_.setVisible(pitch.any());
@@ -2544,7 +2565,9 @@ private:
     CvOutputButton pitch_{"Pitch output", "None"};
     CvOutputButton gate_{"Gate output", "None"};
     CvOutputButton velocity_{"Velocity output", "None"};
-    std::array<NamedRow, count> rows_;
+    CvOutputButton table_{"Pitch table", "None"};
+    bool has_table_ = false;
+    std::array<NamedRow, 4> rows_;
     engine::DeviceId device_{};
     juce::Label added_;
     MapButton map_{"Map pitch"};
@@ -2619,7 +2642,9 @@ public:
     CardContent content() const override
     {
         CardContent content = CvBox::content();
-        content.settings += voices_.size() * VoiceRows::count;
+        for (const auto& voice : voices_) {
+            content.settings += voice->count();
+        }
         return content;
     }
 
@@ -2631,7 +2656,7 @@ public:
             voice->setVisible(!plan.settings.empty());
             voice->setBounds(getLocalBounds());
             voice->place_rows(plan.settings, first);
-            first += VoiceRows::count;
+            first += voice->count();
         }
     }
 

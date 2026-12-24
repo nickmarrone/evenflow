@@ -64,6 +64,15 @@ struct CvCalibrationEntry {
     friend bool operator==(const CvCalibrationEntry&, const CvCalibrationEntry&) = default;
 };
 
+// A pitch table of one CV output of one device (TUN-10), kept likewise.
+struct PitchTableEntry {
+    std::string device;
+    std::string output;
+    engine::PitchTable table;
+
+    friend bool operator==(const PitchTableEntry&, const PitchTableEntry&) = default;
+};
+
 // How much later a sound comes back than the device tells (LAT-6), as the user measured or
 // typed it, for one device, sample rate and buffer size (LAT-7).
 struct LatencyCorrection {
@@ -180,6 +189,8 @@ struct AudioSettings {
     // The calibrations of the CV outputs of every device the user calibrated
     // (CV-3), so choosing another device and back keeps them.
     std::vector<CvCalibrationEntry> cv_calibrations;
+    // The pitch tables of theirs, likewise.
+    std::vector<PitchTableEntry> pitch_tables;
     // The latency corrections of every device, rate and buffer size measured (LAT-7).
     std::vector<LatencyCorrection> latency_corrections;
     // How many threads render the tracks, the audio thread included (RT-3):
@@ -213,6 +224,10 @@ struct AudioSettings {
     // Stores the calibration of `output` on this device, replacing an earlier
     // one. False, changing nothing, if it has no positive finite gain.
     bool set_cv_calibration(std::string_view output, const engine::CvCalibration& calibration);
+    // The pitch tables of `output` on this device (TUN-10), in the order they were made.
+    [[nodiscard]] std::vector<engine::PitchTable> pitch_tables_of(std::string_view output) const;
+    // Stores one, replacing the one of its name. False, changing nothing, if it cannot be used.
+    bool set_pitch_table(std::string_view output, const engine::PitchTable& table);
     // The correction of this settings' device at that rate and buffer size, or the one that
     // comes nearest, whose own rate and size tell. Nothing for a device never measured.
     [[nodiscard]] std::optional<LatencyCorrection>
@@ -220,7 +235,7 @@ struct AudioSettings {
     // Stores one, replacing an earlier one. False, changing nothing, for one beyond
     // LatencyCorrection::max_ms, or not a number.
     bool set_latency_correction(double rate, std::uint32_t frames, double ms);
-    // The CV outputs by name with their spans and this device's calibrations,
+    // The CV outputs by name with their spans, this device's calibrations and pitch tables,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
     // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_channels().

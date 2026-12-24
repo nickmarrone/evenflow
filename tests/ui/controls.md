@@ -373,6 +373,7 @@ says "None:" and why.
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
+| `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |

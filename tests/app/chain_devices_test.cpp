@@ -1392,6 +1392,32 @@ TEST_CASE("Each output of the pitch and gate device is sent to a CV output, or n
     CHECK(rig.midi_track().pitch_gate()->voices.at(0).velocity == "Mod");
 }
 
+TEST_CASE("A voice uses a pitch table of its pitch output, and says when it is not there",
+          "[app][TUN-10]")
+{
+    Rig rig;
+    rig.ports.cv = {{"Pitch", 10.0, {"Osc left", "Osc right"}}, {"Mod", 10.0}};
+    const auto target = rig.select_midi();
+    REQUIRE(rig.chain.choose_pitch_gate_device(target).empty());
+    const auto voice = [&rig] { return rig.chain.view().pitch_gate->voices.at(0); };
+    CHECK_FALSE(voice().table);
+    CHECK(voice().table_found);
+    CHECK(voice().tables == std::vector<std::string>{"Osc left", "Osc right"});
+
+    CHECK(rig.chain.set_pitch_table(target, 0, "Osc right").empty());
+    CHECK(rig.midi_track().pitch_gate()->voices.at(0).pitch_table == "Osc right");
+    CHECK(voice().table_found);
+    CHECK_FALSE(rig.chain.set_pitch_table(target, 0, "Elsewhere").empty());
+    CHECK_FALSE(rig.chain.set_pitch_table(target, 1, "Osc right").empty());
+
+    // On another computer: the Project keeps the name.
+    rig.ports.cv = {{"Pitch", 10.0}};
+    CHECK(voice().table == "Osc right");
+    CHECK_FALSE(voice().table_found);
+    CHECK(rig.chain.set_pitch_table(target, 0, std::nullopt).empty());
+    CHECK(voice().table_found);
+}
+
 TEST_CASE("The pitch and gate device has 1 to 16 voices, each with outputs of its own",
           "[app][CV-10]")
 {

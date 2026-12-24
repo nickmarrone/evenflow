@@ -357,6 +357,32 @@ bool AudioSettings::set_cv_calibration(std::string_view output,
     return true;
 }
 
+std::vector<engine::PitchTable> AudioSettings::pitch_tables_of(std::string_view output) const
+{
+    std::vector<engine::PitchTable> tables;
+    for (const PitchTableEntry& entry : pitch_tables) {
+        if (entry.device == device && entry.output == output) {
+            tables.push_back(entry.table);
+        }
+    }
+    return tables;
+}
+
+bool AudioSettings::set_pitch_table(std::string_view output, const engine::PitchTable& table)
+{
+    if (!engine::is_valid(table)) {
+        return false;
+    }
+    for (PitchTableEntry& entry : pitch_tables) {
+        if (entry.device == device && entry.output == output && entry.table.name == table.name) {
+            entry.table = table;
+            return true;
+        }
+    }
+    pitch_tables.push_back({device, std::string(output), table});
+    return true;
+}
+
 std::optional<LatencyCorrection> AudioSettings::latency_correction(double rate,
                                                                    std::uint32_t frames) const
 {
@@ -413,6 +439,7 @@ std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
     auto outputs_by_name = this->outputs.cv_outputs();
     for (auto& output : outputs_by_name) {
         output.calibration = cv_calibration(output.name);
+        output.pitch_tables = pitch_tables_of(output.name);
     }
     return outputs_by_name;
 }
@@ -479,6 +506,20 @@ std::optional<std::string> AudioSettings::problem() const
             if (cv_calibrations[other].device == entry.device
                 && cv_calibrations[other].output == entry.output) {
                 return "\"" + entry.output + "\" is calibrated twice";
+            }
+        }
+    }
+    for (std::size_t n = 0; n < pitch_tables.size(); ++n) {
+        const PitchTableEntry& entry = pitch_tables[n];
+        if (!engine::is_valid(entry.table)) {
+            return "a pitch table of \"" + entry.output + "\" cannot be used";
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (pitch_tables[other].device == entry.device
+                && pitch_tables[other].output == entry.output
+                && pitch_tables[other].table.name == entry.table.name) {
+                return "\"" + entry.output + "\" has two pitch tables called \""
+                       + entry.table.name + "\"";
             }
         }
     }
@@ -569,6 +610,14 @@ std::string to_text(const AudioSettings& settings)
         out << "cv_calibration\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
             << exact_text(entry.calibration.offset_volts) << '\t'
             << exact_text(entry.calibration.gain) << '\n';
+    }
+    for (const PitchTableEntry& entry : settings.pitch_tables) {
+        out << "pitch_table\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
+            << escape(entry.table.name);
+        for (const engine::PitchTable::Point& point : entry.table.points) {
+            out << '\t' << exact_text(point.volts) << '\t' << exact_text(point.added);
+        }
+        out << '\n';
     }
     const auto write_ports = [&out](const std::string& key, const std::vector<std::string>& names) {
         out << key << "_count\t" << names.size() << '\n';
@@ -676,6 +725,20 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             }
             settings.cv_calibrations.push_back(
                 {unescape(fields[1]), unescape(fields[2]), {offset, gain}});
+        } else if (key == "pitch_table") {
+            if (fields.size() < 4 || fields.size() % 2 != 0) {
+                return fail("a pitch table line needs a device, an output, a name and points");
+            }
+            PitchTableEntry made{unescape(fields[1]), unescape(fields[2]),
+                                 {.name = unescape(fields[3]), .points = {}}};
+            for (std::size_t n = 4; n < fields.size(); n += 2) {
+                engine::PitchTable::Point& point = made.table.points.emplace_back();
+                if (!parse_double(fields[n], point.volts)
+                    || !parse_double(fields[n + 1], point.added)) {
+                    return fail("a point of a pitch table is two voltages");
+                }
+            }
+            settings.pitch_tables.push_back(std::move(made));
         } else if (key == "latency_correction") {
             std::uint64_t frames = 0;
             LatencyCorrection made;

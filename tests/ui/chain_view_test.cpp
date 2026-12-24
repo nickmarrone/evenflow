@@ -813,6 +813,33 @@ TEST_CASE("A device just added is in sight", "[ui][UI-4]")
     CHECK_FALSE(app.shows({"Chain", "component:Clock 4"}));
 }
 
+TEST_CASE("A voice of the pitch and gate device takes a pitch table", "[ui][TUN-10]")
+{
+    AppWindow app{{.prepare = [](const AppWindow& window) {
+        offer_cv_outputs(window);
+        const auto file = window.settings() / "audio.conf";
+        auto settings = evenflow::app::load_audio_settings(file);
+        REQUIRE(settings);
+        REQUIRE(settings->set_pitch_table(
+            "CV 1", {.name = "Oscillator left", .points = {{0.0, 0.0}, {1.0, 0.01}}}));
+        REQUIRE(evenflow::app::save_audio_settings(file, *settings));
+    }}};
+    add_midi_track(app);
+    widen(app);
+    choose_instrument(app, pitch_and_gate);
+    const Path voice{"Chain", "component:Voice 1"};
+    const Path table{"Chain", "component:Voice 1", "Pitch table"};
+    pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 1", "CV 1");
+    app.wait_for(table);
+    pick_for(app, table, "Oscillator left", "Oscillator left");
+    app.keep_picture("pitch-table");
+    // Another output does not have it.
+    pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 2", "CV 2");
+    app.wait_value(table, "Oscillator left (missing)");
+    pick_for(app, table, "None: 1 V per octave", "None");
+    app.wait_gone(table);
+}
+
 TEST_CASE("The pitch and gate device has voices, outputs and settings",
           "[ui][CV-10][CV-11][CV-12][CV-13][CV-14][CV-15][UI-21]")
 {

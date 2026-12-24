@@ -726,6 +726,44 @@ TEST_CASE("Calibration survives a restart, by device and channel name, and is no
     CHECK(old->cv_calibrations.empty());
 }
 
+TEST_CASE("Pitch tables are kept by device, output and name", "[app][TUN-10][PRJ-5]")
+{
+    using evenflow::engine::PitchTable;
+    AudioSettings settings = customised();
+    settings.outputs.set_count(6, "Out");
+    REQUIRE(settings.outputs.mark_cv(4));
+    REQUIRE(settings.outputs.rename_channel(4, "Pitch\tCV"));
+    const PitchTable left{.name = "Osc\tleft", .points = {{-1.0, 0.1 + 0.2}, {1.0, -0.01}}};
+    const PitchTable right{.name = "Right", .points = {{0.0, 0.0}, {1.0, 0.02}, {2.0, 0.03}}};
+    REQUIRE(settings.set_pitch_table("Pitch\tCV", left));
+    REQUIRE(settings.set_pitch_table("Pitch\tCV", right));
+    REQUIRE(settings.set_pitch_table("Other", left));
+    const std::string first_device = settings.device;
+    settings.device = "other interface";
+    REQUIRE(settings.set_pitch_table("Pitch\tCV", left));
+    settings.device = first_device;
+    CHECK(settings.cv_outputs()[0].pitch_tables == std::vector{left, right});
+
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+
+    // One of the same name is replaced.
+    PitchTable again = left;
+    again.points[0].added = 0.5;
+    REQUIRE(settings.set_pitch_table("Pitch\tCV", again));
+    CHECK(settings.pitch_tables_of("Pitch\tCV") == std::vector{again, right});
+    CHECK_FALSE(settings.set_pitch_table("Pitch\tCV", {.name = "", .points = left.points}));
+
+    const std::string head = "evenflow-audio-settings\t1\n";
+    const std::string good = "pitch_table\td\tA\tOsc\t0\t0\t1\t0.1\n";
+    CHECK(evenflow::app::audio_settings_from_text(head + good));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + good + good));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "pitch_table\td\tA\tOsc\t0\t0\n"));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(head
+                                                        + "pitch_table\td\tA\tOsc\t0\t0\t1\n"));
+}
+
 TEST_CASE("A calibration needs a positive gain and is given once", "[app][CV-3]")
 {
     AudioSettings settings;
