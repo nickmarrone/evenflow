@@ -331,11 +331,11 @@ TEST_CASE("Through three modules a jump is on the same frame at a control that f
     const auto through = [](std::uint64_t id) {
         return Modulator{.id = ModulatorId{id}, .kind = Attenuverter{}};
     };
-    One straight(volts, 0.0, {square}, {offset(1, 1, 0.5)});
+    One direct(volts, 0.0, {square}, {offset(1, 1, 0.5)});
     One chained(volts, 0.0, {square, through(2), through(3), through(4)},
                 {into_input(1, ModulatorId{1}, 2, 0), into_input(2, ModulatorId{2}, 3, 0),
                  into_input(3, ModulatorId{3}, 4, 0), offset(4, 4, 0.5)});
-    CHECK(chained.run(20000) == straight.run(20000));
+    CHECK(chained.run(20000) == direct.run(20000));
 }
 
 TEST_CASE("An output goes over all of the range that is chosen for it, and a control over all of "
