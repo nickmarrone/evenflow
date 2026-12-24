@@ -62,7 +62,13 @@ public:
     explicit CvFollowedVoice(CvRange range) : range_(range) {}
 
     // Before each run() of the graph, as with CvVoiceNote; also when nothing happens.
-    void hear(const NoteVoices& notes, std::int64_t now) noexcept EVENFLOW_REALTIME;
+    void hear(const NoteVoices& notes, std::int64_t now) noexcept EVENFLOW_REALTIME
+    {
+        hear(notes.events(), notes.followed_before(), now);
+    }
+    // The same with only some of the events, and the voice that is followed before them.
+    void hear(std::span<const NoteVoices::Event> events, std::optional<std::size_t> before,
+              std::int64_t now) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] CvPorts ports() const noexcept override;
     void prepare(double sample_rate, std::size_t /*max_frames*/) override

@@ -28,7 +28,7 @@ constexpr ClipId first{1};
 constexpr ClipId second{2};
 
 // At a tick a frame.
-AutomationPlayer::OfClip curve(ClipId clip, AutomationPoints points,
+CurveOfClip curve(ClipId clip, AutomationPoints points,
                                std::optional<Tick> length = {})
 {
     return {.points = std::make_shared<const AutomationPoints>(std::move(points)),
@@ -58,7 +58,7 @@ struct Playing {
     std::unique_ptr<CvGraph> graph;
     CvClipModulation* module = nullptr;
 
-    explicit Playing(const std::vector<AutomationPlayer::OfClip>& clips)
+    explicit Playing(const std::vector<CurveOfClip>& clips)
     {
         Built built;
         module = &built.add<CvClipModulation>(CvClipModulation::settings_of(), clips, cv_bipolar);
@@ -179,7 +179,7 @@ TEST_CASE("Clip Modulation is the same in blocks of any size, and goes on throug
 {
     const std::vector<ClipPart> parts{part(503, first), looped(part(4000, first, 40.0), 30.0, 999.0),
                                       part(700, ClipId{}), part(900, second)};
-    const std::vector<AutomationPlayer::OfClip> curves{
+    const std::vector<CurveOfClip> curves{
         curve(first, ramp), curve(second, {{.tick = 0, .value = 1.0, .curve = 1.0},
                                            {.tick = 333, .value = 0.0}})};
     const std::vector<double> whole = Playing(curves).plays(parts);

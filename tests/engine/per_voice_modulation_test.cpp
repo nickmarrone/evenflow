@@ -99,9 +99,8 @@ struct Rig {
                 mono.push_back(values.at(index).at(n));
             }
             for (std::size_t v = 0; v < each.size(); ++v) {
-                const double* const output = values.voice_output(source, v);
                 for (std::size_t n = 0; n < run; ++n) {
-                    each[v].push_back(output != nullptr ? output[n] : 0.0);
+                    each[v].push_back(values.voice_output(source, v, n));
                 }
             }
         }
@@ -173,10 +172,10 @@ TEST_CASE("A control held by hand is where the hand has it for every note",
     // Given back, each goes to its own in two blocks, the first of them half-way.
     rig.values.release(volume, 2 * block);
     rig.pass();
-    CHECK(voice(0, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[0][block - 1] - 1.0)));
-    CHECK(voice(1, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[1][block - 1] - 1.0)));
+    CHECK(voice(0, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[0][block - 1] - 1.0)).margin(1e-3));
+    CHECK(voice(1, block - 1) == Approx(0.5 * 0.25 + 0.5 * (2.0 * rig.last[1][block - 1] - 1.0)).margin(1e-3));
     rig.pass();
-    CHECK(voice(1, block - 1) == Approx(2.0 * rig.last[1][block - 1] - 1.0));
+    CHECK(voice(1, block - 1) == Approx(2.0 * rig.last[1][block - 1] - 1.0).margin(1e-3));
 }
 
 TEST_CASE("An LFO per voice starts its cycle with each note", "[engine][VOX-1]")
@@ -222,7 +221,8 @@ TEST_CASE("What has one value follows the most recent note through its release, 
     rig.mono.clear();
     rig.next([](NoteVoices& voices) { voices.note_on(0, 64, 127, 100); });
     CHECK(rig.mono[99] == Approx(1.0));
-    CHECK(rig.mono[100 + fade / 2] == Approx(0.5).margin(0.02));
+    // Half way on the line from the one to where the other is by then, at 0.05.
+    CHECK(rig.mono[100 + fade / 2] == Approx(0.525).margin(0.01));
     CHECK(rig.mono[100 + fade] == Approx(rig.last[1][100 + fade]).margin(1e-9));
     rig.pass(12);
 
@@ -282,7 +282,7 @@ TEST_CASE("Each note has its velocity, its pitch and a random value", "[engine][
     CHECK(pitch.last[0][0] == 0.0);
     CHECK(pitch.last[1][0] == Approx(0.2));
     CHECK(pitch.last[2][0] == -1.0);
-    CHECK(pitch.last[3][0] == 1.0);
+    CHECK(pitch.last[3][0] == Approx(67.0 / 60.0)); // an octave is always 1 V (TOOL-42)
 
     Rig random(NoteValue::random);
     random.next([](NoteVoices& voices) {
@@ -305,6 +305,7 @@ TEST_CASE("Every voice has its copy at 64 notes and beyond", "[engine][VOX-8][RT
     }
     std::array<double, NoteVoices::count> outputs{};
     CHECK(rig.values.voice_outputs_of(envelope, outputs) == NoteVoices::count);
+    CAPTURE(outputs);
     CHECK(std::ranges::all_of(outputs, [](double value) { return value > 0.0 && value < 0.1; }));
     rig.next([](NoteVoices& voices) { voices.end_all(0); });
     rig.pass(12);

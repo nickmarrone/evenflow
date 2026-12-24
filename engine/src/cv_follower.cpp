@@ -53,13 +53,13 @@ void CvFollower::prepare(double sample_rate, std::size_t max_frames)
                     0.0F);
 }
 
-void CvFollower::hear(const float* left, const float* right, std::size_t frames) noexcept
+void CvFollower::hear(const double* left, const double* right, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
     frames = std::min(frames, sound_.size() - waiting_);
     std::size_t at = (next_sound_ + waiting_) % sound_.size();
     for (std::size_t n = 0; n < frames; ++n) {
-        sound_[at] = {left != nullptr ? left[n] : 0.0F, right != nullptr ? right[n] : 0.0F};
+        sound_[at] = {left != nullptr ? left[n] : 0.0, right != nullptr ? right[n] : 0.0};
         at = at + 1 == sound_.size() ? 0 : at + 1;
     }
     waiting_ += frames;
@@ -68,7 +68,7 @@ void CvFollower::hear(const float* left, const float* right, std::size_t frames)
 void CvFollower::measure(std::int64_t frames) noexcept EVENFLOW_REALTIME
 {
     for (std::int64_t n = 0; n < frames; ++n) {
-        std::array<float, 2> heard{};
+        std::array<double, 2> heard{};
         if (waiting_ > 0) {
             heard = sound_[next_sound_];
             next_sound_ = next_sound_ + 1 == sound_.size() ? 0 : next_sound_ + 1;
@@ -108,7 +108,7 @@ double CvFollower::ago(double frames) const noexcept EVENFLOW_REALTIME
 
 void CvFollower::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const Follower follower = detail::read_settings<Follower>(stretch, own_settings, false);
+    const Follower& follower = detail::settings_from(stretch, own_settings, settings_);
     if (follower != player_.follower()) {
         player_.change(follower);
     }

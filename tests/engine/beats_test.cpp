@@ -191,6 +191,7 @@ TEST_CASE("Music that is no loop is imported at the tempo its hits tell, from a 
         // Both Anchors are on beats, and the last on the last one: where the next bar would
         // begin, if the last drums ring on till then.
         std::vector<double> beats = piece.beats;
+        REQUIRE(beats.size() >= 2);
         beats.push_back(2.0 * beats.back() - beats[beats.size() - 2]);
         const auto off = [&](const Anchor& anchor) {
             return off_by(beats, static_cast<double>(anchor.sample + cut),
@@ -228,6 +229,7 @@ TEST_CASE("How the tempo was found is saved, and a clip that is there keeps its 
     const Tempo right = rig.clip().implied_tempo();
     // The user halves it: that is theirs, and stays so.
     std::vector<Anchor> anchors = rig.clip().anchors;
+    REQUIRE_FALSE(anchors.empty());
     anchors.back().tick /= 2;
     rig.project.set_clip_anchors(id, anchors);
     CHECK(rig.clip().tempo_from == TempoFrom::user);

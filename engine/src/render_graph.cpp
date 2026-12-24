@@ -642,7 +642,7 @@ void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
             output.sum_right.assign(frames, 0.0);
         }
     }
-    destinations_.reserve_block(frames);
+    destinations_.reserve_block(frames, sample_rate_);
     // Every line's: an edit can leave modulation fading out on one (RT-1).
     for (CvLine& line : cv_lines_) {
         if (line.scratch.size() < frames) {
@@ -754,15 +754,8 @@ void RenderGraph::render_voices(std::size_t first, std::size_t frames,
     }
 }
 
-void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t first,
-                                 std::size_t frames, double seconds_per_frame,
-                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+void RenderGraph::set_bases() noexcept EVENFLOW_REALTIME
 {
-    // The graph that replaced this one plays the voices on; here they stay where
-    // they were, for what fades out.
-    if (!replaced_) {
-        render_voices(first, frames, seconds_per_frame);
-    }
     for (const TrackNode& track : tracks_) {
         destinations_.set_base(track.volume, track.mixer.gain.load(std::memory_order_relaxed));
         destinations_.set_base(track.pan, track.mixer.pan.load(std::memory_order_relaxed));
@@ -780,6 +773,18 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
     for (const MacroNode& macro : macros_) {
         destinations_.set_base(macro.index, macro.value->load(std::memory_order_relaxed));
     }
+}
+
+void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t first,
+                                 std::size_t frames, double seconds_per_frame,
+                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+{
+    // The graph that replaced this one plays the voices on; here they stay where
+    // they were, for what fades out.
+    if (!replaced_) {
+        render_voices(first, frames, seconds_per_frame);
+    }
+    set_bases();
     if (!replaced_) { // else its tracks have been taken over, with what plays
         let_lanes_count(first, frames);
         for (ClipLink& link : clip_links_) {
@@ -842,7 +847,7 @@ void RenderGraph::let_lanes_count(std::size_t first, std::size_t frames) noexcep
 void RenderGraph::link_clips(const Project& project)
 {
     for (const Track& track : project.tracks()) {
-        std::vector<std::pair<ModulationDestination, std::vector<AutomationPlayer::OfClip>>> all;
+        std::vector<std::pair<ModulationDestination, std::vector<CurveOfClip>>> all;
         for (const Slot& slot : track.slots) {
             if (slot.empty()) {
                 continue;
@@ -868,7 +873,7 @@ void RenderGraph::link_clips(const Project& project)
         }
         ClipLink link{.track = node, .places = {}, .sources = {}, .parts = {}};
         for (const ModulatorId id : sources) {
-            std::vector<AutomationPlayer::OfClip> curves;
+            std::vector<CurveOfClip> curves;
             const auto add = [&curves, id](const auto& holder) {
                 if (holder.clip.empty()) {
                     return;
@@ -1850,6 +1855,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
+      sample_rate_(sample_rate > 0.0 ? sample_rate : 48000.0),
       project_quantization_(project.launch_quantization())
 {
     song_ = project.tempo_map();
@@ -1931,17 +1937,6 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     const auto resolved = [&](const PluginDevice& device) {
         return resolve ? resolve(device) : ResolvedPlugin{};
     };
-    // The longest bar there may be before the next graph, a Scene's or the Project's: a
-    // delay counted in bars has room for it.
-    Tick ticks_per_bar = 0;
-    for (const SignatureChange& change : project.tempo_map().signatures()) {
-        ticks_per_bar = std::max(ticks_per_bar, change.signature.ticks_per_bar());
-    }
-    for (const Scene& scene : project.scenes()) {
-        if (scene.time_signature) {
-            ticks_per_bar = std::max(ticks_per_bar, scene.time_signature->ticks_per_bar());
-        }
-    }
     std::size_t next = 0;
     // The plugins' parameters are Destinations only where something moves them.
     std::vector<AutomationLane> curves = project.lanes();
@@ -2459,7 +2454,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     std::vector<std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>> followers;
     const auto add_modulator = [&](const Modulator& modulator, std::optional<TrackId> owner) {
         const DestinationValues::SourceIndex source =
-            destinations_.add_modulator(modulator, ticks_per_bar, owner, sample_rate);
+            destinations_.add_modulator(modulator, owner);
         if (project.per_voice(modulator.id)) {
             destinations_.set_voices(source, find(*owner)->playing.voices);
         } else {
@@ -3142,6 +3137,7 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
     main_.delay.take_over_from(previous.main_.delay);
     main_.clearing = previous.main_.clearing;
     click_delay_.take_over_from(previous.click_delay_);
+    set_bases(); // it goes on from where they are now
     destinations_.take_over_from(previous.destinations_);
     follow_modulated_levels(); // what an edit took away fades out
     for (CvLine& line : cv_lines_) {

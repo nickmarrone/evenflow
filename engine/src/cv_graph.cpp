@@ -6,6 +6,9 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <span>
+#include <tuple>
+#include <utility>
 #include <stdexcept>
 #include <typeinfo>
 #include <unordered_map>
@@ -20,37 +23,10 @@ constexpr double glide_seconds = 0.005;
 // How often a module may run on one frame. Two strikes of a gate take three runs.
 constexpr int max_runs_on_a_frame = 16;
 
+// How long the stretch of a module that rests is: longer than anything is played.
+constexpr std::int64_t rest_frames = std::int64_t{1} << 48;
+
 } // namespace
-
-// CvStretch
-
-CvReading CvStretch::in(std::size_t input) const noexcept EVENFLOW_REALTIME
-{
-    const Input& read = inputs_[input];
-    double to = read.to;
-    if (length_ < planned_) {
-        to = read.from
-             + (read.to - read.from) * static_cast<double>(length_)
-                   / static_cast<double>(planned_);
-    }
-    return {.from = read.from, .to = to, .on = read.on, .rose = read.rose, .fell = read.fell};
-}
-
-double CvStretch::last(std::size_t output) const noexcept EVENFLOW_REALTIME
-{
-    return outputs_[output].last;
-}
-
-void CvStretch::cut(std::int64_t frames) noexcept EVENFLOW_REALTIME
-{
-    length_ = std::clamp<std::int64_t>(frames, 0, length_);
-}
-
-void CvStretch::out(std::size_t output, double from, double to) noexcept EVENFLOW_REALTIME
-{
-    outputs_[output].from = from;
-    outputs_[output].to = to;
-}
 
 // The parts
 
@@ -62,7 +38,18 @@ double CvGraph::Line::at(std::int64_t frame) const noexcept EVENFLOW_REALTIME
     if (frame >= end) {
         return to;
     }
-    return from + (to - from) * static_cast<double>(frame - start) / static_cast<double>(end - start);
+    return from + slope * static_cast<double>(frame - start);
+}
+
+CvGraph::Line CvGraph::Line::over(std::int64_t start, std::int64_t end, double from,
+                                  double to) noexcept EVENFLOW_REALTIME
+{
+    return {.start = start,
+            .end = end,
+            .from = from,
+            .to = to,
+            .slope = from == to || end <= start ? 0.0
+                                                : (to - from) / static_cast<double>(end - start)};
 }
 
 const CvGraph::Line& CvGraph::Signal::line(std::int64_t number) const noexcept EVENFLOW_REALTIME
@@ -110,7 +97,6 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
         }
     };
     std::unordered_map<std::uint64_t, std::size_t> modules;
-    std::size_t most_inputs = 0;
     std::size_t most_outputs = 0;
     for (const CvPatch::Module& module : patch.modules) {
         demand(module.module != nullptr, "a CV patch has a module that is none");
@@ -128,18 +114,18 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
         for (std::size_t n = 0; n < ports.inputs.size(); ++n) {
             const CvInputPort port = ports.inputs[n];
             const bool volts =
-                port.kind == CvInputKind::voltage || port.kind == CvInputKind::gate;
+                port.kind != CvInputKind::control && port.kind != CvInputKind::choice;
             inputs_.push_back({.base = n < module.settings.size() ? module.settings[n] : 0.0,
                                .low = volts ? -limit_ : 0.0,
                                .high = volts ? limit_ : 1.0,
                                .port = port});
         }
         signals_.resize(signals_.size() + ports.outputs.size());
-        most_inputs = std::max(most_inputs, ports.inputs.size());
         most_outputs = std::max(most_outputs, ports.outputs.size());
     }
-    read_.resize(most_inputs);
+    read_.resize(inputs_.size());
     written_.resize(most_outputs);
+    follows_.resize(signals_.size());
 
     first_strength_ = inputs_.size();
     std::unordered_map<std::uint64_t, std::size_t> cables;
@@ -195,7 +181,9 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
                          .per_volt = cable.per_volt,
                          .delay = static_cast<std::int64_t>(
                              cable.behind ? std::max(cable.delay, max_frames) : cable.delay),
-                         .behind = cable.behind});
+                         .behind = cable.behind,
+                         .before = cable.before,
+                         .first = cable.first});
     }
 
     // Each node with all that comes in, the strengths included.
@@ -203,6 +191,10 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
     for (Node& node : nodes_) {
         for (std::size_t n = 0; n < node.inputs; ++n) {
             node.all_inputs.push_back(node.first_input + n);
+            if (inputs_[node.first_input + n].taps > 0) {
+                node.patched.push_back(n);
+                read_[node.first_input + n].patched = true;
+            }
         }
         for (std::size_t n = 0; n < node.all_inputs.size(); ++n) {
             const Input input = inputs_[node.all_inputs[n]];
@@ -212,6 +204,12 @@ void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
             }
         }
         reached += node.all_taps.size();
+        for (const std::size_t n : node.patched) {
+            Input& input = inputs_[node.first_input + n];
+            const auto taps = std::span{taps_}.subspan(input.first_tap, input.taps);
+            input.straight = std::ranges::all_of(
+                taps, [&](const Tap& tap) { return inputs_[tap.strength].taps == 0; });
+        }
     }
     demand(reached == taps_.size(), "a CV cable moves its own strength");
 }
@@ -326,9 +324,26 @@ void CvGraph::make_room(std::size_t max_frames)
         nodes_[tap.node].kept = std::max(nodes_[tap.node].kept, tap.delay);
     }
     // A block takes half of a ring at most, so that what is heard late is still there.
-    // Most modules jump now and then; those on every frame, and what hears them, need more.
-    const std::size_t usual = std::bit_ceil(256 + max_frames / 8);
-    const std::size_t dense = std::bit_ceil(256 + 2 * max_frames);
+    // Most modules jump now and then, and whenever what they hear does; those on every frame,
+    // and what hears them, need more. A track's voices make many signals, so each has no more
+    // than it needs.
+    constexpr std::size_t most_heard = 14;
+    std::vector<std::size_t> heard(nodes_.size(), 1); // modules, itself among them
+    for (bool more = true; more;) {
+        more = false;
+        for (const std::size_t n : order_) {
+            std::size_t all = 1;
+            for (const std::size_t tap : nodes_[n].all_taps) {
+                all = std::min(most_heard, all + heard[taps_[tap].node]);
+            }
+            more = more || all > heard[n];
+            heard[n] = std::max(heard[n], all);
+        }
+    }
+    const auto usual_of = [&](std::size_t n) {
+        return std::bit_ceil(max_frames / 8 + 32 * heard[n]);
+    };
+    const std::size_t dense = std::bit_ceil(64 + 2 * max_frames);
     std::vector<bool> is_dense(nodes_.size(), false);
     for (bool more = true; more;) {
         more = false;
@@ -346,11 +361,11 @@ void CvGraph::make_room(std::size_t max_frames)
     for (std::size_t n = 0; n < nodes_.size(); ++n) {
         const auto kept = static_cast<std::size_t>(nodes_[n].kept);
         const std::size_t room =
-            is_dense[n] ? std::bit_ceil(dense + 2 * kept) : std::bit_ceil(usual + kept / 8);
+            is_dense[n] ? std::bit_ceil(dense + 2 * kept) : std::bit_ceil(usual_of(n) + kept / 8);
         for (std::size_t s = 0; s < nodes_[n].signals; ++s) {
             signals_[nodes_[n].first_signal + s].lines.resize(2 * room);
         }
-        nodes_[n].most_lines = static_cast<std::int64_t>(is_dense[n] ? dense : usual);
+        nodes_[n].most_lines = static_cast<std::int64_t>(is_dense[n] ? dense : usual_of(n));
     }
 }
 
@@ -362,6 +377,12 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
     block_start_ = now_;
     to_song_ = previous.to_song_;
     time_ = previous.time_after(previous.now_ - previous.block_start_);
+    for (Node& node : nodes_) {
+        // What was worked out in here, if anything, counts no more.
+        node.stale = true;
+        node.settled = false;
+        node.follows = false;
+    }
     // The modules first, as an input goes by which of them are still there.
     std::size_t old = 0;
     for (const std::size_t n : nodes_by_id_) {
@@ -471,38 +492,80 @@ std::int64_t CvGraph::next_point(std::int64_t frame) const noexcept EVENFLOW_REA
     return frame + cv_point_frames - (past < 0 ? past + cv_point_frames : past);
 }
 
+double CvGraph::before(const Tap& tap) const noexcept EVENFLOW_REALTIME
+{
+    const Signal& signal = signals_[tap.signal];
+    return tap.first && signal.count > 0 ? signal.line(0).from : tap.before;
+}
+
 double CvGraph::without_glide(const Input& input, std::int64_t frame) const noexcept
     EVENFLOW_REALTIME
 {
     double volts = input.base;
     for (std::size_t n = input.first_tap; n < input.first_tap + input.taps; ++n) {
         const Tap& tap = taps_[n];
-        if (tap.line >= 0) {
-            volts += signals_[tap.signal].line(tap.line).at(frame - tap.delay) * tap.per_volt
-                     * value_of(inputs_[tap.strength], frame);
-        }
+        const double carried = tap.line >= 0
+                                   ? signals_[tap.signal].line(tap.line).at(frame - tap.delay)
+                                   : before(tap);
+        volts += carried * tap.per_volt * value_of(inputs_[tap.strength], frame);
     }
     return volts;
 }
 
 double CvGraph::value_of(const Input& input, std::int64_t frame) const noexcept EVENFLOW_REALTIME
 {
-    return std::clamp(without_glide(input, frame) + input.glide.at(frame), input.low, input.high);
+    return input.still ? input.value
+                       : std::clamp(without_glide(input, frame) + input.glide.at(frame), input.low,
+                                    input.high);
+}
+
+std::pair<double, double> CvGraph::ends_of(const Input& input, std::int64_t from,
+                                           std::int64_t to) const noexcept EVENFLOW_REALTIME
+{
+    if (input.still) {
+        return {input.value, input.value};
+    }
+    double first = input.base + input.glide.at(from);
+    double last = input.base + input.glide.at(to);
+    for (const Tap& tap : std::span{taps_}.subspan(input.first_tap, input.taps)) {
+        double here = 0.0;
+        double there = 0.0;
+        if (tap.line < 0) {
+            here = there = before(tap);
+        } else {
+            const Line& line = signals_[tap.signal].line(tap.line);
+            here = line.at(from - tap.delay);
+            there = line.from == line.to ? here : line.at(to - tap.delay);
+        }
+        const Input& strength = inputs_[tap.strength];
+        if (strength.still) {
+            const double by = tap.per_volt * strength.value;
+            first += here * by;
+            last += there * by;
+        } else {
+            first += here * tap.per_volt * value_of(strength, from);
+            last += there * tap.per_volt * value_of(strength, to);
+        }
+    }
+    return {std::clamp(first, input.low, input.high), std::clamp(last, input.low, input.high)};
+}
+
+bool CvGraph::stand_still(const Node& node) const noexcept EVENFLOW_REALTIME
+{
+    return node.settled
+           && std::ranges::all_of(node.all_taps, [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+                  const Tap& tap = taps_[n];
+                  if (tap.line < 0) {
+                      return true;
+                  }
+                  const Line& line = signals_[tap.signal].line(tap.line);
+                  return line.from == line.to && line.end - line.start >= rest_frames;
+              });
 }
 
 ModulationTime CvGraph::time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME
 {
-    ModulationTime time = time_;
-    if (frames > 0) {
-        time.starts = false;
-        if (time.playing) {
-            const double into = time.into_tick + static_cast<double>(frames) * time.ticks_per_frame;
-            const double whole = std::floor(into);
-            time.tick += static_cast<Tick>(whole);
-            time.into_tick = into - whole;
-        }
-    }
-    return time;
+    return CvStretch::later(time_, frames);
 }
 
 void CvGraph::run(std::size_t frames, std::int64_t song_frame, const ModulationTime& time) noexcept
@@ -596,6 +659,9 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
     std::int64_t from = begin;
     int runs = 0; // on that frame
     while (true) {
+        if (node.follows && carry_across(node, from, end)) {
+            return;
+        }
         std::int64_t frame = node.stale || node.until == CvModule::never ? from : node.until;
         frame = std::min(frame, node.module->wakes_at());
         for (const std::size_t tap : node.all_taps) {
@@ -620,6 +686,55 @@ void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcep
     }
 }
 
+bool CvGraph::carry_across(Node& node, std::int64_t from, std::int64_t end) noexcept
+    EVENFLOW_REALTIME
+{
+    if (node.stale || !node.settled || node.module->wakes_at() < end) {
+        return false;
+    }
+    Tap& tap = taps_[node.all_taps.front()];
+    const Signal& signal = signals_[tap.signal];
+    const Input& input = inputs_[node.first_input + node.patched.front()];
+    const double by = tap.per_volt * inputs_[tap.strength].value;
+    const std::span<const CvStretch::Follow> follows =
+        std::span{follows_}.subspan(node.first_signal, node.signals);
+    const std::int64_t least_room = (block_end_ - from) / cv_point_frames + 2;
+    while (true) {
+        const std::int64_t start = tap.next_start(signal);
+        if (node.until < end && node.until < start) {
+            return false;
+        }
+        if (start >= end) {
+            return true;
+        }
+        if (start < from || node.room <= least_room) {
+            return false;
+        }
+        const Line& line = signal.line(tap.line + 1);
+        const double first = std::clamp(input.base + line.from * by, input.low, input.high);
+        const double last = std::clamp(input.base + line.to * by, input.low, input.high);
+        const auto within = [&](const CvStretch::Follow& follow) noexcept EVENFLOW_REALTIME {
+            const double a = follow.add + follow.gain * first;
+            const double b = follow.add + follow.gain * last;
+            return a >= follow.low && a <= follow.high && b >= follow.low && b <= follow.high;
+        };
+        if (!std::ranges::all_of(follows, within)) {
+            return false;
+        }
+        const std::int64_t stop = line.end + tap.delay;
+        for (std::size_t n = 0; n < node.signals; ++n) {
+            const CvStretch::Follow& follow = follows[n];
+            signals_[node.first_signal + n].add(Line::over(start, stop,
+                                                           held(follow.add + follow.gain * first),
+                                                           held(follow.add + follow.gain * last)));
+        }
+        ++tap.line;
+        node.at = start;
+        node.until = stop;
+        --node.room;
+    }
+}
+
 void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
     std::int64_t length = next_point(frame) - frame;
@@ -641,25 +756,40 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
             }
         }
     }
-    // The strengths come after what they are the strength of, which needs them.
-    for (std::size_t n = node.all_inputs.size(); n-- > 0;) {
-        Input& input = inputs_[node.all_inputs[n]];
-        if (input.changed) {
-            input.changed = false;
-            input.glide = {.start = frame,
-                           .end = frame + glide_frames_,
-                           .from = input.before - without_glide(input, frame),
-                           .to = 0.0};
-        }
-        if (input.glide.end > frame) {
-            length = std::min(length, input.glide.end - frame);
+    // What nothing moves is worked out once, and then again when it is set.
+    const bool settled = node.settled;
+    if (!settled) {
+        node.settled = true;
+        // The strengths come after what they are the strength of, which needs them.
+        for (std::size_t n = node.all_inputs.size(); n-- > 0;) {
+            Input& input = inputs_[node.all_inputs[n]];
+            if (input.changed) {
+                input.changed = false;
+                input.glide = Line::over(frame, frame + glide_frames_,
+                                         input.before - without_glide(input, frame), 0.0);
+            }
+            const bool glides = input.glide.end > frame;
+            if (glides) {
+                length = std::min(length, input.glide.end - frame);
+                node.settled = false;
+            }
+            input.still = false;
+            if (!glides && input.taps == 0) {
+                input.value = value_of(input, frame);
+                input.still = true;
+            }
         }
     }
 
-    for (std::size_t n = 0; n < node.inputs; ++n) {
-        Input& input = inputs_[node.first_input + n];
-        CvStretch::Input& read = read_[n];
-        read.from = value_of(input, frame);
+    const std::size_t inputs = settled ? node.patched.size() : node.inputs;
+    const auto place = [&](std::size_t n) noexcept EVENFLOW_REALTIME {
+        return node.first_input + (settled ? node.patched[n] : n);
+    };
+    const std::int64_t planned = length;
+    for (std::size_t n = 0; n < inputs; ++n) {
+        Input& input = inputs_[place(n)];
+        CvStretch::Input& read = read_[place(n)];
+        std::tie(read.from, read.to) = ends_of(input, frame, frame + length);
         read.rose = false;
         read.fell = false;
         if (input.port.kind != CvInputKind::gate) {
@@ -671,16 +801,26 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         read.on = input.on;
         read.rose = input.on && !was_on;
         read.fell = was_on && !input.on;
-        // Up to where it changes over.
+        if (read.rose || read.fell) {
+            node.settled = false; // it does so no more in the next
+        }
+        // Up to where it changes over. A straight line has not, if it has not at its end.
+        const auto changes = [&](double value) noexcept EVENFLOW_REALTIME {
+            return input.on ? value < cv_gate_off_below : value > cv_gate_on_above;
+        };
+        if (input.still || (input.straight && !changes(read.to))) {
+            continue;
+        }
         for (std::int64_t ahead = 1; ahead < length; ++ahead) {
-            const double value = value_of(input, frame + ahead);
-            if (input.on ? value < cv_gate_off_below : value > cv_gate_on_above) {
+            if (changes(value_of(input, frame + ahead))) {
                 length = ahead;
             }
         }
     }
-    for (std::size_t n = 0; n < node.inputs; ++n) {
-        read_[n].to = value_of(inputs_[node.first_input + n], frame + length);
+    if (length != planned) {
+        for (std::size_t n = 0; n < inputs; ++n) {
+            read_[place(n)].to = value_of(inputs_[place(n)], frame + length);
+        }
     }
     for (std::size_t n = 0; n < node.signals; ++n) {
         const Signal& signal = signals_[node.first_signal + n];
@@ -692,20 +832,32 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.frame_ = frame;
     stretch.length_ = length;
     stretch.planned_ = length;
-    stretch.time_ = time_after(frame - block_start_);
+    stretch.block_time_ = &time_;
+    stretch.into_block_ = frame - block_start_;
     stretch.elapsed_ = node.at == CvModule::never ? 0 : frame - node.at;
-    stretch.inputs_ = std::span{read_}.first(node.inputs);
+    stretch.settled_ = settled;
+    stretch.inputs_ = std::span{read_}.subspan(node.first_input, node.inputs);
     stretch.outputs_ = std::span{written_}.first(node.signals);
+    stretch.follows_ = std::span{follows_}.subspan(node.first_signal, node.signals);
+    for (CvStretch::Follow& follow : stretch.follows_) {
+        follow.said = false;
+    }
     node.module->run(stretch);
+    node.follows = node.patched.size() == 1 && node.all_taps.size() == 1
+                   && std::ranges::all_of(
+                       stretch.follows_, [&](const CvStretch::Follow& follow) noexcept
+                       EVENFLOW_REALTIME { return follow.said && follow.input == node.patched[0]; });
+    const std::int64_t end = stretch.rests_ && stretch.length_ == length && stand_still(node)
+                                 ? frame + rest_frames
+                                 : frame + stretch.length_;
 
     for (std::size_t n = 0; n < node.signals; ++n) {
-        signals_[node.first_signal + n].add({.start = frame,
-                                             .end = frame + stretch.length_,
-                                             .from = held(written_[n].from),
-                                             .to = held(written_[n].to)});
+        const double from = held(written_[n].from);
+        const double to = written_[n].to == written_[n].from ? from : held(written_[n].to);
+        signals_[node.first_signal + n].add(Line::over(frame, end, from, to));
     }
     node.at = frame;
-    node.until = frame + stretch.length_;
+    node.until = end;
     node.stale = false;
     --node.room;
 }
@@ -717,13 +869,13 @@ void CvGraph::set(std::size_t module, std::size_t input, double volts) noexcept 
     if (set.base == volts) {
         return;
     }
-    if (set.port.glides()) {
-        set.glide = {.start = now_,
-                     .end = now_ + glide_frames_,
-                     .from = set.base - volts + set.glide.at(now_),
-                     .to = 0.0};
+    if (set.port.glides() && node.at != CvModule::never) { // one that has run
+        set.glide = Line::over(now_, now_ + glide_frames_,
+                               set.base - volts + set.glide.at(now_), 0.0);
     }
     set.base = volts;
+    set.still = false;
+    node.settled = false;
     node.stale = true;
 }
 
@@ -737,13 +889,95 @@ void CvGraph::read(std::size_t module, std::size_t output, std::span<double> val
     while (line > oldest && signal.line(line).start > block_start_) {
         --line;
     }
-    for (std::size_t n = 0; n < values.size(); ++n) {
-        const std::int64_t frame = block_start_ + static_cast<std::int64_t>(n);
+    const std::int64_t end = block_start_ + static_cast<std::int64_t>(values.size());
+    for (std::int64_t frame = block_start_; frame < end;) {
         while (line + 1 < signal.count && signal.line(line + 1).start <= frame) {
             ++line;
         }
-        values[n] = line < 0 ? 0.0 : signal.line(line).at(frame);
+        // All of one line at a time.
+        const std::int64_t next =
+            line + 1 < signal.count ? std::min(end, signal.line(line + 1).start) : end;
+        const std::span<double> part = values.subspan(
+            static_cast<std::size_t>(frame - block_start_), static_cast<std::size_t>(next - frame));
+        frame = next;
+        if (line < 0) {
+            std::ranges::fill(part, 0.0);
+            continue;
+        }
+        const Line& now = signal.line(line);
+        const std::int64_t first = next - static_cast<std::int64_t>(part.size());
+        const auto moving = static_cast<std::size_t>(std::clamp<std::int64_t>(
+            now.end - first, 0, static_cast<std::int64_t>(part.size())));
+        // As at() has it, to the last digit, wherever the block starts.
+        const auto into = static_cast<double>(first - now.start);
+        for (std::size_t n = 0; n < moving; ++n) {
+            part[n] = now.from
+                      + now.slope * (into + static_cast<double>(static_cast<std::int32_t>(n)));
+        }
+        std::ranges::fill(part.subspan(moving), now.to);
     }
+}
+
+double CvGraph::at(std::size_t module, std::size_t output, std::size_t frame) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Signal& signal = signals_[nodes_[module].first_signal + output];
+    const std::int64_t at = block_start_ + static_cast<std::int64_t>(frame);
+    const std::int64_t oldest =
+        std::max<std::int64_t>(0, signal.count - static_cast<std::int64_t>(signal.lines.size()));
+    std::int64_t line = signal.count - 1;
+    while (line > oldest && signal.line(line).start > at) {
+        --line;
+    }
+    return line < 0 ? 0.0 : signal.line(line).at(at);
+}
+
+std::optional<double> CvGraph::steady(std::size_t module, std::size_t output) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Signal& signal = signals_[nodes_[module].first_signal + output];
+    const std::int64_t oldest =
+        std::max<std::int64_t>(0, signal.count - static_cast<std::int64_t>(signal.lines.size()));
+    if (signal.count == 0) {
+        return 0.0;
+    }
+    const double value = signal.line(signal.count - 1).to;
+    for (std::int64_t n = signal.count - 1; n >= oldest; --n) {
+        const Line& line = signal.line(n);
+        if (line.from != value || line.to != value) {
+            return std::nullopt;
+        }
+        if (line.start <= block_start_) {
+            break;
+        }
+    }
+    return value;
+}
+
+std::size_t CvGraph::jumps(std::size_t module, std::size_t output,
+                           std::span<std::size_t> frames) const noexcept EVENFLOW_REALTIME
+{
+    const Signal& signal = signals_[nodes_[module].first_signal + output];
+    const std::int64_t oldest =
+        std::max<std::int64_t>(0, signal.count - static_cast<std::int64_t>(signal.lines.size()));
+    std::int64_t line = signal.count;
+    while (line > oldest && signal.line(line - 1).start >= block_start_) {
+        --line;
+    }
+    std::size_t count = 0;
+    for (line = std::max(line, oldest + 1); line < signal.count && count < frames.size(); ++line) {
+        const Line& now = signal.line(line);
+        // Less is rounding, in volts or of a travel.
+        constexpr double no_jump = 1.0e-9;
+        if (std::abs(now.from - signal.line(line - 1).at(now.start)) <= no_jump) {
+            continue;
+        }
+        const auto frame = static_cast<std::size_t>(now.start - block_start_);
+        if (count == 0 || frames[count - 1] != frame) {
+            frames[count++] = frame;
+        }
+    }
+    return count;
 }
 
 } // namespace evenflow::engine

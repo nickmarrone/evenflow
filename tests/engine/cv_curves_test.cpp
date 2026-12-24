@@ -98,17 +98,23 @@ TEST_CASE("A Lane says from which frame on it counts", "[engine][cv][AUT-9]")
     CvLane& lane = built.add<CvLane>({}, points, DestinationRange{});
     const auto graph = built.graph(256);
     std::array<double, 256> on{};
-    lane.set_counts(false, 100);
+    graph->run(256, 0);
+    lane.set_counts(false, 356);
     graph->run(256, 0);
     graph->read(0, CvAutomation::on, on);
     CHECK(on[99] == 10.0);
     CHECK(on[100] == 0.0);
+    std::array<std::size_t, 4> jumps{};
+    REQUIRE(graph->jumps(0, CvAutomation::on, jumps) == 1);
+    CHECK(jumps[0] == 100);
+    CHECK(graph->at(0, CvAutomation::on, 99) == 10.0);
+    CHECK(graph->at(0, CvAutomation::on, 100) == 0.0);
 }
 
 TEST_CASE("Clip Automation counts while its clip plays, and lets go where it was",
           "[engine][cv][CLA-1][CLA-4]")
 {
-    const std::vector<AutomationPlayer::OfClip> clips{
+    const std::vector<CurveOfClip> clips{
         {.points = std::make_shared<const AutomationPoints>(
              AutomationPoints{{.tick = 0, .value = 0.0}, {.tick = 1000, .value = 1.0}}),
          .clip = ClipId{1}}};

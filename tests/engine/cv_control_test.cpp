@@ -204,6 +204,12 @@ TEST_CASE("What moves a control comes and goes softly with an edit",
     CHECK(std::ranges::is_sorted(out, std::ranges::greater{}));
     CHECK_THAT(out.back(), WithinAbs(0.5, 1e-9));
 
+    // From nothing it is where it belongs at once.
+    Patched from_nothing;
+    from_nothing.settings()[CvControl::lane] = 0.9;
+    from_nothing.settings()[CvControl::lane_on] = gate_on;
+    CHECK(heard(*from_nothing.built.graph(256), 0, 32, blocks).front() == 0.9);
+
     // A control that comes into the graph with an edit starts at its own value.
     Built other;
     other.add<Through>({});

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv_cycle.hpp>
+#include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/random_modulator.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -18,6 +19,7 @@ public:
     enum Input : std::size_t {
         character, rate, synced, length, glide, step_size,
         reset, // a gate: one that runs freely starts anew
+        draw,  // the voltage as it does picks which values come: another, others
         level, bias,
         inputs
     };
@@ -53,7 +55,9 @@ private:
         EVENFLOW_REALTIME;
 
     std::uint64_t seed_;
+    std::uint64_t drawn_ = 0; // by `draw`
     CvRange range_;
+    CvKeptSettings<RandomModulator> settings_{};
     double sample_rate_ = 48000.0;
 
     bool started_ = false;

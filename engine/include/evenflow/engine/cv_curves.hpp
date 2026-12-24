@@ -4,7 +4,7 @@
 // Curves of points played as CV: an automation Lane, and what the clips of a track have for a
 // control or for Clip Modulation. A point is on its frame, and so is a step.
 
-#include <evenflow/engine/automation_player.hpp>
+#include <evenflow/engine/clip_curves.hpp>
 #include <evenflow/engine/cv_cycle.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/destination_range.hpp>
@@ -47,7 +47,7 @@ private:
 // What the clips of a track have, and where in them it is.
 class CvClipCurves {
 public:
-    CvClipCurves(const std::vector<AutomationPlayer::OfClip>& clips,
+    CvClipCurves(const std::vector<CurveOfClip>& clips,
                  const DestinationRange& range);
 
     void prepare(std::size_t max_frames);
@@ -105,7 +105,7 @@ class CvClipModulation final : public CvModule {
 public:
     enum Input : std::size_t { level, bias, inputs };
 
-    CvClipModulation(const std::vector<AutomationPlayer::OfClip>& clips, CvRange range);
+    CvClipModulation(const std::vector<CurveOfClip>& clips, CvRange range);
 
     [[nodiscard]] static std::vector<double> settings_of(double level = 1.0, double bias = 0.0);
 
@@ -138,7 +138,7 @@ struct CvAutomation {
 // Clip Automation (CLA-1) of a control.
 class CvClipAutomation final : public CvModule {
 public:
-    CvClipAutomation(const std::vector<AutomationPlayer::OfClip>& clips,
+    CvClipAutomation(const std::vector<CurveOfClip>& clips,
                      const DestinationRange& range);
 
     void play(std::span<const ClipPart> parts, std::int64_t now) noexcept EVENFLOW_REALTIME

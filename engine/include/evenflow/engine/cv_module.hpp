@@ -4,6 +4,8 @@
 #include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -46,6 +48,7 @@ enum class CvInputKind : std::uint8_t {
     // module makes its hertz or seconds of it.
     control,
     choice, // the same of a switch or a list
+    place,  // on a travel, or beyond it, and what changes there jumps
 };
 
 struct CvInputPort {
@@ -89,33 +92,106 @@ public:
 
     // Where the song is at the first frame: `tick` and `into_tick` are of that frame. When it
     // goes anywhere else than on, or at another tempo, a new stretch starts.
-    [[nodiscard]] const ModulationTime& time() const noexcept EVENFLOW_REALTIME { return time_; }
+    [[nodiscard]] const ModulationTime& time() const noexcept EVENFLOW_REALTIME
+    {
+        if (!timed_) {
+            time_ = later(*block_time_, into_block_);
+            timed_ = true;
+        }
+        return time_;
+    }
 
-    [[nodiscard]] CvReading in(std::size_t input) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] CvReading in(std::size_t input) const noexcept EVENFLOW_REALTIME
+    {
+        const Input& read = inputs_[input];
+        double to = read.to;
+        if (length_ < planned_ && read.to != read.from) {
+            to = read.from
+                 + (read.to - read.from) * static_cast<double>(length_)
+                       / static_cast<double>(planned_);
+        }
+        return {
+            .from = read.from, .to = to, .on = read.on, .rose = read.rose, .fell = read.fell};
+    }
+    // Nothing moves the input, and it is what it was in the module's last stretch: what was
+    // made of it then still holds.
+    [[nodiscard]] bool stands(std::size_t input) const noexcept EVENFLOW_REALTIME
+    {
+        return settled_ && !inputs_[input].patched;
+    }
     // Where the output has got to: the end of its last line, as far as that came.
-    [[nodiscard]] double last(std::size_t output) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] double last(std::size_t output) const noexcept EVENFLOW_REALTIME
+    {
+        return outputs_[output].last;
+    }
 
     // Ends the stretch after so many frames, if that is earlier: something jumps there. in()
     // then goes by the new end. With 0 the outputs have a value for no time at all, and the
     // module runs again on the same frame: that is how a gate is struck again.
-    void cut(std::int64_t frames) noexcept EVENFLOW_REALTIME;
+    void cut(std::int64_t frames) noexcept EVENFLOW_REALTIME
+    {
+        length_ = std::clamp<std::int64_t>(frames, 0, length_);
+    }
 
     // The output goes in a straight line, `to` being its value at the end of the stretch.
     // One that is not set stays where it was.
-    void out(std::size_t output, double from, double to) noexcept EVENFLOW_REALTIME;
+    void out(std::size_t output, double from, double to) noexcept EVENFLOW_REALTIME
+    {
+        outputs_[output].from = from;
+        outputs_[output].to = to;
+    }
     void out(std::size_t output, double value) noexcept EVENFLOW_REALTIME
     {
         out(output, value, value);
     }
 
+    // The outputs stay as they are until an input moves or the module wakes. If all inputs
+    // stand still it is not run before that.
+    void rest() noexcept EVENFLOW_REALTIME { rests_ = true; }
+    // As long as nothing but `input` moves and the module does not wake, the output is `add`
+    // and `gain` times that input. To be said of every output, or it is run as ever; also
+    // where the output would leave `low` to `high`.
+    void follow(std::size_t output, std::size_t input, double gain, double add,
+                double low = -std::numeric_limits<double>::infinity(),
+                double high = std::numeric_limits<double>::infinity()) noexcept EVENFLOW_REALTIME
+    {
+        follows_[output] = {
+            .input = input, .gain = gain, .add = add, .low = low, .high = high, .said = true};
+    }
+
 private:
     friend class CvGraph;
+    // The time that is so many frames after `time`.
+    [[nodiscard]] static ModulationTime later(ModulationTime time, std::int64_t frames) noexcept
+        EVENFLOW_REALTIME
+    {
+        if (frames > 0) {
+            time.starts = false;
+            if (time.playing) {
+                const double into =
+                    time.into_tick + static_cast<double>(frames) * time.ticks_per_frame;
+                const double whole = std::floor(into);
+                time.tick += static_cast<Tick>(whole);
+                time.into_tick = into - whole;
+            }
+        }
+        return time;
+    }
     struct Input {
         double from = 0.0;
         double to = 0.0;
         bool on = false;
         bool rose = false;
         bool fell = false;
+        bool patched = false; // a cable goes in
+    };
+    struct Follow {
+        std::size_t input = 0;
+        double gain = 0.0;
+        double add = 0.0;
+        double low = 0.0;
+        double high = 0.0;
+        bool said = false;
     };
     struct Output {
         double last = 0.0;
@@ -126,10 +202,17 @@ private:
     std::int64_t frame_ = 0;
     std::int64_t length_ = 0;
     std::int64_t elapsed_ = 0;
-    ModulationTime time_{};
+    bool settled_ = false; // no input has changed since the last stretch but by a cable
+    bool rests_ = false;
+    // Worked out for those who ask.
+    const ModulationTime* block_time_ = nullptr;
+    std::int64_t into_block_ = 0;
+    mutable ModulationTime time_{};
+    mutable bool timed_ = false;
     std::int64_t planned_ = 0; // the length that `to` of the inputs is for
     std::span<const Input> inputs_{};
     std::span<Output> outputs_{};
+    std::span<Follow> follows_{};
 };
 
 // A module knows its ports, and nothing of what is connected to them. Its settings are inputs

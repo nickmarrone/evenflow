@@ -88,6 +88,10 @@ struct Modulated {
     }
 };
 
+// An LFO is worked out every 16 frames and goes straight in between (TOOL-38): how far the
+// sound may be from what its curve would make of it.
+constexpr double straight = 5e-5;
+
 // Checks every frame of `played` against `expected(n)` for frames from
 // `first` on, counting frames from `offset`.
 template <typename Expected>
@@ -96,7 +100,7 @@ void check_frames(const RenderedChannels& played, std::size_t offset, Expected e
     for (std::size_t n = 0; n < played[0].size(); ++n) {
         const double want = expected(offset + n);
         INFO("frame " << offset + n);
-        REQUIRE(static_cast<double>(played[0][n]) == Approx(want).margin(1e-7));
+        REQUIRE(static_cast<double>(played[0][n]) == Approx(want).margin(straight));
         REQUIRE(played[1][n] == played[0][n]);
     }
 }
@@ -280,8 +284,8 @@ TEST_CASE("The rendered pan follows the LFO sample by sample",
         const double travel = volume_travel(-6.0) + (volume_too ? 0.3 * sine(5.0, n) : 0.0);
         const double sound = static_cast<double>(level) * volume_gain_at(travel);
         INFO("frame " << n);
-        REQUIRE(static_cast<double>(played[0][n]) == Approx(sound * std::cos(angle)).margin(1e-7));
-        REQUIRE(static_cast<double>(played[1][n]) == Approx(sound * std::sin(angle)).margin(1e-7));
+        REQUIRE(static_cast<double>(played[0][n]) == Approx(sound * std::cos(angle)).margin(straight));
+        REQUIRE(static_cast<double>(played[1][n]) == Approx(sound * std::sin(angle)).margin(straight));
     }
     const std::optional<double> shown = mix.engine.modulated(TrackPanDestination{track});
     REQUIRE(shown);
@@ -303,11 +307,11 @@ TEST_CASE("A modulated pan stops at the sides, where the far one is silent",
     std::size_t at_side = 0;
     for (std::size_t n = 0; n < played[0].size(); ++n) {
         INFO("frame " << n);
-        if (sine(10.0, n) > 0.5001) {
+        if (sine(10.0, n) > 0.53) {
             REQUIRE(played[0][n] == 0.0f);
             REQUIRE(played[1][n] == level);
             ++at_side;
-        } else if (sine(10.0, n) < -0.5001) {
+        } else if (sine(10.0, n) < -0.53) {
             REQUIRE(played[0][n] == level);
             REQUIRE(played[1][n] == 0.0f);
             ++at_side;
@@ -406,13 +410,13 @@ TEST_CASE("The modulated volume is clamped to its range at both ends", "[engine]
         // Hard-panned, so each side is one track at unity pan.
         const double left = static_cast<double>(level) * volume_gain_at(1.0 + lfo);
         const double right = static_cast<double>(level) * volume_gain_at(0.5 * lfo);
-        REQUIRE(static_cast<double>(played[0][n]) == Approx(left).margin(1e-7));
-        REQUIRE(static_cast<double>(played[1][n]) == Approx(right).margin(1e-7));
-        if (lfo > 0.0) {
+        REQUIRE(static_cast<double>(played[0][n]) == Approx(left).margin(straight));
+        REQUIRE(static_cast<double>(played[1][n]) == Approx(right).margin(straight));
+        if (lfo > 0.03) {
             REQUIRE(played[0][n] == static_cast<float>(static_cast<double>(level) * max_volume_gain));
             ++at_top;
         }
-        if (lfo < 0.0) {
+        if (lfo < -0.03) {
             REQUIRE(played[1][n] == 0.0f);
             ++silent;
         }

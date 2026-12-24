@@ -44,7 +44,7 @@ constexpr std::int64_t few_ms = 480;
 template <typename Wanted>
 void check_output(const Levels& rig, std::int64_t from, std::int64_t to,
                   const std::vector<std::int64_t>& changes, const Wanted& wanted,
-                  double margin = 2.0e-5)
+                  double margin = 5.0e-5)
 {
     for (std::int64_t n = from; n < to; ++n) {
         const double volts = rig.volts(0, static_cast<std::size_t>(n));

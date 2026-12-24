@@ -62,7 +62,16 @@ CvCurve::Read CvCurve::read(CvStretch& stretch, double tick, double pace, double
     };
     const double corner = std::min(end, next == points_.end() ? nowhere : next->tick) - tick;
     CvCycle::cut_at(stretch, corner, pace);
-    Read read{.travel = {.from = value(tick),
+    // On the first frame at or after a point the value is the point's own (AUT-5), and on the
+    // next one it is where the curve has got to.
+    double from = value(tick);
+    if (next != points_.begin() && (next - 1)->tick > tick - pace) {
+        from = (next - 1)->travel;
+        if (!(next - 1)->hold && next != points_.end()) {
+            stretch.cut(1);
+        }
+    }
+    Read read{.travel = {.from = from,
                          .to = value(tick + CvCycle::way(stretch, corner, pace))}};
     // The points gone past in the frame before: after one that holds, or on one tick with the
     // one before it, there is no way to it.
@@ -76,11 +85,11 @@ CvCurve::Read CvCurve::read(CvStretch& stretch, double tick, double pace, double
 
 // CvClipCurves
 
-CvClipCurves::CvClipCurves(const std::vector<AutomationPlayer::OfClip>& clips,
+CvClipCurves::CvClipCurves(const std::vector<CurveOfClip>& clips,
                            const DestinationRange& range)
 {
     curves_.reserve(clips.size());
-    for (const AutomationPlayer::OfClip& clip : clips) {
+    for (const CurveOfClip& clip : clips) {
         if (clip.points && !clip.points->empty()) {
             curves_.push_back({.clip = clip.clip,
                                .length = clip.length ? static_cast<double>(*clip.length) : 0.0,
@@ -206,7 +215,7 @@ void CvClipCurves::take_over_from(const CvClipCurves& previous) noexcept EVENFLO
 
 // CvClipModulation
 
-CvClipModulation::CvClipModulation(const std::vector<AutomationPlayer::OfClip>& clips,
+CvClipModulation::CvClipModulation(const std::vector<CurveOfClip>& clips,
                                    CvRange range)
     : curves_(clips, ClipCurve::range), range_(range)
 {
@@ -258,7 +267,7 @@ void CvClipModulation::take_over_from(const CvModule& previous) noexcept EVENFLO
 
 // CvClipAutomation
 
-CvClipAutomation::CvClipAutomation(const std::vector<AutomationPlayer::OfClip>& clips,
+CvClipAutomation::CvClipAutomation(const std::vector<CurveOfClip>& clips,
                                    const DestinationRange& range)
     : curves_(clips, range), smoothed_(range.smoothed)
 {

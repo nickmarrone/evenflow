@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv_cycle.hpp>
+#include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
@@ -35,7 +36,7 @@ public:
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override;
 
 private:
-    StepSequencer sequencer_;
+    CvKeptSettings<StepSequencer> settings_;
     std::uint64_t seed_;
     CvRange range_;
     double sample_rate_ = 48000.0;

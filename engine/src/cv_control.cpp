@@ -51,6 +51,11 @@ void CvShape::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const CvReading bend = stretch.in(curve);
     const CvReading way = stretch.in(one_way);
     stretch.out(0, shaped(in.from, bend.from, way.from), shaped(in.to, bend.to, way.to));
+    stretch.rest();
+    if (bend.from == 0.0 && bend.to == 0.0) {
+        const double add = shaped(0.0, 0.0, way.from);
+        stretch.follow(0, signal, shaped(1.0, 0.0, way.from) - add, add);
+    }
 }
 
 // CvControl
@@ -62,6 +67,9 @@ CvControl::CvControl(Kind kind) : kind_(kind)
     ports_[base].kind = kind == Kind::smooth ? CvInputKind::control : CvInputKind::choice;
     for (const std::size_t n : {lane_on, clips_on, range_on}) {
         ports_[n].kind = CvInputKind::gate;
+    }
+    for (const std::size_t n : {minimum, maximum}) {
+        ports_[n].kind = CvInputKind::place; // a Range may go beyond the travel
     }
     ports_[offsets].kind = CvInputKind::voltage;
 }
@@ -155,10 +163,11 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         if (layer.share.target == 0.0) {
             layer.at.forget();
             from = to = layer.at.now();
-        } else if (edited && layer.share.value > 0.0 && !goes_at_once(part)
+        } else if ((edited || (layer.off && !at_once)) && layer.share.value > 0.0 && !goes_at_once(part)
                    && std::abs(layer.at.now() - from) > slack) {
             layer.at.leave(from);
         }
+        layer.off = layer.share.target == 0.0;
         const CvTrail::Ends ends = layer.at.plan(length, from, to);
         mix(layer.share, ends.from, ends.to);
     };
@@ -173,6 +182,7 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     (void)driven_.plan(length, sum.from, sum.to);
     stretch.out(base_value, sum.from, sum.to);
 
+    const double sum_of_base = sum.from;
     const CvReading moved = stretch.in(offsets);
     sum.from += presence_.value * moved.from;
     sum.to += presence_.after(length) * moved.to;
@@ -180,7 +190,30 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         return at < -slack || at > 1.0 + slack;
     };
     clamped_ = clamped_ || beyond(sum.from) || beyond(sum.to);
+    // Where it comes to an end of its travel, or away from it, there is a corner.
+    for (const double end : {0.0, 1.0}) {
+        if ((sum.from < end) == (sum.to < end) || sum.from == end || sum.to == end) {
+            continue;
+        }
+        const double way = (end - sum.from) / (sum.to - sum.from);
+        const double frames = way * static_cast<double>(stretch.length());
+        const bool leaves = end == 0.0 ? sum.to < end : sum.to > end;
+        const auto corner = static_cast<std::int64_t>(leaves ? std::ceil(frames)
+                                                             : std::floor(frames));
+        const auto whole = static_cast<double>(stretch.length());
+        stretch.cut(std::max<std::int64_t>(1, corner));
+        sum.to = std::lerp(sum.from, sum.to, static_cast<double>(stretch.length()) / whole);
+    }
     stretch.out(value, std::clamp(sum.from, 0.0, 1.0), std::clamp(sum.to, 0.0, 1.0));
+    const auto there = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME { return ramp.left == 0; };
+    if (there(presence_) && there(hand_) && there(hand_at_)
+        && std::ranges::all_of(layers_, [&](const Layer& layer) noexcept EVENFLOW_REALTIME {
+               return there(layer.share) && layer.at.settled();
+           })) {
+        stretch.rest();
+        stretch.follow(base_value, offsets, 0.0, sum_of_base);
+        stretch.follow(value, offsets, 1.0, sum_of_base, 0.0, 1.0);
+    }
 }
 
 void CvControl::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME

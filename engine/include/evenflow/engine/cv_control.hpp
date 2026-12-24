@@ -119,6 +119,15 @@ public:
     // It goes back to what drives it in so many frames (MOD-25).
     void release(std::int64_t frames) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool held() const noexcept EVENFLOW_REALTIME { return holds_; }
+    // Whether its Base Value is, even in part, not the control's own.
+    [[nodiscard]] bool driven() const noexcept EVENFLOW_REALTIME
+    {
+        const auto counts = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME {
+            return ramp.value != 0.0 || ramp.target != 0.0;
+        };
+        return counts(hand_) || counts(layers_[of_lane].share) || counts(layers_[of_clips].share)
+               || counts(layers_[of_range].share);
+    }
     // Whether more was asked for than it can be, since the last call.
     [[nodiscard]] bool was_clamped() noexcept EVENFLOW_REALTIME
     {
@@ -143,6 +152,7 @@ private:
     struct Layer {
         CvRamp share{};
         CvTrail at{};
+        bool off = true; // it did not count in the last stretch
     };
     enum Part : std::size_t { of_lane, of_clips, of_range, layers };
 

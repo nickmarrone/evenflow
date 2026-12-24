@@ -159,6 +159,7 @@ add_executable(evenflow_tests
     engine/cv_lfo_test.cpp
     engine/cv_random_test.cpp
     engine/cv_step_sequencer_test.cpp
+    engine/cv_trigger_test.cpp
     engine/cv_voices_test.cpp
     engine/destination_values_test.cpp
     engine/devices_test.cpp
@@ -228,10 +229,8 @@ add_executable(evenflow_tests
     engine/follower_playback_test.cpp
     engine/random_modulator_test.cpp
     engine/step_sequencer_test.cpp
-    engine/envelope_player_test.cpp
     engine/envelope_playback_test.cpp
     engine/modulator_trigger_test.cpp
-    engine/lfo_player_test.cpp
     engine/lfo_test.cpp
     engine/meter_test.cpp
     engine/mixer_playback_test.cpp

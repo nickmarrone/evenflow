@@ -98,7 +98,7 @@ void CvLfo::put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_RE
 
 void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const Lfo lfo = detail::read_settings<Lfo>(stretch, own_settings, false);
+    const Lfo& lfo = detail::settings_from(stretch, own_settings, settings_);
     const std::int64_t gone = stretch.elapsed();
     trail_.move(gone);
     const double now = trail_.now();
@@ -115,6 +115,7 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         held_ = true;
         pace_ = 0.0;
         put(stretch, value, value);
+        stretch.rest();
         return;
     }
 
@@ -163,7 +164,7 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     trail_.cut(stretch);
 
     // The waveform at the end, just before what comes there.
-    const Lfo end = detail::read_settings<Lfo>(stretch, own_settings, true);
+    const Lfo& end = detail::settings_to(stretch, own_settings, settings_);
     pace_ = stands ? 0.0 : lfo.synced ? cycles : 0.5 * (cycles + pace(end, stretch.time()));
     const CvCycle there = place_.after(CvCycle::way(stretch, corner, pace_));
     double to = 0.0;

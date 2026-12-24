@@ -88,6 +88,7 @@ void CvVoiceNote::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     stretch.out(pitch, pitch_);
     stretch.out(velocity, velocity_);
     stretch.out(random, random_);
+    stretch.rest();
 }
 
 void CvVoiceNote::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME
@@ -106,11 +107,13 @@ CvPorts CvFollowedVoice::ports() const noexcept
     return {.inputs = lanes_in, .outputs = {&range_, 1}};
 }
 
-void CvFollowedVoice::hear(const NoteVoices& notes, std::int64_t now) noexcept EVENFLOW_REALTIME
+void CvFollowedVoice::hear(std::span<const NoteVoices::Event> events,
+                           std::optional<std::size_t> before, std::int64_t now) noexcept
+    EVENFLOW_REALTIME
 {
-    events_ = notes.events();
+    events_ = events;
     block_ = now;
-    before_ = notes.followed_before();
+    before_ = before;
     moved_ = before_ != followed_;
     next_ = 0;
     find_next();
@@ -169,6 +172,9 @@ void CvFollowedVoice::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     }
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     stretch.out(0, ends.from, ends.to);
+    if (trail_.settled()) {
+        stretch.rest();
+    }
 }
 
 void CvFollowedVoice::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME

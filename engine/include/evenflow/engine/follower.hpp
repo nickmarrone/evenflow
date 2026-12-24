@@ -3,7 +3,7 @@
 
 // The follower (FOL-1 to FOL-8): a kind of Modulator (modulator.hpp), unipolar,
 // whose output is how loud a track's sound is at one of its tap points. Its
-// settings, as the document holds them; it runs as a FollowerPlayer, and its delay
+// settings, as the document holds them; it runs as a CvFollower, and its delay
 // is DestinationValues'.
 
 #include <evenflow/engine/lfo.hpp>

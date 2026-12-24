@@ -134,7 +134,7 @@ void check_every_destination(const Project& project, TrackId track, ClipId clip,
         REQUIRE(std::abs(volts - (1.0 + 0.2 * 2.0 * span * sine(n))) < 0.001 * span);
         const double gain = volume_gain_at(travel + 0.3 * sine(n));
         REQUIRE(static_cast<double>(tap.output(0, n))
-                == Approx(0.5 * pan_gains(0.0).left * gain).margin(1e-6));
+                == Approx(0.5 * pan_gains(0.0).left * gain).margin(5e-5));
     }
 
     // The CLAP plugin hears how far its 0.5 is moved, the VST3 plugin where to.

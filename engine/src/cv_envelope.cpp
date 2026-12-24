@@ -15,13 +15,10 @@ namespace evenflow::engine {
 
 namespace {
 
-constexpr auto ports_in = [] {
-    auto all = detail::cv_ports<CvEnvelope::inputs>(
-        std::array<std::size_t, 3>{CvEnvelope::mode, CvEnvelope::from_zero, CvEnvelope::legato},
-        std::array<std::size_t, 1>{CvEnvelope::gate});
-    all[CvEnvelope::velocity].kind = CvInputKind::voltage;
-    return all;
-}();
+constexpr auto ports_in = detail::cv_ports<CvEnvelope::inputs>(
+    std::array<std::size_t, 3>{CvEnvelope::mode, CvEnvelope::from_zero, CvEnvelope::legato},
+    std::array<std::size_t, 1>{CvEnvelope::gate},
+    std::array<std::size_t, 1>{CvEnvelope::velocity});
 
 constexpr std::size_t own_settings = CvEnvelope::legato + 1;
 static_assert(own_settings + detail::first_own_setting == EnvelopeSetting::count);
@@ -128,7 +125,7 @@ void CvEnvelope::go_to(Stage stage) noexcept EVENFLOW_REALTIME
 
 void CvEnvelope::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const Envelope envelope = detail::read_settings<Envelope>(stretch, own_settings, false);
+    const Envelope& envelope = detail::settings_from(stretch, own_settings, settings_);
     into_ += static_cast<double>(stretch.elapsed());
     // Past the end of its stage it goes on into the next by as much: one that takes no time is
     // passed over.
@@ -168,12 +165,15 @@ void CvEnvelope::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         stretch.cut(std::max<std::int64_t>(
             1, static_cast<std::int64_t>(std::floor(left + slack))));
     }
-    const Envelope end = detail::read_settings<Envelope>(stretch, own_settings, true);
+    const Envelope& end = detail::settings_to(stretch, own_settings, settings_);
     const CvReading by = stretch.in(level);
     const CvReading shift = stretch.in(bias);
     stretch.out(0, cv_levelled(at(envelope, into_), by.from, shift.from, range_),
                 cv_levelled(at(end, into_ + static_cast<double>(stretch.length())), by.to,
                             shift.to, range_));
+    if (stage_ == Stage::idle || stage_ == Stage::sustain) {
+        stretch.rest();
+    }
 }
 
 void CvEnvelope::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME

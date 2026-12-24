@@ -4,7 +4,7 @@
 // The step sequencer (SEQ-1 to SEQ-7): a kind of Modulator (modulator.hpp),
 // bipolar, that puts out one value after another from a list of steps. Its
 // settings, as the document holds them, and the output they make; it runs as a
-// StepSequencerPlayer.
+// CvStepSequencer.
 
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>

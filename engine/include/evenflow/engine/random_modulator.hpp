@@ -3,7 +3,7 @@
 
 // The random Modulator (RND-1 to RND-8): a kind of Modulator (modulator.hpp),
 // bipolar, whose motion never repeats. Its settings, as the document holds them; it
-// runs as a RandomPlayer.
+// runs as a CvRandom.
 
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/settings.hpp>

@@ -168,6 +168,19 @@ TEST_CASE("Random goes on without a click where the song jumps or it changes",
     }
 }
 
+TEST_CASE("Another voltage as it starts anew draws other values", "[engine][cv][VOX-1][RND-5]")
+{
+    const RandomModulator random =
+        free(GENERATE(RandomCharacter::drift, RandomCharacter::wander, RandomCharacter::hold));
+    const auto starts = [&](double volts) {
+        const auto graph = graph_of(random, {16});
+        graph->set(0, CvRandom::draw, volts);
+        return heard(*graph, 0, 20000, blocks);
+    };
+    CHECK(starts(1.0) == starts(1.0));
+    CHECK(starts(1.0) != starts(1.01));
+}
+
 TEST_CASE("Random is the same in blocks of any size", "[engine][cv][TOOL-39]")
 {
     const RandomModulator random =

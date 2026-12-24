@@ -916,6 +916,8 @@ public:
     void delay_click(double* click, std::size_t frames, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
+    // What the faders, settings and Macros are at, for the modulation to lie on.
+    void set_bases() noexcept EVENFLOW_REALTIME;
     // Audio thread, before anything else of the next `frames` frames: runs the
     // modulation and works out every Destination's value for them (MOD-13), which
     // the functions below then read. They are those of the device block from frame
@@ -1229,6 +1231,7 @@ private:
     };
     std::vector<MacroNode> macros_;
     std::vector<HardwareNode> hardware_;
+    double sample_rate_ = 48000.0;
     struct MidiOutputNode {
         bool sends_clock = false;
         bool used = false;       // it sends clock, or is a track's output

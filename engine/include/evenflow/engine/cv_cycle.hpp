@@ -100,6 +100,7 @@ public:
         frames_ = whole_;
     }
     void forget() noexcept EVENFLOW_REALTIME { frames_ = 0; }
+    [[nodiscard]] bool settled() const noexcept EVENFLOW_REALTIME { return frames_ == 0; }
     // The stretch ends where nothing of it is left.
     void cut(CvStretch& stretch) const noexcept EVENFLOW_REALTIME
     {

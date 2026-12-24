@@ -22,7 +22,7 @@ static_assert(own_settings + detail::first_own_setting == StepSequencerSetting::
 } // namespace
 
 CvStepSequencer::CvStepSequencer(const StepSequencer& sequencer, std::uint64_t seed, CvRange range)
-    : sequencer_(sequencer), seed_(seed), range_(range)
+    : settings_{.from = sequencer}, seed_(seed), range_(range)
 {
 }
 
@@ -43,8 +43,7 @@ CvPorts CvStepSequencer::ports() const noexcept
 
 void CvStepSequencer::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const StepSequencer now =
-        detail::read_settings<StepSequencer>(stretch, own_settings, false, sequencer_);
+    const StepSequencer& now = detail::settings_from(stretch, own_settings, settings_);
     const ModulationTime& time = stretch.time();
     place_.move(pace_ * static_cast<double>(stretch.elapsed()));
     if (now.synced) {
@@ -62,8 +61,7 @@ void CvStepSequencer::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     // To where it has glided to the step, or to the next step.
     const double corner = (here.phase < now.glide ? now.glide : 1.0) - here.phase;
     CvCycle::cut_at(stretch, corner, pace_);
-    const StepSequencer end =
-        detail::read_settings<StepSequencer>(stretch, own_settings, true, sequencer_);
+    const StepSequencer& end = detail::settings_to(stretch, own_settings, settings_);
     if (!now.synced) {
         pace_ = 0.5 * (now.rate_hz + end.rate_hz) / sample_rate_;
     }

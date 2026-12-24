@@ -195,7 +195,7 @@ TEST_CASE("Modulation adds an octave to a voice's pitch at most, either way",
                     [](std::size_t n) {
                         return 2.0 + std::clamp(2.0 * sine(10.0, n), -1.0, 1.0);
                     })
-          < near);
+          < 2e-4); // it goes straight between points (TOOL-38)
     // That is a limit of the modulation, not of the output.
     CHECK_FALSE(rig.engine.cv_clipping(static_cast<std::int32_t>(pitch_1)));
 
@@ -207,7 +207,7 @@ TEST_CASE("Modulation adds an octave to a voice's pitch at most, either way",
                     [](std::size_t n) {
                         return 2.0 + (-2.0 + 9.0 * 0.5 * (1.0 + sine(10.0, n))) / 12.0;
                     })
-          < near);
+          < 2e-4);
 }
 
 TEST_CASE("A voice's gate is a Source, on the frames its output changes",

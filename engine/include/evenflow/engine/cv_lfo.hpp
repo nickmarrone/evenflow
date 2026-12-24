@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/engine/cv_cycle.hpp>
+#include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -50,6 +51,7 @@ private:
 
     std::uint64_t seed_;
     CvRange range_;
+    CvKeptSettings<Lfo> settings_{};
     bool fast_;
     double sample_rate_ = 48000.0;
 

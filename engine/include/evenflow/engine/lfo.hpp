@@ -171,7 +171,7 @@ struct Lfo {
 void check_settings(const Lfo& lfo);
 
 // The output at `phase`, from 0 to below 1, of the cycle counted as `cycle`, before
-// Smooth, Level and Bias (LfoPlayer), its Phase not counted in. It goes by nothing
+// Smooth, Level and Bias (CvLfo), its Phase not counted in. It goes by nothing
 // else, so an LFO can be worked out for any time; a random one has the same values in
 // the same cycles. `seed` picks the series of random values: its Modulator's id.
 [[nodiscard]] double lfo_output(const Lfo& lfo, double phase, std::uint64_t cycle,

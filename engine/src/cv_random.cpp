@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 
 namespace evenflow::engine {
@@ -15,7 +16,7 @@ namespace {
 
 constexpr auto ports_in = detail::cv_ports<CvRandom::inputs>(
     std::array<std::size_t, 3>{CvRandom::character, CvRandom::synced, CvRandom::length},
-    std::array<std::size_t, 1>{CvRandom::reset});
+    std::array<std::size_t, 1>{CvRandom::reset}, std::array<std::size_t, 1>{CvRandom::draw});
 
 constexpr std::size_t own_settings = CvRandom::step_size + 1;
 static_assert(own_settings + detail::first_own_setting == RandomSetting::count);
@@ -75,7 +76,7 @@ void CvRandom::prepare(double sample_rate, std::size_t /*max_frames*/)
 
 double CvRandom::value(std::uint64_t kind, std::uint64_t place) const noexcept EVENFLOW_REALTIME
 {
-    return random_value(seed_ ^ (kind * kind_spread), place);
+    return random_value(seed_ ^ drawn_ ^ (kind * kind_spread), place);
 }
 
 double CvRandom::drift(const CvCycle& place, std::size_t layer) const noexcept EVENFLOW_REALTIME
@@ -138,8 +139,7 @@ double CvRandom::at(const RandomModulator& random, const CvCycle& place) const n
 
 void CvRandom::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const RandomModulator random =
-        detail::read_settings<RandomModulator>(stretch, own_settings, false);
+    const RandomModulator& random = detail::settings_from(stretch, own_settings, settings_);
     const ModulationTime& time = stretch.time();
     trail_.move(stretch.elapsed());
     place_.move(pace_ * static_cast<double>(stretch.elapsed()));
@@ -154,6 +154,8 @@ void CvRandom::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         place_ = there;
     } else if (stretch.in(reset).rose) {
         anew = true;
+        const double drawn = stretch.in(draw).from;
+        drawn_ = drawn == 0.0 ? 0 : std::bit_cast<std::uint64_t>(drawn);
         place_ = {};
     }
     const CvCycle here = place_.after(CvCycle::ahead);
@@ -184,8 +186,7 @@ void CvRandom::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const double corner = (glides ? random.glide : 1.0) - here.phase;
     CvCycle::cut_at(stretch, corner, pace_);
     trail_.cut(stretch);
-    const RandomModulator end =
-        detail::read_settings<RandomModulator>(stretch, own_settings, true);
+    const RandomModulator& end = detail::settings_to(stretch, own_settings, settings_);
     if (!random.synced) {
         pace_ = 0.5 * (random.rate_hz + end.rate_hz) / sample_rate_;
     }
@@ -204,6 +205,7 @@ void CvRandom::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTI
 {
     const auto& was = static_cast<const CvRandom&>(previous);
     started_ = was.started_;
+    drawn_ = was.drawn_;
     reseeded_ = was.reseeded_ || was.seed_ != seed_;
     before_ = was.before_;
     place_ = was.place_;

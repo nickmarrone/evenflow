@@ -142,16 +142,16 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 |---|---|
 | MOD-17 | `engine/modulation_document_test.cpp`, `engine/destination_values_test.cpp`, `ui/modulation_view_test.cpp` |
 | MOD-18 | `engine/modulation_document_test.cpp`, `engine/paste_test.cpp`, `ui/modulation_view_test.cpp` |
-| MOD-19 | `engine/destination_values_test.cpp`, `engine/envelope_player_test.cpp`, `engine/modulation_document_test.cpp` |
+| MOD-19 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-20 | `engine/destination_values_test.cpp` |
 | MOD-21 | `engine/modulator_trigger_test.cpp`, `engine/envelope_playback_test.cpp`, `ui/modulation_view_test.cpp` |
 | MOD-22 | `engine/envelope_playback_test.cpp`, `engine/modulator_trigger_test.cpp` |
-| ENV-1 | `engine/envelope_document_test.cpp`, `engine/envelope_player_test.cpp`, `ui/modulation_view_test.cpp` |
-| ENV-2 | `engine/envelope_player_test.cpp`, `engine/envelope_document_test.cpp`, `ui/modulation_view_test.cpp` |
-| ENV-3 | `engine/envelope_player_test.cpp`, `engine/envelope_document_test.cpp`, `app/envelope_model_test.cpp` |
-| ENV-4 | `engine/envelope_player_test.cpp`, `engine/envelope_document_test.cpp`, `ui/modulation_view_test.cpp` |
-| ENV-5 | `engine/envelope_player_test.cpp`, `app/envelope_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| ENV-6 | `engine/envelope_player_test.cpp`, `engine/modulator_trigger_test.cpp`, `ui/modulation_view_test.cpp` |
+| ENV-1 | `engine/envelope_document_test.cpp`, `engine/cv_envelope_test.cpp`, `ui/modulation_view_test.cpp` |
+| ENV-2 | `engine/cv_envelope_test.cpp`, `engine/envelope_document_test.cpp`, `ui/modulation_view_test.cpp` |
+| ENV-3 | `engine/cv_envelope_test.cpp`, `engine/envelope_document_test.cpp`, `app/envelope_model_test.cpp` |
+| ENV-4 | `engine/cv_envelope_test.cpp`, `engine/envelope_document_test.cpp`, `ui/modulation_view_test.cpp` |
+| ENV-5 | `engine/cv_envelope_test.cpp`, `app/envelope_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| ENV-6 | `engine/cv_envelope_test.cpp`, `engine/modulator_trigger_test.cpp`, `ui/modulation_view_test.cpp` |
 | ENV-7 | `engine/modulator_trigger_test.cpp`, `app/envelope_model_test.cpp` |
 | FOL-1 | `engine/follower_test.cpp`, `engine/follower_playback_test.cpp`, `ui/modulation_view_test.cpp` |
 | FOL-2 | `engine/follower_test.cpp`, `app/follower_model_test.cpp`, `ui/modulation_view_test.cpp` |
@@ -163,18 +163,18 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | FOL-8 | `engine/follower_playback_test.cpp`, `app/follower_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-1 | `engine/step_sequencer_test.cpp`, `engine/modulation_playback_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-2 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| SEQ-3 | `engine/step_sequencer_test.cpp`, `engine/modulation_playback_test.cpp` |
+| SEQ-3 | `engine/cv_step_sequencer_test.cpp`, `engine/modulation_playback_test.cpp` |
 | SEQ-4 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-5 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-6 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | SEQ-7 | `engine/step_sequencer_test.cpp`, `app/sequencer_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| RND-1 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-1 | `engine/cv_random_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | RND-2 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| RND-3 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| RND-4 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
-| RND-5 | `engine/random_modulator_test.cpp`, `engine/modulation_playback_test.cpp`, `engine/per_voice_modulation_test.cpp` |
-| RND-6 | `engine/random_modulator_test.cpp` |
-| RND-7 | `engine/random_modulator_test.cpp` |
+| RND-3 | `engine/cv_random_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-4 | `engine/cv_random_test.cpp`, `app/random_model_test.cpp`, `ui/modulation_view_test.cpp` |
+| RND-5 | `engine/cv_random_test.cpp`, `engine/modulation_playback_test.cpp`, `engine/per_voice_modulation_test.cpp` |
+| RND-6 | `engine/cv_random_test.cpp` |
+| RND-7 | `engine/cv_random_test.cpp` |
 | RND-8 | `engine/random_modulator_test.cpp`, `app/random_model_test.cpp`, `engine/modulation_playback_test.cpp`, `ui/modulation_view_test.cpp` |
 | VOX-1 | `engine/per_voice_modulation_test.cpp`, `engine/voice_modulation_test.cpp`, `ui/modulation_view_test.cpp` |
 | VOX-2 | `engine/per_voice_modulation_test.cpp`, `engine/note_voices_test.cpp`, `ui/modulation_view_test.cpp` |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/follower.hpp>
 #include <evenflow/engine/follower_player.hpp>
@@ -31,7 +32,7 @@ public:
                                                          double level = 1.0, double bias = 0.0);
 
     // Before each run() of the graph: the sound of its frames, or null for silence.
-    void hear(const float* left, const float* right, std::size_t frames) noexcept
+    void hear(const double* left, const double* right, std::size_t frames) noexcept
         EVENFLOW_REALTIME;
 
     [[nodiscard]] CvPorts ports() const noexcept override;
@@ -46,11 +47,12 @@ private:
     [[nodiscard]] double ago(double frames) const noexcept EVENFLOW_REALTIME;
 
     CvRange range_;
+    CvKeptSettings<Follower> settings_{};
     double sample_rate_ = 48000.0;
     FollowerPlayer player_;
 
     // The sound that is not measured yet, in a ring.
-    std::vector<std::array<float, 2>> sound_{};
+    std::vector<std::array<double, 2>> sound_{};
     std::size_t next_sound_ = 0;
     std::size_t waiting_ = 0;
 

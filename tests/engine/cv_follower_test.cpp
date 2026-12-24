@@ -37,7 +37,7 @@ struct Following {
         follower = &built.add<CvFollower>(CvFollower::settings_of(settings), cv_unipolar);
         graph = built.graph(256);
     }
-    std::vector<double> hears(std::span<const float> sound,
+    std::vector<double> hears(std::span<const double> sound,
                               std::span<const std::size_t> lengths = blocks,
                               const Song& song = {})
     {
@@ -56,13 +56,13 @@ struct Following {
 };
 
 // 100 Hz, louder and quieter.
-std::vector<float> sound(std::size_t frames)
+std::vector<double> sound(std::size_t frames)
 {
-    std::vector<float> all(frames);
+    std::vector<double> all(frames);
     for (std::size_t n = 0; n < frames; ++n) {
         const double t = static_cast<double>(n) / 48000.0;
-        all[n] = static_cast<float>((0.5 + 0.4 * std::sin(2.0 * std::numbers::pi * 3.0 * t))
-                                    * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        all[n] = (0.5 + 0.4 * std::sin(2.0 * std::numbers::pi * 3.0 * t))
+                 * std::sin(2.0 * std::numbers::pi * 100.0 * t);
     }
     return all;
 }
@@ -77,7 +77,7 @@ TEST_CASE("A follower's output is how loud the sound is, at most a point late",
     settings.detect = GENERATE(FollowerDetect::peak, FollowerDetect::rms);
     settings.scale = GENERATE(FollowerScale::linear, FollowerScale::decibels);
     settings.low_cut = true;
-    const std::vector<float> in = sound(24000);
+    const std::vector<double> in = sound(24000);
     const std::vector<double> out = Following(settings).hears(in);
     FollowerPlayer player(settings, 48000.0);
     std::vector<double> right(in.size());
@@ -96,8 +96,8 @@ TEST_CASE("A follower's delay is exact, and may be in step with the song",
 {
     Follower settings;
     settings.rise_s = 0.0;
-    std::vector<float> in(30000, 0.0F);
-    std::fill(in.begin() + 4800, in.end(), 0.5F);
+    std::vector<double> in(30000, 0.0);
+    std::fill(in.begin() + 4800, in.end(), 0.5);
     const auto rises = [&](const std::vector<double>& out) {
         return std::ranges::find_if(out, [](double v) { return v > 4.99; }) - out.begin();
     };
@@ -117,7 +117,7 @@ TEST_CASE("A follower is the same in blocks of any size, and goes on through an 
 {
     Follower settings;
     settings.delay_s = GENERATE(0.0, 0.03);
-    const std::vector<float> in = sound(12000);
+    const std::vector<double> in = sound(12000);
     const std::vector<double> whole = Following(settings).hears(in);
     constexpr std::array<std::size_t, 4> other{17, 1, 200, 64};
     CHECK(Following(settings).hears(in, other) == whole);

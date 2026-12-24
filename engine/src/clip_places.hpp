@@ -3,7 +3,7 @@
 
 // Where in the clip that plays a Track is, on every frame, for what goes along with it (CLA-2).
 
-#include <evenflow/engine/automation_player.hpp>
+#include <evenflow/engine/clip_curves.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/transport.hpp>
 

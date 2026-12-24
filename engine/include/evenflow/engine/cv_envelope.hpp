@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -55,6 +56,7 @@ private:
     void go_to(Stage stage) noexcept EVENFLOW_REALTIME;
 
     CvRange range_;
+    CvKeptSettings<Envelope> settings_{};
     double sample_rate_ = 48000.0;
 
     Stage stage_ = Stage::idle;

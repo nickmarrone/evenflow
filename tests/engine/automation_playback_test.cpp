@@ -8,7 +8,7 @@
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/automation.hpp>
-#include <evenflow/engine/automation_player.hpp>
+#include <evenflow/engine/clip_curves.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/mixer.hpp>
@@ -35,7 +35,7 @@ using evenflow::test::copy_to_timeline;
 
 namespace {
 
-constexpr std::size_t ramp = 96;
+constexpr std::size_t ramp = 240; // 5 ms, as everything that glides takes
 constexpr std::size_t longest = 441;
 // Counted in tenths of the travel. The first is smoothed, as a volume, the second not, as CV.
 constexpr DestinationRange ten{.min = 0.0, .max = 10.0};
@@ -168,7 +168,14 @@ TEST_CASE("A Lane plays between its points along their curves, on the sample",
     const std::vector<double> played = one.run(14'000, block);
     for (std::size_t n = 0; n < played.size(); ++n) {
         const double expected = by_hand(shape, static_cast<std::int64_t>(n), from, tempo);
-        if (std::abs(played[n] - expected) > 1.0e-9) {
+        // Where it bends it is worked out every 16 frames, and straight in between (TOOL-38).
+        double margin = 1.0e-8;
+        for (const AutomationPoint& point : shape) {
+            if (frame_of(point.tick, from, tempo) <= static_cast<std::int64_t>(n)) {
+                margin = point.curve != 0.0 ? 1.0e-3 : 1.0e-8;
+            }
+        }
+        if (std::abs(played[n] - expected) > margin) {
             FAIL("frame " << n << ": " << played[n] << ", not " << expected);
         }
     }
@@ -238,7 +245,7 @@ TEST_CASE("Going elsewhere on the Timeline is no step, and a Lane counts while i
     CHECK(one.values.at(one.index).steady);
     one.at.tick = 40'000;
     const std::vector<double> moved = one.run(500, 16);
-    CHECK(moved.front() == Approx(5.0).margin(4.0 / 96.0 * 1.01));
+    CHECK(moved.front() == Approx(5.0).margin(4.0 / 240.0 * 1.01));
     CHECK(moved[ramp] == Approx(9.0));
     CHECK(moved.back() == Approx(9.0));
 }
@@ -284,7 +291,7 @@ TEST_CASE("The Base Value comes from the hand, the Range mapping, the Lane or th
         one.values.set_lane_counts(one.index, true, 100);
         const std::vector<double> back = one.run(400);
         CHECK(back[99] == Approx(3.0 + (with_offset ? sine(1'099) : 0.0)));
-        CHECK(back[100] < 3.0 + 4.0 / 96.0 * 1.01 + (with_offset ? sine(1'100) : 0.0));
+        CHECK(back[100] < 3.0 + 4.0 / 240.0 * 1.01 + (with_offset ? sine(1'100) : 0.0));
         check(one.run(400), 1'400, [](std::size_t) { return 7.0; });
     }
     SECTION("its Range mapping, which goes before the Lane")
@@ -476,7 +483,7 @@ TEST_CASE("A hand holds what a Lane drives through everything but the end of the
     };
     const auto offset_now = [&] { return sine(played.size() - 1); };
     one.values.take_over(volume, 7.0);
-    go_on(ramp);
+    go_on(ramp + 1); // there on the frame after
     CHECK(played.back() == Approx(7.0 + offset_now()));
     REQUIRE(one.values.base_setting(volume));
     CHECK(*one.values.base_setting(volume) == Approx(7.0));
@@ -597,70 +604,4 @@ TEST_CASE("Against the automation: a volume is taken over in a fade, and held un
     REQUIRE(engine.driven_base(level));
     CHECK(*engine.driven_base(level) < -3.0);
     CHECK(project_document(project) == document);
-}
-
-TEST_CASE("A Lane is the same worked out a few frames or a whole block at a time",
-          "[engine][automation][AUT-3][PERF-8]")
-{
-    // Blocks of 3 frames are too short for stretches to be filled at once.
-    const DestinationRange range = GENERATE(ten, raw);
-    std::minstd_rand random(7);
-    const auto below = [&random](unsigned count) { return static_cast<int>(random() % count); };
-    AutomationPoints points;
-    Tick tick = 0;
-    for (int n = 0; n < 60; ++n) {
-        points.push_back({.tick = tick,
-                          .value = static_cast<double>(below(11)),
-                          .curve = below(3) == 0 ? 0.5 : 0.0,
-                          .hold = below(4) == 0});
-        tick += below(5) == 0 ? 0 : below(2'000); // some at one tick
-    }
-    const auto shared = std::make_shared<const AutomationPoints>(points);
-    AutomationPlayer whole(shared, range);
-    AutomationPlayer parts(shared, range);
-    whole.reserve(100, longest);
-    parts.reserve(100, longest);
-    constexpr double per_frame = 1.37;
-    double at = 0.0;
-    for (int block = 0; block < 400; ++block) {
-        if (below(25) == 0) {
-            at = below(40'000); // a locate
-        }
-        const bool plays = below(20) != 0;
-        const bool counts = below(6) != 0;
-        const auto from = static_cast<std::size_t>(below(longest));
-        const auto time_at = [&](std::size_t frame) {
-            const double place = at + (plays ? static_cast<double>(frame) * per_frame : 0.0);
-            return ModulationTime{.ticks_per_frame = per_frame,
-                                  .tick = static_cast<Tick>(std::floor(place)),
-                                  .into_tick = place - std::floor(place),
-                                  .playing = plays};
-        };
-        whole.set_counts(counts, from);
-        whole.run(longest, time_at(0), ramp);
-        for (std::size_t n = 0; n < longest; n += 3) {
-            if (n == from / 3 * 3) {
-                parts.set_counts(counts, from - n);
-            } else {
-                parts.set_counts(n < from ? !counts : counts); // as the switch has it
-            }
-            parts.run(3, time_at(n), ramp);
-        }
-        std::size_t wrong = 0;
-        bool flowed = true;
-        for (std::size_t ago = 1; ago <= longest; ++ago) {
-            const auto a = whole.ago(ago);
-            const auto b = parts.ago(ago);
-            wrong += std::abs(a.travel - b.travel) > 1.0e-9 || a.counts != b.counts
-                     || a.jumps != b.jumps;
-            flowed = flowed && b.counts && !b.jumps;
-        }
-        INFO("block " << block << " at " << at);
-        REQUIRE(wrong == 0);
-        REQUIRE(whole.flowed_for(longest) == flowed);
-        if (whole.stood_for(longest)) {
-            CHECK(parts.stood_for(longest));
-        }
-        at += plays ? static_cast<double>(longest) * per_frame : 0.0;
-    }
 }
