@@ -88,9 +88,11 @@ add_executable(evenflow_tests
     app/loop_takes_test.cpp
     app/record_model_test.cpp
     app/input_model_test.cpp
+    app/kept_model_test.cpp
     app/count_in_test.cpp
     app/record_notes_test.cpp
     app/record_sound_test.cpp
+    app/slot_notes_test.cpp
     app/slot_recording_test.cpp
     app/recording_survives_test.cpp
     app/tempo_model_test.cpp
@@ -244,6 +246,7 @@ add_executable(evenflow_tests
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
+    engine/sound_memory_test.cpp
     engine/takes_test.cpp
     engine/timeline_edit_test.cpp
     engine/recording_moves_test.cpp
@@ -252,6 +255,7 @@ add_executable(evenflow_tests
     engine/timeline_fade_test.cpp
     engine/timeline_export_test.cpp
     engine/consolidate_test.cpp
+    engine/controller_curve_test.cpp
     engine/whole_document_test.cpp
     engine/timeline_project_test.cpp
     engine/project_test.cpp

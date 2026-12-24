@@ -48,14 +48,14 @@ std::string name_for(const engine::Track& track)
 SlotRecorder::SlotRecorder(ProjectEditor& editor, engine::Engine& engine, RecordModel& record)
     : editor_(editor), engine_(engine), record_(record)
 {
-    record_.set_hearer([this](const engine::RecordedEvent& event) { hear(event); });
+    record_.add_hearer(this, [this](const engine::RecordedEvent& event) { hear(event); });
     // Record hears of what the clip plays once there is one (GRID-79).
     record_.set_clips_to_come([this](engine::ClipId clip) { return is_to_come(clip); });
 }
 
 SlotRecorder::~SlotRecorder()
 {
-    record_.set_hearer({});
+    record_.remove_hearer(this);
     record_.set_clips_to_come({});
     for (Item& item : items_) {
         item.recording->in_project = true; // no graph is to play it any more
@@ -334,6 +334,9 @@ bool SlotRecorder::is_to_come(engine::ClipId clip) const noexcept
 
 void SlotRecorder::hear(const engine::RecordedEvent& event)
 {
+    if (event.kind != engine::RecordedEvent::Kind::midi) {
+        return;
+    }
     constexpr std::uint64_t remembered = 60; // seconds
     while (!lately_.empty()
            && lately_.front().frame + remembered * engine_.device_rate() < event.frame) {
@@ -407,9 +410,11 @@ void SlotRecorder::poll()
             item.keys = item.notes->keys_moved();
             auto played = item.notes->notes_so_far(std::max<engine::Tick>(
                 item.recording->length(), 1));
-            engine_.set_slot_notes(*item.recording, played.empty()
-                                                        ? std::vector<engine::MidiNote>{}
-                                                        : std::move(played.front().notes));
+            if (played.empty()) {
+                played.emplace_back();
+            }
+            engine_.set_slot_notes(*item.recording, std::move(played.front().notes),
+                                   std::move(played.front().controllers));
         }
     }
     write_ready(true);
@@ -521,6 +526,7 @@ std::optional<engine::AnyClip> SlotRecorder::clip_of(const Item& item,
         std::vector<engine::RecordedNotes> played = item.notes->notes_so_far(length);
         if (!played.empty()) {
             clip.notes = std::move(played.front().notes);
+            clip.controllers = std::move(played.front().controllers);
         }
     }
     return clip;

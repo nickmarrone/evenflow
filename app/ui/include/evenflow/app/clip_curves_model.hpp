@@ -6,6 +6,7 @@
 #include <evenflow/app/project_session.hpp>
 
 #include <evenflow/engine/automation.hpp>
+#include <evenflow/engine/controller_curve.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/stretch.hpp>
@@ -23,14 +24,17 @@ namespace evenflow::app {
 
 // The curves of the clip that is selected (UI-129): its Clip Automation, in a Slot, and what it
 // has for each Clip Modulation Source of its track. One of them shows; which one stays as other
-// clips are selected, as far as they can have it.
+// clips are selected, as far as they can have it. Under the notes of a MIDI clip there are its
+// controllers and the velocities to choose from too (UI-150).
 //
 // UI thread only. What it is given must outlive it.
 class ClipCurvesModel {
 public:
     using Tick = engine::Tick;
     using Target = ClipModel::Target;
-    using Curve = std::variant<engine::ModulationDestination, engine::ModulatorId>;
+    using Curve = std::variant<engine::ModulationDestination, engine::ModulatorId,
+                               engine::MidiController>;
+    enum class Below : std::uint8_t { velocities, controller, curve };
 
     ClipCurvesModel(ProjectSession& session, LanesModel& lanes);
 
@@ -46,6 +50,8 @@ public:
         Target target;
         bool on_timeline = false;     // where there is no Clip Automation (CLA-5)
         bool can_add_source = false; // the track has room for one more
+        // Under notes, which of these shows; the items are those of it.
+        std::optional<Below> below;
         std::vector<Item> items;
         std::optional<std::size_t> chosen; // none shows
         // Of the one chosen.
@@ -67,6 +73,8 @@ public:
 
     // None shows none, until another is chosen.
     void choose(std::optional<Curve> curve);
+    // Under the notes of a MIDI clip: the curve that was chosen there last, if there is one.
+    void choose_below(Below below);
     // The parameters that the clip can have Clip Automation for; those that it has are
     // `automated`, and the one that shows is `open`. None for a clip on the Timeline.
     [[nodiscard]] std::vector<LanesModel::Offer> offers() const;
@@ -105,14 +113,21 @@ public:
     [[nodiscard]] std::optional<Waveform> waveform(const Target& target) const;
 
 private:
-    [[nodiscard]] View view_with(const std::optional<Curve>& wanted) const;
+    // With `own_tab`, a Source shows whatever is chosen under the notes.
+    [[nodiscard]] View view_with(const std::optional<Curve>& wanted, bool own_tab = false) const;
     [[nodiscard]] std::optional<engine::ClipPlace> selected() const;
 
     ProjectSession& session_;
     LanesModel& lanes_;
-    std::optional<Curve> chosen_;
+    [[nodiscard]] Below below(const engine::MidiClip& clip) const;
+    // How far the pitch and gate device of the clip's track bends, in semitones.
+    [[nodiscard]] std::optional<double> bend_range() const;
+
+    std::optional<Curve> chosen_; // not a controller
     std::uint64_t chosen_in_ = 0; // the Project that it is of
     bool none_ = false;
+    std::optional<Below> below_;
+    engine::MidiController controller_{};
 };
 
 } // namespace evenflow::app

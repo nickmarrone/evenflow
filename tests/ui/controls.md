@@ -53,6 +53,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
+| `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
@@ -106,6 +107,7 @@ says "None:" and why.
 | --- | --- |
 | `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards; Inputs are armed and recorded, and their clips grow in the Timeline |
 | `Record settings`, the arrow beside it | Inputs are armed and recorded, and their clips grow in the Timeline |
+| `Keep what was played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
@@ -143,6 +145,7 @@ says "None:" and why.
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |
 | The record control of an empty Slot of an armed track; `Record`, `Cancel recording`, `End recording`, `Then stop` in its menu; `Record Scene` in a Scene's | Slots are recorded from their control, the keys and the menus |
+| The control at the right of a MIDI clip's Slot on an armed track, and `Add notes` in its menu | Notes are added to the clip of a Slot from its control and its menu |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | A clip's launch mode decides what holding and pressing its launch controls does |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |
@@ -425,6 +428,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
+| `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <Source>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 
@@ -549,6 +553,7 @@ says "None:" and why.
 | Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
+| `Memory for Keep what was played`, `Memory taken` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Round trip time`, `Correction`, `Measure round trip...` | The latency is corrected, and the round trip measured |
 
 ## Measure round trip (`round_trip_window`)

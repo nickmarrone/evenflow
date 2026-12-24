@@ -12,6 +12,9 @@
 // well as in colour (UI-62).
 namespace evenflow::app::parts {
 
+// The control Add notes at the right of a Slot (GRID-76).
+inline constexpr int add_notes_width = 25;
+
 // Solid only while it plays, dashed while it waits. Large in Perform (UI-100): the name 22
 // points high, and the signs under it.
 void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel::SlotView& slot,

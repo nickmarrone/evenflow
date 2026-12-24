@@ -89,6 +89,21 @@ public:
     // Begins a file for what the track takes in; none if that is nothing, or not now, or there
     // is no memory left, which take_result() then says.
     [[nodiscard]] std::optional<NewSound> begin_sound(engine::TrackId track);
+    // A name in the media folder that no file has, as stored in the Project.
+    [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
+    [[nodiscard]] std::uint64_t round_trip(const std::vector<std::uint32_t>& hardware) const
+    {
+        return round_trip_ && !hardware.empty() ? round_trip_(hardware) : 0;
+    }
+    // A sound that was recorded, of which `part` is a clip.
+    struct RecordedClip {
+        std::filesystem::path stored{};
+        std::shared_ptr<const engine::AudioData> audio{};
+        engine::RecordedPart part{};
+    };
+    // Puts them on the Timelines, and into take rows with what gives way to them (TAKE-1).
+    void place(engine::Project& project, std::vector<RecordedClip> clips,
+               engine::Recording::Written& written) const;
     // Nothing came of it: its file goes once it is finished.
     void drop_sound(std::shared_ptr<engine::RecordedSound> sound)
     {
@@ -100,10 +115,14 @@ public:
     {
         return engine_.notes_late(output_latency_ ? output_latency_() : 0);
     }
-    // Hears what armed MIDI Tracks take, recorded or not.
-    void set_hearer(std::function<void(const engine::RecordedEvent&)> hearer)
+    // Hears what armed MIDI Tracks take, recorded or not, and where their clips are.
+    void add_hearer(const void* whose, std::function<void(const engine::RecordedEvent&)> hearer)
     {
-        hearer_ = std::move(hearer);
+        hearers_.emplace_back(whose, std::move(hearer));
+    }
+    void remove_hearer(const void* whose)
+    {
+        std::erase_if(hearers_, [whose](const auto& each) { return each.first == whose; });
     }
     // Says of a clip that the engine plays whether it is still to come into the Project. Until
     // it is there, what is told from then on waits.
@@ -244,7 +263,6 @@ private:
     // Adds the files of those to `files`.
     void list(const engine::Recording& recording, const std::vector<Take>& takes,
               engine::Tick until, std::vector<engine::ListedRecording>& files) const;
-    [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
     [[nodiscard]] engine::DestinationSurroundings around() const
     {
         return around_ ? around_() : engine::DestinationSurroundings{};
@@ -281,7 +299,8 @@ private:
     std::vector<engine::ListedRecording> written_files_;
     std::uint64_t written_ = 0;
     std::optional<Result> result_;
-    std::function<void(const engine::RecordedEvent&)> hearer_;
+    std::vector<std::pair<const void*, std::function<void(const engine::RecordedEvent&)>>>
+        hearers_;
     std::function<bool(engine::ClipId)> to_come_;
     std::deque<engine::RecordedEvent> held_; // from the first that waits for a clip on
     std::vector<std::weak_ptr<engine::RecordedSound>> begun_; // which have their files

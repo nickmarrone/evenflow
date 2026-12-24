@@ -1111,14 +1111,22 @@ void ClipView::resized()
 
     auto right = area.reduced(padding - 4, 6);
     // The curve is under the picture and has less of the height than that.
-    const int curve = curves_.shows_curve()
-                          ? std::clamp(right.getHeight() * 3 / 10, ClipCurves::least_curve, 120)
-                          : 0;
-    curves_.setBounds(view_.shown && !view_.offline
-                          ? right.removeFromBottom(ClipCurves::row_height + curve)
-                          : juce::Rectangle<int>());
+    const int part = std::clamp(right.getHeight() * 3 / 10, ClipCurves::least_curve, 120);
+    const int curve = curves_.shows_curve() ? part : 0;
+    const bool velocities = midi && curves_.shows_velocities();
+    if (velocities) {
+        // The editor has them, under the row that says so.
+        curves_.setBounds(right.withTop(right.getBottom() - part - ClipCurves::row_height)
+                              .withHeight(ClipCurves::row_height));
+        editor_.set_under(ClipCurves::row_height, part);
+    } else {
+        curves_.setBounds(view_.shown && !view_.offline
+                              ? right.removeFromBottom(ClipCurves::row_height + curve)
+                              : juce::Rectangle<int>());
+        editor_.set_under(0, 0);
+    }
     curves_.set_curve_left(midi ? NoteEditorView::keyboard_width : 0);
-    if (!curves_.getBounds().isEmpty()) {
+    if (!velocities && !curves_.getBounds().isEmpty()) {
         right.removeFromBottom(4);
     }
     editor_.setBounds(midi ? right : juce::Rectangle<int>());

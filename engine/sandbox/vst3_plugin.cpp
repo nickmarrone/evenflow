@@ -2,6 +2,7 @@
 
 #include "vst3_plugin.hpp"
 
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/path_text.hpp>
 
 #include <pluginterfaces/base/funknown.h>
@@ -13,6 +14,7 @@
 #include <pluginterfaces/vst/ivsteditcontroller.h>
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstmessage.h>
+#include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/ivstprocesscontext.h>
 #include <pluginterfaces/vst/vstspeaker.h>
@@ -246,10 +248,12 @@ private:
 class ComponentHandler final : public vst::IComponentHandler {
 public:
     ComponentHandler(std::function<void(PluginEdit::Kind, vst::ParamID, double)> edited,
-                     std::function<void()> latency_changed, std::function<void()> values_changed)
+                     std::function<void()> latency_changed, std::function<void()> values_changed,
+                     std::function<void()> controllers_changed)
         : edited_(std::move(edited)),
           latency_changed_(std::move(latency_changed)),
-          values_changed_(std::move(values_changed))
+          values_changed_(std::move(values_changed)),
+          controllers_changed_(std::move(controllers_changed))
     {
     }
     ComponentHandler(const ComponentHandler&) = delete;
@@ -273,7 +277,9 @@ public:
     }
     tresult PLUGIN_API restartComponent(int32 flags) override
     {
-        if ((flags & (vst::kLatencyChanged | vst::kParamValuesChanged)) == 0) {
+        if ((flags
+             & (vst::kLatencyChanged | vst::kParamValuesChanged | vst::kMidiCCAssignmentChanged))
+            == 0) {
             return Steinberg::kNotImplemented;
         }
         if ((flags & vst::kLatencyChanged) != 0) {
@@ -281,6 +287,9 @@ public:
         }
         if ((flags & vst::kParamValuesChanged) != 0) {
             values_changed_();
+        }
+        if ((flags & vst::kMidiCCAssignmentChanged) != 0) {
+            controllers_changed_();
         }
         return kResultOk;
     }
@@ -299,6 +308,7 @@ private:
     std::function<void(PluginEdit::Kind, vst::ParamID, double)> edited_;
     std::function<void()> latency_changed_;
     std::function<void()> values_changed_;
+    std::function<void()> controllers_changed_;
 };
 
 // What its editor's view is in: it may resize that, and on Linux has its timers and
@@ -825,6 +835,55 @@ private:
 
         set_up_buses();
         list_parameter_slots();
+        map_controllers();
+    }
+
+    // Main thread: which parameter each controller on each channel moves (MID-41), for the
+    // format has no other way for them; and which one picks a program.
+    void map_controllers()
+    {
+        const Steinberg::FUnknownPtr<vst::IMidiMapping> mapping(controller_);
+        for (std::size_t n = 0; n < controlled_.size(); ++n) {
+            vst::ParamID id = vst::kNoParamId;
+            const bool mapped =
+                mapping != nullptr
+                && mapping->getMidiControllerAssignment(
+                       0, static_cast<Steinberg::int16>(n / controllers),
+                       static_cast<vst::CtrlNumber>(n % controllers), id)
+                       == kResultTrue;
+            controlled_[n].store(mapped ? id : vst::kNoParamId, std::memory_order_relaxed);
+        }
+    }
+
+    struct Moved {
+        const ParameterSlot* slot = nullptr;
+        double normalized = 0.0;
+    };
+    // Audio thread: what such a message does, if anything.
+    [[nodiscard]] Moved moved_by(const PluginEvent& event) const noexcept
+    {
+        const engine::MidiMessage message{event.midi[0], event.midi[1], event.midi[2]};
+        if (event.kind != PluginEvent::Kind::midi || !message.is_controller()) {
+            return {};
+        }
+        if (message.is_program_change()) {
+            const ParameterSlot* const slot = parameter(program_parameter_);
+            return {slot, slot != nullptr && slot->steps > 0
+                              ? std::min(1.0, static_cast<double>(message.data1) / slot->steps)
+                              : message.data1 / 127.0};
+        }
+        std::size_t controller = message.data1;
+        double value = message.data2 / 127.0;
+        if (message.is_channel_pressure()) {
+            controller = vst::kAfterTouch;
+            value = message.data1 / 127.0;
+        } else if (message.is_pitch_bend()) {
+            controller = vst::kPitchBend;
+            value = 0.5 + 0.5 * message.bend();
+        }
+        const vst::ParamID id = controlled_[message.channel() * controllers + controller].load(
+            std::memory_order_relaxed);
+        return {id != vst::kNoParamId ? parameter(id) : nullptr, value};
     }
 
     // Stereo main buses where the plugin takes them. The other outputs are on too, as a
@@ -892,6 +951,10 @@ private:
                 vst::ParameterInfo info{};
                 if (controller_->getParameterInfo(n, info) == kResultOk) {
                     parameters_.push_back({info.id, std::max(info.stepCount, 0)});
+                    if ((info.flags & vst::ParameterInfo::kIsProgramChange) != 0
+                        && program_parameter_ == vst::kNoParamId) {
+                        program_parameter_ = info.id;
+                    }
                 }
             }
         }
@@ -1020,6 +1083,8 @@ private:
             const PluginEvent& event = events[order_[n]];
             if (event.kind == PluginEvent::Kind::param_value && parameter(event.id) != nullptr) {
                 (void)changes_.count_point(event.id);
+            } else if (const Moved moved = moved_by(event); moved.slot != nullptr) {
+                (void)changes_.count_point(moved.slot->id);
             }
         }
         changes_.lay_out();
@@ -1044,7 +1109,12 @@ private:
                          static_cast<float>(event.value), event.port);
                 break;
             case PluginEvent::Kind::midi:
-                add_midi_note(offset, event);
+                if (const Moved moved = moved_by(event); moved.slot != nullptr) {
+                    changes_.add_point(moved.slot->id, offset, moved.normalized);
+                    tell_later(*moved.slot, moved.normalized);
+                } else {
+                    add_midi_note(offset, event);
+                }
                 break;
             case PluginEvent::Kind::param_value:
                 if (const ParameterSlot* slot = parameter(event.id); slot != nullptr) {
@@ -1146,7 +1216,12 @@ private:
     ComponentHandler handler_{
         [this](PluginEdit::Kind kind, vst::ParamID id, double value) { edited(kind, id, value); },
         [this] { request_restart(); },
-        [this] { values_changed_.store(true, std::memory_order_release); }};
+        [this] { values_changed_.store(true, std::memory_order_release); },
+        [this] {
+            if (std::this_thread::get_id() == main_thread_) { // the only one it may say so on
+                map_controllers();
+            }
+        }};
     PlugFrame frame_{work()};
     IPtr<vst::IComponent> component_;
     IPtr<vst::IAudioProcessor> processor_;
@@ -1187,6 +1262,10 @@ private:
 
     // Sorted by id.
     std::vector<ParameterSlot> parameters_;
+    // By channel, then controller: the control changes, pressure and pitch bend.
+    static constexpr std::size_t controllers = vst::kCountCtrlNumber;
+    std::array<std::atomic<vst::ParamID>, 16 * controllers> controlled_{};
+    vst::ParamID program_parameter_ = vst::kNoParamId;
     std::unique_ptr<std::atomic<double>[]> sent_;
     std::unique_ptr<std::atomic<bool>[]> sent_changed_;
     // The other way: what the user set in the editor, for the plugin.

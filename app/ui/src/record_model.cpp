@@ -231,7 +231,7 @@ std::optional<RecordModel::NewSound> RecordModel::begin_sound(engine::TrackId tr
     }
     std::erase_if(begun_, [](const auto& each) { return each.expired(); });
     begun_.push_back(made.sound);
-    made.round_trip = round_trip_ && !made.hardware.empty() ? round_trip_(made.hardware) : 0;
+    made.round_trip = round_trip(made.hardware);
     return made;
 }
 
@@ -341,10 +341,16 @@ void RecordModel::drain()
 {
     constexpr std::uint64_t remembered = 60; // seconds
     while (const auto event = engine_.take_recorded()) {
+        if (event->kept || event->kind == engine::RecordedEvent::Kind::clip_place) {
+            for (const auto& [whose, hears] : hearers_) {
+                hears(*event);
+            }
+            continue;
+        }
         if (event->kind == engine::RecordedEvent::Kind::midi) {
             hear(*event);
-            if (hearer_) {
-                hearer_(*event);
+            for (const auto& [whose, hears] : hearers_) {
+                hears(*event);
             }
             // The one that has ended takes what was played to its end.
             for (Closing& closing : closing_) {
@@ -752,7 +758,7 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
                               const std::vector<Take>& takes, engine::Tick until,
                               engine::Recording::Written& written) const
 {
-    std::vector<std::pair<const Take*, engine::RecordedPart>> parts;
+    std::vector<RecordedClip> clips;
     for (const Take& take : takes) {
         if (std::ranges::none_of(project.tracks(), [&](const engine::Track& track) {
                 return track.id == take.track;
@@ -763,17 +769,23 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
             take.audio ? take.audio->frames() : take.sound->readable();
         for (engine::RecordedPart& part :
              recording.parts_of(take.number, take.late, take.sample_rate, frames, until)) {
-            parts.emplace_back(&take, std::move(part));
+            clips.push_back({take.stored, take.audio, std::move(part)});
         }
     }
+    place(project, std::move(clips), written);
+}
+
+void RecordModel::place(engine::Project& project, std::vector<RecordedClip> clips,
+                        engine::Recording::Written& written) const
+{
     // All that gives way first, so that what is recorded lies above it in one row.
-    for (const auto& [take, part] : parts) {
+    for (const auto& [stored, audio, part] : clips) {
         if (!part.beside && !part.broken_off) {
             project.keep_as_takes(part.track, part.from, part.until);
         }
     }
-    for (auto& [take, part] : parts) {
-        engine::TimelineClip placed = project.recorded_clip(take->stored, take->audio);
+    for (auto& [stored, audio, part] : clips) {
+        engine::TimelineClip placed = project.recorded_clip(stored, audio);
         engine::AudioClip& clip = *placed.clip.audio();
         clip.stretch = true;
         clip.stretch_mode = stretch_mode_;

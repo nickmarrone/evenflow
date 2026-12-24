@@ -240,22 +240,27 @@ void ProjectSession::poll_recordings()
 {
     recorder_->poll();
     slots_->poll();
+    slot_notes_->poll();
+    kept_->poll();
 }
 
 void ProjectSession::finish_recordings()
 {
-    slots_->finish(); // first: Record waits for its clips
+    kept_->finish();
+    slot_notes_->finish();
+    slots_->finish(); // before that: Record waits for its clips
     recorder_->finish();
 }
 
 std::optional<engine::Project> ProjectSession::recorded_so_far() const
 {
     std::optional<engine::Project> so_far = recorder_->project_so_far();
-    if (slots_->busy()) {
+    if (slots_->busy() || slot_notes_->busy()) {
         if (!so_far) {
             so_far = *project_;
         }
         slots_->put_so_far(*so_far);
+        slot_notes_->put_so_far(*so_far);
     }
     return so_far;
 }
@@ -450,9 +455,10 @@ void ProjectSession::watch_for_autosave()
 void ProjectSession::poll_autosave()
 {
     const engine::Autosaver::Time now = clock_();
-    const bool busy = recorder_->busy() || slots_->busy();
+    const bool busy = recorder_->busy() || slots_->busy() || slot_notes_->busy() || kept_->busy();
     // Also one that was over before anyone looked.
-    const std::uint64_t written = recorder_->written() + slots_->written();
+    const std::uint64_t written = recorder_->written() + slots_->written() + slot_notes_->written()
+                                  + kept_->written();
     const bool ended = std::exchange(recordings_seen_, written) != written;
     if ((busy || ended) && !autosaves_) {
         // From now on there is something that cannot be made again (REC-28).
@@ -526,6 +532,8 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     inputs_.reset();
     mixer_.reset();
     grid_.reset();
+    kept_.reset();
+    slot_notes_.reset();
     slots_.reset();
     recorder_.reset();
     engine_.set_recording(false);
@@ -552,8 +560,11 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     recorder_->set_default_stretch_mode(default_stretch_mode_);
     slots_ = std::make_unique<SlotRecorder>(*editor_, engine_, *recorder_);
     slots_->set_default_stretch_mode(default_stretch_mode_);
+    slot_notes_ = std::make_unique<SlotNotes>(*editor_, engine_, *recorder_);
+    kept_ = std::make_unique<KeptModel>(*editor_, engine_, *recorder_);
+    kept_->set_minutes(kept_minutes_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
-    grid_->set_slot_recorder(slots_.get());
+    grid_->set_slot_recorder(slots_.get(), slot_notes_.get());
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
     grid_->set_selects_next_scene(selects_next_scene_);

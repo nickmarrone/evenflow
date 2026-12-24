@@ -26,9 +26,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | LAT-10 | Not built yet: #495 |
 | LAT-11 | Not built yet: #495 |
 | SYNC-16 | Not built yet: #495 |
-| MID-41 | Not built yet: #491 |
-| MID-42 | Not built yet: #491 |
-| CV-34 | Not built yet: #491 |
+| MID-41 | `engine/live_midi_input_test.cpp`; `plugins/instrument_playback_test.cpp` |
+| MID-42 | `engine/pitch_gate_output_test.cpp`; `plugins/instrument_playback_test.cpp` |
+| CV-34 | `engine/pitch_gate_output_test.cpp` |
 
 ## Recording
 
@@ -51,16 +51,16 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-73 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | GRID-74 | `app/slot_recording_test.cpp` |
 | GRID-75 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
-| GRID-76 | Not built yet: #490 |
+| GRID-76 | `app/slot_notes_test.cpp`; `ui/recording_test.cpp` |
 | GRID-77 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | GRID-78 | `app/slot_recording_test.cpp` |
 | GRID-79 | `app/slot_recording_test.cpp` |
 | REC-23 | `app/record_notes_test.cpp` |
 | REC-24 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
 | REC-25 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
-| MID-43 | Not built yet: #492 |
-| MID-44 | Not built yet: #492 |
-| MID-45 | Not built yet: #492 |
+| MID-43 | `engine/controller_curve_test.cpp`; `app/record_notes_test.cpp`; `app/clip_curves_model_test.cpp` |
+| MID-44 | `engine/controller_curve_test.cpp`; `engine/pitch_gate_output_test.cpp` |
+| MID-45 | `engine/controller_curve_test.cpp` |
 | REC-26 | `engine/sound_recorder_test.cpp`; `app/record_sound_test.cpp` |
 | REC-27 | `app/record_sound_test.cpp` |
 | REC-28 | `app/recording_survives_test.cpp`; `app/recording_killed_test.cpp`; `ui/recording_test.cpp` |
@@ -73,8 +73,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
-| REC-38 | Not built yet: #493 |
-| REC-39 | Not built yet: #493 |
+| REC-38 | `engine/sound_memory_test.cpp`; `app/kept_model_test.cpp`; `app/app_preferences_test.cpp`; `ui/recording_test.cpp` |
+| REC-39 | `engine/sound_memory_test.cpp`; `app/kept_model_test.cpp`; `ui/recording_test.cpp` |
 
 ## Takes
 
@@ -196,12 +196,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
 | UI-143 | `ui/recording_test.cpp` |
 | UI-144 | `app/input_model_test.cpp`; `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
-| UI-145 | Not built yet: #493 |
+| UI-145 | `ui/recording_test.cpp`; `ui/transport_bar_test.cpp` |
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | Not built yet: #501 |
-| UI-150 | Not built yet: #492 |
+| UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
 | UI-151 | Not built yet: #505 |
 | UI-152 | Not built yet: #498 |
 | UI-153 | Not built yet: #511 |

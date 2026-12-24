@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -242,8 +243,9 @@ TEST_CASE("Velocities are dragged, typed and changed together", "[ui][MID-20][MI
     app.press("escape");
     CHECK_FALSE(app.part(velocity).enabled);
 
-    // The lane is 44 pixels high, so a pixel is worth about 3.
-    app.drag(in_editor("velocity:C4 at 0.00"), 0, 10);
+    // From 100 down by about 30, however high the lane is.
+    const int height = app.part(in_editor("lane:Velocities")).height;
+    app.drag(in_editor("velocity:C4 at 0.00"), 0, height * 30 / 127);
     app.wait_until(c, "is softer", [](const Part& part) {
         return part.value.starts_with("7") || part.value.starts_with("6");
     });
@@ -359,6 +361,7 @@ TEST_CASE("A clip's curve is under its notes, and stays there as they are zoomed
     add_note(app, "C4", 1.1);
     const Path note = in_editor("note:C4 at 1.00");
     app.wait_for(note);
+    app.click({"component:Clip", "Curve below the notes"});
     app.click({"component:Clip", "+ Clip Automation"});
     app.pick({"Pan"});
     const Path curve{"component:Clip", "Points: Pan"};
@@ -381,4 +384,37 @@ TEST_CASE("A clip's curve is under its notes, and stays there as they are zoomed
     app.scroll(notes, 1, "ctrl");
     app.wait_until(note, "is elsewhere", [&](const Part&) { return over() != before; });
     app.wait_until("the point is still under the note", together);
+}
+
+TEST_CASE("The velocities, a controller or a curve show below the notes", "[ui][UI-150][MID-43]")
+{
+    AppWindow app;
+    make_clip(app);
+    add_note(app, "C4", 1.1);
+    app.wait_for(in_editor("lane:Velocities"));
+    app.click({"component:Clip", "Controller below the notes"});
+    app.wait_gone(in_editor("lane:Velocities"));
+    const Path which{"component:Clip", "choice:Which controller"};
+    app.wait_value(which, "Pitch bend");
+    const Path bend{"component:Clip", "Points: Pitch bend"};
+    app.wait_for(bend);
+    const Part area = app.part(bend);
+    app.double_click_at(bend, {app.part(in_editor("note:C4 at 1.00")).x - area.x, 6});
+    app.wait_for({"component:Clip", "Points: Pitch bend", "point:1.2"});
+    const auto folder = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
+    std::filesystem::create_directories(folder);
+    app.save_picture(folder / "controller-below-the-notes.png");
+    app.choose(which, "CC 1: Modulation wheel (not drawn yet)");
+    app.wait_for({"component:Clip", "Points: CC 1: Modulation wheel"});
+    app.choose(which, "Pitch bend");
+    app.wait_for({"component:Clip", "Points: Pitch bend", "point:1.2"});
+    app.press("ctrl+z");
+    app.wait_gone({"component:Clip", "Points: Pitch bend", "point:1.2"});
+
+    app.click({"component:Clip", "Curve below the notes"});
+    app.wait_for({"component:Clip", "+ Clip Automation"});
+    app.wait_gone(bend);
+    app.click({"component:Clip", "Velocities below the notes"});
+    app.wait_for(in_editor("lane:Velocities"));
+    app.wait_gone({"component:Clip", "+ Clip Automation"});
 }

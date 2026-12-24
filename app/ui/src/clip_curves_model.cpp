@@ -22,6 +22,16 @@ using engine::Tick;
 namespace {
 
 constexpr Tick quarter = engine::ticks_per_quarter_note;
+
+// How much of its range a pitch bend at that step has, from -1 to 1, and back.
+double bend_part(double step)
+{
+    return step < 0.0 ? step / 8192.0 : step / 8191.0;
+}
+double bend_step(double part)
+{
+    return std::round(part < 0.0 ? part * 8192.0 : part * 8191.0);
+}
 const char* const clip_gone = "That clip is no longer in the Project.";
 
 ControlModel percent()
@@ -41,6 +51,60 @@ void with_curves(const engine::ClipPlace& place, const With& with)
     }
 }
 
+struct Named {
+    std::uint8_t number = 0;
+    const char* name = "";
+};
+// Those that keyboards have, before all the others.
+constexpr Named known[] = {{1, "Modulation wheel"}, {2, "Breath"}, {4, "Foot pedal"},
+                           {7, "Volume"},           {10, "Pan"},   {11, "Expression"},
+                           {64, "Sustain pedal"}};
+
+std::string name_of(const engine::MidiController& controller)
+{
+    using Kind = engine::MidiController::Kind;
+    if (controller.kind == Kind::pitch_bend) {
+        return "Pitch bend";
+    }
+    if (controller.kind == Kind::channel_pressure) {
+        return "Pressure";
+    }
+    const std::string number = "CC " + std::to_string(controller.number);
+    const auto* const found = std::ranges::find(known, controller.number, &Named::number);
+    return found != std::ranges::end(known) ? number + ": " + found->name : number;
+}
+
+// Each, in the order they are offered.
+std::vector<engine::MidiController> all_controllers()
+{
+    using Kind = engine::MidiController::Kind;
+    std::vector<engine::MidiController> all{{.kind = Kind::pitch_bend},
+                                            {.kind = Kind::channel_pressure}};
+    for (const Named& each : known) {
+        all.push_back({.kind = Kind::control_change, .number = each.number});
+    }
+    for (int number = 0; number <= engine::MidiController::max_number; ++number) {
+        const engine::MidiController one{.kind = Kind::control_change,
+                                         .number = static_cast<std::uint8_t>(number)};
+        if (std::ranges::find(all, one) == all.end()) {
+            all.push_back(one);
+        }
+    }
+    return all;
+}
+
+ControlModel whole(const engine::DestinationRange& range)
+{
+    return ControlModel({.min = range.min, .max = range.max, .default_value = 0.0, .unit = "",
+                         .decimals = 0});
+}
+
+ControlModel semitones(double range)
+{
+    return ControlModel({.min = -range, .max = range, .default_value = 0.0, .unit = "semitones",
+                         .decimals = 2});
+}
+
 // Of a curve whose places are in seconds.
 constexpr auto in_second = static_cast<std::uint32_t>(ClipAutomation::ticks_per_second);
 
@@ -57,6 +121,26 @@ std::optional<engine::ClipPlace> ClipCurvesModel::selected() const
     return clip ? session_.project().find_clip(*clip) : std::nullopt;
 }
 
+ClipCurvesModel::Below ClipCurvesModel::below(const engine::MidiClip& clip) const
+{
+    if (below_ && chosen_in_ == session_.generation()) {
+        return *below_;
+    }
+    return clip.automation.empty() && clip.curves.empty() ? Below::velocities : Below::curve;
+}
+
+std::optional<double> ClipCurvesModel::bend_range() const
+{
+    const auto place = selected();
+    if (!place) {
+        return std::nullopt;
+    }
+    const engine::PitchGateDevice* const device =
+        session_.project().track(place->track).pitch_gate();
+    return device != nullptr && device->bend_range > 0.0 ? std::optional(device->bend_range)
+                                                         : std::nullopt;
+}
+
 ClipCurvesModel::View ClipCurvesModel::view() const
 {
     return view_with(chosen_in_ == session_.generation() ? chosen_ : std::nullopt);
@@ -64,14 +148,15 @@ ClipCurvesModel::View ClipCurvesModel::view() const
 
 ClipCurvesModel::View ClipCurvesModel::view_of(ModulatorId source) const
 {
-    View view = view_with(Curve{source});
+    View view = view_with(Curve{source}, true);
     if (!view.chosen || !(view.items[*view.chosen].curve == Curve{source})) {
         return {};
     }
     return view;
 }
 
-ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wanted) const
+ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wanted,
+                                                 bool own_tab) const
 {
     View view;
     const engine::Project& project = session_.project();
@@ -87,33 +172,51 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
         place->basics().time_signature;
     view.signature = own_signature.value_or(project.time_signature());
 
-    const auto name_of = [&](const ModulationDestination& destination) {
+    if (place->midi != nullptr) {
+        view.below = own_tab ? Below::curve : below(*place->midi);
+    }
+    const auto lane_name = [&](const ModulationDestination& destination) {
         const auto lane = lanes_.view(destination);
         if (!lane) {
             return std::string("Not there now");
         }
         return lane->of.empty() ? lane->name : lane->of + ": " + lane->name;
     };
-    with_curves(*place, [&](const auto& automation, const auto& curves) {
-        for (const ClipAutomation& each : automation) {
+    if (view.below == Below::controller) {
+        const std::vector<engine::ControllerCurve>& there = place->midi->controllers;
+        for (const engine::MidiController& each : all_controllers()) {
             view.items.push_back(
-                {each.curve.destination, {}, name_of(each.curve.destination), true});
+                {each, {}, name_of(each),
+                 std::ranges::find(there, each, &engine::ControllerCurve::controller)
+                     != there.end()});
         }
-        // One that was just chosen has no points yet.
-        const auto* const parameter =
-            wanted ? std::get_if<ModulationDestination>(&*wanted) : nullptr;
-        if (parameter != nullptr && !view.on_timeline && project.has(*parameter)
-            && project.track_of(*parameter) == place->track
-            && std::ranges::find(view.items, *wanted, &Item::curve) == view.items.end()) {
-            view.items.push_back({*parameter, {}, name_of(*parameter), false});
-        }
-        for (const ModulatorId source : project.clip_modulation(place->track)) {
-            view.items.push_back(
-                {source, project.tag_of(source), project.modulator(source).name,
-                 std::ranges::find(curves, source, &ClipCurve::source) != curves.end()});
-        }
-    });
-    if (!none_ || (wanted && std::holds_alternative<ModulatorId>(*wanted))) {
+        std::ranges::stable_partition(view.items, &Item::drawn);
+        view.chosen = static_cast<std::size_t>(
+            std::ranges::find(view.items, Curve{controller_}, &Item::curve) - view.items.begin());
+    } else if (view.below != Below::velocities) {
+        with_curves(*place, [&](const auto& automation, const auto& curves) {
+            for (const ClipAutomation& each : automation) {
+                view.items.push_back(
+                    {each.curve.destination, {}, lane_name(each.curve.destination), true});
+            }
+            // One that was just chosen has no points yet.
+            const auto* const parameter =
+                wanted ? std::get_if<ModulationDestination>(&*wanted) : nullptr;
+            if (parameter != nullptr && !view.on_timeline && project.has(*parameter)
+                && project.track_of(*parameter) == place->track
+                && std::ranges::find(view.items, *wanted, &Item::curve) == view.items.end()) {
+                view.items.push_back({*parameter, {}, lane_name(*parameter), false});
+            }
+            for (const ModulatorId source : project.clip_modulation(place->track)) {
+                view.items.push_back(
+                    {source, project.tag_of(source), project.modulator(source).name,
+                     std::ranges::find(curves, source, &ClipCurve::source) != curves.end()});
+            }
+        });
+    }
+    if (view.below == Below::controller) {
+        // It has one, drawn or not.
+    } else if (!none_ || (wanted && std::holds_alternative<ModulatorId>(*wanted))) {
         auto item = wanted ? std::ranges::find(view.items, *wanted, &Item::curve)
                            : view.items.end();
         if (item == view.items.end()) {
@@ -149,6 +252,15 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
         return view;
     }
     const Curve& curve = view.items[*view.chosen].curve;
+    if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
+        view.range = controller->range();
+        const auto found = std::ranges::find(place->midi->controllers, *controller,
+                                             &engine::ControllerCurve::controller);
+        if (found != place->midi->controllers.end()) {
+            view.points = found->points();
+        }
+        return view;
+    }
     with_curves(*place, [&](const auto& automation, const auto& curves) {
         if (const auto* const source = std::get_if<ModulatorId>(&curve)) {
             view.range = ClipCurve::range;
@@ -177,9 +289,39 @@ ClipCurvesModel::View ClipCurvesModel::view_with(const std::optional<Curve>& wan
 
 void ClipCurvesModel::choose(std::optional<Curve> curve)
 {
+    if (chosen_in_ != session_.generation()) {
+        chosen_.reset();
+    }
+    chosen_in_ = session_.generation();
+    if (const auto* const controller =
+            curve ? std::get_if<engine::MidiController>(&*curve) : nullptr) {
+        controller_ = *controller;
+        below_ = Below::controller;
+        return;
+    }
+    below_ = curve ? Below::curve : Below::velocities;
     none_ = !curve;
     chosen_ = std::move(curve);
-    chosen_in_ = session_.generation();
+}
+
+void ClipCurvesModel::choose_below(Below below)
+{
+    if (chosen_in_ != session_.generation()) {
+        chosen_.reset();
+        chosen_in_ = session_.generation();
+    }
+    below_ = below;
+    none_ = none_ && below != Below::curve;
+    const auto place = selected();
+    if (below == Below::controller && place && place->midi != nullptr) {
+        // One that the clip has, if there is one.
+        const std::vector<engine::ControllerCurve>& there = place->midi->controllers;
+        if (!there.empty()
+            && std::ranges::find(there, controller_, &engine::ControllerCurve::controller)
+                   == there.end()) {
+            controller_ = there.front().controller;
+        }
+    }
 }
 
 std::vector<LanesModel::Offer> ClipCurvesModel::offers() const
@@ -229,7 +371,13 @@ std::string ClipCurvesModel::set_points(const Target& target, const Curve& curve
     }
     try {
         return session_.editor().edit(name, [&] {
-            if (const auto* const source = std::get_if<ModulatorId>(&curve)) {
+            if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
+                AutomationPoints whole_steps = points;
+                for (engine::AutomationPoint& point : whole_steps) {
+                    point.value = std::round(point.value);
+                }
+                project.set_controller_curve(target.clip, *controller, std::move(whole_steps));
+            } else if (const auto* const source = std::get_if<ModulatorId>(&curve)) {
                 const auto& all = project.clip_curves(target.clip);
                 const auto old = std::ranges::find(all, *source, &ClipCurve::source);
                 const auto length = old != all.end() ? old->length : std::nullopt;
@@ -266,6 +414,9 @@ std::string ClipCurvesModel::set_length(const Target& target, const Curve& curve
                                            length);
                 }
                 return;
+            }
+            if (std::holds_alternative<engine::MidiController>(curve)) {
+                return; // it has the clip's
             }
             const auto& destination = std::get<ModulationDestination>(curve);
             const auto& all = project.clip_automation(target.clip);
@@ -343,6 +494,13 @@ std::string ClipCurvesModel::text(const Curve& curve, double value) const
     if (const auto* const destination = std::get_if<ModulationDestination>(&curve)) {
         return lanes_.text(*destination, value);
     }
+    if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
+        const auto range = bend_range();
+        if (controller->kind == engine::MidiController::Kind::pitch_bend && range) {
+            return semitones(*range).display(bend_part(value) * *range);
+        }
+        return whole(controller->range()).display(std::round(value));
+    }
     return percent().display(100.0 * value);
 }
 
@@ -350,6 +508,16 @@ std::optional<double> ClipCurvesModel::value(const Curve& curve, std::string_vie
 {
     if (const auto* const destination = std::get_if<ModulationDestination>(&curve)) {
         return lanes_.value(*destination, text);
+    }
+    if (const auto* const controller = std::get_if<engine::MidiController>(&curve)) {
+        const auto range = bend_range();
+        if (controller->kind == engine::MidiController::Kind::pitch_bend && range) {
+            ControlModel typed = semitones(*range);
+            return typed.set_text(text) ? std::optional(bend_step(typed.value() / *range))
+                                        : std::nullopt;
+        }
+        ControlModel typed = whole(controller->range());
+        return typed.set_text(text) ? std::optional(typed.value()) : std::nullopt;
     }
     ControlModel typed = percent();
     return typed.set_text(text) ? std::optional(typed.value() / 100.0) : std::nullopt;

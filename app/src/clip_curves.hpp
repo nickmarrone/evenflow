@@ -10,6 +10,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -18,7 +19,9 @@
 namespace evenflow::app {
 
 // A curve of the selected clip (UI-129): over it a choice of which, the ways to have another,
-// and how long it is; under that its points, which are edited as those of a Lane (CLA-3). Or,
+// and how long it is; under that its points, which are edited as those of a Lane (CLA-3). Under
+// notes a switch says what is below them: velocities, which the note editor shows itself, a
+// controller, or such a curve (UI-150). Or,
 // for the Source tab, only the curve of one Clip Modulation Source.
 class ClipCurves final : public juce::Component, public PaintsParts {
 public:
@@ -44,6 +47,11 @@ public:
     void refresh();
     // Whether there is a curve to give room to.
     [[nodiscard]] bool shows_curve() const { return view_.chosen.has_value(); }
+    // Whether the velocities of the notes have that room instead.
+    [[nodiscard]] bool shows_velocities() const
+    {
+        return view_.below == ClipCurvesModel::Below::velocities;
+    }
     // Where the curve begins, from the left; the row above it has all of the width.
     void set_curve_left(int left);
 
@@ -74,11 +82,17 @@ private:
     ClipCurvesModel& model_;
     std::function<std::optional<Scale>()> find_scale_;
     std::optional<engine::ModulatorId> source_;
+    [[nodiscard]] bool shows_controller() const
+    {
+        return view_.below == ClipCurvesModel::Below::controller;
+    }
+
     ClipCurvesModel::View view_;
     std::optional<Scale> scale_;
     std::optional<PointEditor::Copied> copied_;
     int curve_left_ = 0;
 
+    std::array<juce::TextButton, 3> below_; // in the order of Below
     ChoiceBox which_;
     NamedRow which_row_{"Curve", which_};
     juce::TextButton automation_{"+ Clip Automation"};

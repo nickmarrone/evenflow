@@ -18,6 +18,7 @@
 #include <pluginterfaces/gui/iplugview.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstevents.h>
+#include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/vsttypes.h>
 #include <public.sdk/source/main/pluginfactory.h>
@@ -502,7 +503,12 @@ private:
 #endif
 };
 
-class Controller : public vst::EditController
+#ifdef __GNUC__
+// The SDK's interfaces have no virtual destructor: they are released, not deleted.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-virtual-dtor"
+#endif
+class Controller : public vst::EditController, public vst::IMidiMapping
 {
 public:
     static Steinberg::FUnknown* create(void*)
@@ -523,6 +529,7 @@ public:
             parameters.addParameter(new vst::RangeParameter(
                 title.data(), id, unit.data(), spec.min, spec.max, spec.default_value, spec.steps,
                 vst::ParameterInfo::kCanAutomate
+                    | (id == param_mode ? vst::ParameterInfo::kIsProgramChange : 0)
                     | (spec.hidden ? vst::ParameterInfo::kIsHidden : 0)
                     | (spec.read_only ? vst::ParameterInfo::kIsReadOnly : 0)));
         }
@@ -562,6 +569,26 @@ public:
         return result;
     }
 
+    // On channel 1 the modulation wheel moves the tone, and pitch bend the gain. Pressure does
+    // nothing, nor does any other channel. A program change picks the mode.
+    tresult PLUGIN_API getMidiControllerAssignment(int32 bus, Steinberg::int16 channel,
+                                                   vst::CtrlNumber controller,
+                                                   vst::ParamID& id) SMTG_OVERRIDE
+    {
+        if (bus != 0 || channel != 0
+            || (controller != vst::kCtrlModWheel && controller != vst::kPitchBend)) {
+            return Steinberg::kResultFalse;
+        }
+        id = controller == vst::kPitchBend ? param_gain : param_tone;
+        return Steinberg::kResultTrue;
+    }
+
+    OBJ_METHODS(Controller, vst::EditController)
+    DEFINE_INTERFACES
+        DEF_INTERFACE(vst::IMidiMapping)
+    END_DEFINE_INTERFACES(vst::EditController)
+    REFCOUNT_METHODS(vst::EditController)
+
     Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) SMTG_OVERRIDE
     {
         if (!TestEditor::offered() || std::strcmp(name, vst::ViewType::kEditor) != 0) {
@@ -600,6 +627,9 @@ private:
 
     RecorderLog editor_log_{plugin_spec.clap_id};
 };
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
 }  // namespace
 }  // namespace evenflow::test_plugins

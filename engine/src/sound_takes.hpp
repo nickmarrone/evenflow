@@ -9,6 +9,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/slot_recording.hpp>
+#include <evenflow/engine/sound_memory.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 
@@ -38,6 +39,13 @@ struct SoundTake {
     std::uint64_t late = 0;
     // Or it is recorded into a Slot, which says from which frame of the device to which.
     std::shared_ptr<SlotRecording> slot{};
+    // Or it is remembered, whether anything is recorded or not (REC-38), and has no recorder.
+    std::shared_ptr<SoundMemory> memory{};
+    // Whether it goes by what is recorded into the Timeline.
+    [[nodiscard]] bool goes_by_song() const noexcept EVENFLOW_REALTIME
+    {
+        return slot == nullptr && memory == nullptr;
+    }
 
     // From the UI thread, and back to it.
     std::atomic<bool> stop{false};

@@ -34,6 +34,39 @@ void MidiPlayer::end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW
     }
 }
 
+void MidiPlayer::tell_controllers(const MidiClipNode& clip, Tick place, std::uint32_t frame,
+                                  BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    controlled_to_ = place;
+    if (out.clips_rest()) {
+        told_ = make_none_told(); // it says them anew once it is heard again
+        return;
+    }
+    for (const ControllerCurve& curve : clip.controllers) {
+        const int value = curve.value_at(place);
+        std::int16_t& told = told_[curve.controller.place()];
+        if (told != value) {
+            told = static_cast<std::int16_t>(value);
+            out.control(curve.controller.message(value), frame);
+        }
+    }
+}
+
+void MidiPlayer::rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
+{
+    constexpr MidiController resting[] = {
+        {.kind = MidiController::Kind::pitch_bend},
+        {.kind = MidiController::Kind::channel_pressure},
+        {.kind = MidiController::Kind::control_change, .number = MidiMessage::sustain_pedal}};
+    for (const MidiController& each : resting) {
+        const std::int16_t told = told_[each.place()];
+        if (told != not_told && told != 0) {
+            out.control(each.message(0), frame);
+        }
+    }
+    told_ = make_none_told();
+}
+
 void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32_t frame,
                        BlockNotes& out, Tick into, bool resumes) noexcept EVENFLOW_REALTIME
 {
@@ -48,11 +81,13 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
         since = clip.loop_begin;
     }
     end_all(frame, out);
+    rest_controllers(frame, out);
     playing_ = true;
     clip_ = id;
     anchor_clip_ = from;
     anchor_transport_ = at;
     position_ = from;
+    tell_controllers(clip, from, frame, out); // before its first note
     if (!resumes) {
         return;
     }
@@ -72,6 +107,7 @@ void MidiPlayer::start(ClipId id, const MidiClipNode& clip, Tick at, std::uint32
 void MidiPlayer::stop(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME
 {
     end_all(frame, out);
+    rest_controllers(frame, out);
     playing_ = false;
     position_ = 0;
 }
@@ -92,6 +128,9 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
     Tick cursor = from;
     // Looked up anew, for notes that an edit may have added or moved.
     next_note_ = first_note_from(clip.notes, anchor_clip_ + (cursor - anchor_transport_));
+    // And its controllers, which it may have moved too.
+    tell_controllers(clip, anchor_clip_ + (cursor - anchor_transport_), block.sample_offset(from),
+                     out);
 
     constexpr Tick never = std::numeric_limits<Tick>::max();
     // A loop of one tick in a block of many cannot run for ever.
@@ -109,6 +148,12 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             && clip.notes[next_note_].start < clip.segment_end()) {
             next = std::min(next,
                             anchor_transport_ + (clip.notes[next_note_].start - anchor_clip_));
+        }
+        for (const ControllerCurve& curve : clip.controllers) {
+            const std::optional<Tick> change = curve.next_change(controlled_to_);
+            if (change && *change < clip.segment_end()) {
+                next = std::min(next, anchor_transport_ + (*change - anchor_clip_));
+            }
         }
         next = std::max(next, cursor);
         if (next >= to) {
@@ -136,6 +181,7 @@ void MidiPlayer::render(const TransportBlock& block, Tick from, Tick to, const M
             anchor_transport_ = cursor;
             next_note_ = first_note_from(clip.notes, clip.loop_begin);
         }
+        tell_controllers(clip, anchor_clip_ + (cursor - anchor_transport_), frame, out);
         // Notes that start now.
         while (next_note_ < clip.notes.size()) {
             const MidiNote& note = clip.notes[next_note_];

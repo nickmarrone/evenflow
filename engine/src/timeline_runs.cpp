@@ -47,7 +47,7 @@ bool goes_on(const MidiClip& clip, Tick plays_for, const MidiClip& next)
            && next.start
                   == place_after(clip.start, plays_for, clip.loop, clip.loop_begin(),
                                  clip.loop_end())
-           && clip.notes == next.notes;
+           && clip.notes == next.notes && clip.controllers == next.controllers;
 }
 
 // Whether `next` goes on with the audio of `clip`, with the same settings.

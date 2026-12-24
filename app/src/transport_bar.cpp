@@ -52,6 +52,8 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         }
     };
     addAndMakeVisible(record_menu_);
+    keep_.onClick = [this] { session_.kept().keep(); };
+    addChildComponent(keep_);
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
     stop_.onClick = [this] { (void)transport_.stop(); };
@@ -250,6 +252,7 @@ void TransportBar::show_patch(const Patch& patch)
              &cables_caption_, &cables_of_selected_, &cables_of_all_, &cable_opacity_}) {
         part->setVisible(patch.on);
     }
+    resized();
 }
 
 void TransportBar::show_layout(WindowLayout layout)
@@ -306,17 +309,27 @@ void TransportBar::resized()
     menus_.setBounds(area.removeFromLeft(juce::roundToInt(names)).withSizeKeepingCentre(
         juce::roundToInt(names), 28));
     area.removeFromLeft(4);
-    // Without the number of the metronome's volume, and closer, where there is no room.
-    const bool roomy = getWidth() >= 1400;
+    // Where there is no room for all of it: without the number of the metronome's volume, and
+    // closer; then the signs alone at the right; then without the metronome's volume.
+    const int record_room = RecordButton::with_words + RecordMenuButton::width;
+    const auto fits = [&](bool roomy_there, bool words_there) {
+        // Up to the end of Next Actions, and from Perform on.
+        const int left = area.getX() + record_room + KeepButton::width + (roomy_there ? 940 : 836);
+        const int cables = !patch_.on ? 0 : words_there && roomy_there ? 130 : 70;
+        return left + (words_there ? 314 : 198) + cables <= getWidth();
+    };
+    const bool roomy = fits(true, true);
+    const bool words = roomy || fits(false, true);
+    const bool volume = words || fits(false, false);
     const int close = roomy ? 0 : 4;
-    // Its room is always the same, so that Play stays where it is.
-    constexpr int record_width = RecordButton::with_words + RecordMenuButton::width;
-    auto record = area.removeFromLeft(record_width).withSizeKeepingCentre(record_width, 36);
+    // Its room and that of Keep are always the same, so that Play stays where it is.
+    auto record = area.removeFromLeft(record_room).withSizeKeepingCentre(record_room, 36);
     record_menu_.setBounds(record.removeFromRight(RecordMenuButton::width));
     record_.setBounds(record_.state() == RecordButton::State::off
                           ? record.removeFromRight(RecordButton::without_words)
                           : record);
     area.removeFromLeft(roomy ? 8 : 4);
+    place(keep_, KeepButton::width, 4);
     place(play_, 46, 4);
     place(stop_, 46, 10 - close);
     place(stop_all_sound_, 92 - close, 12 - close);
@@ -332,36 +345,36 @@ void TransportBar::resized()
         caption.setBounds(place_of.removeFromTop(20).withTrimmedTop(5));
         return place_of.withHeight(24);
     };
-    auto signature = settings(signature_caption_, 84);
-    release_signature_.setBounds(signature_caption_.getBounds().withWidth(76).withHeight(17)
+    auto signature = settings(signature_caption_, volume ? 84 : 74);
+    release_signature_.setBounds(signature_caption_.getBounds().withWidth(volume ? 76 : 66).withHeight(17)
                                      .translated(0, -1));
-    numerator_.setBounds(signature.removeFromLeft(30));
-    over_.setBounds(signature.removeFromLeft(10));
+    numerator_.setBounds(signature.removeFromLeft(volume ? 30 : 26));
+    over_.setBounds(signature.removeFromLeft(volume ? 10 : 8));
     denominator_.setBounds(signature);
     quantization_.setBounds(settings(quantization_caption_, roomy ? 92 : 72));
     metronome_volume_.setTextBoxStyle(
         roomy ? juce::Slider::TextBoxRight : juce::Slider::NoTextBox, false, roomy ? 42 : 0,
         roomy ? 24 : 0);
-    auto metronome = settings(metronome_caption_, roomy ? 128 : 76);
+    auto metronome = settings(metronome_caption_, roomy ? 128 : volume ? 76 : 56);
     metronome_.setBounds(metronome.removeFromLeft(36));
     metronome.removeFromLeft(4);
-    metronome_volume_.setBounds(metronome);
+    metronome_volume_.setBounds(volume ? metronome : juce::Rectangle<int>());
     next_actions_.setBounds(settings(next_actions_caption_, 72).withWidth(58));
 
     // From the right: how the window is used.
     auto right = getLocalBounds().withTrimmedRight(8);
     // Their signs alone where there is no room.
-    const int lock = roomy ? 62 : 32;
-    const int patch = roomy ? 96 : 32;
+    const int lock = words ? 62 : 32;
+    const int patch = words ? 96 : 32;
     lock_.setBounds(right.removeFromRight(lock).withSizeKeepingCentre(lock, 32));
     right.removeFromRight(6);
     patch_view_.setBounds(right.removeFromRight(patch).withSizeKeepingCentre(patch, 32));
     right.removeFromRight(8);
-    const int layouts_width = roomy ? 126 : 104;
+    const int layouts_width = words ? 126 : 104;
     auto layouts = right.removeFromRight(layouts_width).withSizeKeepingCentre(layouts_width, 32);
-    perform_.setBounds(layouts.removeFromLeft(roomy ? 70 : 59));
+    perform_.setBounds(layouts.removeFromLeft(words ? 70 : 59));
     build_.setBounds(layouts);
-    right.removeFromRight(8);
+    right.removeFromRight(volume ? 8 : 0);
     // The opacity stands beside the choice, or over it in place of the caption.
     auto cables = right.removeFromRight(roomy ? 122 : 62);
     auto caption = cables.removeFromTop(20);
@@ -369,7 +382,7 @@ void TransportBar::resized()
     cables_of_selected_.setBounds(cables.removeFromLeft(30));
     cables_of_all_.setBounds(cables.removeFromLeft(32));
     cables_caption_.setBounds(roomy ? caption.withTrimmedTop(5) : juce::Rectangle<int>());
-    cable_opacity_.setBounds(roomy ? cables.withTrimmedLeft(4) : caption.withTrimmedTop(2));
+    cable_opacity_.setBounds(roomy ? cables.withTrimmedLeft(4) : caption.withTrimmedTop(2).withTrimmedLeft(volume ? 0 : 14));
 }
 
 void TransportBar::timerCallback()
@@ -411,6 +424,8 @@ void TransportBar::show_state()
     if (moved) {
         resized();
     }
+    keep_.show(session_.kept().minutes());
+    keep_.setVisible(session_.kept().remembers());
     lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu
     if (!position_.isBeingEdited()) {
         position_.setText(position_text(state.tick, state.meter), juce::dontSendNotification);

@@ -4,6 +4,7 @@
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/background_worker.hpp>
+#include <evenflow/engine/controller_curve.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -242,6 +243,8 @@ struct MidiClip : ClipBasics {
     // The notes, in note_order(), with no two of one pitch overlapping
     // (valid_notes(), MID-3). Edits keep that true (MID-25).
     std::vector<MidiNote> notes;
+    // What the controllers do in it (MID-43), at most one curve for each, in their order.
+    std::vector<ControllerCurve> controllers{};
 
     // The part of the clip that plays (MID-10, AUD-40), in ticks from the
     // clip's start: from `start` up to, not including, the region's end,
@@ -1725,6 +1728,10 @@ public:
     void set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints points,
                         std::optional<Tick> length = std::nullopt);
     [[nodiscard]] const std::vector<ClipCurve>& clip_curves(ClipId clip) const;
+    // The curve of a controller in a MIDI clip (MID-43), a take too; no points take it away.
+    // Throws std::invalid_argument for points that points_refusal() refuses.
+    void set_controller_curve(ClipId clip, const MidiController& controller,
+                              AutomationPoints points);
     // The Track's Sources of that kind, in their order.
     [[nodiscard]] std::vector<ModulatorId> clip_modulation(TrackId track) const;
     // Whether one can still be added there: to an Audio or MIDI Track with fewer than

@@ -285,6 +285,14 @@ struct TrackPlaying {
     HeardMidi hearing;
     // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
     bool notes_recorded = false;
+    // Where the clip it plays from the Grid is, as was last told (GRID-76).
+    struct PlaceTold {
+        ClipId clip{};
+        MidiPlayer::Anchor anchor{};
+        double rate = 0.0;
+        std::uint64_t frame = 0;
+    };
+    PlaceTold place_told;
     // Where its sound went until the last edit that gave it another output, and how
     // much of it has moved since: 0 to 1. Settled at any other time.
     WayOut former_output;
@@ -498,10 +506,11 @@ struct TrackNode {
     // takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
     // Audio thread: whether its hardware input is to be heard. A track that is only on the
-    // way from a soloed one brings neither that nor its clip.
+    // way from a soloed one brings neither that nor its clip, and one that has gone on in a
+    // newer graph leaves it to that.
     [[nodiscard]] bool hears_hardware() const noexcept EVENFLOW_REALTIME
     {
-        return block.input_heard && block.clip_open;
+        return block.input_heard && block.clip_open && !gone_on;
     }
     // Audio thread: whether a Send still holds some of its sound back.
     [[nodiscard]] bool sends_wait() const noexcept EVENFLOW_REALTIME

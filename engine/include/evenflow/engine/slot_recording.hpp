@@ -65,6 +65,7 @@ public:
 
     // Of one of notes, those that were played up to now. UI thread.
     std::vector<MidiNote> notes{};
+    std::vector<ControllerCurve> controllers{};
     // The Project has its clip: from then on that is played, or nothing. UI thread.
     bool in_project = false;
 

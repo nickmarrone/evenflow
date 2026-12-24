@@ -20,6 +20,8 @@ void PitchGateVoices::take_over_from(const PitchGateVoices& before) noexcept EVE
     notes_ = before.notes_;
     turn_ = before.turn_ < voices_.size() ? before.turn_ : 0;
     last_played_by_ = before.last_played_by_;
+    pedal_down_ = before.pedal_down_;
+    by_pedal_ = before.by_pedal_;
     set_bend(before.bend_);
 }
 
@@ -68,6 +70,7 @@ void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity, std::ui
     if (pitch > MidiNote::max_pitch) {
         return;
     }
+    by_pedal_[pitch] = false;
     const std::size_t to = voice_for(pitch);
     voices_[to].note_on(pitch, velocity, frame, voice);
     if (voices_.size() > 1) {
@@ -80,6 +83,13 @@ void PitchGateVoices::note_on(std::uint8_t pitch, std::uint8_t velocity, std::ui
 
 void PitchGateVoices::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
+    if (pitch > MidiNote::max_pitch) {
+        return;
+    }
+    if (pedal_down_) {
+        by_pedal_[pitch] = true;
+        return;
+    }
     for (PitchGateVoice& voice : voices_) {
         voice.note_off(pitch, frame); // nothing to a voice that does not hold it
     }
@@ -93,8 +103,45 @@ void PitchGateVoices::set_bend(double bend) noexcept EVENFLOW_REALTIME
     }
 }
 
+void PitchGateVoices::bend_from(double bend, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    bend_ = bend;
+    for (PitchGateVoice& voice : voices_) {
+        voice.bend_from(bend, frame);
+    }
+}
+
+void PitchGateVoices::set_pedal(bool down, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    pedal_down_ = down;
+    if (down || by_pedal_.none()) {
+        return;
+    }
+    for (std::size_t pitch = 0; pitch < by_pedal_.size(); ++pitch) {
+        if (by_pedal_[pitch]) {
+            note_off(static_cast<std::uint8_t>(pitch), frame);
+        }
+    }
+    by_pedal_.reset();
+}
+
+void PitchGateVoices::control(const MidiMessage& message, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    if (message.is_pitch_bend()) {
+        bend_from(message.bend(), frame);
+    } else if (message.is_control_change() && message.data1 == MidiMessage::sustain_pedal) {
+        set_pedal(message.data2 >= 64, frame);
+    } else if (message.is_control_change() && message.data1 == MidiMessage::reset_controllers) {
+        bend_from(0.0, frame);
+        set_pedal(false, frame);
+    }
+}
+
 void PitchGateVoices::silence() noexcept EVENFLOW_REALTIME
 {
+    pedal_down_ = false;
+    by_pedal_.reset();
     for (PitchGateVoice& voice : voices_) {
         voice.silence();
     }

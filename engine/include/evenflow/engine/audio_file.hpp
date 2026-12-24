@@ -53,4 +53,8 @@ detect_audio_file_kind(std::span<const std::uint8_t> head) noexcept;
 // decoded files see DecodeCache.
 [[nodiscard]] AudioData read_audio_file(const std::filesystem::path& path);
 
+// Writes it as a WAV file of 32-bit floats, in place of any that is there. Throws
+// std::runtime_error, and what there is of the file then is taken away.
+void write_audio_file(const std::filesystem::path& path, const AudioData& audio);
+
 } // namespace evenflow::engine

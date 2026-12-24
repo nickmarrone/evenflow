@@ -266,6 +266,77 @@ TEST_CASE("What is recorded takes the place of what was there, or is added to it
     CHECK(in_song(rig.clips()[0]).size() == 2);
 }
 
+TEST_CASE("The controllers are recorded with the notes, each step of them",
+          "[app][MID-43][REC-23][acceptance]")
+{
+    const std::uint32_t buffer = GENERATE(16u, 441u, 4096u);
+    CAPTURE(buffer);
+    Notes rig(buffer, {.input = 2'000, .output = 5'000});
+    const auto send = [&](double beats, const MidiMessage& message) {
+        const auto heard = static_cast<std::int64_t>(rig.bench.started)
+                           + static_cast<std::int64_t>(beats * static_cast<double>(beat_frames))
+                           + rig.bench.device->output_latency_frames();
+        rig.bench.device->send_midi(0, static_cast<std::uint64_t>(heard), message);
+    };
+    rig.bench.start();
+    rig.note(1.0, 3.0, 60);
+    for (int n = 0; n <= 100; ++n) {
+        send(1.0 + n * 0.01, MidiMessage::pitch_bend(0, 8'192 + n * 81));
+        send(1.0 + n * 0.01, MidiMessage::control_change(0, 1, static_cast<std::uint8_t>(n)));
+        send(1.004 + n * 0.01, MidiMessage::control_change(0, 1, static_cast<std::uint8_t>(n)));
+    }
+    send(2.5, MidiMessage::pitch_bend(0, 8'192));
+    send(2.6, MidiMessage::program_change(0, 3));
+    rig.bench.run(4 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const MidiClip& made = *rig.clips().front().clip.midi();
+    const Tick starts = rig.clips().front().position - made.start;
+    CHECK(made.notes.size() == 1);
+    REQUIRE(made.controllers.size() == 2);
+    const AutomationPoints& bend = made.controllers[0].points();
+    REQUIRE(bend.size() == 102);
+    CHECK(bend.front().value == 0.0);
+    CHECK(bend.back().value == 0.0);
+    const AutomationPoints& wheel = made.controllers[1].points();
+    REQUIRE(wheel.size() == 101);
+    for (std::size_t n = 0; n <= 100; ++n) {
+        const Tick due = beat + static_cast<Tick>(n) * beat / 100 - starts;
+        CHECK(wheel[n].value == static_cast<double>(n));
+        if (n > 0) { // the first is where it is from the start of the clip on
+            CHECK(near(wheel[n].tick, due));
+            CHECK(bend[n].value == static_cast<double>(n) * 81.0);
+            CHECK(near(bend[n].tick, due));
+        }
+    }
+}
+
+TEST_CASE("Controllers recorded without a note go to the notes that are there",
+          "[app][MID-43][REC-25]")
+{
+    Notes rig;
+    (void)rig.clip(0, 4, 40);
+    rig.bench.start();
+    const auto wheel = [&](std::uint64_t beats, std::uint8_t value) {
+        rig.bench.device->send_midi(0,
+                                    rig.bench.started + beats * beat_frames
+                                        + rig.bench.device->output_latency_frames(),
+                                    MidiMessage::control_change(0, 1, value));
+    };
+    wheel(1, 20);
+    wheel(2, 70);
+    rig.bench.run(4 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const MidiClip& there = *rig.clips().front().clip.midi();
+    CHECK(there.notes.size() == 4);
+    REQUIRE(there.controllers.size() == 1);
+    CHECK(there.controllers[0].value_at(beat + beat / 2) == 20);
+    CHECK(there.controllers[0].value_at(3 * beat) == 70);
+    CHECK(rig.bench.session->undo());
+    CHECK(rig.clips().front().clip.midi()->controllers.empty());
+}
+
 TEST_CASE("Where nothing was played the clips stay", "[app][REC-23]")
 {
     Notes rig;

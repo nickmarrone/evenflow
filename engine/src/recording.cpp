@@ -2,14 +2,18 @@
 
 #include <evenflow/engine/recording.hpp>
 
+#include "clip_passes.hpp"
+
 #include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/automation_span.hpp>
+#include <evenflow/engine/controller_curve.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <map>
 #include <memory>
 #include <utility>
 
@@ -432,6 +436,52 @@ std::uint64_t Recording::notes_until() const
     return stretches_.empty() ? 0 : stretches_.back().marks.back().frame + notes_late_;
 }
 
+std::vector<Recording::SpanNotes::Moved>
+Recording::controllers_of(const NoteSpan& span, Tick until, Tick before) const
+{
+    const Stretch& stretch = stretches_[span.stretch];
+    const double begins = frame_at(stretch, span.from, sample_rate_);
+    const double ends = frame_at(stretch, until, sample_rate_);
+    ControllerTake take;
+    struct Range {
+        Tick from = 0;
+        Tick to = 0;
+    };
+    std::map<MidiController, Range> moved;
+    for (const Played& played : played_) {
+        const auto controller = MidiController::of(played.message);
+        const auto frame = static_cast<double>(played.frame);
+        if (played.track != span.track || !controller || frame >= ends) {
+            continue;
+        }
+        if (frame < begins) {
+            take.add(0, played.message); // where it was as this began
+            continue;
+        }
+        const Tick at = std::clamp<Tick>(std::llround(tick_at(stretch, frame, sample_rate_)),
+                                         span.from, until - 1)
+                        - span.from + before;
+        take.add(at, played.message);
+        moved.try_emplace(*controller, Range{.from = at}).first->second.to = at + 1;
+    }
+    std::vector<SpanNotes::Moved> all;
+    for (ControllerCurve& curve : take.curves()) {
+        // One that is held is moved all along: a wheel that is not at rest, or a pedal.
+        const bool held = curve.controller.rests() && curve.value_at(0) != 0;
+        const auto found = moved.find(curve.controller);
+        if (found == moved.end() && !held) {
+            continue;
+        }
+        const MidiController which = curve.controller;
+        const Tick last = before + until - span.from;
+        const bool stays = which.rests() && curve.steps().back().value != 0;
+        all.push_back({.curve = std::move(curve),
+                       .from = held ? 0 : found->second.from,
+                       .to = stays || found == moved.end() ? last : found->second.to});
+    }
+    return all;
+}
+
 Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool with_held) const
 {
     const Stretch& stretch = stretches_[span.stretch];
@@ -501,6 +551,7 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool 
                               .velocity = key.velocity});
     }
     normalize_notes(made.notes);
+    made.controllers = controllers_of(span, until, made.before);
     return made;
 }
 
@@ -520,10 +571,18 @@ std::vector<RecordedNotes> Recording::notes_so_far(Tick now) const
                 note.start = 0;
             }
         }
+        std::vector<ControllerCurve> controllers;
+        for (const SpanNotes::Moved& moved : made.controllers) {
+            AutomationPoints points =
+                part_of(moved.curve, made.before,
+                        made.before + until - span.from);
+            controllers.emplace_back(moved.curve.controller, std::move(points));
+        }
         all.push_back({.track = span.track,
                        .from = span.from,
                        .until = until,
                        .notes = std::move(made.notes),
+                       .controllers = std::move(controllers),
                        .beside = span.beside});
     }
     return all;
@@ -537,9 +596,11 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
         return;
     }
     const SpanNotes made = notes_of(span, until, !meanwhile || span.until.has_value());
-    if (!made.any_heard()) {
+    if (!made.any_heard() && made.controllers.empty()) {
         return; // nothing was played, and what is there stays
     }
+    // Controllers alone go to the notes that are there, and do not take their place.
+    const bool adds = adds_notes_ || !made.any_heard();
     // "Keys 3", as a file would be named.
     const auto unused_name = [&] {
         for (int number = 1;; ++number) {
@@ -568,7 +629,14 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
                 there.notes.push_back(note);
             }
         }
-        if (!there.any_heard()) {
+        std::vector<ControllerCurve> controllers;
+        for (const SpanNotes::Moved& moved : made.controllers) {
+            AutomationPoints points = part_of(moved.curve, first, first + length);
+            if (moved.from < first + length && moved.to > first && !points.empty()) {
+                controllers.emplace_back(moved.curve.controller, std::move(points));
+            }
+        }
+        if (!there.any_heard() && controllers.empty()) {
             return std::nullopt;
         }
         MidiClip clip;
@@ -577,6 +645,7 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
         clip.start = before;
         clip.length = length;
         clip.notes = std::move(there.notes);
+        clip.controllers = std::move(controllers);
         TimelineClip placed;
         placed.position = from;
         placed.length = to - from;
@@ -595,9 +664,9 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
             (void)project.add_takes(span.track, {std::move(*take)});
         }
     }
-    if (span.beside || (stretch.broken_off() && !adds_notes_)) {
+    if (span.beside || (stretch.broken_off() && !adds)) {
         // The track has the clips that it played there (REC-11), or a pass that is whole (TAKE-3).
-    } else if (!adds_notes_) {
+    } else if (!adds) {
         project.clear_timeline(span.track, span.from, until);
         place(span.from, until, made.before);
     } else {
@@ -628,6 +697,26 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
                 if (note.length > 0) {
                     project.add_midi_note(clip.id(), note);
                 }
+            }
+            // Each controller as long as it was moved; the last time round of a loop counts.
+            std::vector<ControllerCurve> controllers = clip.clip.midi()->controllers;
+            const Tick starts = clip.position - span.from + made.before; // as those count
+            for (const SpanNotes::Moved& moved : made.controllers) {
+                for_each_pass(
+                    path.start, path.loops, path.loop_begin, path.loop_end, end - clip.position,
+                    [&](Tick at_clip, Tick at, Tick pass) {
+                        const Tick from = std::max({starts + at, moved.from, made.before});
+                        const Tick to = std::min(starts + at + pass, moved.to);
+                        if (from < to) {
+                            const Tick in_clip = at_clip + from - starts - at;
+                            put_controller(controllers, moved.curve.controller, in_clip,
+                                           in_clip + to - from,
+                                           part_of(moved.curve, from, to));
+                        }
+                    });
+            }
+            for (const ControllerCurve& curve : controllers) {
+                project.set_controller_curve(clip.id(), curve.controller, curve.points());
             }
         }
         if (reached < until) {
@@ -711,6 +800,9 @@ void Recording::start(Span& span, const Project& project, const RecordedEvent& e
 void Recording::take(const RecordedEvent& event, const Project& project)
 {
     using Kind = RecordedEvent::Kind;
+    if (event.kind == Kind::clip_place) {
+        return; // of the Grid's clips, not of the song
+    }
     if (event.kind == Kind::midi) {
         const std::uint64_t late = event.from_port ? notes_late_ : 0;
         played_.push_back({.track = event.track,
@@ -732,6 +824,8 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         return; // or it is still of the one before
     }
     Span* const span = open(event.track);
+    const bool beside =
+        span != nullptr || std::ranges::find(beside_, event.track) != beside_.end();
     switch (event.kind) {
     case Kind::nears: break; // above
     case Kind::begins: {
@@ -790,13 +884,14 @@ void Recording::take(const RecordedEvent& event, const Project& project)
     case Kind::signature:
         stretches_.back().signatures.emplace_back(event.tick, event.signature);
         break;
+    case Kind::clip_place:
     case Kind::midi: break; // above
     case Kind::notes_begin:
         if (std::ranges::find(note_tracks_, event.track) == note_tracks_.end()) {
             note_tracks_.push_back(event.track);
         }
         open_notes(event.track, event.tick,
-                   stretches_.size() == 1 || stretches_.back().ahead.has_value(), span != nullptr);
+                   stretches_.size() == 1 || stretches_.back().ahead.has_value(), beside);
         break;
     case Kind::notes_end:
         std::erase(note_tracks_, event.track);
@@ -819,7 +914,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         sound_spans_.push_back({.stretch = stretches_.size() - 1,
                                 .take = event.take,
                                 .from = event.tick,
-                                .beside = span != nullptr});
+                                .beside = beside});
         break;
     case Kind::sound_ends:
         for (Sound& sound : sounds_) {

@@ -55,6 +55,8 @@ public:
     void forget_others() noexcept EVENFLOW_REALTIME;
     // The pitch bend, -1 to +1 of the range, from the next frame rendered on.
     void set_bend(double bend) noexcept EVENFLOW_REALTIME;
+    // The same from a frame of the device block on; these come in order too.
+    void bend_from(double bend, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     // The gate falls at once and nothing is held: the engine stopped (CV-7).
     // The pitch stays where it was.
     void silence() noexcept EVENFLOW_REALTIME;
@@ -122,6 +124,15 @@ private:
     bool out_gate_ = false;
     std::uint32_t gap_left_ = 0;
     double bend_ = 0.0;
+    // Where it changes in this device block; past the last, that takes the newest.
+    struct Bend {
+        std::uint32_t frame = 0;
+        double bend = 0.0;
+    };
+    static constexpr std::size_t bend_capacity = 256;
+    std::array<Bend, bend_capacity> bends_{};
+    std::size_t bend_count_ = 0;
+    std::size_t next_bend_ = 0;
 };
 
 } // namespace evenflow::engine

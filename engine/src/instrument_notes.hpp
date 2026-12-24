@@ -27,11 +27,13 @@
 //   from before still fit in what a Sandbox takes in a block.
 // - A part of a block the Sandbox does not take (it is late, PLG-12) loses the
 //   notes that start in it, whole. The ends it would have carried of notes the
-//   plugin is playing are owed, and go first in the next part it takes.
+//   plugin is playing are owed, and go first in the next part it takes. So does the last of
+//   what each controller sent meanwhile (MID-41), or a bend or a pedal would hang.
 
 #include "note_zones.hpp"
 
 #include <evenflow/engine/devices.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/plugin_host.hpp>
@@ -73,6 +75,8 @@ public:
         EVENFLOW_REALTIME;
     void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                   std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // What a controller sends, with the channel it is to come on. Left out if there is no room.
+    void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     // Sends the notes of the `frames` frames of the device block from `first`
     // on to the plugin in `slot`, which add_to_block() has put in the Sandbox's
@@ -135,8 +139,11 @@ private:
     static constexpr std::size_t channels = 16;
     // How many notes the tracks can hold at once, all channels together.
     static constexpr std::size_t max_held = 256;
-    static constexpr std::size_t capacity = Sandbox::event_capacity - max_held;
-    static_assert(Sandbox::event_capacity >= 2 * max_held);
+    // And how many controllers can be owed: past that the newest are lost.
+    static constexpr std::size_t max_owed_controls = 128;
+    static constexpr std::size_t capacity =
+        Sandbox::event_capacity - max_held - max_owed_controls;
+    static_assert(Sandbox::event_capacity >= 2 * max_held + max_owed_controls);
 
     // A pitch on a channel.
     using Key = std::uint16_t;
@@ -156,6 +163,7 @@ private:
         std::uint8_t velocity = 0; // 0: it ends
         TrackId from{};
         std::optional<NoteVoices::Place> voice{}; // of one that starts
+        MidiMessage control{}; // with a status, this and no note
     };
 
     static constexpr std::array<std::int32_t, keys> make_no_notes() noexcept
@@ -178,6 +186,8 @@ private:
     [[nodiscard]] const Event* take(std::uint64_t end) noexcept EVENFLOW_REALTIME;
     // The same as skip(), for events before frame `end`.
     void skip_to(std::uint64_t end) noexcept EVENFLOW_REALTIME;
+    // The plugin must still be told this, unless something newer of that controller comes.
+    void owe_control(const MidiMessage& message) noexcept EVENFLOW_REALTIME;
     // The plugin must still be told to end the note it plays there, if any.
     void owe_end(Key key) noexcept EVENFLOW_REALTIME;
 
@@ -200,6 +210,8 @@ private:
     std::array<std::int32_t, keys> playing_ = make_no_notes();
     std::array<bool, keys> owed_{};
     std::size_t owed_count_ = 0;
+    std::array<MidiMessage, max_owed_controls> owed_controls_{};
+    std::size_t owed_control_count_ = 0;
     std::int32_t next_id_ = 0;
     std::array<Sounding, max_sounding> sounding_{};
     bool tells_ends_ = false;

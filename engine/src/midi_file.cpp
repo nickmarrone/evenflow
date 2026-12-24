@@ -105,6 +105,7 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
     // first off closes the first on.
     std::array<std::array<std::vector<Pending>, 128>, 16> open;
     std::vector<MidiNote> notes;
+    ControllerTake controllers;
     std::int64_t time = 0; // file ticks
     std::uint8_t running = 0;
 
@@ -184,6 +185,8 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
                 }
             } else if (kind == 0x80 || kind == 0x90) { // a note off, or a note on with no velocity
                 close(channel, first, time);
+            } else {
+                controllers.add(scale(time), MidiMessage{status, first, second});
             }
         }
     }
@@ -198,6 +201,7 @@ MidiFileTrack read_track(std::span<const std::uint8_t> chunk, std::uint32_t divi
     }
     normalize_notes(notes);
     track.notes = std::move(notes);
+    track.controllers = controllers.curves();
     return track;
 }
 

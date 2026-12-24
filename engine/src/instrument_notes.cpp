@@ -25,6 +25,18 @@ PluginEvent note_event(PluginEvent::Kind kind, std::uint8_t channel, std::uint8_
     return event;
 }
 
+PluginEvent control_event(const MidiMessage& message, std::uint32_t offset) noexcept
+    EVENFLOW_REALTIME
+{
+    PluginEvent event;
+    event.kind = PluginEvent::Kind::midi;
+    event.offset = offset;
+    event.port = 0;
+    event.channel = message.channel();
+    event.midi = {message.status, message.data1, message.data2};
+    return event;
+}
+
 // A clip's notes have no velocity for their end: the one MIDI sends.
 constexpr std::uint8_t end_velocity = MidiMessage::note_off(0, 0).data2;
 
@@ -47,8 +59,35 @@ void InstrumentNotes::push(std::uint32_t frame, const Held& note, std::uint8_t v
                            .key = note.key,
                            .velocity = velocity,
                            .from = note.from,
-                           .voice = voice};
+                           .voice = voice,
+                           .control = {}};
     ++size_;
+}
+
+void InstrumentNotes::control(const MidiMessage& message, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    // With this, every note held has room to end.
+    if (size_ + held_ + 1 > capacity) {
+        return;
+    }
+    push(frame, {}, 0);
+    events_[size_ - 1].control = message;
+}
+
+void InstrumentNotes::owe_control(const MidiMessage& message) noexcept EVENFLOW_REALTIME
+{
+    const auto end = owed_controls_.begin() + static_cast<std::ptrdiff_t>(owed_control_count_);
+    const auto found =
+        std::find_if(owed_controls_.begin(), end, [&](const MidiMessage& each) noexcept {
+            return each.status == message.status
+                   && (!message.is_control_change() || each.data1 == message.data1);
+        });
+    if (found != end) {
+        *found = message;
+    } else if (owed_control_count_ < max_owed_controls) {
+        owed_controls_[owed_control_count_++] = message;
+    }
 }
 
 bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
@@ -153,8 +192,16 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
             end(key, 0);
         }
     }
+    for (std::size_t n = 0; n < owed_control_count_; ++n) {
+        (void)sandbox.add_event(slot, control_event(owed_controls_[n], 0));
+    }
+    owed_control_count_ = 0;
     while (const Event* event = take(std::uint64_t{first} + frames)) {
         const std::uint32_t offset = std::max(event->frame, first) - first;
+        if (event->control.status != 0) {
+            (void)sandbox.add_event(slot, control_event(event->control, offset));
+            continue;
+        }
         std::uint16_t& players = players_[event->key];
         if (event->velocity != 0) {
             const std::uint8_t velocity =
@@ -255,6 +302,10 @@ void InstrumentNotes::owe_end(Key key) noexcept EVENFLOW_REALTIME
 void InstrumentNotes::skip_to(std::uint64_t end) noexcept EVENFLOW_REALTIME
 {
     while (const Event* event = take(end)) {
+        if (event->control.status != 0) {
+            owe_control(event->control);
+            continue;
+        }
         std::uint16_t& players = players_[event->key];
         if (event->velocity != 0 && resting_) {
             keep_out(*event);

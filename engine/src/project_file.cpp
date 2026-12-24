@@ -1701,6 +1701,11 @@ struct ProjectFileAccess {
                 read_clip_curve(entry, project);
             }
         }
+        if (root.find("controllers") != nullptr) {
+            for (const Value& entry : array(root, "controllers")) {
+                read_controller(entry, project);
+            }
+        }
         if (root.find("clip_automation") != nullptr) {
             for (const Value& entry : array(root, "clip_automation")) {
                 read_clip_automation(entry, project);
@@ -2742,6 +2747,42 @@ private:
         }
     }
 
+    // The curve of a controller in a MIDI clip (MID-43).
+    static void read_controller(const Value& value, Project& project)
+    {
+        const ClipId clip{whole_number(value, "clip")};
+        const std::optional<ClipPlace> place = project.find_clip(clip);
+        const std::optional<TakePlace> take = project.find_take(clip);
+        const MidiClip* const there = take    ? take->take->clip.midi()
+                                      : place ? place->midi
+                                              : nullptr;
+        if (there == nullptr) {
+            invalid(member(value, "clip"), "there is no such MIDI clip");
+        }
+        MidiController controller;
+        const Value& which = member(value, "controller");
+        if (which.kind() != Value::Kind::string) {
+            const std::uint64_t number = whole_number(value, "controller");
+            if (number > MidiController::max_number) {
+                invalid(which, "a \"controller\" is from 0 to 119");
+            }
+            controller = {.kind = MidiController::Kind::control_change,
+                          .number = static_cast<std::uint8_t>(number)};
+        } else if (text(value, "controller") == "pressure") {
+            controller = {.kind = MidiController::Kind::channel_pressure};
+        } else if (text(value, "controller") != "pitch_bend") {
+            invalid(which, "a \"controller\" is \"pitch_bend\", \"pressure\" or a number");
+        }
+        if (std::ranges::count(there->controllers, controller, &ControllerCurve::controller) > 0) {
+            invalid(which, "a clip has one curve for a controller");
+        }
+        AutomationPoints points = read_all_points(value, false);
+        if (const auto refused = points_refusal(controller, points)) {
+            invalid(member(value, "points"), *refused);
+        }
+        project.set_controller_curve(clip, controller, std::move(points));
+    }
+
     static ModulationAmount read_amount(const Value& value, const Project& project, Ids& ids)
     {
         ModulationAmount amount;
@@ -3157,6 +3198,39 @@ std::string project_document(const Project& project)
     }
     if (!curves.items().empty()) {
         root.add("clip_modulation", std::move(curves));
+    }
+    // And the controllers of MIDI clips (MID-43).
+    Value controllers = Value::array();
+    const auto add_controllers = [&](const auto& holder) {
+        if (!holder.clip.is_midi()) {
+            return;
+        }
+        for (const ControllerCurve& curve : holder.clip.midi()->controllers) {
+            Value& entry = controllers.push(Value::object());
+            entry.add("clip", id_value(holder.clip->id));
+            switch (curve.controller.kind) {
+            case MidiController::Kind::pitch_bend:
+                entry.add("controller", Value::string("pitch_bend"));
+                break;
+            case MidiController::Kind::channel_pressure:
+                entry.add("controller", Value::string("pressure"));
+                break;
+            case MidiController::Kind::control_change:
+                entry.add("controller", Value::integer(curve.controller.number));
+                break;
+            }
+            add_points(entry, curve.points(), false);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        std::ranges::for_each(track.slots, add_controllers);
+        std::ranges::for_each(track.timeline, add_controllers);
+        for (const std::vector<TimelineClip>& row : track.takes) {
+            std::ranges::for_each(row, add_controllers);
+        }
+    }
+    if (!controllers.items().empty()) {
+        root.add("controllers", std::move(controllers));
     }
     // What is shown in Perform (PRJ-43), one to a line, only when there is something. Main's
     // name no track.

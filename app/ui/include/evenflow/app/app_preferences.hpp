@@ -19,6 +19,9 @@ inline constexpr std::array<std::chrono::seconds, 6> autosave_interval_choices{
     std::chrono::seconds{15},  std::chrono::seconds{30},  engine::autosave_interval,
     std::chrono::seconds{120}, std::chrono::seconds{300}, std::chrono::seconds{600}};
 
+// How far back Keep what was played can reach, in minutes (REC-38).
+inline constexpr std::array<int, 8> kept_minutes_choices{0, 1, 2, 5, 10, 15, 20, 30};
+
 // What the user chose about how the app behaves, kept in their settings folder
 // between runs, beside the audio and plugin settings and never in a Project
 // (PRJ-5).
@@ -41,6 +44,10 @@ struct AppPreferences {
 
     // Whether launching the selected Scene selects the one below it (GRID-43).
     bool select_next_scene = false;
+
+    // How many minutes of what comes in on armed tracks are remembered (REC-38): one of
+    // kept_minutes_choices.
+    int kept_minutes = 5;
 
     // Whether clips of the Timeline take the automation of their track along (TED-17).
     bool automation_follows_clips = true;

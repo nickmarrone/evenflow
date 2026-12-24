@@ -720,7 +720,9 @@ void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
             continue;
         }
         const std::uint8_t pitch = event.message.data1;
-        if (!event.message.is_note_on()) {
+        if (event.message.is_controller()) {
+            voices.control(event.message, event.frame);
+        } else if (!event.message.is_note_on()) {
             voices.note_off(pitch, event.frame);
         } else if (const std::uint8_t velocity =
                        velocity_chosen(choices, *part->values, event.frame - part->first,
@@ -1419,6 +1421,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.
             track.playing.notes.end_all_of(NoteSource::input, out);
+            track.playing.notes.rest_controllers_of(NoteSource::input, out);
             track.playing.hearing = heard;
         }
         const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()
@@ -1816,6 +1819,7 @@ ClipNode recording_node(const std::shared_ptr<SlotRecording>& recording,
         node.content = std::move(sound);
     } else {
         node.content = MidiClipNode{.notes = recording->notes,
+                                    .controllers = recording->controllers,
                                     .loop = true,
                                     .open_loop_end = &recording->loop_end()};
     }
@@ -2226,6 +2230,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.midi_monitor = track.midi_input.monitor;
         const auto notes_of = [](const MidiClip& clip) {
             return MidiClipNode{.notes = clip.notes,
+                                .controllers = clip.controllers,
                                 .start = clip.start,
                                 .region_end = clip.region_end(),
                                 .loop = clip.loop && clip.loop_end() > clip.loop_begin(),
@@ -3026,7 +3031,6 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.notes = {};
     old.playing.hearing = {};
     old.playing.hardware = {};
-    old.hardware_input.reset();
     old.gone_on = true;
     if (old.output != output) {
         // Into another sum: from the one it was in, over a fade (RT-2). A move that

@@ -18,6 +18,7 @@
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/loopback_device.hpp>
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -38,6 +39,9 @@ using evenflow::engine::CvLevelDevice;
 using evenflow::engine::Engine;
 using evenflow::engine::LaunchQuantization;
 using evenflow::engine::LoopbackDevice;
+using evenflow::engine::InputMonitor;
+using evenflow::engine::MidiInputSource;
+using evenflow::engine::MidiMessage;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::PitchGateDevice;
@@ -62,7 +66,8 @@ const AudioFormat format{.sample_rate = 48000.0,
                          .max_block_frames = block_frames,
                          .input_channels = 5,
                          .output_channels = 5,
-                         .midi_output_ports = 1};
+                         .midi_output_ports = 1,
+                         .midi_input_ports = 1};
 
 // The tick that falls on `frame` at 120 BPM and 48 kHz, for a multiple of 25
 // frames.
@@ -667,4 +672,113 @@ TEST_CASE("A graph swap in the middle of a retrigger gap does not cut it short",
     CHECK(rig.all(gate_channel, 1000, 1960, 0.0f));
     CHECK(rig.all(gate_channel, 1960, 3000, sample(8.0)));
     CHECK(rig.all(gate_channel, 3000, 3200, 0.0f));
+}
+
+// ---- Controllers live (CV-34, MID-42) --------------------------------------------
+
+namespace {
+
+// The rig, with its track hearing the port "Keys". A message is played a block later, and
+// `frame` is that on which it is.
+struct LiveRig : Rig {
+    LiveRig()
+    {
+        engine.set_midi_inputs({{.name = "Keys"}});
+        project.set_track_midi_input(track, MidiInputSource{.monitor = InputMonitor::on});
+    }
+    void at(std::uint64_t frame, const MidiMessage& message)
+    {
+        device.send_midi(0, frame - block_frames, message);
+    }
+};
+
+} // namespace
+
+TEST_CASE("The wheel bends the pitch by the set range, on its frame", "[engine][CV-34][CV-12]")
+{
+    LiveRig rig;
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 12.0);
+    rig.update();
+    rig.at(200, MidiMessage::note_on(0, 60, 100));
+    rig.at(333, MidiMessage::pitch_bend(0, 16'383));
+    rig.at(340, MidiMessage::pitch_bend(0, 0));
+    rig.at(500, MidiMessage::pitch_bend(0, 4'096));
+    rig.at(700, MidiMessage::pitch_bend(0, MidiMessage::no_bend));
+    rig.run(900);
+    CHECK(rig.all(pitch_channel, 200, 333, sample(0.0)));
+    CHECK(rig.all(pitch_channel, 333, 340, sample(1.0)));
+    CHECK(rig.all(pitch_channel, 340, 500, sample(-1.0)));
+    CHECK(rig.all(pitch_channel, 500, 700, sample(-0.5)));
+    CHECK(rig.all(pitch_channel, 700, 900, sample(0.0)));
+}
+
+TEST_CASE("Acceptance scenario 58: a clip bends the pitch, and has the bend from its first note",
+          "[engine][CV-34][MID-44][acceptance]")
+{
+    Rig rig;
+    rig.clip({note(60, 0, 1'000), note(64, 1'000, 4'000)});
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 12.0);
+    rig.project.set_controller_curve(rig.clip_, {},
+                                     {{.tick = 0, .value = 0.0, .hold = true},
+                                      {.tick = tick_at(500), .value = 8'191.0, .hold = true},
+                                      {.tick = tick_at(2'000), .value = -4'096.0, .hold = true}});
+    const bool middle = GENERATE(false, true);
+    CAPTURE(middle);
+    const std::size_t from = middle ? 1'000 : 0;
+    if (middle) {
+        rig.project.set_midi_clip_region(rig.clip_, tick_at(1'000), std::nullopt);
+    }
+    rig.device.start();
+    rig.launch();
+    rig.run(3'000);
+    if (!middle) {
+        CHECK(rig.all(pitch_channel, 0, 500, sample(0.0)));
+        CHECK(rig.all(pitch_channel, 500, 1'000, sample(1.0)));
+    }
+    CHECK(rig.all(pitch_channel, 1'000 - from, 2'000 - from, sample(4.0 / 12.0 + 1.0)));
+    CHECK(rig.all(pitch_channel, 2'000 - from, 2'900 - from, sample(4.0 / 12.0 - 0.5)));
+}
+
+TEST_CASE("The pedal holds a gate until both the key and the pedal are up", "[engine][MID-42]")
+{
+    LiveRig rig;
+    rig.update();
+    const auto pedal = [&](std::uint64_t frame, std::uint8_t value) {
+        rig.at(frame, MidiMessage::control_change(0, 64, value));
+    };
+    // The key first, then the pedal.
+    rig.at(200, MidiMessage::note_on(0, 60, 100));
+    pedal(250, 127);
+    rig.at(300, MidiMessage::note_off(0, 60));
+    pedal(500, 63);
+    // The pedal first, then the key.
+    rig.at(600, MidiMessage::note_on(0, 62, 100));
+    pedal(620, 64);
+    pedal(650, 0);
+    rig.at(777, MidiMessage::note_off(0, 62));
+    rig.run(1000);
+    CHECK(rig.all(gate_channel, 200, 500, sample(5.0)));
+    CHECK(rig.all(gate_channel, 500, 600, 0.0f));
+    CHECK(rig.all(gate_channel, 600, 777, sample(5.0)));
+    CHECK(rig.all(gate_channel, 777, 1000, 0.0f));
+}
+
+TEST_CASE("Under the pedal one voice stays on the last note, and goes back to a key held",
+          "[engine][MID-42][CV-16]")
+{
+    LiveRig rig;
+    rig.update();
+    rig.at(200, MidiMessage::note_on(0, 60, 100));
+    rig.at(210, MidiMessage::control_change(0, 64, 127));
+    rig.at(300, MidiMessage::note_on(0, 72, 100));
+    rig.at(400, MidiMessage::note_off(0, 72));
+    rig.at(600, MidiMessage::control_change(0, 64, 0));
+    // An edit takes the pedal along (RT-2).
+    rig.device.step(450);
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 7.0);
+    rig.update();
+    rig.run(550);
+    CHECK(rig.all(pitch_channel, 300, 600, sample(1.0)));
+    CHECK(rig.all(pitch_channel, 600, 900, sample(0.0)));
+    CHECK(rig.all(gate_channel, 700, 900, sample(5.0)));
 }

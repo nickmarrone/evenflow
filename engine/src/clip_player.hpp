@@ -170,6 +170,7 @@ public:
     // The transport is `ticks` further on than it was about to be, or with a minus less far:
     // the clip playing plays on as if it were not (SYNC-12).
     void move(Tick ticks) noexcept EVENFLOW_REALTIME { midi_.move(ticks); }
+    [[nodiscard]] const MidiPlayer& midi() const noexcept { return midi_; }
     // After an edit: goes on with `clips`, so that the clip playing takes up its new settings.
     // False if that is gone or no longer active; it is then to be stopped.
     [[nodiscard]] bool follow(const TrackClips& clips, std::size_t fade_frames) noexcept

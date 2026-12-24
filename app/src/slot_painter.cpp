@@ -120,6 +120,21 @@ void paint_record(juce::Graphics& g, juce::Rectangle<float> area,
     }
 }
 
+// Add notes: a cross on the right of the Slot, red while it adds.
+void paint_add_notes(juce::Graphics& g, juce::Rectangle<float> area, bool adds)
+{
+    paint_shape(g, area,
+                {.fill = adds ? look::stop_all : look::field,
+                 .outline = adds ? look::ink : look::edge,
+                 .line_width = adds ? 2.0F : 1.0F},
+                2.0F);
+    const float half = area.getHeight() > 30.0F ? 7.0F : 5.0F;
+    const auto centre = area.getCentre();
+    g.setColour(to_juce(look::ink));
+    g.fillRect(juce::Rectangle<float>(2.0F * half, 2.0F).withCentre(centre));
+    g.fillRect(juce::Rectangle<float>(2.0F, 2.0F * half).withCentre(centre));
+}
+
 } // namespace
 
 void paint_play_sign(juce::Graphics& g, juce::Point<float> left, float size, juce::Colour colour,
@@ -151,6 +166,17 @@ void paint_reversed_sign(juce::Graphics& g, juce::Point<float> left)
 void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel::SlotView& slot,
                 bool group, bool selected, bool large)
 {
+    if (slot.adds_notes) {
+        GridModel::SlotView clip = slot;
+        clip.adds_notes.reset();
+        const auto control = area.withLeft(area.getRight() - add_notes_width);
+        paint_slot(g, area.withTrimmedRight(add_notes_width), clip, group, false, large);
+        paint_add_notes(g, control, *slot.adds_notes);
+        if (selected) {
+            paint_selection(g, area, false);
+        }
+        return;
+    }
     const SlotState state = slot_state(slot, group);
     const engine::Colour own = slot.colour.value_or(look::muted);
     const float middle = area.getCentreY();

@@ -20,10 +20,12 @@ add_library(evenflow_engine
     src/clip_places.cpp
     src/clip_player.cpp
     src/consolidate.cpp
+    src/controller_curve.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
     src/recording_list.cpp
     src/sound_recorder.cpp
+    src/sound_memory.cpp
     src/sound_takes.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp

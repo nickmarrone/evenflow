@@ -16,12 +16,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using Catch::Approx;
@@ -293,4 +295,29 @@ TEST_CASE("What can be recorded can be armed, several at once", "[engine][TRK-32
     rig.project.remove_track(keys);
     rig.engine.update(rig.project);
     CHECK(rig.engine.armed_tracks().empty());
+}
+
+TEST_CASE("What a track takes in is known while the audio thread goes over to an edit",
+          "[engine][TRK-31][RT-2]")
+{
+    Rig rig;
+    const TrackId track = rig.taker("Field");
+    (void)rig.hold({0.1f, 0.1f, 0.0f, 0.0f});
+    std::atomic<bool> ends{false};
+    std::thread audio([&] {
+        while (!ends.load()) {
+            (void)rig.renderer.render(64);
+        }
+    });
+    int unknown = 0;
+    for (int n = 0; n < 300; ++n) {
+        rig.project.set_track_volume(track, n % 2 == 0 ? -6.0 : 0.0);
+        rig.engine.update(rig.project);
+        for (int look = 0; look < 50; ++look) {
+            unknown += rig.engine.taken_channels(track) == 2 ? 0 : 1;
+        }
+    }
+    ends.store(true);
+    audio.join();
+    CHECK(unknown == 0);
 }
