@@ -91,25 +91,42 @@ bool valid_anchors(std::span<const Anchor> anchors, std::size_t frames) noexcept
 }
 
 AnchorMap::AnchorMap(std::span<const Anchor> anchors, double frame_scale,
-                     double fallback_frames_per_tick)
+                     double fallback_frames_per_tick, std::uint32_t sample_rate)
 {
     points_.reserve(anchors.size());
     for (const Anchor& anchor : anchors) {
         points_.push_back(Point{.frame = static_cast<double>(anchor.sample) * frame_scale,
                                 .tick = static_cast<double>(anchor.tick),
-                                .frames_per_tick = fallback_frames_per_tick});
+                                .frames_per_tick = fallback_frames_per_tick,
+                                .own_frames_per_tick = fallback_frames_per_tick});
     }
     for (std::size_t n = 0; n + 1 < points_.size(); ++n) {
-        points_[n].frames_per_tick =
-            (points_[n + 1].frame - points_[n].frame) / (points_[n + 1].tick - points_[n].tick);
+        const double ticks = points_[n + 1].tick - points_[n].tick;
+        points_[n].frames_per_tick = (points_[n + 1].frame - points_[n].frame) / ticks;
+        points_[n].own_frames_per_tick = points_[n].frames_per_tick;
+        if (sample_rate == 0) {
+            continue;
+        }
+        const Tempo tempo = Tempo::from_bpm(
+            60.0 * sample_rate
+            / (points_[n].frames_per_tick * static_cast<double>(ticks_per_quarter_note)));
+        // That of the clip first: a short segment fits several.
+        for (const double exact : {fallback_frames_per_tick, frames_per_tick(sample_rate, tempo)}) {
+            const double reaches = points_[n].frame + ticks * exact;
+            if (std::abs(reaches - points_[n + 1].frame) < frame_scale) {
+                points_[n].own_frames_per_tick = exact;
+                break;
+            }
+        }
     }
     // Past the last Anchor, the speed of the segment before it.
     if (points_.size() > 1) {
         points_.back().frames_per_tick = points_[points_.size() - 2].frames_per_tick;
+        points_.back().own_frames_per_tick = points_[points_.size() - 2].own_frames_per_tick;
     }
 }
 
-double AnchorMap::frame_at(double tick, std::size_t& hint) const noexcept
+const AnchorMap::Point& AnchorMap::point_at(double tick, std::size_t& hint) const noexcept
 {
     const std::size_t last = points_.size() - 1;
     hint = std::min(hint, last);
@@ -119,8 +136,24 @@ double AnchorMap::frame_at(double tick, std::size_t& hint) const noexcept
     while (hint > 0 && points_[hint].tick > tick) {
         --hint;
     }
-    const Point& point = points_[hint];
+    return points_[hint];
+}
+
+double AnchorMap::frame_at(double tick, std::size_t& hint) const noexcept
+{
+    const Point& point = point_at(tick, hint);
     return point.frame + (tick - point.tick) * point.frames_per_tick;
+}
+
+double AnchorMap::own_frame_at(double tick, std::size_t& hint) const noexcept
+{
+    const Point& point = point_at(tick, hint);
+    return point.frame + (tick - point.tick) * point.own_frames_per_tick;
+}
+
+double AnchorMap::own_frames_per_tick_at(double tick, std::size_t& hint) const noexcept
+{
+    return point_at(tick, hint).own_frames_per_tick;
 }
 
 double AnchorMap::tick_at(double frame) const noexcept
@@ -135,8 +168,7 @@ double AnchorMap::tick_at(double frame) const noexcept
 
 double AnchorMap::frames_per_tick_at(double tick, std::size_t& hint) const noexcept
 {
-    (void)frame_at(tick, hint);
-    return points_[hint].frames_per_tick;
+    return point_at(tick, hint).frames_per_tick;
 }
 
 } // namespace evenflow::engine

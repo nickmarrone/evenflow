@@ -11,6 +11,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -129,6 +130,40 @@ TEST_CASE("Between two Anchors audio is stretched evenly, and past them it carri
     CHECK(map.frame_at(1200.0, hint) == Catch::Approx(120.0));
     CHECK(map.tick_at(300.0) == Catch::Approx(2500.0));
     CHECK(map.tick_at(600.0) == Catch::Approx(4000.0));
+}
+
+TEST_CASE("Anchors on whole frames have the tempo they were made at, not one a hair beside it",
+          "[engine][AUD-32][REC-14]")
+{
+    // A minute and a bit at 97.31 BPM, and then at 121: no beat is on a whole frame.
+    const evenflow::engine::Tempo first = evenflow::engine::Tempo::from_bpm(97.31);
+    const evenflow::engine::Tempo second = evenflow::engine::Tempo::from_bpm(121.0);
+    const double slow = evenflow::engine::frames_per_tick(48'000, first);
+    const double fast = evenflow::engine::frames_per_tick(48'000, second);
+    const evenflow::engine::Tick change = 101 * evenflow::engine::ticks_per_quarter_note;
+    const evenflow::engine::Tick end = 2 * change;
+    const double at_change = static_cast<double>(change) * slow;
+    const double at_end = at_change + static_cast<double>(change) * fast;
+    const std::vector<Anchor> anchors{
+        {.sample = 0, .tick = 0},
+        {.sample = static_cast<std::size_t>(std::ceil(at_change)), .tick = change},
+        {.sample = static_cast<std::size_t>(std::ceil(at_end)), .tick = end}};
+    const AnchorMap map(anchors, 1.0, slow, 48'000);
+    std::size_t hint = 0;
+    CHECK(map.own_frame_at(static_cast<double>(change) / 3.0, hint)
+          == static_cast<double>(change) / 3.0 * slow);
+    // Each Anchor is where it is, and what is after it is at the next tempo.
+    CHECK(map.own_frame_at(static_cast<double>(change), hint) == std::ceil(at_change));
+    CHECK(map.own_frame_at(static_cast<double>(change) * 1.5, hint)
+          == std::ceil(at_change) + static_cast<double>(change) / 2.0 * fast);
+    CHECK(map.own_frame_at(static_cast<double>(end), hint) == std::ceil(at_end));
+    // Stretched, it goes evenly from one to the next.
+    CHECK(map.frame_at(static_cast<double>(change) / 2.0, hint)
+          == Catch::Approx(std::ceil(at_change) / 2.0).epsilon(1e-14));
+    // One that fits no such tempo stays as it is.
+    const std::vector<Anchor> own{{.sample = 0, .tick = 0}, {.sample = 9'999'777, .tick = change}};
+    CHECK(AnchorMap(own, 1.0, slow, 48'000).own_frame_at(static_cast<double>(change), hint)
+          == Catch::Approx(9'999'777.0).margin(1.0));
 }
 
 TEST_CASE("A single Anchor plays at the source tempo, and frames scale with the audio's rate",

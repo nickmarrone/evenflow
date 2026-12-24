@@ -43,8 +43,9 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
     if (voice.rate == 0.0) {
         // The first render: at its own speed, it plays the file from the start.
         voice.start_direct(
-            at_own_speed(ticks_per_frame, plan.map.frames_per_tick_at(voice.tick, voice.anchor_hint)),
-            plan.map.frame_at(voice.tick, voice.anchor_hint), fade_frames);
+            at_own_speed(ticks_per_frame,
+                         plan.map.own_frames_per_tick_at(voice.tick, voice.anchor_hint)),
+            plan.map.own_frame_at(voice.tick, voice.anchor_hint), fade_frames);
     }
     if (voice.rate != ticks_per_frame) {
         voice.tick += static_cast<double>(voice.elapsed) * voice.rate;
@@ -75,8 +76,8 @@ void render_stretched(Voice& voice, double* left, double* right, std::size_t fra
         }
         double read = frame;
         const double direct = voice.follow_speed(
-            at_own_speed(voice.rate, plan.map.frames_per_tick_at(tick, voice.anchor_hint)), frame,
-            fade_frames, read);
+            at_own_speed(voice.rate, plan.map.own_frames_per_tick_at(tick, voice.anchor_hint)),
+            plan.map.own_frame_at(tick, voice.anchor_hint), fade_frames, read);
         const double gain = voice.next_gain(voice.rate);
         if (direct == 0.0 || direct == 1.0) {
             const double at = direct == 0.0 ? frame : read;
