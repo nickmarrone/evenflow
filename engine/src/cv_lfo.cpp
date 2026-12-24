@@ -15,13 +15,6 @@ namespace evenflow::engine {
 
 namespace {
 
-// How long a change that would click takes.
-constexpr double leave_seconds = 0.005;
-
-// A little ahead, so that rounding never makes an edge a frame late: much less than a frame,
-// even in the longest cycle.
-constexpr double ahead = 2.0e-9;
-
 constexpr auto ports_in = detail::cv_ports<CvLfo::inputs>(
     std::array<std::size_t, 5>{CvLfo::waveform, CvLfo::synced, CvLfo::cycle, CvLfo::steps,
                                CvLfo::hold},
@@ -54,15 +47,7 @@ CvPorts CvLfo::ports() const noexcept
 void CvLfo::prepare(double sample_rate)
 {
     sample_rate_ = sample_rate;
-    leave_frames_ = std::max<std::int64_t>(1, std::llround(leave_seconds * sample_rate));
-}
-
-void CvLfo::Place::move(double cycles) noexcept EVENFLOW_REALTIME
-{
-    phase += cycles;
-    const double ended = std::floor(phase);
-    phase -= ended;
-    cycle += static_cast<std::int64_t>(ended);
+    trail_.prepare(sample_rate);
 }
 
 double CvLfo::pace(const Lfo& lfo, const ModulationTime& time) const noexcept EVENFLOW_REALTIME
@@ -72,26 +57,15 @@ double CvLfo::pace(const Lfo& lfo, const ModulationTime& time) const noexcept EV
                : lfo.rate_hz / sample_rate_;
 }
 
-CvLfo::Place CvLfo::in_song(const Lfo& lfo, const ModulationTime& time) noexcept EVENFLOW_REALTIME
+double CvLfo::wave(const Lfo& lfo, CvCycle place) const noexcept EVENFLOW_REALTIME
 {
-    const Tick length = lfo.cycle.ticks(time.ticks_per_bar);
-    const Tick tick = time.counted(lfo.cycle.bars > 0);
-    Place place{.phase = (static_cast<double>(tick % length) + time.into_tick)
-                         / static_cast<double>(length),
-                .cycle = tick / length};
-    place.move(0.0);
-    return place;
-}
-
-double CvLfo::wave(const Lfo& lfo, Place place) const noexcept EVENFLOW_REALTIME
-{
-    place.move(lfo.phase_degrees / 360.0 + ahead);
+    place.move(lfo.phase_degrees / 360.0 + CvCycle::ahead);
     return lfo_output(lfo, place.phase, static_cast<std::uint64_t>(place.cycle), seed_);
 }
 
-double CvLfo::to_corner(const Lfo& lfo, Place place) noexcept EVENFLOW_REALTIME
+double CvLfo::to_corner(const Lfo& lfo, CvCycle place) noexcept EVENFLOW_REALTIME
 {
-    place.move(lfo.phase_degrees / 360.0 + ahead);
+    place.move(lfo.phase_degrees / 360.0 + CvCycle::ahead);
     const double at = place.phase;
     // Where the cycle ends, all of them may have one.
     double next = 1.0;
@@ -115,35 +89,25 @@ double CvLfo::to_corner(const Lfo& lfo, Place place) noexcept EVENFLOW_REALTIME
 
 void CvLfo::put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_REALTIME
 {
-    from_ = from;
-    to_ = to;
-    length_ = stretch.length();
+    const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     const CvReading at = stretch.in(level);
     const CvReading by = stretch.in(bias);
-    stretch.out(0, cv_levelled(from, at.from, by.from, range_),
-                cv_levelled(to, at.to, by.to, range_));
+    stretch.out(0, cv_levelled(ends.from, at.from, by.from, range_),
+                cv_levelled(ends.to, at.to, by.to, range_));
 }
 
 void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
     const Lfo lfo = detail::read_settings<Lfo>(stretch, own_settings, false);
     const std::int64_t gone = stretch.elapsed();
-    // Where the output is.
-    const double now = length_ == 0 ? to_
-                                    : from_
-                                          + (to_ - from_)
-                                                * static_cast<double>(std::min(gone, length_))
-                                                / static_cast<double>(length_);
-    if (leaving_for_ > 0) {
-        const std::int64_t left = std::max<std::int64_t>(0, leaving_for_ - gone);
-        leaving_ *= static_cast<double>(left) / static_cast<double>(leaving_for_);
-        leaving_for_ = left;
-    }
+    trail_.move(gone);
+    const double now = trail_.now();
     place_.move(pace_ * static_cast<double>(gone));
 
     if (lfo.hold) {
         // Held from the start, it stays where its cycle starts.
         const double value = started_ ? now : wave(lfo, place_);
+        trail_.forget();
         if (!started_) {
             before_ = lfo;
         }
@@ -157,10 +121,8 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     bool jumps = started_
                  && (lfo.waveform != before_.waveform || lfo.steps != before_.steps);
     if (lfo.synced) {
-        const Place there = in_song(lfo, stretch.time());
-        const double moved = static_cast<double>(there.cycle - place_.cycle)
-                             + (there.phase - place_.phase);
-        jumps = jumps || (started_ && !stretch.time().starts && std::abs(moved) > 1.0e-6);
+        const CvCycle there = CvCycle::in_song(lfo.cycle, stretch.time());
+        jumps = jumps || (started_ && !stretch.time().starts && place_.is_off(there));
         place_ = there;
     } else if (stretch.in(reset).rose && !held_) {
         place_ = {};
@@ -173,18 +135,14 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         stretch.cut(1);
     }
     const double corner = to_corner(lfo, place_);
-    if (!stands && corner < cycles * static_cast<double>(stretch.length())) {
-        // To the last frame before it, and from there over it to the next.
-        stretch.cut(std::max<std::int64_t>(
-            1, static_cast<std::int64_t>(std::floor(corner / cycles + 1.0e-6))));
-    }
+    CvCycle::cut_at(stretch, corner, stands ? 0.0 : cycles);
     // In steps, up to where the next one is.
     const bool in_steps = lfo.steps >= Lfo::min_steps && takes_steps(lfo.waveform);
     Lfo plain = lfo;
     plain.jitter = 0.0;
     const double step = in_steps ? wave(plain, place_) : 0.0;
     if (in_steps && !stands) {
-        Place there = place_;
+        CvCycle there = place_;
         for (std::int64_t frame = 1; frame < stretch.length(); ++frame) {
             there.move(cycles);
             if (wave(plain, there) != step) {
@@ -198,21 +156,16 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
                                              : std::numeric_limits<double>::infinity();
     const double from = wave(lfo, place_);
     if (jumps && lfo.smooth <= 0.0) {
-        leaving_ = now - from;
-        leaving_for_ = leave_frames_;
+        trail_.leave(from);
     } else if (lfo.smooth > 0.0) {
-        leaving_for_ = 0;
+        trail_.forget();
     }
-    if (leaving_for_ > 0) {
-        stretch.cut(leaving_for_);
-    }
+    trail_.cut(stretch);
 
     // The waveform at the end, just before what comes there.
     const Lfo end = detail::read_settings<Lfo>(stretch, own_settings, true);
     pace_ = stands ? 0.0 : lfo.synced ? cycles : 0.5 * (cycles + pace(end, stretch.time()));
-    Place there = place_;
-    there.move(std::max(0.0, std::min(pace_ * static_cast<double>(stretch.length()),
-                                      corner - 2.0 * ahead)));
+    const CvCycle there = place_.after(CvCycle::way(stretch, corner, pace_));
     double to = 0.0;
     if (in_steps) {
         Lfo wanders = end;
@@ -246,12 +199,7 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
             put(stretch, now, to);
         }
     } else {
-        const double left =
-            leaving_for_ > 0 ? leaving_
-                                   * static_cast<double>(leaving_for_ - stretch.length())
-                                   / static_cast<double>(leaving_for_)
-                             : 0.0;
-        put(stretch, from + (leaving_for_ > 0 ? leaving_ : 0.0), to + left);
+        put(stretch, from, to);
     }
     before_ = lfo;
     started_ = true;
@@ -265,11 +213,7 @@ void CvLfo::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME
     place_ = was.place_;
     pace_ = was.pace_;
     before_ = was.before_;
-    from_ = was.from_;
-    to_ = was.to_;
-    length_ = was.length_;
-    leaving_ = was.leaving_;
-    leaving_for_ = was.leaving_for_;
+    trail_ = was.trail_;
 }
 
 } // namespace evenflow::engine

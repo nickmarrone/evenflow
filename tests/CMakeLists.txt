@@ -152,6 +152,8 @@ add_executable(evenflow_tests
     engine/cv_envelope_test.cpp
     engine/cv_graph_test.cpp
     engine/cv_lfo_test.cpp
+    engine/cv_random_test.cpp
+    engine/cv_step_sequencer_test.cpp
     engine/destination_values_test.cpp
     engine/devices_test.cpp
     engine/effect_document_test.cpp

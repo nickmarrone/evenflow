@@ -384,6 +384,18 @@ std::span<const EffectSetting> settings_of_kind<Envelope>() noexcept EVENFLOW_RE
     return envelope_settings;
 }
 
+template <>
+std::span<const EffectSetting> settings_of_kind<StepSequencer>() noexcept EVENFLOW_REALTIME
+{
+    return step_sequencer_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept EVENFLOW_REALTIME
+{
+    return random_settings;
+}
+
 std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept
 {
     if (std::holds_alternative<Envelope>(kind)) {

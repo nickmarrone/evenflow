@@ -48,12 +48,11 @@ void put_settings(const Kind& kind, std::size_t count, std::vector<double>& inpu
     }
 }
 
-// The settings where the stretch begins; at its end, those that move steadily.
+// `kind` with the settings where the stretch begins; at its end, those that move steadily.
 template <typename Kind>
-[[nodiscard]] Kind read_settings(const CvStretch& stretch, std::size_t count, bool at_end) noexcept
-    EVENFLOW_REALTIME
+[[nodiscard]] Kind read_settings(const CvStretch& stretch, std::size_t count, bool at_end,
+                                 Kind kind = {}) noexcept EVENFLOW_REALTIME
 {
-    Kind kind;
     for (std::size_t n = 0; n < count; ++n) {
         const CvReading in = stretch.in(n);
         const std::size_t setting = n + first_own_setting;

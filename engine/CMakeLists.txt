@@ -38,6 +38,8 @@ add_library(evenflow_engine
     src/cv_envelope.cpp
     src/cv_graph.cpp
     src/cv_lfo.cpp
+    src/cv_random.cpp
+    src/cv_step_sequencer.cpp
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp
