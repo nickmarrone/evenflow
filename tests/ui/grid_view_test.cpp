@@ -574,6 +574,9 @@ TEST_CASE("Stop marks, cancelling what waits, and stopping everything",
     // What waits is dropped from the Slot's menu, the Scene's, and for all.
     const auto waits = [](const Part& part) { return part.pending; };
     const auto waits_no_more = [](const Part& part) { return !part.pending; };
+    // So slow that the next boundary, a minute and a half away, does not come first.
+    app.set({"Transport", "slider:Tempo"}, "20");
+    app.wait_value({"Transport", "slider:Tempo"}, "20.00 BPM");
     app.choose({"Transport", "Launch quantization"}, "8 bars");
     app.click_at(second, launch);
     app.wait_until(second, "waits", waits);
