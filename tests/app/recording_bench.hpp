@@ -43,6 +43,7 @@ public:
     Engine engine;
     std::vector<float> sent;     // on channel 0
     std::vector<float> came_in;  // the same
+    std::vector<float> by_hand;  // comes in too, from the next block on
     std::unique_ptr<ProjectSession> session;
     std::unique_ptr<LoopbackDevice> device;
     TrackId song{};
@@ -104,9 +105,14 @@ public:
     void release() noexcept override { engine.release(); }
     void process(const AudioBlock& block) noexcept override
     {
-        came_in.insert(came_in.end(), block.inputs[0], block.inputs[0] + block.frames);
+        std::vector<float> in(block.inputs[0], block.inputs[0] + block.frames);
+        const std::size_t played = std::min(in.size(), by_hand.size());
+        std::transform(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(played),
+                       by_hand.begin(), in.begin(), std::plus<>{});
+        by_hand.erase(by_hand.begin(), by_hand.begin() + static_cast<std::ptrdiff_t>(played));
+        came_in.insert(came_in.end(), in.begin(), in.end());
         // The stereo input gets the same on both sides.
-        const std::array inputs{block.inputs[0], block.inputs[1], block.inputs[0], block.inputs[0]};
+        const std::array<const float*, 4> inputs{in.data(), block.inputs[1], in.data(), in.data()};
         AudioBlock changed = block;
         changed.inputs = inputs;
         engine.process(changed);

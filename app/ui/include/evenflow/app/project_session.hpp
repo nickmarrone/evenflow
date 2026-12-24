@@ -6,6 +6,7 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/input_model.hpp>
 #include <evenflow/app/record_model.hpp>
+#include <evenflow/app/kept_model.hpp>
 #include <evenflow/app/slot_notes.hpp>
 #include <evenflow/app/slot_recorder.hpp>
 #include <evenflow/app/undo_history.hpp>
@@ -78,6 +79,14 @@ public:
     [[nodiscard]] const SlotRecorder& slots() const noexcept { return *slots_; }
     // What is played into the clips of Slots.
     [[nodiscard]] SlotNotes& slot_notes() noexcept { return *slot_notes_; }
+    // Keep what was played (REC-38), and how far back that reaches in every Project.
+    [[nodiscard]] KeptModel& kept() noexcept { return *kept_; }
+    [[nodiscard]] const KeptModel& kept() const noexcept { return *kept_; }
+    void set_kept_minutes(int minutes)
+    {
+        kept_minutes_ = minutes;
+        kept_->set_minutes(minutes);
+    }
     // Looks after them all: call regularly, often enough that the engine's queue does not fill up.
     void poll_recordings();
     // Ends them and writes what there is, for when the Project is about to go.
@@ -288,6 +297,8 @@ private:
     std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<SlotRecorder> slots_; // which that hears for
     std::unique_ptr<SlotNotes> slot_notes_; // and this
+    std::unique_ptr<KeptModel> kept_;       // the same
+    int kept_minutes_ = KeptModel::default_minutes;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     std::unique_ptr<InputModel> inputs_; // after the mixer and the recorder
