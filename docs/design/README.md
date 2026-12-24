@@ -83,6 +83,41 @@ What they settle, where the spec leaves it open:
 - Lanes of Main and Returns stay in sight at the bottom while the rows scroll.
 - A held lane keeps its line, dashed, with the hand's value as a yellow line across it.
 
+## Recording, takes and hardware (#477)
+
+For [milestone 4](../spec/m4/09-window.md). The user has not approved these yet. `recording.figcraft` holds them.
+
+| Picture | Shows |
+| --- | --- |
+| [1](recording-1-timeline-1440x800.png) | Three tracks are recorded into the Timeline, one with a dropout and an input that clipped |
+| [2](recording-2-record-menu-1440x800.png) | The menu beside *Record*, with *Punch* on and three tracks armed |
+| [3](recording-3-takes-1440x800.png) | Five takes under their track, with the parts that it uses, and a part selected |
+| [4](recording-4-grid-1440x800.png) | The Grid: a Slot that records, one that waits, one to which notes are added |
+| [5](recording-5-perform-1440x800.png) | The same in Perform |
+| [6](recording-6-perform-timeline-1440x800.png) | The Timeline in Perform while it records |
+| [7](recording-7-smallest-1280x720.png) | The smallest window while it records |
+| [8](recording-8-transients-1440x800.png) | The Clip tab with transients, their sensitivity and *Quantize* |
+| [9](recording-9-slices-1440x800.png) | The Clip tab of a clip in Slices |
+| [10](recording-10-controller-1440x800.png) | Pitch bend under the notes of a MIDI clip |
+| [11](recording-11-hardware-devices-1440x800.png) | A Hardware Instrument and two Hardware Effects, one without its input and in an Outboard |
+| [12](recording-12-tuner.png) | The tuner: by hand, while it measures, when it cannot go on, and done |
+| [13](recording-13-audio-settings.png) | The audio settings with inputs, round trip, Outboards, memory and disk, and *Measure round trip* |
+| [14](recording-14-export-and-files.png) | Export in real time, *Remove unused files* and what was found after a crash |
+| [15](recording-15-every-state.png), [16](recording-16-every-state-in-grey.png) | Every state of Record, arm, inputs, Slots, rows, takes and strips, and the same in grey |
+
+What they settle, where the spec leaves it open:
+
+- Red with a white line and a disc means that something records now, on Record, *Arm*, a Slot and a clip alike. A ring with a dot can record or will. Dashed waits, as everywhere. *Stop all sound* stays the only red thing with a loudspeaker and round ends.
+- *Arm* is round, so that it is not taken for Mute or Solo. A track without an input has a dash in a dashed circle there, and one whose input is missing a warning sign.
+- The level of an input is a narrow meter beside *Arm* in the rows, and one named *In* beside the track's meter in the strips. Notes that come in fill it white.
+- The heads of the rows get 44 px wider for *Arm* and the input, 52 px in Perform.
+- Record says two short lines, such as *Recording* and *3 tracks*. Below 1400 px of width, *Patch view* and *Lock* then keep only their signs, and the volume of the metronome is left out.
+- *Keep* says how many minutes it reaches back, and is there only while a track is armed.
+- Take rows are thin. The parts in use are tinted, with a bar along their top; the rest is an outline. A take that was broken off is dashed. *Listen* fills the row's take solid, since that is what plays then.
+- *Add notes* is a plus at the right of a MIDI clip in its Slot, there only while the track is armed.
+- In Perform the row *Next Actions* also says when a recording starts, and when it ends.
+- The bright button of the tuner is always the one that Space or Return presses.
+
 ## What was agreed
 
 **Two layouts of one window.** Perform is for playing live with a modular, Build for making tracks. The transport, track order, colours, Sources, clicks and shortcuts are the same in both, and switching never interrupts the sound. Evenflow opens in the layout used last, remembered on the computer; the first time, in Build.
@@ -186,7 +221,7 @@ IBM Plex Sans Condensed, chosen by the user on 2026-12-22. Its licence is the [S
 
 ## Drawing and measuring
 
-The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/projects.py` has the invented Projects.
+The drawings are generated: `draw/frame.py` lays a window out at any size, `draw/parts.py` draws the controls, `draw/devices.py`, `draw/clips.py` and `draw/sources.py` the tabs of the lower area, `draw/perform.py`, `draw/patch.py` and `draw/states.py` what #357 adds, `draw/timeline.py` and `draw/recording.py` what milestones 3 and 4 add, `draw/projects.py` has the invented Projects.
 
 ```sh
 python3 docs/design/draw/build.py --check   # only measures

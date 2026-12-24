@@ -19,6 +19,7 @@ import kit  # noqa: E402
 import patch  # noqa: E402
 import perform  # noqa: E402
 import projects  # noqa: E402
+import recording  # noqa: E402
 import sheets  # noqa: E402
 import sources  # noqa: E402
 import states  # noqa: E402
@@ -81,6 +82,8 @@ def pictures():
     add('timeline-8-clip-automation-1440x800', 1440, 800, small, lower_h=344, tab='Clip', select='Breaks', content=clips.with_curve(clips.audio, clips.AUTOMATION, False), title=('Amen cut', 'Audio clip', 'Amber'), add=None, song=song(show='Grid', with_grid=in_grid))
     out.append(timeline.export())
     out.append(timeline.every_state())
+    recording.pictures(add, small)
+    out += [recording.tuner(), recording.settings(), recording.files(), recording.every_state()]
     return out
 
 

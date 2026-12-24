@@ -5,7 +5,7 @@ import math
 
 from clips import sound
 from kit import Canvas, text_width
-from parts import button, field, num, play_sign, segments, slider, switch, warn_sign
+from parts import arm, button, field, input_level, num, play_sign, record_sign, segments, slider, switch, warn_sign
 
 BACK = 'M4 0L0 4L4 8M0 4H8A3 3 0 0 1 8 10H5'  # an arrow that turns back
 BENT = 'M0 9C5 9 4 1 9 1H12'                   # automation: a bent line
@@ -43,6 +43,9 @@ class Song:
         self.selection = k.get('selection')      # (track, from, to), in bars
         self.show = k.get('show', 'Timeline')
         self.top = k.get('top', 0)               # the first row in sight
+        self.record = k.get('record')            # inputs: what Record shows (recording.py)
+        self.takes = k.get('takes', {})          # track -> its take rows, open
+        self.punch = k.get('punch', False)
 
     def playing(self, name):
         if name in self.with_grid:
@@ -108,6 +111,9 @@ def clip(c, x, y, w, h, q, colour, px, big=False, plays=False, grid=False, selec
     size = 22 if big else 13
     band = 28 if big else 17
     w = max(3, w)
+    if q.state == 'records':
+        import recording
+        return recording.growing(c, x, y, w, h, q, colour, px, big)
     off, missing = q.state == 'off', q.state == 'missing'
     fg = 'ink on light' if plays else 'muted' if off or missing or grid else 'ink'
     fill = 'track ' + colour if plays else 'ground' if off or missing or grid else 'tint ' + colour
@@ -220,7 +226,7 @@ class Sizes:
     def __init__(self, p, song):
         self.big = big = p.perform
         self.x0, self.y0 = p.gx, p.y_head
-        self.hw = 384 if big else 318
+        self.hw = (384 if big else 318) + (0 if not song.record else 52 if big else 44)
         self.tx = self.x0 + self.hw + 4
         self.x1 = p.rx - 30
         self.px = (self.x1 - self.tx) / song.bars
@@ -288,6 +294,15 @@ def head(c, S, y, t, song, pr):
             if lanes:
                 c.text(x0 + 29, cy, str(lanes), 13, 600, 'ink on light' if on else 'ink')
             c.target(x0 + 4, y + half, 44, half, 'Lanes of ' + t.name)
+            n = getattr(t, 'takes', 0)
+            if n:
+                on = t.name in song.takes
+                if on:
+                    c.box(x0 + 56, cy - 9, 36, 18, 'ink', r=3, name='Takes open')
+                fg = 'ink on light' if on else 'ink'
+                c.path(x0 + 61, cy - 5, 'M0 0H11M0 5H11M0 10H11', stroke=fg, sw=2, name='Takes', box=(11, 10))
+                c.text(x0 + 77, cy, str(n), 13, 600, fg)
+                c.target(x0 + 52, y + half, 44, half, 'Takes of ' + t.name)
         vx = x0 + nw + 10
         vw = 88 if big else 72
         if t.kind == 'CV':
@@ -308,6 +323,11 @@ def head(c, S, y, t, song, pr):
         bx = vx + vw + 8
         for k, (n, on) in enumerate((('M', t.mute), ('S', t.solo))):
             button(c, bx + k * (bw + 4), y + half - (16 if big else 12), bw, 32 if big else 24, n, on, weight=600, size=16 if big else 13, name=f'{t.name} {n}')
+        if getattr(t, 'arm', None):
+            ax, s = bx + 2 * (bw + 4), 32 if big else 24
+            arm(c, ax, y + half - s / 2, s, s, t.arm, t.name)
+            if t.arm in ('armed', 'records') or getattr(t, 'coming', 0):
+                input_level(c, ax + s + 4, y + half - s / 2, s, t)
         if grid:
             back(c, x0 + S.hw - (70 if big else 60), y + half, 66 if big else 56, grid[1], t.name, big)
 
@@ -349,7 +369,13 @@ def above(c, S, song):
         c.box(a, y + 4, b - a, 16, 'bar', r=2, stroke='edge', name='Loop range, off', edge=True)
     for e, X in (('start', a), ('end', b - 5)):
         c.box(X, y + 4, 5, 16, 'edge', name='Loop ' + e)
-    if b - a > 110:
+    if song.punch:  # Record takes only what lies inside
+        fg = 'ink on light' if song.loops else 'ink'
+        c.box(a, y + 4, b - a, 16, None, r=2, stroke='ink', sw=1.5, name='Punch', edge=True)
+        words = 'Punch, and loop' if song.loops else 'Punch'
+        tw = c.text((a + b) / 2 + 8, y + 12, words, 12, 600, fg, 'centre')
+        record_sign(c, (a + b) / 2 - tw / 2 - 1, y + 12, 10, fg)
+    elif b - a > 110:
         c.text((a + b) / 2, y + 12, 'Loop' if song.loops else 'Loop off', 12, 600, 'ink on light' if song.loops else 'muted', 'centre')
     c.target(a - 8, y, 24, 23, 'Start of the loop')
     c.target(a + 16, y, b - a - 32, 23, 'Loop range')
@@ -414,6 +440,12 @@ def view(c, p, pr, song):
                         c.box(S.X(q.at) + .5, y + 6 + k * (S.rh - 12) / len(t.members), q.bars * S.px - 1.5, (S.rh - 12) / len(t.members) - 3, 'track ' + m.colour if q is song.playing(m.name) else 'tint ' + m.colour, stroke='track ' + m.colour, name=q.name)
         y += S.rh + 2
         seen += 1
+        for q in song.takes.get(t.name, []):
+            if y > limit - 14:
+                break
+            import recording
+            recording.take_row(c, S, y, q, t, song)
+            y += recording.TAKE_H + 2
         for q in song.lanes.get(t.name, []):
             if y > limit - 14:
                 break
