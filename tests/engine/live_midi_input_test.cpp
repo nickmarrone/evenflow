@@ -379,3 +379,104 @@ TEST_CASE("MIDI inputs and what a track listens to are checked", "[engine][TRK-1
     project.set_track_midi_input(rig.one, input);
     CHECK(project.track(project.duplicate_track(rig.one)).midi_input == input);
 }
+
+// ---- What controllers send (MID-41) ----------------------------------------------
+
+namespace {
+
+struct Sent {
+    std::uint64_t frame = 0;
+    MidiMessage message;
+    friend bool operator==(const Sent&, const Sent&) = default;
+};
+std::ostream& operator<<(std::ostream& out, const Sent& sent)
+{
+    return out << "{frame " << sent.frame << ": " << int{sent.message.status} << ' '
+               << int{sent.message.data1} << ' ' << int{sent.message.data2} << "}";
+}
+
+std::vector<Sent> sent(const Rig& rig, std::uint32_t output)
+{
+    std::vector<Sent> all;
+    for (const auto& event : rig.device.midi_events(output)) {
+        all.push_back({event.frame, event.message});
+    }
+    return all;
+}
+
+} // namespace
+
+TEST_CASE("What a controller sends goes where the notes go, on the frame it is due",
+          "[engine][MID-41][SYNC-6]")
+{
+    Rig rig;
+    rig.project.set_track_midi_output(rig.one, MidiOutputTarget{.port = "Out 1", .channel = 5});
+    rig.listen(rig.one, InputMonitor::on, "Keys", 3);
+    // The other track takes the first one's notes, and has the rest with them.
+    rig.project.set_track_midi_input(
+        rig.two, MidiInputSource{.monitor = InputMonitor::on, .track = rig.one});
+    rig.engine.update(rig.project);
+    rig.device.step(block_frames);
+    rig.device.clear_midi_events();
+    const std::uint64_t now = rig.device.frames_run();
+    const auto at = [&](std::uint64_t frame, const MidiMessage& message) {
+        rig.device.send_midi(0, now + frame, message);
+    };
+    at(10, MidiMessage::pitch_bend(2, 12'345));
+    at(20, MidiMessage::note_on(2, 60, 100));
+    at(20, MidiMessage::control_change(2, 1, 77));
+    at(70, MidiMessage::channel_pressure(2, 33));
+    at(71, MidiMessage::program_change(2, 9));
+    at(72, MidiMessage{0xA2, 60, 50});              // pressure on one key: not yet
+    at(73, MidiMessage::control_change(4, 1, 99));  // on another channel
+    at(90, MidiMessage::note_off(2, 60));
+    rig.device.step(8 * block_frames);
+    const auto expected = [&](std::uint8_t channel) {
+        const std::uint64_t due = now + delay;
+        return std::vector<Sent>{{due + 10, MidiMessage::pitch_bend(channel, 12'345)},
+                                 {due + 20, MidiMessage::note_on(channel, 60, 100)},
+                                 {due + 20, MidiMessage::control_change(channel, 1, 77)},
+                                 {due + 70, MidiMessage::channel_pressure(channel, 33)},
+                                 {due + 71, MidiMessage::program_change(channel, 9)},
+                                 {due + 90, MidiMessage::note_off(channel, 60)}};
+    };
+    CHECK(sent(rig, 0) == expected(4));
+    CHECK(sent(rig, 1) == expected(0));
+}
+
+TEST_CASE("No bend, pressure or pedal is left hanging where a track sends no more",
+          "[engine][MID-41][MID-11]")
+{
+    Rig rig;
+    rig.listen(rig.one, InputMonitor::on);
+    rig.device.step(block_frames);
+    const std::uint64_t now = rig.device.frames_run();
+    rig.device.send_midi(0, now, MidiMessage::pitch_bend(0, 0));
+    rig.device.send_midi(0, now, MidiMessage::channel_pressure(0, 80));
+    rig.device.send_midi(0, now, MidiMessage::control_change(0, 64, 127));
+    rig.device.send_midi(0, now, MidiMessage::control_change(0, 1, 50));
+    rig.device.step(4 * block_frames);
+    rig.device.clear_midi_events();
+    const int how = GENERATE(0, 1, 2);
+    CAPTURE(how);
+    if (how == 0) { // it does not hear them any more
+        rig.listen(rig.one, InputMonitor::off);
+    } else if (how == 1) { // it sends elsewhere
+        rig.project.set_track_midi_output(rig.one, MidiOutputTarget{.port = "Out 2", .channel = 1});
+        rig.engine.update(rig.project);
+    } else {
+        rig.project.remove_track(rig.one);
+        rig.engine.update(rig.project);
+    }
+    rig.device.step(4 * block_frames);
+    std::vector<MidiMessage> rested;
+    for (const Sent& each : sent(rig, 0)) {
+        rested.push_back(each.message);
+    }
+    // The modulation wheel stays where it was put.
+    CHECK(rested
+          == std::vector<MidiMessage>{MidiMessage::pitch_bend(0, MidiMessage::no_bend),
+                                      MidiMessage::channel_pressure(0, 0),
+                                      MidiMessage::control_change(0, 64, 0)});
+    CHECK(sent(rig, 1).empty());
+}

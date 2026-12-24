@@ -32,6 +32,30 @@ struct MidiMessage {
         return {static_cast<std::uint8_t>(0x80U | (channel & 0x0FU)), pitch, velocity};
     }
 
+    // `value` is 0 to 16 383, 8 192 being no bend.
+    static constexpr int no_bend = 8'192;
+    [[nodiscard]] static constexpr MidiMessage pitch_bend(std::uint8_t channel, int value) noexcept
+    {
+        return {static_cast<std::uint8_t>(0xE0U | (channel & 0x0FU)),
+                static_cast<std::uint8_t>(value % 128), static_cast<std::uint8_t>(value / 128 % 128)};
+    }
+    [[nodiscard]] static constexpr MidiMessage control_change(std::uint8_t channel,
+                                                              std::uint8_t controller,
+                                                              std::uint8_t value) noexcept
+    {
+        return {static_cast<std::uint8_t>(0xB0U | (channel & 0x0FU)), controller, value};
+    }
+    [[nodiscard]] static constexpr MidiMessage channel_pressure(std::uint8_t channel,
+                                                                std::uint8_t value) noexcept
+    {
+        return {static_cast<std::uint8_t>(0xD0U | (channel & 0x0FU)), value, 0};
+    }
+    [[nodiscard]] static constexpr MidiMessage program_change(std::uint8_t channel,
+                                                              std::uint8_t program) noexcept
+    {
+        return {static_cast<std::uint8_t>(0xC0U | (channel & 0x0FU)), program, 0};
+    }
+
     [[nodiscard]] static constexpr MidiMessage clock() noexcept { return {0xF8, 0, 0}; }
     [[nodiscard]] static constexpr MidiMessage start() noexcept { return {0xFA, 0, 0}; }
     [[nodiscard]] static constexpr MidiMessage continue_playing() noexcept { return {0xFB, 0, 0}; }
@@ -59,6 +83,40 @@ struct MidiMessage {
 
     [[nodiscard]] constexpr bool is_note_on() const noexcept { return (status & 0xF0U) == 0x90U; }
     [[nodiscard]] constexpr bool is_note_off() const noexcept { return (status & 0xF0U) == 0x80U; }
+    [[nodiscard]] constexpr bool is_control_change() const noexcept
+    {
+        return (status & 0xF0U) == 0xB0U;
+    }
+    [[nodiscard]] constexpr bool is_program_change() const noexcept
+    {
+        return (status & 0xF0U) == 0xC0U;
+    }
+    [[nodiscard]] constexpr bool is_channel_pressure() const noexcept
+    {
+        return (status & 0xF0U) == 0xD0U;
+    }
+    [[nodiscard]] constexpr bool is_pitch_bend() const noexcept { return (status & 0xF0U) == 0xE0U; }
+    // What a controller sends beside notes (MID-41), for the whole channel.
+    [[nodiscard]] constexpr bool is_controller() const noexcept
+    {
+        return is_control_change() || is_program_change() || is_channel_pressure()
+               || is_pitch_bend();
+    }
+    // The control changes with a meaning here: the sustain pedal (MID-42), down from 64 on,
+    // and the one that puts every controller back.
+    static constexpr std::uint8_t sustain_pedal = 64;
+    static constexpr std::uint8_t reset_controllers = 121;
+    // Of a pitch bend: -1 to +1 of its range.
+    [[nodiscard]] constexpr double bend() const noexcept
+    {
+        const int from_none = data1 + 128 * data2 - no_bend;
+        return from_none / (from_none < 0 ? 8'192.0 : 8'191.0);
+    }
+    // The same message on another channel, from 0.
+    [[nodiscard]] constexpr MidiMessage on_channel(std::uint8_t to) const noexcept
+    {
+        return {static_cast<std::uint8_t>((status & 0xF0U) | (to & 0x0FU)), data1, data2};
+    }
     [[nodiscard]] constexpr bool is_channel_message() const noexcept { return status < 0xF0U; }
     // Whether a clock source sends it (SYNC-12): clock, Start, Continue, Stop or
     // Song Position.

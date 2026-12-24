@@ -17,11 +17,13 @@
 
 #include "pitch_gate_voice.hpp"
 
+#include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -45,6 +47,9 @@ public:
                  NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void set_bend(double bend) noexcept EVENFLOW_REALTIME;
+    // Pitch bend (CV-34), and the sustain pedal: while it is down the end of a note waits for
+    // it to come up (MID-42). Any other controller does nothing.
+    void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     void silence() noexcept EVENFLOW_REALTIME;
 
     // The voices, in voice order, to render.
@@ -54,6 +59,8 @@ public:
     }
 
 private:
+    void bend_from(double bend, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void set_pedal(bool down, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::size_t voice_for(std::uint8_t pitch) const noexcept EVENFLOW_REALTIME;
     // The next free voice from `from` on, round to it again; voices_.size() if
     // none is free.
@@ -70,6 +77,9 @@ private:
     static constexpr std::uint8_t no_voice = 0xFF;
     std::array<std::uint8_t, MidiNote::max_pitch + 1U> last_played_by_;
     double bend_ = 0.0;
+    bool pedal_down_ = false;
+    // The pitches whose keys are up, and which only the pedal holds.
+    std::bitset<MidiNote::max_pitch + 1U> by_pedal_;
 };
 
 } // namespace evenflow::engine

@@ -422,7 +422,9 @@ public:
                 sidechain_ = static_cast<int>(n);
             }
         }
-        midi_notes_ = takes_only_midi_notes();
+        const std::uint32_t dialects = note_dialects();
+        takes_midi_ = (dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+        midi_notes_ = takes_midi_ && (dialects & CLAP_NOTE_DIALECT_CLAP) == 0;
         if (!plugin_->activate(plugin_, sample_rate, 1, max_frames)) {
             throw std::runtime_error("the plugin refused to activate");
         }
@@ -612,11 +614,18 @@ public:
         }
 
         ended_count_ = 0;
-        event_count_ = std::min(event_count, Sandbox::event_capacity);
-        order_by_time(events, event_count_, frames, order_.data());
-        for (std::uint32_t n = 0; n < event_count_; ++n) {
-            events_[n] = to_clap(midi_notes_ ? as_midi(events[n]) : events[n],
-                                 std::min(events[n].offset, frames - 1));
+        event_count_ = 0;
+        const std::uint32_t given = std::min(event_count, Sandbox::event_capacity);
+        order_by_time(events, given, frames, order_.data());
+        for (std::uint32_t n = 0; n < given; ++n) {
+            const PluginEvent& event = events[order_[n]];
+            if (event.kind == PluginEvent::Kind::midi && !takes_midi_) {
+                continue;
+            }
+            events_[event_count_] = to_clap(midi_notes_ ? as_midi(event) : event,
+                                            std::min(event.offset, frames - 1));
+            order_[event_count_] = event_count_;
+            ++event_count_;
         }
         clap_event_transport_t begins{};
         if (!transport.empty()) {
@@ -879,19 +888,18 @@ private:
         }
     }
 
-    // Whether the plugin's first note port, where its notes go, takes them as
-    // MIDI messages and not as CLAP's own note events.
-    [[nodiscard]] bool takes_only_midi_notes() const
+    // What the plugin's first note port, where its notes go, takes: CLAP's own note events,
+    // MIDI messages, or both. A controller's (MID-41) are only ever messages.
+    [[nodiscard]] std::uint32_t note_dialects() const
     {
         const auto* ports = static_cast<const clap_plugin_note_ports_t*>(
             plugin_->get_extension(plugin_, CLAP_EXT_NOTE_PORTS));
         clap_note_port_info_t info{};
         if (ports == nullptr || ports->count(plugin_, true) == 0 ||
             !ports->get(plugin_, 0, true, &info)) {
-            return false;
+            return 0;
         }
-        return (info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) == 0 &&
-               (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+        return info.supported_dialects;
     }
 
     void read_ports(const clap_plugin_audio_ports_t* ports, bool is_input, std::uint32_t frames,
@@ -957,7 +965,8 @@ private:
     int main_input_ = -1;
     int sidechain_ = -1; // the input that takes one
     int main_output_ = -1;
-    bool midi_notes_ = false;
+    bool midi_notes_ = false; // and nothing else
+    bool takes_midi_ = false;
     std::vector<ClapEvent> events_;
     std::vector<std::uint32_t> order_;
     std::uint32_t event_count_ = 0;

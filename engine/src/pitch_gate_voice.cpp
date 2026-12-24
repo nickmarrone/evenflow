@@ -28,6 +28,11 @@ void PitchGateVoice::begin_block() noexcept EVENFLOW_REALTIME
     segment_count_ = 0;
     next_segment_ = 0;
     emptied_at_ = no_frame;
+    if (next_bend_ < bend_count_) {
+        bend_ = bends_[bend_count_ - 1].bend; // it was not rendered to there
+    }
+    bend_count_ = 0;
+    next_bend_ = 0;
 }
 
 void PitchGateVoice::add_segment(std::uint32_t frame, bool retrigger) noexcept EVENFLOW_REALTIME
@@ -118,6 +123,14 @@ void PitchGateVoice::forget_others() noexcept EVENFLOW_REALTIME
 void PitchGateVoice::set_bend(double bend) noexcept EVENFLOW_REALTIME
 {
     bend_ = std::clamp(bend, -1.0, 1.0);
+    bend_count_ = 0;
+    next_bend_ = 0;
+}
+
+void PitchGateVoice::bend_from(double bend, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t at = bend_count_ < bend_capacity ? bend_count_++ : bend_capacity - 1;
+    bends_[at] = {.frame = frame, .bend = std::clamp(bend, -1.0, 1.0)};
 }
 
 void PitchGateVoice::silence() noexcept EVENFLOW_REALTIME
@@ -149,6 +162,9 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
             } else if (segment.retrigger) {
                 gap_left_ = retrigger_frames;
             }
+        }
+        while (next_bend_ < bend_count_ && bends_[next_bend_].frame <= frame) {
+            bend_ = bends_[next_bend_++].bend;
         }
         const bool high = out_gate_ && gap_left_ == 0;
         if (gap_left_ > 0) {

@@ -720,7 +720,9 @@ void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
             continue;
         }
         const std::uint8_t pitch = event.message.data1;
-        if (!event.message.is_note_on()) {
+        if (event.message.is_controller()) {
+            voices.control(event.message, event.frame);
+        } else if (!event.message.is_note_on()) {
             voices.note_off(pitch, event.frame);
         } else if (const std::uint8_t velocity =
                        velocity_chosen(choices, *part->values, event.frame - part->first,
@@ -1419,6 +1421,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.
             track.playing.notes.end_all_of(NoteSource::input, out);
+            track.playing.notes.rest_controllers(out);
             track.playing.hearing = heard;
         }
         const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()

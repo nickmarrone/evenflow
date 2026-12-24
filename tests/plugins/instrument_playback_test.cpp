@@ -139,6 +139,7 @@ struct Rig {
     std::vector<std::vector<float>> storage;
     std::vector<float*> outputs;
     MidiBuffer port;
+    MidiBuffer keys; // comes in with the next block
     // What the engine played since the Rig was made.
     std::vector<float> left;
     std::vector<float> right;
@@ -156,12 +157,14 @@ struct Rig {
         project.set_launch_quantization(LaunchQuantization::none());
         (void)project.set_instrument(track, recorder(format));
         engine.set_midi_outputs({{"Synth"}});
+        engine.set_midi_inputs({{.name = "Keys"}});
         engine.plugins().set_hosting(hosting());
         engine.transport().set_tempo(Tempo::from_hundredths_of_bpm(hundredths));
         engine.prepare(AudioFormat{.sample_rate = static_cast<double>(sample_rate),
                                    .max_block_frames = largest,
                                    .output_channels = 2,
-                                   .midi_output_ports = 1});
+                                   .midi_output_ports = 1,
+                                   .midi_input_ports = 1});
     }
     ~Rig() { engine.release(); }
     Rig(const Rig&) = delete;
@@ -186,8 +189,13 @@ struct Rig {
             call_starts.push_back(frames_run + done);
         }
         MidiBuffer* ports[] = {&port};
-        engine.process(AudioBlock{
-            .inputs = {}, .outputs = outputs, .frames = frames, .midi_outputs = ports});
+        const MidiBuffer* const inputs[] = {&keys};
+        engine.process(AudioBlock{.inputs = {},
+                                  .outputs = outputs,
+                                  .frames = frames,
+                                  .midi_outputs = ports,
+                                  .midi_inputs = inputs});
+        keys.clear();
         left.insert(left.end(), storage[0].begin(), storage[0].begin() + frames);
         right.insert(right.end(), storage[1].begin(), storage[1].begin() + frames);
         frames_run += frames;
@@ -891,6 +899,108 @@ TEST_CASE("A note that ends while the Sandbox is late ends once it has caught up
     const auto ends = tp::events_of_kind(after, "note_off");
     REQUIRE(ends.size() == 2);
     CHECK(ends[1].integer("note_id") == more[1].integer("note_id"));
+}
+#endif
+
+// ---- What controllers send (MID-41) ----------------------------------------------
+
+TEST_CASE("Bend, pressure and controllers reach an Instrument on their frames",
+          "[engine][MID-41][MID-42][PLG-24][RT-1][test_plugins][TEST-5]")
+{
+    const bool vst3 = GENERATE(false, true);
+    CAPTURE(vst3);
+    Rig rig({64}, 24'000, vst3 ? tp::Format::vst3 : tp::Format::clap);
+    rig.project.set_track_midi_input(rig.track, MidiInputSource{.monitor = InputMonitor::on});
+    rig.update();
+    rig.run(128);
+    // On another channel than its notes play on, which is the track's first.
+    rig.keys.push(3, MidiMessage::note_on(7, 60, 100));
+    rig.keys.push(5, MidiMessage::pitch_bend(7, 16'383));
+    rig.keys.push(6, MidiMessage::pitch_bend(7, MidiMessage::no_bend));
+    rig.keys.push(9, MidiMessage::control_change(7, 1, 127));
+    rig.keys.push(11, MidiMessage::channel_pressure(7, 44));
+    rig.keys.push(13, MidiMessage::control_change(7, 64, 127));
+    rig.keys.push(20, MidiMessage::program_change(7, 2));
+    rig.run(64);
+    CHECK(tp::events_of_kind(rig.logged(), "note_on").size() == 1);
+    if (!vst3) {
+        const auto heard = tp::events_of_kind(rig.logged(), "midi");
+        const std::int64_t expected[][4] = {{5, 0xE0, 127, 127}, {6, 0xE0, 0, 64}, {9, 0xB0, 1, 127},
+                                            {11, 0xD0, 44, 0},   {13, 0xB0, 64, 127},
+                                            {20, 0xC0, 2, 0}};
+        REQUIRE(heard.size() == std::size(expected));
+        for (std::size_t n = 0; n < heard.size(); ++n) {
+            CAPTURE(n);
+            CHECK(heard[n].integer("block") == 2);
+            CHECK(heard[n].integer("offset") == expected[n][0]);
+            CHECK(heard[n].integer("status") == expected[n][1]);
+            CHECK(heard[n].integer("data1") == expected[n][2]);
+            CHECK(heard[n].integer("data2") == expected[n][3]);
+        }
+        return;
+    }
+    // By the parameters the plugin has for them; for pressure and the pedal it has none.
+    struct Moved {
+        std::int64_t offset, param;
+        double value;
+        auto operator<=>(const Moved&) const = default;
+    };
+    std::vector<Moved> moved;
+    for (const auto& event : tp::events_of_kind(rig.logged(), "param_value")) {
+        if (event.integer("block") == 2) {
+            moved.push_back({event.integer("offset"), event.integer("param"), event.real("value")});
+        }
+    }
+    std::ranges::sort(moved);
+    REQUIRE(moved.size() == 4);
+    CHECK(moved[0] == Moved{5, tp::param_gain, 1.0});
+    CHECK(moved[1] == Moved{6, tp::param_gain, 0.5});
+    CHECK(moved[2] == Moved{9, tp::param_tone, 1.0});
+    CHECK(moved[3].param == tp::param_mode);
+    CHECK(moved[3].value == Catch::Approx(2.0 / 3.0));
+}
+
+#if !defined(_WIN32)
+TEST_CASE("A wheel let go of while the Sandbox is late is at rest once it has caught up",
+          "[engine][MID-41][PLG-12][test_plugins][TEST-5]")
+{
+    Rig rig;
+    rig.project.set_track_midi_input(rig.track, MidiInputSource{.monitor = InputMonitor::on});
+    rig.update();
+    rig.keys.push(0, MidiMessage::pitch_bend(0, 16'383));
+    rig.keys.push(1, MidiMessage::control_change(0, 64, 127));
+    rig.run(256);
+    REQUIRE(tp::events_of_kind(rig.logged(), "midi").size() == 2);
+
+    rig.engine.plugins().set_hosting(hosting(20ms));
+    (void)rig.engine.poll_plugins();
+    const std::int64_t process = sandbox_process(rig);
+    evenflow::test::stop_process(process);
+    rig.run(256); // it is late from here on
+    for (const int bend : {12'000, 9'000, MidiMessage::no_bend}) {
+        rig.keys.push(7, MidiMessage::pitch_bend(0, bend));
+        rig.run(64);
+    }
+    rig.keys.push(7, MidiMessage::control_change(0, 64, 0));
+    rig.run(64);
+
+    rig.engine.plugins().set_hosting(hosting(10s));
+    (void)rig.engine.poll_plugins();
+    evenflow::test::resume_process(process);
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (tp::events_of_kind(rig.logged(), "midi").size() < 4
+           && std::chrono::steady_clock::now() < deadline) {
+        rig.run(64);
+        std::this_thread::sleep_for(1ms);
+    }
+    // The last of each, and nothing of what was between.
+    const auto heard = tp::events_of_kind(rig.logged(), "midi");
+    REQUIRE(heard.size() == 4);
+    CHECK(heard[2].integer("status") == 0xE0);
+    CHECK(heard[2].integer("data1") == 0);
+    CHECK(heard[2].integer("data2") == 64);
+    CHECK(heard[3].integer("data1") == 64);
+    CHECK(heard[3].integer("data2") == 0);
 }
 #endif
 

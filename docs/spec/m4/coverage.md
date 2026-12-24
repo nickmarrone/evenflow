@@ -26,9 +26,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | LAT-10 | Not built yet: #495 |
 | LAT-11 | Not built yet: #495 |
 | SYNC-16 | Not built yet: #495 |
-| MID-41 | Not built yet: #491 |
-| MID-42 | Not built yet: #491 |
-| CV-34 | Not built yet: #491 |
+| MID-41 | `engine/live_midi_input_test.cpp`; `plugins/instrument_playback_test.cpp` |
+| MID-42 | `engine/pitch_gate_output_test.cpp`; `plugins/instrument_playback_test.cpp` |
+| CV-34 | `engine/pitch_gate_output_test.cpp`. Not built yet: from clips, #492 |
 
 ## Recording
 

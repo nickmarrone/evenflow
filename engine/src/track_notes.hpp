@@ -66,6 +66,7 @@ public:
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                  NoteVoices::Place voice = {}) noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
     [[nodiscard]] std::span<const LiveMidiEvent> events() const noexcept EVENFLOW_REALTIME
     {
@@ -105,6 +106,7 @@ struct TrackVoices {
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                  NoteVoices::Place voice) const noexcept EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
+    void control(const MidiMessage& message, std::uint32_t frame) const noexcept EVENFLOW_REALTIME;
 };
 
 // Where a MIDI Track's notes can be put in a block: the buffers of the device's
@@ -140,9 +142,16 @@ public:
     void note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
                   const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
+    // What a controller sends goes where the notes go (MID-41), in one order with them.
+    void control(const MidiMessage& message, std::uint32_t frame, const NoteOutputs& out) noexcept
+        EVENFLOW_REALTIME;
+    // Puts back on the block's first frame what would be left hanging where they went: the
+    // pitch bend, the pressure and the pedal.
+    void rest_controllers(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+
     // Ends the notes `source` plays, on the block's first frame.
     void end_all_of(NoteSource source, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
-    // Ends every note, whoever plays it, on the block's first frame.
+    // Ends every note, whoever plays it, on the block's first frame, and rests the controllers.
     void end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
 private:
@@ -159,6 +168,10 @@ private:
     std::array<std::uint8_t, pitches> played_by_{};
     // Where the sounding notes were sent.
     MidiDestination sent_to_{};
+    // Which controllers are not at rest there.
+    bool bent_ = false;
+    bool pressed_ = false;
+    bool pedal_down_ = false;
 };
 
 // Previewed notes (MID-28): notes the user plays from the editor, apart from
@@ -202,8 +215,8 @@ private:
     bool any_waiting_ = false;
 };
 
-// What a track hears of a block's live input (MID-40): the notes among `events`
-// that `heard` lets through. Audio thread only.
+// What a track hears of a block's live input (MID-40, MID-41): the notes among `events`,
+// and what controllers send, that `heard` lets through. Audio thread only.
 class LiveNotes {
 public:
     LiveNotes(std::span<const LiveMidiEvent> events, const HeardMidi& heard) noexcept
@@ -212,8 +225,7 @@ public:
     {
     }
 
-    // Takes the next note start or end on or before `frame`; null if there is
-    // none.
+    // Takes the next of them on or before `frame`; null if there is none.
     [[nodiscard]] const LiveMidiEvent* next_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
 private:
