@@ -870,6 +870,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         };
         for (TrackNode& track : current->tracks()) {
             report(track.chain);
+            if (track.playing.player.take_lacking()) {
+                post_problem({ProblemKind::slow_disk, static_cast<std::uint32_t>(track.id), 0});
+            }
             for (SendNode& send : track.sends) {
                 if (send.take_broken()) {
                     post_problem({ProblemKind::broken_loop, static_cast<std::uint32_t>(track.id),
@@ -1321,7 +1324,7 @@ void Engine::hold_starts(RenderGraph& graph)
     constexpr double seconds = 2.0;
     const Pace pace(TickRate(device_rate_, known_tempo_).ticks_per_sample());
     const auto frames = static_cast<std::size_t>(seconds * device_rate_);
-    std::vector<HeldStart> starts;
+    std::vector<std::shared_ptr<const HeldStart>> starts;
     const auto hold = [&](const AudioClipNode& clip, const Into& into) {
         const DiskSound& sound = *clip.audio->disk();
         const FrameSpans spans = read_first(clip, into, frames, pace);
@@ -1338,7 +1341,7 @@ void Engine::hold_starts(RenderGraph& graph)
                 return; // it is silent, and the sound knows why
             }
         }
-        starts.push_back({.audio = clip.audio, .held = std::move(held)});
+        starts.push_back(std::make_shared<const HeldStart>(clip.audio, std::move(held)));
     };
     const auto look_at = [&](const ClipNode& node) {
         const auto* const clip = std::get_if<AudioClipNode>(&node.content);
@@ -1351,10 +1354,8 @@ void Engine::hold_starts(RenderGraph& graph)
         }
     };
     for (const TrackNode& track : graph.tracks()) {
+        // Of the Timeline, what comes is known before (TimelineFollower::look_ahead()).
         std::ranges::for_each(track.clips, look_at);
-        for (const TimelineRun& run : track.timeline.all()) {
-            look_at(run.clip);
-        }
     }
     held_starts_ = std::move(starts); // what was held till now goes only then
 }

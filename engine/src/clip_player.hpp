@@ -162,6 +162,10 @@ public:
     {
         return !ahead_[place] || audio_.is_ready(place);
     }
+    [[nodiscard]] std::uint32_t times_lacking() const noexcept EVENFLOW_REALTIME
+    {
+        return audio_.times_lacking();
+    }
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
     {
         audio_.set_waits_for_disk(waits);

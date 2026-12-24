@@ -97,15 +97,15 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| DSK-1 | Not built yet: #497 |
-| DSK-2 | Not built yet: #497 |
-| DSK-3 | Not built yet: #497 |
-| DSK-4 | Not built yet: #497 |
-| DSK-5 | Not built yet: #497 |
-| DSK-6 | Not built yet: #497 |
-| DSK-7 | Not built yet: #497 |
-| DSK-8 | Not built yet: #497 |
-| TLN-13 | Not built yet: #497 |
+| DSK-1 | `engine/from_disk_test.cpp`; `engine/disk_sound_test.cpp`; `app/app_preferences_test.cpp` |
+| DSK-2 | `engine/from_disk_test.cpp` |
+| DSK-3 | `engine/from_disk_test.cpp` |
+| DSK-4 | `engine/from_disk_test.cpp`; `engine/disk_sound_test.cpp` |
+| DSK-5 | `engine/from_disk_test.cpp`; `app/status_model_test.cpp` |
+| DSK-6 | `engine/from_disk_test.cpp` |
+| DSK-7 | `engine/from_disk_test.cpp`; `app/project_session_test.cpp` |
+| DSK-8 | `engine/from_disk_test.cpp` |
+| TLN-13 | `engine/from_disk_test.cpp` |
 
 ## Transients, tempo and Slices
 

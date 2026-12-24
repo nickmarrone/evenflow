@@ -1041,7 +1041,7 @@ private:
     };
     std::optional<Project> compiled_project_;
     // What the clips that are played from the disk begin with stays in memory (DSK-2).
-    std::vector<HeldStart> held_starts_;
+    std::vector<std::shared_ptr<const HeldStart>> held_starts_;
     std::vector<CvOutput> cv_outputs_;
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;

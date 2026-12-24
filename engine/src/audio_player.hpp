@@ -172,6 +172,8 @@ struct Voice {
     bool waits = false; // AudioPlayer::set_waits_for_disk()
     // The same for what a stretcher is fed.
     bool feeds_nothing = false;
+    // It is to fade out, but goes on until what takes over has its sound (DSK-3).
+    bool stays = false;
 
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
@@ -284,6 +286,11 @@ private:
     return std::abs(ticks_per_frame * frames_per_tick - 1.0) <= 1.0e-9;
 }
 
+// Asks the disk, if `clip` is played from there, for the first `frames` frames that it plays
+// from `into` on.
+void want_first(const AudioClipNode& clip, const Into& into, std::size_t frames,
+                const Pace& pace) noexcept EVENFLOW_REALTIME;
+
 // Whether a stretched voice in High quality plays its source directly (AUD-32):
 // at its own speed, and not transposed or detuned (AUD-43).
 [[nodiscard]] inline bool plays_directly(const StretchPlan& plan, double ticks_per_frame,
@@ -337,8 +344,8 @@ public:
     // After an edit: the clip got ready there is now `clip`.
     void follow_prepared(std::size_t place, const AudioClipNode& clip) noexcept
         EVENFLOW_REALTIME;
-    // Fades out the clip playing, if any.
-    void stop(std::size_t fade_frames, const TakeOver& over = {}) noexcept EVENFLOW_REALTIME;
+    // Fades out the clip playing, if any, which it gives.
+    Voice& stop(std::size_t fade_frames, const TakeOver& over = {}) noexcept EVENFLOW_REALTIME;
     // After an edit: the clip playing is now `clip`. It takes up the new
     // settings: its gain moves over fade_frames, its end moves (fading out if
     // it now lies behind the position), without a step in the sound (AUD-48).
@@ -382,6 +389,15 @@ public:
     [[nodiscard]] std::uint32_t times_lacking() const noexcept { return times_lacking_; }
 
 private:
+    // The clip playing goes over to another place in it, or to another clip part way in, whose
+    // sound may have to come from the disk: what sounded goes on till then (DSK-3).
+    [[nodiscard]] bool goes_over() const noexcept EVENFLOW_REALTIME
+    {
+        return std::ranges::any_of(fading_, &Voice::stays);
+    }
+    void wait_to_go_over(std::size_t frames, std::size_t fade_frames, const Pace& pace) noexcept
+        EVENFLOW_REALTIME;
+
     void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
                       std::size_t fade_frames, const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Fades out the stretched clip playing while the same clip fades in from
@@ -408,6 +424,7 @@ private:
     std::array<Voice, 3> fading_{};
     std::array<Prepared, most_prepared> prepared_{};
     std::uint32_t times_lacking_ = 0;
+    std::size_t goes_over_within_ = 0; // frames, while goes_over()
     bool waits_for_disk_ = false;
 };
 

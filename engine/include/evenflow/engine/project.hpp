@@ -302,6 +302,10 @@ private:
 
 // What the Project uses to read and analyse media. Both are optional; tests
 // and the application pass their own.
+// Opens a sound file; throws AudioFileError if it cannot be.
+using SoundOpener =
+    std::function<std::shared_ptr<const AudioData>(const std::filesystem::path& file)>;
+
 struct MediaServices {
     // Where decoded audio and overviews are cached (AUD-3); null: a cache in
     // DecodeCache::default_folder(), made on the first import.
@@ -1598,6 +1602,19 @@ public:
     // The media files that clips name and that are not loaded, each once with
     // every clip that names it, in the order they first appear.
     [[nodiscard]] std::vector<OfflineMedia> offline_media() const;
+    // Clips whose sound is played from the disk and could not be read any more are offline
+    // from now on (DSK-7). Whether there were any.
+    bool let_go_of_unreadable();
+
+    // Opens sound files as those of its clips are: from the disk if they are long (DSK-1). May
+    // be called on any thread, also after the Project is gone.
+    [[nodiscard]] SoundOpener sound_opener();
+    // Files longer than this many seconds are played from the disk, if they are opened from
+    // now on.
+    void set_from_disk_if_longer_than(double seconds)
+    {
+        services_.from_disk.longer_than = seconds;
+    }
 
     // Points every offline clip that names `missing` at `file` (AUD-50), and
     // loads it: one choice relinks them all. `file` is read first, so one that
@@ -1949,6 +1966,9 @@ private:
     // the folder, or absolute), as an import does: shared with a clip that
     // already holds it, or read through the cache with its overview started.
     // Throws as the cache does if it cannot be read.
+    // After its folder or files changed: what is played from the disk is read from there.
+    void read_from_own_files();
+    [[nodiscard]] DecodeCache& cache();
     void load_media(AudioClip& clip);
     std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
                                                            const std::shared_ptr<const AudioData>& audio);

@@ -313,8 +313,29 @@ public:
         read_frames(in_, path_, samples_, first, count, into);
     }
 
+    void read_from(const std::filesystem::path& file) const override
+    {
+        const std::lock_guard lock(mutex_);
+        if (file == path_) {
+            return;
+        }
+        std::ifstream in(file, std::ios::binary);
+        try {
+            const WavSamples samples = WavReader(file).find_samples();
+            if (!in || samples.frames != samples_.frames || samples.at != samples_.at
+                || samples.format.sample_rate != samples_.format.sample_rate
+                || samples.format.channels != samples_.format.channels) {
+                return;
+            }
+            path_ = file;
+            in_ = std::move(in);
+        } catch (const std::exception&) {
+            return; // it stays with the one it has
+        }
+    }
+
 private:
-    std::filesystem::path path_;
+    mutable std::filesystem::path path_;
     WavSamples samples_;
     mutable std::mutex mutex_;
     mutable std::ifstream in_;
@@ -359,12 +380,18 @@ void write_audio_file(const std::filesystem::path& path, const AudioData& audio)
     out.write(head.data(), static_cast<std::streamsize>(head.size()));
     constexpr std::size_t at_once = 65'536;
     std::vector<char> bytes;
+    std::vector<std::vector<float>> part(channels, std::vector<float>(at_once));
+    std::vector<float*> into;
+    for (std::vector<float>& channel : part) {
+        into.push_back(channel.data());
+    }
     for (std::size_t done = 0; done < audio.frames() && out;) {
         const std::size_t count = std::min(at_once, audio.frames() - done);
+        audio.read(done, count, into);
         bytes.clear();
-        for (std::size_t n = done; n < done + count; ++n) {
+        for (std::size_t n = 0; n < count; ++n) {
             for (std::uint32_t channel = 0; channel < channels; ++channel) {
-                const auto bits = std::bit_cast<std::uint32_t>(audio.channel(channel)[n]);
+                const auto bits = std::bit_cast<std::uint32_t>(part[channel][n]);
                 for (int shift = 0; shift < 32; shift += 8) {
                     bytes.push_back(static_cast<char>(bits >> shift & 0xFFU));
                 }

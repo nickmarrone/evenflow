@@ -1528,7 +1528,11 @@ struct ProjectFileAccess {
         project.unmade_id_ = std::max(project.unmade_id_, id + 1);
     }
 
-    static void move_to(Project& project, fs::path folder) { project.folder_ = std::move(folder); }
+    static void move_to(Project& project, fs::path folder)
+    {
+        project.folder_ = std::move(folder);
+        project.read_from_own_files();
+    }
 
     static Project read(Value& root, fs::path folder, MediaServices services,
                         std::optional<int>& migrated_from)

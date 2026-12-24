@@ -726,9 +726,8 @@ void RecordModel::write_closed(bool patient)
             if (take.sound->readable() > 0) {
                 take.reading = std::async(
                     std::launch::async,
-                    [file = take.sound->file()]() -> std::shared_ptr<const engine::AudioData> {
-                        return std::make_shared<const engine::AudioData>(
-                            engine::read_audio_file(file));
+                    [file = take.sound->file(), open = editor_.project().sound_opener()] {
+                        return open(file);
                     });
             }
         }

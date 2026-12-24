@@ -90,6 +90,18 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
           });
     imports_.setTooltip("Where the audio files you import from now on are kept");
 
+    offer(from_disk_, from_disk_choices, preferences_.from_disk_if_longer_than,
+          [](int seconds) {
+              return seconds == 0 ? juce::String("Never from the disk")
+                                  : "Longer than " + interval_text(std::chrono::seconds(seconds));
+          },
+          [this](int seconds) {
+              preferences_.from_disk_if_longer_than = seconds;
+              on_change_(preferences_);
+          });
+    from_disk_.setTooltip("Long files take no memory then; they sound the same. It holds for "
+                          "files that are opened from now on");
+
     offer(next_scene_, std::array{false, true}, preferences_.select_next_scene,
           [](bool next) {
               return juce::String(next ? "Selects the next Scene" : "Leaves it selected");
@@ -104,11 +116,12 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
     quantization_.setTitle(quantization_caption_.getText());
     stretch_.setTitle(stretch_caption_.getText());
     imports_.setTitle(imports_caption_.getText());
+    from_disk_.setTitle(from_disk_caption_.getText());
     next_scene_.setTitle(next_scene_caption_.getText());
     for (auto* child : std::initializer_list<juce::Component*>{
              &autosave_caption_, &autosave_, &quantization_caption_, &quantization_,
              &stretch_caption_, &stretch_, &imports_caption_, &imports_,
-             &next_scene_caption_, &next_scene_}) {
+             &from_disk_caption_, &from_disk_, &next_scene_caption_, &next_scene_}) {
         addAndMakeVisible(*child);
     }
 }
@@ -126,6 +139,7 @@ void GeneralSettingsPage::resized()
     row(quantization_caption_, quantization_);
     row(stretch_caption_, stretch_);
     row(imports_caption_, imports_);
+    row(from_disk_caption_, from_disk_);
     row(next_scene_caption_, next_scene_);
 }
 

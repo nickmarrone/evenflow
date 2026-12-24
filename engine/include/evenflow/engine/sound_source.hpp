@@ -4,11 +4,14 @@
 // Sound that any stretch of can be read by itself, for what is played from the disk
 // (DSK-1). The samples are, bit for bit, those that reading all of it gives.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <span>
+#include <string>
 
 namespace evenflow::engine {
 
@@ -30,6 +33,28 @@ public:
     // Throws AudioFileError if they cannot be read (any more).
     virtual void read(std::size_t first, std::size_t count,
                       std::span<float* const> into) const = 0;
+
+    // What it is made from, if it is not a file itself: null for one.
+    [[nodiscard]] virtual const SoundSource* made_from() const noexcept { return nullptr; }
+
+    // Its file is now this one, with the same content: it was copied, moved or linked. If that
+    // cannot be opened, it goes on with the one it has. Does nothing for what is not read from
+    // the file itself.
+    virtual void read_from([[maybe_unused]] const std::filesystem::path& file) const {}
+
+    // Notes that it could not be read, and with it what it is made from (DSK-7).
+    void give_up(const std::string& why) const;
+    [[nodiscard]] bool given_up() const noexcept
+    {
+        return given_up_.load(std::memory_order_acquire);
+    }
+    // Why, in words for the user; empty if it was not.
+    [[nodiscard]] std::string why() const;
+
+private:
+    mutable std::mutex mutex_;
+    mutable std::string why_;
+    mutable std::atomic<bool> given_up_{false};
 };
 
 // A WAV file, of which only the head is read here. Throws AudioFileError as

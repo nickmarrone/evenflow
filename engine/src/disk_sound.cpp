@@ -88,6 +88,25 @@ void AddressRange::empty(std::size_t from, std::size_t bytes) const noexcept
 #endif
 }
 
+// ---- SoundSource -------------------------------------------------------------
+
+void SoundSource::give_up(const std::string& why) const
+{
+    for (const SoundSource* source = this; source != nullptr; source = source->made_from()) {
+        const std::lock_guard lock(source->mutex_);
+        if (source->why_.empty()) {
+            source->why_ = why;
+        }
+        source->given_up_.store(true, std::memory_order_release);
+    }
+}
+
+std::string SoundSource::why() const
+{
+    const std::lock_guard lock(mutex_);
+    return why_;
+}
+
 // ---- DiskSound --------------------------------------------------------------
 
 namespace {
@@ -156,10 +175,22 @@ void DiskSound::hold_now(std::size_t first, std::size_t end) const
     const std::lock_guard lock(mutex_);
     for (std::size_t part = from; part < to; ++part) {
         if ((states_[part].load(std::memory_order_acquire) & there) == 0) {
-            bring(part, Clock::now());
+            try {
+                bring(part, Clock::now());
+            } catch (const std::exception& problem) {
+                give_up(problem.what());
+                throw;
+            }
         }
     }
     (void)hold(first, end); // nothing goes while the lock is held
+}
+
+void DiskSound::give_up(const char* why) const
+{
+    failure_ = why;
+    source_->give_up(failure_);
+    failed_.store(true, std::memory_order_release);
 }
 
 std::string DiskSound::failure() const
@@ -230,8 +261,7 @@ bool DiskSound::bring_one(bool needed_now, Clock::time_point now) const
             try {
                 bring(part, now);
             } catch (const std::exception& problem) {
-                failure_ = problem.what();
-                failed_.store(true, std::memory_order_release);
+                give_up(problem.what());
                 return false;
             }
             return true;

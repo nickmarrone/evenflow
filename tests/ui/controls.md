@@ -588,7 +588,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| Autosave interval, Stretch mode, launch quantization, imported files, launching the selected Scene | The general preferences are kept, and new Projects start with them |
+| Autosave interval, Stretch mode, launch quantization, imported files, `Sound played from the disk`, launching the selected Scene | The general preferences are kept, and new Projects start with them |
 
 ## A setting with its slider (`control_cell`)
 

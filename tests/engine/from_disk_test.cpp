@@ -32,6 +32,8 @@ using namespace evenflow::test::timeline;
 namespace {
 
 constexpr std::size_t second = 48'000;
+// Long enough for what the transport stands at to come from the disk.
+constexpr std::size_t lead_in = second;
 
 std::shared_ptr<DecodeCache> cache_in(const TempFolder& folder)
 {
@@ -78,11 +80,17 @@ public:
         while (stands_still) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        std::this_thread::sleep_for(std::chrono::milliseconds(takes_ms));
+        if (is_gone) {
+            throw AudioFileError("the drive was pulled out");
+        }
         for (std::size_t n = 0; n < count; ++n) {
             into[0][n] = sample(first + n);
         }
     }
     std::atomic<bool> stands_still{false};
+    std::atomic<bool> is_gone{false};
+    std::atomic<int> takes_ms{0}; // for each part
 
 private:
     std::size_t frames_;
@@ -120,13 +128,13 @@ struct Live {
     Engine engine;
     std::vector<float> heard;
 
-    explicit Live(Tick at = 0)
+    explicit Live(bool in_slot = false)
     {
         TimelineClip placed =
             project.recorded_clip("media/drive.wav", std::make_shared<const AudioData>(drive, reader));
         placed.clip.audio()->end = 20 * second;
-        clip = placed.id();
-        project.place_clip(track, std::move(placed), at);
+        clip = in_slot ? project.put_in_slot(track, 0, placed)
+                       : project.place_clip(track, std::move(placed), 0);
         engine.update(project);
         engine.prepare({.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2});
     }
@@ -250,12 +258,12 @@ TEST_CASE("Playback from the disk goes on without a gap, and its memory stays sm
           "[engine][DSK-2][DSK-6]")
 {
     Live live;
-    live.run(480);
+    live.run(lead_in);
     REQUIRE(live.engine.transport().play());
     live.run(12 * second);
     bool right = true;
-    for (std::size_t n = 480; n < live.heard.size(); ++n) {
-        right = right && std::abs(live.heard[n] - Drive::sample(n - 480)) < 1.0e-6F;
+    for (std::size_t n = lead_in; n < live.heard.size(); ++n) {
+        right = right && std::abs(live.heard[n] - Drive::sample(n - lead_in)) < 1.0e-6F;
     }
     CHECK(right);
     const AudioData& audio = *live.project.track(live.track).timeline[0].clip.audio()->audio;
@@ -266,7 +274,7 @@ TEST_CASE("A disk that is too slow silences its clip without a click, which then
           "[engine][DSK-5]")
 {
     Live live;
-    live.run(480);
+    live.run(lead_in);
     REQUIRE(live.engine.transport().play());
     live.run(3 * second);
     live.drive->stands_still = true;
@@ -276,13 +284,13 @@ TEST_CASE("A disk that is too slow silences its clip without a click, which then
     live.run(2 * second);
     // It went on for the while that is read ahead, at least a second.
     bool right = true;
-    for (std::size_t n = 480; n < 4 * second; ++n) {
-        right = right && std::abs(live.heard[n] - Drive::sample(n - 480)) < 1.0e-6F;
+    for (std::size_t n = lead_in; n < lead_in + 4 * second; ++n) {
+        right = right && std::abs(live.heard[n] - Drive::sample(n - lead_in)) < 1.0e-6F;
     }
     CHECK(right);
     const std::size_t last = live.heard.size() - 1;
-    CHECK(std::abs(live.heard[last] - Drive::sample(last - 480)) < 1.0e-6F);
-    CHECK(live.steepest(480 + 1, live.heard.size()) < 0.02F);
+    CHECK(std::abs(live.heard[last] - Drive::sample(last - lead_in)) < 1.0e-6F);
+    CHECK(live.steepest(lead_in + 1, live.heard.size()) < 0.02F);
 }
 
 TEST_CASE("A stretched loop does not need what comes after its end", "[engine][DSK-2][DSK-5]")
@@ -342,7 +350,7 @@ TEST_CASE("A stretched loop does not need what comes after its end", "[engine][D
 TEST_CASE("A jump waits for the disk, but for no longer than half a second", "[engine][DSK-3][TR-15]")
 {
     Live live;
-    live.run(480);
+    live.run(lead_in);
     REQUIRE(live.engine.transport().play());
     live.run(2 * second);
     const Tick to = 4 * bar; // 8 s in
@@ -370,4 +378,132 @@ TEST_CASE("A jump waits for the disk, but for no longer than half a second", "[e
         CHECK(live.heard.back() > 0.0F);
         CHECK(live.steepest(began, live.heard.size()) < 0.02F);
     }
+}
+
+TEST_CASE("The return of a loop range and the next clip do not wait for a sluggish disk",
+          "[engine][DSK-3][DSK-6]")
+{
+    // The clip starts 1 s in; what the range returns to is in its middle, so nothing holds it.
+    Live live;
+    TimelineClip second_one = live.project.recorded_clip(
+        "media/drive.wav", live.project.track(live.track).timeline[0].clip.audio()->audio);
+    second_one.clip.audio()->start = 12 * second;
+    second_one.clip.audio()->end = 20 * second;
+    live.project.place_clip(live.track, std::move(second_one), 5 * bar); // from 10 s
+    live.project.set_loop_range({.start = 3 * bar, .end = 6 * bar});          // from 6 s to 12 s
+    live.project.set_loops(true);
+    live.engine.update(live.project);
+    live.run(480);
+    live.drive->takes_ms = 7; // a tenth of what a part lasts, at the speed of this test
+    REQUIRE(live.engine.transport().locate(3 * bar + 2 * quarter)); // 7 s
+    live.run(second);
+    const std::size_t began = live.heard.size();
+    REQUIRE(live.engine.transport().play());
+    live.run(19 * second);
+    bool right = true;
+    std::size_t first_wrong = 0;
+    for (std::size_t n = 0; began + n < live.heard.size(); ++n) {
+        const std::size_t at = 6 * second + (second + n) % (6 * second);
+        const std::size_t frame = at < 10 * second ? at : at + 2 * second;
+        // On either side of where it goes over from one place to another there is a fade.
+        const bool fades = std::ranges::any_of(
+            std::array{6 * second, 10 * second, 12 * second},
+            [at](std::size_t edge) { return at + 1'000 > edge && at < edge + 1'000; });
+        if (!fades && n > 1'000 && right
+            && std::abs(live.heard[began + n] - Drive::sample(frame)) > 1.0e-6F) {
+            right = false;
+            first_wrong = n;
+        }
+    }
+    CAPTURE(first_wrong);
+    CHECK(right);
+    CHECK_FALSE(live.engine.pop_problem());
+}
+
+TEST_CASE("A nudge to what is not in memory goes over once it is there", "[engine][DSK-3][GRID-50]")
+{
+    Live live(true);
+    live.project.set_launch_quantization({.grid = QuantizationGrid::one_bar});
+    live.engine.update(live.project);
+    live.run(480);
+    REQUIRE(live.engine.launch_clip(live.track, live.clip));
+    live.run(2 * second);
+    const std::size_t began = 480;
+    const std::size_t nudged = live.heard.size();
+    const auto was = [&](std::size_t n) { return Drive::sample(n - began); };
+    const auto is = [&](std::size_t n) { return Drive::sample(n - began + 8 * second); };
+    const auto all = [&](std::size_t from, std::size_t to, const auto& expected) {
+        for (std::size_t n = from; n < to; ++n) {
+            if (std::abs(live.heard[n] - expected(n)) > 1.0e-6F) {
+                return false;
+            }
+        }
+        return true;
+    };
+    REQUIRE(all(began, nudged, was));
+    live.drive->stands_still = true;
+    REQUIRE(live.engine.nudge(live.track, 4));
+    SECTION("It comes in time")
+    {
+        live.run(second / 5);
+        // Until then it plays on as if nothing had been asked.
+        CHECK(all(nudged, live.heard.size(), was));
+        live.drive->stands_still = false;
+        live.run(second);
+        CHECK(all(live.heard.size() - second / 2, live.heard.size(), is));
+        CHECK_FALSE(live.engine.pop_problem());
+    }
+    SECTION("It does not")
+    {
+        live.run(second);
+        CHECK(all(nudged, nudged + second / 2, was));
+        CHECK(live.heard.back() == 0.0F);
+        const auto problem = live.engine.pop_problem();
+        REQUIRE(problem);
+        CHECK(problem->kind == ProblemKind::slow_disk);
+        CHECK(problem->subject == static_cast<std::uint32_t>(live.track));
+        live.drive->stands_still = false;
+        live.run(second);
+        CHECK(all(live.heard.size() - second / 2, live.heard.size(), is));
+    }
+    SECTION("It is nudged back meanwhile")
+    {
+        live.run(second / 5);
+        REQUIRE(live.engine.nudge(live.track, -4));
+        live.run(second / 5);
+        CHECK(all(nudged, nudged + second / 5, was));
+        CHECK(all(live.heard.size() - 960, live.heard.size(), was));
+    }
+    CHECK(live.steepest(began + 1, live.heard.size()) < 0.02F);
+}
+
+TEST_CASE("A file that cannot be read any more takes its clips offline, and the rest plays on",
+          "[engine][DSK-7][AUD-50]")
+{
+    Live live;
+    const TrackId other = add_unity_track(live.project, "Other");
+    TimelineClip placed = live.project.recorded_clip(
+        "media/other.wav", std::make_shared<const AudioData>(
+                               48'000, std::vector<std::vector<float>>{
+                                           std::vector<float>(10 * second, 0.25F)}));
+    placed.clip.audio()->end = 10 * second;
+    live.project.place_clip(other, std::move(placed), 0);
+    live.engine.update(live.project);
+    live.run(lead_in);
+    REQUIRE(live.engine.transport().play());
+    live.run(second);
+    CHECK_FALSE(live.project.let_go_of_unreadable());
+    live.drive->is_gone = true;
+    live.run(5 * second);
+    CHECK(live.heard.back() == 0.25F);
+    CHECK(live.project.let_go_of_unreadable());
+    const AudioClip& clip = *live.project.track(live.track).timeline[0].clip.audio();
+    CHECK(clip.offline());
+    REQUIRE(clip.fault);
+    CHECK(clip.fault->message.find("the drive was pulled out") != std::string::npos);
+    REQUIRE(live.project.offline_media().size() == 1);
+    CHECK_FALSE(live.project.let_go_of_unreadable());
+    live.engine.update(live.project);
+    live.run(second / 10);
+    CHECK(live.heard.back() == 0.25F);
 }

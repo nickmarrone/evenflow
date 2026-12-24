@@ -216,6 +216,7 @@ public:
         return source_->channel_count();
     }
     [[nodiscard]] std::size_t frames() const noexcept override { return frames_; }
+    [[nodiscard]] const SoundSource* made_from() const noexcept override { return source_.get(); }
 
     void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
     {

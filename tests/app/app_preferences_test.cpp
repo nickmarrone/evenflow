@@ -186,6 +186,22 @@ TEST_CASE("An autosave interval or launch quantization that is not offered keeps
     CHECK(read("default_launch_quantization\t3 bars\n") == AppPreferences{});
 }
 
+TEST_CASE("What is played from the disk is kept in the preferences", "[app][DSK-1]")
+{
+    CHECK(AppPreferences{}.from_disk_if_longer_than == 60);
+    AppPreferences preferences;
+    for (const int seconds : from_disk_choices) {
+        preferences.from_disk_if_longer_than = seconds;
+        CHECK(app_preferences_from_text(to_text(preferences)) == preferences);
+    }
+    for (const char* wrong : {"-1", "61", "all"}) {
+        CHECK(app_preferences_from_text(to_text(AppPreferences{}) + "from_disk_if_longer_than\t"
+                                        + wrong + "\n")
+                  ->from_disk_if_longer_than
+              == 60);
+    }
+}
+
 TEST_CASE("The memory for what was played is kept in the preferences", "[app][REC-38]")
 {
     CHECK(AppPreferences{}.kept_minutes == 5);

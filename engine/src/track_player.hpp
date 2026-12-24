@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 namespace evenflow::engine {
 
@@ -209,6 +210,12 @@ public:
     {
         return sound_.is_ready(ClipPlayer::jump_place);
     }
+    // Whether its sound has begun to lack what the disk did not bring in time (DSK-5) since this
+    // was last asked.
+    [[nodiscard]] bool take_lacking() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(told_lacking_, sound_.times_lacking()) != sound_.times_lacking();
+    }
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
     {
         sound_.set_waits_for_disk(waits);
@@ -348,6 +355,7 @@ private:
     ClipPlayer sound_;
     std::optional<Tick> goes_back_{}; // the tick that something is ready for
     bool had_grid_ = false;            // as the block began
+    std::uint32_t told_lacking_ = 0;   // take_lacking()
 };
 static_assert(std::is_trivially_copyable_v<TrackPlayer>);
 

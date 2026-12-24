@@ -365,6 +365,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     app.choose(in_settings("choice:Launch quantization of a new Project"), "2 bars");
     app.choose(in_settings("choice:Stretch mode of new clips"), "Repitch");
     app.choose(in_settings("choice:Imported files"), "Reference in place");
+    app.choose(in_settings("choice:Sound played from the disk"), "Longer than 5 minutes");
     app.choose(in_settings("choice:Launching the selected Scene"), "Selects the next Scene");
     CHECK(app.value({"Transport", "choice:Launch quantization"}) == "1 bar"); // this one's own
 
@@ -374,6 +375,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     CHECK(app.value(in_settings("choice:Autosave every")) == "15 seconds");
     CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Repitch");
     CHECK(app.value(in_settings("choice:Imported files")) == "Reference in place");
+    CHECK(app.value(in_settings("choice:Sound played from the disk")) == "Longer than 5 minutes");
     CHECK(app.value(in_settings("choice:Launching the selected Scene")) == "Selects the next Scene");
     app.close_window("Settings");
     app.wait_gone({"window:Settings"});

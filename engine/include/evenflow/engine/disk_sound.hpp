@@ -117,6 +117,8 @@ private:
     void let_go(Clock::time_point before) const;
 
     void note_asked(Clock::time_point now) const;                 // under mutex_
+    // It cannot be read: with the lock held.
+    void give_up(const char* why) const;
     void bring(std::size_t part, Clock::time_point now) const;    // under mutex_
 
     std::shared_ptr<const SoundSource> source_;

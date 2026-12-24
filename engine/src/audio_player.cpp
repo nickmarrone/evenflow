@@ -224,11 +224,25 @@ FrameSpans read_first(const AudioClipNode& clip, const Into& into, std::size_t f
                    + std::fmod(from - plan->loop_start_tick,
                                plan->loop_end_tick - plan->loop_start_tick);
         }
-        return between(*plan, clip.audio->frames(), from,
-                       from + static_cast<double>(frames) * pace.now());
+        FrameSpans spans = between(*plan, clip.audio->frames(), from,
+                                   from + static_cast<double>(frames) * pace.now());
+        if (plan->stretchers != nullptr && into.part_way()) {
+            // Its stretcher is fed what comes before that, too.
+            spans[0].first -= std::min<std::size_t>(spans[0].first, clip.audio->sample_rate() / 4);
+        }
+        return spans;
     }
     const std::size_t first = clip.settings.start + into.frames;
     return {FrameSpan{.first = first, .end = std::min(first + frames, clip.settings.end)}, {}};
+}
+
+void want_first(const AudioClipNode& clip, const Into& into, std::size_t frames,
+                const Pace& pace) noexcept EVENFLOW_REALTIME
+{
+    const DiskSound* const sound = clip.audio != nullptr ? clip.audio->disk() : nullptr;
+    if (sound != nullptr) {
+        ask(*sound, read_first(clip, into, frames, pace), false);
+    }
 }
 
 HeldSpans::HeldSpans(const DiskSound* sound, const FrameSpans& spans) noexcept EVENFLOW_REALTIME
@@ -511,7 +525,18 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
     };
     const AudioData* const audio = node.audio.get();
     const ClipSettings& settings = node.settings;
-    stop(fade_frames, over);
+    const bool may_wait = part_way && !into.resumes && !waits_for_disk_ && audio != nullptr
+                          && audio->disk() != nullptr;
+    if (may_wait && goes_over()) {
+        clear_voice(playing_); // nobody has heard it yet
+    } else {
+        const bool sounded = playing_.audio != nullptr;
+        Voice& last = stop(fade_frames, over);
+        if (may_wait && sounded) {
+            last.stays = true;
+            goes_over_within_ = audio->sample_rate() / 2;
+        }
+    }
     const auto ready = std::ranges::find_if(prepared_, [&](const Prepared& prepared) noexcept {
         return prepared.voice.audio != nullptr && prepared.voice.clip == id
                && prepared.voice.audio == audio && prepared.voice.plan == settings.stretch
@@ -591,6 +616,10 @@ void AudioPlayer::prepare(std::size_t place, ClipId id, const AudioClipNode& nod
         }
         prepared.steps = 0;
         return; // nothing else to get ready
+    }
+    if (!has_sound(place)) {
+        prepared.steps = std::max<std::size_t>(prepared.steps, 1);
+        return; // its stretcher would be fed silence
     }
     // The steps are spread over the time there is, and no further apart than this:
     // ready early, the clip can start early if the Transport jumps to it.
@@ -758,10 +787,13 @@ void AudioPlayer::set_since(double ticks, std::size_t fade_frames) noexcept EVEN
     }
 }
 
-void AudioPlayer::stop(std::size_t fade_frames, const TakeOver& over) noexcept EVENFLOW_REALTIME
+Voice& AudioPlayer::stop(std::size_t fade_frames, const TakeOver& over) noexcept EVENFLOW_REALTIME
 {
+    for (Voice& voice : fading_) {
+        voice.stays = false;
+    }
     if (playing_.audio == nullptr) {
-        return;
+        return fading_[0];
     }
     // Into a free fading voice; if there is none (several launches within
     // one fade), in place of the one closest to silence.
@@ -786,6 +818,7 @@ void AudioPlayer::stop(std::size_t fade_frames, const TakeOver& over) noexcept E
         slot->goes_at_equal_power = over.equal_power;
     }
     playing_ = Voice{};
+    return *slot;
 }
 
 void AudioPlayer::turn_round(const AudioClipNode& clip, std::size_t fade_frames) noexcept
@@ -856,13 +889,47 @@ void AudioPlayer::crossfade_playing(const AudioClipNode& clip, double tick,
     }
 }
 
+void AudioPlayer::wait_to_go_over(std::size_t frames, std::size_t fade_frames,
+                                  const Pace& pace) noexcept EVENFLOW_REALTIME
+{
+    const bool there =
+        playing_.audio == nullptr
+        || static_cast<bool>(HeldSpans(playing_.audio->disk(),
+                                       read_next(playing_, frames + fade_frames, pace)));
+    if (there || goes_over_within_ == 0) {
+        if (!there) {
+            ++times_lacking_;
+        }
+        for (Voice& voice : fading_) {
+            voice.stays = false;
+        }
+        return;
+    }
+    goes_over_within_ -= std::min(goes_over_within_, frames);
+    // It is not heard, but moves on, and fades in once it is there.
+    playing_.lacks = true;
+    playing_.lack_length = std::max<std::size_t>(fade_frames, 1);
+    playing_.lacking = playing_.lack_length;
+}
+
 void AudioPlayer::render(double* left, double* right, std::size_t frames,
                          std::size_t fade_frames, const Pace& pace) noexcept
     EVENFLOW_REALTIME
 {
+    if (goes_over()) {
+        wait_to_go_over(frames, fade_frames, pace);
+    }
     render_voice(playing_, left, right, frames, fade_frames, pace);
     for (Voice& voice : fading_) {
+        if (!voice.stays) {
+            render_voice(voice, left, right, frames, fade_frames, pace);
+            continue;
+        }
+        const std::size_t length = std::exchange(voice.fade_length, 0);
         render_voice(voice, left, right, frames, fade_frames, pace);
+        if (voice.audio != nullptr) {
+            voice.fade_length = length;
+        }
     }
 }
 
