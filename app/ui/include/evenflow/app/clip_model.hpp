@@ -133,6 +133,14 @@ public:
         };
         std::vector<Anchor> anchors;
         std::string source_tempo;
+        // Its transients that count (AUD-51), in order, and how weak one may be to (AUD-53).
+        struct Transient {
+            std::size_t frame = 0;
+            double position = 0.0; // of the file's waveform, 0 to 1
+            friend bool operator==(const Transient&, const Transient&) noexcept = default;
+        };
+        std::vector<Transient> transients;
+        double transient_sensitivity = 0.5;
         // The file's length in frames; 0 without audio.
         std::size_t frames = 0;
         // Where in the file it plays now, 0 to 1, if it does.
@@ -265,6 +273,14 @@ public:
     // its position. It stops short of its neighbours and the file's ends.
     std::string slide_anchor(const Target& target, std::size_t index, std::size_t sample,
                              Gesture gesture = {});
+    // The transients of an audio clip (AUD-53). `index` is one's place in View::transients. One
+    // that is moved stops short of its neighbours; a drag of it is one undo step.
+    std::string set_transient_sensitivity(const Target& target, double sensitivity,
+                                          Gesture gesture = {});
+    std::string add_transient(const Target& target, double position);
+    std::string move_transient(const Target& target, std::size_t index, double position,
+                               Gesture gesture = {});
+    std::string delete_transient(const Target& target, std::size_t index);
     // A clip keeps at least one Anchor.
     std::string delete_anchor(const Target& target, std::size_t index);
     // Re-stretches the clip to a source tempo, in BPM from 20 to 999: the
@@ -288,6 +304,7 @@ public:
     // slider, -50 to +50 cents (AUD-43).
     [[nodiscard]] static ControlSpec transpose_control();
     [[nodiscard]] static ControlSpec detune_control();
+    [[nodiscard]] static ControlSpec sensitivity_control(); // in percent
     [[nodiscard]] static double gain_from_control(double value) noexcept;
     [[nodiscard]] static double control_from_gain(double gain_db) noexcept;
 
@@ -318,6 +335,11 @@ private:
     template <class Make>
     std::string edit_anchors(const Target& target, EditName name, Make&& make,
                              Gesture gesture = {});
+    // The edit of an audio clip's transients, which are of its file: `make` is given the clip
+    // and them.
+    template <class Make>
+    std::string edit_transients(const Target& target, EditName name, Make&& make,
+                                Gesture gesture = {});
     // Re-stretches to `bpm`, which the edit has checked is a tempo.
     std::string restretch(const Place& place, double bpm);
 

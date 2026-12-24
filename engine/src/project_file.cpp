@@ -266,6 +266,21 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
             one.add("lost", Value::integer(gap.lost));
         }
     }
+    if (const AudioClip plain; clip.transient_sensitivity != plain.transient_sensitivity
+                               || clip.added_transients != plain.added_transients
+                               || clip.removed_transients != plain.removed_transients) {
+        // The user's own changes to what is found in the file (AUD-53).
+        Value& transients = value.add("transients", Value::object());
+        transients.add("sensitivity", Value::number(clip.transient_sensitivity));
+        const auto add_frames = [&transients](const char* key, const auto& frames) {
+            Value& list = transients.add(key, Value::array());
+            for (const std::size_t frame : frames) {
+                list.push(Value::integer(frame));
+            }
+        };
+        add_frames("added", clip.added_transients);
+        add_frames("removed", clip.removed_transients);
+    }
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
     value.add("end_tick", tick_value(clip.end_tick));
     value.add("loop", Value::boolean(clip.loop));
@@ -2981,6 +2996,22 @@ private:
                 .loop_start = optional_tick(*turned, "loop_start"),
                 .loop_length = optional_tick(*turned, "loop_length")};
         }
+        if (const Value* const transients = value.find("transients")) {
+            clip.transient_sensitivity = number(*transients, "sensitivity");
+            if (!(clip.transient_sensitivity >= 0.0 && clip.transient_sensitivity <= 1.0)) {
+                invalid(member(*transients, "sensitivity"), "the Sensitivity must be from 0 to 1");
+            }
+            const auto frames = [transients](const char* key) {
+                std::vector<std::size_t> all;
+                for (const Value& frame : array(*transients, key)) {
+                    all.push_back(static_cast<std::size_t>(as_whole_number(frame, key)));
+                }
+                std::ranges::sort(all);
+                return all;
+            };
+            clip.added_transients = frames("added");
+            clip.removed_transients = frames("removed");
+        }
         if (value.find("gaps") != nullptr) {
             for (const Value& gap : array(value, "gaps")) {
                 clip.gaps.push_back(
@@ -3027,6 +3058,7 @@ private:
             const bool there = fs::exists(where, ignored);
             clip.audio.reset();
             clip.overview.reset();
+            clip.found_transients.reset();
             clip.fault = there
                              ? MediaFault{.kind = MediaFault::Kind::unreadable,
                                           .message = file + " could not be read: " + error.what()}
@@ -3037,6 +3069,7 @@ private:
         if (const auto reason = media_mismatch(clip, clip.audio)) {
             clip.audio.reset();
             clip.overview.reset();
+            clip.found_transients.reset();
             clip.fault = MediaFault{.kind = MediaFault::Kind::mismatched,
                                     .message = file + " is not the file this clip was made from: "
                                                + *reason};

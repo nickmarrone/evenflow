@@ -111,9 +111,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| AUD-51 | Not built yet: #499 |
-| AUD-52 | Not built yet: #499 |
-| AUD-53 | Not built yet: #499 |
+| AUD-51 | `engine/transients_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-52 | `engine/transients_test.cpp` |
+| AUD-53 | `engine/transients_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
 | AUD-54 | Not built yet: #500 |
 | AUD-55 | Not built yet: #500 |
 | AUD-56 | Not built yet: #500 |
@@ -271,7 +271,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
 | TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
-| TEST-21 | Not built yet: #499 |
+| TEST-21 | `engine/transients_test.cpp` |
 | TEST-22 | Not built yet: #508 |
 | TEST-23 | Not built yet: #512 |
 | TEST-24 | Not built yet: #514 |

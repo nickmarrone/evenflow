@@ -276,8 +276,10 @@ add_executable(evenflow_tests
     engine/realtime_test.cpp
     engine/resample_test.cpp
     engine/disk_sound_test.cpp
+    engine/drum_loops.cpp
     engine/from_disk_test.cpp
     engine/spsc_queue_test.cpp
+    engine/transients_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp
     engine/voltage_delay_test.cpp

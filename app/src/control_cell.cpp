@@ -11,6 +11,7 @@ namespace evenflow::app {
 
 namespace {
 
+constexpr int in_a_row_value_width = 42;
 constexpr int words_height = 20;
 constexpr int slider_height = 14;
 constexpr int release_width = 54;
@@ -84,6 +85,12 @@ void ControlCell::follow(double value)
     if (slider_.getValue() != before) {
         show_value();
     }
+}
+
+void ControlCell::set_in_a_row(bool in_a_row)
+{
+    in_a_row_ = in_a_row;
+    resized();
 }
 
 void ControlCell::keep(int room)
@@ -160,6 +167,12 @@ void ControlCell::resized()
         release_.setBounds(area.removeFromRight(release_width).withSizeKeepingCentre(release_width, 24));
         area.removeFromRight(release_gap);
     }
+    if (in_a_row_) {
+        area.removeFromLeft(juce::roundToInt(parts::width_of(name_, parts::font())) + 6);
+        value_.setBounds(area.removeFromRight(in_a_row_value_width));
+        slider_.setBounds(area.withSizeKeepingCentre(area.getWidth(), slider_height));
+        return;
+    }
     auto words = area.removeFromTop(words_height);
     map_.setBounds(getLocalBounds());
     const int whole = words.getWidth();
@@ -181,8 +194,9 @@ void ControlCell::resized()
 
 void ControlCell::paint(juce::Graphics& g)
 {
-    auto words = getLocalBounds().withHeight(words_height);
-    words.setRight(tag_.isVisible()   ? tag_.getX() - 2
+    auto words = getLocalBounds().withHeight(in_a_row_ ? getHeight() : words_height);
+    words.setRight(in_a_row_          ? slider_.getX()
+                   : tag_.isVisible() ? tag_.getX() - 2
                    : map_.isVisible() ? getWidth() - map_.sign_width() - 2
                                       : value_.getX() - 4);
     g.setFont(parts::font());

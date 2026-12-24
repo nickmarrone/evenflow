@@ -534,11 +534,13 @@ TEST_CASE("Undoing a recording of an hour copies and reads no sound", "[engine][
         placed.clip.audio()->end = 3'600 * second;
         clip = project.place_clip(track, std::move(placed), 0);
     });
-    const auto overview = project.track(track).timeline[0].clip.audio()->overview;
-    for (int wait = 0; wait < 60'000 && !overview->complete(); ++wait) {
+    // What looks at it in the background reads it once.
+    const AudioClip recorded = *project.track(track).timeline[0].clip.audio();
+    for (int wait = 0; wait < 60'000 && !recorded.found_transients->complete(); ++wait) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    REQUIRE(overview->complete());
+    REQUIRE(recorded.overview->complete());
+    REQUIRE(recorded.found_transients->complete());
     drive->frames_read = 0;
     edit("Split", [&] { (void)project.split_clip(clip, 100 * bar); });
     edit("Reverse", [&] { project.reverse_clip(clip); });

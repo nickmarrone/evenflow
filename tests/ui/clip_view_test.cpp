@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -538,4 +539,45 @@ TEST_CASE("A part of the waveform is selected, and the clip cropped to it", "[ui
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "87.5 %");
     app.pick_from_menu({"Edit", "Undo Crop"});
     app.wait_value({"component:Clip", "Waveform", "marker:End"}, "100.0 %");
+}
+
+TEST_CASE("Transients are shown over the waveform, and added, dragged and deleted there",
+          "[ui][AUD-51][AUD-53][UI-149]")
+{
+    AppWindow app;
+    // Two seconds of a tone that is struck each half a second.
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_value(in_clip("editor:Name"), "struck");
+    const auto transient = [](int number) {
+        return Path{"component:Clip", "Waveform", "transient:Transient " + std::to_string(number)};
+    };
+    app.wait_for(transient(4));
+    app.save_picture("clip-transients");
+    app.wait_value(transient(3), "50.0 %");
+    const Path sensitivity = in_clip("slider:Sensitivity");
+    CHECK(app.value(sensitivity) == "50 %");
+    app.set(sensitivity, "0");
+    app.wait_gone(transient(3));
+    app.press("ctrl+z");
+    app.wait_for(transient(4));
+
+    const Part wave = app.part(waveform);
+    const auto x = [&](double position) {
+        return static_cast<int>(std::lround(position * wave.width));
+    };
+    const int top = app.part(transient(3)).y - wave.y + 4;
+    app.drag_at(waveform, {x(0.5), top}, {x(0.6), top});
+    app.wait_until(transient(3), "has moved", [](const Part& part) {
+        return part.value.starts_with("60.") || part.value.starts_with("59.");
+    });
+    app.press("ctrl+z");
+    app.wait_value(transient(3), "50.0 %");
+
+    app.right_click_at(waveform, {x(0.6), 100});
+    app.pick({"Add transient here"});
+    app.wait_for(transient(5));
+    app.right_click_at(waveform, {x(0.6), 100});
+    app.pick({"Delete transient"});
+    app.wait_gone(transient(5));
 }

@@ -1216,3 +1216,40 @@ TEST_CASE("A clip is reversed in a Slot or on the Timeline, one without a file n
     CHECK_FALSE(clips.view().reversed);
     CHECK_FALSE(clips.set_reversed(rig.select(rig.notes), true).empty());
 }
+
+TEST_CASE("Transients are added, dragged and deleted in the Clip tab", "[app][AUD-53][PRJ-30]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    const auto positions = [&rig] {
+        std::vector<double> all;
+        for (const auto& each : rig.clips.view().transients) {
+            all.push_back(each.position);
+        }
+        return all;
+    };
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.view().transient_sensitivity == 0.0);
+    REQUIRE(positions().empty());
+    CHECK(rig.clips.add_transient(target, 0.25).empty());
+    CHECK(rig.clips.add_transient(target, 0.75).empty());
+    CHECK(rig.clips.add_transient(target, 0.75) == "There is a transient there already.");
+    CHECK(positions() == std::vector<double>{0.25, 0.75});
+
+    // A drag is one undo step, and goes no further than the next one.
+    const Gesture drag = Gesture::start();
+    for (const double to : {0.4, 0.6, 0.9}) {
+        CHECK(rig.clips.move_transient(target, 0, to, drag).empty());
+    }
+    REQUIRE(positions().size() == 2);
+    CHECK(positions()[0] == Approx(0.75).margin(0.001));
+    CHECK(positions()[0] < 0.75);
+    REQUIRE(rig.session.undo());
+    CHECK(positions() == std::vector<double>{0.25, 0.75});
+
+    CHECK(rig.clips.delete_transient(target, 0).empty());
+    CHECK(positions() == std::vector<double>{0.75});
+    CHECK_FALSE(rig.clips.delete_transient(target, 1).empty());
+    CHECK_FALSE(rig.clips.move_transient(target, 1, 0.1).empty());
+    CHECK_FALSE(rig.clips.add_transient(rig.select_midi(), 0.5).empty());
+}

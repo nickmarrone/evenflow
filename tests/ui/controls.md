@@ -421,6 +421,7 @@ says "None:" and why.
 | `Waveform`: its Anchors dragged, `Add Anchor here`, `Delete Anchor`, `Set downbeat here` | Anchors are added, slid, moved and deleted on the waveform |
 | `Waveform`: dragged where no Anchor is, or Shift with the arrows; `Crop` there | A part of the waveform is selected, and the clip cropped to it |
 | `Add Anchor here`, `Set downbeat here`, `Delete Anchor` as buttons, for the place chosen | The Anchor chosen is worked on with the buttons over the waveform |
+| `Sensitivity`; `Waveform`: the marks of its transients dragged, `Add transient here`, `Delete transient` | Transients are shown over the waveform, and added, dragged and deleted there |
 | `Link file...`, `Search a folder...` | The clip view tells why a clip is silent and links its file |
 | `Notes`, the note editor of a MIDI clip | Notes are added and deleted in the note editor |
 

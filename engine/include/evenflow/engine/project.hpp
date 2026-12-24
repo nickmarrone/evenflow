@@ -19,6 +19,7 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
+#include <evenflow/engine/transients.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
 #include <array>
@@ -152,6 +153,13 @@ struct AudioClip : ClipBasics {
     // after the import (AUD-4): the clip plays before it is complete. Shared
     // with the clips that share the audio.
     std::shared_ptr<const WaveformOverview> overview;
+    // The transients that were found in it (AUD-51), in the same way.
+    std::shared_ptr<const FoundTransients> found_transients{};
+    // Which of them count, 0 to 1 (AUD-53), and the user's own changes to them: frames of the
+    // file, also of a clip that plays backwards. See transients_of().
+    double transient_sensitivity = 0.5;
+    std::vector<std::size_t> added_transients{};
+    std::vector<std::size_t> removed_transients{};
 
     // The part of the file that plays (AUD-40), in frames of the file at its
     // own sample rate, so it does not depend on the device's: from `start`
@@ -230,6 +238,12 @@ struct AudioClip : ClipBasics {
 
     friend bool operator==(const AudioClip&, const AudioClip&) = default;
 };
+
+// The transients of a clip (AUD-51, AUD-53), in order: those found that count at its
+// Sensitivity, with the user's own changes. Frames of the file as the clip counts them, so from
+// its end for one that plays backwards. None while they are still looked for, but for the
+// user's own, and none if it is offline.
+[[nodiscard]] std::vector<std::size_t> transients_of(const AudioClip& clip);
 
 // A clip of notes in a Slot of a MIDI Track (MID-1..3, MID-10). It keeps no
 // link to the `.mid` file it may have been imported from, and holds its notes
@@ -1360,6 +1374,14 @@ public:
     void add_midi_note(ClipId id, const MidiNote& note);
     // Takes the marks of what was lost from the audio clip (REC-32).
     void dismiss_gaps(ClipId id);
+    // Which transients of an audio clip count (AUD-53): from 0, none that was found, to 1.
+    void set_transient_sensitivity(ClipId id, double sensitivity);
+    // The user's own changes to them, by frames as transients_of() gives them. One is added
+    // where there is none yet; one that is not there cannot be taken away or moved. They throw
+    // std::invalid_argument for a frame outside the audio, and for a clip that is offline.
+    void add_transient(ClipId id, std::size_t frame);
+    void remove_transient(ClipId id, std::size_t frame);
+    void move_transient(ClipId id, std::size_t from, std::size_t to);
     // Moves, resizes or copies several notes in one change (MID-23..25): see
     // place_notes(). Throws what it does, and for a clip that is not there as
     // add_midi_note() does; the clip is then unchanged.
@@ -1970,8 +1992,13 @@ private:
     void read_from_own_files();
     [[nodiscard]] DecodeCache& cache();
     void load_media(AudioClip& clip);
-    std::shared_ptr<const WaveformOverview> start_overview(const std::filesystem::path& stored,
-                                                           const std::shared_ptr<const AudioData>& audio);
+    // What is found out about a file in the background.
+    struct Analysis {
+        std::shared_ptr<const WaveformOverview> overview;
+        std::shared_ptr<const FoundTransients> transients;
+    };
+    Analysis start_analysis(const std::filesystem::path& stored,
+                            const std::shared_ptr<const AudioData>& audio);
 
     std::filesystem::path folder_;
     std::vector<Scene> scenes_;

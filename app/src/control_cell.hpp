@@ -52,6 +52,9 @@ public:
     std::function<void()> on_change;
     // Shows `value`, which the model has now, unless the user is moving the slider.
     void follow(double value);
+    // Name, slider and value beside each other, in place of the first and the last over the
+    // slider: for a bar.
+    void set_in_a_row(bool in_a_row);
     // Room at the right end of the slider for something else.
     void keep(int room);
 
@@ -74,6 +77,7 @@ private:
     bool held_ = false;
     std::optional<engine::ModulationDestination> destination_;
     int room_ = 0;
+    bool in_a_row_ = false;
 };
 
 } // namespace evenflow::app

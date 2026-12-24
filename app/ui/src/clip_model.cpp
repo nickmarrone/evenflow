@@ -372,9 +372,14 @@ ClipModel::View ClipModel::view() const
     view.preserve_formants = clip.preserve_formants;
     view.can_transpose = clip.can_transpose();
     view.overview = clip.overview;
+    view.transient_sensitivity = clip.transient_sensitivity;
     view.frames = clip.audio ? clip.audio->frames() : 0;
     if (clip.audio && clip.audio->frames() > 0) {
         const auto frames = static_cast<double>(clip.audio->frames());
+        for (const std::size_t frame : engine::transients_of(clip)) {
+            view.transients.push_back(
+                {.frame = frame, .position = static_cast<double>(frame) / frames});
+        }
         if (by_ticks(clip)) {
             const engine::AnchorMap map = anchor_map(clip);
             std::size_t hint = 0;
@@ -1168,6 +1173,106 @@ std::string ClipModel::slide_anchor(const Target& target, std::size_t index, std
         gesture);
 }
 
+template <class Make>
+std::string ClipModel::edit_transients(const Target& target, EditName name, Make&& make,
+                                       Gesture gesture)
+{
+    return edit(
+        target, std::move(name),
+        [&](const Place& place) -> std::string {
+            if (place.audio == nullptr) {
+                return "Only an audio clip has transients.";
+            }
+            if (place.audio->offline()) {
+                return offline_message;
+            }
+            return make(place, engine::transients_of(*place.audio));
+        },
+        gesture, gesture ? Delivery::every(gain_interval) : Delivery());
+}
+
+namespace {
+
+constexpr const char* no_such_transient = "That transient is no longer there.";
+
+std::size_t frame_at(const engine::AudioClip& clip, double position)
+{
+    const auto frames = static_cast<double>(clip.audio->frames());
+    return static_cast<std::size_t>(
+        std::llround(std::clamp(position * frames, 0.0, std::max(frames - 1.0, 0.0))));
+}
+
+} // namespace
+
+std::string ClipModel::set_transient_sensitivity(const Target& target, double sensitivity,
+                                                 Gesture gesture)
+{
+    if (std::isnan(sensitivity)) {
+        return "That is not a Sensitivity.";
+    }
+    return edit_transients(
+        target, "Change Sensitivity",
+        [&](const Place& place, const std::vector<std::size_t>&) -> std::string {
+            session_.project().set_transient_sensitivity(place.id(),
+                                                         std::clamp(sensitivity, 0.0, 1.0));
+            return {};
+        },
+        gesture);
+}
+
+std::string ClipModel::add_transient(const Target& target, double position)
+{
+    return edit_transients(
+        target, "Add Transient",
+        [&](const Place& place, const std::vector<std::size_t>& before) -> std::string {
+            session_.project().add_transient(place.id(), frame_at(*place.audio, position));
+            return find(target) && engine::transients_of(*find(target)->audio) == before
+                       ? "There is a transient there already."
+                       : "";
+        });
+}
+
+std::string ClipModel::move_transient(const Target& target, std::size_t index, double position,
+                                      Gesture gesture)
+{
+    return edit_transients(
+        target, "Move Transient",
+        [&](const Place& place, const std::vector<std::size_t>& all) -> std::string {
+            if (index >= all.size()) {
+                return no_such_transient;
+            }
+            // As far from the next as two have to be.
+            const std::size_t apart = place.audio->audio->sample_rate() / 500 + 1;
+            const std::size_t low = index > 0 ? all[index - 1] + apart : 0;
+            const std::size_t high = index + 1 < all.size() ? all[index + 1]
+                                                            : place.audio->audio->frames() - 1;
+            if (index + 1 < all.size() && low + apart > high) {
+                return "There is no room for it to move.";
+            }
+            const std::size_t to =
+                std::clamp(frame_at(*place.audio, position), std::min(low, high),
+                           index + 1 < all.size() ? high - apart : high);
+            if (to != all[index]) {
+                session_.project().move_transient(place.id(), all[index], to);
+            }
+            return {};
+        },
+        gesture);
+}
+
+std::string ClipModel::delete_transient(const Target& target, std::size_t index)
+{
+    return edit_transients(
+        target, "Delete Transient",
+        [&](const Place& place, const std::vector<std::size_t>& all) -> std::string {
+            if (index >= all.size()) {
+                return no_such_transient;
+            }
+            session_.project().remove_transient(place.id(), all[index]);
+            return {};
+        });
+}
+
 std::string ClipModel::delete_anchor(const Target& target, std::size_t index)
 {
     return edit_anchors(target, "Delete Anchor", [&](const Place& place, const engine::AudioClip& clip) {
@@ -1351,6 +1456,11 @@ ControlSpec ClipModel::detune_control()
             .default_value = 0.0,
             .unit = "ct",
             .decimals = 0};
+}
+
+ControlSpec ClipModel::sensitivity_control()
+{
+    return {.min = 0.0, .max = 100.0, .default_value = 50.0, .unit = "%", .decimals = 0};
 }
 
 double ClipModel::gain_from_control(double value) noexcept

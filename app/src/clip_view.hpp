@@ -120,6 +120,17 @@ private:
         };
         std::optional<Drag> drag_;
         std::optional<double> selects_from_; // while the mouse selects
+        std::vector<ClipModel::View::Transient> transients_;
+        template <class Marks>
+        [[nodiscard]] std::optional<std::size_t> mark_at(const Marks& marks, int x) const;
+        // The one whose mark is within a few pixels of `x`, if any.
+        [[nodiscard]] std::optional<std::size_t> transient_at(int x) const;
+        struct TransientDrag {
+            std::size_t index = 0;
+            Gesture gesture;
+            ClipModel::Target target;
+        };
+        std::optional<TransientDrag> transient_drag_;
 
         std::shared_ptr<const engine::WaveformOverview> overview_;
         bool reversed_ = false; // the overview is the file's, from its start
@@ -194,7 +205,9 @@ private:
     [[nodiscard]] juce::Rectangle<int> message_area() const;
     // The menu of the waveform at `position` (0 to 1) of the file, with the
     // Anchor `at` under the pointer, if any.
-    void show_anchor_menu(double position, std::optional<std::size_t> at);
+    // `anchor` and `transient`: those that are there.
+    void show_wave_menu(double position, std::optional<std::size_t> anchor,
+                        std::optional<std::size_t> transient);
     void show_menu(juce::PopupMenu& menu, juce::Component& under);
 
     ClipModel& model_;
@@ -256,6 +269,7 @@ private:
     juce::TextButton add_anchor_{"Add Anchor here"};
     juce::TextButton downbeat_{"Set downbeat here"};
     juce::TextButton delete_anchor_{"Delete Anchor"};
+    ControlCell sensitivity_{"Sensitivity", ClipModel::sensitivity_control()};
     Waveform waveform_;
     // For a clip that is offline (AUD-50); in place of the waveform.
     juce::TextButton link_file_{"Link file..."};

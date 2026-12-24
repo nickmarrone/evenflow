@@ -39,6 +39,12 @@ constexpr int ruler_height = 18;
 constexpr int loop_height = 10;
 // How near a click must be to an Anchor line to take hold of it, in pixels.
 constexpr int anchor_grab = 5;
+// The marks of transients, at the top of the waveform; a little more of it is for the mouse.
+constexpr int transient_height = 9;
+constexpr int transient_grab_height = 14;
+// "Transients" in the bar over the waveform, and its Sensitivity beside it.
+constexpr int transients_width = 74;
+constexpr int sensitivity_width = 180;
 
 int settings_width(bool midi)
 {
@@ -66,10 +72,11 @@ void ClipView::Waveform::show(const ClipModel::View& view)
     }
     const auto chosen = owner_.chosen_ ? std::optional(owner_.chosen_->position) : std::nullopt;
     if (!(view.markers == markers_) || view.loop != loop_ || view.anchors != anchors_
-        || view.seen_colour != colour_ || chosen != chosen_) {
+        || view.transients != transients_ || view.seen_colour != colour_ || chosen != chosen_) {
         markers_ = view.markers;
         loop_ = view.loop;
         anchors_ = view.anchors;
+        transients_ = view.transients;
         colour_ = view.seen_colour;
         chosen_ = chosen;
         repaint();
@@ -173,6 +180,12 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     g.fillRect(area.withX(std::min(start, getWidth() - 1)).withWidth(1));
     g.fillRect(area.withX(std::max(0, end - 1)).withWidth(1));
 
+    g.setColour(parts::to_juce(look::ink));
+    for (const ClipModel::View::Transient& transient : transients_) {
+        g.fillRect(std::min(x_of(transient.position), getWidth() - 2), area.getY(), 2,
+                   transient_height);
+    }
+
     if (owner_.part_) {
         const int from = x_of(std::min(owner_.part_->from, owner_.part_->to));
         const int to = x_of(std::max(owner_.part_->from, owner_.part_->to));
@@ -271,6 +284,12 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
                          .bounds = line(x_of(anchors_[n].position)),
                          .selected = owner_.chosen_ && owner_.chosen_->anchor == n});
     }
+    for (std::size_t n = 0; n < transients_.size(); ++n) {
+        parts.push_back({.role = "transient",
+                         .name = "Transient " + juce::String(n + 1),
+                         .value = percent(transients_[n].position),
+                         .bounds = line(x_of(transients_[n].position)).withHeight(transient_height)});
+    }
     return parts;
 }
 
@@ -279,12 +298,14 @@ double ClipView::Waveform::position_of(int x) const
     return getWidth() > 0 ? std::clamp(static_cast<double>(x) / getWidth(), 0.0, 1.0) : 0.0;
 }
 
-std::optional<std::size_t> ClipView::Waveform::anchor_at(int x) const
+// The mark nearest to `x`, if it is near enough to be taken hold of.
+template <class Marks>
+std::optional<std::size_t> ClipView::Waveform::mark_at(const Marks& marks, int x) const
 {
     std::optional<std::size_t> found;
     int nearest = anchor_grab + 1;
-    for (std::size_t n = 0; n < anchors_.size(); ++n) {
-        const int distance = std::abs(x_of(anchors_[n].position) - x);
+    for (std::size_t n = 0; n < marks.size(); ++n) {
+        const int distance = std::abs(x_of(marks[n].position) - x);
         if (distance < nearest) {
             nearest = distance;
             found = n;
@@ -293,13 +314,24 @@ std::optional<std::size_t> ClipView::Waveform::anchor_at(int x) const
     return found;
 }
 
+std::optional<std::size_t> ClipView::Waveform::anchor_at(int x) const
+{
+    return mark_at(anchors_, x);
+}
+
+std::optional<std::size_t> ClipView::Waveform::transient_at(int x) const
+{
+    return mark_at(transients_, x);
+}
+
 void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
 {
     drag_.reset();
     selects_from_.reset();
+    transient_drag_.reset();
     const auto at = anchor_at(event.x);
     if (event.mods.isPopupMenu()) {
-        owner_.show_anchor_menu(position_of(event.x), at);
+        owner_.show_wave_menu(position_of(event.x), at, transient_at(event.x));
         return;
     }
     const ClipModel::Target target = owner_.view_.target;
@@ -311,6 +343,13 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
         return;
     }
     owner_.select_part(std::nullopt);
+    const auto transient = transient_at(event.x);
+    if (!at && transient && event.y >= wave_area().getY()
+        && event.y < wave_area().getY() + transient_grab_height) {
+        transient_drag_ = {.index = *transient, .gesture = Gesture::start(), .target = target};
+        owner_.choose_place(transients_[*transient].position);
+        return;
+    }
     if (!at) {
         selects_from_ = position_of(event.x);
         owner_.choose_place(position_of(event.x));
@@ -338,6 +377,14 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
 
 void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
 {
+    if (transient_drag_) {
+        if (event.mouseWasDraggedSinceMouseDown()) {
+            owner_.done(owner_.model_.move_transient(transient_drag_->target,
+                                                     transient_drag_->index, position_of(event.x),
+                                                     transient_drag_->gesture));
+        }
+        return;
+    }
     if (selects_from_) {
         if (event.getDistanceFromDragStart() >= 3) {
             const auto edge = [&](double position) {
@@ -376,6 +423,7 @@ void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
 void ClipView::Waveform::mouseUp(const juce::MouseEvent&)
 {
     drag_.reset();
+    transient_drag_.reset();
     selects_from_.reset();
 }
 
@@ -654,6 +702,11 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     formants_.onClick = [this] {
         done(model_.set_preserve_formants(view_.target, formants_.getToggleState()));
     };
+    add_cell(sensitivity_, "Sensitivity", "How weak a transient may be to count: with more, more do",
+             [this](const ClipModel::Target& target, double value, Gesture gesture) {
+                 return model_.set_transient_sensitivity(target, value / 100.0, gesture);
+             });
+    sensitivity_.set_in_a_row(true);
     addChildComponent(waveform_);
     add_button(link_file_, "Choose the file for this clip's missing file; every clip that names it follows");
     link_file_.onClick = [this] {
@@ -818,7 +871,8 @@ void ClipView::refresh()
         component->setVisible(audio);
     }
     for (juce::Component* component :
-         std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_}) {
+         std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_,
+                                                 &sensitivity_}) {
         component->setVisible(audio && !offline);
     }
     editor_.setVisible(shown && view_.midi);
@@ -895,6 +949,7 @@ void ClipView::refresh()
         transpose_.follow(view_.transpose);
         detune_.follow(view_.detune_cents);
         formants_.setToggleState(view_.preserve_formants, juce::dontSendNotification);
+        sensitivity_.follow(100.0 * view_.transient_sensitivity);
         follow_chosen();
         waveform_.show(view_);
         show_text(tempo_, view_.source_tempo);
@@ -1143,6 +1198,10 @@ void ClipView::resized()
         button->setBounds(bar.removeFromRight(width));
         bar.removeFromRight(gap);
     }
+    if (!midi) {
+        bar = right.removeFromTop(button_height + 4).withTrimmedBottom(4);
+        sensitivity_.setBounds(bar.withTrimmedLeft(transients_width).withWidth(sensitivity_width));
+    }
     waveform_.setBounds(right);
 }
 
@@ -1178,6 +1237,8 @@ void ClipView::paint(juce::Graphics& g)
         heading("Stretch", mode_);
         if (!view_.offline) {
             g.drawText(chosen_text(), chosen_area(), juce::Justification::centredLeft, true);
+            g.drawText("Transients", sensitivity_.getBounds().withX(waveform_.getX()).withWidth(transients_width),
+                       juce::Justification::centredLeft, true);
         }
     }
     if (!message_.empty()) {
@@ -1266,27 +1327,48 @@ void ClipView::show_fits()
     show_menu(menu, fit_);
 }
 
-void ClipView::show_anchor_menu(double position, std::optional<std::size_t> at)
+void ClipView::show_wave_menu(double position, std::optional<std::size_t> anchor,
+                              std::optional<std::size_t> transient)
 {
     juce::Component::SafePointer<ClipView> self(this);
     const auto target = view_.target;
     // Where the pointer is, in the clip (AUD-24).
     const std::optional<engine::Tick> tick = model_.tick_at(target, position);
-    if (!tick) {
+    juce::PopupMenu menu;
+    const auto add_transients = [&] {
+        menu.addItem("Add transient here", !transient.has_value(), false, [self, target, position] {
+            if (self != nullptr) {
+                self->done(self->model_.add_transient(target, position));
+            }
+        });
+        menu.addItem("Delete transient", transient.has_value(), false,
+                     [self, target, index = transient.value_or(0)] {
+                         if (self != nullptr) {
+                             self->done(self->model_.delete_transient(target, index));
+                         }
+                     });
+    };
+    if (view_.offline) {
         return;
     }
-    juce::PopupMenu menu;
-    menu.addItem("Add Anchor here", !at.has_value(), false, [self, target, tick = *tick] {
+    if (!tick) { // it is not stretched
+        add_transients();
+        show_menu(menu, waveform_);
+        return;
+    }
+    menu.addItem("Add Anchor here", !anchor.has_value(), false, [self, target, tick = *tick] {
         if (self != nullptr) {
             self->done(self->model_.add_anchor(target, tick));
         }
     });
-    menu.addItem("Delete Anchor", at.has_value() && view_.anchors.size() > 1, false,
-                 [self, target, index = at.value_or(0)] {
+    menu.addItem("Delete Anchor", anchor.has_value() && view_.anchors.size() > 1, false,
+                 [self, target, index = anchor.value_or(0)] {
                      if (self != nullptr) {
                          self->done(self->model_.delete_anchor(target, index));
                      }
                  });
+    menu.addSeparator();
+    add_transients();
     menu.addSeparator();
     menu.addItem("Set downbeat here", true, false, [self, target, tick = *tick] {
         if (self != nullptr) {
