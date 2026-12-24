@@ -171,7 +171,7 @@ struct Live {
 } // namespace
 
 TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
-          "[engine][DSK-1][DSK-4][DSK-8][TEST-13]")
+          "[engine][DSK-1][DSK-4][DSK-8][AUD-65][TEST-13]")
 {
     const std::uint32_t file_rate = GENERATE(48'000U, 44'100U);
     const std::uint32_t block = GENERATE(128U, 1'000U);
@@ -190,7 +190,7 @@ TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
         project.set_launch_quantization(LaunchQuantization::none());
         TempFolder sources;
         const auto file = sources.write("noise.wav", float_wav_file(file_rate, noise));
-        for (int kind = 0; kind < 8; ++kind) {
+        for (int kind = 0; kind < 11; ++kind) {
             const TrackId track = project.add_audio_track("Track");
             const ClipId source = project.import_audio_clip(track, 0, file, true).id;
             project.set_clip_anchors(source, {{.sample = 0, .tick = 0},
@@ -202,16 +202,21 @@ TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
             };
             project.set_clip_stretch(source, kind != 0 && kind != 1);
             if (kind >= 2) {
-                project.set_clip_stretch_mode(source, kind % 2 == 0 ? StretchMode::repitch
-                                                                    : StretchMode::high_quality);
+                project.set_clip_stretch_mode(source, kind >= 8       ? StretchMode::slices
+                                                      : kind % 2 == 0 ? StretchMode::repitch
+                                                                      : StretchMode::high_quality);
                 project.set_clip_tick_region(source, quarter / 2, 4 * bar);
             } else {
                 project.set_clip_region(source, 1'234, 8 * file_rate);
             }
-            if (kind == 1 || kind == 6 || kind == 7) {
+            if (kind >= 9) {
+                project.set_clip_slices(source, {.cut_at = CutAt::eighth, .length = 0.9});
+                project.set_clip_transpose(source, kind == 9 ? 7 : -5);
+            }
+            if (kind == 1 || kind == 6 || kind == 7 || kind == 9) {
                 project.reverse_clip(source);
             }
-            if (kind == 4 || kind == 5) {
+            if (kind == 4 || kind == 5 || kind == 10) {
                 project.set_clip_loop(source, true, bar, quarter);
             }
             place(kind * quarter / 3);

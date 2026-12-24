@@ -828,6 +828,8 @@ public:
 
 private:
     // UI thread. Compiles `project` for the device rate and hands it over.
+    // Notes, or offline waits for, the transients that cut clips and are still looked for.
+    void await_transients(const Project& project);
     void compile(const Project& project);
     void hold_starts(RenderGraph& graph);
     struct Converted;
@@ -950,6 +952,8 @@ private:
     };
     Preparing preparing_;
     bool waits_for_disk_ = false; // AudioFormat::waits_for_disk
+    // What cuts clips in the graph and is still looked for (AUD-51).
+    std::vector<std::shared_ptr<const FoundTransients>> awaited_;
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};

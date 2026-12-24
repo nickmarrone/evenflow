@@ -1175,7 +1175,11 @@ bool Engine::cv_level_clipping(DeviceId device) const noexcept
 
 bool Engine::poll_plugins()
 {
-    if (!plugins_.collect_changes() || !compiled_project_) {
+    const bool changed = plugins_.collect_changes();
+    // The slices of clips whose transients have been found since.
+    const bool found = std::ranges::any_of(
+        awaited_, [](const auto& each) { return each->complete(); });
+    if (!compiled_project_ || (!changed && !found)) {
         return false;
     }
     compile(*compiled_project_);
@@ -1360,6 +1364,32 @@ void Engine::hold_starts(RenderGraph& graph)
     held_starts_ = std::move(starts); // what was held till now goes only then
 }
 
+void Engine::await_transients(const Project& project)
+{
+    awaited_.clear();
+    const auto look = [this](const AudioClip* clip) {
+        if (clip == nullptr || !clip->stretch || clip->stretch_mode != StretchMode::slices
+            || clip->slices.cut_at != CutAt::transients || !clip->found_transients) {
+            return;
+        }
+        // Offline, nothing is rendered without them (DSK-8 says the same of the sound).
+        while (waits_for_disk_ && !clip->found_transients->complete()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (!clip->found_transients->complete()) {
+            awaited_.push_back(clip->found_transients);
+        }
+    };
+    for (const Track& track : project.tracks()) {
+        for (const Slot& slot : track.slots) {
+            look(slot.clip.audio());
+        }
+        for (const TimelineClip& placed : track.timeline) {
+            look(placed.clip.audio());
+        }
+    }
+}
+
 void Engine::compile(const Project& project)
 {
     for (Converted& entry : converted_) {
@@ -1369,6 +1399,7 @@ void Engine::compile(const Project& project)
         entry.used = false;
     }
     convert_clips(project);
+    await_transients(project);
     // Loads that finished since are in this graph.
     (void)plugins_.collect_changes();
     block_renderer_->set_plugin_wait(plugins_.hosting().wait);

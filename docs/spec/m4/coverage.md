@@ -121,12 +121,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | AUD-58 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
 | AUD-59 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
 | AUD-60 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
-| AUD-61 | Not built yet: #502 |
-| AUD-62 | Not built yet: #502 |
-| AUD-63 | Not built yet: #502 |
-| AUD-64 | Not built yet: #502 |
-| AUD-65 | Not built yet: #502 |
-| AUD-66 | Not built yet: #502 |
+| AUD-61 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-62 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-63 | `engine/slices_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-64 | `engine/slices_test.cpp` |
+| AUD-65 | `engine/slices_test.cpp`; `engine/from_disk_test.cpp`; `app/clip_model_test.cpp` |
+| AUD-66 | `engine/slices_test.cpp` |
 | AUD-67 | Not built yet: #503 |
 
 ## Hardware Instruments and Hardware Effects

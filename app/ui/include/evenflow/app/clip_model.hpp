@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -113,9 +114,13 @@ public:
         bool reversed = false; // it plays backwards (TED-10)
         bool stretch = false;
         engine::StretchMode stretch_mode = engine::StretchMode::repitch;
+        engine::SliceSettings slices; // for when the mode is Slices (AUD-62, AUD-63)
+        // In Slices, where they are cut: the positions on the waveform at which each begins,
+        // and the end of the last.
+        std::vector<double> cuts;
         // Pitch (AUD-43): semitones and cents, whether the formants are kept,
         // and whether the clip can be transposed at all: only a stretched clip
-        // in High quality can (AUD-30).
+        // in High quality or Slices can (AUD-30, AUD-65).
         int transpose = 0;
         double detune_cents = 0.0;
         bool preserve_formants = false;
@@ -222,6 +227,10 @@ public:
     std::string set_reversed(const Target& target, bool reversed);
     std::string set_stretch(const Target& target, bool stretch);
     std::string set_stretch_mode(const Target& target, engine::StretchMode mode);
+    // How a clip is cut, and how its slices play; the length is a share from 0.01 to 1.
+    std::string set_cut_at(const Target& target, engine::CutAt cut);
+    std::string set_slice_length(const Target& target, const std::string& percent);
+    std::string set_slice_fill(const Target& target, bool fill);
     // Gain, as its slider moves. The Project has it at once; the engine is
     // given it at most every gain_interval, because each change compiles the
     // Project.
@@ -229,7 +238,7 @@ public:
     static constexpr std::chrono::milliseconds gain_interval{50};
     // Transpose by `semitones` and detune by `cents` (AUD-43), from -48 to 48
     // and -50 to 50 (what is beyond is the limit). Only a stretched clip in
-    // High quality sounds transposed or detuned; any other is refused, saying
+    // High quality or Slices sounds transposed or detuned; any other is refused, saying
     // so. A drag, made with a gesture, is one undo step; the engine is handed
     // it once the drag has been still for pitch_interval, because
     // each new pitch makes stretchers for it, which takes a moment.
@@ -358,6 +367,8 @@ private:
     template <class Make>
     std::string edit(const Target& target, EditName name, Make&& make, Gesture gesture = {},
                      Delivery delivery = {});
+    std::string edit_slices(const Target& target,
+                            const std::function<void(engine::SliceSettings&)>& change);
     // The edit of a stretched audio clip's Anchors.
     template <class Make>
     std::string edit_anchors(const Target& target, EditName name, Make&& make,

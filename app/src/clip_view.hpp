@@ -121,8 +121,11 @@ private:
         std::optional<Drag> drag_;
         std::optional<double> selects_from_; // while the mouse selects
         std::vector<ClipModel::View::Transient> transients_;
+        std::vector<double> cuts_;
         // Where a click is: at a transient near it, unless Alt is held (AUD-59).
         [[nodiscard]] double snapped(const juce::MouseEvent& event) const;
+        // Of the slice from cuts_[n] on.
+        [[nodiscard]] juce::Rectangle<int> slice_area(std::size_t n) const;
         template <class Marks>
         [[nodiscard]] std::optional<std::size_t> mark_at(const Marks& marks, int x) const;
         // The one whose mark is within a few pixels of `x`, if any.
@@ -242,10 +245,15 @@ private:
     juce::ToggleButton stretch_;
     ChoiceBox mode_;
     TextField tempo_{"Tempo"};
+    // In Slices (AUD-62, AUD-63).
+    ChoiceBox cut_at_;
+    NamedRow cut_at_row_{"Cut at", cut_at_};
+    TextField slice_length_{"Length"};
+    juce::ToggleButton fill_{"Fill"};
     juce::TextButton halve_{"/2"};
     juce::TextButton double_{"x2"};
     juce::TextButton fit_{"Fit to bars"};
-    // Pitch (AUD-43): only a stretched clip in High quality has them.
+    // Pitch (AUD-43): only a stretched clip in High quality or Slices has them.
     juce::ToggleButton formants_{"Formants"};
     ControlCell transpose_{"Transpose", ClipModel::transpose_control()};
     ControlCell detune_{"Detune", ClipModel::detune_control()};

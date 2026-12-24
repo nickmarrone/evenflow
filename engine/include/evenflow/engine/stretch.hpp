@@ -22,10 +22,39 @@ enum class StretchMode : std::uint8_t {
     repitch,
     // Time and pitch change independently, through Rubber Band (ADR 0009).
     high_quality,
+    // The clip is cut, and each slice plays at its own speed from its position (AUD-61).
+    slices,
 };
 
-inline constexpr std::array<SettingWord<StretchMode>, 2> stretch_mode_words{
-    {{StretchMode::repitch, "repitch"}, {StretchMode::high_quality, "high_quality"}}};
+inline constexpr std::array<SettingWord<StretchMode>, 3> stretch_mode_words{
+    {{StretchMode::repitch, "repitch"},
+     {StretchMode::high_quality, "high_quality"},
+     {StretchMode::slices, "slices"}}};
+
+// Where Slices cuts a clip (AUD-62): at its transients, or at every such note.
+enum class CutAt : std::uint8_t { transients, quarter, eighth, sixteenth, thirty_second };
+inline constexpr std::array<SettingWord<CutAt>, 5> cut_at_words{
+    {{CutAt::transients, "transients"},
+     {CutAt::quarter, "1/4"},
+     {CutAt::eighth, "1/8"},
+     {CutAt::sixteenth, "1/16"},
+     {CutAt::thirty_second, "1/32"}}};
+// The length of that note; 0 for the transients.
+[[nodiscard]] constexpr Tick ticks_of(CutAt cut) noexcept
+{
+    return cut == CutAt::transients ? 0
+                                    : 2 * ticks_per_quarter_note / (Tick{1} << static_cast<int>(cut));
+}
+
+// How a clip plays in Slices.
+struct SliceSettings {
+    static constexpr double least_length = 0.01;
+    CutAt cut_at = CutAt::transients;
+    double length = 1.0; // of each slice, a share of its time from least_length to 1 (AUD-63)
+    // Whether the end of a slice goes back and forth until the next one, or it is silent.
+    bool fill = true;
+    friend bool operator==(const SliceSettings&, const SliceSettings&) noexcept = default;
+};
 
 // Whether a clip in `mode` can be transposed: its pitch does not hang on its speed (AUD-30).
 [[nodiscard]] constexpr bool moves_pitch_alone(StretchMode mode) noexcept

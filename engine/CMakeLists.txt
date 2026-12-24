@@ -102,7 +102,8 @@ add_library(evenflow_engine
     src/plugin_parameters.cpp
     src/plugin_state.cpp
     src/sandbox.cpp
-    src/stretch.cpp
+    src/slice_voice.cpp
+  src/stretch.cpp
     src/stretcher.cpp
     src/sha256.cpp
     src/built_in_presets.cpp

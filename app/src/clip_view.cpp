@@ -74,11 +74,12 @@ void ClipView::Waveform::show(const ClipModel::View& view)
     }
     const auto chosen = owner_.chosen_ ? std::optional(owner_.chosen_->position) : std::nullopt;
     if (!(view.markers == markers_) || view.loop != loop_ || view.anchors != anchors_
-        || view.transients != transients_ || view.seen_colour != colour_ || chosen != chosen_) {
+        || view.transients != transients_ || view.cuts != cuts_ || view.seen_colour != colour_ || chosen != chosen_) {
         markers_ = view.markers;
         loop_ = view.loop;
         anchors_ = view.anchors;
         transients_ = view.transients;
+        cuts_ = view.cuts;
         colour_ = view.seen_colour;
         chosen_ = chosen;
         repaint();
@@ -112,6 +113,16 @@ void ClipView::Waveform::show(const ClipModel::View& view)
 juce::Rectangle<int> ClipView::Waveform::wave_area() const
 {
     return getLocalBounds().withTrimmedTop(ruler_height + loop_height);
+}
+
+juce::Rectangle<int> ClipView::Waveform::slice_area(std::size_t n) const
+{
+    const int from = x_of(cuts_[n]);
+    // With a pixel of ground between it and the next.
+    return wave_area()
+        .withTrimmedTop(transient_height)
+        .withX(from)
+        .withWidth(std::max(x_of(cuts_[n + 1]) - from - 1, 1));
 }
 
 int ClipView::Waveform::x_of(double position) const
@@ -155,11 +166,20 @@ void ClipView::Waveform::paint(juce::Graphics& g)
     const auto area = wave_area();
     g.setColour(parts::to_juce(look::well));
     g.fillRect(area);
+    // Each slice is a block of its own (AUD-61).
+    const juce::Colour colour = parts::to_juce(colour_.value_or(look::muted));
+    for (std::size_t n = 1; n < cuts_.size(); ++n) {
+        const auto block = slice_area(n - 1);
+        g.setColour(colour.withAlpha(0.22F));
+        g.fillRect(block);
+        g.setColour(colour);
+        g.drawRect(block, 1);
+    }
     const float middle = static_cast<float>(area.getY()) + static_cast<float>(area.getHeight()) / 2.0f;
     const float scale = static_cast<float>(area.getHeight()) / 2.0f - 2.0f;
     const auto& columns = trace_.columns();
     const auto last = std::min(static_cast<int>(columns.size()), clip.getRight());
-    g.setColour(parts::to_juce(colour_.value_or(look::muted)));
+    g.setColour(colour);
     for (int x = std::max(0, clip.getX()); x < last; ++x) {
         const auto column = reversed_ ? columns.size() - 1 - static_cast<std::size_t>(x)
                                       : static_cast<std::size_t>(x);
@@ -285,6 +305,12 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
                          .value = percent(anchors_[n].position),
                          .bounds = line(x_of(anchors_[n].position)),
                          .selected = owner_.chosen_ && owner_.chosen_->anchor == n});
+    }
+    for (std::size_t n = 1; n < cuts_.size(); ++n) {
+        parts.push_back({.role = "slice",
+                         .name = "Slice " + juce::String(n),
+                         .value = percent(cuts_[n - 1]) + " to " + percent(cuts_[n]),
+                         .bounds = slice_area(n - 1)});
     }
     for (std::size_t n = 0; n < transients_.size(); ++n) {
         parts.push_back({.role = "transient",
@@ -676,6 +702,23 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
              [this](const ClipModel::Target& target, std::size_t item) {
                  return model_.set_stretch_mode(target, engine::stretch_mode_words.at(item).value);
              });
+    juce::StringArray cuts;
+    for (const auto& cut : engine::cut_at_words) {
+        cuts.add(cut.value == engine::CutAt::transients ? "Transients" : std::string(cut.word));
+    }
+    add_list(cut_at_, "Cut at", "Where the clip is cut into slices", cuts,
+             [this](const ClipModel::Target& target, std::size_t item) {
+                 return model_.set_cut_at(target, engine::cut_at_words.at(item).value);
+             });
+    add_field(slice_length_, "Slice length",
+              "How much of its time each slice sounds, from 1 to 100 %",
+              [this](const ClipModel::Target& target, const std::string& typed) {
+                  return model_.set_slice_length(target, typed);
+              });
+    fill_.setTitle("Fill");
+    add_button(fill_, "Where a slice is over before the next, its end goes back and forth, "
+                      "fading; off, it is silent");
+    fill_.onClick = [this] { done(model_.set_slice_fill(view_.target, fill_.getToggleState())); };
     add_button(legato_, "Starts as far in as the clip it replaces is");
     legato_.onClick = [this] { done(model_.set_legato(view_.target, legato_.getToggleState())); };
 
@@ -699,12 +742,12 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     transpose_.slider().setRange(transpose_.slider().getMinimum(),
                                  transpose_.slider().getMaximum(), 1.0);
     add_cell(transpose_, "Transpose",
-             "Moves the pitch in semitones, keeping the timing; needs High quality",
+             "Moves the pitch in semitones, keeping the timing; needs High quality or Slices",
              [this](const ClipModel::Target& target, double value, Gesture gesture) {
                  return model_.set_transpose(target, static_cast<int>(std::lround(value)),
                                              gesture);
              });
-    add_cell(detune_, "Detune", "Moves the pitch in cents, keeping the timing; needs High quality",
+    add_cell(detune_, "Detune", "Moves the pitch in cents, keeping the timing; needs High quality or Slices",
              [this](const ClipModel::Target& target, double value, Gesture gesture) {
                  return model_.set_detune_cents(target, value, gesture);
              });
@@ -776,7 +819,8 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     };
     next_action_.set_narrow(true);
     for (juce::Component* const row : std::initializer_list<juce::Component*>{
-             &colour_row_, &signature_row_, &launch_mode_row_, &quantization_row_, &shape_row_}) {
+             &colour_row_, &signature_row_, &launch_mode_row_, &quantization_row_, &shape_row_,
+             &cut_at_row_}) {
         addChildComponent(row);
     }
     addChildComponent(next_action_);
@@ -888,7 +932,10 @@ void ClipView::refresh()
     if (other) {
         message_.clear(); // what was said was about another clip
     }
-    const bool layout = other || view.midi != view_.midi
+    const auto sliced_in = [](const ClipModel::View& of) {
+        return of.stretch_mode == engine::StretchMode::slices;
+    };
+    const bool layout = other || view.midi != view_.midi || sliced_in(view) != sliced_in(view_)
                         || view.on_timeline.has_value() != view_.on_timeline.has_value();
     if (view.tempo_from != view_.tempo_from) {
         repaint();
@@ -918,10 +965,16 @@ void ClipView::refresh()
         component->setVisible(placed && audio);
     }
     for (juce::Component* component : std::initializer_list<juce::Component*>{
-             &declick_, &reversed_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_, &formants_,
+             &declick_, &reversed_, &stretch_, &mode_, &tempo_.row, &halve_, &double_, &fit_,
              &transpose_, &detune_, &gain_, &waveform_}) {
         component->setVisible(audio);
     }
+    const bool sliced = audio && sliced_in(view_);
+    for (juce::Component* component :
+         std::initializer_list<juce::Component*>{&cut_at_row_, &slice_length_.row, &fill_}) {
+        component->setVisible(sliced);
+    }
+    formants_.setVisible(audio && !sliced);
     for (juce::Component* component :
          std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_,
                                                  &sensitivity_, &anchors_on_all_, &quantize_,
@@ -991,6 +1044,13 @@ void ClipView::refresh()
         stretch_.setToggleState(view_.stretch, juce::dontSendNotification);
         mode_.show_text(juce::String(stretch_mode_name(view_.stretch_mode)));
         mode_.setEnabled(view_.stretch);
+        cut_at_.show_text(cut_at_.getItemText(static_cast<int>(view_.slices.cut_at)));
+        show_text(slice_length_, std::to_string(std::lround(100.0 * view_.slices.length)) + " %");
+        fill_.setToggleState(view_.slices.fill, juce::dontSendNotification);
+        for (juce::Component* component :
+             std::initializer_list<juce::Component*>{&cut_at_, &slice_length_.text, &fill_}) {
+            component->setEnabled(view_.stretch);
+        }
         declick_.setToggleState(view_.declick, juce::dontSendNotification);
         reversed_.setToggleState(view_.reversed, juce::dontSendNotification);
         gain_.follow(ClipModel::control_from_gain(view_.gain_db));
@@ -1199,6 +1259,13 @@ void ClipView::resized()
         fit_.setBounds(row.removeFromLeft(80).reduced(0, 1));
         row.removeFromLeft(gap);
         formants_.setBounds(row);
+        if (view_.stretch_mode == engine::StretchMode::slices) {
+            cut_at_row_.setBounds(column.removeFromTop(row_height));
+            row = column.removeFromTop(row_height);
+            fill_.setBounds(row.removeFromRight(70).reduced(0, 1));
+            row.removeFromRight(gap);
+            slice_length_.row.setBounds(row);
+        }
         stack(column, {&transpose_, &detune_, &gain_}, cell_height);
     }
     column = next_column(launch_width);

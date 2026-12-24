@@ -253,6 +253,13 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("stretch", Value::boolean(clip.stretch));
     value.add("stretch_mode", Value::string(std::string(
                                   word_for(clip.stretch_mode, stretch_mode_words))));
+    if (clip.slices != SliceSettings{}) {
+        Value& slices = value.add("slices", Value::object());
+        slices.add("cut_at",
+                   Value::string(std::string(word_for(clip.slices.cut_at, cut_at_words))));
+        slices.add("length", Value::number(clip.slices.length));
+        slices.add("fill", Value::boolean(clip.slices.fill));
+    }
     value.add("transpose", Value::number(clip.transpose));
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
@@ -2947,7 +2954,7 @@ private:
             clip.stretch_mode = *mode;
         } else {
             invalid(member(value, "stretch_mode"),
-                    "\"stretch_mode\" must be \"repitch\" or \"high_quality\"");
+                    "\"stretch_mode\" must be \"repitch\", \"high_quality\" or \"slices\"");
         }
         // Pitch (AUD-43) came after the first documents: without these keys, a
         // clip is not transposed.
@@ -2967,6 +2974,18 @@ private:
                         "\"detune_cents\" must be from -50 to 50");
             }
             clip.detune_cents = cents;
+        }
+        if (const Value* const slices = value.find("slices")) {
+            const auto cut_at = value_for(text(*slices, "cut_at"), cut_at_words);
+            if (!cut_at) {
+                invalid(member(*slices, "cut_at"), "\"cut_at\" is none that there is");
+            }
+            clip.slices = {.cut_at = *cut_at,
+                           .length = number(*slices, "length"),
+                           .fill = boolean(*slices, "fill")};
+            if (!(clip.slices.length >= SliceSettings::least_length && clip.slices.length <= 1.0)) {
+                invalid(member(*slices, "length"), "the length of the slices must be from 0.01 to 1");
+            }
         }
         if (value.find("preserve_formants") != nullptr) {
             clip.preserve_formants = boolean(value, "preserve_formants");

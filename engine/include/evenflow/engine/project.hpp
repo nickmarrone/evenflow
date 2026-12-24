@@ -178,6 +178,7 @@ struct AudioClip : ClipBasics {
     // them.
     bool stretch = false;
     StretchMode stretch_mode = StretchMode::repitch;
+    SliceSettings slices{}; // kept while the mode is another (AUD-66)
     // Where the audio sits in the clip (AUD-21): at least one Anchor once the
     // clip has been stretched. Between two the audio is stretched evenly; past
     // the ends, at the speed of the nearest segment, or, with one Anchor, at
@@ -1129,6 +1130,8 @@ public:
     // there already included; with a strength of 0 nothing changes.
     std::size_t quantize_transients(ClipId id, Tick step, double strength, Frames part);
     void set_clip_stretch_mode(ClipId id, StretchMode mode);
+    // Throws std::invalid_argument for a length outside its range.
+    void set_clip_slices(ClipId id, const SliceSettings& slices);
     // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
     // either way. Throws std::invalid_argument outside that, or if the clip is
     // not stretched in High quality (AUD-30).

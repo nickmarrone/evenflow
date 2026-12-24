@@ -2,6 +2,8 @@
 
 #include "render_graph.hpp"
 
+#include "slice_voice.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <span>
@@ -2258,7 +2260,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 const Tick loop_start = clip.loop_start.value_or(clip.start_tick);
                 const Tick loop_length = clip.loop_length.value_or(end - loop_start);
                 const bool loops = clip.loop && loop_length > 0;
-                plan = std::make_shared<const StretchPlan>(StretchPlan{
+                const double frame_scale = static_cast<double>(played.sample_rate())
+                                           / static_cast<double>(clip.audio->sample_rate());
+                StretchPlan made{
                     .stretchers = clip.stretch_mode == StretchMode::high_quality && stretchers
                                       ? stretchers(track.id,
                                                    {.scale = clip.sounding_pitch_scale(),
@@ -2267,8 +2271,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                                                         && clip.preserve_formants})
                                       : nullptr,
                     .map = AnchorMap(clip.anchors,
-                                     static_cast<double>(played.sample_rate())
-                                         / static_cast<double>(clip.audio->sample_rate()),
+                                     frame_scale,
                                      frames_per_tick(played.sample_rate(), clip.source_tempo),
                                      played.sample_rate()),
                     .start_tick = static_cast<double>(clip.start_tick),
@@ -2276,7 +2279,12 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .loop = loops,
                     .loop_start_tick = static_cast<double>(loop_start),
                     .loop_end_tick = static_cast<double>(loop_start + loop_length),
-                    .pitch_scale = clip.sounding_pitch_scale()});
+                    .pitch_scale = clip.sounding_pitch_scale()};
+                if (clip.stretch_mode == StretchMode::slices && made.start_tick < made.end_tick) {
+                    made.slices = std::make_shared<const SlicePlan>(
+                        slice(clip, made, frame_scale, played.frames(), played.sample_rate()));
+                }
+                plan = std::make_shared<const StretchPlan>(std::move(made));
             }
             return AudioClipNode{.audio = audio,
                                  .turned = turned,

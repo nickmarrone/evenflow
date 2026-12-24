@@ -23,6 +23,8 @@
 
 namespace evenflow::engine {
 
+struct SlicePlan; // slice_voice.hpp
+
 // How a stretched clip plays (AUD-10, AUD-30): where each moment of the clip
 // falls in the audio, and the part of the clip that plays, in ticks.
 // Immutable once compiled; the graph's ClipNode owns it, and the voices
@@ -40,6 +42,8 @@ struct StretchPlan {
     // High quality: the factor the pitch is moved by (AUD-43), exactly 1
     // where there is no transposition. The stretchers are made for it.
     double pitch_scale = 1.0;
+    // In Slices, where it is cut.
+    std::shared_ptr<const SlicePlan> slices{};
 
     // Whether a clip in the middle of playing plays the same audio at the same
     // ticks under either plan (but for an end marker it has yet to reach).
@@ -163,6 +167,12 @@ struct Voice {
     std::size_t direct = 0;
     double direct_phase = 0.0;
 
+    // In Slices: the one that sounds, and for how many frames it has. A slice goes on at its
+    // own speed however the tempo moves, so this counts them.
+    std::size_t slice = 0;
+    double since_slice = 0.0;
+    bool in_slice = false; // the two are known
+
     // One that is played from the disk (DSK-5): whether what it needs is not there, how far it
     // has faded out for that, of `lack_length` frames, and whether it reads nothing at all.
     bool lacks = false;
@@ -231,7 +241,8 @@ struct FrameSpan {
     std::size_t end = 0;
 };
 // Of a loop, what is up to its end and what is from its start.
-using FrameSpans = std::array<FrameSpan, 2>;
+// Slices have one more: the next slice may begin far from where this one is.
+using FrameSpans = std::array<FrameSpan, 3>;
 
 // What of the audio is read by `voice` in its next `frames` frames.
 [[nodiscard]] FrameSpans read_next(const Voice& voice, std::size_t frames,

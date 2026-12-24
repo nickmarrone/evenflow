@@ -1300,3 +1300,29 @@ TEST_CASE("Hits are pinned and quantized from the Clip tab", "[app][AUD-59][AUD-
     CHECK(rig.session.undo());
     CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
 }
+
+TEST_CASE("How a clip is sliced is set in the Clip tab", "[app][AUD-61][AUD-62][AUD-63][AUD-65]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK(rig.clips.view().cuts.empty());
+    CHECK(rig.clips.set_stretch_mode(target, StretchMode::slices).empty());
+    CHECK(rig.clips.add_transient(target, 0.375).empty());
+    CHECK(rig.clips.view().cuts == std::vector<double>{0.0, 0.375, 1.0});
+    CHECK(rig.clips.set_cut_at(target, CutAt::quarter).empty());
+    CHECK(rig.clips.view().cuts.size() == 9); // two bars
+    CHECK(rig.clips.view().cuts[3] == Approx(0.375));
+
+    CHECK(rig.clips.set_slice_length(target, "40").empty());
+    CHECK(rig.clips.set_slice_fill(target, false).empty());
+    CHECK_FALSE(rig.clips.set_slice_length(target, "short").empty());
+    CHECK(rig.clips.view().slices
+          == SliceSettings{.cut_at = CutAt::quarter, .length = 0.4, .fill = false});
+    CHECK(rig.clips.set_slice_length(target, "0 %").empty());
+    CHECK(rig.clips.view().slices.length == 0.01);
+    CHECK(rig.clips.set_transpose(target, 3).empty());
+    CHECK(rig.session.undo());
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.view().slices.length == 0.4);
+}

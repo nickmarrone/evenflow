@@ -136,7 +136,8 @@ add_executable(evenflow_tests
     engine/voice_allocation_test.cpp
     engine/voice_modulation_document_test.cpp
     engine/voice_modulation_test.cpp
-    engine/stretch_test.cpp
+    engine/slices_test.cpp
+  engine/stretch_test.cpp
     engine/stretch_playback_test.cpp
     engine/high_quality_stretch_test.cpp
     engine/transpose_test.cpp

@@ -3,6 +3,7 @@
 #include "audio_player.hpp"
 
 #include "high_quality_voice.hpp"
+#include "slice_voice.hpp"
 #include "spin_pause.hpp"
 
 #include <evenflow/engine/lfo.hpp>
@@ -112,6 +113,8 @@ void render_what_is_there(Voice& voice, double* left, double* right, std::size_t
     if (voice.plan != nullptr) {
         if (voice.stretcher != nullptr) {
             render_high_quality(voice, left, right, frames, fade_frames, pace);
+        } else if (voice.plan->slices != nullptr) {
+            render_slices(voice, left, right, frames, fade_frames, pace);
         } else {
             render_stretched(voice, left, right, frames, fade_frames, pace);
         }
@@ -188,9 +191,10 @@ FrameSpans between(const StretchPlan& plan, std::size_t size, double from,
     if (plan.loop && to > plan.loop_end_tick) {
         const double again = plan.loop_start_tick + (to - plan.loop_end_tick);
         return {frames(from, plan.loop_end_tick),
-                frames(plan.loop_start_tick, std::min(again, plan.loop_end_tick))};
+                frames(plan.loop_start_tick, std::min(again, plan.loop_end_tick)),
+                {}};
     }
-    return {frames(from, plan.loop ? to : std::min(to, std::max(from, plan.end_tick))), {}};
+    return {frames(from, plan.loop ? to : std::min(to, std::max(from, plan.end_tick))), {}, {}};
 }
 
 void ask(const DiskSound& sound, const FrameSpans& spans, bool now) noexcept EVENFLOW_REALTIME
@@ -207,9 +211,14 @@ FrameSpans read_next(const Voice& voice, std::size_t frames, const Pace& pace) n
 {
     if (voice.plan == nullptr) {
         return {FrameSpan{.first = voice.position, .end = std::min(voice.position + frames, voice.end)},
+                {},
                 {}};
     }
     const double from = stretched_tick(voice);
+    if (voice.plan->slices != nullptr) {
+        return slices_between(*voice.plan, voice.audio->frames(), &voice, from,
+                              from + static_cast<double>(frames) * pace.now(), frames);
+    }
     return between(*voice.plan, voice.audio->frames(), from,
                    from + static_cast<double>(frames) * pace.now());
 }
@@ -224,6 +233,10 @@ FrameSpans read_first(const AudioClipNode& clip, const Into& into, std::size_t f
                    + std::fmod(from - plan->loop_start_tick,
                                plan->loop_end_tick - plan->loop_start_tick);
         }
+        if (plan->slices != nullptr) {
+            return slices_between(*plan, clip.audio->frames(), nullptr, from,
+                                  from + static_cast<double>(frames) * pace.now(), frames);
+        }
         FrameSpans spans = between(*plan, clip.audio->frames(), from,
                                    from + static_cast<double>(frames) * pace.now());
         if (plan->stretchers != nullptr && into.part_way()) {
@@ -233,7 +246,7 @@ FrameSpans read_first(const AudioClipNode& clip, const Into& into, std::size_t f
         return spans;
     }
     const std::size_t first = clip.settings.start + into.frames;
-    return {FrameSpan{.first = first, .end = std::min(first + frames, clip.settings.end)}, {}};
+    return {FrameSpan{.first = first, .end = std::min(first + frames, clip.settings.end)}, {}, {}};
 }
 
 void want_first(const AudioClipNode& clip, const Into& into, std::size_t frames,
@@ -273,12 +286,14 @@ HeldSpans::HeldSpans(const DiskSound* sound, const FrameSpans& spans, bool waits
 
 bool HeldSpans::hold() const noexcept EVENFLOW_REALTIME
 {
-    if (!sound_->hold(spans_[0].first, spans_[0].end)) {
-        return false;
-    }
-    if (!sound_->hold(spans_[1].first, spans_[1].end)) {
-        sound_->release(spans_[0].first, spans_[0].end);
-        return false;
+    for (std::size_t n = 0; n < spans_.size(); ++n) {
+        if (!sound_->hold(spans_[n].first, spans_[n].end)) {
+            while (n != 0) {
+                --n;
+                sound_->release(spans_[n].first, spans_[n].end);
+            }
+            return false;
+        }
     }
     return true;
 }
@@ -731,9 +746,15 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
         // Another Stretch mode (or the stretchers of another device rate):
         // the clip crossfades into itself, played the new way (AUD-30). So
         // does a clip in High quality with other Anchors or another loop: its
-        // stretcher already holds audio from where the old ones put it.
+        // stretcher already holds audio from where the old ones put it. In Slices, one that is
+        // cut otherwise.
         const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;
-        if (has != settings.stretch->stretchers.get()
+        const SlicePlan* const cut = voice.plan->slices.get();
+        const SlicePlan* const now_cut = settings.stretch->slices.get();
+        const bool as_cut = cut == now_cut
+                            || (cut != nullptr && now_cut != nullptr && *cut == *now_cut
+                                && voice.plan->pitch_scale == settings.stretch->pitch_scale);
+        if (has != settings.stretch->stretchers.get() || !as_cut
             || (voice.stretcher != nullptr && !voice.plan->plays_as(*settings.stretch))) {
             crossfade_playing(clip, stretched_tick(voice), fade_frames);
             return;

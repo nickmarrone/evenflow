@@ -4345,6 +4345,14 @@ void Project::set_clip_stretch_mode(ClipId id, StretchMode mode)
     clip_in(id).stretch_mode = mode;
 }
 
+void Project::set_clip_slices(ClipId id, const SliceSettings& slices)
+{
+    if (!(slices.length >= SliceSettings::least_length && slices.length <= 1.0)) {
+        throw std::invalid_argument("The length of the slices is from 1 to 100 %");
+    }
+    clip_in(id).slices = slices;
+}
+
 void Project::set_clip_transpose(ClipId id, int semitones)
 {
     AudioClip& clip = clip_in(id);

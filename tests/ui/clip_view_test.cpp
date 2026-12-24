@@ -631,3 +631,36 @@ TEST_CASE("Anchors are set on the transients, and the hits quantized, from the b
         return part.value == "Anchor 4 of 6, at 1.3.3";
     });
 }
+
+TEST_CASE("A clip is cut into slices, which the waveform shows, and how they play is set",
+          "[ui][AUD-61][AUD-62][AUD-63][UI-149]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_for(anchor(2));
+    const auto slice = [](int n) {
+        Path path = waveform;
+        path.push_back("slice:Slice " + std::to_string(n));
+        return path;
+    };
+    CHECK_FALSE(app.shows(in_clip("editor:Slice length")));
+    app.choose(in_clip("choice:Stretch mode"), "Slices");
+    app.wait_for(slice(4));
+    CHECK_FALSE(app.shows(slice(5)));
+    app.save_picture("clip-slices");
+    app.choose(in_clip("choice:Cut at"), "1/8");
+    app.wait_for(slice(8));
+    app.enter(in_clip("editor:Slice length"), "60");
+    app.wait_value(in_clip("editor:Slice length"), "60 %");
+    const Path fill = in_clip("toggle:Fill");
+    app.click(fill);
+    wait_off(app, fill);
+    // Another mode has none of it, and it is there again after.
+    app.choose(in_clip("choice:Stretch mode"), "Repitch");
+    app.wait_gone(slice(1));
+    CHECK_FALSE(app.shows(fill));
+    app.choose(in_clip("choice:Stretch mode"), "Slices");
+    app.wait_for(slice(8));
+    app.wait_value(in_clip("editor:Slice length"), "60 %");
+}

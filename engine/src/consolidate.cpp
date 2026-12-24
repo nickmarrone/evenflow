@@ -372,12 +372,14 @@ TimelineClip consolidated_audio(Project& project, const TrackSpan& span,
     // It keeps the sound of its clips at another tempo too.
     clip.stretch_mode = StretchMode::high_quality;
     const std::vector<TimelineClip> before = clips_in(project, span);
-    if (!before.empty() && std::ranges::all_of(before, [](const TimelineClip& each) {
+    if (const AudioClip* const first = before.empty() ? nullptr : before.front().clip.audio();
+        first != nullptr && std::ranges::all_of(before, [first](const TimelineClip& each) {
             const AudioClip* const audio = each.clip.audio();
             return audio != nullptr && audio->stretch
-                   && audio->stretch_mode == StretchMode::repitch;
+                   && audio->stretch_mode == first->stretch_mode && audio->slices == first->slices;
         })) {
-        clip.stretch_mode = StretchMode::repitch;
+        clip.stretch_mode = first->stretch_mode;
+        clip.slices = first->slices;
     }
     take_looks(clip, project, span);
     made.length = length;

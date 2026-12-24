@@ -354,6 +354,7 @@ ClipModel::View ClipModel::view() const
         view.declick = clip.declick;
         view.stretch = clip.stretch;
         view.stretch_mode = clip.stretch_mode;
+        view.slices = clip.slices;
         view.transpose = clip.transpose;
         view.detune_cents = clip.detune_cents;
         view.preserve_formants = clip.preserve_formants;
@@ -383,6 +384,7 @@ ClipModel::View ClipModel::view() const
     view.reversed = clip.reversed.has_value();
     view.stretch = clip.stretch;
     view.stretch_mode = clip.stretch_mode;
+    view.slices = clip.slices;
     view.transpose = clip.transpose;
     view.detune_cents = clip.detune_cents;
     view.preserve_formants = clip.preserve_formants;
@@ -416,6 +418,25 @@ ClipModel::View ClipModel::view() const
                             .end = at(region.end_or_limit()),
                             .loop_start = at(region.loop_begin()),
                             .loop_end = at(region.loop_begin() + region.loop_span())};
+            if (clip.stretch_mode == engine::StretchMode::slices) {
+                const Tick from = clip.loop ? std::min(region.start, region.loop_begin())
+                                            : region.start;
+                const Tick to = clip.loop ? region.loop_begin() + region.loop_span()
+                                          : region.end_or_limit();
+                view.cuts = {at(from)};
+                if (const Tick step = engine::ticks_of(clip.slices.cut_at); step > 0) {
+                    for (Tick tick = (from / step + 1) * step; tick < to; tick += step) {
+                        view.cuts.push_back(at(tick));
+                    }
+                } else {
+                    for (const View::Transient& each : view.transients) {
+                        if (each.position > at(from) && each.position < at(to)) {
+                            view.cuts.push_back(each.position);
+                        }
+                    }
+                }
+                view.cuts.push_back(at(to));
+            }
         } else {
             view.markers.start = static_cast<double>(region.start) / frames;
             view.markers.end = static_cast<double>(region.end_or_limit()) / frames;
@@ -651,19 +672,30 @@ std::string ClipModel::set_fade(const Target& target, Edge edge, const std::stri
         });
 }
 
+namespace {
+
+// A number typed with or without its "%".
+std::optional<double> typed_percent(const std::string& text)
+{
+    std::istringstream typed(text);
+    typed.imbue(std::locale::classic());
+    double percent = 0.0;
+    return typed >> percent ? std::optional(percent) : std::nullopt;
+}
+
+} // namespace
+
 std::string ClipModel::set_fade_curve(const Target& target, Edge edge, const std::string& text)
 {
     return edit_placed(
         target, "Change Fade Curve",
         [&](const Place&, const engine::TimelineClip& clip) -> std::string {
-            std::istringstream typed(text);
-            typed.imbue(std::locale::classic());
-            double percent = 0.0;
-            if (!(typed >> percent) || !(std::abs(percent) <= 100.0)) {
+            const auto percent = typed_percent(text);
+            if (!percent || !(std::abs(*percent) <= 100.0)) {
                 return "Type a curve from -100 to 100 %.";
             }
             engine::Fade fade = edge == Edge::start ? clip.fade_in : clip.fade_out;
-            fade.curve = percent / 100.0;
+            fade.curve = *percent / 100.0;
             edge == Edge::start ? session_.project().set_clip_fade_in(target.clip, fade)
                                 : session_.project().set_clip_fade_out(target.clip, fade);
             return {};
@@ -901,9 +933,44 @@ std::string ClipModel::set_stretch_mode(const Target& target, engine::StretchMod
     });
 }
 
+std::string ClipModel::edit_slices(const Target& target,
+                                   const std::function<void(engine::SliceSettings&)>& change)
+{
+    return edit(target, "Change Slices", [&](const Place& place) -> std::string {
+        if (place.audio == nullptr) {
+            return not_audio;
+        }
+        engine::SliceSettings slices = place.audio->slices;
+        change(slices);
+        session_.project().set_clip_slices(place.id(), slices);
+        return {};
+    });
+}
+
+std::string ClipModel::set_cut_at(const Target& target, engine::CutAt cut)
+{
+    return edit_slices(target, [cut](engine::SliceSettings& slices) { slices.cut_at = cut; });
+}
+
+std::string ClipModel::set_slice_length(const Target& target, const std::string& percent)
+{
+    const auto typed = typed_percent(percent);
+    if (!typed) {
+        return "The length of the slices is from 1 to 100 %.";
+    }
+    return edit_slices(target, [typed](engine::SliceSettings& slices) {
+        slices.length = std::clamp(*typed / 100.0, engine::SliceSettings::least_length, 1.0);
+    });
+}
+
+std::string ClipModel::set_slice_fill(const Target& target, bool fill)
+{
+    return edit_slices(target, [fill](engine::SliceSettings& slices) { slices.fill = fill; });
+}
+
 namespace {
-const char* const need_high_quality =
-    "Only a stretched clip in High quality can be transposed or detuned.";
+const char* const need_pitch =
+    "Only a stretched clip in High quality or Slices can be transposed or detuned.";
 }
 
 std::string stretch_mode_name(engine::StretchMode mode)
@@ -913,6 +980,8 @@ std::string stretch_mode_name(engine::StretchMode mode)
         return "Repitch";
     case engine::StretchMode::high_quality:
         return "High quality";
+    case engine::StretchMode::slices:
+        return "Slices";
     }
     return {};
 }
@@ -928,7 +997,7 @@ std::string ClipModel::set_transpose(const Target& target, int semitones, Gestur
                 return not_audio;
             }
             if (semitones != 0 && !place.audio->can_transpose()) {
-                return need_high_quality;
+                return need_pitch;
             }
             session_.project().set_clip_transpose(place.id(), semitones);
             return {};
@@ -950,7 +1019,7 @@ std::string ClipModel::set_detune_cents(const Target& target, double cents, Gest
                 return not_audio;
             }
             if (cents != 0.0 && !place.audio->can_transpose()) {
-                return need_high_quality;
+                return need_pitch;
             }
             session_.project().set_clip_detune_cents(place.id(), cents);
             return {};
