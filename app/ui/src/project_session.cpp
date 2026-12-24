@@ -82,7 +82,7 @@ void ProjectSession::save()
     // The plugins' state first, with the document; a recovered Project's state
     // that the plugins could not give is carried from its recovery copy.
     // With what is being recorded, which goes on (REC-36).
-    const std::optional<engine::Project> so_far = recorder_->project_so_far();
+    const std::optional<engine::Project> so_far = recorded_so_far();
     engine::save_project(so_far ? *so_far : *project_, {}, plugin_states_to_save());
     recovered_ = false;
     engine_.plugins().set_state_folders(state_folders());
@@ -93,12 +93,13 @@ void ProjectSession::save()
     saved_at_ = clock_();
     restored_.clear();
     recorder_->forget_files();
+    slots_->forget_files();
     keep_list();
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
-    recorder_->finish(); // its files are to move too
+    finish_recordings(); // their files are to move too
     const std::filesystem::path before = project_->folder();
     engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
     // The recordings that the document does not name go along: one that was undone may be
@@ -135,6 +136,7 @@ void ProjectSession::save_as(const std::filesystem::path& folder)
     }
     restored_.clear();
     recorder_->forget_files();
+    slots_->forget_files();
     keep_list();
 }
 
@@ -228,9 +230,34 @@ std::vector<engine::ListedRecording> ProjectSession::unsaved_files() const
 {
     std::vector<engine::ListedRecording> all = found_;
     all.insert(all.end(), restored_.begin(), restored_.end());
-    const std::vector<engine::ListedRecording> made = recorder_->files();
+    std::vector<engine::ListedRecording> made = recorder_->files();
+    slots_->add_files(made);
     all.insert(all.end(), made.begin(), made.end());
     return all;
+}
+
+void ProjectSession::poll_recordings()
+{
+    recorder_->poll();
+    slots_->poll();
+}
+
+void ProjectSession::finish_recordings()
+{
+    slots_->finish(); // first: Record waits for its clips
+    recorder_->finish();
+}
+
+std::optional<engine::Project> ProjectSession::recorded_so_far() const
+{
+    std::optional<engine::Project> so_far = recorder_->project_so_far();
+    if (slots_->busy()) {
+        if (!so_far) {
+            so_far = *project_;
+        }
+        slots_->put_so_far(*so_far);
+    }
+    return so_far;
 }
 
 void ProjectSession::keep_list()
@@ -423,9 +450,9 @@ void ProjectSession::watch_for_autosave()
 void ProjectSession::poll_autosave()
 {
     const engine::Autosaver::Time now = clock_();
-    const bool busy = recorder_->busy();
+    const bool busy = recorder_->busy() || slots_->busy();
     // Also one that was over before anyone looked.
-    const std::uint64_t written = recorder_->written();
+    const std::uint64_t written = recorder_->written() + slots_->written();
     const bool ended = std::exchange(recordings_seen_, written) != written;
     if ((busy || ended) && !autosaves_) {
         // From now on there is something that cannot be made again (REC-28).
@@ -435,7 +462,7 @@ void ProjectSession::poll_autosave()
     if (busy) {
         recorded_ = true;
         if (autosaver_.due_while_recording(now)) {
-            if (std::optional<engine::Project> so_far = recorder_->project_so_far()) {
+            if (std::optional<engine::Project> so_far = recorded_so_far()) {
                 autosaver_.copy_while_recording(
                     std::make_unique<const engine::Project>(std::move(*so_far)), unsaved_files(),
                     now);
@@ -447,7 +474,7 @@ void ProjectSession::poll_autosave()
     if (autosaves_) {
         // With what is being recorded (REC-6).
         const std::optional<engine::Project> so_far =
-            autosaver_.due(now) ? recorder_->project_so_far() : std::nullopt;
+            autosaver_.due(now) ? recorded_so_far() : std::nullopt;
         if (autosaver_.poll(so_far ? *so_far : *project_, now, plugin_states(),
                             history().plugin_revision())) {
             keep_list();
@@ -459,6 +486,7 @@ void ProjectSession::set_default_stretch_mode(engine::StretchMode mode)
 {
     default_stretch_mode_ = mode;
     recorder_->set_default_stretch_mode(mode);
+    slots_->set_default_stretch_mode(mode);
     grid_->set_default_stretch_mode(mode);
 }
 
@@ -498,6 +526,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     inputs_.reset();
     mixer_.reset();
     grid_.reset();
+    slots_.reset();
     recorder_.reset();
     engine_.set_recording(false);
     editor_.reset();
@@ -521,12 +550,15 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     recorder_->set_round_trip(round_trip_);
     recorder_->set_output_latency(output_latency_);
     recorder_->set_default_stretch_mode(default_stretch_mode_);
+    slots_ = std::make_unique<SlotRecorder>(*editor_, engine_, *recorder_);
+    slots_->set_default_stretch_mode(default_stretch_mode_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
+    grid_->set_slot_recorder(slots_.get());
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
     grid_->set_selects_next_scene(selects_next_scene_);
     mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
-    inputs_ = std::make_unique<InputModel>(*editor_, engine_, *mixer_, *recorder_);
+    inputs_ = std::make_unique<InputModel>(*editor_, engine_, *mixer_, *recorder_, *slots_);
 }
 
 std::optional<engine::PluginParameterDestination> ProjectSession::touched() const

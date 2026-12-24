@@ -17,7 +17,7 @@ bool UnsavedChangesGuard::request(std::function<void()> proceed)
     if (waiting_) {
         return false;
     }
-    session_.recorder().finish(); // what was played so far is a change too
+    session_.finish_recordings(); // what was played so far is a change too
     if (!session_.has_unsaved_changes()) {
         if (session_.autosaver().copied()) {
             session_.give_up_changes(); // of something that was undone

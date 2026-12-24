@@ -22,6 +22,8 @@
 
 namespace evenflow::app {
 
+class SlotRecorder;
+
 // The launch quantization values the user can choose (TR-10), in menu order:
 // None, the bar and note values from longest to shortest, then their
 // triplets.
@@ -83,6 +85,13 @@ public:
         std::string offline_reason{};
         // The file as the clip names it, to link or search for.
         std::filesystem::path offline_file{};
+        // An empty Slot of an armed track has a record control in place of its stop mark
+        // (GRID-72), and what is recorded there says how much there is of it (UI-144).
+        enum class Record : std::uint8_t { no, can, waits, records, ends };
+        Record record = Record::no;
+        std::string record_words{}; // "0.2.2", "3 bars", "3 of 8", "Ends 0.2.2"
+        std::string record_more{};  // "open end", "5 left", "7 bars"
+        std::optional<double> record_part{}; // of the length it is to have, 0 to 1
 
         friend bool operator==(const SlotView&, const SlotView&) = default;
     };
@@ -436,8 +445,23 @@ public:
     // with nothing changed if there is none), tracks or Scene, and selects the
     // copies of tracks or a Scene. Returns false if nothing was duplicated.
     bool duplicate_selection();
-    // Launches the selected clip, Group's Slot or Scene. Returns false if
-    // nothing is selected or the Slot is a track's and empty.
+    // ---- Recording into Slots (GRID-72 to GRID-79), which the session's SlotRecorder does.
+    void set_slot_recorder(SlotRecorder* slots) noexcept { slots_ = slots; }
+    // The control of an empty Slot: take_remark() says why nothing happened.
+    void press_record(std::size_t track, std::size_t scene);
+    // Its stop mark, which the control stands in place of.
+    [[nodiscard]] bool has_stop_mark(std::size_t track, std::size_t scene) const;
+    // Then stop, of what is recorded there or waits to be; none if nothing is.
+    [[nodiscard]] std::optional<bool> then_stops(std::size_t track, std::size_t scene) const;
+    void set_then_stops(std::size_t track, std::size_t scene, bool stops);
+    // Record Scene, on the Scene that is selected or whose Slot is: begins, or ends it.
+    [[nodiscard]] bool can_record_scene() const;
+    void record_selected_scene();
+    // Record into the next empty Slot, on the tracks that are selected.
+    void record_below();
+
+    // Launches the selected clip, Group's Slot or Scene, or presses the record control of an
+    // empty Slot. Returns false if nothing is selected or the Slot can do nothing.
     bool launch_selection();
     [[nodiscard]] bool can_launch_selection() const;
 
@@ -559,6 +583,11 @@ private:
     std::optional<std::pair<engine::TrackId, engine::ClipId>> pressed_; // its launch control
 
     ProjectEditor& editor_;
+    // "Something is being recorded there", if it is.
+    [[nodiscard]] std::string why_not_there(std::size_t track, std::size_t scene) const;
+    void show_recording(SlotView& view, std::size_t track, std::size_t scene) const;
+
+    SlotRecorder* slots_ = nullptr;
     std::string remark_; // take_remark()
     engine::Project& project_;
     engine::Engine& engine_;

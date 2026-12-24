@@ -6,6 +6,7 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/app/input_model.hpp>
 #include <evenflow/app/record_model.hpp>
+#include <evenflow/app/slot_recorder.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
@@ -71,6 +72,13 @@ public:
     // Record (REC-1). Replaced with the Project.
     [[nodiscard]] RecordModel& recorder() noexcept { return *recorder_; }
     [[nodiscard]] const RecordModel& recorder() const noexcept { return *recorder_; }
+    // What is recorded into the Grid.
+    [[nodiscard]] SlotRecorder& slots() noexcept { return *slots_; }
+    [[nodiscard]] const SlotRecorder& slots() const noexcept { return *slots_; }
+    // Looks after both: call regularly, often enough that the engine's queue does not fill up.
+    void poll_recordings();
+    // Ends both and writes what there is, for when the Project is about to go.
+    void finish_recordings();
     // What comes in, and what is armed.
     [[nodiscard]] InputModel& inputs() noexcept { return *inputs_; }
     // Lock (UI-110), which stays as it is when another Project comes.
@@ -261,6 +269,8 @@ private:
     // The recordings of the Project that the saved document may not name.
     [[nodiscard]] std::vector<engine::ListedRecording> unsaved_files() const;
     void keep_list();
+    // The Project with what is being recorded, if anything is.
+    [[nodiscard]] std::optional<engine::Project> recorded_so_far() const;
     // Those that are listed in the folder, with files that can be read.
     [[nodiscard]] static std::vector<engine::ListedRecording>
     listed_in(const std::filesystem::path& folder);
@@ -273,6 +283,7 @@ private:
     EditLock edit_lock_;
     std::unique_ptr<ProjectEditor> editor_;
     std::unique_ptr<RecordModel> recorder_;
+    std::unique_ptr<SlotRecorder> slots_; // which that hears for
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
     std::unique_ptr<InputModel> inputs_; // after the mixer and the recorder

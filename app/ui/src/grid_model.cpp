@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/slot_recorder.hpp>
 #include <evenflow/app/status_text.hpp>
 
 #include "timeline_loop.hpp"
@@ -233,6 +234,7 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     SlotView view;
     if (holds.empty()) {
         view.stop_mark = holds.stop_mark && !is_return(track);
+        show_recording(view, track, scene);
         return view;
     }
     const engine::ClipId id = holds.clip->id;
@@ -390,6 +392,8 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
         }
         const engine::Track& column = project_.tracks()[track];
         const engine::TrackPlayback playback = engine_.playback(column.id);
+        const auto records = slots_ != nullptr && !is_group(track) ? slots_->on(column.id)
+                                                                   : std::nullopt;
         // What waits by hand goes before what comes by itself (NEXT-8).
         std::optional<engine::Tick> left = playback.stop_left;
         std::string what = "Stop";
@@ -399,6 +403,17 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
         } else if (!left && playback.next_left) {
             left = playback.next_left;
             what = "Next Action";
+        }
+        if (records && records->state == SlotRecorder::State::waits && records->left) {
+            what = "records";
+        } else if (records && records->state == SlotRecorder::State::records) {
+            if (records->wanted > 0 && (!left || *left > records->wanted - records->length)) {
+                left = records->wanted - records->length;
+                what.clear();
+            }
+            if (left && (what.empty() || records->left)) {
+                what = records->then_stops ? "Stop" : "plays";
+            }
         }
         if (playback.back_left) {
             left = playback.back_left;
@@ -490,7 +505,10 @@ std::string GridModel::import_file(std::size_t track, std::size_t scene,
     if (is_return(track)) {
         return "A Return holds no clips: put the file on a track.";
     }
-    std::string refused;
+    std::string refused = why_not_there(track, scene);
+    if (!refused.empty()) {
+        return refused;
+    }
     try {
         refused = editor_.edit("Import File", [&] {
             const engine::Track& column = project_.tracks().at(track);
@@ -605,6 +623,14 @@ std::string GridModel::put_clips(const CopiedClips& clips, std::size_t track, st
         }
         onto.push_back(track_id(next++));
     }
+    for (std::size_t n = 0; n < onto.size(); ++n) {
+        for (std::size_t each = 0; each < clips.rows[n].clips.size(); ++each) {
+            if (std::string why = why_not_there(*track_position(onto[n]), scene + each);
+                !why.empty()) {
+                return why;
+            }
+        }
+    }
     std::size_t placed = 0;
     std::size_t behind = 0;
     if (!onto.empty()) {
@@ -707,6 +733,9 @@ std::string GridModel::relink_media(const std::vector<MediaLink>& links, std::si
 
 std::string GridModel::create_midi_clip(std::size_t track, std::size_t scene)
 {
+    if (std::string why = why_not_there(track, scene); !why.empty()) {
+        return why;
+    }
     try {
         return editor_.edit("Create MIDI Clip",
                      [&] { (void)project_.create_midi_clip(track_id(track), scene); });
@@ -816,7 +845,8 @@ std::string GridModel::why_tracks_stay(const std::vector<engine::TrackId>& track
 {
     const std::size_t outermost = project_.outermost(tracks).size();
     for (const engine::Track& track : project_.tracks()) {
-        if (!engine_.records_sound(track.id)) {
+        if (!engine_.records_sound(track.id)
+            && (slots_ == nullptr || !slots_->in_track(track.id))) {
             continue;
         }
         std::vector<engine::TrackId> with = tracks;
@@ -1028,6 +1058,10 @@ std::size_t GridModel::add_scene(const std::string& name)
 
 void GridModel::remove_scene(std::size_t scene)
 {
+    if (slots_ != nullptr && slots_->in_scene(scene)) {
+        remark_ = scene_label(scene) + " is being recorded into: it cannot be deleted.";
+        return;
+    }
     editor_.edit("Delete Scene", [&] { project_.remove_scene(scene); });
 }
 
@@ -1115,6 +1149,10 @@ std::string GridModel::scene_name(std::size_t scene) const
 
 void GridModel::move_scene(std::size_t scene, std::size_t to)
 {
+    if (slots_ != nullptr && slots_->in_scene(scene)) {
+        remark_ = scene_label(scene) + " is being recorded into: it cannot be moved.";
+        return;
+    }
     editor_.edit("Move Scene", [&] { project_.move_scene(scene, to); });
 }
 
@@ -1135,6 +1173,16 @@ void GridModel::set_clip_colour(std::size_t track, std::size_t scene,
 
 std::optional<std::size_t> GridModel::duplicate_clip(std::size_t track, std::size_t scene)
 {
+    const auto& slots = project_.tracks().at(track).slots;
+    std::size_t below = scene + 1;
+    while (below < slots.size() && !slots[below].empty()) {
+        ++below;
+    }
+    if (below < slots.size()) {
+        if (remark_ = why_not_there(track, below); !remark_.empty()) {
+            return std::nullopt;
+        }
+    }
     std::optional<std::size_t> copy;
     editor_.edit("Duplicate Clip",
                  [&] { copy = project_.duplicate_clip(track_id(track), scene); });
@@ -1171,6 +1219,9 @@ std::size_t automation_at(const engine::Project& project, std::size_t track, std
 std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
+    if (std::string why = why_not_there(to_track, to_scene); !why.empty()) {
+        return why;
+    }
     const std::size_t had = automation_at(project_, from_track, from_scene);
     try {
         return editor_.edit("Move Clip", [&] {
@@ -1185,6 +1236,9 @@ std::string GridModel::move_clip(std::size_t from_track, std::size_t from_scene,
 std::string GridModel::copy_clip(std::size_t from_track, std::size_t from_scene,
                                  std::size_t to_track, std::size_t to_scene)
 {
+    if (std::string why = why_not_there(to_track, to_scene); !why.empty()) {
+        return why;
+    }
     const bool midi = project_.tracks().at(from_track).slots.at(from_scene).clip.is_midi();
     const std::size_t had = automation_at(project_, from_track, from_scene);
     try {
@@ -1607,7 +1661,143 @@ bool GridModel::can_launch_selection() const
 {
     const Selection selected = selection();
     return selected.kind == Selection::Kind::scene || selected.kind == Selection::Kind::clip
-           || (selected.kind == Selection::Kind::empty_slot && is_group(selected.track));
+           || (selected.kind == Selection::Kind::empty_slot
+               && (is_group(selected.track)
+                   || slot(selected.track, selected.scene).record != SlotView::Record::no));
+}
+
+// ---- Recording into Slots ------------------------------------------------------------
+
+namespace {
+
+std::string bars_of(engine::Tick length, engine::Tick bar)
+{
+    const engine::Tick bars = std::max<engine::Tick>((length + bar - 1) / bar, 1);
+    return std::to_string(bars) + (bars == 1 ? " bar" : " bars");
+}
+
+} // namespace
+
+void GridModel::show_recording(SlotView& view, std::size_t track, std::size_t scene) const
+{
+    using Record = SlotView::Record;
+    if (slots_ == nullptr) {
+        return;
+    }
+    const engine::Track& column = project_.tracks()[track];
+    const auto now = slots_->at(column.id, scene);
+    if (!now) {
+        if (slots_->can_record(column.id, scene)) {
+            view.record = Record::can;
+            view.stop_mark = false; // it is in the menu meanwhile
+        }
+        return;
+    }
+    view.stop_mark = false;
+    const engine::TransportState transport = engine_.transport().state();
+    const engine::TimeSignature signature = transport.meter.signature;
+    const engine::Tick bar = signature.ticks_per_bar();
+    if (now->state == SlotRecorder::State::waits) {
+        view.record = Record::waits;
+        view.record_words = now->left ? time_left(*now->left, signature) : "Waits";
+        return;
+    }
+    if (now->state == SlotRecorder::State::ends) {
+        // It is a clip already, that plays or not, and will be in the document in a moment.
+        const engine::TrackPlayback playback = engine_.playback(column.id);
+        view.filled = true;
+        view.name = slots_->name_at(column.id, scene);
+        view.colour = column.colour;
+        view.playing = playback.clip == slots_->clip_at(column.id, scene);
+        view.progress = view.playing ? playback.progress : 0.0;
+        return;
+    }
+    const std::string bars = bars_of(now->length, bar);
+    if (now->wanted > 0) {
+        view.record_part = std::clamp(static_cast<double>(now->length)
+                                          / static_cast<double>(now->wanted),
+                                      0.0, 1.0);
+    }
+    if (now->left) {
+        view.record = Record::ends;
+        view.record_words = "Ends " + time_left(*now->left, signature);
+        view.record_more = bars;
+    } else {
+        view.record = Record::records;
+        const engine::Tick whole = now->wanted / bar;
+        const engine::Tick done = std::clamp<engine::Tick>((now->length + bar - 1) / bar, 1,
+                                                           std::max<engine::Tick>(whole, 1));
+        view.record_words = now->wanted > 0
+                                ? std::to_string(done) + " of " + std::to_string(whole)
+                                : bars;
+        view.record_more = now->wanted > 0 ? std::to_string(whole - done) + " left" : "open end";
+    }
+}
+
+std::string GridModel::why_not_there(std::size_t track, std::size_t scene) const
+{
+    const engine::Track& column = project_.tracks().at(track);
+    return slots_ != nullptr && slots_->at(column.id, scene)
+               ? column.name + " is being recorded in that Slot."
+               : "";
+}
+
+void GridModel::press_record(std::size_t track, std::size_t scene)
+{
+    if (slot(track, scene).record != SlotView::Record::no) {
+        remark_ = slots_->press(track_id(track), scene);
+    }
+}
+
+bool GridModel::has_stop_mark(std::size_t track, std::size_t scene) const
+{
+    const engine::Slot& slot = project_.tracks().at(track).slots.at(scene);
+    return slot.empty() && slot.stop_mark;
+}
+
+std::optional<bool> GridModel::then_stops(std::size_t track, std::size_t scene) const
+{
+    const auto now = slots_ != nullptr ? slots_->at(track_id(track), scene) : std::nullopt;
+    return now && now->state != SlotRecorder::State::ends ? std::optional(now->then_stops)
+                                                          : std::nullopt;
+}
+
+void GridModel::set_then_stops(std::size_t track, std::size_t scene, bool stops)
+{
+    if (slots_ != nullptr) {
+        slots_->set_then_stops(track_id(track), scene, stops);
+    }
+}
+
+bool GridModel::can_record_scene() const
+{
+    using Kind = Selection::Kind;
+    const Selection selected = selection();
+    return slots_ != nullptr
+           && (selected.kind == Kind::scene || selected.kind == Kind::clip
+               || selected.kind == Kind::empty_slot)
+           && (slots_->can_record_scene(selected.scene) || slots_->in_scene(selected.scene));
+}
+
+void GridModel::record_selected_scene()
+{
+    if (can_record_scene()) {
+        remark_ = slots_->press_scene(selection().scene);
+    }
+}
+
+void GridModel::record_below()
+{
+    using Kind = Selection::Kind;
+    if (slots_ == nullptr) {
+        return;
+    }
+    const Selection selected = selection();
+    std::vector<engine::TrackId> tracks = selected_track_ids();
+    if (selected.kind == Kind::clip || selected.kind == Kind::empty_slot) {
+        tracks = {track_id(selected.track)};
+    }
+    remark_ = slots_->record_below(tracks);
 }
 
 void GridModel::press_launch(std::size_t track, std::size_t scene)
@@ -1620,6 +1810,7 @@ void GridModel::press_launch(std::size_t track, std::size_t scene)
     const engine::Track& column = project_.tracks().at(track);
     const engine::Slot& slot = column.slots.at(scene);
     if (slot.empty()) {
+        press_record(track, scene);
         return;
     }
     const engine::ClipId clip = slot.clip->id;
@@ -1645,6 +1836,8 @@ void GridModel::launch(std::size_t track, std::size_t scene)
         (void)engine_.launch_clip(column.id, clip->id);
     } else if (const auto& midi = column.slots.at(scene).clip.midi()) {
         (void)engine_.launch_clip(column.id, midi->id);
+    } else {
+        press_record(track, scene);
     }
 }
 
