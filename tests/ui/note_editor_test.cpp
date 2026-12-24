@@ -243,8 +243,9 @@ TEST_CASE("Velocities are dragged, typed and changed together", "[ui][MID-20][MI
     app.press("escape");
     CHECK_FALSE(app.part(velocity).enabled);
 
-    // The lane is 44 pixels high, so a pixel is worth about 3.
-    app.drag(in_editor("velocity:C4 at 0.00"), 0, 10);
+    // From 100 down by about 30, however high the lane is.
+    const int height = app.part(in_editor("lane:Velocities")).height;
+    app.drag(in_editor("velocity:C4 at 0.00"), 0, height * 30 / 127);
     app.wait_until(c, "is softer", [](const Part& part) {
         return part.value.starts_with("7") || part.value.starts_with("6");
     });
