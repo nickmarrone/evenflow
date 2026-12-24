@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <string_view>
 
@@ -90,6 +91,9 @@ void write_png(const std::filesystem::path& file, int width, int height, const B
     append_chunk(png, "IDAT", stored(rows));
     append_chunk(png, "IEND", {});
 
+    if (file.has_parent_path()) {
+        std::filesystem::create_directories(file.parent_path());
+    }
     std::ofstream out(file, std::ios::binary);
     out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
     if (!out) {
