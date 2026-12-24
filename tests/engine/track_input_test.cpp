@@ -52,7 +52,7 @@ TEST_CASE("An Audio Track's input takes another track at a tap point",
         CHECK(track.audio_input == AudioInput{});
         CHECK_FALSE(track.audio_input.track);
         CHECK(track.audio_input.tap == TapPoint::after_effects);
-        CHECK(track.audio_input.monitor);
+        CHECK(track.audio_input.monitor == InputMonitor::on);
     }
     CHECK_THAT(project_document(project), !ContainsSubstring("audio_input"));
 
@@ -60,10 +60,10 @@ TEST_CASE("An Audio Track's input takes another track at a tap point",
     project.set_track_input(tracks.bass, tracks.snare, TapPoint::before_effects);
     project.set_track_input(tracks.kick, tracks.drums);
     CHECK(project.track(tracks.bass).audio_input
-          == AudioInput{.track = tracks.snare, .tap = TapPoint::before_effects, .monitor = true});
+          == AudioInput{.track = tracks.snare, .tap = TapPoint::before_effects, .monitor = InputMonitor::on});
     CHECK(project.track(tracks.kick).audio_input.tap == TapPoint::after_effects);
-    project.set_input_monitor(tracks.kick, false);
-    CHECK_FALSE(project.track(tracks.kick).audio_input.monitor);
+    project.set_input_monitor(tracks.kick, InputMonitor::off);
+    CHECK(project.track(tracks.kick).audio_input.monitor == InputMonitor::off);
     const Project opened = reopened(project);
     for (const Track& track : project.tracks()) {
         CHECK(opened.track(track.id).audio_input == track.audio_input);
@@ -77,13 +77,13 @@ TEST_CASE("An Audio Track's input takes another track at a tap point",
     // None again; the monitor stays as it was set.
     project.set_track_input(tracks.kick, std::nullopt);
     CHECK(project.track(tracks.kick).audio_input
-          == AudioInput{.track = std::nullopt, .tap = TapPoint::after_effects, .monitor = false});
+          == AudioInput{.track = std::nullopt, .tap = TapPoint::after_effects, .monitor = InputMonitor::off});
 
     CHECK_THROWS_AS(project.set_track_input(tracks.snare, tracks.kick), std::invalid_argument);
     CHECK_THROWS_AS(project.set_track_input(tracks.drums, tracks.kick), std::invalid_argument);
     CHECK_THROWS_AS(project.set_track_input(tracks.echo, tracks.kick), std::invalid_argument);
     CHECK_THROWS_AS(project.set_track_input(tracks.kick, tracks.kick), std::invalid_argument);
-    CHECK_THROWS_AS(project.set_input_monitor(tracks.snare, false), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_input_monitor(tracks.snare, InputMonitor::off), std::invalid_argument);
     CHECK_THROWS_AS(project.set_track_input(tracks.kick, TrackId{999}), std::out_of_range);
     CHECK_THROWS_AS(project.set_track_input(TrackId{999}, tracks.kick), std::out_of_range);
     CHECK_FALSE(project.track(tracks.kick).audio_input.track);
@@ -205,12 +205,12 @@ TEST_CASE("An Audio Track's input takes a further output of a plugin",
     const DeviceId plugin = project.set_instrument(tracks.snare, drums);
     const DeviceId effect =
         project.add_device(tracks.snare, EffectDevice::of(EffectKind::utility));
-    project.set_input_monitor(tracks.kick, false);
+    project.set_input_monitor(tracks.kick, InputMonitor::off);
     const ProjectSnapshot before = project.snapshot();
     project.set_track_input(tracks.kick, tracks.snare, PluginOutput{.device = plugin, .number = 2});
     const AudioInput taken{.track = tracks.snare,
                            .tap = TapPoint::after_effects,
-                           .monitor = false,
+                           .monitor = InputMonitor::off,
                            .output = PluginOutput{.device = plugin, .number = 2}};
     CHECK(project.track(tracks.kick).audio_input == taken);
     const Project opened = reopened(project);
@@ -259,7 +259,7 @@ TEST_CASE("An Audio Track's input takes a further output of a plugin",
         (void)project.set_instrument(tracks.snare, drums);
     }
     SECTION("removed with its track") { project.remove_track(tracks.snare); }
-    CHECK(project.track(tracks.kick).audio_input == AudioInput{.monitor = false});
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{.monitor = InputMonitor::off});
     project.restore(with);
     CHECK(project.track(tracks.kick).audio_input == taken);
 
@@ -268,19 +268,61 @@ TEST_CASE("An Audio Track's input takes a further output of a plugin",
     CHECK_FALSE(project.track(tracks.kick).audio_input.output);
 }
 
+TEST_CASE("An Audio Track's input may be a hardware input, by its name",
+          "[engine][TRK-31][TRK-32][TRK-34][PRJ-2]")
+{
+    Tracks tracks;
+    Project& project = tracks.project;
+    CHECK_FALSE(project.track(tracks.kick).can_record());
+    CHECK(project.track(tracks.snare).can_record()); // a MIDI Track
+    CHECK_FALSE(project.track(tracks.drums).can_record());
+    CHECK_FALSE(project.track(tracks.echo).can_record());
+
+    // Two may take the same one. It is heard while the track is armed.
+    project.set_hardware_input(tracks.kick, "Mic \"A\" ü");
+    project.set_hardware_input(tracks.bass, "Mic \"A\" ü");
+    const AudioInput taken{.monitor = InputMonitor::automatic, .hardware = "Mic \"A\" ü"};
+    CHECK(project.track(tracks.kick).audio_input == taken);
+    CHECK(project.track(tracks.bass).audio_input == taken);
+    CHECK(project.track(tracks.kick).can_record());
+    CHECK(reopened(project).track(tracks.kick).audio_input == taken);
+    CHECK(project_document(reopened(project)) == project_document(project));
+
+    // Another hardware input keeps the monitor; another kind of input begins with its own.
+    project.set_input_monitor(tracks.kick, InputMonitor::off);
+    project.set_hardware_input(tracks.kick, "Line");
+    CHECK(project.track(tracks.kick).audio_input
+          == AudioInput{.monitor = InputMonitor::off, .hardware = "Line"});
+    CHECK(reopened(project).track(tracks.kick).audio_input
+          == project.track(tracks.kick).audio_input);
+    project.set_track_input(tracks.kick, tracks.snare);
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{.track = tracks.snare});
+    project.set_input_monitor(tracks.kick, InputMonitor::off);
+    project.set_hardware_input(tracks.kick, "Line");
+    CHECK(project.track(tracks.kick).audio_input
+          == AudioInput{.monitor = InputMonitor::automatic, .hardware = "Line"});
+    project.set_track_input(tracks.kick, std::nullopt);
+    CHECK(project.track(tracks.kick).audio_input == AudioInput{});
+
+    CHECK_THROWS_AS(project.set_hardware_input(tracks.kick, ""), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_hardware_input(tracks.snare, "Line"), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_hardware_input(tracks.echo, "Line"), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_hardware_input(TrackId{999}, "Line"), std::out_of_range);
+}
+
 TEST_CASE("Undo puts a track's input back", "[engine][TRK-23][PRJ-30]")
 {
     Tracks tracks;
     Project& project = tracks.project;
     const ProjectSnapshot before = project.snapshot();
     project.set_track_input(tracks.kick, tracks.bass, TapPoint::after_strip);
-    project.set_input_monitor(tracks.kick, false);
+    project.set_input_monitor(tracks.kick, InputMonitor::off);
     const ProjectSnapshot after = project.snapshot(&before);
     project.restore(before);
     CHECK(project.track(tracks.kick).audio_input == AudioInput{});
     project.restore(after);
     CHECK(project.track(tracks.kick).audio_input
-          == AudioInput{.track = tracks.bass, .tap = TapPoint::after_strip, .monitor = false});
+          == AudioInput{.track = tracks.bass, .tap = TapPoint::after_strip, .monitor = InputMonitor::off});
 }
 
 TEST_CASE("A document with an input or output that makes no sense is refused",
@@ -292,7 +334,7 @@ TEST_CASE("A document with an input or output that makes no sense is refused",
     const std::string document = project_document(project);
     const std::string written =
         R"("audio_input": {"track": )" + std::to_string(static_cast<std::uint64_t>(tracks.bass))
-        + R"(, "tap": "after_strip", "monitor": true})";
+        + R"(, "tap": "after_strip", "monitor": "on"})";
     const std::size_t at = document.find(written);
     REQUIRE(at != std::string::npos);
     const auto with = [&](const std::string& routes) {
@@ -307,19 +349,26 @@ TEST_CASE("A document with an input or output that makes no sense is refused",
     const std::string bass = std::to_string(static_cast<std::uint64_t>(tracks.bass));
     const std::string kick = std::to_string(static_cast<std::uint64_t>(tracks.kick));
     const std::string snare = std::to_string(static_cast<std::uint64_t>(tracks.snare));
-    refused(R"("audio_input": {"track": 999, "tap": "after_strip", "monitor": true})",
+    refused(R"("audio_input": {"track": 999, "tap": "after_strip", "monitor": "on"})",
             "there is no track 999");
-    refused(R"("audio_input": {"track": )" + kick + R"(, "tap": "after_strip", "monitor": true})",
+    refused(R"("audio_input": {"track": )" + kick + R"(, "tap": "after_strip", "monitor": "on"})",
             "an input takes another track");
-    refused(R"("audio_input": {"track": )" + bass + R"(, "tap": "later", "monitor": true})",
+    refused(R"("audio_input": {"track": )" + bass + R"(, "tap": "later", "monitor": "on"})",
             R"("before_effects", "after_effects" or "after_strip")");
+    refused(R"("audio_input": {"track": )" + bass + R"(, "tap": "after_strip", "monitor": true})",
+            "monitor");
+    refused(R"("audio_input": {"hardware": "", "tap": "after_strip", "monitor": "on"})",
+            "names a hardware input");
+    refused(R"("audio_input": {"track": )" + bass
+                + R"(, "hardware": "Line", "tap": "after_strip", "monitor": "on"})",
+            "not both");
     refused(R"("audio_output": {"to": "track", "track": )" + snare + "}",
             "an output to a track goes to an Audio Track");
     refused(R"("audio_output": {"to": "track", "track": )" + kick + "}",
             "an output to a track goes to an Audio Track");
     refused(R"("audio_output": {"to": "track", "track": )" + bass
                 + R"(}, "audio_input": {"track": )" + bass
-                + R"(, "tap": "after_strip", "monitor": true})",
+                + R"(, "tap": "after_strip", "monitor": "on"})",
             "closes a loop");
     CHECK(reopened(project).track(tracks.kick).audio_input
           == project.track(tracks.kick).audio_input);

@@ -121,7 +121,7 @@ ChannelLayout::ChannelLayout(std::string_view prefix, std::size_t count)
 std::vector<std::string> ChannelLayout::selectable_names() const
 {
     std::vector<std::string> names;
-    for (engine::HardwareOutput& output : hardware_outputs()) {
+    for (engine::HardwareOutput& output : hardware_channels()) {
         names.push_back(std::move(output.name));
     }
     return names;
@@ -247,7 +247,7 @@ std::vector<engine::CvOutput> ChannelLayout::cv_outputs() const
     return outputs;
 }
 
-std::vector<engine::HardwareOutput> ChannelLayout::hardware_outputs() const
+std::vector<engine::HardwareOutput> ChannelLayout::hardware_channels() const
 {
     std::vector<engine::HardwareOutput> outputs;
     for (std::size_t channel = 0; channel < names_.size(); ++channel) {
@@ -366,9 +366,14 @@ std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
     return outputs_by_name;
 }
 
+std::vector<engine::HardwareInput> AudioSettings::hardware_inputs() const
+{
+    return inputs.hardware_channels();
+}
+
 std::vector<engine::HardwareOutput> AudioSettings::hardware_outputs() const
 {
-    return outputs.hardware_outputs();
+    return outputs.hardware_channels();
 }
 
 std::vector<StereoPair> AudioSettings::main_output_choices() const

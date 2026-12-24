@@ -58,14 +58,14 @@ struct Rig {
         project.set_track_midi_output(b, MidiOutputTarget{.port = "Out B", .channel = 1});
         project.set_track_midi_output(c, MidiOutputTarget{.port = "Out C", .channel = 1});
         for (const TrackId track : {a, b, c}) {
-            project.set_track_midi_input(track, MidiInputSource{.monitor = MidiMonitor::off});
+            project.set_track_midi_input(track, MidiInputSource{.monitor = InputMonitor::off});
         }
         engine.set_midi_outputs({{"Out A"}, {"Out B"}, {"Out C"}});
         engine.set_midi_inputs({{.name = "Keys"}});
     }
     ~Rig() { device.stop(); }
 
-    void take(TrackId track, TrackId from, MidiMonitor monitor = MidiMonitor::automatic)
+    void take(TrackId track, TrackId from, InputMonitor monitor = InputMonitor::automatic)
     {
         project.set_track_midi_input(track, MidiInputSource{.monitor = monitor, .track = from});
     }
@@ -73,7 +73,7 @@ struct Rig {
     void listen(TrackId track)
     {
         project.set_track_midi_input(track,
-                                     MidiInputSource{.port = "Keys", .monitor = MidiMonitor::on});
+                                     MidiInputSource{.port = "Keys", .monitor = InputMonitor::on});
     }
     void press(std::uint64_t frame, std::uint8_t pitch)
     {
@@ -163,8 +163,8 @@ TEST_CASE("Off does not hear a taken track; Auto and On always do", "[engine][TR
 {
     Rig rig;
     rig.listen(rig.a);
-    const MidiMonitor monitor =
-        GENERATE(MidiMonitor::automatic, MidiMonitor::on, MidiMonitor::off);
+    const InputMonitor monitor =
+        GENERATE(InputMonitor::automatic, InputMonitor::on, InputMonitor::off);
     rig.take(rig.b, rig.a, monitor);
     rig.engine.update(rig.project);
     rig.engine.set_selected_track(GENERATE(0, 1) == 0 ? std::optional(rig.a) : std::nullopt);
@@ -172,7 +172,7 @@ TEST_CASE("Off does not hear a taken track; Auto and On always do", "[engine][TR
     rig.release(20, 60);
     rig.device.step(256);
     CHECK(rig.heard(0).size() == 2);
-    CHECK(rig.heard(1).size() == (monitor == MidiMonitor::off ? 0 : 2));
+    CHECK(rig.heard(1).size() == (monitor == InputMonitor::off ? 0 : 2));
 }
 
 TEST_CASE("A held note ends when the track it is from is taken no more", "[engine][TRK-26][MID-11]")
@@ -188,9 +188,9 @@ TEST_CASE("A held note ends when the track it is from is taken no more", "[engin
 
     SECTION("another input")
     {
-        rig.project.set_track_midi_input(rig.b, MidiInputSource{.monitor = MidiMonitor::off});
+        rig.project.set_track_midi_input(rig.b, MidiInputSource{.monitor = InputMonitor::off});
     }
-    SECTION("another monitor") { rig.take(rig.b, rig.a, MidiMonitor::off); }
+    SECTION("another monitor") { rig.take(rig.b, rig.a, InputMonitor::off); }
     SECTION("the track deleted") { rig.project.remove_track(rig.a); }
     SECTION("what that track hears") { rig.project.set_track_midi_input(rig.a, {}); }
     rig.engine.update(rig.project);

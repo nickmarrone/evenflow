@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "chain_view.hpp"
+#include "monitor_names.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -711,7 +712,8 @@ public:
                                                : std::nullopt);
                        });
         };
-        add_button(monitor_, "When what comes in is heard. Auto: while the track is selected. "
+        add_button(monitor_, "When what comes in is heard. Auto: while the track is selected "
+                             "or armed. "
                              "On: always. Off: never",
                    "Monitor");
         monitor_.onClick = [this] {
@@ -767,20 +769,6 @@ protected:
     }
 
 private:
-    static constexpr std::array<std::pair<engine::MidiMonitor, const char*>, 3> monitors{
-        {{engine::MidiMonitor::automatic, "Auto"},
-         {engine::MidiMonitor::on, "On"},
-         {engine::MidiMonitor::off, "Off"}}};
-    static const char* name_of(engine::MidiMonitor wanted)
-    {
-        for (const auto& [monitor, name] : monitors) {
-            if (monitor == wanted) {
-                return name;
-            }
-        }
-        return "";
-    }
-
     juce::TextButton port_{"All ports"};
     juce::TextButton channel_{"All ch"};
     juce::TextButton monitor_{"Auto"};

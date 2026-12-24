@@ -167,7 +167,8 @@ says "None:" and why.
 | `Clear sound` in the menu of `Main` | Clear sound ends what goes round in the effects of a track and of Main |
 | A Send's level, and its `Pre` or `Post`; `Hide ` with the kind of row (`Hide sends`), `Hidden rows` (`Sends`); `Show all rows`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Hide outputs`, `Outputs` | A strip's output is chosen and hidden |
-| An Audio Track's input (`<track> input`), its tap point and `Mon`; `Hide inputs`, `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| An Audio Track's input (`<track> input`), its tap point and its monitor (`Auto`, `On`, `Off`); `Hide inputs`, `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| A hardware input as a track's input, and one the device lacks (`<name> (missing)`) | An Audio Track takes a hardware input, and shows it missing while the device lacks it |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
 | A track's delay (`<track> delay`) and its unit, `ms` or `smp` (`<track> delay unit`); `Hide delays`, `Delays` | A strip's delay is set in ms or samples, and hidden |

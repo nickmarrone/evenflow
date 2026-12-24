@@ -47,7 +47,7 @@ using evenflow::engine::MidiNote;
 using evenflow::engine::NextAction;
 using evenflow::engine::NextChoice;
 using evenflow::engine::MidiInputSource;
-using evenflow::engine::MidiMonitor;
+using evenflow::engine::InputMonitor;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::NewerProjectError;
 using evenflow::engine::PitchGateDevice;
@@ -209,7 +209,7 @@ struct FullProject {
         // What it listens to (TRK-10, TRK-11).
         project.set_track_midi_input(
             keys,
-            MidiInputSource{.port = "Keys \"A\" ü", .channel = 10, .monitor = MidiMonitor::on});
+            MidiInputSource{.port = "Keys \"A\" ü", .channel = 10, .monitor = InputMonitor::on});
         (void)project.create_midi_clip(keys, 1);
         project.add_midi_note(project.clip_at(keys, 1),
             MidiNote{.pitch = 60, .start = 0, .length = 20'160, .velocity = 90});
@@ -1527,7 +1527,7 @@ TEST_CASE("Notes between tracks are saved as they were set, and checked when ope
     const TrackId synth = project.add_midi_track("Synth"); // after the one that names it
     project.set_track_midi_output(bass, MidiOutputTarget::to_track(synth, 5));
     project.set_track_midi_input(
-        bass, MidiInputSource{.monitor = MidiMonitor::on, .track = synth});
+        bass, MidiInputSource{.monitor = InputMonitor::on, .track = synth});
     const std::string document = project_document(project);
 
     const Project opened = read_project_document(document, folder.path());
@@ -1633,11 +1633,11 @@ TEST_CASE("The document holds what a MIDI Track's input differs in from the defa
     CHECK(project_document(project).find("midi_input") == std::string::npos);
 
     const auto [input, text] = GENERATE(
-        std::pair{MidiInputSource{.port = "Keys", .channel = 3, .monitor = MidiMonitor::off},
+        std::pair{MidiInputSource{.port = "Keys", .channel = 3, .monitor = InputMonitor::off},
                   R"("midi_input": {"port": "Keys", "channel": 3, "monitor": "off"},)"},
-        std::pair{MidiInputSource{.port = {}, .channel = 16, .monitor = MidiMonitor::automatic},
+        std::pair{MidiInputSource{.port = {}, .channel = 16, .monitor = InputMonitor::automatic},
                   R"("midi_input": {"channel": 16, "monitor": "auto"},)"},
-        std::pair{MidiInputSource{.port = {}, .channel = {}, .monitor = MidiMonitor::on},
+        std::pair{MidiInputSource{.port = {}, .channel = {}, .monitor = InputMonitor::on},
                   R"("midi_input": {"monitor": "on"},)"});
     project.set_track_midi_input(keys, input);
     const std::string document = project_document(project);
@@ -1653,7 +1653,7 @@ TEST_CASE("A damaged MIDI input is refused", "[engine][TRK-10][TRK-11][PRJ-2]")
     Project project(folder.path(), 1);
     const TrackId keys = project.add_midi_track("Keys");
     project.set_track_midi_input(
-        keys, MidiInputSource{.port = "Keys In", .channel = 3, .monitor = MidiMonitor::off});
+        keys, MidiInputSource{.port = "Keys In", .channel = 3, .monitor = InputMonitor::off});
     const std::string good = project_document(project);
 
     const auto [from, to] = GENERATE(Catch::Generators::table<std::string, std::string>({

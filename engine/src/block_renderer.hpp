@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace evenflow::engine {
 
@@ -84,11 +85,12 @@ public:
     // Renders `frames` frames of every graph of `graphs` into `left` and `right`,
     // Main's, whatever they held, and into the hardware outputs of the graph in play
     // (RenderGraph::sum_hardware()): those from frame `first` on of the device block that
-    // `transport` is for. `frames` is at most what the graphs have room for
+    // `transport` is for, which came with `inputs`. `frames` is at most what the graphs have room for
     // (RenderGraph::reserve_block()). Plugins that are not done in time play
     // silence. Returns how many Sandboxes were late that were not before.
     [[nodiscard]] std::size_t render(GraphsInPlay<RenderGraph>& graphs,
-                                     const TransportBlock& transport, std::size_t first,
+                                     const TransportBlock& transport,
+                                     std::span<const float* const> inputs, std::size_t first,
                                      std::size_t frames, double* left, double* right) noexcept
         EVENFLOW_REALTIME;
 

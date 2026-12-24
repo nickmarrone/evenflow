@@ -53,6 +53,7 @@ add_library(evenflow_engine
     src/midi_file.cpp
     src/midi_note.cpp
     src/midi_player.cpp
+    src/input_meters.cpp
     src/level_meter.cpp
     src/envelope_player.cpp
     src/lfo.cpp

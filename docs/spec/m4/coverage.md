@@ -8,17 +8,17 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TRK-31 | Not built yet: #478 |
-| TRK-32 | Not built yet: #478 |
+| TRK-31 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
+| TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | Not built yet: #496 |
-| IO-7 | Not built yet: #478 |
-| IO-8 | Not built yet: #478 |
-| TRK-34 | Not built yet: #478 |
-| TRK-35 | Not built yet: #478 |
-| TRK-36 | Not built yet: #478 |
-| TRK-37 | Not built yet: #478 |
-| TRK-38 | Not built yet: #478 |
-| TRK-39 | Not built yet: #478 |
+| IO-7 | `engine/hardware_input_test.cpp` |
+| IO-8 | `engine/input_meters_test.cpp`. Not built yet in the window: #483, #498 |
+| TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
+| TRK-35 | `engine/live_midi_input_test.cpp` |
+| TRK-36 | `engine/hardware_input_test.cpp` |
+| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
+| TRK-38 | `engine/hardware_input_test.cpp` |
+| TRK-39 | Not built yet: #481, #482 |
 | LAT-6 | Not built yet: #479 |
 | LAT-7 | Not built yet: #479 |
 | LAT-8 | Not built yet: #494 |

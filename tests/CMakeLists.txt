@@ -249,6 +249,8 @@ add_executable(evenflow_tests
     engine/track_launch_test.cpp
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
+    engine/hardware_input_test.cpp
+    engine/input_meters_test.cpp
     engine/track_input_test.cpp
     engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp

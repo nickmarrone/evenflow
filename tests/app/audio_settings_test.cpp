@@ -213,11 +213,17 @@ TEST_CASE("A track's audio output may be any channel or pair but a CV output",
         {.name = "Cue", .left = 3, .right = 2},
         {.name = "Sub", .left = 5, .right = {}},
     };
-    CHECK(layout.hardware_outputs() == expected);
+    CHECK(layout.hardware_channels() == expected);
 
     AudioSettings settings;
     settings.outputs = layout;
     CHECK(settings.hardware_outputs() == expected);
+    // The inputs a track may take (TRK-31) are named in the same way.
+    settings.inputs = ChannelLayout("In", 3);
+    REQUIRE(settings.inputs.make_pair(0, 1, "Field"));
+    CHECK(settings.hardware_inputs()
+          == std::vector<evenflow::engine::HardwareInput>{
+              {.name = "Field", .left = 0, .right = 1}, {.name = "In 3", .left = 2, .right = {}}});
 }
 
 TEST_CASE("Removing channels drops their CV marks", "[app][CV-1]")

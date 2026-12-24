@@ -30,7 +30,7 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::LoopbackDevice;
 using evenflow::engine::MidiInputSource;
 using evenflow::engine::MidiMessage;
-using evenflow::engine::MidiMonitor;
+using evenflow::engine::InputMonitor;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::Project;
@@ -187,7 +187,7 @@ TEST_CASE("Tracks do not hear the clock", "[engine][midi][SYNC-10]")
     const TrackId track = rig.project.add_midi_track("Notes");
     rig.project.set_track_midi_output(track, MidiOutputTarget{.port = "Out", .channel = 1});
     rig.project.set_track_midi_input(
-        track, MidiInputSource{.port = {}, .channel = {}, .monitor = MidiMonitor::on});
+        track, MidiInputSource{.port = {}, .channel = {}, .monitor = InputMonitor::on});
     rig.engine.update(rig.project);
     rig.device.send_midi(0, 10, MidiMessage::note_on(0, 60, 100));
     rig.clocks(0, 90.0, 2.0);

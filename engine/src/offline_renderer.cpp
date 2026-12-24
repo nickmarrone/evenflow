@@ -29,6 +29,16 @@ OfflineRenderer::~OfflineRenderer()
 
 RenderedChannels OfflineRenderer::render(std::size_t frames)
 {
+    return render(frames, {});
+}
+
+RenderedChannels OfflineRenderer::render(const RenderedChannels& inputs)
+{
+    return render(inputs.empty() ? 0 : inputs.front().size(), inputs);
+}
+
+RenderedChannels OfflineRenderer::render(std::size_t frames, const RenderedChannels& inputs)
+{
     RenderedChannels rendered(output_storage_.size());
     for (auto& channel : rendered) {
         channel.reserve(frames);
@@ -41,6 +51,10 @@ RenderedChannels OfflineRenderer::render(std::size_t frames)
             std::fill_n(channel.begin(), block_frames, std::numeric_limits<float>::quiet_NaN());
         }
 
+        for (std::size_t c = 0; c < std::min(inputs.size(), input_storage_.size()); ++c) {
+            std::copy_n(inputs[c].begin() + static_cast<std::ptrdiff_t>(done), block_frames,
+                        input_storage_[c].begin());
+        }
         callback_.process(
             AudioBlock{.inputs = inputs_, .outputs = outputs_, .frames = block_frames});
 
@@ -49,6 +63,9 @@ RenderedChannels OfflineRenderer::render(std::size_t frames)
                                output_storage_[c].begin() + block_frames);
         }
         done += block_frames;
+    }
+    for (auto& channel : input_storage_) {
+        std::ranges::fill(channel, 0.0f);
     }
     frames_rendered_ += frames;
     return rendered;

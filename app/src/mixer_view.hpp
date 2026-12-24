@@ -149,7 +149,7 @@ private:
         ChoiceBox input;
         std::vector<engine::AudioInput> inputs;
         ChoiceBox tap;
-        juce::TextButton monitor{"Mon"};
+        juce::TextButton monitor{"Auto"};
         bool has_tap = false; // its input is a track, at a tap point
         // The track's delay (TRK-30), and the unit it is in.
         ValueSlider delay;

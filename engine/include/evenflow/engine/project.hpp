@@ -461,24 +461,33 @@ struct PluginOutput {
     friend bool operator==(const PluginOutput&, const PluginOutput&) = default;
 };
 
-// An Audio Track's input (TRK-23): the sound of another track, taken at a tap point,
-// to which the tracks whose output it is are added. It runs through the track's chain
-// together with the track's clip. While `monitor` is off, it is not heard (TRK-25).
+// When what a track takes in is heard (TRK-11, TRK-34).
+enum class InputMonitor {
+    // A MIDI Track's notes while it is selected or armed (TRK-35). An Audio Track's input
+    // while it is armed, but not while a clip of it sounds, unless it is being recorded.
+    automatic,
+    on,  // always
+    off, // never
+};
+
+// An Audio Track's input: the sound of another track, taken at a tap point (TRK-23), or
+// a hardware input of the audio device (TRK-31); either way, the tracks whose output it is
+// are added. It runs through the track's chain together with the track's clip, while
+// `monitor` lets it be heard (TRK-34).
 struct AudioInput {
     std::optional<TrackId> track{}; // the track it is taken from, if any
     TapPoint tap = TapPoint::after_effects;
-    bool monitor = true;
+    InputMonitor monitor = InputMonitor::on;
     // In place of the tap point: a further output of a plugin on that track (PLG-60).
     std::optional<PluginOutput> output{};
+    // In place of a track: the input of the device with this name (IO-4), kept while the
+    // device has none (TRK-32). Empty for none.
+    std::string hardware{};
+
+    // Whether it is anything at all.
+    [[nodiscard]] bool is_chosen() const noexcept { return track.has_value() || !hardware.empty(); }
 
     friend bool operator==(const AudioInput&, const AudioInput&) = default;
-};
-
-// When a MIDI Track plays the notes that come in on its input (TRK-11).
-enum class MidiMonitor {
-    automatic, // while the track is selected
-    on,        // always
-    off,       // never
 };
 
 // What a MIDI Track listens to (TRK-10): a MIDI input port, named as the user
@@ -490,7 +499,7 @@ struct MidiInputSource {
 
     std::optional<std::string> port = {};     // empty: all ports
     std::optional<std::uint8_t> channel = {}; // empty: all channels
-    MidiMonitor monitor = MidiMonitor::automatic;
+    InputMonitor monitor = InputMonitor::automatic;
     // In place of a port and a channel: another MIDI Track, whose notes it takes as that
     // track sends them (TRK-26). It hears them by its monitor, but *Auto* always does
     // *(proposed)*.
@@ -615,6 +624,9 @@ struct Track {
     // Whether sound goes through its chain: always, but on a MIDI Track, which has
     // that of its Instrument or its Instrument Stack.
     [[nodiscard]] bool has_sound() const noexcept;
+    // Whether it has something to record (TRK-37): a MIDI Track always, an Audio Track
+    // when it has an input.
+    [[nodiscard]] bool can_record() const noexcept;
     // The plugin effects, in chain order.
     [[nodiscard]] std::vector<const PluginDevice*> effects() const;
 
@@ -1021,12 +1033,16 @@ public:
     // Whether the plugin has such an output is not known here: one that it does not
     // have is silent.
     void set_track_input(TrackId track, TrackId from, PluginOutput output);
+    // The same, of the audio device's input `name` (TRK-31), whether or not the device has
+    // it. Its monitor starts at *Auto*, and at *On* again where another kind of input takes its
+    // place (TRK-34). Throws std::invalid_argument for an empty name too.
+    void set_hardware_input(TrackId track, std::string name);
     // A track's delay (TRK-30), clamped to its limits; in samples, rounded to a
     // whole number. Throws std::invalid_argument for NaN and std::out_of_range
     // if there is no such track.
     void set_track_delay(TrackId track, TrackDelay delay);
-    // Whether an Audio Track's input is heard (TRK-25). Throws as set_track_input().
-    void set_input_monitor(TrackId track, bool monitor);
+    // When an Audio Track's input is heard (TRK-34). Throws as set_track_input().
+    void set_input_monitor(TrackId track, InputMonitor monitor);
     // The loop that `output` would close (TRK-27), as the tracks whose sound would go
     // round it, from `track` on; empty if none. Only Sends may close loops (SEND-6),
     // so they are not followed. Throws std::out_of_range for a track there is not.

@@ -281,6 +281,10 @@ void Project::set_track_input(TrackId track, std::optional<TrackId> from, TapPoi
     if (from && !loop_of_input(track, *from).empty()) {
         throw std::invalid_argument("Project: the track's sound would come back to it");
     }
+    if (!target.audio_input.hardware.empty()) {
+        target.audio_input.hardware.clear();
+        target.audio_input.monitor = InputMonitor::on;
+    }
     target.audio_input.track = from;
     target.audio_input.tap = tap;
     target.audio_input.output.reset();
@@ -296,6 +300,19 @@ void Project::set_track_input(TrackId track, TrackId from, PluginOutput output)
     }
     set_track_input(track, from, with_input(tracks_, track).audio_input.tap);
     with_input(tracks_, track).audio_input.output = output;
+}
+
+void Project::set_hardware_input(TrackId track, std::string name)
+{
+    AudioInput& input = with_input(tracks_, track).audio_input;
+    if (name.empty()) {
+        throw std::invalid_argument("Project: a hardware input has a name");
+    }
+    input = {.track = std::nullopt,
+             .tap = input.tap,
+             .monitor = input.hardware.empty() ? InputMonitor::automatic : input.monitor,
+             .output = std::nullopt,
+             .hardware = std::move(name)};
 }
 
 std::int64_t TrackDelay::frames(double sample_rate) const noexcept
@@ -319,7 +336,7 @@ void Project::set_track_delay(TrackId track, TrackDelay delay)
     find_track(tracks_, track).delay = delay;
 }
 
-void Project::set_input_monitor(TrackId track, bool monitor)
+void Project::set_input_monitor(TrackId track, InputMonitor monitor)
 {
     with_input(tracks_, track).audio_input.monitor = monitor;
 }
@@ -2525,6 +2542,11 @@ const StackDevice* Track::instrument_stack() const noexcept
 bool Track::has_sound() const noexcept
 {
     return kind != TrackKind::midi || instrument() != nullptr || instrument_stack() != nullptr;
+}
+
+bool Track::can_record() const noexcept
+{
+    return kind == TrackKind::midi || (kind == TrackKind::audio && audio_input.is_chosen());
 }
 
 std::vector<const PluginDevice*> Track::effects() const

@@ -60,6 +60,7 @@ void Engine::prepare(const AudioFormat& format)
     midi_delays_.assign(format.midi_output_ports, MidiDelay{});
     midi_clocks_.assign(format.midi_output_ports, MidiClock{});
     rest_outputs_.assign(format.output_channels, nullptr);
+    rest_inputs_.assign(format.input_channels, nullptr);
     rest_midi_in_.assign(format.midi_input_ports, MidiBuffer{});
     rest_midi_out_.assign(format.midi_output_ports, MidiBuffer{});
     rest_midi_inputs_.clear();
@@ -216,6 +217,7 @@ const IncomingClock* Engine::follow_clock(const AudioBlock& block,
 void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     graphs_.take_offered(fade_frames_);
+    input_meters_.measure(block.inputs, block.frames);
     RenderGraph* const current = graphs_.playing();
     const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
     if (silences) {
@@ -536,6 +538,10 @@ void Engine::render_part(const AudioBlock& block, std::uint32_t from,
     for (std::size_t n = 0; n < outputs; ++n) {
         rest_outputs_[n] = block.outputs[n] + from;
     }
+    const std::size_t channels = std::min(rest_inputs_.size(), block.inputs.size());
+    for (std::size_t n = 0; n < channels; ++n) {
+        rest_inputs_[n] = block.inputs[n] != nullptr ? block.inputs[n] + from : nullptr;
+    }
     const std::size_t ins = std::min(rest_midi_in_.size(), block.midi_inputs.size());
     for (std::size_t n = 0; n < ins; ++n) {
         rest_midi_in_[n].clear();
@@ -549,7 +555,7 @@ void Engine::render_part(const AudioBlock& block, std::uint32_t from,
     for (std::size_t n = 0; n < outs; ++n) {
         rest_midi_out_[n].clear();
     }
-    render_block({.inputs = {}, // nothing reads them yet
+    render_block({.inputs = std::span(rest_inputs_).first(channels),
                   .outputs = std::span(rest_outputs_).first(outputs),
                   .frames = transport.frames(),
                   .midi_outputs = std::span(rest_midi_outputs_).first(outs),
@@ -621,8 +627,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             capacity == 0 ? std::size_t{block.frames} - done
                           : std::min(capacity, std::size_t{block.frames} - done);
         if (capacity != 0) {
-            std::size_t late = block_renderer_->render(graphs_, transport, done, count,
-                                                       left_.data(), right_.data());
+            std::size_t late = block_renderer_->render(graphs_, transport, block.inputs, done,
+                                                       count, left_.data(), right_.data());
             for (; late != 0; --late) {
                 post_problem({ProblemKind::sandbox_late, 0, 0});
             }
@@ -744,6 +750,38 @@ void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
     set_outputs(main_outputs(), std::move(outputs), hardware_outputs_);
 }
 
+namespace {
+
+// Refuses hardware inputs or outputs without a name, or with a name or a channel that is
+// another's or a CV output's.
+void require_channels(std::span<const HardwareOutput> hardware, std::span<const CvOutput> cv,
+                      const std::string& where)
+{
+    std::vector<std::uint32_t> taken;
+    for (std::size_t n = 0; n < hardware.size(); ++n) {
+        const HardwareOutput& each = hardware[n];
+        if (each.name.empty()) {
+            throw std::invalid_argument(where + ": a hardware input or output has a name");
+        }
+        if (std::ranges::count(hardware.first(n), each.name, &HardwareOutput::name) != 0) {
+            throw std::invalid_argument(where + ": a name is used twice");
+        }
+        const std::optional<std::uint32_t> left = each.left;
+        for (const std::optional<std::uint32_t> channel : {left, each.right}) {
+            if (!channel) {
+                continue;
+            }
+            if (std::ranges::find(taken, *channel) != taken.end()
+                || std::ranges::find(cv, *channel, &CvOutput::channel) != cv.end()) {
+                throw std::invalid_argument(where + ": a channel is another's or CV");
+            }
+            taken.push_back(*channel);
+        }
+    }
+}
+
+} // namespace
+
 void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
                          std::vector<HardwareOutput> hardware)
 {
@@ -776,30 +814,7 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
             }
         }
     }
-    std::vector<std::uint32_t> taken;
-    for (std::size_t n = 0; n < hardware.size(); ++n) {
-        const HardwareOutput& output = hardware[n];
-        if (output.name.empty()) {
-            throw std::invalid_argument("Engine::set_outputs: a hardware output has a name");
-        }
-        for (std::size_t other = 0; other < n; ++other) {
-            if (hardware[other].name == output.name) {
-                throw std::invalid_argument("Engine::set_outputs: a name is used twice");
-            }
-        }
-        const std::optional<std::uint32_t> left = output.left;
-        for (const std::optional<std::uint32_t> channel : {left, output.right}) {
-            if (!channel) {
-                continue;
-            }
-            if (std::ranges::find(taken, *channel) != taken.end()
-                || std::ranges::find(outputs, *channel, &CvOutput::channel) != outputs.end()) {
-                throw std::invalid_argument(
-                    "Engine::set_outputs: a hardware output's channel is another's or CV");
-            }
-            taken.push_back(*channel);
-        }
-    }
+    require_channels(hardware, outputs, "Engine::set_outputs");
     // Main first: until the graph compiled here plays, what is written to a CV
     // output covers Main, and Main has left the channels that become CV.
     main_outputs_.store(main, std::memory_order_relaxed);
@@ -808,6 +823,67 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     if (compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs)
+{
+    require_channels(inputs, {}, "Engine::set_hardware_inputs");
+    if (inputs == hardware_inputs_) {
+        return;
+    }
+    hardware_inputs_ = std::move(inputs);
+    if (compiled_project_) {
+        compile(*compiled_project_);
+    }
+}
+
+namespace {
+
+// The track of the Project with this id, or null.
+const Track* find_track(const std::optional<Project>& project, TrackId id)
+{
+    if (!project) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find(project->tracks(), id, &Track::id);
+    return found != project->tracks().end() ? &*found : nullptr;
+}
+
+} // namespace
+
+bool Engine::can_arm(TrackId id) const
+{
+    const Track* const track = find_track(compiled_project_, id);
+    if (track == nullptr || !track->can_record()) {
+        return false;
+    }
+    const std::string& input = track->audio_input.hardware;
+    return input.empty()
+           || std::ranges::find(hardware_inputs_, input, &HardwareInput::name)
+                  != hardware_inputs_.end();
+}
+
+void Engine::arm(TrackId track, bool armed)
+{
+    if (armed && !can_arm(track)) {
+        throw std::invalid_argument("Engine::arm: the track has no input to record");
+    }
+    std::erase(armed_, track);
+    if (armed) {
+        armed_.push_back(track);
+    }
+    graphs_.for_each_latest([this](RenderGraph& graph) { graph.set_armed(armed_); });
+}
+
+void Engine::disarm_all()
+{
+    armed_.clear();
+    graphs_.for_each_latest([](RenderGraph& graph) { graph.set_armed({}); });
+}
+
+bool Engine::is_armed(TrackId track) const noexcept
+{
+    return std::ranges::find(armed_, track) != armed_.end();
 }
 
 void Engine::hold_cv_test_level(const std::string& name, std::optional<double> volts)
@@ -1112,8 +1188,13 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand);
+        hardware_outputs_, by_hand, hardware_inputs_);
     graph->reserve_block(left_.size(), device_block_frames_);
+    std::erase_if(armed_, [&](TrackId id) {
+        const auto track = std::ranges::find(project.tracks(), id, &Track::id);
+        return track == project.tracks().end() || !track->can_record();
+    });
+    graph->set_armed(armed_);
     for (const HeldControl& control : held_) {
         graph->take_over(control.destination, control.value);
     }

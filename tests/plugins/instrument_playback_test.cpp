@@ -913,7 +913,7 @@ struct SharedRig : Rig {
         project.set_track_midi_output(bass, MidiOutputTarget::to_track(track, 2));
         project.set_track_midi_output(lead, MidiOutputTarget::to_track(track, 16));
         for (const TrackId each : {bass, track, lead}) {
-            project.set_track_midi_input(each, MidiInputSource{.monitor = MidiMonitor::off});
+            project.set_track_midi_input(each, MidiInputSource{.monitor = InputMonitor::off});
         }
     }
     // A clip on `on` that plays the notes once launched, which is before the next block.

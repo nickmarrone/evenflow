@@ -140,7 +140,13 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
         const engine::AudioInput& input = column.audio_input;
         view.input = InputView{.chosen = input,
                                .from = input.track ? project_.track(*input.track).name
-                                                   : std::string{}};
+                                                   : input.hardware,
+                               .hardware = {},
+                               .found = input.hardware.empty()};
+        for (const engine::HardwareInput& each : engine_.hardware_inputs()) {
+            view.input->hardware.push_back(each.name);
+            view.input->found = view.input->found || each.name == input.hardware;
+        }
         if (input.output) {
             view.input->from +=
                 ": " + output_name(engine_.plugins().outputs(input.output->device),
@@ -217,9 +223,14 @@ void MixerModel::set_input(std::size_t track, engine::TrackId from, engine::Plug
     editor_.edit("Change Input", [&] { project_.set_track_input(to, from, output); });
 }
 
-void MixerModel::set_input_monitor(std::size_t track, bool monitor)
+void MixerModel::set_hardware_input(std::size_t track, const std::string& name)
 {
-    editor_.edit(played(monitor ? "Turn On Monitor" : "Turn Off Monitor"),
+    editor_.edit("Change Input", [&] { project_.set_hardware_input(id(track), name); });
+}
+
+void MixerModel::set_input_monitor(std::size_t track, engine::InputMonitor monitor)
+{
+    editor_.edit(played("Change Monitor"),
                  [&] { project_.set_input_monitor(id(track), monitor); });
 }
 
