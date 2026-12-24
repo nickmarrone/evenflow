@@ -210,20 +210,33 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-156 | Not built yet: #512 |
 | UI-157 | Not built yet: #512 |
 
-## CV tools
+## CV
 
 | Requirement | Checked by |
 |---|---|
+| TOOL-42 | Not built yet: #510 |
+| TOOL-43 | Not built yet: #510 |
+| TOOL-44 | Not built yet: #510 |
+| TOOL-45 | Not built yet: #510 |
+| TOOL-3 | Not built yet: #510 |
+| TOOL-38 | Not built yet: #510 |
+| TOOL-39 | Not built yet: #510 |
+| TOOL-40 | Not built yet: #510 |
+| TOOL-46 | Not built yet: #510 |
 | TOOL-1 | Not built yet: #510 |
 | TOOL-2 | Not built yet: #510 |
-| TOOL-3 | Not built yet: #510 |
 | TOOL-4 | Not built yet: #510 |
 | TOOL-5 | Not built yet: #510 |
 | TOOL-6 | Not built yet: #510 |
 | TOOL-7 | Not built yet: #510 |
-| TOOL-38 | Not built yet: #510 |
-| TOOL-39 | Not built yet: #510 |
-| TOOL-40 | Not built yet: #510 |
+| TOOL-47 | Not built yet: #510 |
+| TOOL-48 | Not built yet: #510 |
+| TOOL-49 | Not built yet: #510 |
+| TOOL-50 | Not built yet: #510 |
+| TOOL-51 | Not built yet: #510 |
+| TOOL-52 | Not built yet: #510 |
+| TOOL-53 | Not built yet: #510 |
+| TOOL-54 | Not built yet: #510 |
 | TOOL-8 | Not built yet: #510 |
 | TOOL-9 | Not built yet: #510 |
 | TOOL-37 | Not built yet: #510 |
@@ -237,8 +250,14 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-16 | Not built yet: #510 |
 | TOOL-17 | Not built yet: #510 |
 | TOOL-18 | Not built yet: #510 |
+| TOOL-55 | Not built yet: #510 |
+| TOOL-56 | Not built yet: #510 |
+| TOOL-57 | Not built yet: #510 |
+| TOOL-58 | Not built yet: #510 |
+| TOOL-59 | Not built yet: #510 |
 | TOOL-19 | Not built yet: #510 |
 | TOOL-20 | Not built yet: #510 |
+| TOOL-60 | Not built yet: #510 |
 | TOOL-21 | Not built yet: #510 |
 | TOOL-22 | Not built yet: #510 |
 | TOOL-23 | Not built yet: #510 |

@@ -1,6 +1,6 @@
 # Open points of milestone 4
 
-Settled by the user on 2026-12-23, each as recommended, except [Q16](#q16) and [Q17](#q17), which came up with the answers and are open. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
+Settled by the user on 2026-12-23, each as recommended; [Q16](#q16) to [Q18](#q18), which came up with the answers, on 2026-12-24. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
 
 ### Q1
 
@@ -155,13 +155,25 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Yes, all but the fastest:* LFOs, envelopes, automation and the rest are worked out every 16 frames with straight lines between, and what is sudden keeps its frame. Large songs with much automation get far cheaper, and there is one kind of control signal. An LFO above 40 Hz and the pitch and gate device stay on every frame, since a line between points would change how they sound. It is about two tickets, and every existing test of modulation has to pass.
 - *No, only the new tools:* nothing there changes, and what meets a tool is taken every 16 frames.
 
-**Recommendation:** yes, all but the fastest.
+**Decided:** yes, all but the fastest, on 2026-12-24 with the model of CV ([TOOL-38](11-cv-tools.md)).
 
 ### Q17
 
-**Shall control signals get a tab of their own beside the Chain?** ([TOOL-32](11-cv-tools.md))
+**Shall CV get a tab of their own beside the Chain?** ([TOOL-32](11-cv-tools.md))
 
-- *Yes, a CV tab:* the Chain is the audio's path, and the CV tab shows Sources, tools and what they drive as a patch, with cables, the way a rack does. There is one more tab. The *CV level* and the clock can still stand in the Chain, but a CV output can also be patched there directly.
-- *In the Source tab and Patch view only:* no new place, but a patch of five tools is then never in sight as a whole.
+- *Yes, a CV tab:* the Chain is the audio's path, and the CV tab shows the modules and what they drive as a patch, with cables, the way a rack does. There is one more tab. The *CV level* and the clock can still stand in the Chain, but a Hardware CV out can also be patched there directly.
+- *In the Source tab and Patch view only:* no new place, but a patch of five modules is then never in sight as a whole.
 
-**Recommendation:** yes, a CV tab. The drawings (T2) show it before anything is built.
+**Decided:** yes, a CV tab, on 2026-12-24 ([TOOL-32](11-cv-tools.md)). It is drawn, and approved, before it is built.
+
+### Q18
+
+**What is CV under the hood?** Settled with the user on 2026-12-24:
+
+- It is measured in volts, and an octave is always one volt. Outputs are unipolar or bipolar with a range of their own, typically 0 to 10 V for an envelope and −5 to +5 V for an LFO ([TOOL-42](11-cv-tools.md), [TOOL-43](11-cv-tools.md)).
+- A gate is a CV that jumps, and what starts a module is a gate in a cable ([TOOL-3](11-cv-tools.md), [TOOL-47](11-cv-tools.md)).
+- The Modulators there are become CV modules, with several inputs and outputs ([TOOL-1](11-cv-tools.md)). A gate sequencer joins them, with gates of any length ([TOOL-55](11-cv-tools.md)).
+- Notes stay notes. Two modules agree on whether notes or CV go between them; this is the user's idea ([TOOL-48](11-cv-tools.md)). A CV cable carries one voice, a notes cable chords ([TOOL-6](11-cv-tools.md)).
+- The window says *CV* for all of it, and *Hardware CV out* and *Hardware CV in* for the channels of the interface ([TOOL-46](11-cv-tools.md)).
+
+What was only proposed there was not asked: the ranges other than those two, the thresholds of a gate, what each module can do.

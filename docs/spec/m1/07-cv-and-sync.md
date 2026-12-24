@@ -4,7 +4,7 @@ CV leaves the computer through DC-coupled outputs of the audio interface. Milest
 
 ## CV outputs
 
-- **CV-1** The user marks any output channel of the audio device as a CV output in the I/O settings. A CV output cannot also be chosen as a track's audio output.
+- **CV-1** The user marks any output channel of the audio device as a CV output in the I/O settings. A CV output cannot also be chosen as a track's audio output. *From milestone 4: it is called* Hardware CV out *([TOOL-46](../m4/11-cv-tools.md)).*
 - **CV-2** Each CV output has a *span*: the voltage the interface produces at digital full scale. Default 10 V *(proposed)*, which matches VCV Rack and the common DC-coupled eurorack interfaces. The UltraLite mk3 line outputs need about 1 V.
 - **CV-3** Each CV output has a two-point calibration. Evenflow holds the output at a low and a high test level (defaults 0 V and the lesser of +5 V and 90 % of the span *(proposed)*, so the UltraLite calibrates within its range), the user types the voltage a meter reads for each, and Evenflow derives an offset and gain. Calibration belongs to the computer and interface, not to a Project: it is stored in the user's settings by device and channel name, and a Project refers to CV outputs by name.
 - **CV-4** A requested voltage beyond what the calibrated output can produce is clamped, and the output shows that it is clipping.

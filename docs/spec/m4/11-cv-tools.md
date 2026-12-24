@@ -1,29 +1,62 @@
-# CV tools
+# CV
 
-The small helpers of a modular, in Evenflow: turning a voltage down or over, joining gates, holding, choosing by chance, moving between keyframes, and curves of any number of segments. The user asked for them on 2026-12-23, and agreed that they are Modulators with inputs, that they are signals of another kind than audio, and that CV inputs and a clock from the modular come with them. The rest of how they work here is *(proposed)*.
+The small helpers of a modular, in Evenflow: turning a voltage down or over, joining gates, holding, choosing by chance, moving between keyframes, sequencing gates, and curves of any number of segments. The user asked for them on 2026-12-23, and settled the model on 2026-12-24: everything here is *CV*, measured in volts, an octave is always one volt, triggers are gates in cables, and two modules agree on whether notes or CV go between them. The rest of how they work here is *(proposed)*.
 
-They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources go in, and what comes out is a Source again, for a CV output, a filter, a fader or the next tool. So a patch of them works the same whether the modular is plugged in or not.
+They are not only for a modular. What comes out of a module goes to a hardware output, a filter, a fader or the next module. So a patch of them works the same whether the modular is plugged in or not.
 
-## What all of them share
+## CV
 
-- **TOOL-1** A *CV tool* is a Modulator that works out its output from inputs. It belongs to a track, a Stack or the Project, and everything that every Modulator does goes for it too ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)).
-- **TOOL-2** Each input is a Destination from −1 to +1. Any number of Sources can be mapped to it and add up; it stops at the ends. An Amount of 100 % lets a Source through as it is, one of −100 % turns it over. The input's own control is a steady value under them, so an input with no Source is a constant.
-- **TOOL-3** A *gate input* is on or off. It goes on when what arrives rises above +50 %, and off when it falls below +40 %, so that a slow or noisy curve does not make it chatter. Instead of a Source it can take any trigger of [MOD-21](../m2/04-modulators.md): notes, launches, the transport, or a button. A gate that a tool puts out is 0 or +1.
-- **TOOL-4** A tool can have several outputs. Each is a Source with a name and a tag of its own, and is mapped, shown and found by itself.
-- **TOOL-5** Tools can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is one block late where it closes ([MOD-15](../m1/09-modulation.md)).
-- **TOOL-6** A tool has one value for all notes. A per-voice Source is heard in it through the most recent note ([VOX-4](../m2/04-modulators.md)).
-- **TOOL-7** Whatever is random in a tool is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
+- **TOOL-42** A *CV* signal is a voltage: the number it carries is in volts. **One octave is always 1 V**, wherever pitch is carried, and 0 V is the C at MIDI note 60. Between modules nothing rescales it. Only at ±100 V does it stop, so that a loop cannot grow for ever.
+- **TOOL-43** Every output says whether it is *unipolar* or *bipolar*, and what its usual range is:
 
-## Control signals and audio
+  | Output | Range |
+  |---|---|
+  | Envelope, follower, velocity, Macro | 0 to 10 V |
+  | LFO, step sequencer, random, noise, Clip Modulation | −5 to +5 V |
+  | Gate | 0 or 10 V |
+  | Pitch | 1 V per octave, bipolar; for TOOL-44 it counts as −5 to +5 V |
 
-- **TOOL-38** What goes into a tool and comes out of it is a *control signal*, not audio. It is worked out once every 16 frames, 3000 times a second at 48 kHz, and goes in a straight line in between. Where the audio or a CV output takes it over, the line is followed on every frame, so that nothing steps.
-- **TOOL-39** What is sudden keeps its own frame: a gate that goes on or off, a value that Hold takes, a step, a jump. So a gate of a tool reaches a CV output on the sample, though the tool is worked out only every 16 frames. The points lie on the same frames of the song whatever the buffer size.
-- **TOOL-40** Audio does not go through a tool, and a control signal is not heard as sound. To move from one to the other there are the Follower, which makes a control signal of audio, and every Destination, on which a control signal moves audio.
+  Where it is not fixed by its meaning, as it is for pitch, the user can choose another: 0 to 5, 0 to 8, 0 to 10, −5 to +5 or −10 to +10 V. Level and Bias ([MOD-20](../m2/04-modulators.md)) work within that range. A module that only changes what arrives, such as an Attenuverter, is bipolar unless the user says otherwise.
+- **TOOL-44** On a control of Evenflow, such as a volume or a cutoff, the range of the output counts as its full swing: at 100 % an envelope of 0 to 10 V and an LFO of −5 to +5 V both move the control over all of its way ([MOD-2](../m1/09-modulation.md)). A voltage beyond the range moves it further, up to its end.
+- **TOOL-45** On a control that is a pitch or a frequency, a mapping can be switched to *1 V/oct*. It then moves the control by exactly one octave for each volt, whatever its range, and has no strength.
+- **TOOL-3** A *gate* is a CV that jumps between 0 and 10 V. An input that wants a gate goes on when what arrives rises above 2 V, and off when it falls below 1 V, so that a slow or noisy curve does not make it chatter, and a gate of 5 V from outside works too. Struck again while it is on, a gate falls and rises on the same frame, and the input starts anew.
+- **TOOL-38** CV is not audio. It is worked out once every 16 frames, 3000 times a second at 48 kHz, and goes in a straight line in between. Where the audio or a hardware output takes it over, the line is followed on every frame, so that nothing steps. This goes for the LFOs, envelopes and automation there are too ([Q16](open-points.md#q16)); an LFO faster than 40 Hz and the pitch and gate device stay on every frame.
+- **TOOL-39** What is sudden keeps its own frame: a gate that goes on or off, a value that Hold takes, a step, a jump. So a gate reaches a hardware output on the sample, though the module is worked out only every 16 frames. The points lie on the same frames of the song whatever the buffer size.
+- **TOOL-40** Audio does not go through a module, and CV is not heard as sound. To move from one to the other there are the Follower, which makes CV of audio, and every control that CV moves.
+- **TOOL-46** The window says *CV* for all of this: the list of what moves things is headed *CV*, and what is in it is a *CV module* or one of its outputs. The channels of the audio interface are *Hardware CV out* and *Hardware CV in*, in place of *CV output* and *CV input*.
+
+## Modules
+
+- **TOOL-1** A *CV module* has any number of inputs and outputs. The LFO, envelope, follower, step sequencer and random there are become such modules, and all that every Modulator does goes for each of them ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)). A module belongs to a track, a Stack or the Project.
+- **TOOL-2** Any number of cables can go into an input, and add up. Each is a Modulation Amount, with a strength from −100 to +100 %; a new one between two modules has 100 %, which lets the voltage through as it is, and −100 % turns it over. The input's own control is a steady voltage under them, from −10 to +10 V.
+- **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself.
+- **TOOL-5** Modules can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is one block late where it closes ([MOD-15](../m1/09-modulation.md)).
+- **TOOL-6** A CV cable carries one voice, a notes cable any number (TOOL-49). The LFOs, envelopes, step sequencers and randoms that are per voice stay so ([VOX-1](../m2/04-modulators.md)); in any other module such a one is heard through the most recent note ([VOX-4](../m2/04-modulators.md)).
+- **TOOL-7** Whatever is random in a module is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
+- **TOOL-47** What starts a module is a gate that comes to it by cable. The notes of a track, the launches on a track and the transport are gates that can be patched anywhere, beside those of modules and of a Hardware CV in. The *Trigger* there is today ([MOD-21](../m2/04-modulators.md)) chooses which gate is plugged in, and a new module starts with the same one as before. So an LFO, a sequencer or the modular can start an envelope. The gate of notes brings their velocity along, unless something else is patched to the module's *Velocity*.
+
+## Notes and CV
+
+Notes stay notes in Evenflow: in clips, in the piano roll and on their way to an Instrument they have a start, a length, a pitch and a velocity. CV and notes meet in the cables.
+
+- **TOOL-48** There are two kinds of cable: *CV* and *notes*. Each output has a list of what it can send, and each input of what it can take. When the two are joined, the cable carries notes if both can, and CV if not. Joining what has nothing in common is refused, with the reason.
+- **TOOL-49** A *notes* cable carries the starts and ends of notes with pitch and velocity, any number at once. So a chord goes through a Quantizer as a chord.
+- **TOOL-50** The cable shows which of the two it carries, by its look and in words. The user can switch it where both work. It is saved with the Project, and never changes by itself, whatever is changed at either end; a cable that no longer fits says so and carries nothing.
+- **TOOL-51** What takes notes is the input of a MIDI Track, of a Stack's Layer and of each module that says so. It takes CV as well, and then has three jacks, *Pitch*, *Gate* and *Velocity*:
+  - a note starts when the gate goes on, at the pitch of that moment, and ends when it goes off;
+  - when the pitch gets to another semitone while the gate is on, the note ends there and the next one starts;
+  - with nothing in *Gate*, each new semitone starts a note, held until the next;
+  - with nothing in *Velocity*, the velocity is 100.
+- **TOOL-52** Notes made this way are as if they had been played: they sound beside those of the clip, on their frame, and are recorded on an armed track ([REC-23](02-recording.md)).
+- **TOOL-53** A pitch between two semitones is kept in CV. In notes it is kept where the Instrument can tune single notes, and else goes to the nearest semitone, which the cable says.
+- **TOOL-54** *Notes to CV*: takes notes, and puts out *Pitch*, *Gate*, *Velocity* and *Random* of one of them: the most recent (default), the lowest or the highest. The notes of a MIDI Track have the same four outputs without a module ([VOX-2](../m2/04-modulators.md)). For several voices on several hardware outputs there is the pitch and gate device ([CV-10](../m1/07-cv-and-sync.md)).
+
+For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quantizer*, and that to a synth. A *Gate sequencer* goes to the gate of Hold and to that of the Quantizer. The same Quantizer can go to an oscillator of the modular as CV, beside it.
 
 ## Level and shape
 
-- **TOOL-8** *Attenuverter*: 1 to 8 channels, each with an input, a *level* from −100 to +100 % and an *offset* from −100 to +100 %. Each channel has an output, and *Mix* is the sum of all channels. All outputs stop at −1 and +1.
-- **TOOL-9** An *Invert* button on a channel turns its level over. A new Attenuverter has one channel, at 100 %; the list of tools also offers an *Inverter*, which is one at −100 %.
+- **TOOL-8** *Attenuverter*: 1 to 8 channels, each with an input, a *level* from −100 to +100 % and an *offset* from −10 to +10 V. Each channel has an output, and *Mix* is the sum of all channels.
+- **TOOL-9** An *Invert* button on a channel turns its level over. A new Attenuverter has one channel, at 100 %; the list of modules also offers an *Inverter*, which is one at −100 %.
 - **TOOL-37** *VCA*: one input, one output and a *level* that says how much gets through, from 0 to 100 %. The level has an input of its own, and *Amount*, from −100 to +100 %, says how far that opens the VCA, or closes it. *Response* is one of:
   - *Linear* (default): at half the level, half gets through;
   - *Exponential*: the level goes evenly in decibels over 60 dB, and to nothing at 0, so that it opens late and closes fast;
@@ -31,28 +64,43 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
 
   The level stops at 0 and 100 %, so it never turns the input over.
 - **TOOL-36** *Mixer*: 1 to 8 channels, 4 to begin with. Each is a VCA (TOOL-37) with a level, an Amount, a Response and an output of its own. With *Add to next* on, a channel goes into the channel after it instead of standing alone, so four channels are four VCAs, a mixer of four, or two of two. *Add to next* is on in a new Mixer, whose last output is then the mix of all.
-- **TOOL-10** *Rectifier*: one input and three outputs at once: *Positive* (what is below 0 becomes 0), *Negative* (what is above 0 becomes 0, and the rest is turned over) and *Full* (what is below 0 is turned over). The zero line can be moved, from −100 to +100 %.
-- **TOOL-11** *Slew*: the output follows the input no faster than *rise* and *fall* allow, each 0 to 60 s for the whole way, or synced, with one curve for each as in the envelope ([ENV-3](../m2/04-modulators.md)).
-- **TOOL-12** *Quantizer*: the output is the nearest step of a scale. The scale is a choice of the 12 semitones, or 2 to 64 equal steps. With a gate input in use it changes only when the gate goes on. A second output sends a short gate at each new step. Its semitones count ±1 as five octaves up and down, as the pitch of a note does ([VOX-2](../m2/04-modulators.md)), so a CV input at 1 V per octave is in tune with it.
+- **TOOL-10** *Rectifier*: one input and three outputs at once: *Positive* (what is below 0 becomes 0), *Negative* (what is above 0 becomes 0, and the rest is turned over) and *Full* (what is below 0 is turned over). The zero line can be moved, from −10 to +10 V.
+- **TOOL-11** *Slew*: the output follows the input no faster than *rise* and *fall* allow, each 0 to 60 s for 10 V, or synced, with one curve for each as in the envelope ([ENV-3](../m2/04-modulators.md)).
+- **TOOL-12** *Quantizer*: what comes out is the nearest step of a scale. The scale is a choice of the 12 semitones, 1/12 V each, or 2 to 64 equal steps to the octave, and has a root. With a gate patched in, it takes a new step only when that goes on. It takes notes or CV, and sends either (TOOL-48):
+  - as notes, one for each new step, or for each gate if there is one, as long as that is on;
+  - as CV, *Pitch*, and *Gate*, which is that of its input, or 5 ms at each new step without one.
 
 ## Gates
 
 - **TOOL-13** *Logic*: 2 to 4 gate inputs, and outputs for *And*, *Or* and *Xor* and for the opposite of each. *Xor* is on while an odd number of inputs is on.
 - **TOOL-14** Logic also has *Higher* and *Lower*: the highest and the lowest of the inputs as they arrive, not as gates.
-- **TOOL-15** *Compare*: a gate that is on while its first input is above its second, with a margin from 0 to 50 % that keeps it from chattering, and the opposite gate.
+- **TOOL-15** *Compare*: a gate that is on while its first input is above its second, with a margin from 0 to 5 V that keeps it from chattering, and the opposite gate.
 - **TOOL-16** *Divider*: counts the gates that come in and lets every 2nd to 64th through, with a *shift*, and a reset input. It has 1 to 8 outputs, each with a number of its own.
-- **TOOL-17** *Chance*: a gate comes in and goes out by one of 2 to 8 outputs, chosen at random. Each has a *weight*; with two, one *Balance* from 0 to 100 % sets both. Weights and Balance are Destinations.
+- **TOOL-17** *Chance*: a gate comes in and goes out by one of 2 to 8 outputs, chosen at random. Each has a *weight*; with two, one *Balance* from 0 to 100 % sets both. Weights and Balance have inputs for CV.
 - **TOOL-18** Chance has two switches. *Change sides*: the draw decides whether to stay with the output of last time or go on to another. *Stay on*: the chosen output is on until another is chosen, instead of only as long as the gate.
+
+## Sequencing gates
+
+- **TOOL-55** *Gate sequencer*: 1 to 8 rows of 1 to 64 steps, each row with a number of steps of its own. A new one has one row of 16. Each step is on or off, and has:
+  - a *length*, from 1 to 100 % of the step, or *tied* to the next one, so that the gate stays on over both;
+  - a *chance* from 0 to 100 %;
+  - *repeats*, 1 to 8 gates evenly spread over the step;
+  - a velocity, 1 to 127.
+- **TOOL-56** *Length* for the whole sequencer, from 0 to 200 %, makes all gates shorter or longer, and is an input for CV. At 0 % each gate is a trigger, 5 ms long; the user can set 1 to 100 ms. A gate that would reach into the next step that is on ends just before it, unless it is tied.
+- **TOOL-57** It runs in time with the transport, at a note value from 1/64 to 1 bar for each step, or goes on by one step with each gate at its *Clock*. The length of a step is then the time between the last two. *Reset* takes it back to the first step. *Direction* is as in the step sequencer.
+- **TOOL-58** Each row has a gate and a velocity output. A row can also send notes (TOOL-48): it then has a pitch of its own, so that the rows play a drum kit.
+- **TOOL-59** The step sequencer there is gets a *Gate* output too, with a length for each step and *Length* as here, and its values can be set in semitones. So one module plays a melody by itself.
 
 ## Holding
 
 - **TOOL-19** *Hold* has an input and a gate input. In the mode *Sample* it takes the input's value on the sample at which the gate goes on, and keeps it until the next time. In the mode *Track* it follows the input while the gate is on, and keeps the last value while it is off.
-- **TOOL-20** With no Source at its input, Hold in the mode *Sample* takes a random value. *Glide*, 0 to 10 s, is the time to move over to a new value.
+- **TOOL-20** With nothing at its input, Hold in the mode *Sample* takes a random value from −5 to +5 V. *Glide*, 0 to 10 s, is the time to move over to a new value.
+- **TOOL-60** *Noise*: white noise as CV, from −5 to +5 V. Each value has the same chance. What Hold takes of it is a new value each time, however fast it is sampled.
 
 ## Keyframes
 
-- **TOOL-21** *Keyframes*: 1 to 16 channels, each with an input, a level and an output, and *Mix*, the sum of all. The output is the input times the level; a channel with no Source puts out the level itself. A new one has 4 channels.
-- **TOOL-22** A *keyframe* keeps the levels of all channels at one place between 0 and 100 %. *Position*, a control and a Destination, says where between them it is, and the levels move from keyframe to keyframe as Position does. There are 0 to 64.
+- **TOOL-21** *Keyframes*: 1 to 16 channels, each with an input, a level and an output, and *Mix*, the sum of all. The output is the input times the level; a channel with nothing at its input puts out the level itself, from 0 to 10 V. A new one has 4 channels.
+- **TOOL-22** A *keyframe* keeps the levels of all channels at one place between 0 and 100 %. *Position*, a control with an input for CV, says where between them it is, and the levels move from keyframe to keyframe as Position does. There are 0 to 64.
 - **TOOL-23** Each channel has the way it moves between keyframes: *step*, *straight*, *smooth*, or a bend from −100 to +100 %.
 - **TOOL-24** With Position on a keyframe, turning a level changes that keyframe; elsewhere, it is a try until *Add* makes a keyframe of it. Keyframes are dragged, copied and removed on a line under the channels.
 - **TOOL-25** A gate output is on for 5 ms whenever Position passes a keyframe.
@@ -65,7 +113,7 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
   - *Hold*: goes to its *level*, with a *glide*, and stays for its *time*;
   - *Wait*: like Hold, but stays until the gate goes on, or until it goes off, as chosen.
 
-  A time is 0 to 60 s, or synced from 1/64 note to 8 bars. Level, time, bend and glide are Destinations. A segment's level can also be an input, so that what arrives is let through while the segment runs.
+  A time is 0 to 60 s, or synced from 1/64 note to 8 bars. A level is from −10 to +10 V. Level, time, bend and glide have inputs for CV. A segment's level can also be an input, so that what arrives is let through while the segment runs.
 - **TOOL-28** The gate input starts it at the first segment. A *loop* can be set over any run of segments, one alone included: it goes round while the gate is held, or for ever if the user says so. When the gate goes off it goes on with the first segment after the loop. With no gate in use and a loop over all, it is an LFO of the user's own shape.
 - **TOOL-29** *Steps*: instead of running by itself, each gate moves it on by one segment, forward, backward, there and back, or at random. So it is a step sequencer whose steps can be ramps.
 - **TOOL-30** Beside the curve there is a gate output for each segment, on while that segment runs, and one that sends a short gate at the end of the last.
@@ -73,28 +121,28 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
 
 ## In the window
 
-- **TOOL-32** The lower area has one more tab, *CV*, beside *Chain*. The Chain is the path of the audio; the CV tab is that of the control signals of the selected track, or of the Project: its Sources at the left, the tools in the middle, and at the right what they drive, the CV outputs among them. So the Chain stays free of them. A tool is added there with *+ CV tool*, and stands in the list of Sources too.
-- **TOOL-41** A tool is a card with its inputs at the left, its outputs at the right and a moving picture of what it does: the curve and the place in it, the output that was chosen, the gates that are on. In the tab the user places the cards freely, and cables join them; what is driven outside the tab ends in a label with its name.
-- **TOOL-33** Jacks and cables show what kind of signal they carry: a round jack for a control signal, a square one for a gate. Either fits the other (TOOL-3). In Patch view ([UI-94](../look/04-modulation.md)) the inputs and outputs of the tools have the same jacks.
-- **TOOL-34** The card of a CV level shows each mapping on it with its Source, a strength from −100 to +100 % and *Invert*, so a voltage is turned down or over where it leaves. It is the same Amount as in the Source's list.
+- **TOOL-32** The lower area has one more tab, *CV*, beside *Chain*. The Chain is the path of the audio; the CV tab is that of the CV of the selected track, or of the Project: what comes in at the left, the modules in the middle, and at the right what they drive, the Hardware CV outs among them. So the Chain stays free of them. A module is added there with *+ CV module*, and stands in the list at the left of the window too ([Q17](open-points.md#q17)).
+- **TOOL-41** A module is a card with its inputs at the left, its outputs at the right and a moving picture of what it does: the curve and the place in it, the output that was chosen, the gates that are on. In the tab the user places the cards freely, and cables join them; what is driven outside the tab ends in a label with its name.
+- **TOOL-33** Jacks and cables show what kind of signal they carry: a round jack for CV, a square one for a gate, and one with five dots for notes. CV and gates fit each other (TOOL-3); a notes cable is thicker than a CV cable (TOOL-50). Outputs say their range, such as *0–10 V*. In Patch view ([UI-94](../look/04-modulation.md)) the inputs and outputs of the modules have the same jacks.
+- **TOOL-34** The card of a CV level shows each mapping on it with where it comes from, a strength from −100 to +100 % and *Invert*, so a voltage is turned down or over where it leaves. It is the same Amount as in the list of the output. An output can also be patched straight to a Hardware CV out, which then has its voltage exactly, as far as the interface goes ([CV-4](../m1/07-cv-and-sync.md)).
 - **TOOL-35** Keyframes and Segments are drawn and changed with the mouse and from the keyboard, and scroll sideways when they do not fit. One stroke is one undo step.
 
 ## From the modular
 
-- **CV-36** The user marks an input channel of the audio device as a *CV input* in the settings. It has a *span*, the voltage that the interface reads as digital full scale, and a calibration of two points as an output has ([CV-2](../m1/07-cv-and-sync.md), [CV-3](../m1/07-cv-and-sync.md)); both stay on the computer.
-- **CV-37** Each CV input is a Source of the Project, sample by sample. +5 V gives +1 and −5 V gives −1 unless another range is set, and beyond it stops there. It has *Smooth*, 0 to 1 s, off by default. As a gate it goes by TOOL-3, so 0 and 5 V are off and on.
+- **CV-36** The user marks an input channel of the audio device as a *Hardware CV in* in the settings. It has a *span*, the voltage that the interface reads as digital full scale, and a calibration of two points as an output has ([CV-2](../m1/07-cv-and-sync.md), [CV-3](../m1/07-cv-and-sync.md)); both stay on the computer.
+- **CV-37** Each Hardware CV in is CV of the Project, sample by sample, in the volts that arrive. Its range for TOOL-44 is −5 to +5 V unless another is chosen. It has *Smooth*, 0 to 1 s, off by default. As a gate it goes by TOOL-3. Pitch and gate of the modular can go straight to a synth (TOOL-51).
 - **CV-38** An input has a choice *Passes*: *Steady voltages* (default) or *Changes only*, for one that does not hold a voltage. *Test* finds out which: the user plugs in a constant one, and Evenflow says how much of it is left after 5 s, and sets it.
 - **CV-40** With *Changes only*, a gate goes on at a sudden rise and off at a sudden fall, instead of by its level, so that a long gate holds although its voltage has leaked away. Clocks, resets and triggers work the same way. As a curve, such an input says that it only follows what moves faster than about 10 Hz.
-- **CV-39** A missing CV input reads 0 V, is named as missing, and is found again by its name.
-- **SYNC-17** The clock that Evenflow follows ([SYNC-10](../m1/07-cv-and-sync.md)) may be a CV input: a pulse each 1, 2, 4, 8, 12, 24 or 48 to the quarter note. The tempo is smoothed, lost and found as with MIDI clock ([SYNC-11](../m1/07-cv-and-sync.md), [SYNC-13](../m1/07-cv-and-sync.md)).
-- **SYNC-18** A second CV input can be its *reset*: the next pulse is then the start of the song, or of the loop range if that is on. A third can be *run*, which starts and stops the transport. Without one, the first pulse starts it if the user allows that.
+- **CV-39** A missing Hardware CV in reads 0 V, is named as missing, and is found again by its name.
+- **SYNC-17** The clock that Evenflow follows ([SYNC-10](../m1/07-cv-and-sync.md)) may be a Hardware CV in: a pulse each 1, 2, 4, 8, 12, 24 or 48 to the quarter note. The tempo is smoothed, lost and found as with MIDI clock ([SYNC-11](../m1/07-cv-and-sync.md), [SYNC-13](../m1/07-cv-and-sync.md)).
+- **SYNC-18** A second Hardware CV in can be its *reset*: the next pulse is then the start of the song, or of the loop range if that is on. A third can be *run*, which starts and stops the transport. Without one, the first pulse starts it if the user allows that.
 
 The line inputs of the UltraLite mk3 are of the second kind: a step falls to a third in 65 ms and is gone after about a second, while its line outputs and S/PDIF hold a voltage (measured in the user's own driver for it). So with it, clocks, gates and triggers from the modular work, and steady voltages and slow LFOs do not. Those need another interface, or come from VCV Rack.
 
 ## Performance
 
-- **PERF-20** 64 CV tools of four channels or segments each, all mapped, use at most 2 % of one core at 48 kHz and 128 frames.
+- **PERF-20** 64 CV modules of four channels or segments each, all mapped, use at most 2 % of one core at 48 kHz and 128 frames.
 
 ## Not in milestone 4
 
-Recording voltages as automation or as a curve of a clip, tools with a copy for each voice, and dragging the end of the hatching on a control to change an Amount, on which the user was not sure.
+Recording voltages as automation or as a curve of a clip, a copy of the new modules for each voice, and dragging the end of the hatching on a control to change an Amount, on which the user was not sure.

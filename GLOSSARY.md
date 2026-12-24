@@ -208,17 +208,24 @@ A letter and a number that name a Source wherever it is mapped, such as L1.
 Shows Sources and Destinations as jacks and the mappings between them as cables.
 
 **Modulator**:
-A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random; or that makes one from its inputs, as a CV tool does. It belongs to a Track, a Stack or the Project.
+A Modulation Source that generates its own signal: LFO, envelope, follower, step sequencer or random; or that makes one from its inputs. It belongs to a Track, a Stack or the Project.
 
-**CV tool**:
-A Modulator with inputs, such as an Attenuverter or Logic: Sources go in, and a new Source comes out.
+**CV**:
+A voltage inside Evenflow that moves something over time, as in a modular: 1 V is always an octave. It is not audio, and is worked out less often. In milestone 4 the window says *CV* where it says *Source* today.
+_Avoid_: Control signal
 
-**Control signal**:
-A value that moves a Destination over time, as a voltage does in a modular. It is not audio, and is worked out less often.
-_Avoid_: CV (for one that does not leave by a CV output)
+**CV module**:
+Something with inputs and outputs for CV, such as an LFO, an Attenuverter or a Gate sequencer. From milestone 4 on every Modulator is one.
+_Avoid_: CV tool
 
-**Gate input**:
-An input of a CV tool that is either on or off, whatever arrives.
+**Gate**:
+A CV that is either on or off, such as that of a note while it is held. It starts what it is patched to.
+
+**Notes cable**:
+A cable that carries notes instead of CV: starts and ends with pitch and velocity, chords too.
+
+**Hardware CV out**, **Hardware CV in**:
+A channel of the audio interface that sends or takes CV. The first is called *CV output* until milestone 4.
 
 **Macro**:
 A control on a Stack that is a Modulation Source for many parameters at once.

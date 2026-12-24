@@ -51,7 +51,7 @@ Detailed in [m4/](m4/README.md).
 - Automatic transient and tempo detection; a slice Stretch mode for drums; final names for the Stretch modes.
 - Hardware Instruments and Hardware Effects, in time with the mix; export in real time through them.
 - The oscillator tuner, calibrating a whole CV chain per voice.
-- CV tools as Modulators with inputs, CV inputs, and following a clock from the modular.
+- CV in volts, with modules that have inputs and outputs, notes and CV made from each other, Hardware CV in, and following a clock from the modular.
 
 ## Milestone 5: performance and the rest of the toolbox
 
