@@ -81,7 +81,7 @@ TEST_CASE("A follower listens to its own track before its effects by default",
     CHECK(own.name == "Project FOL 1");
     REQUIRE(own.follower() != nullptr);
     CHECK(own.lfo() == nullptr);
-    CHECK(own.unipolar());
+    CHECK(own.range().unipolar());
     const Follower& settings = *own.follower();
     CHECK_FALSE(settings.source.has_value());
     CHECK(settings.tap == TapPoint::before_effects);

@@ -408,21 +408,24 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
         return project.has(source) ? project.track(note->track).name + ": " + note_name(note->value)
                                    : "?";
     }
-    const engine::ModulatorId id = std::get<engine::ModuleOutput>(source).module;
+    const auto [id, output] = std::get<engine::ModuleOutput>(source);
     const engine::Modulator* const modulator = project.find_modulator(id);
     if (modulator == nullptr) {
         return {};
     }
+    // Of one with several outputs, which (TOOL-4): "Bass: ATT 1 Out 2".
+    const std::string which = engine::module_output_name(modulator->kind, output);
+    const std::string name = modulator->name + (which.empty() ? "" : " " + which);
     const engine::ModulatorOwner owner = project.modulator_owner(id);
     if (!owner.track) {
-        return modulator->name;
+        return name;
     }
     const engine::Track& track =
         *owner.track == engine::main_track ? project.main() : project.track(*owner.track);
     const std::string on = *owner.track == engine::main_track ? "Main" : track.name;
     const auto* const stack =
         owner.stack ? track.device<engine::StackDevice>(*owner.stack) : nullptr;
-    return on + ": " + (stack != nullptr ? stack->name + ": " : "") + modulator->name;
+    return on + ": " + (stack != nullptr ? stack->name + ": " : "") + name;
 }
 
 // What the window shows of each kind of Destination, in one entry per kind: its
@@ -1233,7 +1236,7 @@ ModulationModel::View ModulationModel::view() const
                          .destination = destination_name(amount.destination),
                          .curve = amount.curve,
                          .unipolar = amount.unipolar,
-                         .source_unipolar = engine::is_unipolar(amount.source),
+                         .source_unipolar = project.goes_one_way(amount.source),
                          .mode = amount.mode};
         shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
         shown.voices = voices_text(project, engine_, amount.source, amount.destination);
@@ -2575,18 +2578,6 @@ std::string ModulationModel::refusal(const engine::ModulationSource& source,
                                      const engine::ModulationDestination& destination) const
 {
     const engine::Project& project = session_.project();
-    if (const auto* const set = std::get_if<engine::ModulatorSettingDestination>(&destination);
-        set != nullptr && source == engine::ModulationSource{set->modulator}) {
-        const engine::Modulator* const own = project.find_modulator(set->modulator);
-        const std::string kind = own == nullptr                       ? "A Modulator"
-                                 : own->envelope() != nullptr         ? "An envelope"
-                                 : own->step_sequencer() != nullptr   ? "A step sequencer"
-                                 : own->follower() != nullptr         ? "A follower"
-                                 : own->random() != nullptr           ? "A random Modulator"
-                                 : own->of_clips()                    ? "Clip Modulation"
-                                                                      : "An LFO";
-        return kind + " cannot modulate its own settings.";
-    }
     if (const auto* const macro = std::get_if<engine::MacroDestination>(&destination);
         macro != nullptr && source == engine::ModulationSource{macro->macro}) {
         return "A Macro cannot drive itself.";
@@ -2749,7 +2740,8 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
             return {};
         });
     }
-    const double strength = reach && is_switch(reach->range)
+    // Into a module the volts go as they are (TOOL-2).
+    const double strength = reach && (is_switch(reach->range) || reach->range.volts)
                                 ? engine::ModulationAmount::max_strength
                                 : engine::ModulationAmount::default_strength;
     return edit("Map Modulation", [&]() -> std::string {
@@ -2788,7 +2780,7 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
             return {};
         });
     }
-    const bool one_way = amount->unipolar || engine::is_unipolar(amount->source);
+    const bool one_way = amount->unipolar || session_.project().goes_one_way(amount->source);
     if (mode == engine::ModulationMode::offset) {
         // A bipolar Source moves it that far either way, a unipolar one once. A
         // switch is only moved by more than half of its travel.
@@ -2910,8 +2902,8 @@ std::string ModulationModel::set_unipolar(engine::AmountId amount, bool unipolar
     if (found->mode != engine::ModulationMode::offset) {
         return "Only an Offset goes one way or both.";
     }
-    if (engine::is_unipolar(found->source)) {
-        return "A voice's gate and velocity only ever go one way.";
+    if (session_.project().goes_one_way(found->source)) {
+        return "That Source only ever goes one way.";
     }
     if (found->unipolar == unipolar) {
         return {};

@@ -73,7 +73,8 @@ struct ModuleOutput {
 // Stack (MAC-1), whose output is its value, or what every note of a track has.
 using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteValueSource>;
 
-// Whether the Source puts out 0 to 1, rather than -1 to +1 as every Modulator does.
+// Whether the Source puts out 0 to 1, rather than -1 to +1. Of an output of a module its range
+// says that, which Project::goes_one_way() looks at.
 [[nodiscard]] constexpr bool is_unipolar(const ModulationSource& source) noexcept
 {
     const auto* const voice = std::get_if<VoiceSource>(&source);

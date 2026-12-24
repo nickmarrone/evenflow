@@ -168,7 +168,11 @@ CvRange range_of(const ModulationSource& source, const std::optional<Modulator>&
     if (std::holds_alternative<MacroId>(source)) {
         return {.low = 0.0, .high = 1.0}; // it is a control, on its travel
     }
-    return (modulator ? modulator->unipolar() : is_unipolar(source)) ? cv_unipolar : cv_bipolar;
+    if (modulator) {
+        const auto* const output = std::get_if<ModuleOutput>(&source);
+        return modulator->range(output != nullptr ? output->output : 0);
+    }
+    return is_unipolar(source) ? cv_unipolar : cv_bipolar;
 }
 
 // The input of its module that a setting of a Modulator goes to: Level and Bias, where it has
@@ -316,7 +320,7 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
                        .switched_on = modulator.on,
                        .output = n,
                        .first = first};
-        further.range = sources_[first].range;
+        further.range = modulator.range(n);
         sources_.push_back(std::move(further));
     }
     return first;

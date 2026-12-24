@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/cv_range.hpp>
 #include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
@@ -28,17 +29,6 @@ inline constexpr double cv_highest_limit = 100.0;
 inline constexpr double cv_gate_volts = 10.0;
 inline constexpr double cv_gate_on_above = 2.0;
 inline constexpr double cv_gate_off_below = 1.0;
-
-// The usual range of an output (TOOL-43), in volts.
-struct CvRange {
-    double low = -5.0;
-    double high = 5.0;
-
-    [[nodiscard]] constexpr bool unipolar() const noexcept { return low >= 0.0; }
-    friend bool operator==(const CvRange&, const CvRange&) = default;
-};
-inline constexpr CvRange cv_unipolar{.low = 0.0, .high = 10.0};
-inline constexpr CvRange cv_bipolar{.low = -5.0, .high = 5.0};
 
 // What an input is.
 enum class CvInputKind : std::uint8_t {

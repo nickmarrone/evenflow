@@ -1367,6 +1367,7 @@ void Project::set_modulator(const Modulator& modulator)
                        || modulator_settings(modulator.kind).size()
                               < modulator_settings(target.kind).size();
     target = modulator;
+    target.outputs.resize(std::min(target.outputs.size(), output_count(target.kind)));
     if (fewer) {
         drop_loose_amounts(); // those of the inputs and outputs that are gone
     }
@@ -2464,6 +2465,29 @@ ModulationAmount& Project::amount(AmountId amount)
         }
     }
     throw std::out_of_range("Project: no such Amount");
+}
+
+bool Project::goes_one_way(const ModulationSource& source) const noexcept
+{
+    const auto* const output = std::get_if<ModuleOutput>(&source);
+    if (output == nullptr) {
+        return is_unipolar(source);
+    }
+    const Modulator* const modulator = find_modulator(output->module);
+    return modulator != nullptr && modulator->range(output->output).unipolar();
+}
+
+void Project::set_output_range(const ModuleOutput& output, OutputRange range)
+{
+    if (!has(output)) {
+        throw std::out_of_range("Project: no such output");
+    }
+    std::vector<Modulator::Output>& all = modulator_in(output.module).outputs;
+    all.resize(std::max(all.size(), output.output + 1));
+    all[output.output].range = range;
+    while (!all.empty() && all.back() == Modulator::Output{}) {
+        all.pop_back();
+    }
 }
 
 AmountId Project::add_offset(const ModulationSource& source,

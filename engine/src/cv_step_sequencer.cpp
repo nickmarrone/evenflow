@@ -72,8 +72,10 @@ void CvStepSequencer::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         };
     const CvReading by = stretch.in(level);
     const CvReading shift = stretch.in(bias);
-    stretch.out(0, cv_levelled(value(now, here), by.from, shift.from, range_),
-                cv_levelled(value(end, there), by.to, shift.to, range_));
+    stretch.out(0, cv_levelled(value(now, here), by.from, shift.from, range_,
+                            CvMakes::both_ways),
+                cv_levelled(value(end, there), by.to, shift.to, range_,
+                            CvMakes::both_ways));
 }
 
 void CvStepSequencer::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME

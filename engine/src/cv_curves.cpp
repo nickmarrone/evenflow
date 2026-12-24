@@ -273,8 +273,10 @@ void CvClipModulation::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     const CvReading by = stretch.in(level);
     const CvReading shift = stretch.in(bias);
-    stretch.out(0, cv_levelled(ends.from, by.from, shift.from, range_),
-                cv_levelled(ends.to, by.to, shift.to, range_));
+    stretch.out(0, cv_levelled(ends.from, by.from, shift.from, range_,
+                            CvMakes::both_ways),
+                cv_levelled(ends.to, by.to, shift.to, range_,
+                            CvMakes::both_ways));
 }
 
 void CvClipModulation::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME

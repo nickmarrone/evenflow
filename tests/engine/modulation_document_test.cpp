@@ -1228,7 +1228,7 @@ TEST_CASE("A Modulator moved to another owner keeps its Amounts", "[engine][MOD-
 
 TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped to them goes with "
           "them",
-          "[engine][cv][document][TOOL-1][TOOL-4][TOOL-8][TOOL-9]")
+          "[engine][cv][document][TOOL-1][TOOL-4][TOOL-43][TOOL-8][TOOL-9]")
 {
     const evenflow::test::TempFolder folder;
     Project project(folder.path(), 0);
@@ -1252,8 +1252,17 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     (void)project.add_offset(lfo, second, 1.0);
     (void)project.add_offset(ModuleOutput(id, 2), MainVolumeDestination{}, 0.5);
     const AmountId mix = project.add_offset(ModuleOutput(id, 0), MainVolumeDestination{}, 0.5);
+    // The range of each output (TOOL-43).
+    CHECK(project.goes_one_way(ModuleOutput(id, 2)) == false);
+    project.set_output_range({id, 2}, OutputRange::up_8);
+    CHECK(project.goes_one_way(ModuleOutput(id, 2)));
+    CHECK(project.modulator(id).range(2) == CvRange{.low = 0.0, .high = 8.0});
+    CHECK(project.modulator(id).range(1) == cv_bipolar);
+    CHECK_THROWS_AS(project.set_output_range({id, 3}, OutputRange::up_8), std::out_of_range);
     const std::string document = project_document(project);
-    CHECK(project_document(read_project_document(document, folder.path())) == document);
+    const Project read = read_project_document(document, folder.path());
+    CHECK(project_document(read) == document);
+    CHECK(read.modulator(id) == project.modulator(id));
 
     // Without the second channel what was mapped to and from it is gone.
     changed.kind = Attenuverter{};

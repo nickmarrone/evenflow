@@ -113,11 +113,11 @@ TEST_CASE("A random Modulator's Character, rate, Glide and Step Size are set",
     CHECK(rig.random().settings().step_size == Approx(0.01));
     CHECK(rig.session.history().undo_name() == "Change Random Step Size");
 
-    // Its settings can be mapped from another Modulator, but not from itself.
+    // Its settings can be mapped from another Modulator, and from itself (TOOL-5).
     REQUIRE(rig.modulation.add_lfo(rig.target()).empty());
     const auto lfo = rig.modulation.view().lfos.at(0).id;
     rig.modulation.start_mapping(ModulationSource{id});
-    CHECK_FALSE(rig.modulation.click_setting(id, RandomSetting::glide).empty());
+    REQUIRE(rig.modulation.click_setting(id, RandomSetting::glide).empty());
     rig.modulation.start_mapping(ModulationSource{lfo});
     REQUIRE(rig.modulation.click_setting(id, RandomSetting::glide).empty());
     CHECK(rig.random().modulation[1].modulated);

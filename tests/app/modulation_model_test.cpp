@@ -898,8 +898,7 @@ TEST_CASE("A Source is mapped straight to a Destination, and the mapping taken t
     CHECK(rig.amounts().at(0).maximum == Approx(0.0).margin(0.02));
 
     // What cannot be mapped cannot be moved there either.
-    const evenflow::engine::ModulatorSettingDestination own{
-        lfo, ModulationModel::setting_index(LfoSetting::shape)};
+    const evenflow::engine::AmountDestination own{amount}; // a Range has no strength
     CHECK_FALSE(rig.modulation.refusal(lfo, own).empty());
     CHECK_FALSE(rig.modulation.map(lfo, own).empty());
     CHECK_FALSE(rig.modulation.move_amount(amount, own).empty());
@@ -1531,4 +1530,26 @@ TEST_CASE("Mapping from a voice that has gone stops", "[app][CV-17][MOD-10]")
     CHECK(rig.modulation.click_track_volume(rig.id(rig.first))
           == "That voice is no longer in the Project.");
     CHECK(rig.amounts().empty());
+}
+
+TEST_CASE("Mapped into a module an output is at 100 %, and one of several is told by its name",
+          "[app][cv][TOOL-2][TOOL-4][TOOL-5]")
+{
+    Rig rig;
+    const auto target = rig.target(rig.first);
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const auto lfo = rig.modulation.view().lfos.at(0).id;
+    const auto module =
+        rig.session.project().add_attenuverter(target.owner());
+    const evenflow::engine::ModulatorSettingDestination input{
+        module, evenflow::engine::AttenuverterSetting::input};
+    REQUIRE(rig.modulation.map(lfo, input).empty());
+    REQUIRE(rig.modulation.map(module, input).empty()); // it may feed itself
+    REQUIRE(rig.session.project().amounts().size() == 2);
+    for (const auto& amount : rig.session.project().amounts()) {
+        CHECK(amount.strength == 1.0);
+    }
+    const std::string mix = rig.modulation.name_of(module);
+    CHECK(mix.ends_with("ATT 1 Mix"));
+    CHECK(rig.modulation.name_of(evenflow::engine::ModuleOutput(module, 1)).ends_with("ATT 1 Out 1"));
 }

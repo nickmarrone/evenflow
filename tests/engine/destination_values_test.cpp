@@ -338,6 +338,35 @@ TEST_CASE("Through three modules a jump is on the same frame at a control that f
     CHECK(chained.run(20000) == straight.run(20000));
 }
 
+TEST_CASE("An output goes over all of the range that is chosen for it, and a control over all of "
+          "its way",
+          "[engine][cv][TOOL-43][TOOL-44][MOD-20]")
+{
+    // The LFO goes from the lowest to the highest volt of the range.
+    Modulator modulator = lfo(1, 50.0);
+    const OutputRange chosen = GENERATE(OutputRange::usual, OutputRange::up_5, OutputRange::up_8,
+                                        OutputRange::up_10, OutputRange::either_10);
+    modulator.outputs = {{.range = chosen}};
+    const CvRange range = modulator.range();
+    CAPTURE(range.low, range.high);
+    const auto volts = [&](std::size_t n) {
+        return range.low + 0.5 * (sine(50.0, n) + 1.0) * (range.high - range.low);
+    };
+    One one(ten, 0.0, {modulator}, {offset(1, 1, 0.5)});
+    const std::vector<double> values = one.run(2000);
+    // Into a module it goes in volts, whatever the range is: here a tenth of them.
+    One other(ten, 0.0,
+              {modulator,
+               {.id = ModulatorId{2}, .kind = Attenuverter{.channels = {{.level = 0.1}}}}},
+              {into_input(1, ModulatorId{1}, 2, 0), offset(2, 2, 0.5)});
+    const std::vector<double> through = other.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(5.0 * volts(n) / range.high).margin(1e-3));
+        REQUIRE(through[n] == Approx(0.1 * volts(n)).margin(1e-3));
+    }
+}
+
 TEST_CASE("CV stops at the limit of the Project", "[engine][cv][TOOL-42]")
 {
     // Two of them at full, by octaves: 10 V, but for the limit of each output, which does

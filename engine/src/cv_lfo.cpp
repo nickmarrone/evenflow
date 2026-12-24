@@ -92,8 +92,10 @@ void CvLfo::put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_RE
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     const CvReading at = stretch.in(level);
     const CvReading by = stretch.in(bias);
-    stretch.out(0, cv_levelled(ends.from, at.from, by.from, range_),
-                cv_levelled(ends.to, at.to, by.to, range_));
+    stretch.out(0, cv_levelled(ends.from, at.from, by.from, range_,
+                            CvMakes::both_ways),
+                cv_levelled(ends.to, at.to, by.to, range_,
+                            CvMakes::both_ways));
 }
 
 void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME

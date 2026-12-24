@@ -7,6 +7,7 @@
 
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/colour.hpp>
+#include <evenflow/engine/cv_range.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
@@ -21,6 +22,7 @@
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -97,6 +99,19 @@ struct Modulator {
     // Only where there are notes: anywhere but on a MIDI Track or a Stack inside one, and
     // for a follower, it does nothing (Project::per_voice()).
     bool per_voice = false;
+    // The range of each output (TOOL-43). Those after the last here have the usual one.
+    struct Output {
+        OutputRange range = OutputRange::usual;
+
+        template <typename Self, typename Settings>
+        static void describe(Self& output, Settings& settings)
+        {
+            settings.word("range", output.range, output_range_words);
+        }
+
+        friend bool operator==(const Output&, const Output&) = default;
+    };
+    std::vector<Output> outputs{};
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
@@ -152,11 +167,14 @@ struct Modulator {
         return std::holds_alternative<ClipModulation>(kind);
     }
 
-    // Whether its output is from 0 to 1 rather than from -1 to +1 (MOD-20): an
-    // envelope's is (ENV-1), and a follower's (FOL-1).
-    [[nodiscard]] constexpr bool unipolar() const noexcept
+    // Of one of its outputs: 0 to 10 V for an envelope and a follower, unless the user has
+    // chosen another, and -5 to +5 V for all others.
+    [[nodiscard]] constexpr CvRange range(std::size_t output = 0) const noexcept
     {
-        return std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind);
+        const bool one_way =
+            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind);
+        return range_for(output < outputs.size() ? outputs[output].range : OutputRange::usual,
+                         one_way ? cv_unipolar : cv_bipolar);
     }
 
     friend bool operator==(const Modulator&, const Modulator&) = default;

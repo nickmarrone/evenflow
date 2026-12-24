@@ -580,6 +580,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         }
         SettingWriter writer(entry);
         Modulator::describe(modulator, writer);
+        if (!modulator.outputs.empty()) {
+            writer.each("outputs", modulator.outputs, modulator.outputs.size());
+        }
         if (const Lfo* const lfo = modulator.lfo()) {
             Lfo::describe(*lfo, writer);
         }
@@ -2465,6 +2468,9 @@ private:
                 std::decay_t<decltype(settings)>::describe(settings, reader);
             },
             modulator.kind);
+        if (value.find("outputs") != nullptr) {
+            reader.each("outputs", modulator.outputs, output_count(modulator.kind));
+        }
         reader.word("trigger", modulator.trigger.kind, trigger_kind_words);
         if (value.find("trigger_track") != nullptr) {
             modulator.trigger.track = TrackId{whole_number(value, "trigger_track")};
