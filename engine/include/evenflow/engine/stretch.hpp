@@ -5,6 +5,7 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
+#include <evenflow/engine/transients.hpp>
 
 #include <array>
 #include <cstddef>
@@ -40,6 +41,25 @@ struct Anchor {
     friend constexpr bool operator==(const Anchor&, const Anchor&) noexcept = default;
 };
 
+// Where the tempo of a clip's audio comes from (AUD-54).
+enum class TempoFrom : std::uint8_t {
+    unknown,    // a clip from before this was kept
+    file,       // what the file says itself
+    loop,       // the file is a clean loop of so many bars
+    transients, // they tell it
+    length,     // the bars whose tempo is nearest to the Project's
+    recording,  // it was recorded at it
+    user,
+};
+inline constexpr std::array<SettingWord<TempoFrom>, 7> tempo_from_words{
+    {{TempoFrom::unknown, "unknown"},
+     {TempoFrom::file, "file"},
+     {TempoFrom::loop, "loop"},
+     {TempoFrom::transients, "transients"},
+     {TempoFrom::length, "length"},
+     {TempoFrom::recording, "recording"},
+     {TempoFrom::user, "user"}}};
+
 // The most bars a clip is guessed to hold (AUD-20).
 inline constexpr int max_guessed_bars = 16;
 
@@ -49,7 +69,20 @@ struct FittedAnchors {
     // The tempo the file is read to have: the bar count's, or, for a file
     // longer than 16 bars, the Project's.
     Tempo source_tempo;
+    TempoFrom from = TempoFrom::length;
+    bool sure = true;
 };
+
+// Fits a file by its transients (AUD-54, AUD-56): as a clean loop of 1, 2, 4, 8 or 16 bars that
+// they fit, the one whose tempo is nearest to `project_tempo`; otherwise by the tempo that they
+// tell, with an Anchor at the first downbeat of the file and one at its last beat. Nothing if
+// they tell none. `sure` is false if what they tell does not hold all along; it is then only
+// for saying so.
+// `heard`: how much of the file, from its start, they are of.
+[[nodiscard]] std::optional<FittedAnchors>
+fit_anchors_from_transients(std::span<const Transient> transients, std::size_t heard,
+                            std::size_t frames, std::uint32_t sample_rate, Tempo project_tempo,
+                            const TimeSignature& signature);
 
 // Fits a file of `frames` frames at `sample_rate` to the Project (AUD-20):
 // assuming a clean loop of 1, 2, 4, 8 or 16 bars of `signature`, takes the bar

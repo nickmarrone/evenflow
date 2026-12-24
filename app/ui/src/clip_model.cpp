@@ -21,6 +21,22 @@ namespace evenflow::app {
 
 namespace {
 
+std::string tempo_from_text(engine::TempoFrom from, bool sure)
+{
+    using enum engine::TempoFrom;
+    std::string text;
+    switch (from) {
+    case unknown: return {};
+    case file: text = "as its file says"; break;
+    case loop: text = "as a loop"; break;
+    case transients: text = "from its transients"; break;
+    case length: text = "from its length"; break;
+    case recording: text = "as recorded"; break;
+    case user: text = "as set"; break;
+    }
+    return "Tempo: " + text + (sure ? "" : ", not sure");
+}
+
 using clip_region::Region;
 using engine::Tick;
 
@@ -395,6 +411,7 @@ ClipModel::View ClipModel::view() const
                      .text = clip_region::format_position(anchor.tick, anchor_signature)});
             }
             view.source_tempo = format_tempo(clip.implied_tempo());
+            view.tempo_from = tempo_from_text(clip.tempo_from, clip.tempo_sure);
             view.markers = {.start = at(region.start),
                             .end = at(region.end_or_limit()),
                             .loop_start = at(region.loop_begin()),
@@ -1354,6 +1371,30 @@ std::string ClipModel::double_source_tempo(const Target& target)
         const double bpm = implied_bpm_of(clip) * 2.0;
         return is_tempo(bpm) ? restretch(place, bpm) : std::string("That tempo is too fast.");
     });
+}
+
+std::string ClipModel::find_tempo_again(const Target& target)
+{
+    return edit_anchors(target, "Find Tempo Again",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            if (!session_.project().find_tempo_again(place.id())) {
+                                return "Its transients are still being looked for.";
+                            }
+                            return clip.tempo_sure ? "" : "Its transients do not agree on a tempo.";
+                        });
+}
+
+std::string ClipModel::follow_beats(const Target& target, Follow follow)
+{
+    return edit_anchors(target, "Follow the Beats",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            if (session_.project().follow_beats(place.id(), follow)) {
+                                return {};
+                            }
+                            return clip.found_transients && !clip.found_transients->complete()
+                                       ? "Its transients are still being looked for."
+                                       : "Its transients tell no beats that can be followed.";
+                        });
 }
 
 std::string ClipModel::set_downbeat(const Target& target, Tick tick)

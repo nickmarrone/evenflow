@@ -164,8 +164,13 @@ private:
 
 std::vector<Transient> find_transients(const AudioData& audio)
 {
+    return find_transients(audio, audio.frames());
+}
+
+std::vector<Transient> find_transients(const AudioData& audio, std::size_t frames)
+{
     const std::size_t channels = audio.channel_count();
-    const std::size_t frames = audio.frames();
+    frames = std::min(frames, audio.frames());
     const double rate = audio.sample_rate();
     std::vector<std::array<Split, crossovers.size()>> splits(
         channels, {Split(crossovers[0], rate), Split(crossovers[1], rate),

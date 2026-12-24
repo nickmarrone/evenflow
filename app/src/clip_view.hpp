@@ -206,6 +206,9 @@ private:
     // The menu of the waveform at `position` (0 to 1) of the file, with the
     // Anchor `at` under the pointer, if any.
     // `anchor` and `transient`: those that are there.
+    // The commands that find its tempo (AUD-57, AUD-58).
+    void add_tempo_items(juce::PopupMenu& menu);
+    [[nodiscard]] juce::Rectangle<int> tempo_from_area() const;
     void show_wave_menu(double position, std::optional<std::size_t> anchor,
                         std::optional<std::size_t> transient);
     void show_menu(juce::PopupMenu& menu, juce::Component& under);

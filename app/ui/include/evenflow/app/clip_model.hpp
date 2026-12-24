@@ -133,6 +133,9 @@ public:
         };
         std::vector<Anchor> anchors;
         std::string source_tempo;
+        // How that was found, in words, and whether it is sure (AUD-54); empty if that is not
+        // known, and without a tempo.
+        std::string tempo_from;
         // Its transients that count (AUD-51), in order, and how weak one may be to (AUD-53).
         struct Transient {
             std::size_t frame = 0;
@@ -289,6 +292,11 @@ public:
     std::string set_source_tempo(const Target& target, const std::string& text);
     std::string halve_source_tempo(const Target& target);
     std::string double_source_tempo(const Target& target);
+    // Fits it as an import does, with what its transients tell now (AUD-58).
+    std::string find_tempo_again(const Target& target);
+    // Sets an Anchor on every bar or beat that its transients tell (AUD-57).
+    using Follow = engine::Project::Follow;
+    std::string follow_beats(const Target& target, Follow follow);
     // Makes `tick` the clip's start: what is before it is no longer part of
     // the clip, and the region moves with the audio (AUD-24).
     std::string set_downbeat(const Target& target, engine::Tick tick);

@@ -555,6 +555,8 @@ TEST_CASE("Transients are shown over the waveform, and added, dragged and delete
     app.wait_for(transient(4));
     app.save_picture("clip-transients");
     app.wait_value(transient(3), "50.0 %");
+    const Path from = in_clip("Tempo from");
+    app.wait_value(from, "Tempo: as a loop");
     const Path sensitivity = in_clip("slider:Sensitivity");
     CHECK(app.value(sensitivity) == "50 %");
     app.set(sensitivity, "0");
@@ -581,3 +583,19 @@ TEST_CASE("Transients are shown over the waveform, and added, dragged and delete
     app.pick({"Delete transient"});
     app.wait_gone(transient(5));
 }
+
+TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AUD-57][AUD-58]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    const Path from = in_clip("Tempo from");
+    app.wait_value(from, "Tempo: as a loop");
+    app.click(in_clip("button:Halve the tempo"));
+    app.wait_value(from, "Tempo: as set");
+    app.click(in_clip("Fit to bars"));
+    app.pick({"Find the tempo again"});
+    app.wait_value(from, "Tempo: as a loop");
+    app.wait_value(in_clip("editor:Source tempo"), "120.00");
+}
+

@@ -28,6 +28,7 @@ add_library(evenflow_engine
     src/sound_memory.cpp
     src/sound_takes.cpp
     src/media_copies.cpp
+    src/beats.cpp
     src/transients.cpp
     src/unused_media.cpp
     src/disk_sound.cpp

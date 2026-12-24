@@ -257,6 +257,11 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("detune_cents", Value::number(clip.detune_cents));
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
+    if (clip.tempo_from != TempoFrom::unknown) { // how it was found (AUD-54)
+        value.add("tempo_from",
+                  Value::string(std::string(word_for(clip.tempo_from, tempo_from_words))));
+        value.add("tempo_sure", Value::boolean(clip.tempo_sure));
+    }
     add_anchors(value, clip.anchors);
     if (!clip.gaps.empty()) { // where the device lost some (REC-32)
         Value& gaps = value.add("gaps", Value::array());
@@ -2972,6 +2977,14 @@ private:
             invalid(member(value, "source_tempo"), "the source tempo must be from 20 to 999 BPM");
         }
         clip.source_tempo = Tempo::from_bpm(bpm);
+        if (value.find("tempo_from") != nullptr) {
+            const auto from = value_for(text(value, "tempo_from"), tempo_from_words);
+            if (!from) {
+                invalid(member(value, "tempo_from"), "\"tempo_from\" is none that there is");
+            }
+            clip.tempo_from = *from;
+            clip.tempo_sure = boolean(value, "tempo_sure");
+        }
         clip.anchors = anchors(value);
         clip.start_tick = tick(value, "start_tick");
         clip.end_tick = optional_tick(value, "end_tick");

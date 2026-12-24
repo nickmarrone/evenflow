@@ -1253,3 +1253,22 @@ TEST_CASE("Transients are added, dragged and deleted in the Clip tab", "[app][AU
     CHECK_FALSE(rig.clips.move_transient(target, 1, 0.1).empty());
     CHECK_FALSE(rig.clips.add_transient(rig.select_midi(), 0.5).empty());
 }
+
+TEST_CASE("The Clip tab says where a clip's tempo comes from, and finds it again",
+          "[app][AUD-54][AUD-57][AUD-58]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.view().tempo_from == "Tempo: from its length");
+    CHECK(rig.clips.halve_source_tempo(target).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    CHECK(rig.clips.find_tempo_again(target).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: from its length");
+    CHECK(rig.clips.view().source_tempo == "120.00");
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    // A level tone has no beats.
+    CHECK_FALSE(rig.clips.follow_beats(target, ClipModel::Follow::bars).empty());
+    CHECK(rig.clips.view().tempo_from == "Tempo: as set");
+    CHECK_FALSE(rig.clips.follow_beats(rig.select_midi(), ClipModel::Follow::bars).empty());
+}

@@ -109,33 +109,58 @@ struct Pattern {
     double by_hand_ms = 0; // how far hits stray
     double room = 0.0;
     double under = 0.0; // the level of a bass and a pad
+    int steps_a_beat = 4;
+    int steps_a_bar = 16;
+    double before = 0.0;             // seconds of silence before it
+    std::pair<int, int> without{};   // bars without drums, from and up to
+    double to_bpm = 0.0;             // where the tempo goes, if anywhere
 };
 
 DrumLoop play(const Pattern& pattern, std::uint32_t rate, int bars, std::uint32_t seed)
 {
     Chance chance(seed);
-    const double step = 60.0 / pattern.bpm / 4.0 * rate;
-    const auto length = static_cast<std::size_t>(std::llround(step * 16 * bars));
+    const double step = 60.0 / pattern.bpm / pattern.steps_a_beat * rate;
+    const int steps = pattern.steps_a_bar * bars;
+    // Where each step is.
+    std::vector<double> times{pattern.before * rate};
+    for (int at = 0; at < steps; ++at) {
+        const double way = static_cast<double>(at) / steps;
+        const double bpm = pattern.to_bpm > 0.0
+                               ? pattern.bpm + way * (pattern.to_bpm - pattern.bpm)
+                               : pattern.bpm;
+        times.push_back(times.back() + step * pattern.bpm / bpm);
+    }
+    const auto length = static_cast<std::size_t>(std::llround(times.back()));
     DrumLoop loop{.name = pattern.name, .sample_rate = rate, .channels = {}, .hits = {},
                   .bpm = pattern.bpm};
     std::vector<double> left(length);
     std::vector<double> right(length);
     std::vector<DrumHit> all;
-    for (int at = 0; at < 16 * bars; ++at) {
+    for (int at = 0; at < steps; ++at) {
+        const auto start = times[static_cast<std::size_t>(at)];
+        if (at % pattern.steps_a_beat == 0) {
+            loop.beats.push_back(start);
+        }
+        const int bar = at / pattern.steps_a_bar;
+        if (bar >= pattern.without.first && bar < pattern.without.second) {
+            continue;
+        }
         const double late = at % 2 == 1 ? pattern.swing * step : 0.0;
         for (std::size_t part = 0; part < pattern.parts.size(); ++part) {
-            const char loud = pattern.parts[part].steps[static_cast<std::size_t>(at % 16)];
+            const char loud = pattern.parts[part].steps[static_cast<std::size_t>(at % pattern.steps_a_bar)];
             if (loud == '.') {
                 continue;
             }
             const double db = -4.0 * ('9' - loud) + chance.next();
             const double stray = pattern.by_hand_ms * 0.001 * rate * chance.next();
             const auto frame = static_cast<std::size_t>(
-                std::max(0.0, std::round(at * step + late + stray)));
+                std::max(0.0, std::round(start + late + stray)));
             const double level = 0.5 * std::pow(10.0, db / 20.0);
             // From the middle outwards, one part after the other.
             const double pan = 0.15 * static_cast<double>(part) * (part % 2 == 0 ? 1.0 : -1.0);
-            std::vector<double> hit(length - std::min(frame, length));
+            // None sounds for longer than that.
+            std::vector<double> hit(std::min(length - std::min(frame, length),
+                                             static_cast<std::size_t>(0.6 * rate)));
             strike(hit, 0, pattern.parts[part].drum, level, rate, chance);
             for (std::size_t i = 0; i < hit.size(); ++i) {
                 left[frame + i] += (1.0 - pan) * hit[i];
@@ -194,12 +219,10 @@ DrumLoop play(const Pattern& pattern, std::uint32_t rate, int bars, std::uint32_
     return loop;
 }
 
-} // namespace
-
-std::vector<DrumLoop> drum_loops()
+std::vector<Pattern> usual_patterns()
 {
     using enum Drum;
-    const std::vector<Pattern> patterns{
+    return {
         {"four on the floor", 124.0,
          {{kick, "9...9...9...9..."}, {clap, "....8.......8..."}, {open_hat, "..7...7...7...7."},
           {closed_hat, "5.4.5.4.5.4.5.4."}}},
@@ -227,14 +250,87 @@ std::vector<DrumLoop> drum_loops()
         {"quiet hits between", 100.0,
          {{kick, "9.......9......."}, {snare, "..2.9.23..2.9.32"}, {closed_hat, "4...4...4...4..."}}},
     };
+}
+
+} // namespace
+
+std::vector<DrumLoop> drum_loops()
+{
     std::vector<DrumLoop> loops;
     std::uint32_t seed = 1;
-    for (const Pattern& pattern : patterns) {
+    for (const Pattern& pattern : usual_patterns()) {
         for (const std::uint32_t rate : {44'100U, 48'000U, 96'000U}) {
             loops.push_back(play(pattern, rate, rate == 48'000U ? 8 : 4, ++seed));
         }
     }
     return loops;
+}
+
+std::vector<DrumLoop> pieces()
+{
+    using enum Drum;
+    std::vector<Pattern> patterns = usual_patterns();
+    const std::vector<double> tempos{123.37, 91.5, 172.03, 71.29, 108.6, 95.55, 128.0, 101.11,
+                                     84.72};
+    for (std::size_t n = 0; n < patterns.size(); ++n) {
+        patterns[n].bpm = tempos[n];
+    }
+    // The same at other tempos, not as neat.
+    for (std::size_t n = 0; n < tempos.size(); ++n) {
+        Pattern other = patterns[n];
+        other.name += ", otherwise";
+        other.bpm = tempos[(n + 4) % tempos.size()] * 1.031;
+        other.by_hand_ms = 6.0;
+        other.before = n % 2 == 0 ? 1.37 : 0.0;
+        if (n % 3 == 0) {
+            other.without = {0, 4};
+        } else if (n % 3 == 1) {
+            other.without = {6, 10};
+        }
+        patterns.push_back(other);
+    }
+    patterns.push_back({.name = "waltz",
+                        .bpm = 142.8,
+                        .parts = {{kick, "9..........."}, {snare, "....7...7..."},
+                                  {closed_hat, "6.5.6.5.6.5."}},
+                        .steps_a_bar = 12});
+    patterns.push_back({.name = "shuffle",
+                        .bpm = 117.3,
+                        .parts = {{kick, "9.....9.7..."}, {snare, "...9.....9.."},
+                                  {closed_hat, "7.57.57.57.5"}},
+                        .by_hand_ms = 4.0,
+                        .steps_a_beat = 3,
+                        .steps_a_bar = 12});
+    patterns.push_back({.name = "half as fast",
+                        .bpm = 139.9,
+                        .parts = {{kick, "9.....7........."}, {snare, "........9......."},
+                                  {closed_hat, "7...5...7...5..."}}});
+    patterns.push_back({.name = "off the beat",
+                        .bpm = 76.4,
+                        .parts = {{kick, "........9......."}, {rim, "..7...7...7...7."},
+                                  {closed_hat, "6.5.6.5.6.5.6.5."}},
+                        .by_hand_ms = 3.0});
+    std::vector<DrumLoop> all;
+    std::uint32_t seed = 100;
+    for (const Pattern& pattern : patterns) {
+        const double bar = 60.0 / pattern.bpm * pattern.steps_a_bar / pattern.steps_a_beat;
+        const int bars = static_cast<int>(std::ceil(32.0 / bar));
+        ++seed;
+        all.push_back(play(pattern, seed % 2 == 0 ? 44'100 : 48'000, bars, seed));
+    }
+    return all;
+}
+
+DrumLoop drummer(double from_bpm, double to_bpm, int bars)
+{
+    using enum Drum;
+    return play({.name = "drummer",
+                 .bpm = from_bpm,
+                 .parts = {{kick, "9.....7.9......."}, {snare, "....9..3....9..."},
+                           {closed_hat, "7.5.7.5.7.5.7.5."}},
+                 .by_hand_ms = 4.0,
+                 .to_bpm = to_bpm},
+                48'000, bars, 77);
 }
 
 } // namespace evenflow::test

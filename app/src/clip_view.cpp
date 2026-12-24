@@ -841,6 +841,9 @@ void ClipView::refresh()
     }
     const bool layout = other || view.midi != view_.midi
                         || view.on_timeline.has_value() != view_.on_timeline.has_value();
+    if (view.tempo_from != view_.tempo_from) {
+        repaint();
+    }
     view_ = std::move(view);
 
     const bool shown = view_.shown;
@@ -1239,6 +1242,10 @@ void ClipView::paint(juce::Graphics& g)
             g.drawText(chosen_text(), chosen_area(), juce::Justification::centredLeft, true);
             g.drawText("Transients", sensitivity_.getBounds().withX(waveform_.getX()).withWidth(transients_width),
                        juce::Justification::centredLeft, true);
+            g.setFont(parts::font(look::usual_text));
+            g.setColour(parts::to_juce(look::muted));
+            g.drawText(juce::String(view_.tempo_from), tempo_from_area(),
+                       juce::Justification::centredRight, true);
         }
     }
     if (!message_.empty()) {
@@ -1246,6 +1253,13 @@ void ClipView::paint(juce::Graphics& g)
         g.setColour(parts::to_juce(look::warning));
         g.drawFittedText(juce::String(message_), message_area(), juce::Justification::centredLeft, 2);
     }
+}
+
+juce::Rectangle<int> ClipView::tempo_from_area() const
+{
+    return sensitivity_.getBounds()
+        .withLeft(sensitivity_.getRight() + gap)
+        .withRight(waveform_.getRight());
 }
 
 juce::Rectangle<int> ClipView::chosen_area() const
@@ -1273,6 +1287,12 @@ std::vector<PaintedPart> ClipView::painted_parts() const
     if (!view_.midi && !view_.offline) {
         told.push_back(
             {.role = "text", .name = "Place chosen", .value = chosen_text(), .bounds = chosen_area()});
+        if (!view_.tempo_from.empty()) {
+            told.push_back({.role = "text",
+                            .name = "Tempo from",
+                            .value = juce::String(view_.tempo_from),
+                            .bounds = tempo_from_area()});
+        }
     }
     if (!message_.empty()) {
         told.push_back({.role = "text",
@@ -1312,6 +1332,27 @@ void ClipView::show_colours()
     show_menu(menu, colour_);
 }
 
+void ClipView::add_tempo_items(juce::PopupMenu& menu)
+{
+    juce::Component::SafePointer<ClipView> self(this);
+    const auto target = view_.target;
+    menu.addItem("Find the tempo again", true, false, [self, target] {
+        if (self != nullptr) {
+            self->done(self->model_.find_tempo_again(target));
+        }
+    });
+    juce::PopupMenu follow;
+    for (const auto& [name, how] : {std::pair{"An Anchor on every bar", ClipModel::Follow::bars},
+                                    {"An Anchor on every beat", ClipModel::Follow::beats}}) {
+        follow.addItem(name, true, false, [self, target, how] {
+            if (self != nullptr) {
+                self->done(self->model_.follow_beats(target, how));
+            }
+        });
+    }
+    menu.addSubMenu("Follow the beats", follow);
+}
+
 void ClipView::show_fits()
 {
     juce::Component::SafePointer<ClipView> self(this);
@@ -1324,6 +1365,8 @@ void ClipView::show_fits()
                          }
                      });
     }
+    menu.addSeparator();
+    add_tempo_items(menu);
     show_menu(menu, fit_);
 }
 
@@ -1385,6 +1428,7 @@ void ClipView::show_wave_menu(double position, std::optional<std::size_t> anchor
                      });
     }
     menu.addSubMenu("Fit to", fits);
+    add_tempo_items(menu);
     show_menu(menu, waveform_);
 }
 
