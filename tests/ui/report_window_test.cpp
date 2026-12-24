@@ -65,7 +65,8 @@ TEST_CASE("The report of a crash is offered at the next start and saved", "[ui][
     const std::string shown = app.value(text);
     INFO(shown);
     CHECK_THAT(shown, ContainsSubstring("SIGSEGV"));
-    CHECK_THAT(shown, ContainsSubstring("main")); // a function of the app, by its name
+    // A function of the app, by its name. Struck deep in painting, it does not get to main().
+    CHECK_THAT(shown, ContainsSubstring("main") || ContainsSubstring("evenflow::app::"));
     CHECK_THAT(shown, ContainsSubstring("Mute"));
     CHECK_THAT(shown, ContainsSubstring("End of the report"));
     CHECK_THAT(shown, !ContainsSubstring(app.home().string()));
