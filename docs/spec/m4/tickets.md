@@ -1,6 +1,6 @@
 # Tickets for milestone 4
 
-A split into pull requests, in the order to do them. Each names its issue. T35 to T44 and T49 to T51, CV, share one that waits: the user settled the model on 2026-12-24 ([Q18](open-points.md#q18)) and has yet to approve this text. The user settled the [open points](open-points.md) on 2026-12-23, except whether CV gets a tab of its own ([Q17](open-points.md#q17)), which touches T41.
+A split into pull requests, in the order to do them. Each names its issue. T35 to T44 and T49 to T51, CV, share one: the user settled the model on 2026-12-24 ([Q18](open-points.md#q18)) and approved the text of [CV](11-cv-tools.md). The user settled the [open points](open-points.md) on 2026-12-23, and the last of them on 2026-12-24.
 
 Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV modules are there. T16 and T17, T18, T21, T24 to T28, T32 to T34, and T35 to T44 with T49 to T51, can be moved.
 

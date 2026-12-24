@@ -1,6 +1,6 @@
 # Open points of milestone 4
 
-Settled by the user on 2026-12-23, each as recommended, except [Q16](#q16) and [Q17](#q17), which came up with the answers; Q17 is open. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
+Settled by the user on 2026-12-23, each as recommended; [Q16](#q16) to [Q18](#q18), which came up with the answers, on 2026-12-24. Each keeps the choices there were, since they say why. What is only marked *(proposed)* in the files was not asked; it can be changed once it can be used.
 
 ### Q1
 
@@ -164,7 +164,7 @@ Sound from a modular that Evenflow itself plays is placed where it belongs in an
 - *Yes, a CV tab:* the Chain is the audio's path, and the CV tab shows the modules and what they drive as a patch, with cables, the way a rack does. There is one more tab. The *CV level* and the clock can still stand in the Chain, but a Hardware CV out can also be patched there directly.
 - *In the Source tab and Patch view only:* no new place, but a patch of five modules is then never in sight as a whole.
 
-**Recommendation:** yes, a CV tab. The drawings (T2) show it before anything is built.
+**Decided:** yes, a CV tab, on 2026-12-24 ([TOOL-32](11-cv-tools.md)). It is drawn, and approved, before it is built.
 
 ### Q18
 

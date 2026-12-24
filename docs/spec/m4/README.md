@@ -1,6 +1,6 @@
 # Milestone 4: recording
 
-Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). One point is open, whether CV gets a tab of its own ([Q17](open-points.md#q17)). Values marked *(proposed)* are starting points and may still change once they can be used.
+Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md), [the new look](../look/README.md) and [milestone 3](../m3/README.md), whose rules stay as they are except where a file here says otherwise.
 
