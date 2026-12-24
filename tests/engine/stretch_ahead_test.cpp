@@ -313,11 +313,11 @@ TEST_CASE("Two clips are got ready side by side and each starts at once", "[engi
         for (std::size_t n = lead; n > 0; --n) {
             block(n, n);
         }
-        CHECK((player.prepared(1 - first).audio != nullptr) == both);
+        CHECK((player.prepared(1 - first) != ClipId{}) == both);
         const int before = pushes;
         player.start(rig.clips[first].id, audio(first), fade_frames);
-        CHECK(player.prepared(first).audio == nullptr);
-        CHECK((player.prepared(1 - first).audio != nullptr) == both); // still ready
+        CHECK(player.prepared(first) == ClipId{});
+        CHECK((player.prepared(1 - first) != ClipId{}) == both); // still ready
         block(0, 0);
         CHECK(pushes - before <= 2);
         for (std::size_t n = 0; n < 50; ++n) {

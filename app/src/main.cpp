@@ -1458,7 +1458,9 @@ public:
                                             &preferences_trouble)
                            .value_or(AppPreferences{});
         session_ = std::make_unique<ProjectSession>(
-            engine_, path_of(scratch_folder_), engine::MediaServices{}, ProjectSession::Clock{},
+            engine_, path_of(scratch_folder_),
+            engine::MediaServices{.from_disk = {.reader = std::make_shared<engine::DiskReader>()}},
+            ProjectSession::Clock{},
             preferences_.default_launch_quantization);
         session_->set_round_trip([this](const std::vector<std::uint32_t>& inputs) {
             return audio_.round_trip_frames(inputs);
@@ -2332,6 +2334,7 @@ private:
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         session_->set_selects_next_scene(preferences_.select_next_scene);
         session_->set_kept_minutes(preferences_.kept_minutes);
+        session_->set_from_disk_if_longer_than(preferences_.from_disk_if_longer_than);
         session_->set_automation_follows(preferences_.automation_follows_clips);
         if (main_view() != nullptr) {
             main_view()->follow_choices();

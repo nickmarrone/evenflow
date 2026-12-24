@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/engine.hpp>
 
+#include <evenflow/engine/audio_file.hpp>
+
 #include <evenflow/engine/reverse.hpp>
 
 #include <evenflow/engine/resample.hpp>
@@ -48,6 +50,12 @@ Engine::Engine(PerformanceMonitor::Clock clock)
 {
 }
 
+// What is held of a clip, and the sound that it is of.
+struct HeldStart {
+    std::shared_ptr<const AudioData> audio;
+    std::unique_ptr<const HeldSpans> held; // goes first
+};
+
 Engine::~Engine() = default;
 
 void Engine::prepare(const AudioFormat& format)
@@ -83,6 +91,7 @@ void Engine::prepare(const AudioFormat& format)
     const auto new_rate = static_cast<std::uint32_t>(rate);
     const bool rate_changed = new_rate != device_rate_;
     device_rate_ = new_rate;
+    waits_for_disk_ = format.waits_for_disk;
     metronome_.prepare(static_cast<std::uint32_t>(rate));
     performance_.prepare(rate);
     fade_frames_ =
@@ -268,6 +277,9 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     graphs_.take_offered(fade_frames_);
     RenderGraph* const current = graphs_.playing();
+    if (current != nullptr) {
+        current->set_waits_for_disk(waits_for_disk_);
+    }
     const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
     if (silences) {
         transport_.stop_at_once();
@@ -433,6 +445,7 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     render();
     preparing_.left -= block.frames;
+    preparing_.disk_left -= block.frames;
     go_on_clearing();
 }
 
@@ -473,11 +486,18 @@ bool Engine::jump_is_ready() noexcept EVENFLOW_REALTIME
         return false;
     }
     RenderGraph* const graph = graphs_.playing();
-    return graph == nullptr || preparing_.left <= 0
-           || std::ranges::all_of(graph->tracks(), [](const TrackNode& track) noexcept
-                                                       EVENFLOW_REALTIME {
-                  return track.playing.player.is_prepared();
-              });
+    if (graph == nullptr) {
+        return true;
+    }
+    // A stretched clip that is not quite ready is made so when it starts, but the disk cannot
+    // be waited for then.
+    const bool late = preparing_.left <= 0;
+    const bool disk_late = preparing_.disk_left <= 0;
+    return std::ranges::all_of(graph->tracks(), [&](const TrackNode& track) noexcept
+                                                    EVENFLOW_REALTIME {
+        return (late || track.playing.player.is_prepared())
+               && (disk_late || track.playing.player.has_sound_there());
+    });
 }
 
 void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_REALTIME
@@ -520,6 +540,12 @@ void Engine::prepare_place(const TransportBlock& transport) noexcept EVENFLOW_RE
             });
         preparing_.left =
             std::min(static_cast<std::int64_t>(count) * frames_for_each, most_frames);
+        const bool from_disk =
+            std::ranges::any_of(graph.tracks(), [tick](const TrackNode& track) noexcept
+                                                    EVENFLOW_REALTIME {
+                return track.playing.player.plays_from_disk_at(tick, track.all_clips());
+            });
+        preparing_.disk_left = from_disk ? most_frames : 0;
     }
     preparing_.at = target;
     preparing_.tempo = tempo;
@@ -844,6 +870,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         };
         for (TrackNode& track : current->tracks()) {
             report(track.chain);
+            if (track.playing.player.take_lacking()) {
+                post_problem({ProblemKind::slow_disk, static_cast<std::uint32_t>(track.id), 0});
+            }
             for (SendNode& send : track.sends) {
                 if (send.take_broken()) {
                     post_problem({ProblemKind::broken_loop, static_cast<std::uint32_t>(track.id),
@@ -1287,6 +1316,50 @@ std::shared_ptr<StretcherPool> Engine::stretchers_for(TrackId track, const Pitch
         .pool;
 }
 
+void Engine::hold_starts(RenderGraph& graph)
+{
+    if (device_rate_ == 0) {
+        return;
+    }
+    constexpr double seconds = 2.0;
+    const Pace pace(TickRate(device_rate_, known_tempo_).ticks_per_sample());
+    const auto frames = static_cast<std::size_t>(seconds * device_rate_);
+    std::vector<std::shared_ptr<const HeldStart>> starts;
+    const auto hold = [&](const AudioClipNode& clip, const Into& into) {
+        const DiskSound& sound = *clip.audio->disk();
+        const FrameSpans spans = read_first(clip, into, frames, pace);
+        auto held = std::make_unique<const HeldSpans>(&sound, spans);
+        if (!*held) {
+            try {
+                for (const FrameSpan& span : spans) {
+                    sound.hold_now(span.first, span.end);
+                    // For the while until it is held for good; nobody lets go of it so soon.
+                    sound.release(span.first, span.end);
+                }
+                held = std::make_unique<const HeldSpans>(&sound, spans);
+            } catch (const AudioFileError&) {
+                return; // it is silent, and the sound knows why
+            }
+        }
+        starts.push_back(std::make_shared<const HeldStart>(clip.audio, std::move(held)));
+    };
+    const auto look_at = [&](const ClipNode& node) {
+        const auto* const clip = std::get_if<AudioClipNode>(&node.content);
+        if (clip == nullptr || clip->audio == nullptr || clip->audio->disk() == nullptr) {
+            return;
+        }
+        hold(*clip, {});
+        if (const StretchPlan* const plan = clip->settings.stretch; plan != nullptr && plan->loop) {
+            hold(*clip, {.ticks = plan->loop_start_tick - plan->start_tick});
+        }
+    };
+    for (const TrackNode& track : graph.tracks()) {
+        // Of the Timeline, what comes is known before (TimelineFollower::look_ahead()).
+        std::ranges::for_each(track.clips, look_at);
+    }
+    held_starts_ = std::move(starts); // what was held till now goes only then
+}
+
 void Engine::compile(const Project& project)
 {
     for (Converted& entry : converted_) {
@@ -1326,6 +1399,7 @@ void Engine::compile(const Project& project)
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
         hardware_outputs_, by_hand, hardware_inputs_, slots_);
     graph->reserve_block(left_.size(), device_block_frames_);
+    hold_starts(*graph);
     std::erase_if(armed_, [&](TrackId id) {
         const auto track = std::ranges::find(project.tracks(), id, &Track::id);
         return track == project.tracks().end() || !track->can_record();

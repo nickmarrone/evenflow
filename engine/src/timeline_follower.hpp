@@ -43,10 +43,16 @@ public:
                         const std::optional<LoopRange>& loop, std::size_t lead,
                         const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Whether there is something to get ready for that.
+    [[nodiscard]] static bool plays_from_disk(const TimelineRuns& runs, Tick at) noexcept
+        EVENFLOW_REALTIME;
     [[nodiscard]] static bool takes_time(const TimelineRuns& runs, Tick at) noexcept
         EVENFLOW_REALTIME;
 
 private:
+    // Asks for what comes from the disk in the next seconds, also after the return of a loop
+    // range (DSK-3, DSK-6).
+    static void ask_ahead(const TransportBlock& block, const TimelineRuns& runs) noexcept
+        EVENFLOW_REALTIME;
     // Has the right thing sound on the first frame that plays, if it began before that.
     void look_up(const TransportBlock& block, Tick now, std::size_t frame,
                  const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;

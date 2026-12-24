@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 namespace evenflow::engine {
 
@@ -199,9 +200,30 @@ public:
         return clips.timeline != nullptr && !launches_.has_track()
                && TimelineFollower::takes_time(*clips.timeline, tick);
     }
+    [[nodiscard]] bool plays_from_disk_at(Tick tick, const TrackClips& clips) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return clips.timeline != nullptr && !launches_.has_track()
+               && TimelineFollower::plays_from_disk(*clips.timeline, tick);
+    }
     [[nodiscard]] bool is_prepared() const noexcept
     {
         return sound_.is_ready(ClipPlayer::jump_place);
+    }
+    // Whether its sound has begun to lack what the disk did not bring in time (DSK-5) since this
+    // was last asked.
+    [[nodiscard]] bool take_lacking() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(told_lacking_, sound_.times_lacking()) != sound_.times_lacking();
+    }
+    void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
+    {
+        sound_.set_waits_for_disk(waits);
+    }
+    // Whether what it plays first there has come from the disk, if it is played from there.
+    [[nodiscard]] bool has_sound_there() const noexcept EVENFLOW_REALTIME
+    {
+        return sound_.has_sound(ClipPlayer::jump_place);
     }
     // Tells `tell` what the Track does in the block begun, for a recording (REC-2): with `anew`
     // also how it is as that begins.
@@ -333,6 +355,7 @@ private:
     ClipPlayer sound_;
     std::optional<Tick> goes_back_{}; // the tick that something is ready for
     bool had_grid_ = false;            // as the block began
+    std::uint32_t told_lacking_ = 0;   // take_lacking()
 };
 static_assert(std::is_trivially_copyable_v<TrackPlayer>);
 

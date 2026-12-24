@@ -19,7 +19,9 @@ OfflineRenderer::OfflineRenderer(AudioCallback& callback, const AudioFormat& for
     for (auto& channel : output_storage_) {
         outputs_.push_back(channel.data());
     }
-    callback_.prepare(format);
+    AudioFormat waits = format;
+    waits.waits_for_disk = true;
+    callback_.prepare(waits);
 }
 
 OfflineRenderer::~OfflineRenderer()

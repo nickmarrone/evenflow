@@ -26,6 +26,9 @@ struct AudioFormat {
     // with a sound card: what renders them then asks the system to go ahead of
     // everything else on the machine (RT-3). Not so for a render to a file.
     bool realtime = false;
+    // The blocks are no device's, which come in time: sound that is played from the disk is
+    // waited for, so that none is missing (DSK-8).
+    bool waits_for_disk = false;
 };
 
 // One block of audio as a device hands it to AudioCallback::process(). It owns

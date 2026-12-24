@@ -7,6 +7,7 @@
 #include <evenflow/app/unsaved_changes_guard.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/disk_sound.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -424,4 +425,47 @@ TEST_CASE("Changes given up are not offered again", "[app][PRJ-20][PRJ-21]")
     // If it stays open, as when another could not be opened, it is looked after again.
     minute();
     CHECK(ProjectSession::has_recovery(folder));
+}
+
+TEST_CASE("Long files are played from the disk, as the user has it, until they cannot be read",
+          "[app][DSK-1][DSK-7]")
+{
+    using namespace evenflow::engine;
+    TempFolder scratch;
+    TempFolder cache;
+    TempFolder sources;
+    Engine engine;
+    ProjectSession session{engine, scratch.path() / "Untitled",
+                           MediaServices{.cache = std::make_shared<DecodeCache>(cache.path()),
+                                         .from_disk = {.reader = std::make_shared<DiskReader>()}}};
+    const TrackId track = session.project().tracks()[0].id;
+    const auto import = [&](const char* name, float level) {
+        const auto file = sources.write(
+            name, float_wav_file(8'000, {std::vector<float>(11 * 8'000, level)}));
+        std::shared_ptr<const AudioData> audio;
+        (void)session.editor().edit("Import", [&] {
+            audio = session.editor().project().import_audio_clip(track, 0, file).audio;
+        });
+        return audio;
+    };
+    CHECK(import("a.wav", 0.1F)->disk() == nullptr); // up to a minute it is in memory
+    session.set_from_disk_if_longer_than(10);
+    const auto long_one = import("b.wav", 0.2F);
+    REQUIRE(long_one->disk() != nullptr);
+
+    // It is read from the Project's own copy, also after Save As: the file it came from can go.
+    std::filesystem::remove(sources.path() / "b.wav");
+    session.save_as(scratch.path() / "Kept");
+    session.let_go_of_unreadable();
+    CHECK(session.project().offline_media().empty());
+    // Another program cuts it short.
+    std::filesystem::resize_file(
+        session.project().folder() / session.project().tracks()[0].slots[0].clip.audio()->file, 100);
+    CHECK_THROWS_AS(long_one->disk()->hold_now(40'000, 40'001), AudioFileError);
+    session.let_go_of_unreadable();
+    REQUIRE(session.project().offline_media().size() == 1);
+    CHECK(session.project().offline_media()[0].fault.kind == MediaFault::Kind::unreadable);
+
+    session.set_from_disk_if_longer_than(0);
+    CHECK(import("c.wav", 0.3F)->disk() == nullptr);
 }

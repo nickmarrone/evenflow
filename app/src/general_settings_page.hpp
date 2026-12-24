@@ -34,6 +34,8 @@ private:
     juce::ComboBox stretch_;
     juce::Label imports_caption_{{}, "Imported files"};
     juce::ComboBox imports_;
+    juce::Label from_disk_caption_{{}, "Sound played from the disk"};
+    juce::ComboBox from_disk_;
     juce::Label next_scene_caption_{{}, "Launching the selected Scene"};
     juce::ComboBox next_scene_;
 };

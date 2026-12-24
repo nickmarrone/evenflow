@@ -86,6 +86,11 @@ public:
     // Keep what was played (REC-38), and how far back that reaches in every Project.
     [[nodiscard]] KeptModel& kept() noexcept { return *kept_; }
     [[nodiscard]] const KeptModel& kept() const noexcept { return *kept_; }
+    // Sound files longer than this many seconds are played from the disk, and with 0 none are
+    // (DSK-1): those that are opened from now on.
+    void set_from_disk_if_longer_than(int seconds);
+    // Has clips offline whose sound the disk does not give any more (DSK-7).
+    void let_go_of_unreadable();
     void set_kept_minutes(int minutes)
     {
         kept_minutes_ = minutes;

@@ -3261,16 +3261,30 @@ const AudioClip& Project::import_audio_clip(TrackId track, std::size_t scene,
     return *target.clip.audio();
 }
 
+namespace {
+
+// Of sound that is played from the disk: its file is now this one (SoundSource::read_from()).
+void read_from(const AudioData& audio, const std::filesystem::path& file)
+{
+    if (audio.disk() == nullptr) {
+        return;
+    }
+    const SoundSource* source = audio.disk()->source().get();
+    while (source->made_from() != nullptr) {
+        source = source->made_from();
+    }
+    source->read_from(file);
+}
+
+} // namespace
+
 AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tempo,
                               MediaStorage storage)
 {
     // The tempo the file states, if it is to be fitted (AUD-20).
     const FileTempo tempo_metadata = fit_to_tempo ? read_file_tempo(file) : FileTempo{};
     // Read first, so a file that is not audio is never copied in.
-    if (!services_.cache) {
-        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
-    }
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = sound_opener()(file);
     std::filesystem::path stored = storage == MediaStorage::reference
                                        ? reference_in_place(file)
                                        : copy_into_project(file, folder_);
@@ -3279,7 +3293,9 @@ AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tem
         audio = shared->audio;
         overview = shared->overview;
     } else {
-        overview = start_overview(stored.is_absolute() ? stored : folder_ / stored, audio);
+        const std::filesystem::path own = stored.is_absolute() ? stored : folder_ / stored;
+        read_from(*audio, own);
+        overview = start_overview(own, audio);
     }
     AudioClip clip;
     clip.id = ClipId{new_id()};
@@ -3312,7 +3328,17 @@ std::size_t Project::collect_media()
             ++changed;
         }
     });
+    read_from_own_files();
     return changed;
+}
+
+void Project::read_from_own_files()
+{
+    for_each_audio_clip(tracks_, [this](const AudioClip& clip) {
+        if (clip.audio) {
+            read_from(*clip.audio, folder_ / clip.file);
+        }
+    });
 }
 
 namespace {
@@ -3380,10 +3406,7 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
     }
     // Read first, so a file that is not audio is never copied in, and nothing
     // changes if it will not do.
-    if (!services_.cache) {
-        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
-    }
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = sound_opener()(file);
     for (const AudioClip* clip : clips) {
         if (auto reason = media_mismatch(*clip, audio)) {
             throw std::invalid_argument("That file will not do: " + *reason);
@@ -3405,7 +3428,9 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
         audio = shared->audio;
         overview = shared->overview;
     } else {
-        overview = start_overview(stored.is_absolute() ? stored : folder_ / stored, audio);
+        const std::filesystem::path own = stored.is_absolute() ? stored : folder_ / stored;
+        read_from(*audio, own);
+        overview = start_overview(own, audio);
     }
     for (AudioClip* clip : clips) {
         clip->file = stored;
@@ -4640,6 +4665,39 @@ const AudioClip* Project::loaded(const std::filesystem::path& file) const
     return found;
 }
 
+DecodeCache& Project::cache()
+{
+    if (!services_.cache) {
+        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
+    }
+    return *services_.cache;
+}
+
+SoundOpener Project::sound_opener()
+{
+    (void)cache();
+    return [cache = services_.cache, from_disk = services_.from_disk](
+               const std::filesystem::path& file) { return cache->open(file, from_disk); };
+}
+
+bool Project::let_go_of_unreadable()
+{
+    bool any = false;
+    for_each_audio_clip(tracks_, [&any](AudioClip& clip) {
+        const DiskSound* const sound = clip.audio ? clip.audio->disk() : nullptr;
+        if (sound == nullptr || !sound->source()->given_up()) {
+            return;
+        }
+        clip.fault = MediaFault{.kind = MediaFault::Kind::unreadable,
+                                .message = "\"" + utf8(clip.file) + "\" cannot be read any more: "
+                                           + sound->source()->why()};
+        clip.audio.reset();
+        clip.overview.reset();
+        any = true;
+    });
+    return any;
+}
+
 void Project::load_media(AudioClip& clip)
 {
     if (const AudioClip* shared = loaded(clip.file)) {
@@ -4647,13 +4705,10 @@ void Project::load_media(AudioClip& clip)
         clip.overview = shared->overview;
         return;
     }
-    if (!services_.cache) {
-        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
-    }
     // An absolute path (a file referenced in place, PRJ-4) replaces the
     // folder.
     const std::filesystem::path file = folder_ / clip.file;
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = sound_opener()(file);
     clip.overview = start_overview(file, audio);
     clip.audio = std::move(audio);
 }
@@ -4661,9 +4716,7 @@ void Project::load_media(AudioClip& clip)
 std::shared_ptr<const WaveformOverview>
 Project::start_overview(const std::filesystem::path& stored, const std::shared_ptr<const AudioData>& audio)
 {
-    if (!services_.cache) { // of a file that was recorded, and is the first
-        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
-    }
+    (void)cache();
     if (!services_.worker) {
         services_.worker = std::make_shared<BackgroundWorker>();
     }
@@ -4676,7 +4729,7 @@ Project::start_overview(const std::filesystem::path& stored, const std::shared_p
         // The task does not keep the audio alive: a clip removed before the
         // task starts is simply skipped.
         try {
-            const std::string hash = DecodeCache::content_hash(stored);
+            const std::string hash = cache->known_hash(stored);
             if (cache->load_overview(hash, *overview)) {
                 return;
             }

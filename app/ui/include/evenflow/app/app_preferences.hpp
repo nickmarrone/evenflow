@@ -19,6 +19,10 @@ inline constexpr std::array<std::chrono::seconds, 6> autosave_interval_choices{
     std::chrono::seconds{15},  std::chrono::seconds{30},  engine::autosave_interval,
     std::chrono::seconds{120}, std::chrono::seconds{300}, std::chrono::seconds{600}};
 
+// How long a sound file is at most, in seconds, that is held in memory whole (DSK-1): longer
+// ones are played from the disk, or none with 0.
+inline constexpr std::array<int, 6> from_disk_choices{10, 30, 60, 300, 600, 0};
+
 // How far back Keep what was played can reach, in minutes (REC-38).
 inline constexpr std::array<int, 8> kept_minutes_choices{0, 1, 2, 5, 10, 15, 20, 30};
 
@@ -48,6 +52,9 @@ struct AppPreferences {
     // How many minutes of what comes in on armed tracks are remembered (REC-38): one of
     // kept_minutes_choices.
     int kept_minutes = 5;
+
+    // Sound files longer than this are played from the disk: one of from_disk_choices.
+    int from_disk_if_longer_than = 60;
 
     // Whether clips of the Timeline take the automation of their track along (TED-17).
     bool automation_follows_clips = true;

@@ -275,6 +275,8 @@ add_executable(evenflow_tests
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
+    engine/disk_sound_test.cpp
+    engine/from_disk_test.cpp
     engine/spsc_queue_test.cpp
     engine/transport_test.cpp
     engine/version_test.cpp

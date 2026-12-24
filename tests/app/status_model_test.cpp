@@ -69,7 +69,7 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
 }
 
 TEST_CASE("A broken signal is told of with the names of where it came from",
-          "[app][SIG-5][UI-22]")
+          "[app][SIG-5][UI-22][DSK-5]")
 {
     const TempFolder folder;
     Project project{folder.path(), 1};
@@ -94,6 +94,9 @@ TEST_CASE("A broken signal is told of with the names of where it came from",
              "and reset");
     CHECK(told(ProblemKind::broken_loop, number(hall), number(hall))
           == "The Send from Hall to itself grew without end: it was silenced and reset");
+
+    CHECK(told(ProblemKind::slow_disk, number(hall))
+          == "Disk too slow: a clip on Hall was silent until its sound had come");
 
     // Gone by the time it is told of, and every other kind: the words without names.
     project.remove_track(hall);

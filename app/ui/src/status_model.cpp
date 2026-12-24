@@ -36,6 +36,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::recording_found:
     case engine::ProblemKind::broken_device:
     case engine::ProblemKind::broken_loop:
+    case engine::ProblemKind::slow_disk:
         return true;
     }
     return true;
@@ -107,6 +108,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
                + ")";
     case engine::ProblemKind::dropouts:
         return "The sound dropped out";
+    case engine::ProblemKind::slow_disk:
+        return "Disk too slow: the sound of track " + subject + " did not come in time";
     case engine::ProblemKind::recording:
         return "A recording ended by itself";
     case engine::ProblemKind::recording_found:
@@ -119,6 +122,12 @@ std::string StatusModel::describe(const engine::Problem& problem)
 
 std::string StatusModel::describe(const engine::Problem& problem, const engine::Project& project)
 {
+    if (problem.kind == engine::ProblemKind::slow_disk) {
+        if (const engine::Track* const track = find_track(project, problem.subject)) {
+            return "Disk too slow: a clip on " + track->name
+                   + " was silent until its sound had come";
+        }
+    }
     if (problem.kind == engine::ProblemKind::broken_device) {
         const engine::DeviceId device{problem.subject};
         const engine::Track* const track = project.track_with(device);
@@ -437,7 +446,8 @@ std::vector<StatusModel::Entry> StatusModel::worst_first() const
         case engine::ProblemKind::cv_clipping: return 1;
         case engine::ProblemKind::lost_sync: return 2;
         case engine::ProblemKind::missing_media: return 3;
-        case engine::ProblemKind::dropouts: return 4;
+        case engine::ProblemKind::dropouts:
+        case engine::ProblemKind::slow_disk: return 4;
         default: return 5;
         }
     };

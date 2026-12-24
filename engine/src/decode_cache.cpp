@@ -9,6 +9,8 @@
 // they are in memory on a little-endian machine.
 
 #include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/path_text.hpp>
+#include <evenflow/engine/sound_source.hpp>
 
 #include "audio_file_internal.hpp"
 #include "sha256.hpp"
@@ -21,8 +23,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
-#include <optional>
 #include <fstream>
+#include <mutex>
+#include <optional>
 #include <new>
 #include <random>
 #include <span>
@@ -194,6 +197,78 @@ fs::path decoded_path(const fs::path& folder, const std::string& hash)
     return folder / "decoded" / (hash + ".f32");
 }
 
+// The decoded copy of a file, one channel after the other.
+class EntrySource final : public SoundSource {
+public:
+    EntrySource(fs::path path, std::uint32_t rate, std::size_t channels, std::size_t frames)
+        : path_(std::move(path)), rate_(rate), channels_(channels), frames_(frames),
+          in_(path_, std::ios::binary)
+    {
+    }
+    static constexpr std::size_t head_bytes = 4 + 3 * sizeof(std::uint32_t) + sizeof(std::uint64_t);
+
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept override { return rate_; }
+    [[nodiscard]] std::size_t channel_count() const noexcept override { return channels_; }
+    [[nodiscard]] std::size_t frames() const noexcept override { return frames_; }
+
+    void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
+    {
+        const std::lock_guard lock(mutex_);
+        for (std::size_t channel = 0; channel < into.size(); ++channel) {
+            const auto bytes = static_cast<std::streamsize>(count * sizeof(float));
+            in_.clear();
+            in_.seekg(static_cast<std::streamoff>(
+                head_bytes + (channel * frames_ + first) * sizeof(float)));
+            in_.read(reinterpret_cast<char*>(into[channel]), bytes);
+            if (in_.gcount() != bytes) {
+                detail::fail(path_, "could not be read to the end.");
+            }
+        }
+    }
+
+private:
+    fs::path path_;
+    std::uint32_t rate_;
+    std::size_t channels_;
+    std::size_t frames_;
+    mutable std::mutex mutex_;
+    mutable std::ifstream in_;
+};
+
+// Null if there is none, or it is damaged or not for this version.
+std::shared_ptr<const SoundSource> open_entry(const fs::path& path)
+{
+    std::vector<std::uint8_t> head(EntrySource::head_bytes);
+    std::ifstream in(path, std::ios::binary);
+    in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    Reader r(head);
+    std::uint32_t version = 0;
+    std::uint32_t rate = 0;
+    std::uint32_t channels = 0;
+    std::uint64_t frames = 0;
+    std::error_code trouble;
+    if (!in || !r.tag(decoded_magic) || !r.u32(version) || version != entry_version || !r.u32(rate)
+        || !r.u32(channels) || !r.u64(frames) || rate == 0 || channels < 1 || channels > 2
+        || fs::file_size(path, trouble) != head.size() + frames * channels * sizeof(float)) {
+        return nullptr;
+    }
+    return std::make_shared<const EntrySource>(path, rate, channels,
+                                               static_cast<std::size_t>(frames));
+}
+
+// The format of a file by its first bytes; null if it is none of ours. Throws AudioFileError
+// if it cannot be opened.
+std::optional<AudioFileKind> kind_of(const fs::path& file)
+{
+    std::array<std::uint8_t, 12> head{};
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        detail::fail(file, "could not be opened.");
+    }
+    in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    return detect_audio_file_kind(std::span(head).first(static_cast<std::size_t>(in.gcount())));
+}
+
 fs::path overview_path(const fs::path& folder, const std::string& hash)
 {
     return folder / "overview" / (hash + ".peaks");
@@ -246,31 +321,86 @@ std::string DecodeCache::content_hash(const fs::path& file)
     return hash.finish_hex();
 }
 
+std::string DecodeCache::known_hash(const fs::path& file) const
+{
+    std::error_code trouble;
+    const auto size = fs::file_size(file, trouble);
+    const auto changed = trouble ? fs::file_time_type{} : fs::last_write_time(file, trouble);
+    const fs::path whole = trouble ? file : fs::absolute(file, trouble);
+    if (trouble) {
+        return content_hash(file); // which says what is wrong
+    }
+    const std::string about = utf8(whole) + '\n' + std::to_string(size) + '\n'
+                              + std::to_string(changed.time_since_epoch().count());
+    const fs::path entry =
+        folder_ / "known"
+        / detail::sha256_hex(std::vector<std::uint8_t>(about.begin(), about.end()));
+    if (const auto known = read_entry(entry); known.size() == 64) {
+        return {known.begin(), known.end()};
+    }
+    const std::string hash = content_hash(file);
+    try {
+        (void)write_entry(entry, {hash.begin(), hash.end()});
+    } catch (const std::exception&) {
+        // The cache is best effort.
+    }
+    return hash;
+}
+
+std::shared_ptr<const AudioData> DecodeCache::open(const fs::path& file,
+                                                   const FromDisk& from_disk) const
+{
+    if (from_disk.reader) {
+        const auto is_long = [&](const SoundSource& source) {
+            return static_cast<double>(source.frames())
+                   > from_disk.longer_than * static_cast<double>(source.sample_rate());
+        };
+        const auto kind = kind_of(file);
+        if (kind == AudioFileKind::wav) {
+            if (auto source = open_wav(file); is_long(*source)) {
+                return std::make_shared<const AudioData>(std::move(source), from_disk.reader);
+            }
+        } else if (kind) {
+            const std::string hash = known_hash(file);
+            const fs::path entry = decoded_path(folder_, hash);
+            auto source = open_entry(entry);
+            std::shared_ptr<const AudioData> audio;
+            if (!source) {
+                audio = std::make_shared<const AudioData>(
+                    decoded(file, *kind, detail::read_whole_file(file), hash));
+                source = open_entry(entry);
+            }
+            if (source && is_long(*source)) {
+                return std::make_shared<const AudioData>(std::move(source), from_disk.reader);
+            }
+            if (audio) {
+                return audio;
+            }
+        }
+    }
+    return std::make_shared<const AudioData>(load(file));
+}
+
 AudioData DecodeCache::load(const fs::path& file) const
 {
-    std::array<std::uint8_t, 12> head{};
-    std::size_t got = 0;
-    {
-        std::ifstream in(file, std::ios::binary);
-        if (!in) {
-            detail::fail(file, "could not be opened.");
-        }
-        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
-        got = static_cast<std::size_t>(in.gcount());
-    }
-    const auto kind = detect_audio_file_kind(std::span(head).first(got));
+    const auto kind = kind_of(file);
     if (!kind || !is_compressed(*kind)) {
         return read_audio_file(file); // gives the message for a file that is no audio
     }
 
     const std::vector<std::uint8_t> bytes = detail::read_whole_file(file);
-    const std::string hash = detail::sha256_hex(bytes);
+    return decoded(file, *kind, bytes, detail::sha256_hex(bytes));
+}
+
+AudioData DecodeCache::decoded(const fs::path& file, AudioFileKind kind,
+                               std::span<const std::uint8_t> bytes, const std::string& hash) const
+{
     const fs::path entry = decoded_path(folder_, hash);
     std::optional<AudioData> cached;
     if (decode_audio(read_entry(entry), cached)) {
         return std::move(*cached);
     }
-    AudioData audio = detail::decode_bytes(file, *kind, bytes);
+    AudioData audio = detail::decode_bytes(file, kind, bytes);
     try {
         (void)write_entry(entry, encode_audio(audio));
     } catch (const std::exception&) {

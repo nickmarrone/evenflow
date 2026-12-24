@@ -162,6 +162,19 @@ public:
     {
         return !ahead_[place] || audio_.is_ready(place);
     }
+    [[nodiscard]] std::uint32_t times_lacking() const noexcept EVENFLOW_REALTIME
+    {
+        return audio_.times_lacking();
+    }
+    void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
+    {
+        audio_.set_waits_for_disk(waits);
+    }
+    // The same, of its sound alone, where that is played from the disk.
+    [[nodiscard]] bool has_sound(std::size_t place) const noexcept EVENFLOW_REALTIME
+    {
+        return !ahead_[place] || (audio_.prepared(place) != ClipId{} && audio_.has_sound(place));
+    }
     // Nothing is to be ready.
     void nothing_ahead() noexcept EVENFLOW_REALTIME;
 

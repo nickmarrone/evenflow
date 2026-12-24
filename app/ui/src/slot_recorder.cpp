@@ -439,9 +439,8 @@ bool SlotRecorder::look_at(Item& item, bool patient)
         if (!item.reading.valid() && !item.audio && item.sound->sound->readable() > 0) {
             item.reading = std::async(
                 std::launch::async,
-                [file = item.sound->sound->file()]() -> std::shared_ptr<const engine::AudioData> {
-                    return std::make_shared<const engine::AudioData>(
-                        engine::read_audio_file(file));
+                [file = item.sound->sound->file(), open = editor_.project().sound_opener()] {
+                    return open(file);
                 });
         }
         if (item.reading.valid()) {

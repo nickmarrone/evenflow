@@ -8,6 +8,7 @@
 // only applied, some ten times as fast.
 
 #include <evenflow/engine/resample.hpp>
+#include <evenflow/engine/sound_source.hpp>
 
 #include <evenflow/kernels/rate_filter.hpp>
 
@@ -188,12 +189,106 @@ Channels convert_with_filter(const AudioData& source, const kernels::RateFilter&
     return output;
 }
 
+// The frames that `frames` of one rate make at another.
+std::size_t frames_at(double ratio, std::size_t frames)
+{
+    return static_cast<std::size_t>(std::llround(static_cast<double>(frames) * ratio));
+}
+
+// What the converter makes of any stretch by itself: its weights are the same again every
+// `up` outputs, which are `down` inputs.
+class ConvertedSource final : public SoundSource {
+public:
+    ConvertedSource(std::shared_ptr<const SoundSource> source, std::uint32_t target_rate,
+                    const kernels::RateFilter& filter)
+        : source_(std::move(source)),
+          rate_(target_rate),
+          frames_(frames_at(static_cast<double>(target_rate)
+                                / static_cast<double>(source_->sample_rate()),
+                            source_->frames())),
+          filter_(filter)
+    {
+    }
+
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept override { return rate_; }
+    [[nodiscard]] std::size_t channel_count() const noexcept override
+    {
+        return source_->channel_count();
+    }
+    [[nodiscard]] std::size_t frames() const noexcept override { return frames_; }
+    [[nodiscard]] const SoundSource* made_from() const noexcept override { return source_.get(); }
+
+    void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
+    {
+        const std::size_t round = first / filter_.up();
+        const std::size_t before = first - round * filter_.up(); // converted for nothing
+        const std::size_t outputs = before + count;
+        // The inputs from `from` - reach on, silent where there are none.
+        const std::size_t from = round * filter_.down();
+        const std::size_t reach = filter_.reach();
+        const std::size_t inputs =
+            reach + outputs * filter_.down() / filter_.up() + filter_.taps() + 2;
+        const std::size_t there = from > reach ? from - reach : 0;
+        const std::size_t silent = there + reach - from;
+        const std::size_t end = std::min(source_->frames(), from + inputs - reach);
+        Channels in(into.size(), std::vector<float>(inputs));
+        std::vector<float*> to;
+        for (std::vector<float>& channel : in) {
+            to.push_back(channel.data() + silent);
+        }
+        if (there < end) {
+            source_->read(there, end - there, to);
+        }
+        std::vector<float> out(outputs);
+        for (std::size_t c = 0; c < into.size(); ++c) {
+            filter_.run(in[c].data() + reach, out.data(), outputs);
+            std::copy_n(out.data() + before, count, into[c]);
+        }
+    }
+
+private:
+    std::shared_ptr<const SoundSource> source_;
+    std::uint32_t rate_;
+    std::size_t frames_;
+    const kernels::RateFilter& filter_; // rate_filter() keeps it
+};
+
 } // namespace
+
+std::shared_ptr<const SoundSource> at_rate(std::shared_ptr<const SoundSource> source,
+                                           std::uint32_t target_rate)
+{
+    const std::uint32_t source_rate = source->sample_rate();
+    if (source_rate == target_rate) {
+        return source;
+    }
+    const std::uint32_t divisor = std::gcd(source_rate, target_rate);
+    const std::uint32_t up = target_rate / divisor;
+    const std::uint32_t down = source_rate / divisor;
+    if (src_is_valid_ratio(static_cast<double>(target_rate) / static_cast<double>(source_rate)) == 0
+        || !reads_filter(up, down)) {
+        return nullptr;
+    }
+    return std::make_shared<const ConvertedSource>(std::move(source), target_rate,
+                                                   rate_filter(up, down));
+}
 
 AudioData resample(const AudioData& source, std::uint32_t target_rate)
 {
     if (target_rate == 0) {
         throw std::invalid_argument("resample: the target rate must be positive");
+    }
+    if (source.disk() != nullptr) {
+        if (auto converted = at_rate(source.disk()->source(), target_rate)) {
+            return {std::move(converted), source.reader()};
+        }
+        Channels whole(source.channel_count(), std::vector<float>(source.frames()));
+        std::vector<float*> into;
+        for (std::vector<float>& channel : whole) {
+            into.push_back(channel.data());
+        }
+        source.read(0, source.frames(), into);
+        return resample(AudioData(source.sample_rate(), std::move(whole)), target_rate);
     }
     const std::uint32_t source_rate = source.sample_rate();
     const std::size_t frames = source.frames();
@@ -209,7 +304,7 @@ AudioData resample(const AudioData& source, std::uint32_t target_rate)
     if (src_is_valid_ratio(ratio) == 0) {
         throw std::invalid_argument("resample: the ratio of the rates is out of range");
     }
-    const auto expected = static_cast<std::size_t>(std::llround(static_cast<double>(frames) * ratio));
+    const std::size_t expected = frames_at(ratio, frames);
     const std::uint32_t divisor = std::gcd(source_rate, target_rate);
     const std::uint32_t up = target_rate / divisor;
     const std::uint32_t down = source_rate / divisor;

@@ -716,6 +716,14 @@ public:
                 std::span<const HardwareInput> hardware_inputs = {},
                 std::span<const std::shared_ptr<SlotRecording>> recordings = {});
 
+    // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
+    void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
+    {
+        for (TrackNode& track : tracks_) {
+            track.playing.player.set_waits_for_disk(waits);
+        }
+    }
+
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
     bool routed_alone = false;

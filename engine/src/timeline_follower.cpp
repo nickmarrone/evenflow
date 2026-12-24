@@ -16,6 +16,12 @@ const AudioClipNode* by_frames(const TimelineRun& run) noexcept EVENFLOW_REALTIM
     return audio != nullptr && audio->settings.stretch == nullptr ? audio : nullptr;
 }
 
+const AudioClipNode* audio_at(const TimelineRuns& runs, Tick at) noexcept EVENFLOW_REALTIME
+{
+    const TimelineRun* const run = runs.at(at);
+    return run != nullptr ? std::get_if<AudioClipNode>(&run->clip.content) : nullptr;
+}
+
 std::int64_t length_in_frames(const AudioClipNode& audio) noexcept EVENFLOW_REALTIME
 {
     const std::size_t end = std::min(audio.settings.end, audio.audio->frames());
@@ -233,11 +239,16 @@ void TimelineFollower::go_on(const TransportBlock& block, Tick from, const Timel
     frames_left_ -= block.frames();
 }
 
+bool TimelineFollower::plays_from_disk(const TimelineRuns& runs, Tick at) noexcept
+    EVENFLOW_REALTIME
+{
+    const AudioClipNode* const audio = audio_at(runs, at);
+    return audio != nullptr && audio->audio != nullptr && audio->audio->disk() != nullptr;
+}
+
 bool TimelineFollower::takes_time(const TimelineRuns& runs, Tick at) noexcept EVENFLOW_REALTIME
 {
-    const TimelineRun* const run = runs.at(at);
-    const auto* const audio =
-        run != nullptr ? std::get_if<AudioClipNode>(&run->clip.content) : nullptr;
+    const AudioClipNode* const audio = audio_at(runs, at);
     return audio != nullptr && audio->plan != nullptr && audio->plan->stretchers != nullptr;
 }
 
@@ -248,7 +259,7 @@ void TimelineFollower::look_to(const TickPosition& at, const SongRate& rate,
 {
     const Tick tick = at.tick + (at.fraction > 0 ? 1 : 0);
     std::optional<ClipPlayer::Ahead> ahead;
-    if (takes_time(runs, tick)) {
+    if (takes_time(runs, tick) || plays_from_disk(runs, tick)) {
         const TimelineRun& run = *runs.at(tick);
         ahead = {.clip = run.clip.id,
                  .lead = lead,
@@ -258,9 +269,48 @@ void TimelineFollower::look_to(const TickPosition& at, const SongRate& rate,
     sound.get_ready(ahead, ClipPlayer::jump_place);
 }
 
+void TimelineFollower::ask_ahead(const TransportBlock& block, const TimelineRuns& runs) noexcept
+    EVENFLOW_REALTIME
+{
+    constexpr double seconds = 2.0;
+    const SongRate rate = block.along();
+    const auto frames = static_cast<std::int64_t>(seconds * rate.sample_rate());
+    const auto& loop = block.loop();
+    const auto ask = [&](const TimelineRun& run, const TickPosition& at, const Into& into) noexcept
+                         EVENFLOW_REALTIME {
+        if (const auto* const audio = std::get_if<AudioClipNode>(&run.clip.content)) {
+            want_first(*audio, into, static_cast<std::size_t>(frames),
+                       Pace(rate.at(at.tick), rate.song(), at, loop));
+        }
+    };
+    // What starts from `from` on, up to `until`, which is so many samples off as if `later`.
+    const auto look = [&](Tick from, Tick until, Tick later) noexcept EVENFLOW_REALTIME {
+        for (std::size_t n = runs.first_from(from); n < runs.all().size(); ++n) {
+            const TimelineRun& run = runs.all()[n];
+            if (run.start >= until
+                || rate.samples_until(block.start(), run.start + later) > frames) {
+                return;
+            }
+            ask(run, {.tick = run.start}, {});
+        }
+    };
+    look(block.end_tick(), loop ? loop->end : std::numeric_limits<Tick>::max(), 0);
+    if (!loop || rate.samples_until(block.start(), loop->end) > frames) {
+        return;
+    }
+    const TickPosition back{.tick = loop->start};
+    if (const TimelineRun* const run = runs.at(loop->start); run != nullptr) {
+        ask(*run, back, into_run(*run, back, loop->start, rate));
+    }
+    look(loop->start + 1, loop->end, loop->end - loop->start);
+}
+
 void TimelineFollower::look_ahead(const TransportBlock& block, const TimelineRuns& runs,
                                   ClipPlayer& sound) noexcept EVENFLOW_REALTIME
 {
+    if (block.playing()) {
+        ask_ahead(block, runs);
+    }
     std::optional<ClipPlayer::Ahead> ahead;
     const auto& loop = block.loop();
     std::size_t next = runs.first_from(block.end_tick());

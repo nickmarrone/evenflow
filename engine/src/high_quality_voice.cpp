@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace evenflow::engine {
 namespace {
@@ -58,12 +59,49 @@ double nominal_ratio(Voice& voice, double ticks_per_frame, double frames_per_tic
     return std::clamp(1.0 / (ticks_per_frame * frames_per_tick), min_ratio, max_ratio);
 }
 
+// The loop that a voice is fed, in frames of its audio.
+struct FeedLoop {
+    std::int64_t start = 0;
+    std::int64_t end = 0;
+};
+
 // Copies frames [first, first + count) of the voice's audio into the
-// stretcher's input; frames before 0 or from `limit` on are silent.
-void fill_input(const Voice& voice, Stretcher& stretcher, std::int64_t first, std::size_t count,
-                std::int64_t limit) noexcept EVENFLOW_REALTIME
+// stretcher's input; frames before 0 or from `limit` on are silent. In a `loop` what comes
+// after its end is its start.
+// Of a sound played from the disk what is not there is silent too, and fades out and in.
+void fill_input(Voice& voice, Stretcher& stretcher, std::int64_t first, std::size_t count,
+                std::int64_t limit, const std::optional<FeedLoop>& loop = {}) noexcept
+    EVENFLOW_REALTIME
 {
     const AudioData& audio = *voice.audio;
+    const auto place = [&](std::int64_t frame) noexcept EVENFLOW_REALTIME {
+        // The limit is before the audio where silence leads in to its start.
+        return static_cast<std::size_t>(std::max<std::int64_t>(
+            std::min({frame, limit, static_cast<std::int64_t>(audio.frames())}), 0));
+    };
+    const auto length = static_cast<std::int64_t>(count);
+    const DiskSound* const sound = audio.disk();
+    const FrameSpan now{.first = place(first), .end = place(first + length)};
+    // With what comes after, as much again, to know whether to fade out.
+    const std::int64_t after = first + 2 * length;
+    FrameSpans next{FrameSpan{.first = now.first, .end = place(after)}, {}};
+    if (loop && after > loop->end) {
+        next = {FrameSpan{.first = now.first, .end = place(loop->end)},
+                FrameSpan{.first = place(loop->start),
+                          .end = place(std::min(loop->start + after - loop->end, loop->end))}};
+    }
+    if (sound != nullptr) {
+        for (const FrameSpan& span : next) {
+            sound->want(span.first, span.end, true);
+        }
+    }
+    const HeldSpans held(sound, {now, {}}, voice.waits);
+    if (!held) {
+        std::fill_n(stretcher.in_left.data(), count, 0.0F);
+        std::fill_n(stretcher.in_right.data(), count, 0.0F);
+        voice.feeds_nothing = true;
+        return;
+    }
     const float* source_left = audio.channel(0).data();
     const float* source_right = audio.channel(audio.channel_count() - 1).data();
     const std::int64_t end = std::min(limit, static_cast<std::int64_t>(audio.frames()));
@@ -73,6 +111,16 @@ void fill_input(const Voice& voice, Stretcher& stretcher, std::int64_t first, st
         stretcher.in_left[n] = inside ? source_left[frame] : 0.0f;
         stretcher.in_right[n] = inside ? source_right[frame] : 0.0f;
     }
+    const bool ends = sound != nullptr && !HeldSpans(sound, next, voice.waits);
+    if (ends || voice.feeds_nothing) {
+        for (std::size_t n = 0; n < count; ++n) {
+            const float in = static_cast<float>(n + 1) / static_cast<float>(count);
+            const float by = (voice.feeds_nothing ? in : 1.0F) * (ends ? 1.0F - in : 1.0F);
+            stretcher.in_left[n] *= by;
+            stretcher.in_right[n] *= by;
+        }
+    }
+    voice.feeds_nothing = ends;
 }
 
 // What fill_next() put into the stretcher's input.
@@ -143,7 +191,11 @@ NextInput fill_next(Voice& voice, const Pace& pace) noexcept EVENFLOW_REALTIME
     // Without a loop the audio ends at the end marker.
     const std::int64_t limit = plan.loop ? std::numeric_limits<std::int64_t>::max()
                                          : whole_frame(source_frame(plan, plan.end_tick));
-    fill_input(voice, stretcher, voice.feed_frame, count, limit);
+    std::optional<FeedLoop> loop;
+    if (plan.loop) {
+        loop = {.start = whole_frame(source_frame(plan, plan.loop_start_tick)), .end = loop_end};
+    }
+    fill_input(voice, stretcher, voice.feed_frame, count, limit, loop);
     voice.feed_frame += static_cast<std::int64_t>(count);
     if (plan.loop && voice.feed_frame >= loop_end) {
         voice.feed_frame = whole_frame(source_frame(plan, plan.loop_start_tick));
@@ -293,7 +345,7 @@ void render_high_quality(Voice& voice, double* left, double* right, std::size_t 
     const AudioData& audio = *voice.audio;
     const float* source_left = audio.channel(0).data();
     const float* source_right = audio.channel(audio.channel_count() - 1).data();
-    const auto size = static_cast<std::ptrdiff_t>(audio.frames());
+    const auto size = voice.reads_nothing ? 0 : static_cast<std::ptrdiff_t>(audio.frames());
     std::size_t hint = 0; // the Anchors' segment at the frame heard
     const double ticks_per_frame = pace.now();
     if (voice.ratio == 0.0) {

@@ -58,6 +58,7 @@ void Upkeep::follow_status()
         status_.report({engine::ProblemKind::plugin_state, static_cast<std::uint32_t>(device), 1});
     }
     status_.sync_crashed_plugins(engine_.plugins(), session_.project());
+    session_.let_go_of_unreadable();
     (void)status_.sync_media(session_.project());
     status_.follow(engine::ProblemKind::recording_disk, session_.recorder().disk_trouble());
     std::optional<std::string> found;

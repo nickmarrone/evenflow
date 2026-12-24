@@ -6,6 +6,7 @@
 // holds them, frame after frame, channels interleaved, little-endian.
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/sound_source.hpp>
 
 #include "audio_file_internal.hpp"
 #include "wav_head.hpp"
@@ -16,6 +17,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <span>
 #include <new>
 #include <string>
@@ -47,6 +50,15 @@ struct SampleFormat {
     std::uint32_t channels = 0;
     std::uint32_t sample_rate = 0;
     std::uint32_t container_bytes = 0; // bytes per sample
+
+    [[nodiscard]] std::uint32_t frame_bytes() const noexcept { return container_bytes * channels; }
+};
+
+// Where in a file its samples are.
+struct WavSamples {
+    SampleFormat format{};
+    std::uint64_t at = 0; // bytes from the start of the file
+    std::size_t frames = 0;
 };
 
 constexpr std::uint32_t format_pcm = 0x0001;
@@ -142,6 +154,34 @@ float decode(const std::uint8_t* bytes, const SampleFormat& format) noexcept
     }
 }
 
+// Frames [first, first + count) of the file `in` into one buffer for each channel.
+void read_frames(std::ifstream& in, const std::filesystem::path& path, const WavSamples& samples,
+                 std::size_t first, std::size_t count, std::span<float* const> into)
+{
+    const SampleFormat& format = samples.format;
+    constexpr std::size_t frames_per_read = 4096;
+    std::vector<std::uint8_t> buffer(std::min(frames_per_read, count) * format.frame_bytes());
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(samples.at
+                                         + std::uint64_t{first} * format.frame_bytes()));
+    for (std::size_t done = 0; done < count;) {
+        const std::size_t part = std::min(frames_per_read, count - done);
+        const auto bytes = static_cast<std::streamsize>(part * format.frame_bytes());
+        in.read(reinterpret_cast<char*>(buffer.data()), bytes);
+        if (in.gcount() != bytes) {
+            fail(path, "could not be read to the end.");
+        }
+        const std::uint8_t* sample = buffer.data();
+        for (std::size_t n = 0; n < part; ++n) {
+            for (float* const channel : into) {
+                channel[done + n] = decode(sample, format);
+                sample += format.container_bytes;
+            }
+        }
+        done += part;
+    }
+}
+
 class WavReader {
 public:
     explicit WavReader(const std::filesystem::path& path) : path_(path), in_(path, std::ios::binary)
@@ -154,7 +194,8 @@ public:
         file_size_ = size;
     }
 
-    AudioData read()
+    // Reads up to the samples, and says where they are.
+    WavSamples find_samples()
     {
         std::array<std::uint8_t, 12> header{};
         if (!read_exactly(header.data(), header.size()) || !(tag_is(&header[0], "RIFF") || tag_is(&header[0], "RF64"))
@@ -196,11 +237,35 @@ public:
                 if (!have_format) {
                     fail(path_, "is damaged: its samples come before their format.");
                 }
-                return read_samples(format, size == 0xFFFF'FFFF ? large_data : size);
+                // A file cut short (an interrupted recording) keeps its whole frames.
+                const std::uint64_t declared = size == 0xFFFF'FFFF ? large_data : size;
+                const std::uint64_t remaining = file_size_ > position_ ? file_size_ - position_ : 0;
+                return {.format = format,
+                        .at = position_,
+                        .frames = static_cast<std::size_t>(std::min(declared, remaining)
+                                                           / format.frame_bytes())};
             } else {
                 skip(std::uint64_t{size} + (size & 1u));
             }
         }
+    }
+
+    // The samples of a file in memory whole.
+    AudioData read()
+    {
+        const WavSamples samples = find_samples();
+        std::vector<std::vector<float>> channels;
+        try {
+            channels.assign(samples.format.channels, std::vector<float>(samples.frames));
+        } catch (const std::bad_alloc&) {
+            fail(path_, "is too long to load into memory.");
+        }
+        std::vector<float*> into;
+        for (std::vector<float>& channel : channels) {
+            into.push_back(channel.data());
+        }
+        read_frames(in_, path_, samples, 0, samples.frames, into);
+        return AudioData(samples.format.sample_rate, std::move(channels));
     }
 
 private:
@@ -218,47 +283,70 @@ private:
         position_ += count;
     }
 
-    AudioData read_samples(const SampleFormat& format, std::uint64_t declared_size)
-    {
-        // A file cut short (an interrupted recording) keeps its whole frames.
-        const std::uint64_t remaining = file_size_ > position_ ? file_size_ - position_ : 0;
-        const std::uint64_t bytes = std::min<std::uint64_t>(declared_size, remaining);
-        const std::uint32_t frame_bytes = format.container_bytes * format.channels;
-        const auto frames = static_cast<std::size_t>(bytes / frame_bytes);
-
-        std::vector<std::vector<float>> channels;
-        try {
-            channels.assign(format.channels, std::vector<float>(frames));
-        } catch (const std::bad_alloc&) {
-            fail(path_, "is too long to load into memory.");
-        }
-
-        constexpr std::size_t frames_per_read = 4096;
-        std::vector<std::uint8_t> buffer(frames_per_read * frame_bytes);
-        for (std::size_t done = 0; done < frames;) {
-            const std::size_t count = std::min(frames_per_read, frames - done);
-            if (!read_exactly(buffer.data(), count * frame_bytes)) {
-                fail(path_, "could not be read to the end.");
-            }
-            const std::uint8_t* sample = buffer.data();
-            for (std::size_t n = 0; n < count; ++n) {
-                for (auto& channel : channels) {
-                    channel[done + n] = decode(sample, format);
-                    sample += format.container_bytes;
-                }
-            }
-            done += count;
-        }
-        return AudioData(format.sample_rate, std::move(channels));
-    }
-
     const std::filesystem::path& path_;
     std::ifstream in_;
     std::uint64_t file_size_ = 0;
     std::uint64_t position_ = 0;
 };
 
+class WavSource final : public SoundSource {
+public:
+    explicit WavSource(std::filesystem::path path)
+        : path_(std::move(path)), samples_(WavReader(path_).find_samples()),
+          in_(path_, std::ios::binary)
+    {
+    }
+
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept override
+    {
+        return samples_.format.sample_rate;
+    }
+    [[nodiscard]] std::size_t channel_count() const noexcept override
+    {
+        return samples_.format.channels;
+    }
+    [[nodiscard]] std::size_t frames() const noexcept override { return samples_.frames; }
+
+    void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
+    {
+        const std::lock_guard lock(mutex_);
+        read_frames(in_, path_, samples_, first, count, into);
+    }
+
+    void read_from(const std::filesystem::path& file) const override
+    {
+        const std::lock_guard lock(mutex_);
+        if (file == path_) {
+            return;
+        }
+        std::ifstream in(file, std::ios::binary);
+        try {
+            const WavSamples samples = WavReader(file).find_samples();
+            if (!in || samples.frames != samples_.frames || samples.at != samples_.at
+                || samples.format.sample_rate != samples_.format.sample_rate
+                || samples.format.channels != samples_.format.channels) {
+                return;
+            }
+            path_ = file;
+            in_ = std::move(in);
+        } catch (const std::exception&) {
+            return; // it stays with the one it has
+        }
+    }
+
+private:
+    mutable std::filesystem::path path_;
+    WavSamples samples_;
+    mutable std::mutex mutex_;
+    mutable std::ifstream in_;
+};
+
 } // namespace
+
+std::shared_ptr<const SoundSource> open_wav(const std::filesystem::path& path)
+{
+    return std::make_shared<const WavSource>(path);
+}
 
 AudioData read_audio_file(const std::filesystem::path& path)
 {
@@ -292,12 +380,18 @@ void write_audio_file(const std::filesystem::path& path, const AudioData& audio)
     out.write(head.data(), static_cast<std::streamsize>(head.size()));
     constexpr std::size_t at_once = 65'536;
     std::vector<char> bytes;
+    std::vector<std::vector<float>> part(channels, std::vector<float>(at_once));
+    std::vector<float*> into;
+    for (std::vector<float>& channel : part) {
+        into.push_back(channel.data());
+    }
     for (std::size_t done = 0; done < audio.frames() && out;) {
         const std::size_t count = std::min(at_once, audio.frames() - done);
+        audio.read(done, count, into);
         bytes.clear();
-        for (std::size_t n = done; n < done + count; ++n) {
+        for (std::size_t n = 0; n < count; ++n) {
             for (std::uint32_t channel = 0; channel < channels; ++channel) {
-                const auto bits = std::bit_cast<std::uint32_t>(audio.channel(channel)[n]);
+                const auto bits = std::bit_cast<std::uint32_t>(part[channel][n]);
                 for (int shift = 0; shift < 32; shift += 8) {
                     bytes.push_back(static_cast<char>(bits >> shift & 0xFFU));
                 }

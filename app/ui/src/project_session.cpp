@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -320,8 +321,7 @@ std::string ProjectSession::place_found_recordings()
     std::vector<Read> read;
     try {
         for (const engine::ListedRecording& each : found_) {
-            read.push_back({each, std::make_shared<const engine::AudioData>(
-                                      engine::read_audio_file(project_->folder() / each.file))});
+            read.push_back({each, project_->sound_opener()(project_->folder() / each.file)});
         }
     } catch (const std::exception& error) {
         return std::string("The recordings could not be read: ") + error.what();
@@ -520,6 +520,21 @@ void ProjectSession::set_output_latency(RecordModel::OutputLatencySource source)
 {
     output_latency_ = std::move(source);
     recorder_->set_output_latency(output_latency_);
+}
+
+void ProjectSession::set_from_disk_if_longer_than(int seconds)
+{
+    const double limit = seconds > 0 ? static_cast<double>(seconds)
+                                     : std::numeric_limits<double>::infinity();
+    services_.from_disk.longer_than = limit;
+    project_->set_from_disk_if_longer_than(limit);
+}
+
+void ProjectSession::let_go_of_unreadable()
+{
+    if (project_->let_go_of_unreadable()) {
+        engine_.update(*project_);
+    }
 }
 
 void ProjectSession::set_reference_media_in_place(bool reference)
