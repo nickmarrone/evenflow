@@ -372,6 +372,8 @@ struct TimelineClip {
     // Into the clip after it, while the two touch; in place of the fades there.
     std::optional<Crossfade> crossfade{};
     AnyClip clip{}; // never empty
+    // Of a take: a pass of the loop range that did not come to its end (TAKE-3).
+    bool broken_off = false;
 
     [[nodiscard]] ClipId id() const noexcept { return clip->id; }
     // Whether its length is in ticks: a MIDI clip's and a stretched one's (TLN-3).
@@ -1001,6 +1003,16 @@ public:
     std::optional<ClipId> use_take(ClipId take, Tick from, Tick to);
     // How long those crossfades are, in seconds.
     static constexpr double use_crossfade = 0.01;
+    // Edits of a take itself (TAKE-10). They throw std::out_of_range if there is none with that
+    // id. A row without a take goes.
+    void set_take_name(ClipId take, std::string name);
+    void set_take_colour(ClipId take, std::optional<Colour> colour);
+    void remove_take(ClipId take);
+    // Those of which the track uses nothing; how many went.
+    std::size_t remove_unused_takes(TrackId track);
+    // Puts the takes of a row in place of the track's clips, with the ids that they have: for a
+    // copy of the Project that is only listened to (TAKE-8).
+    void play_takes(TrackId track, std::size_t row);
 
     // Takes the clip away, from a Slot or the Timeline. Throws std::out_of_range if there is
     // none with that id.

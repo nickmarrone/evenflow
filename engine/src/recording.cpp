@@ -591,6 +591,7 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
     const Stretch& stretch = stretches_[span.stretch];
     if (!meanwhile && !(adds_notes_ && goes_round())) {
         if (auto take = clip_over(span.from, until, made.before)) {
+            take->broken_off = stretch.broken_off();
             (void)project.add_takes(span.track, {std::move(*take)});
         }
     }

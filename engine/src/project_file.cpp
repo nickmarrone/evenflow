@@ -867,20 +867,24 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         }
     }
     // Those on the Timeline (PRJ-45), only when there are some.
-    const auto add_row = [](Value& row, const std::vector<TimelineClip>& of) {
-        for (const TimelineClip& placed : of) {
-            row.push(placed.clip.audio() ? clip_value(*placed.clip.audio(), &placed)
-                                         : midi_clip_value(*placed.clip.midi(), &placed));
-        }
+    const auto add_placed = [](Value& row, const TimelineClip& placed) -> Value& {
+        return row.push(placed.clip.audio() ? clip_value(*placed.clip.audio(), &placed)
+                                            : midi_clip_value(*placed.clip.midi(), &placed));
     };
     if (!track.timeline.empty()) {
-        add_row(value.add("timeline", Value::array()), track.timeline);
+        Value& row = value.add("timeline", Value::array());
+        for (const TimelineClip& placed : track.timeline) {
+            add_placed(row, placed);
+        }
     }
     // The takes (PRJ-49) row after row, the lowest first, so that a new one comes last.
     if (!track.takes.empty()) {
         Value& takes = value.add("takes", Value::array());
         for (const std::vector<TimelineClip>& row : track.takes) {
-            add_row(takes.push(Value::array()), row);
+            Value& to = takes.push(Value::array());
+            for (const TimelineClip& take : row) {
+                add_placed(to, take).add("broken_off", Value::boolean(take.broken_off));
+            }
         }
     }
     // Those without their stop mark (GRID-40), by Scene.
@@ -2074,6 +2078,7 @@ private:
                 for (const Value& entry : row.items()) {
                     read_placed(entry, track.kind, takes, ids);
                     takes.back().crossfade.reset();
+                    takes.back().broken_off = boolean(entry, "broken_off");
                 }
             }
         }

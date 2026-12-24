@@ -420,12 +420,20 @@ TEST_CASE("Takes are saved row by row, and shared from one undo step to the next
     rig.take("A", 0, quarter);
     const ClipId b = rig.take("B", 2 * quarter, 3 * quarter);
     rig.take("C", 0, bar);
+    TimelineClip broken = *project.find_take(b)->take;
+    broken.position = 2 * bar;
+    broken.broken_off = true;
+    const ClipId broken_off = project.add_takes(rig.track, {broken}).front();
     CHECK(project_document(project).find("\"schema_version\": 1") != std::string::npos);
     save_project(project);
     const Project opened = open_project(project.folder());
     CHECK(project_document(opened) == project_document(project));
     CHECK(rows(opened.track(rig.track)) == rows(project.track(rig.track)));
     CHECK(opened.find_take(b)->take->position == 2 * quarter);
+    CHECK_FALSE(opened.find_take(b)->take->broken_off);
+    REQUIRE(opened.track(rig.track).takes.back().size() == 2);
+    CHECK(opened.track(rig.track).takes.back()[1].broken_off);
+    project.remove_take(broken_off);
 
     const ProjectSnapshot before = project.snapshot();
     CHECK(project.snapshot(&before).bytes_beyond(before) == before.bytes_beyond(before));
@@ -440,4 +448,49 @@ TEST_CASE("Takes are saved row by row, and shared from one undo step to the next
     CHECK(project.snapshot() == before);
     project.restore(after);
     CHECK(rows(project.track(rig.track)).size() == 3);
+}
+
+TEST_CASE("A take is named, coloured and deleted, and those that are not used go together",
+          "[engine][TAKE-10]")
+{
+    Takes rig;
+    Project& project = rig.project;
+    const ClipId a = rig.take("A", 0, bar);
+    const ClipId b = rig.take("B", 0, bar, -quarter); // another part of the sound
+    const ClipId c = rig.take("C", 0, quarter);
+    const ClipId d = rig.take("D", 2 * quarter, bar); // beside C
+    REQUIRE(project.use_take(a, 0, quarter));
+    const std::vector<TimelineClip> played = rig.clips();
+
+    project.set_take_name(b, "The soft one");
+    project.set_take_colour(b, Colour{10, 20, 30});
+    CHECK(project.find_take(b)->take->clip->name == "The soft one");
+    CHECK(project.find_take(b)->take->clip->colour == Colour{10, 20, 30});
+    project.remove_take(c);
+    CHECK(rows(project.track(rig.track))
+          == std::vector<std::vector<std::string>>{{"D"}, {"The soft one"}, {"A"}});
+    CHECK(project.remove_unused_takes(rig.track) == 2);
+    CHECK(rows(project.track(rig.track)) == std::vector<std::vector<std::string>>{{"A"}});
+    CHECK(rig.clips() == played);
+    project.remove_take(a);
+    CHECK(project.track(rig.track).takes.empty());
+    CHECK(rig.clips() == played);
+    CHECK_THROWS_AS(project.set_take_name(d, "Gone"), std::out_of_range);
+    CHECK_THROWS_AS(project.set_take_colour(d, std::nullopt), std::out_of_range);
+    CHECK_THROWS_AS(project.remove_take(d), std::out_of_range);
+}
+
+TEST_CASE("A row of takes is listened to in place of the clips", "[engine][TAKE-8]")
+{
+    Takes rig;
+    const ClipId a = rig.take("A", 0, bar);
+    const ClipId b = rig.take("B", 0, quarter, -quarter);
+    REQUIRE(rig.project.use_take(a, 0, bar));
+    Project heard = rig.project;
+    heard.play_takes(rig.track, rig.project.find_take(b)->row);
+    REQUIRE(heard.track(rig.track).timeline.size() == 1);
+    CHECK(heard.track(rig.track).timeline[0].id() == b);
+    CHECK(heard.track(rig.track).takes.empty());
+    CHECK(rig.clips().size() == 1);
+    CHECK_THROWS_AS(rig.project.play_takes(rig.track, 7), std::out_of_range);
 }

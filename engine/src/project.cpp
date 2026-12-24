@@ -3612,6 +3612,7 @@ void require_kind(const Track& track, const TimelineClip& clip)
 
 void Project::put_on_timeline(Track& track, TimelineClip clip)
 {
+    clip.broken_off = false;
     drop_clip_automation(clip);
     settle_clip_curves(curves_in(clip), track.id);
     clear_span(track.timeline, clip.position, clip.end(tempo_map_), tempo_map_,
@@ -3995,6 +3996,56 @@ std::optional<ClipId> Project::use_take(ClipId take, Tick from, Tick to)
     }
     crossfade_after(on, n);
     return id;
+}
+
+void Project::set_take_name(ClipId take, std::string name)
+{
+    TimelineClip* const there = take_in(take);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such take");
+    }
+    there->clip->name = std::move(name);
+}
+
+void Project::set_take_colour(ClipId take, std::optional<Colour> colour)
+{
+    TimelineClip* const there = take_in(take);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such take");
+    }
+    there->clip->colour = colour;
+}
+
+void Project::remove_take(ClipId take)
+{
+    const std::optional<TakePlace> place = find_take(take);
+    if (!place) {
+        throw std::out_of_range("Project: no such take");
+    }
+    Track& on = find_track(tracks_, place->track);
+    std::erase_if(on.takes[place->row],
+                  [take](const TimelineClip& each) { return each.id() == take; });
+    std::erase_if(on.takes, [](const std::vector<TimelineClip>& row) { return row.empty(); });
+}
+
+std::size_t Project::remove_unused_takes(TrackId track)
+{
+    Track& on = find_track(tracks_, track);
+    std::size_t gone = 0;
+    for (std::vector<TimelineClip>& row : on.takes) {
+        gone += std::erase_if(row, [&](const TimelineClip& take) {
+            return parts_in_use(on, take, tempo_map_).empty();
+        });
+    }
+    std::erase_if(on.takes, [](const std::vector<TimelineClip>& row) { return row.empty(); });
+    return gone;
+}
+
+void Project::play_takes(TrackId track, std::size_t row)
+{
+    Track& on = find_track(tracks_, track);
+    on.timeline = on.takes.at(row);
+    on.takes.clear();
 }
 
 void Project::crossfade_after(Track& track, std::size_t n)
