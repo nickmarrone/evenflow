@@ -374,6 +374,7 @@ says "None:" and why.
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
+| `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
 | The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
@@ -573,6 +574,14 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Unused files`, a row, `Tick all` (`Tick none`), `Move to trash` (`Delete for good`), `Close` (`Keep them`), `About the files` | Unused files are listed, ticked and moved to the trash |
+
+## Tune voices (`tuner_window`)
+
+| Control | Test |
+| --- | --- |
+| `Now`, `About the tuning`, `Tuning`, `What it is`, `Heard`, `Lowest note`, `Highest note`, `Go on`, Space, `Voice measured`, `Note measured`, `Table name`, `Keep` | A voice is tuned with the space bar alone |
+| `Voice 1` and the others, `Heard on`, `Notes measured`, `What to do`, `Stop`, `Check`, `Close`, `Cancel`, Return, Esc | A pitch table is checked, and the tuner says when it hears nothing |
+| `Try again`, `Skip this note`, `Tune again`, `Move the table` | The same button and its neighbours: what they say and do is tested without the window in `tests/app/voice_tuner_test.cpp` |
 
 ## Settings: MIDI (`midi_port_settings_page`)
 

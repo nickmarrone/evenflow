@@ -52,6 +52,25 @@ The calibration belongs to this computer and this output, not to the Project. Ke
 
 Evenflow sends a constant 0 V for the reference note, so tune the oscillator to it: no note needs to play.
 
+### Tune the oscillators
+
+Few oscillators follow 1 V per octave exactly. Evenflow can listen to yours, find out how far off each note is, and put that right.
+
+1. Connect the oscillator's sound to an input of the interface. Any input will do.
+2. On the card of the pitch and gate device, click **Tune voices...**.
+3. Choose the voices, the input under **Heard on**, and the lowest and highest note. If a voice has no gate output, mute the others at the mixer: it sounds all the time.
+4. The voice is held at 0 V, and the large number says how many cents it is too high or too low. Turn the oscillator until it is within 20, and press **Go on**.
+5. Evenflow plays the notes, listens, and changes the voltage until each is right. When it cannot go on, it says why.
+6. At the end it says the largest error left. Give the table a name and press **Keep**. **Cancel** and Esc leave everything as it was.
+
+![The tuner, holding a voice at 0 V](pictures/tuner.png)
+
+Space and Return always press the bright button, so your hands can stay on the oscillator. While you tune, the track is not played.
+
+The *pitch table* that comes out of this is kept with the output on this computer, and the voice uses it: **V1 table** on the card shows which. An output can have several, one for each oscillator that you connect to it. If you calibrate the output afterwards, tune again.
+
+**Check** in the same window plays three notes and says whether the table still fits. Oscillators drift as they get warm, all notes by the same amount: then **Move the table** puts it right without tuning again.
+
 ## Send a steady or moving voltage
 
 Click **+ Device** in the chain of any track, pick **CV level**, choose the output, and set the level in volts. Click **Map** on an LFO and then the frame around the **Level**, and the LFO becomes a modulation source for your rack. How far it moves the voltage is the amount of the [mapping](modulation.md): make it smaller to turn the LFO down, and negative to invert it.

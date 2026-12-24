@@ -7,6 +7,7 @@
 #include "../engine/device_helpers.hpp"
 #include "../engine/wav_writer.hpp"
 
+#include <evenflow/app/tuner_model.hpp>
 #include <evenflow/app/voice_tuner.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+using evenflow::app::TunerModel;
 using evenflow::app::VoiceTuner;
 using evenflow::engine::AudioBlock;
 using evenflow::engine::AudioCallback;
@@ -465,6 +467,105 @@ TEST_CASE("A table is compared with the oscillator, and moved if all is off by t
     CHECK_FALSE(drifts[1].all_by());
     tables[0] = VoiceTuner::moved(tables[0], *drifts[0].all_by());
     CHECK(compare()[0].in_tune());
+}
+
+TEST_CASE("One button goes through the tuning, and says what it does next",
+          "[app][TUN-1][TUN-7][TUN-11][CV-35]")
+{
+    using Press = TunerModel::Press;
+    Rig rig;
+    rig.gear.voices[0].octaves = off_by(12.0, 1.02, 10.0);
+    rig.gear.voices[1].octaves = off_by(-7.0, 0.99, 0.0);
+    std::vector<TunerModel::Kept> kept;
+    std::string trouble_keeping;
+    TunerModel model(rig.engine,
+                     {.device = [&] { return std::optional(rig.pitch_gate()); },
+                      .round_trip = [](std::uint32_t) { return block_frames; },
+                      .keep = [&](const std::vector<TunerModel::Kept>& tables) {
+                          kept = tables;
+                          return trouble_keeping;
+                      }});
+    // Goes on until the bright button is this one.
+    const auto until = [&](const std::string& button) {
+        const double end = rig.gear.seconds + 120.0;
+        while ((model.bright().text != button || !model.bright().enabled)
+               && rig.gear.seconds < end) {
+            rig.device.step(1'024);
+            (void)model.poll();
+        }
+        INFO(model.headline() << " " << model.advice() << " " << model.text());
+        REQUIRE(model.bright().text == button);
+    };
+    const auto press = [&] { model.press(model.bright().press); };
+    const auto others = [&] {
+        std::string names;
+        for (const TunerModel::Button& button : model.others()) {
+            names += button.text + ". ";
+        }
+        return names;
+    };
+
+    // All of its voices, over what the outputs reach.
+    CHECK(model.voice_count() == voice_count);
+    for (std::size_t voice = 0; voice < voice_count; ++voice) {
+        CHECK(model.is_chosen(voice));
+        model.choose(voice, voice < 2);
+    }
+    CHECK(model.lowest() == 24);
+    CHECK(model.highest() == 96);
+    CHECK(model.set_lowest("C2"));
+    CHECK(model.set_highest("C5"));
+    CHECK_FALSE(model.set_highest("nothing"));
+    CHECK(model.highest() == 72);
+    CHECK_FALSE(model.bright().enabled); // nothing is heard yet
+    CHECK(others() == "Cancel. ");
+    until("Go on");
+    CHECK(model.headline() == "Voice 1 is at 0 V");
+    CHECK(model.text().find("It should be C4, 261.63 Hz. Within 20 cents will do.") == 0);
+    CHECK(model.text().find("is not calibrated") != std::string::npos);
+    REQUIRE(model.cents());
+    CHECK(std::abs(*model.cents() - 12.0) < 1.0);
+    CHECK(model.large() == "+12");
+    CHECK(model.heard_text().find("C4, 263.") == 0);
+
+    // Unsteady: it says so, and goes on where it was.
+    press();
+    CHECK(model.stage() == TunerModel::Stage::measures);
+    CHECK(model.bright().text == "Stop");
+    while (model.tuner()->point() < 3) {
+        rig.device.step(1'024);
+        (void)model.poll();
+    }
+    rig.gear.voices[0].vibrato_cents = 40.0;
+    until("Try again");
+    CHECK(model.headline() == "The pitch is not steady");
+    CHECK(model.progress_text() == "Voice 1 of 2");
+    CHECK(others() == "Stop. Skip this note. ");
+    rig.gear.voices[0].vibrato_cents = 0.0;
+    press();
+    until("Keep");
+    CHECK(model.asks_for_name());
+    CHECK(std::stod(model.large()) < 2.0);
+    CHECK(others() == "Cancel. Check. ");
+
+    // Checked, and then kept, with its name.
+    model.set_name("Left");
+    model.press(Press::check);
+    until("Keep");
+    CHECK(model.text() == "Voice 1 is in tune.\nVoice 2 is in tune.");
+    trouble_keeping = "The disk is full.";
+    press();
+    CHECK(model.has_trouble());
+    CHECK(model.advice() == "The disk is full.");
+    trouble_keeping.clear();
+    press();
+    CHECK_FALSE(model.has_trouble());
+    REQUIRE(kept.size() == 2);
+    CHECK(kept[1].voice == 1);
+    CHECK(kept[1].table.name == "Left");
+    CHECK(std::abs(rig.cents_off(0, 65, kept[0].table)) < 2.0);
+    CHECK(std::abs(rig.cents_off(1, 41, kept[1].table)) < 2.0);
+    model.close();
 }
 
 TEST_CASE("What cannot be tuned is said before", "[app][TUN-1]")

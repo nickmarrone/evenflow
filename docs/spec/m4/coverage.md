@@ -155,20 +155,20 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TUN-1 | Not built yet: #509 |
-| TUN-2 | Not built yet: #509 |
+| TUN-1 | `ui/tuner_window_test.cpp` |
+| TUN-2 | `ui/tuner_window_test.cpp` |
 | TUN-3 | `app/voice_tuner_test.cpp` |
 | TUN-4 | `engine/heard_pitch_test.cpp` |
 | TUN-5 | `app/voice_tuner_test.cpp` |
 | TUN-6 | `app/voice_tuner_test.cpp`. That the user is asked to mute the others comes with #509 |
-| TUN-7 | Not built yet: #509 |
+| TUN-7 | `ui/tuner_window_test.cpp` |
 | TUN-8 | `engine/pitch_gate_output_test.cpp` |
 | TUN-9 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
 | TUN-10 | `engine/pitch_gate_output_test.cpp`; `engine/project_file_test.cpp`; `app/audio_settings_test.cpp`; `app/chain_devices_test.cpp`; `ui/chain_view_test.cpp` |
-| TUN-11 | Not built yet: #509 |
+| TUN-11 | `app/voice_tuner_test.cpp`; `ui/tuner_window_test.cpp` |
 | TUN-12 | `app/voice_tuner_test.cpp` |
 | TUN-13 | `app/voice_tuner_test.cpp` |
-| CV-35 | `engine/pitch_gate_output_test.cpp`; `ui/settings_window_test.cpp`. The tuner says it too with #509 |
+| CV-35 | `engine/pitch_gate_output_test.cpp`; `ui/settings_window_test.cpp`; `app/voice_tuner_test.cpp` |
 
 ## Project and performance
 
@@ -202,7 +202,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
-| UI-151 | Not built yet: #505 |
+| UI-151 | `ui/tuner_window_test.cpp`. The cards of the Hardware Devices come with #505 |
 | UI-152 | Not built yet: #498 |
 | UI-153 | Not built yet: #511 |
 | UI-154 | Not built yet: #511 |

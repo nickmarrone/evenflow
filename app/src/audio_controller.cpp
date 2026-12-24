@@ -110,6 +110,7 @@ void AudioController::apply(const AudioSettings& chosen)
     // Measured since the page took its copy.
     AudioSettings settings = chosen;
     settings.latency_corrections = settings_.latency_corrections;
+    settings.pitch_tables = settings_.pitch_tables;
     // The threads start when the audio opens again (RT-3). If it stays as it
     // was, so does their number.
     if (!settings.problem()) {
@@ -168,6 +169,16 @@ std::uint64_t AudioController::round_trip_frames(const std::vector<std::uint32_t
         }
     }
     return static_cast<std::uint64_t>(latest);
+}
+
+void AudioController::keep_pitch_tables(
+    const std::vector<std::pair<std::string, engine::PitchTable>>& tables)
+{
+    for (const auto& [output, table] : tables) {
+        settings_.set_pitch_table(output, table);
+    }
+    apply_engine_settings(settings_);
+    save_settings();
 }
 
 std::uint64_t AudioController::output_latency_frames() const

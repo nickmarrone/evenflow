@@ -370,6 +370,12 @@ protected:
                      });
     }
     void show_instruments(juce::Component& under) { owner_.show_instruments(under); }
+    void tune_voices()
+    {
+        if (owner_.on_tune_voices) {
+            owner_.on_tune_voices(target_);
+        }
+    }
     void show_parameters(engine::DeviceId device, const std::string& title)
     {
         owner_.show_parameters(device, title);
@@ -2633,6 +2639,11 @@ public:
             add_row(*cell);
             cells_.push_back(std::move(cell));
         }
+        add_button(tune_, "Listens to the oscillators and puts right what they are off by, for each "
+                          "voice",
+                   "Tune voices");
+        tune_.onClick = [this] { tune_voices(); };
+        add_named("Tuning", tune_);
         for (std::size_t voice = 0; voice < device.voices.size(); ++voice) {
             voices_.push_back(std::make_unique<VoiceRows>(owner, target, voice));
             addAndMakeVisible(*voices_.back());
@@ -2651,7 +2662,7 @@ public:
     void place_on(const CardPlan& plan) override
     {
         CvBox::place_on(plan);
-        std::size_t first = 2 + cells_.size();
+        std::size_t first = 3 + cells_.size();
         for (auto& voice : voices_) {
             voice->setVisible(!plan.settings.empty());
             voice->setBounds(getLocalBounds());
@@ -2724,6 +2735,7 @@ private:
     juce::TextButton replace_{"Replace..."};
     juce::TextButton count_{"1 voice"};
     juce::TextButton allocation_{"Rotate"};
+    juce::TextButton tune_{"Tune voices..."};
     engine::VoiceAllocation current_allocation_ = engine::VoiceAllocation::rotate;
     std::vector<std::unique_ptr<NumberCell>> cells_;
     std::vector<std::unique_ptr<VoiceRows>> voices_;

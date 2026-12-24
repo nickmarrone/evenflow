@@ -125,6 +125,9 @@ public:
                     const std::function<bool(const Part&)>& condition) const;
     void wait_until(const std::string& what, const std::function<bool()>& condition) const;
 
+    // Starts another program on the app's JACK server, for as long as the test runs.
+    void start_beside(const std::filesystem::path& program, std::vector<std::string> args);
+
     // ---- Doing ------------------------------------------------------------------
 
     // Keys held are named as in press(): "shift", "ctrl+shift".
@@ -235,6 +238,7 @@ private:
     std::filesystem::path log_;
     std::unique_ptr<Desktop> desktop_;
     std::unique_ptr<support::PipeWireDaemon> sound_;
+    std::vector<std::unique_ptr<support::ChildProcess>> beside_;
     std::unique_ptr<support::ChildProcess> app_;
     Point last_click_{-1, -1};
     Button last_button_ = Button::left;

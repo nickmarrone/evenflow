@@ -46,6 +46,8 @@ public:
 
     // Copies a Layer for Paste (PRJ-42).
     std::function<std::string(engine::LayerId)> on_copy_layer;
+    // Tune voices, for the pitch and gate device of a chain (TUN-1).
+    std::function<void(const ChainModel::Target&)> on_tune_voices;
     // Shows this Device of the selected track, in the Stack it is in, and selects it.
     void go_to(engine::DeviceId device);
     // The Layer of a Stack, opened.

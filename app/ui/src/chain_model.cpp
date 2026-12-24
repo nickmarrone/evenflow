@@ -833,12 +833,8 @@ const char* name_of(PitchGateSetting setting)
 
 engine::DeviceId ChainModel::pitch_gate_of(const Target& target) const
 {
-    const engine::Track* const track = find(target);
-    const auto* const device =
-        track != nullptr
-            ? std::get_if<engine::PitchGateDevice>(instrument_of(*track, target.layer))
-            : nullptr;
-    return device != nullptr ? device->id : engine::DeviceId{};
+    const std::optional<engine::PitchGateDevice> device = pitch_gate(target);
+    return device ? device->id : engine::DeviceId{};
 }
 
 std::string ChainModel::set_pitch_gate_output(const Target& target, std::size_t voice,
@@ -856,23 +852,35 @@ std::string ChainModel::set_pitch_gate_output(const Target& target, std::size_t 
         no_pitch_gate);
 }
 
-std::string ChainModel::set_pitch_table(const Target& target, std::size_t voice,
-                                        const std::optional<std::string>& table)
+std::string ChainModel::set_pitch_tables(const Target& target,
+                                         const std::vector<VoiceTable>& tables)
 {
     return change_device<engine::PitchGateDevice>(
         target, pitch_gate_of(target), played("Change Pitch Table"),
         [&](engine::PitchGateDevice& device) -> std::string {
-            if (voice >= device.voices.size()) {
-                return "That device has no voice " + std::to_string(voice + 1) + ".";
+            for (const auto& [voice, table] : tables) {
+                if (voice >= device.voices.size()) {
+                    return "That device has no voice " + std::to_string(voice + 1) + ".";
+                }
+                const auto there = tables_of(ports(), device.voices[voice].pitch);
+                if (table && std::ranges::find(there, *table) == there.end()) {
+                    return "That output has no pitch table " + quoted(*table) + ".";
+                }
+                device.voices[voice].pitch_table = table;
             }
-            const auto tables = tables_of(ports(), device.voices[voice].pitch);
-            if (table && std::ranges::find(tables, *table) == tables.end()) {
-                return "That output has no pitch table " + quoted(*table) + ".";
-            }
-            device.voices[voice].pitch_table = table;
             return {};
         },
         no_pitch_gate);
+}
+
+std::optional<engine::PitchGateDevice> ChainModel::pitch_gate(const Target& target) const
+{
+    const engine::Track* const track = find(target);
+    const auto* const device =
+        track != nullptr
+            ? std::get_if<engine::PitchGateDevice>(instrument_of(*track, target.layer))
+            : nullptr;
+    return device != nullptr ? std::optional(*device) : std::nullopt;
 }
 
 std::string ChainModel::set_pitch_gate_voices(const Target& target, std::size_t count)

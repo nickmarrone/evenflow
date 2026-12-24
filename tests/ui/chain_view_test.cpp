@@ -836,8 +836,9 @@ TEST_CASE("A voice of the pitch and gate device takes a pitch table", "[ui][TUN-
     // Another output does not have it.
     pick_for(app, {"Chain", "component:Voice 1", "Pitch output"}, "CV 2", "CV 2");
     app.wait_value(table, "Oscillator left (missing)");
-    pick_for(app, table, "None: 1 V per octave", "None");
-    app.wait_gone(table);
+    app.click(table);
+    app.pick({"None: 1 V per octave"});
+    app.wait_gone(table); // there is none to choose
 }
 
 TEST_CASE("The pitch and gate device has voices, outputs and settings",

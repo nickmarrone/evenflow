@@ -6,6 +6,7 @@
 // before the app exits.
 
 #include "audio_controller.hpp"
+#include "tuner_window.hpp"
 #include "parts.hpp"
 #include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/look.hpp>
@@ -130,8 +131,8 @@ public:
              juce::KeyListener& keys, juce::MenuBarModel& menus,
              std::function<void()> show_settings, FrameChoices& choices,
              std::function<void()> keep_choices, const TimelineLooks& looks)
-        : choices_(choices), keep_choices_(std::move(keep_choices)),
-          session_(models.session), clipboard_(open.clipboard), audio_(audio),
+        : choices_(choices), keep_choices_(std::move(keep_choices)), models_(models),
+          keys_(keys), session_(models.session), clipboard_(open.clipboard), audio_(audio),
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline),
           timeline_editor_(open.timeline_editor),
@@ -317,7 +318,41 @@ public:
         chain_.on_copy_layer = [this](engine::LayerId layer) {
             return clipboard_.copy_layer(layer);
         };
+        chain_.on_tune_voices = [this](const ChainModel::Target& target) { tune_voices(target); };
         juce::Desktop::getInstance().addFocusChangeListener(this);
+    }
+
+    // The tuner (TUN-1), of this chain's pitch and gate device: a new one each time, since the
+    // inputs may be others.
+    void tune_voices(const ChainModel::Target& target)
+    {
+        tuner_window_.reset(); // it lets go of the outputs first
+        TunerModel::Links links;
+        links.device = [this, target] { return models_.chain.pitch_gate(target); };
+        links.round_trip = [this](std::uint32_t input) {
+            return static_cast<std::uint32_t>(audio_.round_trip_frames({input}));
+        };
+        links.keep = [this, target](const std::vector<TunerModel::Kept>& kept) -> std::string {
+            const auto device = models_.chain.pitch_gate(target);
+            if (!device) {
+                return "The pitch and gate device is gone.";
+            }
+            std::vector<std::pair<std::string, engine::PitchTable>> tables;
+            std::vector<ChainModel::VoiceTable> voices;
+            for (const TunerModel::Kept& each : kept) {
+                if (each.voice < device->voices.size() && device->voices[each.voice].pitch) {
+                    tables.emplace_back(*device->voices[each.voice].pitch, each.table);
+                    voices.emplace_back(each.voice, each.table.name);
+                }
+            }
+            audio_.keep_pitch_tables(tables);
+            return models_.chain.set_pitch_tables(target, voices);
+        };
+        tuner_window_ = std::make_unique<TunerWindow>("Tune voices", *this, keys_, models_.engine,
+                                                      std::move(links),
+                                                      audio_.settings().inputs.names());
+        tuner_window_->on_closed = [this] { tuner_window_->page().stop(); };
+        tuner_window_->bring_forward();
     }
 
     GridView& grid() { return grid_; }
@@ -631,6 +666,7 @@ public:
 
     ~MainView() override
     {
+        tuner_window_.reset(); // the first: it plays through the engine and asks the chain
         stop_listening();
         session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
@@ -1090,6 +1126,9 @@ private:
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
     FrameChoices& choices_;
     std::function<void()> keep_choices_;
+    ProjectModels& models_;
+    juce::KeyListener& keys_;
+    std::unique_ptr<TunerWindow> tuner_window_;
     ProjectSession& session_;
     Clipboard& clipboard_;
     AudioController& audio_;

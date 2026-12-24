@@ -415,6 +415,19 @@ void AppWindow::start()
     }
 }
 
+void AppWindow::start_beside(const fs::path& program, std::vector<std::string> args)
+{
+    REQUIRE(sound_ != nullptr);
+    args.insert(args.begin(), program.string());
+    beside_.push_back(std::make_unique<support::ChildProcess>(support::ChildProcess::Spec{
+        .program = sound_->pw_jack(),
+        .args = std::move(args),
+        .working_folder = home_,
+        .environment = sound_->client_environment(),
+        .log = folder_.path() / "beside.log",
+        .hold_stdin = false}));
+}
+
 void AppWindow::crash_and_restart()
 {
     app_->kill_now();

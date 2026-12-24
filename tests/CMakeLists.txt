@@ -385,6 +385,14 @@ if(EVENFLOW_WITH_JACK)
         EVENFLOW_CRASH_PROBE="$<TARGET_FILE:evenflow_crash_probe>")
     add_dependencies(evenflow_tests evenflow_crash_probe)
 
+    # An oscillator that follows a voltage, out of tune, for the tuner (TUN-1).
+    add_executable(evenflow_test_oscillator test_oscillator/main.cpp)
+    evenflow_target_defaults(evenflow_test_oscillator)
+    target_link_libraries(evenflow_test_oscillator PRIVATE PkgConfig::JACK)
+    target_compile_definitions(evenflow_tests PRIVATE
+        EVENFLOW_TEST_OSCILLATOR="$<TARGET_FILE:evenflow_test_oscillator>")
+    add_dependencies(evenflow_tests evenflow_test_oscillator)
+
     # The tests that work the app through its window (docs/testing-the-window.md).
     target_sources(evenflow_tests PRIVATE
         ui/app_window.cpp
@@ -421,6 +429,7 @@ if(EVENFLOW_WITH_JACK)
         ui/settings_window_test.cpp
         ui/status_bar_test.cpp
         ui/transport_bar_test.cpp
+        ui/tuner_window_test.cpp
     )
     target_compile_definitions(evenflow_tests PRIVATE
         EVENFLOW_APP="$<TARGET_FILE:evenflow_app>"
