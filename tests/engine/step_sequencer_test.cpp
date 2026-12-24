@@ -61,7 +61,7 @@ TEST_CASE("A step sequencer starts with eight steps at zero, synced to 1/16 note
     REQUIRE(own.step_sequencer() != nullptr);
     CHECK(own.lfo() == nullptr);
     CHECK(own.envelope() == nullptr);
-    CHECK(own.trigger.kind == TriggerKind::transport);
+    CHECK(project.gates_into(own.id) == std::vector<ModulationSource>{TransportSource{}});
     const StepSequencer& settings = *own.step_sequencer();
     CHECK(settings.count == 8);
     CHECK(settings.synced);
@@ -72,7 +72,7 @@ TEST_CASE("A step sequencer starts with eight steps at zero, synced to 1/16 note
     CHECK(settings.randomness == 0.0);
     const Modulator& on_track = project.modulator(project.add_step_sequencer(bass));
     CHECK(on_track.name == "SEQ 2");
-    CHECK(on_track.trigger.kind == TriggerKind::transport);
+    CHECK(project.gates_into(on_track.id) == std::vector<ModulationSource>{TransportSource{}});
 }
 
 TEST_CASE("A step sequencer's settings are checked", "[engine][SEQ-1][SEQ-2][SEQ-4][SEQ-5]")
@@ -192,7 +192,6 @@ TEST_CASE("A step sequencer is saved and opened, its steps up to its count",
     CHECK_THAT(document, ContainsSubstring(R"("kind": "step_sequencer")"));
     CHECK_THAT(document, ContainsSubstring(R"("steps": [0, -0.75, 0.2)"));
     CHECK_THAT(document, ContainsSubstring(R"("direction": "there_and_back")"));
-    CHECK(document.find(R"("trigger": "transport")") == std::string::npos);
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulator(changed.id) == changed);
     CHECK(project_document(opened) == document);

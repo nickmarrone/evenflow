@@ -6,6 +6,7 @@
 #include "../support/arrange.hpp"
 #include "reopened.hpp"
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
@@ -25,6 +26,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::MessageMatches;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -232,14 +234,14 @@ TEST_CASE("A Send's level is a Destination", "[engine][SEND-3][MOD-12]")
     SECTION("a Range mapping goes up to 0 dB")
     {
         project.set_amount_range(amount, silent, 6.0);
-        CHECK(project.amounts()[0].minimum == silent);
-        CHECK(project.amounts()[0].maximum == 0.0);
+        CHECK(mappings_of(project)[0].minimum == silent);
+        CHECK(mappings_of(project)[0].maximum == 0.0);
     }
     SECTION("a copy is modulated like its original")
     {
         const TrackId copy = project.duplicate_track(sending.kick);
-        REQUIRE(project.amounts().size() == 2);
-        CHECK(project.amounts()[1].destination
+        REQUIRE(mappings_of(project).size() == 2);
+        CHECK(mappings_of(project)[1].destination
               == ModulationDestination{SendLevelDestination{copy, sending.room}});
     }
     SECTION("it goes with its Return")
@@ -247,9 +249,9 @@ TEST_CASE("A Send's level is a Destination", "[engine][SEND-3][MOD-12]")
         const std::string before = project_document(project);
         const ProjectSnapshot snapshot = project.snapshot();
         project.remove_track(sending.echo);
-        CHECK(project.amounts().size() == 1);
+        CHECK(mappings_of(project).size() == 1);
         project.remove_track(sending.room);
-        CHECK(project.amounts().empty());
+        CHECK(mappings_of(project).empty());
         project.restore(snapshot);
         CHECK(project_document(project) == before);
     }

@@ -218,7 +218,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-43 | `engine/cv_lfo_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, choosing it in the window: #539 |
 | TOOL-44 | `engine/cv_control_test.cpp`, `engine/destination_values_test.cpp` |
 | TOOL-45 | `engine/destination_values_test.cpp`; `engine/modulation_document_test.cpp`. Not built yet in the window: #539 |
-| TOOL-3 | `engine/cv_graph_test.cpp`; `engine/cv_trigger_test.cpp`. Not built yet in a Project: #529 |
+| TOOL-3 | `engine/cv_graph_test.cpp`; `engine/cv_trigger_test.cpp` |
 | TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
 | TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
 | TOOL-40 | `engine/cv_follower_test.cpp` |
@@ -229,7 +229,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-5 | `engine/cv_graph_test.cpp`, `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp` |
-| TOOL-47 | Not built yet: #529 |
+| TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
 | TOOL-48 | Not built yet: #530 |
 | TOOL-49 | Not built yet: #530 |
 | TOOL-50 | Not built yet: #530 |

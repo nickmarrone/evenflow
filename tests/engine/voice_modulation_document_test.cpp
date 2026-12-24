@@ -6,6 +6,7 @@
 
 #include "device_helpers.hpp"
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -23,6 +24,7 @@
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
 using Catch::Matchers::ContainsSubstring;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -71,9 +73,9 @@ TEST_CASE("A voice's outputs are Sources and its pitch a Destination", "[engine]
                              VoicePitchDestination{document.device, 1}, 1.0);
     (void)project.add_offset(document.source(0, VoiceOutput::pitch), AmountDestination{vibrato},
                              -0.5);
-    REQUIRE(project.amounts().size() == 4);
-    CHECK(project.amounts()[0].source == ModulationSource{document.lfo});
-    CHECK(project.amounts()[1].source
+    REQUIRE(mappings_of(project).size() == 4);
+    CHECK(mappings_of(project)[0].source == ModulationSource{document.lfo});
+    CHECK(mappings_of(project)[1].source
           == ModulationSource{document.source(2, VoiceOutput::velocity)});
 
     // There is no fourth voice, nor does another kind of Device have any.
@@ -88,7 +90,7 @@ TEST_CASE("A voice's outputs are Sources and its pitch a Destination", "[engine]
     CHECK_THROWS_AS(project.add_offset(VoiceSource{.device = DeviceId{999}},
                                        TrackVolumeDestination{document.audio}, 0.5),
                     std::out_of_range);
-    CHECK(project.amounts().size() == 4);
+    CHECK(mappings_of(project).size() == 4);
 }
 
 TEST_CASE("A Range mapping of a voice's pitch stays within an octave either way",
@@ -99,13 +101,13 @@ TEST_CASE("A Range mapping of a voice's pitch stays within an octave either way"
     const AmountId amount =
         project.add_offset(document.lfo, VoicePitchDestination{document.device, 0}, 0.1);
     project.set_amount_range(amount, 12.0, -12.0);
-    CHECK(project.amounts()[0].minimum == 12.0);
-    CHECK(project.amounts()[0].maximum == -12.0);
+    CHECK(mappings_of(project)[0].minimum == 12.0);
+    CHECK(mappings_of(project)[0].maximum == -12.0);
     CHECK_THROWS_AS(project.set_amount_range(amount, 0.0, 12.5), std::invalid_argument);
     CHECK_THROWS_AS(
         project.set_amount_range(amount, std::numeric_limits<double>::quiet_NaN(), 1.0),
         std::invalid_argument);
-    CHECK(project.amounts()[0].maximum == -12.0);
+    CHECK(mappings_of(project)[0].maximum == -12.0);
 }
 
 TEST_CASE("Voices and the device take the Amounts from and to them along", "[engine][CV-17][MOD-12]")
@@ -121,19 +123,19 @@ TEST_CASE("Voices and the device take the Amounts from and to them along", "[eng
     const ProjectSnapshot before = project.snapshot();
 
     document.set_voices(2);
-    CHECK(project.amounts().size() == 3);
+    CHECK(mappings_of(project).size() == 3);
     document.set_voices(1);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == stays);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == stays);
     // More voices again are new ones.
     document.set_voices(3);
-    CHECK(project.amounts().size() == 1);
+    CHECK(mappings_of(project).size() == 1);
 
     project.remove_device(document.bass, document.device);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 
     project.restore(before);
-    CHECK(project.amounts().size() == 4);
+    CHECK(mappings_of(project).size() == 4);
 }
 
 TEST_CASE("A duplicated track's voices stand in for the original's", "[engine][CV-17][MOD-11]")
@@ -151,7 +153,7 @@ TEST_CASE("A duplicated track's voices stand in for the original's", "[engine][C
     const TrackId copy = project.duplicate_track(document.bass);
     const DeviceId copied = pitch_gate_id(project, copy);
     REQUIRE(copied != document.device);
-    const std::vector<ModulationAmount>& amounts = project.amounts();
+    std::vector<ModulationAmount> amounts = mappings_of(project);
     REQUIRE(amounts.size() == 5);
     CHECK(amounts[3].source
           == ModulationSource{
@@ -162,6 +164,7 @@ TEST_CASE("A duplicated track's voices stand in for the original's", "[engine][C
 
     // A copy of the other track goes on following the voice that the original does.
     (void)project.duplicate_track(document.audio);
+    amounts = mappings_of(project);
     REQUIRE(amounts.size() == 6);
     CHECK(amounts[5].source == ModulationSource{document.source(0, VoiceOutput::gate)});
 }

@@ -10,6 +10,7 @@
 #include <evenflow/engine/engine.hpp>
 
 #include "plugin_test_support.hpp"
+#include "../support/mappings.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +22,7 @@ using namespace evenflow::app;
 namespace engine = evenflow::engine;
 using Catch::Approx;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -64,8 +66,8 @@ TEST_CASE("The first mapping of a Macro moves the Macro, and changes nothing els
     REQUIRE(rig.map_macro(0, volume).empty());
 
     // Over the whole range, with the Macro where the volume is on the fader's travel.
-    REQUIRE(rig.project().amounts().size() == 1);
-    const engine::ModulationAmount& amount = rig.project().amounts().front();
+    REQUIRE(mappings_of(rig.project()).size() == 1);
+    const engine::ModulationAmount amount = mappings_of(rig.project()).front();
     CHECK(amount.mode == engine::ModulationMode::range);
     CHECK(amount.minimum == engine::MixerStrip::min_volume_db);
     CHECK(amount.maximum == Approx(engine::MixerStrip::max_volume_db));
@@ -85,12 +87,12 @@ TEST_CASE("The first mapping of a Macro moves the Macro, and changes nothing els
     CHECK_FALSE(rig.map_macro(1, volume).empty());
     CHECK_FALSE(
         rig.map_macro(1, [&] { return rig.modulation.click_macro(rig.macros()[1].id); }).empty());
-    CHECK(rig.project().amounts().size() == 2);
+    CHECK(mappings_of(rig.project()).size() == 2);
 
     // Mapping and moving the Macro were one step.
     rig.session.undo();
     rig.session.undo();
-    CHECK(rig.project().amounts().empty());
+    CHECK(mappings_of(rig.project()).empty());
     CHECK(rig.macros()[0].value == 0.0);
 }
 
@@ -121,7 +123,7 @@ TEST_CASE("Macros are set, named, coloured, added and removed", "[app][MAC-1][MA
     CHECK_FALSE(rig.macros()[1].modulation.held);
     REQUIRE(rig.modulation.remove_macro(macro).empty());
     CHECK(rig.macros().size() == 7);
-    CHECK(rig.project().amounts().empty());
+    CHECK(mappings_of(rig.project()).empty());
     CHECK_FALSE(rig.modulation.remove_macro(macro).empty());
 
     const engine::DeviceId stack = rig.chain.view().stack->id;

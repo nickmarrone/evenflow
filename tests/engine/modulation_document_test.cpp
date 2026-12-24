@@ -4,6 +4,7 @@
 // MOD-10): editing, undo (PRJ-30) and saving (PRJ-2, PRJ-3).
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/project.hpp>
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -26,10 +28,18 @@
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
 using Catch::Matchers::ContainsSubstring;
+using evenflow::test::mappings_of;
 
 namespace {
 
 constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
+
+// An id, as the file says it.
+template <typename Id>
+std::string number(Id id)
+{
+    return std::to_string(static_cast<std::uint64_t>(id));
+}
 
 TrackId volume_track(const ModulationAmount& amount)
 {
@@ -127,8 +137,10 @@ TEST_CASE("An LFO's settings are saved and opened",
 {
     TempFolder folder;
     Project project(folder.path(), 0);
+    ModulatorId third{};
     for (const auto& [waveform, word] : lfo_waveform_words) {
         const ModulatorId id = project.add_lfo();
+        third = project.modulators().size() == 3 ? id : third;
         project.set_lfo(id, {.waveform = waveform,
                          .rate_hz = 250.0,
                          .times_ten = true,
@@ -147,7 +159,7 @@ TEST_CASE("An LFO's settings are saved and opened",
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": 3, "kind": "lfo", "tag": 3, "name": "Project LFO 3", )"
+               ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", )"
                                  R"("level": 0.5, "bias": -0.5, )"
                                  R"("waveform": "ramp_up", "rate_hz": 250, )"
                                  R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
@@ -200,16 +212,16 @@ TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wan
     const AmountId a = project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
     const AmountId b = project.add_offset(lfo, TrackVolumeDestination{track}, -0.5);
     CHECK(a != b);
-    REQUIRE(project.amounts().size() == 2);
-    CHECK(project.amounts()[0].id == a);
-    CHECK(project.amounts()[0].source == ModulationSource{lfo});
-    CHECK(volume_track(project.amounts()[0]) == track);
-    CHECK(project.amounts()[0].mode == ModulationMode::offset);
-    CHECK(project.amounts()[0].strength == 0.25);
-    CHECK(project.amounts()[1].strength == -0.5);
+    REQUIRE(mappings_of(project).size() == 2);
+    CHECK(mappings_of(project)[0].id == a);
+    CHECK(mappings_of(project)[0].source == ModulationSource{lfo});
+    CHECK(volume_track(mappings_of(project)[0]) == track);
+    CHECK(mappings_of(project)[0].mode == ModulationMode::offset);
+    CHECK(mappings_of(project)[0].strength == 0.25);
+    CHECK(mappings_of(project)[1].strength == -0.5);
 
     project.set_amount_strength(b, 1.0);
-    CHECK(project.amounts()[1].strength == 1.0);
+    CHECK(mappings_of(project)[1].strength == 1.0);
 
     // A strength is a fraction of the range, -100 % to +100 % (MOD-2).
     CHECK_THROWS_AS(project.set_amount_strength(b, 1.5), std::invalid_argument);
@@ -221,11 +233,11 @@ TEST_CASE("An LFO maps to its track's volume with Offset Amounts, as many as wan
     CHECK_THROWS_AS(project.add_offset(lfo, TrackVolumeDestination{TrackId{999}}, 0.1),
                     std::out_of_range);
     CHECK_THROWS_AS(project.set_amount_strength(AmountId{999}, 0.1), std::out_of_range);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
 
     project.remove_amount(a);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == b);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == b);
     CHECK_THROWS_AS(project.remove_amount(a), std::out_of_range);
 }
 
@@ -239,7 +251,7 @@ TEST_CASE("An Amount is taken to another Destination with its settings", "[engin
     project.set_amount_curve(moved, 0.5);
     project.set_amount_unipolar(moved, true);
     project.move_amount(moved, TrackPanDestination{track}, 0.0, 0.0);
-    ModulationAmount expected = project.amounts()[0];
+    ModulationAmount expected = mappings_of(project)[0];
     CHECK(expected.id == moved);
     CHECK(expected.destination == ModulationDestination{TrackPanDestination{track}});
     CHECK(expected.strength == -0.4);
@@ -249,8 +261,8 @@ TEST_CASE("An Amount is taken to another Destination with its settings", "[engin
     // A Range has other ends there, and there is at most one.
     project.set_amount_range(later, -20.0, -6.0);
     project.move_amount(later, TrackPanDestination{track}, -0.5, 0.5);
-    CHECK(project.amounts()[1].minimum == -0.5);
-    CHECK(project.amounts()[1].maximum == 0.5);
+    CHECK(mappings_of(project)[1].minimum == -0.5);
+    CHECK(mappings_of(project)[1].maximum == 0.5);
     project.set_amount_range(project.add_offset(lfo, TrackMuteDestination{track}, 0.1), 0.0, 1.0);
     const std::vector<ModulationAmount> before = project.amounts();
     CHECK_THROWS_AS(project.move_amount(later, TrackMuteDestination{track}, 0.0, 1.0),
@@ -272,8 +284,8 @@ TEST_CASE("An LFO maps to the level of a CV level device on its track",
     const DeviceId elsewhere = project.add_device(other, CvLevelDevice{.output = "Mod"});
 
     (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].destination == ModulationDestination{CvLevelDestination{level}});
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].destination == ModulationDestination{CvLevelDestination{level}});
     CHECK(project.has(CvLevelDestination{level}));
     CHECK(project.has(CvLevelDestination{elsewhere}));
 
@@ -281,7 +293,7 @@ TEST_CASE("An LFO maps to the level of a CV level device on its track",
     CHECK_THROWS_AS(project.add_offset(lfo, CvLevelDestination{clock}, 0.5), std::out_of_range);
     CHECK_THROWS_AS(project.add_offset(lfo, CvLevelDestination{DeviceId{999}}, 0.5),
                     std::out_of_range);
-    CHECK(project.amounts().size() == 1);
+    CHECK(mappings_of(project).size() == 1);
 }
 
 TEST_CASE("Removing a CV level device removes the Amounts that reach it, and undo brings them back",
@@ -297,15 +309,15 @@ TEST_CASE("Removing a CV level device removes the Amounts that reach it, and und
     const ProjectSnapshot before = project.snapshot();
 
     project.remove_device(track, first);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == stays);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == stays);
 
     project.restore(before);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
     CHECK(project.snapshot() == before);
 
     project.remove_track(track);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 }
 
 TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][LFO-1]")
@@ -319,14 +331,14 @@ TEST_CASE("Removing an LFO or its track removes its Amounts", "[engine][MOD-12][
     const AmountId stays = project.add_offset(other, TrackVolumeDestination{kept}, 0.5);
 
     project.remove_modulator(lfo);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == stays);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == stays);
 
     const ModulatorId again = project.add_lfo(track);
     (void)project.add_offset(again, TrackVolumeDestination{track}, 0.25);
     project.remove_track(track);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == stays);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == stays);
     CHECK_THROWS_AS(project.modulator_track(again), std::out_of_range);
 }
 
@@ -344,9 +356,9 @@ TEST_CASE("A duplicated track has its own LFOs and Amounts", "[engine][LFO-1][GR
     CHECK(copied.id != lfo);
     CHECK(copied.name == "LFO 2"); // after its tag
     CHECK(copied.lfo()->rate_hz == 3.0);
-    REQUIRE(project.amounts().size() == 2);
-    const ModulationAmount& amount = project.amounts()[1];
-    CHECK(amount.id != project.amounts()[0].id);
+    REQUIRE(mappings_of(project).size() == 2);
+    const ModulationAmount amount = mappings_of(project)[1];
+    CHECK(amount.id != mappings_of(project)[0].id);
     CHECK(amount.source == ModulationSource{copied.id});
     CHECK(volume_track(amount) == copy);
     CHECK(amount.strength == 0.25);
@@ -365,9 +377,9 @@ TEST_CASE("A duplicated track's LFO drives the copy's own CV level device",
     const TrackId copy = project.duplicate_track(track);
     const DeviceId copied = project.track(copy).devices_of<CvLevelDevice>().at(1)->id;
     CHECK(copied != level);
-    REQUIRE(project.amounts().size() == 2);
-    CHECK(project.amounts()[0].destination == ModulationDestination{CvLevelDestination{level}});
-    CHECK(project.amounts()[1].destination == ModulationDestination{CvLevelDestination{copied}});
+    REQUIRE(mappings_of(project).size() == 2);
+    CHECK(mappings_of(project)[0].destination == ModulationDestination{CvLevelDestination{level}});
+    CHECK(mappings_of(project)[1].destination == ModulationDestination{CvLevelDestination{copied}});
 }
 
 TEST_CASE("The Project holds LFOs of its own", "[engine][LFO-1][MOD-11]")
@@ -394,11 +406,11 @@ TEST_CASE("The Project holds LFOs of its own", "[engine][LFO-1][MOD-11]")
     const AmountId kept = project.add_offset(second, TrackVolumeDestination{track}, 0.5);
     project.remove_modulator(lfo);
     REQUIRE(project.modulators().size() == 1);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == kept);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == kept);
     CHECK_THROWS_AS(project.remove_modulator(lfo), std::out_of_range);
     project.remove_track(track);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     CHECK(project.modulators().size() == 1);
 }
 
@@ -417,19 +429,19 @@ TEST_CASE("An LFO on one track drives Destinations on another", "[engine][MOD-11
     // Removing the Source's track or the Destinations' takes the Amounts
     // between them away, and undo brings them back as they were.
     project.remove_track(from);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     project.restore(mapped);
-    CHECK(project.amounts().size() == 3);
+    CHECK(mappings_of(project).size() == 3);
     CHECK(project.snapshot() == mapped);
 
     project.remove_track(to);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].id == own);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].id == own);
     project.restore(mapped);
     CHECK(project.snapshot() == mapped);
 
     project.remove_device(to, level);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
     project.restore(mapped);
     CHECK(project.snapshot() == mapped);
 }
@@ -450,17 +462,17 @@ TEST_CASE("A duplicated track is modulated as the original is, and the others st
 
     const TrackId copy = project.duplicate_track(track);
     const ModulatorId copied = project.track(copy).modulators.at(0).id;
-    REQUIRE(project.amounts().size() == 7);
+    REQUIRE(mappings_of(project).size() == 7);
     const std::vector<ModulatorId> sources{copied, others, projects};
     for (std::size_t n = 0; n < sources.size(); ++n) {
         INFO("copied Amount " << n);
-        const ModulationAmount& amount = project.amounts()[4 + n];
+        const ModulationAmount amount = mappings_of(project)[4 + n];
         CHECK(amount.source == ModulationSource{sources[n]});
         CHECK(volume_track(amount) == copy);
-        CHECK(amount.strength == project.amounts()[n].strength);
+        CHECK(amount.strength == mappings_of(project)[n].strength);
     }
     // One Amount reaches the other track, as before.
-    CHECK(std::ranges::count_if(project.amounts(), [other](const ModulationAmount& amount) {
+    CHECK(std::ranges::count_if(mappings_of(project), [other](const ModulationAmount& amount) {
               return volume_track(amount) == other;
           }) == 1);
 }
@@ -481,7 +493,7 @@ TEST_CASE("The Project's LFOs can be undone, saved and opened", "[engine][PRJ-30
 
     project.remove_modulator(lfo);
     CHECK(project.modulators().empty());
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     project.restore(mapped);
     CHECK(project.snapshot() == mapped);
 
@@ -526,26 +538,26 @@ TEST_CASE("An Amount becomes a Range mapping and an Offset again", "[engine][MOD
     const AmountId amount = project.add_offset(lfo, volume, 0.5);
     CHECK(project.amounts_to(volume).offsets);
     CHECK_FALSE(project.amounts_to(volume).range);
-    const ModulationAmount as_offset = project.amounts()[0];
+    const ModulationAmount as_offset = mappings_of(project)[0];
 
     // In dB, and up to +6; the minimum may be above the maximum.
     project.set_amount_range(amount, 9.0, -std::numeric_limits<double>::infinity());
-    CHECK(project.amounts()[0].id == amount);
-    CHECK(project.amounts()[0].mode == ModulationMode::range);
-    CHECK(project.amounts()[0].minimum == MixerStrip::max_volume_db);
-    CHECK(project.amounts()[0].maximum == -std::numeric_limits<double>::infinity());
+    CHECK(mappings_of(project)[0].id == amount);
+    CHECK(mappings_of(project)[0].mode == ModulationMode::range);
+    CHECK(mappings_of(project)[0].minimum == MixerStrip::max_volume_db);
+    CHECK(mappings_of(project)[0].maximum == -std::numeric_limits<double>::infinity());
     CHECK(project.amounts_to(volume).range);
     CHECK_FALSE(project.amounts_to(volume).offsets);
     project.set_amount_range(amount, -12.0, -3.0); // its own ends can be moved
-    CHECK(project.amounts()[0].maximum == -3.0);
+    CHECK(mappings_of(project)[0].maximum == -3.0);
     CHECK_THROWS_AS(project.set_amount_range(amount, not_a_number, 0.0), std::invalid_argument);
 
     project.set_amount_strength(amount, 0.5);
-    CHECK(project.amounts()[0] == as_offset); // nothing of the Range mapping is left
+    CHECK(mappings_of(project)[0] == as_offset); // nothing of the Range mapping is left
 
     const AmountId volts = project.add_offset(lfo, CvLevelDestination{level}, 0.5);
     project.set_amount_range(volts, -20.0, 20.0);
-    CHECK(project.amounts()[1].minimum == -20.0);
+    CHECK(mappings_of(project)[1].minimum == -20.0);
     CHECK_THROWS_AS(
         project.set_amount_range(volts, 0.0, std::numeric_limits<double>::infinity()),
         std::invalid_argument);
@@ -659,9 +671,9 @@ TEST_CASE("A track's pan and mute take Amounts, which are saved and opened",
     CHECK(project.amounts_to(TrackPanDestination{copy}).range);
     CHECK(project.amounts_to(TrackMuteDestination{copy}).range);
     project.remove_track(track);
-    REQUIRE(project.amounts().size() == 2);
-    CHECK(project.amounts()[0].destination == ModulationDestination{TrackPanDestination{copy}});
-    CHECK(project.amounts()[1].destination == ModulationDestination{TrackMuteDestination{copy}});
+    REQUIRE(mappings_of(project).size() == 2);
+    CHECK(mappings_of(project)[0].destination == ModulationDestination{TrackPanDestination{copy}});
+    CHECK(mappings_of(project)[1].destination == ModulationDestination{TrackMuteDestination{copy}});
 }
 
 TEST_CASE("A mapping by octaves is for a pitch or a frequency, and is saved",
@@ -677,7 +689,7 @@ TEST_CASE("A mapping by octaves is for a pitch or a frequency, and is saved",
     const AmountId other = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
     CHECK_THROWS_AS(project.set_amount_octaves(other), std::invalid_argument);
     project.set_amount_octaves(amount);
-    CHECK(project.amounts()[0].mode == ModulationMode::octaves);
+    CHECK(mappings_of(project)[0].mode == ModulationMode::octaves);
     CHECK_FALSE(project.amounts_to(cutoff).range);
 
     const std::string document = project_document(project);
@@ -690,13 +702,13 @@ TEST_CASE("A mapping by octaves is for a pitch or a frequency, and is saved",
     // An LFO's rate is a frequency too, and what is copied stays as it is.
     const ModulatorId second = project.add_lfo(track);
     project.move_amount(amount, ModulatorSettingDestination{second, LfoSetting::rate}, 0.0, 0.0);
-    CHECK(project.amounts()[0].mode == ModulationMode::octaves);
+    CHECK(mappings_of(project)[0].mode == ModulationMode::octaves);
     (void)project.duplicate_track(track);
     CHECK(std::ranges::count(project.amounts(), ModulationMode::octaves, &ModulationAmount::mode)
           == 2);
     // On what is neither it is an Offset.
     project.move_amount(amount, TrackPanDestination{track}, 0.0, 0.0);
-    CHECK(project.amounts()[0].mode == ModulationMode::offset);
+    CHECK(mappings_of(project)[0].mode == ModulationMode::offset);
 }
 
 TEST_CASE("The Project keeps its limit of CV", "[engine][TOOL-42][PRJ-3]")
@@ -728,8 +740,8 @@ TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
     const TrackId track = project.add_audio_track("Drums");
     const ModulatorId lfo = project.add_lfo(track);
     const AmountId amount = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
-    CHECK(project.amounts()[0].curve == 0.0);
-    CHECK_FALSE(project.amounts()[0].unipolar);
+    CHECK(mappings_of(project)[0].curve == 0.0);
+    CHECK_FALSE(mappings_of(project)[0].unipolar);
     // Left out of the file while they are as an Amount starts.
     CHECK_THAT(project_document(project), !ContainsSubstring("curve"));
     CHECK_THAT(project_document(project), !ContainsSubstring("unipolar"));
@@ -747,8 +759,8 @@ TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
 
     // Either mode has them.
     project.set_amount_range(amount, -12.0, 0.0);
-    CHECK(project.amounts()[0].curve == -0.25);
-    CHECK(project.amounts()[0].unipolar);
+    CHECK(mappings_of(project)[0].curve == -0.25);
+    CHECK(mappings_of(project)[0].unipolar);
     CHECK(read_project_document(project_document(project), folder.path()).amounts()
           == project.amounts());
     project.set_amount_strength(amount, 0.5);
@@ -782,10 +794,10 @@ TEST_CASE("An LFO maps to the strength of an Amount", "[engine][MOD-7][MOD-3][MO
     // In its own units, a strength from -1 to +1.
     project.set_amount_range(moving, -0.5, 1.0);
     CHECK(project.amounts_to(strength).range);
-    CHECK(project.amounts()[1].minimum == -0.5);
+    CHECK(mappings_of(project)[1].minimum == -0.5);
     CHECK_THROWS_AS(project.set_amount_range(moving, -1.5, 1.0), std::invalid_argument);
     CHECK_THROWS_AS(project.set_amount_range(moving, 0.0, not_a_number), std::invalid_argument);
-    CHECK(project.amounts()[1].maximum == 1.0);
+    CHECK(mappings_of(project)[1].maximum == 1.0);
 }
 
 TEST_CASE("Removing an Amount removes those that move it, and undo brings them back",
@@ -802,10 +814,10 @@ TEST_CASE("Removing an Amount removes those that move it, and undo brings them b
     const AmountId apart = project.add_offset(projects, TrackVolumeDestination{track}, 0.4);
     const ProjectSnapshot mapped = project.snapshot();
     const auto only_apart_is_left = [&] {
-        REQUIRE(project.amounts().size() == 1);
-        CHECK(project.amounts()[0].id == apart);
+        REQUIRE(mappings_of(project).size() == 1);
+        CHECK(mappings_of(project)[0].id == apart);
         project.restore(mapped);
-        CHECK(project.amounts().size() == 4);
+        CHECK(mappings_of(project).size() == 4);
         CHECK(project.snapshot() == mapped);
     };
     project.remove_amount(first);
@@ -815,7 +827,7 @@ TEST_CASE("Removing an Amount removes those that move it, and undo brings them b
     project.remove_track(other); // and its Destination
     only_apart_is_left();
     project.remove_amount(second);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
 }
 
 TEST_CASE("A duplicated track's Amounts are modulated as the original's are",
@@ -834,8 +846,8 @@ TEST_CASE("A duplicated track's Amounts are modulated as the original's are",
 
     const TrackId copy = project.duplicate_track(track);
     const ModulatorId copied = project.track(copy).modulators.at(0).id;
-    REQUIRE(project.amounts().size() == 8);
-    const auto& amounts = project.amounts();
+    const std::vector<ModulationAmount> amounts = mappings_of(project);
+    REQUIRE(amounts.size() == 8);
     CHECK(volume_track(amounts[5]) == copy);
     CHECK(amounts[5].source == ModulationSource{projects});
     CHECK(amounts[6].destination == ModulationDestination{AmountDestination{amounts[5].id}});
@@ -853,10 +865,11 @@ TEST_CASE("An Amount on another's strength is saved and opened, in either order"
     const TrackId track = project.add_audio_track("Drums");
     const ModulatorId lfo = project.add_lfo(track);
     const AmountId first = project.add_offset(lfo, TrackVolumeDestination{track}, 0.25);
-    (void)project.add_offset(lfo, AmountDestination{first}, 0.5);
+    const AmountId second = project.add_offset(lfo, AmountDestination{first}, 0.5);
     project.set_amount_range(project.add_offset(lfo, AmountDestination{first}, 0.5), -0.5, 1.0);
     const std::string document = project_document(project);
-    const std::string destination = R"("destination": {"kind": "amount", "amount": 3})";
+    const std::string destination =
+        R"("destination": {"kind": "amount", "amount": )" + number(first) + "}";
     CHECK_THAT(document, ContainsSubstring(destination));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.amounts() == project.amounts());
@@ -872,16 +885,16 @@ TEST_CASE("An Amount on another's strength is saved and opened, in either order"
     // The first Amount moving one that comes after it: the document is opened.
     const Project forward = read_project_document(
         changed(R"("destination": {"kind": "track_volume", "track": 1})",
-                R"("destination": {"kind": "amount", "amount": 4})"),
+                R"("destination": {"kind": "amount", "amount": )" + number(second) + "}"),
         folder.path());
-    CHECK(forward.amounts()[0].destination
-          == ModulationDestination{AmountDestination{AmountId{4}}});
+    CHECK(mappings_of(forward)[0].destination
+          == ModulationDestination{AmountDestination{second}});
 
     const auto refused = [&](std::string_view from, std::string_view to) {
         CHECK_THROWS_AS(read_project_document(changed(from, to), folder.path()), ProjectFileError);
     };
     refused(destination, R"("destination": {"kind": "amount", "amount": 99})");
-    refused(destination, R"("destination": {"kind": "amount", "amount": 2})"); // the LFO
+    refused(destination, R"("destination": {"kind": "amount", "amount": )" + number(lfo) + "}");
     refused(destination, R"("destination": {"kind": "amount", "track": 1})");
     refused(R"("maximum": 1)", R"("maximum": 1.5)");
 }
@@ -909,19 +922,19 @@ TEST_CASE("Every modulation edit can be undone", "[engine][PRJ-30][MOD-10]")
     CHECK_FALSE(project.snapshot(&stronger) == stronger);
 
     project.restore(mapped);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].strength == 0.25);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].strength == 0.25);
     CHECK(project.snapshot() == mapped);
 
     project.restore(with_lfo);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     CHECK(project.track(track).modulators.size() == 1);
 
     project.restore(empty);
     CHECK(project.track(track).modulators.empty());
 
     project.restore(stronger);
-    CHECK(project.amounts()[0].strength == 0.75);
+    CHECK(mappings_of(project)[0].strength == 0.75);
 }
 
 TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
@@ -942,8 +955,9 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
       ],)"));
     CHECK_THAT(document,
                ContainsSubstring(R"(  "modulation": [
-    {"id": 3, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": 0.25},
-    {"id": 4, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": -0.125}
+    {"id": 3, "source": {"kind": "transport"}, "destination": {"kind": "modulator_setting", "modulator": 2, "setting": "gate"}, "mode": "offset", "strength": 1},
+    {"id": 4, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": 0.25},
+    {"id": 5, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": -0.125}
   ]
 })"));
 
@@ -961,10 +975,11 @@ TEST_CASE("An Amount on a CV level is saved and opened by its device",
     const TrackId track = project.add_audio_track("Drums");
     const ModulatorId lfo = project.add_lfo(track);
     const DeviceId level = project.add_device(track, CvLevelDevice{.output = "Mod"});
-    (void)project.add_device(track, ClockDevice{});
+    const DeviceId clock = project.add_device(track, ClockDevice{});
     (void)project.add_offset(lfo, CvLevelDestination{level}, 0.5);
     const std::string document = project_document(project);
-    const std::string destination = R"("destination": {"kind": "cv_level", "device": 3})";
+    const std::string destination =
+        R"("destination": {"kind": "cv_level", "device": )" + number(level) + "}";
     CHECK_THAT(document, ContainsSubstring(destination));
 
     const Project opened = read_project_document(document, folder.path());
@@ -972,10 +987,10 @@ TEST_CASE("An Amount on a CV level is saved and opened by its device",
     CHECK(project_document(opened) == document);
 
     // A device that is not there, and one that has no level.
-    for (const std::string_view device : {"99", "4"}) {
+    for (const std::string& device : {std::string("99"), number(clock)}) {
         std::string broken = document;
         broken.replace(broken.find(destination), destination.size(),
-                       R"("destination": {"kind": "cv_level", "device": )" + std::string(device)
+                       R"("destination": {"kind": "cv_level", "device": )" + device
                            + "}");
         CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
     }
@@ -1007,21 +1022,21 @@ TEST_CASE("An Amount reaches a plugin's parameter, and goes with the plugin",
 
     // A copy of the track modulates its own plugins.
     const TrackId copy = project.duplicate_track(track);
-    REQUIRE(project.amounts().size() == 2);
-    CHECK(project.amounts()[1].destination
+    REQUIRE(mappings_of(project).size() == 2);
+    CHECK(mappings_of(project)[1].destination
           == ModulationDestination{
               PluginParameterDestination{project.track(copy).effects().at(0)->id, 7}});
     project.remove_track(copy);
     project.remove_device(track, effect);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 
     // Replacing an Instrument, or taking it away, is the end of it too.
     (void)project.add_offset(lfo, PluginParameterDestination{instrument, 1}, 0.5);
     const DeviceId next = project.add_device(track, synth);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     (void)project.add_offset(lfo, PluginParameterDestination{next, 1}, 0.5);
     project.remove_instrument(track);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 }
 
 TEST_CASE("An Amount on a plugin's parameter is saved and opened by its device and the id",
@@ -1033,11 +1048,12 @@ TEST_CASE("An Amount on a plugin's parameter is saved and opened by its device a
     const ModulatorId lfo = project.add_lfo(track);
     const DeviceId delay = project.add_device(
         track, PluginDevice{.role = PluginRole::effect, .plugin_id = "delay", .name = "Delay"});
-    (void)project.add_device(track, ClockDevice{});
+    const DeviceId clock = project.add_device(track, ClockDevice{});
     (void)project.add_offset(lfo, PluginParameterDestination{delay, 4294967295U}, 0.5);
     const std::string document = project_document(project);
     const std::string destination =
-        R"("destination": {"kind": "plugin_parameter", "device": 3, "parameter": 4294967295})";
+        R"("destination": {"kind": "plugin_parameter", "device": )" + number(delay)
+        + R"(, "parameter": 4294967295})";
     CHECK_THAT(document, ContainsSubstring(destination));
 
     const Project opened = read_project_document(document, folder.path());
@@ -1045,9 +1061,11 @@ TEST_CASE("An Amount on a plugin's parameter is saved and opened by its device a
     CHECK(project_document(opened) == document);
 
     // A device that is not there, one that is no plugin, and an id no plugin has.
-    for (const std::string_view which :
-         {R"("device": 99, "parameter": 1)", R"("device": 4, "parameter": 1)",
-          R"("device": 3, "parameter": 4294967296)", R"("device": 3)"}) {
+    const std::string there = R"("device": )" + number(delay);
+    for (const std::string& which :
+         {std::string(R"("device": 99, "parameter": 1)"),
+          R"("device": )" + number(clock) + R"(, "parameter": 1)",
+          there + R"(, "parameter": 4294967296)", there}) {
         std::string broken = document;
         broken.replace(broken.find(destination), destination.size(),
                        R"("destination": {"kind": "plugin_parameter", )" + std::string(which)
@@ -1066,7 +1084,7 @@ TEST_CASE("A document without modulation opens as it always did", "[engine][LFO-
     CHECK(document.find("modulation") == std::string::npos);
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.tracks()[0].modulators.empty());
-    CHECK(opened.amounts().empty());
+    CHECK(mappings_of(opened).empty());
 }
 
 TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][MOD-10][PRJ-2]")
@@ -1148,7 +1166,7 @@ TEST_CASE("A Modulator is duplicated with or without its Amounts", "[engine][MOD
     (void)project.add_offset(other, AmountDestination{out}, 0.5); // on its strength
     (void)project.add_offset(
         other, ModulatorSettingDestination{.modulator = lfo, .setting = LfoSetting::rate}, 0.1);
-    const std::size_t before = project.amounts().size();
+    const std::size_t before = mappings_of(project).size();
 
     const bool with_amounts = GENERATE(false, true);
     CAPTURE(with_amounts);
@@ -1161,11 +1179,11 @@ TEST_CASE("A Modulator is duplicated with or without its Amounts", "[engine][MOD
     CHECK(copied.name == "LFO 3"); // after its tag
     CHECK(project.lfo(copy) == project.lfo(lfo));
     if (!with_amounts) {
-        CHECK(project.amounts().size() == before);
+        CHECK(mappings_of(project).size() == before);
         return;
     }
     // Its own Offset, the one on that Offset's strength, and the one to its rate.
-    REQUIRE(project.amounts().size() == before + 3);
+    REQUIRE(mappings_of(project).size() == before + 3);
     const auto from_copy = std::ranges::count_if(project.amounts(), [&](const auto& amount) {
         return amount.source == ModulationSource{copy};
     });
@@ -1190,8 +1208,8 @@ TEST_CASE("A Range mapping is not duplicated with its Modulator", "[engine][MOD-
     const AmountId ranged = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
     project.set_amount_range(ranged, -20.0, 0.0);
     const ModulatorId copy = project.duplicate_modulator(lfo, true);
-    CHECK(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].source == ModulationSource{lfo});
+    CHECK(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].source == ModulationSource{lfo});
     CHECK(project.find_modulator(copy) != nullptr);
 }
 
@@ -1217,7 +1235,7 @@ TEST_CASE("A Modulator moved to another owner keeps its Amounts", "[engine][MOD-
     CHECK(project.modulator_track(lfo) == std::nullopt);
     REQUIRE(project.modulators().size() == 1);
     CHECK(project.amounts() == amounts);
-    CHECK(project.amounts()[0].id == amount);
+    CHECK(mappings_of(project)[0].id == amount);
     CHECK_THROWS_AS(project.move_modulator(lfo, TrackId{999}), std::out_of_range);
 
     // Where it went is saved, and it still drives the track it did.
@@ -1267,8 +1285,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     // Without the second channel what was mapped to and from it is gone.
     changed.kind = Attenuverter{};
     project.set_modulator(changed);
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts().front().id == mix);
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project).front().id == mix);
 
     changed.kind = Attenuverter{.channels = std::vector<Attenuverter::Channel>(9)};
     CHECK_THROWS_AS(project.set_modulator(changed), std::invalid_argument);

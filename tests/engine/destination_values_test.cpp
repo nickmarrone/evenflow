@@ -373,14 +373,20 @@ TEST_CASE("CV stops at the limit of the Project", "[engine][cv][TOOL-42]")
     // not reach further than 5 V here, and that of what arrives.
     const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
     const auto highest = [&](double limit) {
-        Modulator envelope{.id = ModulatorId{1}, .kind = Envelope{.attack_s = 0.0, .sustain = 1.0}};
-        envelope.trigger.kind = TriggerKind::transport;
+        const Modulator envelope{.id = ModulatorId{1},
+                                 .kind = Envelope{.attack_s = 0.0, .sustain = 1.0}};
         ModulationAmount amount = offset(1, 1, 0.1);
         amount.mode = ModulationMode::octaves;
         DestinationValues values;
         values.add_modulator(envelope);
+        values.add_source(TransportSource{});
         const DestinationValues::Index at = values.add(volume, cutoff.range());
-        values.connect({amount});
+        values.connect({amount,
+                        {.id = AmountId{2},
+                         .source = TransportSource{},
+                         .destination =
+                             ModulatorSettingDestination{ModulatorId{1}, EnvelopeSetting::gate},
+                         .strength = 1.0}});
         values.set_limit(limit);
         values.reserve_block(longest);
         values.set_base(at, 20.0);

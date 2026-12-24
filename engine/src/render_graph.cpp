@@ -955,7 +955,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
                         .ticks_per_bar = transport.meter().signature.ticks_per_bar(),
                         .first_bar = transport.meter().origin};
     if (!replaced_) {
-        press_triggers(first, frames);
+        press_gates(first, frames);
     }
     block_frames_ = frames;
     destinations_.run(frames, modulation_time_, ramp_frames, first);
@@ -1046,29 +1046,35 @@ void RenderGraph::link_clips(const Project& project)
     }
 }
 
-void RenderGraph::link_trigger(DestinationValues::SourceIndex source)
+void RenderGraph::add_note_value(const NoteValueSource& value)
 {
-    const ModulatorTrigger& trigger = destinations_.trigger(source);
-    if (trigger.kind != TriggerKind::notes && trigger.kind != TriggerKind::launches) {
+    TrackNode* const track = find(value.track);
+    if (track == nullptr) {
         return;
     }
-    TrackNode* const track = trigger.track ? find(*trigger.track) : nullptr;
-    if (track == nullptr) {
-        return; // Main, or the Project's own with no track: nothing to start it
-    }
-    if (trigger.kind == TriggerKind::notes) {
+    const DestinationValues::SourceIndex source = destinations_.add_note_value(value);
+    destinations_.set_voices(source, track->playing.voices);
+    destinations_.set_source_lateness(source, track->input_latency);
+    if (value.value == NoteValue::gate) {
         track->notes_sent.prepare();
-        destinations_.set_source_lateness(source, track->input_latency);
+        gates_.push_back({.source = source, .track = track, .of_notes = true});
     }
-    triggers_.push_back({.source = source, .track = track, .kind = trigger.kind});
 }
 
-void RenderGraph::press_triggers(std::size_t first, std::size_t frames) noexcept
+void RenderGraph::add_launches(const LaunchSource& launches)
+{
+    if (TrackNode* const track = find(launches.track); track != nullptr) {
+        gates_.push_back(
+            {.source = destinations_.add_source(launches), .track = track, .of_notes = false});
+    }
+}
+
+void RenderGraph::press_gates(std::size_t first, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
     const std::size_t end = first + frames;
-    for (const TriggerLink& link : triggers_) {
-        if (link.kind == TriggerKind::notes) {
+    for (const GateLink& link : gates_) {
+        if (link.of_notes) {
             for (const LiveMidiEvent& event : link.track->notes_sent.events()) {
                 if (event.frame < first || event.frame >= end) {
                     continue;
@@ -1607,6 +1613,10 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
         for (const TrackVoices& each : track.pitch_gate_voices) {
             each.voices->silence();
         }
+    }
+    // Their ends are not among the notes that a track sent.
+    for (const GateLink& link : gates_) {
+        destinations_.let_go_all(link.source);
     }
 }
 
@@ -2602,12 +2612,10 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     std::vector<std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>> followers;
     const auto add_modulator = [&](const Modulator& modulator, std::optional<TrackId> owner) {
         const DestinationValues::SourceIndex source =
-            destinations_.add_modulator(modulator, owner);
+            destinations_.add_modulator(modulator);
         if (project.per_voice(modulator.id)) {
             destinations_.set_voices(source, find(*owner)->playing.voices);
             destinations_.set_source_lateness(source, find(*owner)->input_latency);
-        } else {
-            link_trigger(source);
         }
         if (modulator.follower() != nullptr) {
             followers.emplace_back(source, owner);
@@ -2655,10 +2663,15 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         node.playing.voices = NoteVoices(static_cast<std::uint64_t>(node.id));
     }
     for (const ModulationAmount& amount : project.amounts()) {
-        const auto* const note = std::get_if<NoteValueSource>(&amount.source);
-        TrackNode* const track = note != nullptr ? find(note->track) : nullptr;
-        if (track != nullptr && !destinations_.has(amount.source)) {
-            destinations_.set_voices(destinations_.add_note_value(*note), track->playing.voices);
+        if (destinations_.has(amount.source)) {
+            continue;
+        }
+        if (const auto* const note = std::get_if<NoteValueSource>(&amount.source)) {
+            add_note_value(*note);
+        } else if (const auto* const launches = std::get_if<LaunchSource>(&amount.source)) {
+            add_launches(*launches);
+        } else if (std::holds_alternative<TransportSource>(amount.source)) {
+            destinations_.add_source(amount.source);
         }
     }
     add_macros(project.main());

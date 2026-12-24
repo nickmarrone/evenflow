@@ -5,6 +5,7 @@
 // tests/plugins/effect_stack_plugin_test.cpp.
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -31,6 +32,7 @@ using Catch::Approx;
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -323,7 +325,7 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
                                                            .setting = UtilitySetting::width},
                              0.25);
     (void)project.add_offset(lfo, LayerSettingDestination{.layer = second}, 0.25);
-    const std::size_t mapped = project.amounts().size();
+    const std::size_t mapped = mappings_of(project).size();
 
     SECTION("a copy of a Layer has copies of what it holds and of its mappings")
     {
@@ -336,13 +338,13 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
         CHECK_FALSE(layers[2].strip.solo);
         REQUIRE(layers[2].devices.size() == 1);
         CHECK(id_of(layers[2].devices[0]) != utility);
-        CHECK(project.amounts().size() == mapped + 2);
+        CHECK(mappings_of(project).size() == mapped + 2);
     }
     SECTION("removing one removes what reaches it")
     {
         project.remove_layer(second);
         CHECK(project.layer(second) == nullptr);
-        CHECK(project.amounts().size() == mapped - 2);
+        CHECK(mappings_of(project).size() == mapped - 2);
         CHECK(project.add_layer(track, stack) != second);
         CHECK(project.stack_of(first)->layers.back().name == "Layer 2");
     }
@@ -400,7 +402,7 @@ TEST_CASE("Layers are added, removed, duplicated, reordered, named and coloured"
         REQUIRE(layers.size() == 2);
         CHECK(layers[1].id != second);
         CHECK(project.has(LayerSettingDestination{.layer = layers[1].id}));
-        CHECK(project.amounts().size() == 2 * mapped);
+        CHECK(mappings_of(project).size() == 2 * mapped);
     }
 }
 

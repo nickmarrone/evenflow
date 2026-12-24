@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/modulator.hpp>
 
+#include <evenflow/engine/cv_module.hpp>
+
 #include "setting_limits.hpp"
 
 #include <algorithm>
@@ -46,6 +48,10 @@ constexpr double last_of(std::size_t count) noexcept
     return static_cast<double>(count - 1);
 }
 
+// What starts a Modulator (TOOL-47): an input in volts.
+constexpr EffectSetting gate_input{
+    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true};
+
 constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "level", .name = "Level", .max = 1.0, .initial = 1.0, .decimals = 2},
     {.key = "bias", .name = "Bias", .min = -1.0, .max = 1.0, .decimals = 2},
@@ -79,6 +85,7 @@ constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "jitter", .name = "Jitter", .max = 1.0, .decimals = 2},
     {.key = "smooth", .name = "Smooth", .max = 1.0, .decimals = 2},
     {.key = "hold", .name = "Hold", .type = EffectSetting::Type::flag},
+    gate_input,
 }};
 
 constexpr std::array<EffectSetting, 2> clip_modulation_settings{
@@ -134,6 +141,13 @@ constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
     {.key = "from_zero", .name = "From Zero", .type = EffectSetting::Type::flag},
     {.key = "velocity", .name = "Velocity", .max = 1.0, .decimals = 2},
     {.key = "legato", .name = "Legato", .type = EffectSetting::Type::flag},
+    gate_input,
+    {.key = "gate_velocity",
+     .name = "Gate Velocity",
+     .max = cv_gate_volts,
+     .unit = "V",
+     .decimals = 1,
+     .volts = true},
 }};
 
 constexpr std::array<EffectSettingChoice, step_direction_words.size()> direction_choices{{
@@ -168,6 +182,7 @@ constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_
      .choices = direction_choices},
     {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2},
     {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2},
+    gate_input,
 }};
 
 constexpr std::array<EffectSettingChoice, follower_detect_words.size()> detect_choices{{
@@ -299,6 +314,7 @@ constexpr std::array<EffectSetting, RandomSetting::count> random_settings{{
      .max = 1.0,
      .initial = RandomModulator::default_step_size,
      .decimals = 2},
+    gate_input,
 }};
 
 constexpr std::size_t attenuverter_count =
@@ -482,8 +498,35 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
     return lfo_settings;
 }
 
+std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept
+{
+    if (std::holds_alternative<Lfo>(kind)) {
+        return LfoSetting::gate;
+    }
+    if (std::holds_alternative<Envelope>(kind)) {
+        return EnvelopeSetting::gate;
+    }
+    if (std::holds_alternative<StepSequencer>(kind)) {
+        return StepSequencerSetting::gate;
+    }
+    if (std::holds_alternative<RandomModulator>(kind)) {
+        return RandomSetting::gate;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Envelope>(kind) ? std::optional(EnvelopeSetting::gate_velocity)
+                                                  : std::nullopt;
+}
+
 double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept
 {
+    if (setting == gate_setting(modulator.kind)
+        || setting == gate_velocity_setting(modulator.kind)) {
+        return 0.0; // what is patched there
+    }
     if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
         const std::size_t place = setting / AttenuverterSetting::count;
         if (place >= attenuverter->channels.size()) {

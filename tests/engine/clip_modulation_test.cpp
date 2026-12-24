@@ -5,6 +5,7 @@
 
 #include "../support/arrange.hpp"
 #include "clip_curves.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/automation_edit.hpp>
 #include <evenflow/engine/modulator.hpp>
@@ -28,6 +29,7 @@ using evenflow::test::copy_to_timeline;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 using Catch::Approx;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -185,7 +187,7 @@ TEST_CASE("The curves go with their clip", "[engine][CLM-4]")
         CHECK(curves[1].source == sources[1]);
         CHECK(*curves[1].points == flat);
         // Without mappings.
-        CHECK(project.amounts().size() == 1);
+        CHECK(mappings_of(project).size() == 1);
         CHECK(project.clip_curves(song.clip)[0].source == first);
     }
     SECTION("moved along the Timeline of another track")
@@ -236,13 +238,13 @@ TEST_CASE("Without the Source its mappings and curves are gone", "[engine][CLM-5
     const ClipId placed = copy_to_timeline(project, song.clip, song.notes, 0);
     const ProjectSnapshot before = project.snapshot();
     project.remove_modulator(first);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
     for (const ClipId clip : {song.clip, placed}) {
         REQUIRE(project.clip_curves(clip).size() == 1);
         CHECK(project.clip_curves(clip)[0].source == second);
     }
     project.restore(before);
-    CHECK(project.amounts().size() == 1);
+    CHECK(mappings_of(project).size() == 1);
     CHECK(project.clip_curves(placed).size() == 2);
 }
 

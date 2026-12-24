@@ -4,6 +4,7 @@
 // engine (MIX-6, MOD-1, MOD-2, MOD-6, MOD-13, LFO-1, LFO-2, MIX-8, RT-2).
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -29,6 +30,7 @@ using Catch::Approx;
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -192,7 +194,7 @@ TEST_CASE("A document whose Amounts modulate each other in a loop plays", "[engi
     REQUIRE(at != std::string::npos);
     document.replace(at, moves(heard).size(), moves(second));
     const Project looped = read_project_document(document, mix.folder.path());
-    REQUIRE(looped.amounts()[1].destination == ModulationDestination{AmountDestination{second}});
+    REQUIRE(mappings_of(looped)[1].destination == ModulationDestination{AmountDestination{second}});
 
     mix.engine.update(looped);
     OfflineRenderer renderer(mix.engine, stereo);
@@ -209,11 +211,11 @@ TEST_CASE("A document whose Amounts modulate each other in a loop plays", "[engi
     // It can be taken apart too, all at once with its LFO.
     Project without = read_project_document(document, mix.folder.path());
     without.remove_amount(first);
-    REQUIRE(without.amounts().size() == 1);
-    CHECK(without.amounts()[0].id == heard);
+    REQUIRE(mappings_of(without).size() == 1);
+    CHECK(mappings_of(without)[0].id == heard);
     without = read_project_document(document, mix.folder.path());
     without.remove_modulator(lfo);
-    CHECK(without.amounts().empty());
+    CHECK(mappings_of(without).empty());
 }
 
 TEST_CASE("A track without Amounts plays exactly as before", "[engine][MOD-1][MIX-1]")

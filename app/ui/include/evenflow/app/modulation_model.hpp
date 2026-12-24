@@ -116,10 +116,10 @@ public:
         EnvelopeSetting::attack_curve, EnvelopeSetting::decay_curve, EnvelopeSetting::release_curve,
         EnvelopeSetting::velocity,     EnvelopeSetting::level,       EnvelopeSetting::bias};
 
-    // Something that can start a Modulator (MOD-21), by the name a list of them
-    // gives it: "Notes", "Launches on Bass", "Transport", "By hand".
+    // Something that can start a Modulator (TOOL-47), by the name a list of them
+    // gives it: "Notes", "Launches on Bass", "Transport", "LFO 1", "By hand".
     struct TriggerView {
-        engine::ModulatorTrigger trigger;
+        std::optional<engine::ModulationSource> trigger; // nothing: only a hand
         std::string name;
     };
 
@@ -135,6 +135,7 @@ public:
         std::array<ControlModulation, envelope_settings.size()> modulation{};
         // What can start it, and the name of what does.
         std::vector<TriggerView> triggers{};
+        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
         std::string trigger_name{};
         [[nodiscard]] const engine::Envelope& settings() const { return *modulator.envelope(); }
     };
@@ -156,6 +157,7 @@ public:
         std::optional<double> output;
         std::array<ControlModulation, sequencer_settings.size()> modulation{};
         std::vector<TriggerView> triggers{};
+        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
         std::string trigger_name{};
         [[nodiscard]] const engine::StepSequencer& settings() const
         {
@@ -180,6 +182,7 @@ public:
         std::optional<double> output;
         std::array<ControlModulation, random_settings.size()> modulation{};
         std::vector<TriggerView> triggers{};
+        std::optional<engine::ModulationSource> trigger{}; // the one of `triggers` that it has
         std::string trigger_name{};
         [[nodiscard]] const engine::RandomModulator& settings() const
         {
@@ -402,7 +405,7 @@ public:
     // ---- Envelopes (ENV-1 to ENV-7) -----------------------------------------
 
     // Adds an envelope after the target's others, started by what suits where it
-    // is (MOD-21), and selects it.
+    // is (TOOL-47), and selects it.
     std::string add_envelope(const Target& target);
     // `value` is as its control shows it, and clamped to that.
     std::string change_setting(const Target& target, engine::ModulatorId envelope,
@@ -494,14 +497,14 @@ public:
     // What its control shows for the engine's value of it.
     [[nodiscard]] static double control_from_setting(RandomSetting setting, double value) noexcept;
 
-    // ---- Modulators (MOD-17, MOD-18, MOD-21) ---------------------------------
+    // ---- Modulators (MOD-17, MOD-18, TOOL-47) --------------------------------
 
     // Removes the Modulator and its Amounts, as one step.
     std::string remove_modulator(const Target& target, engine::ModulatorId modulator);
-    // What starts it: one of those its view lists. Refused for the notes of a
+    // What is patched to its gate: one of those its view lists. Refused for the notes of a
     // track that is not a MIDI Track, and for a track that is gone.
     std::string set_trigger(const Target& target, engine::ModulatorId modulator,
-                            const engine::ModulatorTrigger& trigger);
+                            const std::optional<engine::ModulationSource>& trigger);
     // The Retrigger control pressed (held) or let go (MOD-21): it starts the
     // Modulator, an envelope until it is let go. Not an edit.
     std::string press(const Target& target, engine::ModulatorId modulator, bool held);
@@ -824,7 +827,8 @@ private:
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
-    [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target) const;
+    [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target,
+                                                       engine::ModulatorId modulator) const;
     // The target's Modulators; null if it is gone.
     [[nodiscard]] const std::vector<engine::Modulator>* find(const Target& target) const;
     // Why the LFO cannot be edited there; empty if it can.

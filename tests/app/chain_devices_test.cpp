@@ -21,6 +21,7 @@
 
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../support/mappings.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -45,6 +46,7 @@ using evenflow::test_plugins::Kind;
 using Catch::Approx;
 namespace tp = evenflow::test_plugins;
 using namespace std::chrono_literals;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -1083,9 +1085,9 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     REQUIRE(panel.map(tp::param_tone).empty());
     CHECK_FALSE(modulation.mapping()); // one click maps once
     CHECK_FALSE(row(1).mappable);
-    const auto& amounts = rig.session.project().amounts();
-    REQUIRE(amounts.size() == 1);
-    CHECK(amounts[0].destination
+    const auto amounts = [&rig] { return mappings_of(rig.session.project()); };
+    REQUIRE(amounts().size() == 1);
+    CHECK(amounts()[0].destination
           == ModulationDestination{
               PluginParameterDestination{device, tp::param_tone}});
 
@@ -1103,13 +1105,13 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
     const std::string named =
         rig.audio_track().name + ": Tone (" + choice_of(Kind::recorder_effect).name + ")";
     CHECK(modulation.view().amounts.at(0).destination == named);
-    const auto amount = amounts[0].id;
+    const auto amount = amounts()[0].id;
     REQUIRE(modulation.set_mode(amount, ModulationMode::range).empty());
     CHECK(modulation.view().amounts.at(0).minimum == 0.25);
     CHECK(modulation.view().amounts.at(0).maximum == 0.75);
     CHECK(modulation.view().amounts.at(0).minimum_control.max == 1.0);
     REQUIRE(modulation.set_maximum(amount, 7.0).empty());
-    CHECK(amounts[0].maximum == 1.0);
+    CHECK(amounts()[0].maximum == 1.0);
     CHECK(row(1).modulation.driven);
     CHECK_FALSE(row(1).modulation.held);
     const auto edits = rig.session.history().undo_name();
@@ -1126,11 +1128,11 @@ TEST_CASE("Clicking a parameter in the panel maps the LFO picked to it, and the 
         CHECK_FALSE(modulation.click_plugin_parameter(device, parameter).empty());
         CHECK_FALSE(modulation.mapping());
     }
-    CHECK(amounts.size() == 1);
+    CHECK(amounts().size() == 1);
 
     // It goes with the effect.
     REQUIRE(rig.chain.remove_effect(fixture.target, device).empty());
-    CHECK(amounts.empty());
+    CHECK(amounts().empty());
     modulation.start_mapping(lfo);
     CHECK_FALSE(modulation.click_plugin_parameter(device, tp::param_tone).empty());
 }
@@ -1161,11 +1163,11 @@ TEST_CASE("The mapping of a plugin that is not loaded is listed, and its range i
     CHECK(shown.maximum == 300.0);
     CHECK(shown.maximum_control.max == 300.0);
     CHECK_FALSE(modulation.set_minimum(amount, 30.0).empty());
-    CHECK(project.amounts().at(0).minimum == 20.0);
+    CHECK(mappings_of(project).at(0).minimum == 20.0);
 
     modulation.start_mapping(lfo);
     CHECK_FALSE(modulation.click_plugin_parameter(device, 8).empty());
-    CHECK(project.amounts().size() == 1);
+    CHECK(mappings_of(project).size() == 1);
 }
 
 TEST_CASE("The track's audio goes through its effect in the Sandbox: a lost Sandbox is silence",

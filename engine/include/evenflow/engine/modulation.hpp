@@ -39,7 +39,10 @@ struct VoiceSource {
 };
 
 // What every note of a MIDI Track has of its own (VOX-2).
-enum class NoteValue : std::uint8_t { velocity, pitch, random };
+// The gate is on
+// while the voice's note is held; for what has no voices, while any note of the track is, and
+// each note strikes it (TOOL-47).
+enum class NoteValue : std::uint8_t { velocity, pitch, random, gate };
 
 // One of them as a Modulation Source, a value for each voice. The velocity is unipolar:
 // from 0 for velocity 1 to 1 for velocity 127. The pitch is bipolar: 0 at note 60, and -1
@@ -53,6 +56,18 @@ struct NoteValueSource {
     NoteValue value = NoteValue::velocity;
 
     friend bool operator==(const NoteValueSource&, const NoteValueSource&) = default;
+};
+
+// The launches on a track that has clips, as a gate (TOOL-47): on from each start of a clip
+// until it stops.
+struct LaunchSource {
+    TrackId track{};
+
+    friend bool operator==(const LaunchSource&, const LaunchSource&) = default;
+};
+// The transport as a gate: on while it runs.
+struct TransportSource {
+    friend bool operator==(const TransportSource&, const TransportSource&) = default;
 };
 
 // An output of a module (TOOL-4), by its place among them; its first, unless it says another.
@@ -70,8 +85,9 @@ struct ModuleOutput {
 };
 
 // A Modulation Source: an output of a Modulator, what a voice puts out, a Macro of a
-// Stack (MAC-1), whose output is its value, or what every note of a track has.
-using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteValueSource>;
+// Stack (MAC-1), whose output is its value, what every note of a track has, or a gate.
+using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteValueSource,
+                                      LaunchSource, TransportSource>;
 
 // Whether the Source puts out 0 to 1, rather than -1 to +1. Of an output of a module its range
 // says that, which Project::goes_one_way() looks at.
@@ -79,9 +95,11 @@ using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteVa
 {
     const auto* const voice = std::get_if<VoiceSource>(&source);
     if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
-        return note->value == NoteValue::velocity;
+        return note->value == NoteValue::velocity || note->value == NoteValue::gate;
     }
     return std::holds_alternative<MacroId>(source)
+           || std::holds_alternative<LaunchSource>(source)
+           || std::holds_alternative<TransportSource>(source)
            || (voice != nullptr && voice->output != VoiceOutput::pitch);
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// An envelope started by notes, launches and the Retrigger control (MOD-21), on
+// An envelope started by notes, launches and the Retrigger control (TOOL-47), on
 // the sample its trigger falls on (MOD-22), through the engine and the loopback
 // device (TEST-2): it moves a CV level, whose output shows it.
 //
@@ -19,11 +19,13 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -111,11 +113,10 @@ struct Rig {
     }
     ~Rig() { loopback.stop(); }
 
-    void set_trigger(const ModulatorTrigger& trigger)
+    // What starts it is patched to its gate (TOOL-47).
+    void set_gate(const std::optional<ModulationSource>& source)
     {
-        Modulator settings = project.modulator(envelope);
-        settings.trigger = trigger;
-        project.set_modulator(settings);
+        project.set_gate(envelope, source);
     }
     ClipId clip(TrackId track, const std::vector<MidiNote>& notes)
     {
@@ -163,11 +164,13 @@ constexpr double near = 1e-5;
 
 } // namespace
 
-TEST_CASE("Each note on its track starts an envelope, on its sample", "[engine][MOD-21][MOD-22]")
+TEST_CASE("Each note on its track starts an envelope, on its sample", "[engine][TOOL-47][MOD-22]")
 {
     // The acceptance of MOD-22: a note inside a block, its start and its end.
     Rig rig;
-    CHECK(rig.project.modulator(rig.envelope).trigger.kind == TriggerKind::notes);
+    CHECK(rig.project.gates_into(rig.envelope)
+          == std::vector<ModulationSource>{
+              NoteValueSource{.track = rig.bass, .value = NoteValue::gate}});
     const ClipId clip = rig.clip(rig.bass, {note(60, 1025, 3000)});
     rig.update();
     REQUIRE(rig.engine.launch_clip(rig.bass, clip));
@@ -177,11 +180,11 @@ TEST_CASE("Each note on its track starts an envelope, on its sample", "[engine][
     CHECK(rig.error(3000, 4000, [](std::size_t n) { return released_at(n - 3000); }) < near);
 }
 
-TEST_CASE("An envelope can take its notes from another track", "[engine][MOD-21]")
+TEST_CASE("An envelope can take its notes from another track", "[engine][TOOL-47]")
 {
     Rig rig;
     const TrackId lead = rig.project.add_midi_track("Lead");
-    rig.set_trigger({.kind = TriggerKind::notes, .track = lead});
+    rig.set_gate(NoteValueSource{.track = lead, .value = NoteValue::gate});
     const ClipId own = rig.clip(rig.bass, {note(60, 0, 3000)});
     const ClipId other = rig.clip(lead, {note(60, 500, 3000)});
     rig.update();
@@ -192,10 +195,10 @@ TEST_CASE("An envelope can take its notes from another track", "[engine][MOD-21]
     CHECK(rig.error(500, 2000, [](std::size_t n) { return held_at(n - 500); }) < near);
 }
 
-TEST_CASE("A launch starts an envelope and a stop lets it go", "[engine][MOD-21][MOD-22]")
+TEST_CASE("A launch starts an envelope and a stop lets it go", "[engine][TOOL-47][MOD-22]")
 {
     Rig rig;
-    rig.set_trigger({.kind = TriggerKind::launches});
+    rig.set_gate(LaunchSource{rig.bass});
     const ClipId clip = rig.clip(rig.bass, {});
     rig.update();
     rig.run(640);
@@ -213,10 +216,10 @@ TEST_CASE("A launch starts an envelope and a stop lets it go", "[engine][MOD-21]
 }
 
 TEST_CASE("A clip of the Timeline starts an envelope and its end lets it go, but no cut in it does",
-          "[engine][TLN-10][TLN-8][MOD-21]")
+          "[engine][TLN-10][TLN-8][TOOL-47]")
 {
     Rig rig;
-    rig.set_trigger({.kind = TriggerKind::launches});
+    rig.set_gate(LaunchSource{rig.bass});
     const ClipId source = rig.clip(rig.bass, {});
     const ClipId clip = copy_to_timeline(rig.project, source, rig.bass, tick_at(1000));
     rig.project.set_midi_clip_loop(clip, false);
@@ -231,10 +234,10 @@ TEST_CASE("A clip of the Timeline starts an envelope and its end lets it go, but
     CHECK(rig.error(3000, 4000, [](std::size_t n) { return released_at(n - 3000); }) < near);
 }
 
-TEST_CASE("The Retrigger control starts an envelope and holds it while held", "[engine][MOD-21]")
+TEST_CASE("The Retrigger control starts an envelope and holds it while held", "[engine][TOOL-47]")
 {
     Rig rig;
-    rig.set_trigger({.kind = TriggerKind::hand});
+    rig.set_gate(std::nullopt);
     rig.update();
     REQUIRE(rig.engine.transport().play()); // which does nothing here
     rig.run(640);
@@ -247,4 +250,24 @@ TEST_CASE("The Retrigger control starts an envelope and holds it while held", "[
     REQUIRE(rig.engine.retrigger(rig.envelope, false));
     rig.run(640);
     CHECK(rig.error(let_go, 3200, [&](std::size_t n) { return released_at(n - let_go); }) < near);
+}
+
+TEST_CASE("Stopping all sound lets go of what notes and launches hold", "[engine][TOOL-47][TR-14]")
+{
+    Rig rig;
+    if (GENERATE(false, true)) {
+        rig.set_gate(LaunchSource{rig.bass});
+    }
+    const ClipId clip = rig.clip(rig.bass, {note(60, 0, 40'000)});
+    rig.update();
+    REQUIRE(rig.engine.launch_clip(rig.bass, clip));
+    rig.run(3200);
+    REQUIRE(rig.value(3100) == Approx(0.5));
+    rig.engine.stop_all_sound();
+    rig.run(24'000);
+    CHECK(rig.error(26'000, 27'200, [](std::size_t) { return 0.0; }) < near);
+    // And a note after that starts it as ever.
+    REQUIRE(rig.engine.launch_clip(rig.bass, clip));
+    rig.run(3200);
+    CHECK(rig.value(30'000) == Approx(0.5));
 }

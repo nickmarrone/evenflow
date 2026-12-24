@@ -193,10 +193,10 @@ public:
     }
     void enable(bool enabled) { settings.back().enabled = enabled; }
 
-    // What starts it (MOD-21).
+    // What starts it (TOOL-47).
     void trigger(const ModulationModel::Target& target, engine::ModulatorId id,
                  const std::vector<ModulationModel::TriggerView>& triggers,
-                 const engine::ModulatorTrigger& chosen, const char* tip)
+                 const std::optional<engine::ModulationSource>& chosen, const char* tip)
     {
         std::vector<std::string> names;
         for (const auto& trigger : triggers) {
@@ -321,7 +321,7 @@ void add_envelope(Table& table, const ModulationModel::EnvelopeView& envelope, b
                    return model.set_envelope_mode(target, id,
                                                   engine::envelope_mode_words.at(item(value)).value);
                });
-    table.trigger(target, id, envelope.triggers, envelope.modulator.trigger,
+    table.trigger(target, id, envelope.triggers, envelope.trigger,
                   "Trigger: what starts it, and holds it until it lets go");
     table.enable(!per_voice); // its notes start it, and each has its own
     table.button(What::press, !per_voice);
@@ -381,7 +381,7 @@ void add_sequencer(Table& table, const ModulationModel::SequencerView& sequencer
                    return model.set_sequencer_direction(
                        target, id, engine::step_direction_words.at(item(value)).value);
                });
-    table.trigger(target, id, sequencer.triggers, sequencer.modulator.trigger,
+    table.trigger(target, id, sequencer.triggers, sequencer.trigger,
                   "Trigger: what starts it from its first step, when it is not synced");
     table.enable(!per_voice);
     table.column();
@@ -432,7 +432,7 @@ void add_random(Table& table, const ModulationModel::RandomView& random, bool pe
         number(rate);
     }
     table.column();
-    table.trigger(target, id, random.triggers, random.modulator.trigger,
+    table.trigger(target, id, random.triggers, random.trigger,
                   "Trigger: what starts its sequence again, when it is not synced");
     table.enable(!per_voice);
     table.button(What::press, !settings.synced && !per_voice);

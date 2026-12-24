@@ -56,12 +56,12 @@ Result voice_modulators(const Options& options, JobProgress& progress)
 
     const auto drive = [&](engine::ModulatorId source, std::uint32_t parameter) {
         engine::Modulator changed = project.modulator(source);
-        changed.per_voice = true;
         if (auto* const envelope = std::get_if<engine::Envelope>(&changed.kind)) {
             envelope->attack_s = 5.0; // so that it moves for a while
             envelope->decay_s = 10.0;
         }
         project.set_modulator(changed);
+        project.set_per_voice(source, true);
         if (!project.per_voice(source)) {
             throw std::runtime_error("a Modulator is not per voice");
         }

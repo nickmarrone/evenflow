@@ -8,7 +8,7 @@ This adds to [Modulation and the LFO](../m1/09-modulation.md): four more Modulat
 - **MOD-18** A Modulator can be duplicated, with or without its Amounts, and moved to another owner with them.
 - **MOD-19** Every continuous setting of a Modulator is a Destination, rates and times included, as are switches and lists ([MOD-8](../m1/09-modulation.md)).
 - **MOD-20** *Level* and *Bias* work for every Modulator as they do for the LFO ([LFO-6](../m1/09-modulation.md)). A unipolar Modulator's output stops at 0 and +1.
-- **MOD-21** A Modulator that something starts (an envelope, a free LFO, a free step sequencer) has a *trigger*, one of:
+- **MOD-21** *(From milestone 4 on a gate in a cable: [TOOL-47](../m4/11-cv-tools.md).)* A Modulator that something starts (an envelope, a free LFO, a free step sequencer) has a *trigger*, one of:
   - *Notes* of a MIDI Track: each note starts it, and it is held until the note ends;
   - *Launches* on a track: each start of a clip starts it, and it is held until the clip stops. A loop coming round is not a start;
   - *Transport*: the transport starting, held while it runs;

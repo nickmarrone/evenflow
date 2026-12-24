@@ -21,7 +21,8 @@ constexpr auto ports_in = detail::cv_ports<CvEnvelope::inputs>(
     std::array<std::size_t, 1>{CvEnvelope::velocity});
 
 constexpr std::size_t own_settings = CvEnvelope::legato + 1;
-static_assert(own_settings + detail::first_own_setting == EnvelopeSetting::count);
+static_assert(own_settings + detail::first_own_setting == EnvelopeSetting::gate);
+static_assert(CvEnvelope::velocity + detail::first_own_setting == EnvelopeSetting::gate_velocity);
 
 constexpr double for_ever = std::numeric_limits<double>::infinity();
 

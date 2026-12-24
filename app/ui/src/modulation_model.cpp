@@ -303,6 +303,7 @@ std::string note_name(engine::NoteValue value)
     switch (value) {
     case engine::NoteValue::velocity: return "Note velocity";
     case engine::NoteValue::pitch: return "Note pitch";
+    case engine::NoteValue::gate: return "Note gate";
     case engine::NoteValue::random: break;
     }
     return "Note random";
@@ -407,6 +408,12 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
     if (const auto* note = std::get_if<engine::NoteValueSource>(&source)) {
         return project.has(source) ? project.track(note->track).name + ": " + note_name(note->value)
                                    : "?";
+    }
+    if (const auto* launches = std::get_if<engine::LaunchSource>(&source)) {
+        return project.has(source) ? project.track(launches->track).name + ": Launches" : "?";
+    }
+    if (std::holds_alternative<engine::TransportSource>(source)) {
+        return "Transport";
     }
     const auto [id, output] = std::get<engine::ModuleOutput>(source);
     const engine::Modulator* const modulator = project.find_modulator(id);
@@ -1070,6 +1077,12 @@ ModulationModel::track_owning(const engine::ModulationSource& source) const
     if (const auto* const note = std::get_if<engine::NoteValueSource>(&source)) {
         return note->track;
     }
+    if (const auto* const launches = std::get_if<engine::LaunchSource>(&source)) {
+        return launches->track;
+    }
+    if (std::holds_alternative<engine::TransportSource>(source)) {
+        return std::nullopt;
+    }
     const auto* const voice = std::get_if<engine::VoiceSource>(&source);
     const engine::Track* const track = voice != nullptr
                                            ? project.track_with(voice->device)
@@ -1115,10 +1128,20 @@ ModulationModel::View ModulationModel::view() const
                 return shown;
             };
             const auto show_triggers = [&](auto& shown) {
-                shown.triggers = triggers_of(target);
-                const auto named = std::ranges::find(shown.triggers, modulator.trigger,
-                                                     &TriggerView::trigger);
-                shown.trigger_name = named != shown.triggers.end() ? named->name : "";
+                shown.triggers = triggers_of(target, modulator.id);
+                // What it is started by now is among them, whatever it is (TOOL-47).
+                const std::vector<engine::ModulationSource> gates =
+                    project.gates_into(modulator.id);
+                if (!gates.empty()) {
+                    shown.trigger = gates.front();
+                }
+                auto named =
+                    std::ranges::find(shown.triggers, shown.trigger, &TriggerView::trigger);
+                if (named == shown.triggers.end()) {
+                    shown.triggers.push_back({shown.trigger, full_name(project, *shown.trigger)});
+                    named = shown.triggers.end() - 1;
+                }
+                shown.trigger_name = named->name;
             };
             if (const engine::Follower* const follower = modulator.follower()) {
                 FollowerView& shown = show(view.followers, follower_controls);
@@ -2056,52 +2079,74 @@ std::vector<std::string> ModulationModel::follower_choices(std::size_t setting)
 
 // ---- Modulators -----------------------------------------------------------------
 
-std::vector<ModulationModel::TriggerView> ModulationModel::triggers_of(const Target& target) const
+std::vector<ModulationModel::TriggerView> ModulationModel::triggers_of(const Target& target,
+                                                                        engine::ModulatorId id) const
 {
-    using enum engine::TriggerKind;
+    const auto notes_of = [](const engine::Track& track) {
+        return engine::NoteValueSource{.track = track.id, .value = engine::NoteValue::gate};
+    };
     std::vector<TriggerView> triggers;
     const engine::Project& project = session_.project();
     const engine::Track* const own =
         target.track ? track_of(project, *target.track) : nullptr;
     if (own != nullptr && own->kind == engine::TrackKind::midi) {
-        triggers.push_back({{.kind = notes}, "Notes"});
+        triggers.push_back({notes_of(*own), "Notes"});
     }
-    if (own != nullptr) {
-        triggers.push_back({{.kind = launches}, "Launches"});
+    if (own != nullptr && project.has(engine::LaunchSource{own->id})) {
+        triggers.push_back({engine::LaunchSource{own->id}, "Launches"});
     }
     for (const engine::Track& track : project.tracks()) {
         if (&track == own) {
             continue;
         }
         if (track.kind == engine::TrackKind::midi) {
-            triggers.push_back({{.kind = notes, .track = track.id}, "Notes of " + track.name});
+            triggers.push_back({notes_of(track), "Notes of " + track.name});
         }
-        triggers.push_back({{.kind = launches, .track = track.id}, "Launches on " + track.name});
+        if (project.has(engine::LaunchSource{track.id})) {
+            triggers.push_back({engine::LaunchSource{track.id}, "Launches on " + track.name});
+        }
     }
-    triggers.push_back({{.kind = transport}, "Transport"});
-    triggers.push_back({{.kind = hand}, "By hand"});
+    triggers.push_back({engine::TransportSource{}, "Transport"});
+    // The other modules here, and the Project's.
+    const auto add = [&](const std::vector<engine::Modulator>& modulators) {
+        for (const engine::Modulator& modulator : modulators) {
+            for (std::size_t n = 0; modulator.id != id && n < engine::output_count(modulator.kind);
+                 ++n) {
+                const engine::ModuleOutput output(modulator.id, n);
+                triggers.push_back({output, full_name(project, output)});
+            }
+        }
+    };
+    if (target.track) {
+        engine::for_each_modulators(own != nullptr ? *own : project.main(),
+                                    [&](const auto& modulators, const auto&) { add(modulators); });
+    }
+    add(project.modulators());
+    triggers.push_back({std::nullopt, "By hand"});
     return triggers;
 }
 
 std::string ModulationModel::set_trigger(const Target& target, engine::ModulatorId id,
-                                         const engine::ModulatorTrigger& trigger)
+                                         const std::optional<engine::ModulationSource>& trigger)
 {
     if (std::string reason = missing(target, id); !reason.empty()) {
         return reason;
     }
-    const auto choices = triggers_of(target);
+    const auto choices = triggers_of(target, id);
     if (std::ranges::find(choices, trigger, &TriggerView::trigger) == choices.end()) {
-        const bool there = !trigger.track || track_of(session_.project(), *trigger.track) != nullptr;
-        return !there ? std::string(track_gone)
-               : trigger.kind == engine::TriggerKind::notes
-                   ? std::string("Only a MIDI Track has notes to start it.")
-                   : std::string(could_not);
+        const auto* const notes = trigger ? std::get_if<engine::NoteValueSource>(&*trigger) : nullptr;
+        const auto* const launches = trigger ? std::get_if<engine::LaunchSource>(&*trigger) : nullptr;
+        const auto gone = [&](const auto* source) {
+            return source != nullptr && track_of(session_.project(), source->track) == nullptr;
+        };
+        return gone(notes) || gone(launches) ? std::string(track_gone)
+               : notes != nullptr ? std::string("Only a MIDI Track has notes to start it.")
+                                  : std::string(could_not);
     }
-    return change_modulator(target, id, played("Change " + kind_name(id) + " Trigger"), {},
-                            [&](engine::Modulator& modulator) -> std::string {
-                                modulator.trigger = trigger;
-                                return {};
-                            });
+    return edit(played("Change " + kind_name(id) + " Trigger"), [&]() -> std::string {
+        session_.project().set_gate(id, trigger);
+        return {};
+    });
 }
 
 std::string ModulationModel::press(const Target& target, engine::ModulatorId id, bool held)
@@ -2149,14 +2194,16 @@ std::string ModulationModel::set_modulator_on(const Target& target, engine::Modu
 std::string ModulationModel::set_per_voice(const Target& target, engine::ModulatorId id,
                                            bool per_voice)
 {
-    return change_modulator(target, id, played("Change " + kind_name(id) + " Per Voice"), {},
-                            [&](engine::Modulator& modulator) -> std::string {
-                                if (!session_.project().can_be_per_voice(id)) {
-                                    return "Only on a MIDI Track is there a voice for each note.";
-                                }
-                                modulator.per_voice = per_voice;
-                                return {};
-                            });
+    if (std::string reason = missing(target, id); !reason.empty()) {
+        return reason;
+    }
+    if (!session_.project().can_be_per_voice(id)) {
+        return "Only on a MIDI Track is there a voice for each note.";
+    }
+    return edit(played("Change " + kind_name(id) + " Per Voice"), [&]() -> std::string {
+        session_.project().set_per_voice(id, per_voice);
+        return {};
+    });
 }
 
 std::string ModulationModel::duplicate_modulator(const Target& target, engine::ModulatorId id,

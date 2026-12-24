@@ -3,6 +3,7 @@
 // Modulators that belong to a Stack (STK-30), and what a copy of it takes along (STK-31).
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -24,6 +25,7 @@
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -61,30 +63,31 @@ TEST_CASE("A Stack has Modulators of its own, which go with it", "[engine][STK-3
     const ModulatorId lfo = project.add_lfo(song.stack);
     const ModulatorId envelope = project.add_envelope(song.stack);
     CHECK(project.modulator(lfo).name == "LFO 1");
-    CHECK(project.modulator(envelope).trigger.kind == TriggerKind::launches);
+    CHECK(project.gates_into(envelope)
+          == std::vector<ModulationSource>{LaunchSource{song.track}});
     CHECK(song.in(song.stack).modulators.size() == 2);
     CHECK(project.track(song.track).modulators.empty());
     CHECK(project.modulator_track(lfo) == song.track);
     CHECK(project.modulator_owner(lfo).stack == song.stack);
     const TrackId midi = project.add_midi_track("Keys");
     const DeviceId keys = project.add_device(midi, StackDevice::of(StackRole::instrument));
-    CHECK(project.modulator(project.add_envelope(keys)).trigger.kind == TriggerKind::notes);
+    CHECK(project.gates_into(project.add_envelope(keys))
+          == std::vector<ModulationSource>{
+              NoteValueSource{.track = midi, .value = NoteValue::gate}});
     CHECK_THROWS_AS(project.add_lfo(DeviceId{9999}), std::out_of_range);
 
     (void)project.add_offset(lfo, volume_of(song.layer), 0.5);
 
     SECTION("into the document and back, with the tracks they name")
     {
-        Modulator changed = project.modulator(envelope);
-        changed.trigger.track = midi;
-        project.set_modulator(changed);
+        project.set_gate(envelope, LaunchSource{midi});
         const std::string document = project_document(project);
         const Project opened = read_project_document(document, song.folder.path());
         CHECK(opened.track(song.track).devices == project.track(song.track).devices);
         CHECK(project_document(opened) == document);
         // A track that goes is no longer named.
         project.remove_track(midi);
-        CHECK_FALSE(project.modulator(envelope).trigger.track);
+        CHECK(project.gates_into(envelope).empty());
     }
     SECTION("to another owner and back")
     {
@@ -93,18 +96,18 @@ TEST_CASE("A Stack has Modulators of its own, which go with it", "[engine][STK-3
         CHECK(project.modulator_owner(lfo) == ModulatorOwner{song.track});
         project.move_modulator(lfo, song.stack);
         CHECK(project.modulator_owner(lfo).stack == song.stack);
-        CHECK(project.amounts().size() == 1);
+        CHECK(mappings_of(project).size() == 1);
         const ModulatorId copy = project.duplicate_modulator(lfo, true);
         CHECK(project.modulator_owner(copy).stack == song.stack);
         project.remove_modulator(copy);
-        CHECK(project.amounts().size() == 1);
+        CHECK(mappings_of(project).size() == 1);
     }
     SECTION("away with it")
     {
         (void)project.add_offset(lfo, TrackPanDestination{song.track}, 0.5);
         project.remove_device(song.track, song.stack);
         CHECK(project.find_modulator(lfo) == nullptr);
-        CHECK(project.amounts().empty());
+        CHECK(mappings_of(project).empty());
     }
     SECTION("but to where its devices go when it is unstacked")
     {
@@ -135,7 +138,7 @@ TEST_CASE("A copied Stack's inner mappings are of the copies, and outer ones are
     (void)project.add_offset(inside, TrackPanDestination{song.track}, 0.5);
     (void)project.add_offset(macro, TrackVolumeDestination{song.track}, 0.5);
     (void)project.add_offset(outside, MacroDestination{macro}, 0.75);
-    const std::vector<ModulationAmount> before = project.amounts();
+    const std::vector<ModulationAmount> before = mappings_of(project);
     const StackDevice original = song.in(song.stack);
 
     const auto check = [&](const StackDevice& copy) {
@@ -143,9 +146,9 @@ TEST_CASE("A copied Stack's inner mappings are of the copies, and outer ones are
         CHECK(copy.modulators[0].id != inside);
         CHECK(copy.modulators[0].kind == original.modulators[0].kind);
         // What was there is as it was; three are new.
-        REQUIRE(project.amounts().size() == before.size() + 3);
-        CHECK(std::ranges::equal(before, std::vector(project.amounts().begin(),
-                                                     project.amounts().begin() + 5)));
+        REQUIRE(mappings_of(project).size() == before.size() + 3);
+        const std::vector<ModulationAmount> now = mappings_of(project);
+        CHECK(std::equal(before.begin(), before.end(), now.begin()));
         const ModulationAmount* const volume = song.to(volume_of(copy.layers[0].id));
         REQUIRE(volume != nullptr);
         CHECK(volume->source == ModulationSource{copy.modulators[0].id});

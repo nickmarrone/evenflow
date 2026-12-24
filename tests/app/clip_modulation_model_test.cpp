@@ -3,6 +3,7 @@
 // Clip Modulation among a track's Sources (CLM-1, CLM-2, CLM-5), without widgets.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
@@ -17,6 +18,7 @@
 using namespace evenflow::app;
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -96,8 +98,8 @@ TEST_CASE("Removing Clip Modulation is one step, with its mappings and curves", 
     REQUIRE(rig.modulation.remove_modulator(rig.on(rig.track), id).empty());
     CHECK(rig.session.history().undo_name() == "Remove Clip Modulation");
     CHECK(rig.session.project().clip_curves(clip).empty());
-    CHECK(rig.session.project().amounts().empty());
+    CHECK(mappings_of(rig.session.project()).empty());
     rig.session.history().undo();
     CHECK(rig.session.project().clip_curves(clip).size() == 1);
-    CHECK(rig.session.project().amounts().size() == 1);
+    CHECK(mappings_of(rig.session.project()).size() == 1);
 }

@@ -4,6 +4,7 @@
 // MOD-10, UI-5, LFO-1), and the mixer's modulated mark, without widgets.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
@@ -43,6 +44,7 @@ using evenflow::engine::VoiceOutput;
 using evenflow::engine::VoiceSource;
 using evenflow::test::TempFolder;
 using LfoSetting = ModulationModel::LfoSetting;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -70,7 +72,7 @@ struct Rig {
         return {session.generation(), id(track)};
     }
     ModulationModel::Target the_project() { return {session.generation(), std::nullopt}; }
-    const std::vector<ModulationAmount>& amounts() { return session.project().amounts(); }
+    std::vector<ModulationAmount> amounts() { return mappings_of(session.project()); }
     // Maps a new LFO of the first track to the volume of `track`.
     evenflow::engine::AmountId map_volume(std::size_t track)
     {
@@ -177,7 +179,7 @@ TEST_CASE("Picking an LFO and clicking its track's volume maps an Offset", "[app
     CHECK_FALSE(rig.modulation.mapping());
 
     REQUIRE(rig.amounts().size() == 1);
-    const ModulationAmount& amount = rig.amounts()[0];
+    const ModulationAmount amount = rig.amounts()[0];
     CHECK(amount.source == ModulationSource{lfo});
     CHECK(std::get<TrackVolumeDestination>(amount.destination).track == rig.id(rig.first));
     CHECK(amount.mode == ModulationMode::offset);
@@ -874,7 +876,10 @@ TEST_CASE("A Source is mapped straight to a Destination, and the mapping taken t
     REQUIRE(rig.modulation.map(lfo, volume).empty());
     CHECK(rig.modulation.view().selected == selected);
     CHECK_FALSE(rig.modulation.mapping());
-    const auto cables = rig.modulation.cables();
+    auto cables = rig.modulation.cables();
+    std::erase_if(cables, [&](const auto& cable) { // those that start the LFOs
+        return rig.session.project().is_gate(cable.destination);
+    });
     REQUIRE(cables.size() == 1);
     CHECK(cables[0].tag == "L1");
     CHECK(cables[0].source == ModulationSource{lfo});
@@ -1545,8 +1550,8 @@ TEST_CASE("Mapped into a module an output is at 100 %, and one of several is tol
         module, evenflow::engine::AttenuverterSetting::input};
     REQUIRE(rig.modulation.map(lfo, input).empty());
     REQUIRE(rig.modulation.map(module, input).empty()); // it may feed itself
-    REQUIRE(rig.session.project().amounts().size() == 2);
-    for (const auto& amount : rig.session.project().amounts()) {
+    REQUIRE(mappings_of(rig.session.project()).size() == 2);
+    for (const auto& amount : mappings_of(rig.session.project())) {
         CHECK(amount.strength == 1.0);
     }
     const std::string mix = rig.modulation.name_of(module);

@@ -240,6 +240,8 @@ private:
         add(static_cast<std::uint64_t>(of.device)).add(of.voice).add(
             static_cast<std::uint64_t>(of.output));
     }
+    void add_fields(const LaunchSource& of) { add_fields(of.track); }
+    void add_fields(const TransportSource&) {}
     void add_fields(const NoteValueSource& of)
     {
         add(static_cast<std::uint64_t>(of.track)).add(static_cast<std::uint64_t>(of.value));
@@ -295,15 +297,11 @@ constexpr double nothing = std::numeric_limits<double>::quiet_NaN();
 
 // ---- Compiling ----------------------------------------------------------------
 
-DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator& modulator,
-                                                                std::optional<TrackId> owner)
+DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator& modulator)
 {
-    Source source{.id = modulator.id, .modulator = modulator, .trigger = modulator.trigger,
+    Source source{.id = modulator.id, .modulator = modulator,
                   .switched_on = modulator.on};
     source.range = range_of(source.id, source.modulator);
-    if (!source.trigger.track) {
-        source.trigger.track = owner;
-    }
     const auto settings = modulator_settings(modulator.kind);
     for (std::size_t n = 0; n < settings.size(); ++n) {
         const Index index =
@@ -441,8 +439,42 @@ void DestinationValues::connect(const std::vector<ModulationAmount>& amounts)
         }
     }
     spread_lateness();
+    spread_gate_lateness();
     schedule({});
     find_voices();
+}
+
+bool DestinationValues::is_gate(Index destination) const noexcept
+{
+    const auto* const id =
+        std::get_if<ModulatorSettingDestination>(&destinations_[destination].id);
+    if (id == nullptr) {
+        return false;
+    }
+    const std::size_t source = find_from(sources_, ModulationSource{id->modulator}, 0);
+    return source < sources_.size() && sources_[source].modulator
+           && (id->setting == gate_setting(sources_[source].modulator->kind)
+               || id->setting == gate_velocity_setting(sources_[source].modulator->kind));
+}
+
+void DestinationValues::spread_gate_lateness()
+{
+    for (bool more = true; more;) {
+        more = false;
+        for (const Connection& connection : connections_) {
+            const auto* const id = std::get_if<ModulatorSettingDestination>(
+                &destinations_[connection.destination].id);
+            if (id == nullptr || !is_gate(connection.destination)) {
+                continue;
+            }
+            const std::size_t late = sources_[connection.source].tap_lateness;
+            const SourceIndex starts = find_from(sources_, ModulationSource{id->modulator}, 0);
+            if (sources_[starts].notes == nullptr && sources_[starts].tap_lateness < late) {
+                set_source_lateness(starts, late);
+                more = true;
+            }
+        }
+    }
 }
 
 void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
@@ -776,7 +808,9 @@ void DestinationValues::schedule(std::span<const std::size_t> stages)
             connection.strength != none && from[connection.strength] > by;
         const std::size_t late = sources_[connection.source].tap_lateness;
         const std::size_t there = destinations_[connection.destination].lateness;
-        connection.late = {.frames = late > there ? late - there : 0,
+        connection.late = {.frames = late > there && !is_gate(connection.destination)
+                                         ? late - there
+                                         : 0,
                            .block = connection.behind || connection.strength_behind};
     }
 }
@@ -939,28 +973,22 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
 
     const auto cable = [&](Part part) { return Id(part).add(source.id).add(voice); };
     if (voice != no_voice) {
-        // Its note starts it, whatever its trigger is (VOX-1).
         Notes& notes = notes_of(source.notes);
         notes.nodes[voice].push_back(node);
         const std::size_t note = notes.first + voice;
-        building.join(cable(Part::gate), note, CvVoiceNote::gate, node, gate);
-        if (velocity != none) {
-            building.join(cable(Part::velocity), note, CvVoiceNote::velocity, node, velocity);
-        }
         if (draw != none) {
             building.join(cable(Part::draw), note, CvVoiceNote::random, node, draw);
         }
     } else if (gate != none) {
         const auto [starts, trigger] =
-            building.add<CvTrigger>(Id(Part::starts).add(source.id), {});
+            building.add<CvTrigger>(Id(Part::starts).add(source.id), {0.0, cv_gate_volts});
         source.starts = trigger;
+        source.starts_node = starts;
         building.join(cable(Part::gate), starts, CvTrigger::gate, node, gate);
         if (velocity != none) {
             building.join(cable(Part::velocity), starts, CvTrigger::velocity, node, velocity);
+            building.patch.modules[node].settings[velocity] = 0.0; // that comes by the cable
         }
-    }
-    if (velocity != none) {
-        building.patch.modules[node].settings[velocity] = 0.0; // that comes by the cable
     }
 }
 
@@ -976,6 +1004,18 @@ void DestinationValues::build_source(Building& building, SourceIndex index)
         for (Published<double>& shown : source.voices_shown) {
             shown.publish(nothing);
         }
+    }
+    if ((note != nullptr && note->value == NoteValue::gate)
+        || std::holds_alternative<LaunchSource>(source.id)
+        || std::holds_alternative<TransportSource>(source.id)) {
+        std::tie(source.heard, source.starts) =
+            building.add<CvTrigger>(Id(Part::source).add(source.id), {});
+        source.node = source.heard;
+        if (source.notes != nullptr) { // each voice has one of its own
+            source.node = notes_of(source.notes).first;
+            source.output = CvVoiceNote::gate;
+        }
+        return;
     }
     if (source.first) {
         source.node = sources_[*source.first].node;
@@ -1106,7 +1146,7 @@ void DestinationValues::patch_input(Building& building, const Destination& input
         // Voice to voice where both have them, else the one that is heard.
         const bool own = of.notes != nullptr && source.notes == of.notes;
         std::size_t from = own ? source.node + voice : source.heard;
-        std::size_t output = own || source.followed == nullptr ? source.output : 0;
+        std::size_t output = own ? source.output : source.heard_output();
         // A Macro is on its travel, which counts as 0 to 10 V.
         double per_volt = source.macro ? cv_unipolar.high : 1.0;
         const std::size_t delay = input.lateness > source.tap_lateness
@@ -1156,6 +1196,40 @@ void DestinationValues::patch_input(Building& building, const Destination& input
     }
 }
 
+// The velocity of the notes whose gate starts it goes along with that, unless something else is
+// patched there.
+void DestinationValues::patch_velocity(Building& building, const Source& of, std::size_t voice,
+                                       std::size_t node)
+{
+    const auto place = gate_velocity_setting(of.modulator->kind);
+    if (!place || destinations_[of.settings[*place]].active()) {
+        return;
+    }
+    const Destination& gate = destinations_[of.settings[*gate_setting(of.modulator->kind)]];
+    const auto of_notes = [this](std::size_t n) {
+        const auto* const note =
+            std::get_if<NoteValueSource>(&sources_[connections_[n].source].id);
+        return note != nullptr && note->value == NoteValue::gate;
+    };
+    if (gate.connections.size() != 1 || !of_notes(gate.connections.front())) {
+        return;
+    }
+    const Connection& connection = connections_[gate.connections.front()];
+    const Source& notes = sources_[connection.source];
+    if (connection.amount.mode != ModulationMode::offset) {
+        return;
+    }
+    const bool own = of.notes != nullptr && notes.notes == of.notes;
+    const std::size_t input = of.starts_node != none ? std::size_t{CvTrigger::hard}
+                                                       : std::size_t{CvEnvelope::velocity};
+    building.patch.modules[node].settings[input] = 0.0;
+    CvPatch::Cable& cable = building.join(
+        Id(Part::velocity).add(static_cast<std::uint64_t>(connection.amount.id)).add(voice),
+        own ? notes.node + voice : notes.heard,
+        own ? std::size_t{CvVoiceNote::velocity} : std::size_t{CvTrigger::velocity}, node, input);
+    cable.behind = connection.behind;
+}
+
 void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
 {
     if (graph_ && frames <= room_ && sample_rate == sample_rate_) {
@@ -1193,7 +1267,8 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     }
     for (SourceIndex n = 0; n < sources_.size(); ++n) {
         Source& source = sources_[n];
-        source.node = source.heard = none;
+        source.node = source.heard = source.starts_node = none;
+        source.starts = nullptr;
         source.envelopes.clear();
         build_source(building, n);
         if (source.feed != nullptr || source.follower != nullptr) {
@@ -1218,9 +1293,17 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
             }
             const std::size_t voices = source.notes != nullptr ? NoteVoices::count : 1;
             for (std::size_t voice = 0; voice < voices; ++voice) {
-                const std::size_t node = source.node + voice;
+                std::size_t node = source.node + voice;
+                std::size_t input = input_of(*source.modulator, n,
+                                             building.patch.modules[node].settings.size());
+                // What starts it goes through its hand's, where it has one (TOOL-47).
+                const bool is_gate = n == gate_setting(source.modulator->kind);
+                if (source.starts_node != none
+                    && (is_gate || n == gate_velocity_setting(source.modulator->kind))) {
+                    node = source.starts_node;
+                    input = is_gate ? CvTrigger::patched : CvTrigger::hard;
+                }
                 CvPatch::Module& module = building.patch.modules[node];
-                const std::size_t input = input_of(*source.modulator, n, module.settings.size());
                 // An input in volts gets its control's, and not the place on its travel.
                 const double least = setting.range.volts ? setting.range.min : 0.0;
                 const double span =
@@ -1233,6 +1316,9 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 cable.before = span * travel_of_base(source.settings[n]);
                 if (setting.range.volts) {
                     patch_input(building, setting, source, voice, node, input);
+                }
+                if (is_gate) {
+                    patch_velocity(building, source, voice, node);
                 }
             }
         }
@@ -1307,7 +1393,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         connection.shape = none;
         if (source.on() && source.heard != none) {
             connection.shape = shape(connection, source.heard,
-                                     source.followed != nullptr ? 0 : source.output, nullptr,
+                                     source.heard_output(), nullptr,
                                      no_voice);
         }
     }
@@ -1509,6 +1595,14 @@ void DestinationValues::let_go(SourceIndex source, std::size_t frame) noexcept E
     }
 }
 
+void DestinationValues::let_go_all(SourceIndex source) noexcept EVENFLOW_REALTIME
+{
+    settle();
+    if (sources_[source].starts != nullptr) {
+        sources_[source].starts->let_go_all();
+    }
+}
+
 void DestinationValues::retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
 {
     const std::size_t place = find_from(sources_, ModulationSource{modulator}, 0);
@@ -1558,7 +1652,7 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
     // The transport is a gate, on while it plays.
     const bool stops = was_playing_ && (!time.playing || time.starts);
     for (SourceIndex n = 0; n < sources_.size(); ++n) {
-        if (sources_[n].trigger.kind == TriggerKind::transport) {
+        if (std::holds_alternative<TransportSource>(sources_[n].id)) {
             if (stops) {
                 let_go(n, 0);
             }
@@ -1813,7 +1907,7 @@ void DestinationValues::publish_sources() noexcept EVENFLOW_REALTIME
     for (Source& source : sources_) {
         source.shown.publish(part_of(
             source, graph_->at(source.heard,
-                               source.followed != nullptr ? 0 : source.output, last)));
+                               source.heard_output(), last)));
     }
     for (const Notes& notes : notes_) {
         for (Source& source : sources_) {

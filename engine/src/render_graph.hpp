@@ -1271,17 +1271,18 @@ private:
     std::size_t stage_count_ = 0; // of the graph alone
     bool in_time_ = true;         // check_stages()
     std::size_t block_frames_ = 0;
-    // A Modulator that a track's notes or launches start (MOD-21), and that track.
-    struct TriggerLink {
+    // A gate that a track's notes or launches press (TOOL-47), and that track.
+    struct GateLink {
         DestinationValues::SourceIndex source = 0;
         TrackNode* track = nullptr;
-        TriggerKind kind = TriggerKind::notes;
+        bool of_notes = true;
     };
-    std::vector<TriggerLink> triggers_;
-    // Presses each Modulator of triggers_ on the frames of its track's notes or
-    // launches that fall in the `frames` from `first` on.
-    void press_triggers(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
-    void link_trigger(DestinationValues::SourceIndex source);
+    std::vector<GateLink> gates_;
+    // Presses each of gates_ on the frames of its track's notes or launches that fall in the
+    // `frames` from `first` on.
+    void press_gates(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    void add_note_value(const NoteValueSource& value);
+    void add_launches(const LaunchSource& launches);
     // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
     struct LaneLink {
         TrackNode* track = nullptr;

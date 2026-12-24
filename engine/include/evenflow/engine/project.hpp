@@ -1717,18 +1717,18 @@ public:
     // owner has not given another (MOD-17).
     ModulatorId add_lfo(ModulatorOwner owner = {});
     // Adds an envelope (ENV-1) as add_lfo() adds an LFO, named "ENV 1", ...
-    // Its trigger (MOD-21) is the transport on the Project, the notes of a MIDI
-    // Track, and the launches of any other track; on a Stack, as on its track.
+    // The notes of a MIDI Track start it, a copy for each voice; the launches on an Audio
+    // Track; and the transport elsewhere (TOOL-47). On a Stack, as on its track.
     ModulatorId add_envelope(ModulatorOwner owner = {});
     // Adds a follower (FOL-1) as add_lfo() adds an LFO, named "FOL 1", ... It
     // listens to its own track, or Main, before the effects.
     ModulatorId add_follower(ModulatorOwner owner = {});
     // Adds a step sequencer (SEQ-1) as add_lfo() adds an LFO, named "SEQ 1",
-    // ... It is synced, a 1/16 note a step (SEQ-2), and its trigger is the
-    // transport.
+    // ... It is synced, a 1/16 note a step (SEQ-2), and the transport
+    // starts it.
     ModulatorId add_step_sequencer(ModulatorOwner owner = {});
     // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
-    // It drifts, synced, a 1/2 note a step (RND-2), and its trigger is the transport.
+    // It drifts, synced, a 1/2 note a step (RND-2), and the transport starts it.
     ModulatorId add_random(ModulatorOwner owner = {});
     // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
     ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
@@ -1741,9 +1741,17 @@ public:
     // Removes the Modulator and its Amounts (MOD-12), those to its settings too.
     void remove_modulator(ModulatorId modulator);
     // Gives the Modulator with the id of `modulator` its name, colour, switch,
-    // settings and trigger, if all are within their limits (check_settings()) and
-    // the track of its trigger is there. It stays where it is.
+    // settings, if all are within their limits (check_settings()). It stays where it is.
     void set_modulator(const Modulator& modulator);
+    // What is patched to the gate that starts it (TOOL-47), nothing for one that has none.
+    [[nodiscard]] std::vector<ModulationSource> gates_into(ModulatorId modulator) const;
+    // Whether it is such a gate.
+    [[nodiscard]] bool is_gate(const ModulationDestination& destination) const noexcept;
+    // Patches this one there in place of all that is, or nothing: then only a hand starts it.
+    // Does nothing to one without such a gate.
+    void set_gate(ModulatorId modulator, const std::optional<ModulationSource>& source);
+    // One that the transport or nothing starts is started by its track's notes from then on.
+    void set_per_voice(ModulatorId modulator, bool per_voice);
     // Gives the LFO these settings.
     void set_lfo(ModulatorId lfo, const Lfo& settings);
     // Lets the LFO run freely, at this rate.
@@ -1951,8 +1959,10 @@ private:
         // A track that something was copied from, and the one the copy is on, whose notes
         // it hears instead (VOX-2).
         std::vector<std::pair<TrackId, TrackId>> notes;
+        // The same of its launches (TOOL-47).
+        std::vector<std::pair<TrackId, TrackId>> launches;
     };
-    // The copies are on `to`, if that has notes; `from` is of the Project copied from.
+    // The copies are on `to`, if that has notes or launches; `from` is of the Project copied from.
     void hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const;
     // Gives the Device, and all that a Stack holds, new ids, which are added to `renewed`.
     void renew_ids(Device& device, RenewedIds& renewed);
@@ -1965,6 +1975,10 @@ private:
     // What the `copies` show in Perform goes to their own controls.
     void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
+    // After that: a copy whose gate could not come along gets the usual one.
+    void settle_gates(const RenewedIds& renewed, const Project& from);
+    // What starts a new Modulator where this one is.
+    [[nodiscard]] ModulationSource usual_gate(ModulatorId modulator) const;
     // The clip in the Slot has come from another Track: its Clip Automation is of the same
     // settings here, without that of what this Track does not have (CLA-6).
     void settle_clip_automation(Slot& slot, TrackId track);
@@ -1981,6 +1995,7 @@ private:
                     const std::function<std::optional<ModulationDestination>(
                         const ModulationDestination&)>& copy_of);
     Modulator& modulator_in(ModulatorId modulator);
+    [[nodiscard]] std::optional<ModulationDestination> gate_of(ModulatorId modulator) const;
     // Throws std::out_of_range if the owner is not there.
     std::vector<Modulator>& modulators_of(const ModulatorOwner& owner);
     // Puts it at the end of the owner's, with a new id, a tag and the name that goes with it.

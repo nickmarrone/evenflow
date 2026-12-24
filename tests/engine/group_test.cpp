@@ -6,6 +6,7 @@
 #include "../support/arrange.hpp"
 #include "reopened.hpp"
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
@@ -25,6 +26,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::MessageMatches;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -220,13 +222,13 @@ TEST_CASE("Ungrouping puts the tracks back in the Group's place", "[engine][GRP-
     {
         project.ungroup(nested.drums);
         CHECK(outline(project) == Outline{"kick", "snare", "Hats", ".hat", "bass"});
-        CHECK(project.amounts().empty()); // its Modulators went with it
+        CHECK(mappings_of(project).empty()); // its Modulators went with it
     }
     SECTION("an inner one")
     {
         project.ungroup(nested.hats);
         CHECK(outline(project) == Outline{"kick", "Drums", ".snare", ".hat", "bass"});
-        CHECK(project.amounts().size() == 1);
+        CHECK(mappings_of(project).size() == 1);
     }
     SECTION("what was grouped, as it was")
     {
@@ -294,8 +296,8 @@ TEST_CASE("Deleting a Group deletes what it holds", "[engine][GRP-2]")
     (void)project.add_offset(lfo, TrackVolumeDestination{nested.bass}, 0.5);
     project.remove_track(nested.drums);
     CHECK(outline(project) == Outline{"kick", "bass"});
-    REQUIRE(project.amounts().size() == 1);
-    CHECK(project.amounts()[0].destination
+    REQUIRE(mappings_of(project).size() == 1);
+    CHECK(mappings_of(project)[0].destination
           == ModulationDestination{TrackVolumeDestination{nested.bass}});
 }
 
@@ -323,11 +325,11 @@ TEST_CASE("Duplicating a Group copies what it holds and the mappings among it", 
     REQUIRE(snare.modulators.size() == 1);
     REQUIRE(hats.devices.size() == 1);
     CHECK(snare.modulators[0].id != inner);
-    REQUIRE(project.amounts().size() == 5);
-    const ModulationAmount& within = project.amounts()[3];
+    REQUIRE(mappings_of(project).size() == 5);
+    const ModulationAmount within = mappings_of(project)[3];
     CHECK(within.source == ModulationSource{snare.modulators[0].id});
     CHECK(within.destination == ModulationDestination{TrackPanDestination{hat.id}});
-    const ModulationAmount& into = project.amounts()[4];
+    const ModulationAmount into = mappings_of(project)[4];
     CHECK(into.source == ModulationSource{outer});
     CHECK(into.destination
           == ModulationDestination{PluginParameterDestination{id_of(hats.devices[0]), 1}});
@@ -355,7 +357,7 @@ TEST_CASE("A Group has a strip, audio effects and Modulators, and no Instrument,
     const ModulatorId lfo = project.add_lfo(group);
     (void)project.add_offset(lfo, TrackVolumeDestination{group}, 0.5);
     (void)project.add_offset(lfo, PluginParameterDestination{effect, 3}, 0.5);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
 
     const std::string before = project_document(project);
     CHECK_THROWS_AS(project.set_instrument(group, plugin("synth", "instrument")),

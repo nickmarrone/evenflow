@@ -19,7 +19,7 @@ constexpr auto ports_in = detail::cv_ports<CvRandom::inputs>(
     std::array<std::size_t, 1>{CvRandom::reset}, std::array<std::size_t, 1>{CvRandom::draw});
 
 constexpr std::size_t own_settings = CvRandom::step_size + 1;
-static_assert(own_settings + detail::first_own_setting == RandomSetting::count);
+static_assert(own_settings + detail::first_own_setting == RandomSetting::gate);
 
 // Spread out, so that no two seeds, sequences or kinds meet.
 constexpr std::uint64_t sequence_spread = 0x9e3779b97f4a7c15U;

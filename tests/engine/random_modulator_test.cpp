@@ -44,7 +44,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     CHECK(settings.length == LfoCycle{.bars = 0, .note = 2});
     CHECK(settings.glide == 0.0);
     CHECK(settings.step_size == 0.25);
-    CHECK(own.trigger.kind == TriggerKind::transport);
+    CHECK(project.gates_into(own.id) == std::vector<ModulationSource>{TransportSource{}});
     CHECK(project.modulator(project.add_random(bass)).name == "RND 2");
 }
 
@@ -66,6 +66,9 @@ TEST_CASE("A random Modulator's settings are checked and set by modulation",
     REQUIRE(modulator_settings(modulator.kind).size() == RandomSetting::count);
     for (std::size_t n = 2; n < RandomSetting::count; ++n) {
         CAPTURE(n);
+        if (n == RandomSetting::gate) { // it holds nothing: only a cable goes there
+            continue;
+        }
         const EffectSetting& setting = modulator_settings(modulator.kind)[n];
         CHECK(modulator_setting(modulator, n) == Approx(setting.initial));
         set_modulator_setting(*modulator.random(), n, 1.0e9);
