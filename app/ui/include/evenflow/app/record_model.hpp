@@ -186,7 +186,8 @@ private:
     void use(const engine::RecordSettings& settings) noexcept;
     void hear(const engine::RecordedEvent& event);
     // While notes are added and the loop range goes round, the engine plays them already.
-    [[nodiscard]] std::optional<engine::Project> with_added_notes() const;
+    [[nodiscard]] bool adds_heard_notes() const;
+    void add_notes(engine::Project& heard) const;
     void hear_added_notes();
     void take_peaks();
     void look_at_disk();

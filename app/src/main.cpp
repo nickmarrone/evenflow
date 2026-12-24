@@ -134,6 +134,7 @@ public:
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline),
           timeline_editor_(open.timeline_editor),
+          takes_(open.takes),
           consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
@@ -145,7 +146,7 @@ public:
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
                     open.recorder, open.modulation,
-                    open.lanes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
+                    open.lanes, open.takes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
           status_(models.engine, session_, status),
           problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
@@ -219,6 +220,7 @@ public:
             keep(timeline_.look());
         };
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        timeline_.on_copy = [this] { copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
@@ -660,6 +662,47 @@ public:
                && session_.grid().selection().kind == GridModel::Selection::Kind::clip;
     }
     void delete_clips() { grid_.show_message(timeline_editor_.remove()); }
+    // The keys are, or were last, in a take row.
+    [[nodiscard]] bool on_takes() const
+    {
+        return timeline_.isVisible()
+               && (part_with(juce::Component::getCurrentlyFocusedComponent())
+                       ? timeline_.on_takes()
+                       : on_takes_);
+    }
+    [[nodiscard]] bool take_selected() { return on_takes() && takes_.selected().has_value(); }
+    void delete_takes() { grid_.show_message(takes_.remove_selected()); }
+    void copy_take()
+    {
+        if (CopiedClips clips = takes_.copied(); !clips.rows.empty()) {
+            clipboard_.copy_clips(std::move(clips));
+            grid_.show_message({});
+        } else {
+            grid_.show_message("No take is selected.");
+        }
+    }
+    [[nodiscard]] bool can_use_next_take()
+    {
+        return timeline_.isVisible()
+               && (takes_.selected().has_value() || timeline_editor_.anything_selected());
+    }
+    void use_next_take(bool below) { grid_.show_message(takes_.use_next(below)); }
+    [[nodiscard]] std::vector<engine::TrackId> selected_tracks() const
+    {
+        std::vector<engine::TrackId> tracks;
+        for (const std::size_t track : session_.grid().selected_tracks()) {
+            tracks.push_back(session_.grid().track_id(track));
+        }
+        return tracks;
+    }
+    [[nodiscard]] bool can_delete_unused_takes() const
+    {
+        return takes_.can_remove_unused(selected_tracks());
+    }
+    void delete_unused_takes()
+    {
+        grid_.show_message(takes_.remove_unused(selected_tracks()));
+    }
     void cut_clips()
     {
         if (session_.edit_lock().holds_back()) {
@@ -754,6 +797,9 @@ public:
 
     [[nodiscard]] bool can_copy()
     {
+        if (on_takes()) {
+            return take_selected();
+        }
         if (clips_selected()) {
             return true;
         }
@@ -773,6 +819,10 @@ public:
     }
     void copy()
     {
+        if (on_takes()) {
+            copy_take();
+            return;
+        }
         if (on_clips()) {
             if (CopiedClips clips = timeline_editor_.copied(); !clips.rows.empty()) {
                 clipboard_.copy_clips(std::move(clips));
@@ -973,6 +1023,7 @@ private:
         if (const auto part = part_with(focused)) {
             part_ = *part;
             on_clips_ = timeline_.on_clips();
+            on_takes_ = timeline_.on_takes();
         }
         if (focused == nullptr || !isParentOf(focused)) {
             return;
@@ -1032,6 +1083,7 @@ private:
     Part part_ = Part::grid;
     std::optional<double> over_switch_since_; // clips are dragged there, in ms
     bool on_clips_ = false; // the clips of the Timeline had the focus last
+    bool on_takes_ = false; // or a take row
     // Where the keys were last in each area (next_area()).
     std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
@@ -1045,6 +1097,7 @@ private:
     PerformModel& perform_model_;
     TimelineModel& timeline_model_;
     TimelineEditor& timeline_editor_;
+    TakesModel& takes_;
     Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
@@ -1084,6 +1137,10 @@ enum CommandId : juce::CommandID {
     back_command,
     release_command,
     lanes_command,
+    takes_command,
+    next_take_command,
+    previous_take_command,
+    delete_unused_takes_command,
     launch_command,
     stop_all_command,
     all_back_command,
@@ -1192,6 +1249,12 @@ public:
             playing.addCommandItem(&commands_, release_command);
             playing.addCommandItem(&commands_, lanes_command);
             menu.addSubMenu("Timeline", playing);
+            juce::PopupMenu takes;
+            takes.addCommandItem(&commands_, takes_command);
+            takes.addCommandItem(&commands_, previous_take_command);
+            takes.addCommandItem(&commands_, next_take_command);
+            takes.addCommandItem(&commands_, delete_unused_takes_command);
+            menu.addSubMenu("Takes", takes);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();
@@ -1530,6 +1593,10 @@ public:
         case back_command: view.back_to_timeline(); break;
         case release_command: view.release_all(); break;
         case lanes_command: view.timeline().switch_lanes(); break;
+        case takes_command: view.timeline().switch_takes(); break;
+        case next_take_command: view.use_next_take(true); break;
+        case previous_take_command: view.use_next_take(false); break;
+        case delete_unused_takes_command: view.delete_unused_takes(); break;
         default: break;
         }
     }
@@ -1542,7 +1609,8 @@ public:
         commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
                            play_stop_command, record_command, punch_command, to_start_command, to_end_command,
                            loop_command, loop_selection_command, back_command, release_command,
-                           lanes_command,
+                           lanes_command, takes_command, next_take_command,
+                           previous_take_command, delete_unused_takes_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
@@ -1771,6 +1839,32 @@ public:
             info.addDefaultKeypress('a', command | juce::ModifierKeys::shiftModifier);
             info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
             break;
+        case takes_command:
+            info.setInfo("Show Takes", "Shows the takes of the selected tracks, or hides them", "Edit", 0);
+            info.addDefaultKeypress('t', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
+            break;
+        case next_take_command:
+        case previous_take_command: {
+            const bool next = id == next_take_command;
+            info.setInfo(next ? "Next Take" : "Previous Take",
+                         next ? "Puts the take below in place of the selected clip or time"
+                              : "Puts the take above in place of the selected clip or time",
+                         "Edit", 0);
+            if (next) {
+                info.addDefaultKeypress(juce::KeyPress::downKey, command);
+            } else {
+                info.addDefaultKeypress(juce::KeyPress::upKey, command);
+            }
+            info.setActive(main_view() != nullptr && main_view()->can_use_next_take());
+            break;
+        }
+        case delete_unused_takes_command:
+            info.setInfo("Delete Unused Takes",
+                         "Deletes the takes of the selected tracks of which nothing is used",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->can_delete_unused_takes());
+            break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
                          "Silences everything at once: clips, notes, effects and plugins", "Edit", 0);
@@ -1907,7 +2001,8 @@ public:
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                           || (main_view() != nullptr && main_view()->clips_selected()));
+                           || (main_view() != nullptr
+                               && (main_view()->clips_selected() || main_view()->take_selected())));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
@@ -2114,6 +2209,10 @@ public:
         case back_command:
         case release_command:
         case lanes_command:
+        case takes_command:
+        case next_take_command:
+        case previous_take_command:
+        case delete_unused_takes_command:
             if (MainView* const view = main_view()) {
                 on_timeline(info.commandID, *view);
             }
@@ -2498,6 +2597,10 @@ private:
         }
         if (info.commandID == duplicate_command && main_view()->duplicates_in_detail()) {
             main_view()->duplicate_in_detail();
+            return true;
+        }
+        if (info.commandID == delete_command && main_view()->on_takes()) {
+            main_view()->delete_takes();
             return true;
         }
         // Never the track under them, when no clip is selected.

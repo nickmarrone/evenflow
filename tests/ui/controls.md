@@ -27,6 +27,8 @@ says "None:" and why.
 | `Timeline` in the menu *Edit*; `Record`, `Ctrl+R`; `Go to Start`, `Home`; `Go to End`, `End`; `Loop`, `Ctrl+Shift+L`; `Loop Range to Selection`, `Ctrl+Alt+L` | The keys go to the ends of the Timeline, set its loop range and record |
 | `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
 | `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
+| `Takes` in *Edit*, with `Show Takes`, `Ctrl+Shift+T`; `Delete Unused Takes` | Takes are chosen, named, copied and deleted with the keys and their menu |
+| `Next Take`, `Ctrl+Down`; `Previous Take`, `Ctrl+Up` | The next take is put in place of a clip while the loop range goes round; Takes are chosen, named, copied and deleted with the keys and their menu |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
@@ -234,6 +236,7 @@ says "None:" and why.
 | `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
 | `Lanes of Main and Returns`, the scroll bar, and the wheel | All lanes with automation are opened at once, each of its own height |
 | `Draw` | Automation is drawn by the grid, and with Alt as the hand goes |
+| `Use` (`Use by dragging`) | Parts are chosen from three takes with the mouse |
 | `Tempo`, which opens the rows | Tempo changes are added, dragged, typed, ramped and deleted with the mouse |
 
 ## Tempo and time signature along the Timeline (`tempo_rows`)
@@ -270,6 +273,22 @@ says "None:" and why.
 | `Close lane: <lane>` | Show Automation opens the lane of a control, whose sign leads there |
 | `Delete Automation` | Show Automation opens the lane of a control, whose sign leads there |
 | `Release` (`Release lane: <lane>`) | A lane says that it is held, rests or is driven |
+
+## The colours in a menu (`colour_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Colour` with `Default` and the colours | Takes are chosen, named, copied and deleted with the keys and their menu; Tracks are added, renamed, coloured, moved, copied and deleted |
+
+## The takes of a track (`take_rows`)
+
+| Control | Test |
+| --- | --- |
+| `Takes: <track>` | Parts are chosen from three takes with the mouse |
+| `Listen` (`Listen: <track>, <row>`), `Use` (`Use: <track>, <row>`) | Parts are chosen from three takes with the mouse |
+| `Takes: <track>, <row>`: a click, a drag, a double-click, and the lower edge of its head | Parts are chosen from three takes with the mouse |
+| `Takes: <track>, <row>`: the arrows, with Shift, Return, Escape, Delete | Takes are chosen, named, copied and deleted with the keys and their menu |
+| `Use Take`, `Rename Take...` with `Name of the take`, `Colour` (`Default` and the colours), `Copy Take`, `Delete Take`, `Delete Unused Takes` in its menu | Takes are chosen, named, copied and deleted with the keys and their menu |
 
 ## The detail area (`detail_area`)
 

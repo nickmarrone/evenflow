@@ -4,6 +4,7 @@
 #include "carrying.hpp"
 #include "choice_box.hpp"
 #include "lane_rows.hpp"
+#include "take_rows.hpp"
 #include "tempo_rows.hpp"
 #include "level_controls.hpp"
 #include "part_keys.hpp"
@@ -18,6 +19,7 @@
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
 #include <evenflow/app/timeline_model.hpp>
+#include <evenflow/app/takes_model.hpp>
 #include <evenflow/app/tempo_model.hpp>
 #include <evenflow/app/timeline_views.hpp>
 #include <evenflow/app/window_frame.hpp>
@@ -56,6 +58,7 @@ namespace evenflow::app {
 //     of a row selects time, on clips too.
 //   - The bent line in a head opens the Lanes of the track under its row (LaneRows). Those of
 //     Main and the Returns stay at the bottom, while the rows scroll.
+//   - The three lines in a head open the takes of the track, over its Lanes (TakeRows).
 //   - The lower edge of a head is dragged to make the row higher or lower.
 //   - The wheel goes up and down, with Shift along the time, and with Ctrl it zooms around
 //     the pointer.
@@ -75,7 +78,7 @@ class TimelineView final : public juce::Component,
                            private juce::ScrollBar::Listener {
 public:
     TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                 InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
+                 InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
 
@@ -96,6 +99,8 @@ public:
     void zoom(double factor);
     // Shows the open lanes of the selected tracks, or hides them (AUT-11).
     void switch_lanes();
+    // The same for their takes.
+    void switch_takes();
     // Brings the row of the track into sight.
     void reveal(std::size_t track);
     // Selects the clip, brings its start into sight and the keys to it.
@@ -117,6 +122,9 @@ public:
     void filesDropped(const juce::StringArray& files, int x, int y) override;
     // Whether the keys are on the clips, rather than on the heads or anything else.
     [[nodiscard]] bool on_clips() const;
+    // The same for the takes.
+    [[nodiscard]] bool on_takes() const;
+    std::function<void()> on_copy; // what is selected
 
     // Why a click did nothing, or nothing when it did; and a right-click on a track, which is
     // selected by then. The window sets them.
@@ -159,6 +167,7 @@ private:
     void place_lanes();
     void set_pinned_scroll(int y);
     [[nodiscard]] LaneRows::Surroundings lane_surroundings();
+    [[nodiscard]] TakeRows::Surroundings take_surroundings();
     void place_line();
     void place_time_bar();
     void set_taller(std::optional<engine::TrackId> track, int taller);
@@ -183,6 +192,7 @@ private:
     RecordModel& recorder_;
     ModulationModel& modulation_;
     LanesModel& lanes_model_;
+    TakesModel& takes_model_;
     std::function<std::vector<engine::CvOutput>()> cv_outputs_;
     TimelineLook look_;
     timeline_layout::Sizes sizes_ = timeline_layout::build_sizes;
@@ -205,6 +215,8 @@ private:
     juce::Component pinned_curves_clip_;
     juce::Component pinned_curves_;
     juce::TextButton draw_{"Draw"};
+    juce::TextButton use_{"Use"};
+    std::unique_ptr<TakeRows> takes_; // in the same as the Lanes, over them
     std::unique_ptr<LaneRows> lanes_; // in the components before
     std::unique_ptr<PositionLine> line_;
     std::unique_ptr<TempoRows> tempo_rows_;

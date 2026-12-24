@@ -79,6 +79,43 @@ void paint_fades(juce::Graphics& g, juce::Rectangle<float> area, const TimelineC
 
 } // namespace
 
+void paint_clip_contents(juce::Graphics& g, juce::Rectangle<float> area,
+                         const TimelineModel& model, const TimelineModel::ClipView& clip,
+                         const timeline_layout::Sight& sight)
+{
+    const auto shown = g.getClipBounds().getIntersection(area.getSmallestIntegerContainer());
+    if (shown.isEmpty()) {
+        return;
+    }
+    juce::RectangleList<float> marks;
+    const double from = sight.tick_at(shown.getX());
+    const double to = sight.tick_at(shown.getRight());
+    if (clip.midi) {
+        const float thick = std::min(3.0F, area.getHeight() / 6.0F);
+        for (const auto& note : model.notes(clip.id, static_cast<engine::Tick>(from),
+                                            static_cast<engine::Tick>(to) + 1)) {
+            const auto x = static_cast<float>(sight.x_of(static_cast<double>(note.start)));
+            const auto end = static_cast<float>(sight.x_of(static_cast<double>(note.end)));
+            marks.addWithoutMerging(
+                {x + 1.0F,
+                 area.getY() + static_cast<float>(1.0 - note.pitch) * (area.getHeight() - thick),
+                 std::max(end - x - 1.0F, 1.0F), thick});
+        }
+    } else {
+        const auto peaks = model.sound(clip.id, from, sight.ticks_in(1.0),
+                                       static_cast<std::size_t>(shown.getWidth()));
+        const float half = area.getHeight() / 2.0F;
+        for (std::size_t n = 0; n < peaks.size(); ++n) {
+            const float up = std::clamp(peaks[n].max, 0.0F, 1.0F) * half;
+            const float down = std::clamp(-peaks[n].min, 0.0F, 1.0F) * half;
+            marks.addWithoutMerging({static_cast<float>(shown.getX()) + static_cast<float>(n),
+                                     area.getCentreY() - std::max(up, 0.5F), 1.0F,
+                                     std::max(up, 0.5F) + std::max(down, 0.5F)});
+        }
+    }
+    g.fillRectList(marks);
+}
+
 void paint_gap(juce::Graphics& g, juce::Point<float> foot)
 {
     juce::Path sign;

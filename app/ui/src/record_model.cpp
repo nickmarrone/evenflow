@@ -79,12 +79,13 @@ RecordModel::RecordModel(ProjectEditor& editor, engine::Engine& engine)
     : editor_(editor), engine_(engine)
 {
     use(editor_.project().record_settings());
-    editor_.set_heard([this] { return with_added_notes(); });
+    editor_.add_heard(this, {.differs = [this] { return adds_heard_notes(); },
+                             .change = [this](engine::Project& heard) { add_notes(heard); }});
 }
 
 RecordModel::~RecordModel()
 {
-    editor_.set_heard({});
+    editor_.remove_heard(this);
     drop_takes();
     std::error_code trouble;
     for (const std::shared_ptr<engine::RecordedSound>& sound : dropped_) {
@@ -541,23 +542,23 @@ void RecordModel::poll()
     write_closed(true);
 }
 
-std::optional<engine::Project> RecordModel::with_added_notes() const
+bool RecordModel::adds_heard_notes() const
 {
-    const bool goes_on = recording_ && recording_->begun() && engine_.adds_notes();
-    if (!goes_on && std::ranges::none_of(closing_, &Closing::adds)) {
-        return std::nullopt;
-    }
-    engine::Project heard = editor_.project();
+    return (recording_ && recording_->begun() && engine_.adds_notes())
+           || std::ranges::any_of(closing_, &Closing::adds);
+}
+
+void RecordModel::add_notes(engine::Project& heard) const
+{
     for (const Closing& closing : closing_) {
         closing.recording.add_notes_to(heard, closing.until);
     }
-    if (goes_on) {
+    if (recording_ && recording_->begun() && engine_.adds_notes()) {
         // What is played now is heard again after the end of the range.
         const engine::Tick now = engine_.recorded_until();
         const engine::Tick end = heard.loop_range().end;
         recording_->add_notes_to(heard, heard.loops() ? std::max(now, end) : now);
     }
-    return heard;
 }
 
 void RecordModel::hear_added_notes()
@@ -733,6 +734,7 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
         clip.end_tick = part.before + part.until - part.from;
         clip.gaps = std::move(part.gaps);
         placed.position = part.from;
+        placed.broken_off = part.broken_off;
         (void)project.add_takes(part.track, {placed});
         // Else the track has the clips that it played there (REC-11), or a pass that is whole
         // (TAKE-3).

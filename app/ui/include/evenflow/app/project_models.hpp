@@ -13,6 +13,7 @@
 #include <evenflow/app/perform_model.hpp>
 #include <evenflow/app/plugin_editors_model.hpp>
 #include <evenflow/app/presets_model.hpp>
+#include <evenflow/app/takes_model.hpp>
 #include <evenflow/app/tempo_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_model.hpp>
@@ -44,6 +45,7 @@ struct OpenProjectModels {
     PerformModel perform;
     TimelineModel timeline;
     TimelineEditor timeline_editor;
+    TakesModel takes;
     Consolidator consolidator;
     TempoModel tempo;
 };

@@ -72,6 +72,10 @@ public:
     // has none of its own.
     [[nodiscard]] std::vector<ClipView> clips(std::size_t track, engine::Tick from,
                                               engine::Tick to) const;
+    // The same of a row of takes of the track, the lowest being 0 (TakesModel). What notes()
+    // and sound() are asked for can be a take.
+    [[nodiscard]] std::vector<ClipView> takes(engine::TrackId track, std::size_t row,
+                                              engine::Tick from, engine::Tick to) const;
 
     // A note as a clip shows it, its pitch from 0, the lowest of the clip, to 1.
     struct NoteMark {
@@ -132,6 +136,9 @@ public:
     void set_loops(bool on);
 
 private:
+    [[nodiscard]] std::vector<ClipView> views(const std::vector<engine::TimelineClip>& row,
+                                              const engine::TrackPlayback& playback,
+                                              engine::Tick from, engine::Tick to) const;
     [[nodiscard]] const engine::TimelineClip* find(engine::ClipId clip) const;
     [[nodiscard]] const engine::TempoMap& song() const;
 

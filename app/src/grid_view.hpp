@@ -264,8 +264,6 @@ private:
     void add_menu_items(juce::PopupMenu& menu);
     void add_track_items(juce::PopupMenu& menu);
     void add_scene();
-    void add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colour> current,
-                         std::function<void(std::optional<engine::Colour>)> choose);
     void begin_rename(RenameTarget target);
     void finish_rename(bool apply);
     [[nodiscard]] std::optional<juce::Rectangle<int>> rename_bounds() const;

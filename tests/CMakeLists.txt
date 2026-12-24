@@ -94,6 +94,7 @@ add_executable(evenflow_tests
     app/recording_survives_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
+    app/takes_model_test.cpp
     app/timeline_editor_test.cpp
     app/timeline_layout_test.cpp
     app/timeline_model_test.cpp
@@ -390,6 +391,7 @@ if(EVENFLOW_WITH_JACK)
         ui/timeline_edit_test.cpp
         ui/timeline_keys_test.cpp
         ui/lanes_test.cpp
+        ui/take_rows_test.cpp
     ui/record_test.cpp
     ui/recording_test.cpp
     ui/tempo_rows_test.cpp

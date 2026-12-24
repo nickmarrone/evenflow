@@ -84,12 +84,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TAKE-2 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
 | TAKE-3 | `app/loop_takes_test.cpp` |
 | TAKE-4 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp`, `app/record_sound_test.cpp` |
-| TAKE-5 | `engine/takes_test.cpp`. Not built yet: its tool, #488 |
+| TAKE-5 | `engine/takes_test.cpp`, `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | TAKE-6 | `engine/takes_test.cpp` |
-| TAKE-7 | Not built yet: #488 |
-| TAKE-8 | Not built yet: #488 |
+| TAKE-7 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| TAKE-8 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | TAKE-9 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
-| TAKE-10 | Not built yet: #488 |
+| TAKE-10 | `engine/takes_test.cpp`, `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | TAKE-11 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
 | TAKE-12 | `engine/takes_test.cpp` |
 
@@ -198,8 +198,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-144 | `app/input_model_test.cpp`; `ui/recording_test.cpp`. Not built yet: the Slot, #489 |
 | UI-145 | Not built yet: #493 |
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
-| UI-147 | Not built yet: #488 |
-| UI-148 | Not built yet: #488 |
+| UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | Not built yet: #501 |
 | UI-150 | Not built yet: #492 |
 | UI-151 | Not built yet: #505 |

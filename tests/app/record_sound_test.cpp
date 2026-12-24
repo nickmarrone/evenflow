@@ -230,7 +230,7 @@ TEST_CASE("What another track plays is recorded where that track has it",
     bench.engine.arm(taker, true);
     bench.start();
     bench.run(2 * second);
-    (void)bench.stop();
+    CAPTURE(bench.stop().message, bench.project().track(taker).takes.size());
     REQUIRE(bench.clips(taker).size() == 1);
     const TimelineClip& clip = bench.clips(taker).front();
     const auto from = static_cast<std::size_t>(std::llround(frame_at(clip, beat)));

@@ -126,6 +126,9 @@ TEST_CASE("A hundred passes lie one over the other to the sample", "[app][REC-22
     CHECK(parts_in_use(bench.project().track(track), takes[100], song).empty());
     CHECK(takes[100].position == start);
     CHECK(takes[100].end(song) < end);
+    CHECK(takes[100].broken_off);
+    CHECK(std::ranges::count_if(takes, &TimelineClip::broken_off) == 1);
+    CHECK_FALSE(bench.clips(track)[0].broken_off);
 }
 
 TEST_CASE("Five passes make five takes, of which parts are chosen",
@@ -251,6 +254,8 @@ TEST_CASE("Each pass in which notes were played is a take", "[app][REC-22][REC-2
     CHECK(takes[1].clip.midi()->notes.size() == 1); // and what was held does not begin again
     CHECK(takes[1].clip.midi()->notes[0].pitch == 64);
     CHECK(takes[2].clip.midi()->notes[0].pitch == 65);
+    CHECK(takes[2].broken_off);
+    CHECK_FALSE(takes[1].broken_off);
     REQUIRE(rig.bench.clips(rig.keys).size() == 1);
     REQUIRE(rig.bench.clips(rig.keys)[0].clip.midi()->notes.size() == 1);
     CHECK(rig.bench.clips(rig.keys)[0].clip.midi()->notes[0].pitch == 64);
