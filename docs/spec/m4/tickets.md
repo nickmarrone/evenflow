@@ -1,6 +1,6 @@
 # Tickets for milestone 4
 
-A split into pull requests, in the order to do them. No issue has been made of any yet; then the numbers become issue numbers. The user settled the [open points](open-points.md) on 2026-12-23, except two points on control signals ([Q16](open-points.md#q16), [Q17](open-points.md#q17)), which touch T35 and T41.
+A split into pull requests, in the order to do them. Each names its issue. T35 to T44, the CV tools, share one that waits: the user wants to refine the idea first. The user settled the [open points](open-points.md) on 2026-12-23, except two points on control signals ([Q16](open-points.md#q16), [Q17](open-points.md#q17)), which touch T35 and T41.
 
 Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV tools are there. T16 and T17, T18, T21, T24 to T28, T32 to T34 and T35 to T44 can be moved.
 
@@ -10,6 +10,7 @@ Three decisions have an ADR: how takes are kept ([0020](../../adr/0020-takes-in-
 
 **One place for the words of the Stretch modes**
 
+- *Issue:* [#476](https://github.com/nickmarrone/evenflow/issues/476)
 - *Requirements:* none of its own
 - *Blocked by:* nothing
 
@@ -22,10 +23,11 @@ A refactoring that was put off to this milestone. The words for a mode, and the 
 
 **Drawings of recording, takes and hardware**
 
+- *Issue:* [#477](https://github.com/nickmarrone/evenflow/issues/477)
 - *Requirements:* none of its own
 - *Blocked by:* nothing
 
-Drawings in the design's file and with its scripts, as for the Timeline: *Arm* and input levels in rows and strips, *Record* with its menu and every state, a Slot that records, take rows, the Clip tab with transients and Slices, the cards of the Hardware Devices, the tuner, the *CV* tab with tools, jacks and cables, and the settings, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
+Drawings in the design's file and with its scripts, as for the Timeline: *Arm* and input levels in rows and strips, *Record* with its menu and every state, a Slot that records, take rows, the Clip tab with transients and Slices, the cards of the Hardware Devices, the tuner, and the settings, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
 
 - [ ] Every control of [the window's file](09-window.md) has a place
 - [ ] The check of contrast and sizes passes, and all states differ in grey
@@ -35,6 +37,7 @@ Drawings in the design's file and with its scripts, as for the Timeline: *Arm* a
 
 **A track hears a hardware input**
 
+- *Issue:* [#478](https://github.com/nickmarrone/evenflow/issues/478)
 - *Requirements:* IO-7, IO-8, TRK-31, TRK-32, TRK-34, TRK-35, TRK-36, TRK-37, TRK-38, TRK-39
 - *Blocked by:* nothing
 
@@ -49,6 +52,7 @@ Drawings in the design's file and with its scripts, as for the Timeline: *Arm* a
 
 **How late the inputs are**
 
+- *Issue:* [#479](https://github.com/nickmarrone/evenflow/issues/479)
 - *Requirements:* LAT-6, LAT-7, TEST-18
 - *Blocked by:* T3
 
@@ -62,6 +66,7 @@ Ask JACK and JUCE for the capture latency beside the playback latency that LAT-3
 
 **A recorder that never waits**
 
+- *Issue:* [#480](https://github.com/nickmarrone/evenflow/issues/480)
 - *Requirements:* REC-26, REC-29, REC-30, REC-31, TEST-19
 - *Blocked by:* T3
 
@@ -75,6 +80,7 @@ The engine's part: a store in memory for each input, a thread that writes it, an
 
 **Record sound into the Timeline**
 
+- *Issue:* [#481](https://github.com/nickmarrone/evenflow/issues/481)
 - *Requirements:* REC-10, REC-12, REC-14, REC-15, REC-16, REC-17, REC-18, REC-27, REC-32, REC-33, REC-35, REC-36, REC-37
 - *Blocked by:* T4, T5
 
@@ -88,6 +94,7 @@ The engine's part: a store in memory for each input, a thread that writes it, an
 
 **Record notes into the Timeline**
 
+- *Issue:* [#482](https://github.com/nickmarrone/evenflow/issues/482)
 - *Requirements:* REC-23, REC-24, REC-25
 - *Blocked by:* T6
 
@@ -101,6 +108,7 @@ What `live_midi_` plays goes to the recorder too, with the frame it arrived on.
 
 **Recording in the window**
 
+- *Issue:* [#483](https://github.com/nickmarrone/evenflow/issues/483)
 - *Requirements:* UI-140, UI-141, UI-142, UI-143, UI-144, UI-146
 - *Blocked by:* T2, T6, T7
 
@@ -114,6 +122,7 @@ What `live_midi_` plays goes to the recorder too, with the frame it arrived on.
 
 **A recording survives**
 
+- *Issue:* [#484](https://github.com/nickmarrone/evenflow/issues/484)
 - *Requirements:* REC-28, REC-34, PRJ-50, TEST-20
 - *Blocked by:* T6, T7
 
@@ -127,6 +136,7 @@ A folder for a Project without one, notes and moves written to the disk every fe
 
 **Count-in and Punch**
 
+- *Issue:* [#485](https://github.com/nickmarrone/evenflow/issues/485)
 - *Requirements:* REC-19, REC-20, REC-21
 - *Blocked by:* T8
 
@@ -138,6 +148,7 @@ A folder for a Project without one, notes and moves written to the disk every fe
 
 **Takes in the Project**
 
+- *Issue:* [#486](https://github.com/nickmarrone/evenflow/issues/486)
 - *Requirements:* TAKE-1, TAKE-2, TAKE-4, TAKE-5, TAKE-6, TAKE-9, TAKE-11, TAKE-12, REC-11, PRJ-49
 - *Blocked by:* T7
 
@@ -151,6 +162,7 @@ A folder for a Project without one, notes and moves written to the disk every fe
 
 **The loop makes takes**
 
+- *Issue:* [#487](https://github.com/nickmarrone/evenflow/issues/487)
 - *Requirements:* REC-22, TAKE-3
 - *Blocked by:* T11
 
@@ -162,6 +174,7 @@ A folder for a Project without one, notes and moves written to the disk every fe
 
 **Takes in the window**
 
+- *Issue:* [#488](https://github.com/nickmarrone/evenflow/issues/488)
 - *Requirements:* TAKE-7, TAKE-8, TAKE-10, UI-147, UI-148
 - *Blocked by:* T8, T12
 
@@ -172,6 +185,7 @@ A folder for a Project without one, notes and moves written to the disk every fe
 
 **Record into Slots**
 
+- *Issue:* [#489](https://github.com/nickmarrone/evenflow/issues/489)
 - *Requirements:* GRID-72, GRID-73, GRID-74, GRID-75, GRID-77, GRID-78, GRID-79
 - *Blocked by:* T8
 
@@ -185,6 +199,7 @@ A recording as one more thing that waits for a boundary, and a clip that plays w
 
 **Add notes to a clip that plays**
 
+- *Issue:* [#490](https://github.com/nickmarrone/evenflow/issues/490)
 - *Requirements:* GRID-76
 - *Blocked by:* T14
 
@@ -195,6 +210,7 @@ A recording as one more thing that waits for a boundary, and a clip that plays w
 
 **Controllers, live**
 
+- *Issue:* [#491](https://github.com/nickmarrone/evenflow/issues/491)
 - *Requirements:* MID-41, MID-42, CV-34
 - *Blocked by:* nothing
 
@@ -208,6 +224,7 @@ A recording as one more thing that waits for a boundary, and a clip that plays w
 
 **Controllers in clips**
 
+- *Issue:* [#492](https://github.com/nickmarrone/evenflow/issues/492)
 - *Requirements:* MID-43, MID-44, MID-45, UI-150
 - *Blocked by:* T7, T16
 
@@ -219,6 +236,7 @@ A recording as one more thing that waits for a boundary, and a clip that plays w
 
 **Keep what was played**
 
+- *Issue:* [#493](https://github.com/nickmarrone/evenflow/issues/493)
 - *Requirements:* REC-38, REC-39, UI-145
 - *Blocked by:* T11, T14
 
@@ -231,6 +249,7 @@ The store of T5 goes round and keeps its last minutes.
 
 **Playing live is not held back**
 
+- *Issue:* [#494](https://github.com/nickmarrone/evenflow/issues/494)
 - *Requirements:* LAT-8, REC-13
 - *Blocked by:* T6
 
@@ -244,6 +263,7 @@ In `render_graph.cpp`, the delay of a track that is monitored moves ahead of its
 
 **Outboards**
 
+- *Issue:* [#495](https://github.com/nickmarrone/evenflow/issues/495)
 - *Requirements:* LAT-9, LAT-10, LAT-11, SYNC-16
 - *Blocked by:* T19
 
@@ -257,6 +277,7 @@ Outputs that leave early. `set_midi_outputs()` has a negative offset for which t
 
 **Main as an input, and unused files**
 
+- *Issue:* [#496](https://github.com/nickmarrone/evenflow/issues/496)
 - *Requirements:* TRK-33, PRJ-51
 - *Blocked by:* T6
 
@@ -267,6 +288,7 @@ Outputs that leave early. `set_midi_outputs()` has a negative offset for which t
 
 **Long files play from the disk**
 
+- *Issue:* [#497](https://github.com/nickmarrone/evenflow/issues/497)
 - *Requirements:* DSK-1, DSK-2, DSK-3, DSK-4, DSK-5, DSK-6, DSK-7, DSK-8, TLN-13, PRJ-52, PRJ-53
 - *Blocked by:* T5
 
@@ -280,6 +302,7 @@ Outputs that leave early. `set_midi_outputs()` has a negative offset for which t
 
 **Settings for inputs and files**
 
+- *Issue:* [#498](https://github.com/nickmarrone/evenflow/issues/498)
 - *Requirements:* UI-152
 - *Blocked by:* T2, T4, T18, T20, T22
 
@@ -289,6 +312,7 @@ Outputs that leave early. `set_midi_outputs()` has a negative offset for which t
 
 **Find transients**
 
+- *Issue:* [#499](https://github.com/nickmarrone/evenflow/issues/499)
 - *Requirements:* AUD-51, AUD-52, AUD-53, TEST-21
 - *Blocked by:* nothing
 
@@ -300,6 +324,7 @@ From the public literature on onset detection, in the engine, beside the wavefor
 
 **Find the tempo**
 
+- *Issue:* [#500](https://github.com/nickmarrone/evenflow/issues/500)
 - *Requirements:* AUD-54, AUD-55, AUD-56, AUD-57, AUD-58
 - *Blocked by:* T24
 
@@ -311,6 +336,7 @@ From the public literature on onset detection, in the engine, beside the wavefor
 
 **Anchors on transients, and Quantize**
 
+- *Issue:* [#501](https://github.com/nickmarrone/evenflow/issues/501)
 - *Requirements:* AUD-59, AUD-60, UI-149
 - *Blocked by:* T2, T25
 
@@ -321,6 +347,7 @@ From the public literature on onset detection, in the engine, beside the wavefor
 
 **Slices**
 
+- *Issue:* [#502](https://github.com/nickmarrone/evenflow/issues/502)
 - *Requirements:* AUD-61, AUD-62, AUD-63, AUD-64, AUD-65, AUD-66, TEST-25
 - *Blocked by:* T1, T24
 
@@ -334,6 +361,7 @@ One more mode behind the interface of [ADR 0009](../../adr/0009-stretch-behind-o
 
 **The final names of the modes**
 
+- *Issue:* [#503](https://github.com/nickmarrone/evenflow/issues/503)
 - *Requirements:* AUD-67
 - *Blocked by:* T27
 
@@ -345,6 +373,7 @@ The window, the manual, the specs and the glossary. The words in `project.json` 
 
 **Hardware Instrument**
 
+- *Issue:* [#504](https://github.com/nickmarrone/evenflow/issues/504)
 - *Requirements:* HWD-1, HWD-2, HWD-3, HWD-7, HWD-8, HWD-9, HWD-10, HWD-11, HWD-12
 - *Blocked by:* T16, T20
 
@@ -357,6 +386,7 @@ A Device that sends early and reports its round trip as latency.
 
 **Hardware Effect**
 
+- *Issue:* [#505](https://github.com/nickmarrone/evenflow/issues/505)
 - *Requirements:* HWD-4, HWD-5, HWD-6, UI-151
 - *Blocked by:* T2, T29
 
@@ -370,6 +400,7 @@ With the cards of both. The tuner's window, also in UI-151, comes with T34.
 
 **Export in real time**
 
+- *Issue:* [#506](https://github.com/nickmarrone/evenflow/issues/506)
 - *Requirements:* EXP-17, EXP-18, EXP-19, EXP-20, EXP-21
 - *Blocked by:* T29, T30
 
@@ -382,6 +413,7 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 **Pitch tables**
 
+- *Issue:* [#507](https://github.com/nickmarrone/evenflow/issues/507)
 - *Requirements:* TUN-8, TUN-10, CV-35
 - *Blocked by:* nothing
 
@@ -392,6 +424,7 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 **Hear a pitch, and make the table**
 
+- *Issue:* [#508](https://github.com/nickmarrone/evenflow/issues/508)
 - *Requirements:* TUN-3, TUN-4, TUN-5, TUN-6, TUN-9, TUN-12, TUN-13, TEST-22
 - *Blocked by:* T4, T32
 
@@ -403,6 +436,7 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 **The tuner in the window**
 
+- *Issue:* [#509](https://github.com/nickmarrone/evenflow/issues/509)
 - *Requirements:* TUN-1, TUN-2, TUN-7, TUN-11
 - *Blocked by:* T2, T33
 
@@ -413,6 +447,7 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 **Modulators with inputs and several outputs**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9, TOOL-38, TOOL-39, TOOL-40
 - *Blocked by:* nothing
 
@@ -425,6 +460,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **VCA, Mixer, Rectifier, Logic and Compare**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-10, TOOL-13, TOOL-14, TOOL-15, TOOL-36, TOOL-37
 - *Blocked by:* T35
 
@@ -434,6 +470,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **Hold, Slew and Quantizer**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-11, TOOL-12, TOOL-19, TOOL-20
 - *Blocked by:* T35
 
@@ -443,6 +480,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **Chance and Divider**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-16, TOOL-17, TOOL-18
 - *Blocked by:* T35
 
@@ -452,6 +490,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **Keyframes**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-21, TOOL-22, TOOL-23, TOOL-24, TOOL-25
 - *Blocked by:* T35
 
@@ -461,6 +500,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **Segments**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-26, TOOL-27, TOOL-28, TOOL-29, TOOL-30, TOOL-31
 - *Blocked by:* T35
 
@@ -471,6 +511,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **CV tools in the window**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35, TOOL-41
 - *Blocked by:* T2, T36, T37, T38, T39, T40
 
@@ -482,6 +523,7 @@ The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and c
 
 **CV inputs as Sources**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* CV-36, CV-37, CV-38, CV-39, CV-40
 - *Blocked by:* T3, T35
 
@@ -494,6 +536,7 @@ The line inputs of the UltraLite mk3 pass changes only, so gates and triggers ca
 
 **Evenflow follows a clock from the modular**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* SYNC-17, SYNC-18
 - *Blocked by:* T42
 
@@ -503,6 +546,7 @@ The line inputs of the UltraLite mk3 pass changes only, so gates and triggers ca
 
 **The CV tools are fast enough**
 
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* PERF-20
 - *Blocked by:* T36, T37, T38, T39, T40
 
@@ -512,6 +556,7 @@ The line inputs of the UltraLite mk3 pass changes only, so gates and triggers ca
 
 **Perform, Lock, Patch view and Find**
 
+- *Issue:* [#511](https://github.com/nickmarrone/evenflow/issues/511)
 - *Requirements:* UI-153, UI-154, UI-155
 - *Blocked by:* T13, T14, T18, T30, T41
 
@@ -521,6 +566,7 @@ The line inputs of the UltraLite mk3 pass changes only, so gates and triggers ca
 
 **Everything from the keyboard**
 
+- *Issue:* [#512](https://github.com/nickmarrone/evenflow/issues/512)
 - *Requirements:* UI-156, UI-157, TEST-23
 - *Blocked by:* T15, T17, T21, T23, T26, T31, T34, T41, T42, T45
 
@@ -532,6 +578,7 @@ Keys and names. Each window ticket brings its own; this one closes the gaps.
 
 **Performance**
 
+- *Issue:* [#513](https://github.com/nickmarrone/evenflow/issues/513)
 - *Requirements:* PERF-14, PERF-15, PERF-16, PERF-17, PERF-18, PERF-19
 - *Blocked by:* T12, T22, T25, T27
 
@@ -543,6 +590,7 @@ Benchmarks beside those there are.
 
 **Acceptance and the manual**
 
+- *Issue:* [#514](https://github.com/nickmarrone/evenflow/issues/514)
 - *Requirements:* PRJ-48, TEST-24, scenarios 44 to 63
 - *Blocked by:* all others
 
