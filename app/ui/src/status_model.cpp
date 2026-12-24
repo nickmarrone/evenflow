@@ -21,6 +21,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::audio_device:
     case engine::ProblemKind::plugin_scan:
     case engine::ProblemKind::dropouts:
+    case engine::ProblemKind::recording:
     case engine::ProblemKind::preferences:
         return false;
     case engine::ProblemKind::missing_media:
@@ -104,6 +105,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
                + ")";
     case engine::ProblemKind::dropouts:
         return "The sound dropped out";
+    case engine::ProblemKind::recording:
+        return "A recording ended by itself";
     }
     return "Unknown problem";
 }

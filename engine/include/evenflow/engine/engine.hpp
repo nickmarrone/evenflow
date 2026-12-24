@@ -22,6 +22,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
+#include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
 
@@ -46,9 +47,11 @@ class LiveMidi;
 class ScenePlayer;
 class BlockRenderer;
 class StretcherPool;
+class SoundTakes;
 struct PitchSetting;
 struct TrackNode;
 struct SceneNode;
+struct TakenIn;
 
 // A launch or stop on its way from the UI thread to the audio thread (used
 // inside Engine).
@@ -584,6 +587,50 @@ public:
     {
         return record_requested_.load(std::memory_order_acquire) != 0;
     }
+    // Has what the Audio Track takes in recorded into `sound` too (REC-10, TRK-39), a sound that
+    // was just begun with `recorder`: from now on, or from when the recording begins, up to
+    // stop_sound() or the recording's end, and for as long after that as what was played by
+    // then is on its way in (REC-17). `round_trip` is how long, in frames, a sound takes from
+    // the outputs to the track's hardware input (LAT-6). The engine ends the sound.
+    struct BegunSound {
+        std::uint32_t take = 0; // its number in what take_recorded() gives
+        // How many frames after what it was played to is rendered a sound comes in.
+        std::uint64_t late = 0;
+    };
+    // Nothing if the track takes nothing in, or too many are recorded: then the caller ends it.
+    [[nodiscard]] std::optional<BegunSound> record_sound(TrackId track,
+                                                         std::shared_ptr<SoundRecorder> recorder,
+                                                         std::shared_ptr<RecordedSound> sound,
+                                                         std::uint64_t round_trip);
+    void stop_sound(std::uint32_t take) noexcept;
+    // Whether what is played on armed MIDI Tracks is added to their clips on the Timeline, which
+    // then sound on while they are recorded (REC-25). Not before the next recording.
+    void set_adds_notes(bool adds) noexcept
+    {
+        adds_notes_.store(adds, std::memory_order_relaxed);
+    }
+    // How many frames after what it was played to was rendered a note comes in from a MIDI
+    // input, with a device whose outputs are so late: it comes one buffer after it arrived
+    // (SYNC-6).
+    [[nodiscard]] std::uint64_t notes_late(std::uint64_t output_latency) const noexcept
+    {
+        return compensated_latency_ + device_block_frames_ + output_latency;
+    }
+    // Up to which frame of the device take_recorded() has all there is.
+    [[nodiscard]] std::uint64_t told_until() const noexcept
+    {
+        return told_until_.load(std::memory_order_acquire);
+    }
+    // Whether a sound is recorded, or about to be, on the track, or its notes are.
+    [[nodiscard]] bool records_sound(TrackId track) const noexcept;
+    // How many channels what the track takes in needs: 0 if it takes in nothing.
+    [[nodiscard]] std::uint32_t taken_channels(TrackId track) const noexcept;
+    // The channels of the hardware input it takes, if it takes one and the device has it.
+    [[nodiscard]] std::vector<std::uint32_t> taken_hardware(TrackId track) const;
+    // Ends the recording if the audio device has gone (REC-33): no block does then. True if
+    // it did. Call it regularly while it records.
+    bool end_recording_without_device() noexcept;
+
     [[nodiscard]] std::optional<RecordedEvent> take_recorded() noexcept
     {
         return recorded_->try_pop();
@@ -745,6 +792,7 @@ private:
     std::shared_ptr<StretcherPool> stretchers_for(TrackId track, const PitchSetting& pitch);
 
     // Audio thread only.
+    void process_device_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Whether the transport can go where it is to go.
     [[nodiscard]] bool jump_is_ready() noexcept EVENFLOW_REALTIME;
@@ -768,6 +816,18 @@ private:
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // What the armed MIDI Tracks take, once their notes are played.
+    void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
+    void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
+    // They take in what was played up to that frame, and are over.
+    void leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME;
+    // The device's frame on which a tick of the block, or its end, is rendered.
+    [[nodiscard]] std::uint64_t frame_of(const TransportBlock& block, Tick tick) const noexcept
+        EVENFLOW_REALTIME;
+    // Of the newest graph. UI thread.
+    [[nodiscard]] TakenIn taken_in(TrackId track) const noexcept;
+    // Ends the recording and every sound, for want of a device.
+    void close_recording() noexcept EVENFLOW_REALTIME;
     void apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
     void apply_previews() noexcept EVENFLOW_REALTIME;
     void apply_bends() noexcept EVENFLOW_REALTIME;
@@ -838,6 +898,25 @@ private:
     std::optional<Tick> records_from_{};
     std::uint32_t records_for_ = 0; // which recording that is
     bool recorded_all_ = true;      // the queue had room so far
+    std::uint64_t records_from_frame_ = 0; // on which that tick is
+    // The device's frames since the engine was made, before this block, and before the part of
+    // it that is rendered.
+    std::uint64_t device_frame_ = 0;
+    std::uint32_t part_from_ = 0;
+    bool device_lost_some_ = false; // before this block (REC-32)
+    std::uint64_t seen_xruns_ = 0;
+    // What the places of the song lie by (RecordedEvent::Kind::passes): the last tempo, as ticks
+    // a frame, whether it was the same in the part before.
+    double recorded_speed_ = 0.0;
+    bool recorded_steady_ = false;
+    // The sounds that are recorded.
+    std::unique_ptr<SoundTakes> sounds_;
+    std::uint32_t sounds_begun_ = 0; // UI thread
+    std::atomic<bool> adds_notes_{false};
+    std::atomic<std::uint64_t> told_until_{0};
+    // Whether a block runs, and whether the recording was closed since release().
+    std::atomic<bool> in_block_{false};
+    std::atomic<bool> closed_{false};
     // What it was last told.
     std::optional<Tempo> recorded_tempo_{};
     std::optional<TimeSignature> recorded_signature_{};

@@ -26,7 +26,9 @@ TEST_CASE("What is launched while Record is on is on the Timeline afterwards",
     app.click_at({"Grid", "slot:Keys, 1"}, {10, 15}); // its left edge launches
     app.wait_until({"All back to Timeline"}, "is there", [](const Part&) { return true; });
     app.click({"Transport", "button:Stop"});
-    app.wait_value({"Status bar", "Message"}, "Recorded into the Timeline: Keys.");
+    app.wait_until({"Status bar", "Message"}, "says what was recorded", [](const Part& part) {
+        return part.value.starts_with("Recorded into the Timeline: Keys, ");
+    });
     app.press("ctrl+t");
     app.pick_from_menu({"Edit", "Undo Record"});
     app.pick_from_menu({"Edit", "Redo Record"});

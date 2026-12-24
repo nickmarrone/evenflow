@@ -91,7 +91,11 @@ public:
     // `frame_scale` turns the Anchors' frames into the audio's own (the
     // audio's sample rate over the file's, when the engine plays a converted
     // copy).
-    AnchorMap(std::span<const Anchor> anchors, double frame_scale, double fallback_frames_per_tick);
+    // With the audio's sample rate, a segment that fits a tempo of 0.01 BPM steps to within a
+    // frame of the file has just that as its own: its Anchors are whole frames, and could not
+    // say so more exactly.
+    AnchorMap(std::span<const Anchor> anchors, double frame_scale, double fallback_frames_per_tick,
+              std::uint32_t sample_rate = 0);
 
     // The frame playing at `tick`. `hint` is the segment the last call found;
     // keep it between calls and a steadily moving tick costs next to nothing.
@@ -101,6 +105,11 @@ public:
     // The frames that last one tick at `tick`: the speed of its segment.
     [[nodiscard]] double frames_per_tick_at(double tick, std::size_t& hint) const noexcept;
 
+    // The same at the segment's own tempo, for a clip that is played directly at it (AUD-32).
+    // Stretched, it goes from Anchor to Anchor, or a loop would drift by what is between them.
+    [[nodiscard]] double own_frame_at(double tick, std::size_t& hint) const noexcept;
+    [[nodiscard]] double own_frames_per_tick_at(double tick, std::size_t& hint) const noexcept;
+
     friend bool operator==(const AnchorMap&, const AnchorMap&) noexcept = default;
 
 private:
@@ -108,9 +117,13 @@ private:
         double frame = 0.0;
         double tick = 0.0;
         double frames_per_tick = 0.0; // of the segment starting here
+        double own_frames_per_tick = 0.0;
 
         friend bool operator==(const Point&, const Point&) noexcept = default;
     };
+    // The segment that has `tick`.
+    [[nodiscard]] const Point& point_at(double tick, std::size_t& hint) const noexcept;
+
     std::vector<Point> points_;
 };
 

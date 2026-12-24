@@ -9,6 +9,7 @@
 #include "block_renderer.hpp"
 #include "render_graph.hpp"
 #include "scene_player.hpp"
+#include "sound_takes.hpp"
 #include "stretch_engine.hpp"
 
 #include <algorithm>
@@ -31,7 +32,8 @@ constexpr int blocks_to_empty = 4;
 } // namespace
 
 Engine::Engine()
-    : block_renderer_(std::make_unique<BlockRenderer>(performance_)),
+    : sounds_(std::make_unique<SoundTakes>()),
+      block_renderer_(std::make_unique<BlockRenderer>(performance_)),
       scenes_(std::make_unique<ScenePlayer>()),
       live_midi_(std::make_unique<LiveMidi>())
 {
@@ -39,6 +41,7 @@ Engine::Engine()
 
 Engine::Engine(PerformanceMonitor::Clock clock)
     : performance_(clock),
+      sounds_(std::make_unique<SoundTakes>()),
       block_renderer_(std::make_unique<BlockRenderer>(performance_)),
       scenes_(std::make_unique<ScenePlayer>()),
       live_midi_(std::make_unique<LiveMidi>())
@@ -54,6 +57,7 @@ void Engine::prepare(const AudioFormat& format)
     if (!(rate >= 1.0 && rate <= static_cast<double>(std::numeric_limits<std::uint32_t>::max()))) {
         throw std::invalid_argument("Engine::prepare: the sample rate must be a positive whole number");
     }
+    close_recording(); // which no block does now
     transport_.prepare(static_cast<std::uint32_t>(rate));
     midi_silenced_ = false;
     live_midi_->prepare(format.midi_input_ports);
@@ -139,11 +143,24 @@ std::size_t Engine::render_threads() const noexcept
 
 void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
+    // Before released_ is read, as end_recording_without_device() reads them the other way.
+    in_block_.store(true, std::memory_order_seq_cst);
+    process_device_block(block);
+    device_frame_ += block.frames;
+    told_until_.store(device_frame_, std::memory_order_release);
+    in_block_.store(false, std::memory_order_release);
+}
+
+void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
     // Each MIDI port starts the block with nothing to send.
     for (MidiBuffer* port : block.midi_outputs) {
         port->clear();
     }
-    if (released_.load(std::memory_order_acquire)) {
+    if (released_.load(std::memory_order_seq_cst)) {
+        if (!closed_.exchange(true, std::memory_order_acq_rel)) {
+            close_recording();
+        }
         // The engine has stopped: nothing is played and every output, CV
         // included, is at 0 at once (CV-7). Notes still sounding end first,
         // once (MID-11).
@@ -168,6 +185,9 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     }
     // A block that overruns is counted and nothing more (RT-4).
     const std::int64_t begin = performance_.begin_block();
+    const std::uint64_t xruns = performance_.xruns();
+    device_lost_some_ = xruns != std::exchange(seen_xruns_, xruns);
+    sounds_->begin_block(block.frames);
     const bool rests = rests_.load(std::memory_order_relaxed);
     rest_.set_target(rests ? 0.0 : 1.0, fade_frames_);
     if (rests) {
@@ -194,6 +214,10 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
         } else {
             process_block(block);
         }
+    }
+    sounds_->write(block.inputs, device_frame_, block.frames, device_lost_some_, fade_frames_);
+    if (RenderGraph* const graph = graphs_.playing()) {
+        sounds_->stop_listening(*graph);
     }
     block_renderer_->work_ahead(graphs_);
     performance_.end_block(begin, block.frames);
@@ -543,6 +567,7 @@ std::optional<SceneChange> Engine::take_scene_change() noexcept
 void Engine::render_part(const AudioBlock& block, std::uint32_t from,
                          const TransportBlock& transport) noexcept EVENFLOW_REALTIME
 {
+    part_from_ = from;
     if (from == 0) {
         render_block({.inputs = block.inputs,
                       .outputs = block.outputs,
@@ -598,6 +623,13 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             track.playing.player.begin_block(transport, track.all_clips());
         }
         record(transport);
+        const bool rest = records_from_.has_value() && !adds_notes_.load(std::memory_order_relaxed);
+        for (TrackNode& track : current->tracks()) {
+            // What is on its Timeline makes room for what is recorded there (REC-15).
+            track.block.clips_rest =
+                rest && track.block.notes_recorded && !track.playing.player.with_grid();
+        }
+        sounds_->listen(*current, part_from_);
     }
     apply_hands(transport); // which that tells of
     if (current != nullptr) {
@@ -626,6 +658,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
                           instruments);
     });
+    if (current != nullptr) {
+        tell_notes(*current);
+    }
     // They leave with the audio of the same time (LAT-1), give or take what the
     // user set for the port (SYNC-3).
     for (std::size_t port = 0; port < ports; ++port) {
@@ -760,7 +795,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
 
 void Engine::release() noexcept
 {
-    released_.store(true, std::memory_order_release);
+    closed_.store(false, std::memory_order_release);
+    released_.store(true, std::memory_order_seq_cst);
 }
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
@@ -1557,8 +1593,9 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
         (void)record_requested_.compare_exchange_strong(mine, 0, std::memory_order_acq_rel);
     };
     if (records_from_ && (wanted != records_for_ || !block.playing())) {
-        tell({.kind = Kind::ends, .tick = *records_from_});
+        tell({.kind = Kind::ends, .tick = *records_from_, .frame = records_from_frame_});
         records_from_.reset();
+        leave_sounds(records_from_frame_);
         recording_now_.store(false, std::memory_order_release);
         if (wanted == records_for_) {
             switch_off(); // the transport has stopped
@@ -1576,9 +1613,12 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     const bool anew = records_from_ != first;
     if (anew) {
         if (records_from_) {
-            tell({.kind = Kind::breaks, .tick = *records_from_});
+            tell({.kind = Kind::breaks, .tick = *records_from_, .frame = records_from_frame_});
         }
-        tell({.kind = Kind::begins, .tick = first});
+        tell({.kind = Kind::begins,
+              .tick = first,
+              .tempo = block.rate().tempo(),
+              .frame = frame_of(block, first)});
     }
     for (const TrackNode& track : graphs_.playing()->tracks()) {
         track.playing.player.record(block, track.all_clips(), track.id, anew,
@@ -1594,16 +1634,240 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
         recorded_signature_ = signature;
         tell({.kind = Kind::signature, .tick = first, .signature = signature});
     }
+    record_sounds(block, anew);
     if (recorded_all_) {
         records_from_ = block.end_tick();
+        records_from_frame_ = frame_of(block, block.end_tick());
         recording_now_.store(true, std::memory_order_release);
         recorded_until_.store(block.end_tick(), std::memory_order_release);
     } else {
         records_from_.reset();
+        leave_sounds(frame_of(block, first));
         recording_now_.store(false, std::memory_order_release);
         recording_overran_.store(true, std::memory_order_release);
         switch_off();
     }
+}
+
+std::uint64_t Engine::frame_of(const TransportBlock& block, Tick tick) const noexcept
+    EVENFLOW_REALTIME
+{
+    return device_frame_ + part_from_
+           + static_cast<std::uint64_t>(block.rate().samples_until(block.start(), tick));
+}
+
+void Engine::leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME
+{
+    for (SoundTake* const take : sounds_->active()) {
+        if (take->state == SoundTake::State::records) {
+            take->state = SoundTake::State::leaves;
+            take->ends_at = frame + take->late;
+        }
+    }
+}
+
+void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME
+{
+    using Kind = RecordedEvent::Kind;
+    using State = SoundTake::State;
+    const Tick first = block.first_tick();
+    const double speed = block.rate().ticks_per_sample();
+    const bool same = speed == std::exchange(recorded_speed_, speed);
+    const bool was_steady = std::exchange(recorded_steady_, anew || same);
+    // In a ramp every block has a tempo of its own: there the beats do (REC-14).
+    bool passes = !anew && same != was_steady;
+    bool any = false;
+    for (SoundTake* const take : sounds_->active()) {
+        const bool stops = take->stop.load(std::memory_order_acquire);
+        if (take->state == State::waits && !stops) {
+            take->state = State::records;
+            passes = passes || !anew;
+            tell({.kind = Kind::sound_begins,
+                  .tick = first,
+                  .track = take->track,
+                  .frame = frame_of(block, first),
+                  .take = take->number,
+                  .file_frame = device_frame_});
+        } else if (take->state == State::records && stops) {
+            passes = passes || !anew;
+            tell({.kind = Kind::sound_ends,
+                  .tick = first,
+                  .track = take->track,
+                  .frame = frame_of(block, first),
+                  .take = take->number});
+            take->state = State::leaves;
+            take->ends_at = frame_of(block, first) + take->late;
+        }
+        any = any || take->state == State::records;
+    }
+    for (TrackNode& track : graphs_.playing()->tracks()) {
+        const bool takes =
+            track.kind == TrackKind::midi && track.armed.load(std::memory_order_relaxed);
+        const bool took = std::exchange(track.block.notes_recorded, takes);
+        any = any || takes;
+        if (takes && (anew || !took)) {
+            passes = passes || !anew;
+            tell({.kind = Kind::notes_begin, .tick = first, .track = track.id});
+        } else if (!takes && took) {
+            passes = passes || !anew;
+            tell({.kind = Kind::notes_end, .tick = first, .track = track.id});
+        }
+    }
+    if (!any && !passes) {
+        return;
+    }
+    if (passes) {
+        tell({.kind = Kind::passes,
+              .tick = first,
+              .tempo = block.rate().tempo(),
+              .frame = frame_of(block, first)});
+    }
+    if (device_lost_some_ && part_from_ == 0) {
+        tell({.kind = Kind::gap, .tick = first, .frame = frame_of(block, first)});
+    }
+    constexpr Tick beat = ticks_per_quarter_note;
+    for (Tick next = (first + beat - 1) / beat * beat; next < block.end_tick(); next += beat) {
+        tell({.kind = Kind::passes,
+              .tick = next,
+              .tempo = block.rate().tempo(),
+              .frame = frame_of(block, next)});
+    }
+}
+
+void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
+{
+    using Kind = RecordedEvent::Kind;
+    const std::uint64_t here = device_frame_ + part_from_;
+    for (const TrackNode& track : graph.tracks()) {
+        if (track.kind != TrackKind::midi || !track.armed.load(std::memory_order_relaxed)) {
+            continue;
+        }
+        if (track.notes_from != nullptr) {
+            for (const LiveMidiEvent& event : track.notes_from->notes_sent.events()) {
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = here + event.frame,
+                      .message = event.message});
+            }
+            continue;
+        }
+        for (const LiveMidiEvent& event : live_midi_->events()) {
+            if (track.midi_input.hears(event)) {
+                const std::uint64_t at = here + event.frame;
+                const auto early = static_cast<std::uint64_t>(graph.midi_input_early(event.port));
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = at - std::min(at, early),
+                      .message = event.message,
+                      .from_port = true});
+            }
+        }
+    }
+}
+
+void Engine::close_recording() noexcept EVENFLOW_REALTIME
+{
+    if (records_from_) {
+        tell({.kind = RecordedEvent::Kind::ends,
+              .tick = *records_from_,
+              .frame = records_from_frame_,
+              .device_gone = true});
+        records_from_.reset();
+        recording_now_.store(false, std::memory_order_release);
+        record_requested_.store(0, std::memory_order_release);
+    }
+    sounds_->end_all();
+}
+
+bool Engine::end_recording_without_device() noexcept
+{
+    if (!released_.load(std::memory_order_seq_cst) || in_block_.load(std::memory_order_seq_cst)
+        || closed_.exchange(true, std::memory_order_acq_rel)) {
+        return false;
+    }
+    close_recording();
+    return true;
+}
+
+std::optional<Engine::BegunSound> Engine::record_sound(TrackId track,
+                                                       std::shared_ptr<SoundRecorder> recorder,
+                                                       std::shared_ptr<RecordedSound> sound,
+                                                       std::uint64_t round_trip)
+{
+    const TakenIn from = taken_in(track);
+    if (!from.hardware && !from.tracks) {
+        return std::nullopt;
+    }
+    auto take = std::make_unique<SoundTake>();
+    take->number = ++sounds_begun_;
+    take->track = track;
+    take->recorder = std::move(recorder);
+    take->sound = std::move(sound);
+    take->input = from.hardware;
+    take->takes_tracks = from.tracks;
+    take->late = compensated_latency_ + (from.hardware ? round_trip : 0);
+    for (std::vector<float>& side : take->whole) {
+        side.assign(device_block_frames_, 0.0F);
+    }
+    if (from.tracks) {
+        const std::size_t behind =
+            static_cast<std::size_t>(take->late) - std::min<std::size_t>(take->late, from.tracks_late);
+        for (std::vector<float>& side : take->brought) {
+            side.assign(device_block_frames_, 0.0F);
+        }
+        for (std::vector<float>& side : take->held) {
+            side.assign(behind, 0.0F);
+        }
+    }
+    const BegunSound begun{.take = take->number, .late = take->late};
+    return sounds_->add(std::move(take)) ? std::optional(begun) : std::nullopt;
+}
+
+void Engine::stop_sound(std::uint32_t take) noexcept
+{
+    sounds_->stop(take);
+    sounds_->reclaim();
+}
+
+bool Engine::records_sound(TrackId track) const noexcept
+{
+    if (sounds_->has(track)) {
+        return true;
+    }
+    // Of a MIDI Track, its notes.
+    const Track* const found = find_track(compiled_project_, track);
+    return records() && is_armed(track) && found != nullptr && found->kind == TrackKind::midi;
+}
+
+TakenIn Engine::taken_in(TrackId track) const noexcept
+{
+    std::optional<TakenIn> taken; // of the newest graph
+    graphs_.for_each_latest([&](const RenderGraph& graph) {
+        if (!taken) {
+            taken = graph.taken_in(track);
+        }
+    });
+    return taken.value_or(TakenIn{});
+}
+
+std::uint32_t Engine::taken_channels(TrackId track) const noexcept
+{
+    const TakenIn from = taken_in(track);
+    return from.tracks || (from.hardware && from.hardware->right) ? 2U
+           : from.hardware                                        ? 1U
+                                                                  : 0U;
+}
+
+std::vector<std::uint32_t> Engine::taken_hardware(TrackId track) const
+{
+    std::vector<std::uint32_t> channels;
+    if (const auto hardware = taken_in(track).hardware) {
+        channels.push_back(hardware->left);
+        if (hardware->right) {
+            channels.push_back(*hardware->right);
+        }
+    }
+    return channels;
 }
 
 void Engine::apply_commands(const TransportBlock& transport) noexcept EVENFLOW_REALTIME

@@ -37,8 +37,9 @@ std::unique_ptr<juce::AudioIODeviceType> scanned_alsa()
 // A JUCE device driving an engine::AudioCallback from the device's thread.
 class JuceBackend final : public AudioBackend, private juce::AudioIODeviceCallback {
 public:
-    JuceBackend(engine::AudioCallback& callback, const AudioSettings& settings)
-        : callback_(callback), type_(scanned_alsa())
+    JuceBackend(engine::AudioCallback& callback, const AudioSettings& settings,
+                engine::PerformanceMonitor* monitor)
+        : callback_(callback), monitor_(monitor), type_(scanned_alsa())
     {
         const auto outputs = type_->getDeviceNames(false);
         const auto inputs = type_->getDeviceNames(true);
@@ -153,6 +154,12 @@ private:
             }
             return;
         }
+        // What the device missed since the last time (RT-4, REC-32).
+        for (const int missed = device_->getXRunCount(); missed_ < missed; ++missed_) {
+            if (monitor_ != nullptr) {
+                monitor_->report_xrun();
+            }
+        }
         // A device may hand over more than it said it would: split the block.
         for (int done = 0; done < frames;) {
             const auto n = std::min(static_cast<std::uint32_t>(frames - done),
@@ -172,6 +179,8 @@ private:
     void audioDeviceStopped() override {}
 
     engine::AudioCallback& callback_;
+    engine::PerformanceMonitor* monitor_;
+    int missed_ = 0; // the device's thread's
     std::unique_ptr<juce::AudioIODeviceType> type_;
     std::unique_ptr<juce::AudioIODevice> device_;
     engine::AudioFormat format_;
@@ -182,11 +191,11 @@ private:
 
 } // namespace
 
-BackendCandidate alsa_candidate()
+BackendCandidate alsa_candidate(engine::PerformanceMonitor* monitor)
 {
-    return {"ALSA", [](engine::AudioCallback& callback, const AudioSettings& settings)
+    return {"ALSA", [monitor](engine::AudioCallback& callback, const AudioSettings& settings)
                         -> std::unique_ptr<AudioBackend> {
-                return std::make_unique<JuceBackend>(callback, settings);
+                return std::make_unique<JuceBackend>(callback, settings, monitor);
             }};
 }
 

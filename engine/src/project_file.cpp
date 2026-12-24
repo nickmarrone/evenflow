@@ -257,6 +257,12 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     value.add("preserve_formants", Value::boolean(clip.preserve_formants));
     value.add("source_tempo", tempo_value(clip.source_tempo));
     add_anchors(value, clip.anchors);
+    if (!clip.gaps.empty()) { // where the device lost some (REC-32)
+        Value& gaps = value.add("gaps", Value::array());
+        for (const std::size_t frame : clip.gaps) {
+            gaps.push(Value::integer(frame));
+        }
+    }
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
     value.add("end_tick", tick_value(clip.end_tick));
     value.add("loop", Value::boolean(clip.loop));
@@ -903,14 +909,18 @@ std::string quoted(std::string_view key)
     return "\"" + std::string(key) + "\"";
 }
 
-std::uint64_t whole_number(const Value& object, std::string_view key)
+std::uint64_t as_whole_number(const Value& value, std::string_view key)
 {
-    const Value& value = member(object, key);
     std::uint64_t number = 0;
     if (value.kind() != Value::Kind::number || !json::to_unsigned(value.text(), number)) {
         invalid(value, quoted(key) + " must be a whole number");
     }
     return number;
+}
+
+std::uint64_t whole_number(const Value& object, std::string_view key)
+{
+    return as_whole_number(member(object, key), key);
 }
 
 std::optional<std::uint64_t> optional_whole_number(const Value& object, std::string_view key)
@@ -2858,6 +2868,11 @@ private:
                 .end_tick = optional_tick(*turned, "end_tick"),
                 .loop_start = optional_tick(*turned, "loop_start"),
                 .loop_length = optional_tick(*turned, "loop_length")};
+        }
+        if (value.find("gaps") != nullptr) {
+            for (const Value& gap : array(value, "gaps")) {
+                clip.gaps.push_back(static_cast<std::size_t>(as_whole_number(gap, "gaps")));
+            }
         }
         return clip;
     }

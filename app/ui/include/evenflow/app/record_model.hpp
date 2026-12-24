@@ -5,18 +5,27 @@
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/recorder_disk.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/sound_recorder.hpp>
 
 #include <cstdint>
+#include <deque>
+#include <filesystem>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace evenflow::app {
 
-// Record (REC-1, UI-130): takes down what is played in the Grid, and writes it into the
-// Timeline as one undo step when it ends (REC-6).
+// Record (REC-1, REC-10, UI-130): takes down what is played in the Grid and what the armed
+// tracks take in, and writes it into the Timeline as one undo step when it ends (REC-6,
+// REC-35).
 //
 // UI thread only. The editor and the engine must outlive it.
 class RecordModel {
@@ -32,9 +41,31 @@ public:
         : editor_(editor), engine_(engine)
     {
     }
+    // What is recorded still is given up: finish() keeps it.
+    ~RecordModel();
+    RecordModel(const RecordModel&) = delete;
+    RecordModel& operator=(const RecordModel&) = delete;
+    RecordModel(RecordModel&&) = delete;
+    RecordModel& operator=(RecordModel&&) = delete;
 
     // What the values of the controls depend on.
     void set_surroundings(Surroundings around) { around_ = std::move(around); }
+
+    // How many frames a sound takes from the outputs to the input channels of the device
+    // (LAT-6); 0 without one.
+    using RoundTripSource = std::function<std::uint64_t(const std::vector<std::uint32_t>&)>;
+    void set_round_trip(RoundTripSource source) { round_trip_ = std::move(source); }
+    // How many frames after it was rendered a sound leaves the device, for the notes that are
+    // played to it; 0 without one.
+    using OutputLatencySource = std::function<std::uint64_t()>;
+    void set_output_latency(OutputLatencySource source) { output_latency_ = std::move(source); }
+    // Whether notes are added to the clips there are (REC-25), from the next recording on.
+    void set_adds_notes(bool adds) noexcept { adds_notes_ = adds; }
+    [[nodiscard]] bool adds_notes() const noexcept { return adds_notes_; }
+    // That of the clips it makes (AUD-31).
+    void set_default_stretch_mode(engine::StretchMode mode) noexcept { stretch_mode_ = mode; }
+    // Where the sounds are written, for a test. It must outlive this.
+    void set_disk(engine::RecorderDisk& disk) noexcept { disk_ = &disk; }
 
     [[nodiscard]] State state() const noexcept;
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
@@ -42,7 +73,8 @@ public:
 
     // Call regularly, often enough that the engine's queue does not fill up (REC-9).
     void poll();
-    // Ends it at once and writes what there is, for when the Project is about to go.
+    // Ends it at once and writes what there is, for when the Project is about to go. Waits for
+    // what is on its way still, some seconds at most.
     void finish();
 
     // The Project with what is recorded up to now, for the recovery copy; none if there is
@@ -54,12 +86,52 @@ public:
     struct Result {
         std::string message;
         bool written = false;
+        bool by_itself = false; // it was not the user who ended it (REC-37)
     };
     [[nodiscard]] std::optional<Result> take_result();
 
 private:
+    // The sound of one track, while it is recorded and until it is in the Project.
+    struct Take {
+        engine::TrackId track{};
+        std::uint32_t number = 0; // the engine's
+        std::uint64_t late = 0;
+        std::uint32_t sample_rate = 0;
+        std::filesystem::path stored{}; // relative to the Project's folder
+        std::shared_ptr<engine::SoundRecorder> recorder{}; // which writes what is left of it
+        std::shared_ptr<engine::RecordedSound> sound{};
+        // What it takes in: with another input it is over (REC-36).
+        std::vector<std::uint32_t> hardware{};
+        std::uint32_t channels = 0;
+        bool over = false;
+        std::future<std::shared_ptr<const engine::AudioData>> reading{};
+        std::shared_ptr<const engine::AudioData> audio{};
+    };
+    // A recording that has ended, while the rest of its sounds comes in, is written and read.
+    struct Closing {
+        engine::Recording recording;
+        std::vector<Take> takes;
+        engine::Tick until = 0;
+        bool notes = false; // may still come in
+        std::string why; // unless the user ended it
+    };
+
     void drain();
-    void write(engine::Tick until);
+    // Begins the sounds of the tracks that are armed, and ends those of the ones that are not
+    // any more, or take something else in.
+    void follow_armed();
+    void begin_take(engine::TrackId track);
+    void drop_takes();
+    void close(std::string why);
+    // Writes those into the Project whose sounds are there. If not `patient`, all, with what
+    // the files have.
+    void write_closed(bool patient);
+    void write(Closing& closing);
+    // The clips of what was recorded, for as far as the files go.
+    void write_takes(engine::Project& project, const engine::Recording& recording,
+                     const std::vector<Take>& takes, engine::Tick until,
+                     engine::Recording::Written& written) const;
+    [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
     [[nodiscard]] engine::DestinationSurroundings around() const
     {
         return around_ ? around_() : engine::DestinationSurroundings{};
@@ -68,7 +140,20 @@ private:
     ProjectEditor& editor_;
     engine::Engine& engine_;
     Surroundings around_;
+    RoundTripSource round_trip_;
+    OutputLatencySource output_latency_;
+    bool adds_notes_ = false;
+    // What armed MIDI Tracks took lately: a key may be held since before a recording.
+    std::deque<engine::RecordedEvent> lately_;
+    engine::StretchMode stretch_mode_ = engine::StretchMode::high_quality;
+    engine::FileSystemDisk own_disk_;
+    engine::RecorderDisk* disk_ = &own_disk_;
+    std::shared_ptr<engine::SoundRecorder> recorder_;
+    std::uint32_t recorder_rate_ = 0;
     std::optional<engine::Recording> recording_;
+    std::vector<Take> takes_; // of that one
+    std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed
+    std::deque<Closing> closing_; // in the order they were recorded
     // It is switched off, and the engine is to say up to where it goes: the polls since then.
     std::optional<int> ending_;
     std::optional<Result> result_;

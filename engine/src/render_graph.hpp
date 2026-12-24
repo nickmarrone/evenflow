@@ -362,6 +362,20 @@ struct TrackBlock {
     bool clip_open = true;
     // Whether its monitor lets what it takes in be heard (RenderGraph::follow_monitors()).
     bool input_heard = true;
+    // Whether its Timeline's clips rest since it is recorded there (REC-15).
+    bool clips_rest = false;
+    // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
+    bool notes_recorded = false;
+    // Where what other tracks bring it is to go too, before its monitor and by itself, if it
+    // is recorded (TRK-39): null otherwise. As long as what is left of the device's block.
+    std::array<float*, 2> brought{};
+};
+
+// What an Audio Track takes in, for a recording.
+struct TakenIn {
+    std::optional<InputChannels> hardware; // if the device has it
+    bool tracks = false;
+    std::size_t tracks_late = 0; // how late what they bring is
 };
 
 struct TrackNode {
@@ -738,6 +752,12 @@ public:
     {
         return port < midi_input_delays_.size() ? midi_input_delays_[port] : 0;
     }
+    // How many frames earlier its messages count when they are recorded, where the user set
+    // that (SYNC-3): played live they cannot be.
+    [[nodiscard]] std::int64_t midi_input_early(std::size_t port) const noexcept EVENFLOW_REALTIME
+    {
+        return port < midi_inputs_early_.size() ? midi_inputs_early_[port] : 0;
+    }
     // The index of the MIDI input port that is the clock source, if one is (SYNC-10).
     [[nodiscard]] std::optional<std::size_t> clock_source() const noexcept EVENFLOW_REALTIME
     {
@@ -811,6 +831,8 @@ public:
     // The tracks that are armed (TRK-37): no others are. UI thread, any time, as
     // set_mixer().
     void set_armed(std::span<const TrackId> armed) noexcept;
+    // UI thread.
+    [[nodiscard]] TakenIn taken_in(TrackId track) const noexcept;
     // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
     [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
     // Audio thread, first of these: finds out which tracks hear what they take in (TRK-34).
@@ -1177,6 +1199,7 @@ private:
     std::vector<MidiOutputNode> midi_outputs_; // one for each MIDI output port
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
+    std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
     std::optional<std::size_t> clock_source_;
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.

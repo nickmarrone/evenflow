@@ -86,6 +86,8 @@ add_executable(evenflow_tests
     app/strip_layout_test.cpp
     app/lanes_model_test.cpp
     app/record_model_test.cpp
+    app/record_notes_test.cpp
+    app/record_sound_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
     app/timeline_editor_test.cpp
@@ -281,6 +283,7 @@ add_executable(evenflow_tests
     plugins/plugin_editor_test.cpp
     plugins/plugin_edits_test.cpp
     plugins/latency_compensation_test.cpp
+    plugins/record_sound_latency_test.cpp
     plugins/effect_chain_test.cpp
     plugins/main_effects_playback_test.cpp
     plugins/plugin_transport_test.cpp

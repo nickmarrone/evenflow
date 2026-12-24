@@ -187,6 +187,10 @@ struct AudioClip : ClipBasics {
     // file. This is where all was before, for when it is turned round again.
     std::optional<ClipPositions> reversed{};
 
+    // Where the device lost some of it as it was recorded (REC-32): frames of the file, also of
+    // one that plays backwards.
+    std::vector<std::size_t> gaps{};
+
     // Whether `transpose` and `detune_cents` sound, and may be set (AUD-30, AUD-43).
     [[nodiscard]] bool can_transpose() const noexcept
     {
@@ -881,6 +885,10 @@ public:
     // place_clip() that are nowhere yet. They throw what those throw for the file.
     [[nodiscard]] TimelineClip read_audio_clip(const std::filesystem::path& file,
                                                bool fit_to_tempo, MediaStorage storage);
+    // A clip for place_clip() of a file that was recorded into the media folder: `stored` is
+    // relative to the Project's. Without `audio` it is one whose file is not looked for yet.
+    [[nodiscard]] TimelineClip recorded_clip(const std::filesystem::path& stored,
+                                             std::shared_ptr<const AudioData> audio);
     [[nodiscard]] std::vector<TimelineClip>
     read_midi_clips(const std::filesystem::path& file);
 

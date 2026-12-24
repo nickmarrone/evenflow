@@ -125,6 +125,9 @@ public:
         return default_stretch_mode_;
     }
     void set_default_stretch_mode(engine::StretchMode mode);
+    // How late what a hardware input brings is, for Record; kept with the settings above.
+    void set_round_trip(RecordModel::RoundTripSource source);
+    void set_output_latency(RecordModel::OutputLatencySource source);
     // Whether imported files are referenced in place rather than copied
     // (AUD-2); kept across opening and replacing Projects.
     [[nodiscard]] bool reference_media_in_place() const noexcept
@@ -251,6 +254,8 @@ private:
     bool recovered_ = false;
     std::optional<int> migrated_from_;
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
+    RecordModel::RoundTripSource round_trip_;
+    RecordModel::OutputLatencySource output_latency_;
     bool reference_media_in_place_ = false;
     bool automation_follows_ = true;
     bool selects_next_scene_ = false;

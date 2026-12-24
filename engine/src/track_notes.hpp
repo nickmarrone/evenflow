@@ -227,9 +227,10 @@ private:
 class BlockNotes {
 public:
     BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
-               const MidiDestination& to, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+               const MidiDestination& to, const NoteOutputs& out, bool clips_rest) noexcept
+        EVENFLOW_REALTIME;
 
-    // The clips' notes, in the order of their frames.
+    // The clips' notes, in the order of their frames. While the clips rest they are dropped.
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
@@ -245,6 +246,7 @@ private:
     NotePreviews& previews_;
     LiveNotes live_;
     const NoteOutputs& out_;
+    bool clips_rest_;
 };
 
 } // namespace evenflow::engine

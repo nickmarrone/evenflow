@@ -29,6 +29,7 @@ enum class ProblemKind : std::uint32_t {
                     // subject is the Return whose Send closes it, detail the one that Send
                     // goes back to (SIG-5)
     dropouts,       // blocks were late, so the sound was interrupted; the UI finds it
+    recording,      // a recording ended by itself (REC-37); the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

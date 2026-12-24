@@ -3551,6 +3551,25 @@ TimelineClip Project::read_audio_clip(const std::filesystem::path& file, bool fi
     return placed;
 }
 
+TimelineClip Project::recorded_clip(const std::filesystem::path& stored,
+                                    std::shared_ptr<const AudioData> audio)
+{
+    AudioClip clip;
+    clip.id = ClipId{new_id()};
+    clip.name = utf8(stored.stem());
+    clip.file = stored;
+    if (const AudioClip* const shared = audio ? loaded(stored) : nullptr) {
+        clip.audio = shared->audio;
+        clip.overview = shared->overview;
+    } else if (audio) {
+        clip.overview = start_overview(folder_ / stored, audio);
+        clip.audio = std::move(audio);
+    }
+    TimelineClip placed;
+    placed.clip = std::move(clip);
+    return placed;
+}
+
 std::vector<TimelineClip> Project::read_midi_clips(const std::filesystem::path& file)
 {
     std::vector<TimelineClip> clips;
@@ -4381,6 +4400,9 @@ void Project::load_media(AudioClip& clip)
 std::shared_ptr<const WaveformOverview>
 Project::start_overview(const std::filesystem::path& stored, const std::shared_ptr<const AudioData>& audio)
 {
+    if (!services_.cache) { // of a file that was recorded, and is the first
+        services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
+    }
     if (!services_.worker) {
         services_.worker = std::make_shared<BackgroundWorker>();
     }

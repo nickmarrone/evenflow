@@ -25,7 +25,7 @@ std::vector<BackendCandidate> candidates(const std::string& client_name,
 {
     std::vector<BackendCandidate> list;
     list.push_back(jack_candidate(client_name, monitor));
-    list.push_back(alsa_candidate());
+    list.push_back(alsa_candidate(monitor));
     return list;
 }
 
@@ -157,6 +157,23 @@ void AudioController::calibrated(const std::string& output,
         apply_engine_settings(settings_);
         save_settings();
     }
+}
+
+std::uint64_t AudioController::round_trip_frames(const std::vector<std::uint32_t>& inputs) const
+{
+    std::int64_t latest = 0;
+    for (const std::uint32_t input : inputs) {
+        if (const auto trip = session_.round_trip(input)) {
+            latest = std::max(latest, trip->total_frames());
+        }
+    }
+    return static_cast<std::uint64_t>(latest);
+}
+
+std::uint64_t AudioController::output_latency_frames() const
+{
+    const AudioBackend* const backend = session_.backend();
+    return backend != nullptr ? backend->output_latency_frames() : 0;
 }
 
 void AudioController::corrected(double ms)

@@ -134,6 +134,17 @@ void RenderGraph::set_armed(std::span<const TrackId> armed) noexcept
     }
 }
 
+TakenIn RenderGraph::taken_in(TrackId track) const noexcept
+{
+    const TrackNode* const node = find(track);
+    if (node == nullptr || node->kind != TrackKind::audio) {
+        return {};
+    }
+    return {.hardware = node->hardware_input,
+            .tracks = node->place.first_input != nullptr || node->place.first_send != nullptr,
+            .tracks_late = node->input_latency};
+}
+
 bool RenderGraph::has_sends_of(const Project& project) const noexcept
 {
     return std::ranges::all_of(project.tracks(), [this](const Track& track) {
@@ -163,7 +174,7 @@ void RenderGraph::follow_monitors() noexcept EVENFLOW_REALTIME
         track.block.input_heard = track.input_monitor == InputMonitor::on
                                   || (track.input_monitor == InputMonitor::automatic
                                       && track.armed.load(std::memory_order_relaxed)
-                                      && track.playing.player.idle());
+                                      && (track.playing.player.idle() || track.block.clips_rest));
     }
 }
 
@@ -1278,7 +1289,8 @@ bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
 void TrackNode::aim_shares() noexcept EVENFLOW_REALTIME
 {
     playing.input_share.set_target(block.input_heard ? 1.0 : 0.0, block.ramp_frames);
-    playing.clip_share.set_target(block.clip_open ? 1.0 : 0.0, block.ramp_frames);
+    playing.clip_share.set_target(block.clip_open && !block.clips_rest ? 1.0 : 0.0,
+                                  block.ramp_frames);
     playing.hardware.follow(hardware_input, hears_hardware(), block.ramp_frames);
 }
 
@@ -1324,7 +1336,8 @@ void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
             send->add_to(to_left, to_right, frames, fade_frames);
         }
     };
-    if (is_whole(playing.input_share)) {
+    const bool recorded = block.brought[0] != nullptr;
+    if (is_whole(playing.input_share) && !recorded) {
         take_in(left, right);
         return;
     }
@@ -1333,6 +1346,12 @@ void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
     std::fill_n(in_left, frames, 0.0);
     std::fill_n(in_right, frames, 0.0);
     take_in(in_left, in_right);
+    if (recorded) {
+        for (std::size_t n = 0; n < frames; ++n) {
+            block.brought[0][inputs.first + n] = static_cast<float>(in_left[n]);
+            block.brought[1][inputs.first + n] = static_cast<float>(in_right[n]);
+        }
+    }
     for (std::size_t n = 0; n < frames; ++n) {
         const double by = playing.input_share.next();
         left[n] += by * in_left[n];
@@ -1405,7 +1424,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
                                                              : live,
                                  heard);
         BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
-                        track.midi_destination, out);
+                        track.midi_destination, out, track.block.clips_rest);
         if (track.kind == TrackKind::midi) {
             track.playing.player.render_midi(block, track.all_clips(), sent);
         }
@@ -1816,6 +1835,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             clock_source_ = midi_input_delays_.size();
             clock_offset_ = frames_of(port.offset_ms);
         }
+        midi_inputs_early_.push_back(std::max<std::int64_t>(0, -frames_of(port.offset_ms)));
         midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }
@@ -2211,7 +2231,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .map = AnchorMap(clip.anchors,
                                      static_cast<double>(played.sample_rate())
                                          / static_cast<double>(clip.audio->sample_rate()),
-                                     frames_per_tick(played.sample_rate(), clip.source_tempo)),
+                                     frames_per_tick(played.sample_rate(), clip.source_tempo),
+                                     played.sample_rate()),
                     .start_tick = static_cast<double>(clip.start_tick),
                     .end_tick = static_cast<double>(end),
                     .loop = loops,

@@ -79,6 +79,13 @@ public:
     void report_xrun() noexcept EVENFLOW_REALTIME
     {
         dropouts_.fetch_add(1, std::memory_order_relaxed);
+        xruns_.fetch_add(1, std::memory_order_release);
+    }
+
+    // Only those: what came in meanwhile may be lost, unlike when a block overran (REC-32).
+    [[nodiscard]] std::uint64_t xruns() const noexcept
+    {
+        return xruns_.load(std::memory_order_acquire);
     }
 
     // Blocks that overran, plus xruns the device reported, since construction.
@@ -125,6 +132,7 @@ private:
     };
     Slowest slowest_;
     std::atomic<std::uint64_t> dropouts_{0};
+    std::atomic<std::uint64_t> xruns_{0};
     std::atomic<double> load_{0.0};
     std::atomic<double> load_ahead_{0.0};
     std::atomic<std::int64_t> ahead_end_{0}; // when the last piece of work ahead was done

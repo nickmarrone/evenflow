@@ -807,15 +807,34 @@ std::size_t GridModel::add_return(const std::string& name)
     return track_position(added).value_or(0);
 }
 
-void GridModel::remove_track(std::size_t track)
+std::string GridModel::remove_track(std::size_t track)
 {
-    editor_.edit("Delete Track", [&] { project_.remove_track(track_id(track)); });
+    return remove_tracks({track_id(track)});
 }
 
-void GridModel::remove_tracks(const std::vector<engine::TrackId>& tracks)
+std::string GridModel::why_tracks_stay(const std::vector<engine::TrackId>& tracks) const
 {
+    const std::size_t outermost = project_.outermost(tracks).size();
+    for (const engine::Track& track : project_.tracks()) {
+        if (!engine_.records_sound(track.id)) {
+            continue;
+        }
+        std::vector<engine::TrackId> with = tracks;
+        with.push_back(track.id);
+        if (project_.outermost(with).size() == outermost) { // it is one, or in a Group that is
+            return track.name + " is being recorded: it cannot be deleted.";
+        }
+    }
+    return {};
+}
+
+std::string GridModel::remove_tracks(const std::vector<engine::TrackId>& tracks)
+{
+    if (std::string why = why_tracks_stay(tracks); !why.empty()) {
+        return why;
+    }
     const std::vector<engine::TrackId> outermost = project_.outermost(tracks);
-    editor_.edit(tracks.size() > 1 ? "Delete Tracks" : "Delete Track", [&] {
+    return editor_.edit(tracks.size() > 1 ? "Delete Tracks" : "Delete Track", [&] {
         for (const engine::TrackId track : outermost) {
             project_.remove_track(track);
         }
@@ -1393,7 +1412,9 @@ bool GridModel::delete_selection()
     const Selection selected = selection();
     switch (selected.kind) {
     case Selection::Kind::track:
-        remove_tracks(selected_track_ids());
+        if (!remove_tracks(selected_track_ids()).empty()) {
+            return false;
+        }
         break;
     case Selection::Kind::scene:
         remove_scene(selected.scene);

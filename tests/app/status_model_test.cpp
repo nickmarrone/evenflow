@@ -63,7 +63,7 @@ TEST_CASE("Every kind of problem has a message in words", "[app][UI-22]")
                             ProblemKind::project_file, ProblemKind::plugin_scan,
                             ProblemKind::plugin_state, ProblemKind::preferences,
                             ProblemKind::broken_device, ProblemKind::broken_loop,
-                            ProblemKind::dropouts}) {
+                            ProblemKind::dropouts, ProblemKind::recording}) {
         CHECK(StatusModel::describe({kind, 7, 0}).size() > 10);
     }
 }

@@ -81,7 +81,7 @@ TEST_CASE("Record waits for the transport, records, and makes one step at the en
     const auto result = rig.record().take_result();
     REQUIRE(result);
     CHECK(result->written);
-    CHECK(result->message == "Recorded into the Timeline: Keys.");
+    CHECK(result->message == "Recorded into the Timeline: Keys, 0:01.");
     CHECK_FALSE(rig.record().take_result());
     CHECK(rig.session.undo());
     CHECK(rig.clips() == 0);
@@ -210,7 +210,7 @@ TEST_CASE("A control moved while it records is taken over, and is no edit", "[ap
     REQUIRE(rig.project().lane(volume) != nullptr);
     const auto result = rig.record().take_result();
     REQUIRE(result);
-    CHECK(result->message == "Recorded into the Timeline: Keys.");
+    CHECK(result->message == "Recorded into the Timeline: Keys, 0:01.");
     // Without a recording, moving one that nothing drives is an edit.
     CHECK(rig.session.undo());
     rig.engine.release(volume);

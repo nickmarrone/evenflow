@@ -289,7 +289,11 @@ public:
     std::size_t add_midi_track(const std::string& name = {});
     std::size_t add_group(const std::string& name = {});
     std::size_t add_return(const std::string& name = {});
-    void remove_track(std::size_t track);
+    // Returns why it refused, as remove_tracks() does: a track that is recorded stays (REC-36).
+    std::string remove_track(std::size_t track);
+    std::string remove_tracks(const std::vector<engine::TrackId>& tracks);
+    // Why these tracks, one of which is recorded, cannot be deleted now (REC-36), or nothing.
+    [[nodiscard]] std::string why_tracks_stay(const std::vector<engine::TrackId>& tracks) const;
     // Adds the copy after the track and returns its position.
     std::size_t duplicate_track(std::size_t track);
     void rename_track(std::size_t track, const std::string& name);
@@ -532,7 +536,6 @@ private:
     bool selects_next_scene_ = false;
     [[nodiscard]] std::string unused_track_name(const std::string& prefix) const;
     // Each with what it holds, as one step.
-    void remove_tracks(const std::vector<engine::TrackId>& tracks);
     std::vector<engine::TrackId> duplicate_tracks(const std::vector<engine::TrackId>& tracks);
     // Puts a copy after it, within an edit, its plugins in the state of the originals'.
     engine::TrackId copy_track(engine::TrackId track);

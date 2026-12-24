@@ -42,6 +42,11 @@ public:
     {
         return written_.load(std::memory_order_acquire);
     }
+    // How many of those whoever reads the file finds: it says so itself, now and then.
+    [[nodiscard]] std::uint64_t readable() const noexcept
+    {
+        return readable_.load(std::memory_order_acquire);
+    }
     // Whether nothing more is recorded into it, and whether that is since there was no more
     // memory.
     [[nodiscard]] bool ended() const noexcept { return ended_.load(std::memory_order_acquire); }
@@ -62,6 +67,7 @@ private:
     std::uint32_t channels_;
     std::atomic<std::uint64_t> frames_{0};
     std::atomic<std::uint64_t> written_{0};
+    std::atomic<std::uint64_t> readable_{0};
     std::atomic<bool> ended_{false};
     std::atomic<bool> cut_short_{false};
     std::atomic<bool> finished_{false};
