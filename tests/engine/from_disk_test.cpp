@@ -6,6 +6,7 @@
 #include "../support/arrange.hpp"
 #include "timeline_rig.hpp"
 
+#include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/disk_sound.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -77,6 +78,7 @@ public:
     [[nodiscard]] std::size_t frames() const noexcept override { return frames_; }
     void read(std::size_t first, std::size_t count, std::span<float* const> into) const override
     {
+        frames_read += count;
         while (stands_still) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -88,6 +90,7 @@ public:
             into[0][n] = sample(first + n);
         }
     }
+    mutable std::atomic<std::size_t> frames_read{0};
     std::atomic<bool> stands_still{false};
     std::atomic<bool> is_gone{false};
     std::atomic<int> takes_ms{0}; // for each part
@@ -506,4 +509,49 @@ TEST_CASE("A file that cannot be read any more takes its clips offline, and the 
     live.engine.update(live.project);
     live.run(second / 10);
     CHECK(live.heard.back() == 0.25F);
+}
+
+TEST_CASE("Undoing a recording of an hour copies and reads no sound", "[engine][PRJ-53]")
+{
+    TempFolder folder;
+    Project project{folder.path()};
+    const TrackId track = add_unity_track(project, "Audio");
+    Engine engine;
+    engine.prepare({.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2});
+    engine.update(project);
+    evenflow::app::UndoHistory history{project};
+    const auto drive = std::make_shared<Drive>(3'600 * second);
+    const auto edit = [&](const char* name, const auto& make) {
+        make();
+        history.record(name);
+        engine.update(project);
+    };
+    ClipId clip{};
+    edit("Record", [&] {
+        TimelineClip placed = project.recorded_clip(
+            "media/hour.wav",
+            std::make_shared<const AudioData>(drive, std::make_shared<DiskReader>()));
+        placed.clip.audio()->end = 3'600 * second;
+        clip = project.place_clip(track, std::move(placed), 0);
+    });
+    const auto overview = project.track(track).timeline[0].clip.audio()->overview;
+    for (int wait = 0; wait < 60'000 && !overview->complete(); ++wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(overview->complete());
+    drive->frames_read = 0;
+    edit("Split", [&] { (void)project.split_clip(clip, 100 * bar); });
+    edit("Reverse", [&] { project.reverse_clip(clip); });
+    for (int again = 0; again < 3; ++again) {
+        while (history.undo()) {
+            engine.update(project);
+        }
+        CHECK(project.track(track).timeline.empty());
+        while (history.redo()) {
+            engine.update(project);
+        }
+    }
+    CHECK(project.track(track).timeline.size() == 2);
+    CHECK(drive->frames_read == 0);
+    engine.release();
 }

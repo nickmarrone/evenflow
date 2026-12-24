@@ -10,6 +10,7 @@
 #include <evenflow/app/slot_notes.hpp>
 #include <evenflow/app/slot_recorder.hpp>
 #include <evenflow/app/undo_history.hpp>
+#include <evenflow/engine/media_copies.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/engine.hpp>
@@ -24,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -203,7 +205,12 @@ public:
     // Makes `folder`, which must not exist or be empty, the Project's folder
     // (save_project_as()). Throws as save_project_as() does; the Project is
     // then unchanged.
-    void save_as(const std::filesystem::path& folder);
+    // The files `copied` are there already (engine::MediaCopies).
+    void save_as(const std::filesystem::path& folder,
+                 const std::set<std::filesystem::path>& copied = {});
+    // The files that save_as() puts into `folder` now, wherever they are linked or copied.
+    [[nodiscard]] std::vector<engine::MediaCopies::File>
+    files_to_save_as(const std::filesystem::path& folder) const;
     // Puts a new, untitled Project in place of this one, kept in `scratch_folder`
     // until its first Save As, as the one the session starts with is.
     void start_new(std::filesystem::path scratch_folder,

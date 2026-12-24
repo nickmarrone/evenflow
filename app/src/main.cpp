@@ -1525,6 +1525,7 @@ public:
             if (main_view() != nullptr) {
                 main_view()->poll_consolidating();
             }
+            follow_saving();
             follow_actions();
         });
         keep_crash_state();
@@ -1594,7 +1595,7 @@ public:
             return;
         }
         finish_typing();
-        (void)guard_->request([this] {
+        once_kept([this] {
             quit_confirmed_ = true;
             quit();
         });
@@ -2091,7 +2092,7 @@ public:
         }
         switch (info.commandID) {
         case new_command:
-            (void)guard_->request([this] { start_new(); });
+            once_kept([this] { start_new(); });
             return true;
         case open_command:
             choose_project_to_open();
@@ -2882,7 +2883,7 @@ private:
                 .withButton("Not now", 0);
         juce::AlertWindow::showAsync(options, [this, folder = left.front()](int choice) {
             if (choice == 1) {
-                (void)guard_->request([this, folder] { open_unsaved(folder); });
+                once_kept([this, folder] { open_unsaved(folder); });
             }
         });
     }
@@ -2933,7 +2934,7 @@ private:
                 // The folder, or its project.json. The Project being replaced
                 // may have changes: ask only now that something will replace it.
                 const juce::File folder = chosen.isDirectory() ? chosen : chosen.getParentDirectory();
-                (void)guard_->request([this, folder] { open(folder); });
+                once_kept([this, folder] { open(folder); });
             });
     }
 
@@ -3041,21 +3042,48 @@ private:
 
     void choose_folder_to_save_as()
     {
-        choose_folder([this](std::optional<std::filesystem::path> folder) {
-            if (!folder) {
+        const bool asks = guard_->save_as([this](bool saved) {
+            if (!saved) {
                 return;
             }
-            try {
-                session_->save_as(*folder);
-                if (main_view() != nullptr) {
-                    keep_timeline_look(main_view()->timeline().look());
-                }
-                window_->show_title();
-                report_project_error({});
-            } catch (const std::exception& error) {
-                report_project_error(std::string("Could not save the Project: ") + error.what());
+            if (main_view() != nullptr) {
+                keep_timeline_look(main_view()->timeline().look());
             }
+            window_->show_title();
+            report_project_error({});
         });
+        if (!asks) {
+            show_saving();
+        }
+    }
+
+    // Runs `proceed` once nothing of the open Project can be lost, and not while it is saved.
+    void once_kept(std::function<void()> proceed)
+    {
+        if (!guard_->request(std::move(proceed))) {
+            show_saving();
+        }
+    }
+
+    // While Save As copies files (PRJ-52): how far it is.
+    void show_saving()
+    {
+        const auto done = guard_->saving();
+        if (done && main_view() != nullptr) {
+            main_view()->show_recorded(
+                {.message = "The Project is being saved: " + std::to_string(std::lround(*done * 100.0))
+                            + " %"});
+        }
+    }
+    void follow_saving()
+    {
+        const bool saved = guard_->saving().has_value();
+        guard_->poll();
+        if (guard_->saving()) {
+            show_saving();
+        } else if (saved && !session_->untitled() && main_view() != nullptr) {
+            main_view()->show_recorded({.message = "The Project is saved"});
+        }
     }
 
     // Calls a function now and then on the message thread.

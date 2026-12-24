@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/engine/path_text.hpp>
+#include <evenflow/engine/media_copies.hpp>
 #include <evenflow/engine/project_file.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
@@ -3364,13 +3365,13 @@ void save_project(const Project& project, const DurableObserver& observer,
 }
 
 void save_project_as(Project& project, const std::filesystem::path& folder,
-                     const DurableObserver& observer, const PluginStateSource& states)
+                     const DurableObserver& observer, const PluginStateSource& states,
+                     const std::set<fs::path>& copied_before)
 {
     std::error_code ignored;
     const bool existed = fs::exists(folder);
-    if (existed && !(fs::is_directory(folder) && fs::is_empty(folder))) {
-        throw fs::filesystem_error("a new Project needs a new or empty folder", folder,
-                                   std::make_error_code(std::errc::directory_not_empty));
+    if (copied_before.empty()) {
+        require_new_folder(folder);
     }
     try {
         make_folders_durably(folder, observer);
@@ -3402,6 +3403,10 @@ void save_project_as(Project& project, const std::filesystem::path& folder,
                 if (!fs::is_regular_file(from, absent)) {
                     return;
                 }
+            }
+            if (copied_before.contains(to)) {
+                media_folders.insert(to.parent_path());
+                return;
             }
             try {
                 make_folders_durably(to.parent_path(), observer);

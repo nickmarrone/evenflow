@@ -98,11 +98,31 @@ void ProjectSession::save()
     keep_list();
 }
 
-void ProjectSession::save_as(const std::filesystem::path& folder)
+std::vector<engine::MediaCopies::File>
+ProjectSession::files_to_save_as(const std::filesystem::path& folder) const
+{
+    std::set<std::filesystem::path> files; // relative to the Project folder
+    engine::for_each_audio_clip(project_->tracks(), [&files](const engine::AudioClip& clip) {
+        if (!clip.offline() && !clip.file.is_absolute()) {
+            files.insert(clip.file);
+        }
+    });
+    for (const engine::ListedRecording& each : unsaved_files()) {
+        files.insert(each.file);
+    }
+    std::vector<engine::MediaCopies::File> all;
+    for (const std::filesystem::path& file : files) {
+        all.push_back({.from = project_->folder() / file, .to = folder / file});
+    }
+    return all;
+}
+
+void ProjectSession::save_as(const std::filesystem::path& folder,
+                             const std::set<std::filesystem::path>& copied)
 {
     finish_recordings(); // their files are to move too
     const std::filesystem::path before = project_->folder();
-    engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
+    engine::save_project_as(*project_, folder, {}, plugin_states_to_save(), copied);
     // The recordings that the document does not name go along: one that was undone may be
     // wanted again (REC-35).
     bool all_moved = true;
