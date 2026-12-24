@@ -177,7 +177,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
 | PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
-| PRJ-51 | Not built yet: #496 |
+| PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
 | PRJ-52 | Not built yet: #497 |
 | PRJ-53 | Not built yet: #497 |
 | PERF-14 | Not built yet: #513 |

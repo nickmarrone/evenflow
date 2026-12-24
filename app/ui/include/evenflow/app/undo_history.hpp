@@ -146,6 +146,15 @@ public:
     // The step the document was last saved at, if the history still holds it.
     [[nodiscard]] std::optional<std::size_t> saved_position() const noexcept { return saved_; }
 
+    // Calls `visit` with the document as it was at each position.
+    template <class Visit> void for_each_document(Visit&& visit) const
+    {
+        visit(start_);
+        for (const Step& step : steps_) {
+            visit(step.after);
+        }
+    }
+
 private:
     struct Step {
         std::string name;

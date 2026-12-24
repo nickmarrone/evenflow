@@ -67,6 +67,7 @@ add_library(evenflow_app_ui
     ui/src/record_model.cpp
     ui/src/slot_notes.cpp
     ui/src/kept_model.cpp
+    ui/src/unused_files_model.cpp
     ui/src/slot_recorder.cpp
     ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp
@@ -196,6 +197,7 @@ if(EVENFLOW_WITH_JACK)
         src/parts.cpp
         src/report_window.cpp
         src/round_trip_window.cpp
+        src/unused_files_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
         src/general_settings_page.cpp
