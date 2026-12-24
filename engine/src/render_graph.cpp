@@ -1424,7 +1424,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
                                                              : live,
                                  heard);
         BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
-                        track.midi_destination, out);
+                        track.midi_destination, out, track.block.clips_rest);
         if (track.kind == TrackKind::midi) {
             track.playing.player.render_midi(block, track.all_clips(), sent);
         }
@@ -1835,6 +1835,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             clock_source_ = midi_input_delays_.size();
             clock_offset_ = frames_of(port.offset_ms);
         }
+        midi_inputs_early_.push_back(std::max<std::int64_t>(0, -frames_of(port.offset_ms)));
         midi_input_delays_.push_back(
             static_cast<std::size_t>(std::max<std::int64_t>(0, frames_of(port.offset_ms))));
     }

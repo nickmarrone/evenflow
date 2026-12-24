@@ -46,6 +46,7 @@ public:
     std::unique_ptr<ProjectSession> session;
     std::unique_ptr<LoopbackDevice> device;
     TrackId song{};
+    std::uint64_t started = 0; // the device's frame on which start() let it play
 
     explicit Bench(std::uint32_t buffer = 128, const LoopbackDevice::Latency& latency = {},
                    std::uint64_t correction = 0, const std::function<void(Bench&)>& setup = {})
@@ -58,6 +59,9 @@ public:
         session->set_round_trip([this](const std::vector<std::uint32_t>&) {
             return std::uint64_t{device->input_latency_frames()} + device->output_latency_frames()
                    + correction_;
+        });
+        session->set_output_latency([this] {
+            return std::uint64_t{device->output_latency_frames()};
         });
         open(buffer, latency);
         (void)session->editor().edit("Set up", [&] {
@@ -89,7 +93,9 @@ public:
                                                   AudioFormat{.sample_rate = 48000.0,
                                                               .max_block_frames = buffer,
                                                               .input_channels = 4,
-                                                              .output_channels = 2},
+                                                              .output_channels = 2,
+                                                              .midi_output_ports = 1,
+                                                              .midi_input_ports = 1},
                                                   latency);
         device->start();
     }
@@ -178,6 +184,7 @@ public:
     void start()
     {
         record().toggle();
+        started = device->frames_run();
         REQUIRE(engine.transport().play());
         run(256);
         REQUIRE(record().state() == State::records);

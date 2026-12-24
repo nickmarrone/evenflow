@@ -76,7 +76,7 @@ public:
     // ---- Audio thread, or another while no block runs --------------------------------
     // First in a block of the device.
     void begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME;
-    // Before a part of the block, which begins `from` frames into it.
+    // Before a part of the block, which begins `from` frames into it. No track's clips rest yet.
     void listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::span<SoundTake* const> active() const noexcept EVENFLOW_REALTIME
     {
@@ -98,7 +98,6 @@ private:
     std::vector<std::unique_ptr<SoundTake>> takes_;
     SpscQueue<SoundTake*, capacity> added_;
     std::vector<SoundTake*> active_; // the audio thread's; never more than its capacity
-    bool listened_ = false;
 };
 
 } // namespace evenflow::engine

@@ -1357,6 +1357,7 @@ public:
         session_->set_round_trip([this](const std::vector<std::uint32_t>& inputs) {
             return audio_.round_trip_frames(inputs);
         });
+        session_->set_output_latency([this] { return audio_.output_latency_frames(); });
         use_preferences();
         choices_ = load_frame_choices(path_of(settings_folder()));
         timeline_views_ = TimelineViews::load(path_of(settings_folder()));

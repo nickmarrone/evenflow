@@ -61,7 +61,7 @@ TEST_CASE("What is played to a click lies on its beats, at every buffer size",
 }
 
 TEST_CASE("A recording plays its samples as they came in, and is one undo step",
-          "[app][REC-14][REC-35][AUD-32]")
+          "[app][REC-14][REC-26][REC-35][AUD-32]")
 {
     Bench bench;
     bench.project().set_tempo(Tempo::from_bpm(GENERATE(120.0, 133.37)));

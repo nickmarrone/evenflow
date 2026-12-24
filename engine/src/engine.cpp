@@ -147,6 +147,7 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     in_block_.store(true, std::memory_order_seq_cst);
     process_device_block(block);
     device_frame_ += block.frames;
+    told_until_.store(device_frame_, std::memory_order_release);
     in_block_.store(false, std::memory_order_release);
 }
 
@@ -622,6 +623,12 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             track.playing.player.begin_block(transport, track.all_clips());
         }
         record(transport);
+        const bool rest = records_from_.has_value() && !adds_notes_.load(std::memory_order_relaxed);
+        for (TrackNode& track : current->tracks()) {
+            // What is on its Timeline makes room for what is recorded there (REC-15).
+            track.block.clips_rest =
+                rest && track.block.notes_recorded && !track.playing.player.with_grid();
+        }
         sounds_->listen(*current, part_from_);
     }
     apply_hands(transport); // which that tells of
@@ -651,6 +658,9 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         graph.render_midi(transport, live_midi_->events(), selected, block.midi_outputs,
                           instruments);
     });
+    if (current != nullptr) {
+        tell_notes(*current);
+    }
     // They leave with the audio of the same time (LAT-1), give or take what the
     // user set for the port (SYNC-3).
     for (std::size_t port = 0; port < ports; ++port) {
@@ -1690,6 +1700,19 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
         }
         any = any || take->state == State::records;
     }
+    for (TrackNode& track : graphs_.playing()->tracks()) {
+        const bool takes =
+            track.kind == TrackKind::midi && track.armed.load(std::memory_order_relaxed);
+        const bool took = std::exchange(track.block.notes_recorded, takes);
+        any = any || takes;
+        if (takes && (anew || !took)) {
+            passes = passes || !anew;
+            tell({.kind = Kind::notes_begin, .tick = first, .track = track.id});
+        } else if (!takes && took) {
+            passes = passes || !anew;
+            tell({.kind = Kind::notes_end, .tick = first, .track = track.id});
+        }
+    }
     if (!any && !passes) {
         return;
     }
@@ -1708,6 +1731,37 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
               .tick = next,
               .tempo = block.rate().tempo(),
               .frame = frame_of(block, next)});
+    }
+}
+
+void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
+{
+    using Kind = RecordedEvent::Kind;
+    const std::uint64_t here = device_frame_ + part_from_;
+    for (const TrackNode& track : graph.tracks()) {
+        if (track.kind != TrackKind::midi || !track.armed.load(std::memory_order_relaxed)) {
+            continue;
+        }
+        if (track.notes_from != nullptr) {
+            for (const LiveMidiEvent& event : track.notes_from->notes_sent.events()) {
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = here + event.frame,
+                      .message = event.message});
+            }
+            continue;
+        }
+        for (const LiveMidiEvent& event : live_midi_->events()) {
+            if (track.midi_input.hears(event)) {
+                const std::uint64_t at = here + event.frame;
+                const auto early = static_cast<std::uint64_t>(graph.midi_input_early(event.port));
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = at - std::min(at, early),
+                      .message = event.message,
+                      .from_port = true});
+            }
+        }
     }
 }
 
@@ -1777,7 +1831,12 @@ void Engine::stop_sound(std::uint32_t take) noexcept
 
 bool Engine::records_sound(TrackId track) const noexcept
 {
-    return sounds_->has(track);
+    if (sounds_->has(track)) {
+        return true;
+    }
+    // Of a MIDI Track, its notes.
+    const Track* const found = find_track(compiled_project_, track);
+    return records() && is_armed(track) && found != nullptr && found->kind == TrackKind::midi;
 }
 
 TakenIn Engine::taken_in(TrackId track) const noexcept

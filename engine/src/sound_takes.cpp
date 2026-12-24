@@ -65,13 +65,6 @@ void SoundTakes::begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME
 
 void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_REALTIME
 {
-    if (active_.empty() && !listened_) {
-        return;
-    }
-    for (TrackNode& node : graph.tracks()) {
-        node.block.clips_rest = false;
-    }
-    listened_ = !active_.empty();
     for (SoundTake* const take : active_) {
         TrackNode* const node = graph.find(take->track);
         if (node == nullptr) {
@@ -81,7 +74,7 @@ void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_
             // Of two takes of a track, the older one is over soon and is brought no more.
             node->block.brought = {take->brought[0].data() + from, take->brought[1].data() + from};
         }
-        // What is on its Timeline makes room for what is recorded there (REC-15).
+        // As a MIDI Track's (REC-15).
         node->block.clips_rest = node->block.clips_rest
                                  || (take->state == SoundTake::State::records
                                      && !node->playing.player.with_grid());

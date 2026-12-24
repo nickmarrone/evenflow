@@ -170,6 +170,12 @@ std::uint64_t AudioController::round_trip_frames(const std::vector<std::uint32_t
     return static_cast<std::uint64_t>(latest);
 }
 
+std::uint64_t AudioController::output_latency_frames() const
+{
+    const AudioBackend* const backend = session_.backend();
+    return backend != nullptr ? backend->output_latency_frames() : 0;
+}
+
 void AudioController::corrected(double ms)
 {
     const auto trip = session_.round_trip();

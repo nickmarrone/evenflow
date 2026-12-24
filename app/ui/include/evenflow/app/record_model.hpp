@@ -55,6 +55,13 @@ public:
     // (LAT-6); 0 without one.
     using RoundTripSource = std::function<std::uint64_t(const std::vector<std::uint32_t>&)>;
     void set_round_trip(RoundTripSource source) { round_trip_ = std::move(source); }
+    // How many frames after it was rendered a sound leaves the device, for the notes that are
+    // played to it; 0 without one.
+    using OutputLatencySource = std::function<std::uint64_t()>;
+    void set_output_latency(OutputLatencySource source) { output_latency_ = std::move(source); }
+    // Whether notes are added to the clips there are (REC-25), from the next recording on.
+    void set_adds_notes(bool adds) noexcept { adds_notes_ = adds; }
+    [[nodiscard]] bool adds_notes() const noexcept { return adds_notes_; }
     // That of the clips it makes (AUD-31).
     void set_default_stretch_mode(engine::StretchMode mode) noexcept { stretch_mode_ = mode; }
     // Where the sounds are written, for a test. It must outlive this.
@@ -105,6 +112,7 @@ private:
         engine::Recording recording;
         std::vector<Take> takes;
         engine::Tick until = 0;
+        bool notes = false; // may still come in
         std::string why; // unless the user ended it
     };
 
@@ -133,6 +141,10 @@ private:
     engine::Engine& engine_;
     Surroundings around_;
     RoundTripSource round_trip_;
+    OutputLatencySource output_latency_;
+    bool adds_notes_ = false;
+    // What armed MIDI Tracks took lately: a key may be held since before a recording.
+    std::deque<engine::RecordedEvent> lately_;
     engine::StretchMode stretch_mode_ = engine::StretchMode::high_quality;
     engine::FileSystemDisk own_disk_;
     engine::RecorderDisk* disk_ = &own_disk_;

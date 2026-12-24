@@ -268,13 +268,18 @@ const LiveMidiEvent* LiveNotes::next_up_to(std::uint32_t frame) noexcept EVENFLO
 // ---- BlockNotes ---------------------------------------------------------------
 
 BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
-                       const MidiDestination& to, const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+                       const MidiDestination& to, const NoteOutputs& out,
+                       bool clips_rest) noexcept EVENFLOW_REALTIME
     : notes_(notes),
       previews_(previews),
       live_(live),
-      out_(out)
+      out_(out),
+      clips_rest_(clips_rest)
 {
     notes_.begin_block(to, out_);
+    if (clips_rest_) {
+        notes_.end_all_of(NoteSource::clips, out_);
+    }
     previews_.start(notes_, out_);
 }
 
@@ -282,6 +287,9 @@ void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
     EVENFLOW_REALTIME
 {
     others_up_to(frame);
+    if (clips_rest_) {
+        return;
+    }
     notes_.note_on(NoteSource::clips, pitch, velocity, frame, out_);
 }
 

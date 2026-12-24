@@ -18,7 +18,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-36 | `engine/hardware_input_test.cpp` |
 | TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
 | TRK-38 | `engine/hardware_input_test.cpp` |
-| TRK-39 | `app/record_sound_test.cpp`. Not built yet: the notes, #482 |
+| TRK-39 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | Not built yet: #494 |
@@ -34,17 +34,17 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| REC-10 | `app/record_sound_test.cpp`. Not built yet: the notes, #482 |
+| REC-10 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-11 | Not built yet: #486 |
-| REC-12 | `app/record_sound_test.cpp`, `plugins/record_sound_latency_test.cpp`. Not built yet: the notes, #482 |
+| REC-12 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | REC-13 | Not built yet: #494 |
 | REC-14 | `app/record_sound_test.cpp`, `engine/stretch_test.cpp` |
-| REC-15 | `app/record_sound_test.cpp` |
+| REC-15 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-16 | `app/record_sound_test.cpp` |
-| REC-17 | `app/record_sound_test.cpp` |
-| REC-18 | `app/record_sound_test.cpp` |
+| REC-17 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
+| REC-18 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-19 | Not built yet: #485 |
-| REC-20 | Not built yet: #485 |
+| REC-20 | `app/record_notes_test.cpp`. Not built yet: Count-in, #485 |
 | REC-21 | Not built yet: #485 |
 | REC-22 | Not built yet: #487 |
 | GRID-72 | Not built yet: #489 |
@@ -55,9 +55,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-77 | Not built yet: #489 |
 | GRID-78 | Not built yet: #489 |
 | GRID-79 | Not built yet: #489 |
-| REC-23 | Not built yet: #482 |
-| REC-24 | Not built yet: #482 |
-| REC-25 | Not built yet: #482 |
+| REC-23 | `app/record_notes_test.cpp` |
+| REC-24 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
+| REC-25 | `app/record_notes_test.cpp`. Not built yet: its switch, #483, and the passes of a loop, #487 |
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
@@ -70,7 +70,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-32 | `app/record_sound_test.cpp`. Not built yet: the mark as it is drawn, #483 |
 | REC-33 | `app/record_sound_test.cpp` |
 | REC-34 | Not built yet: #484 |
-| REC-35 | `app/record_sound_test.cpp` |
+| REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
 | REC-38 | Not built yet: #493 |
@@ -268,7 +268,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `plugins/record_sound_latency_test.cpp` |
+| TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
 | TEST-20 | Not built yet: #484 |
 | TEST-21 | Not built yet: #499 |

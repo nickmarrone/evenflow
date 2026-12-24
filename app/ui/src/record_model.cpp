@@ -94,7 +94,15 @@ void RecordModel::toggle()
         return;
     }
     result_.reset();
+    drain(); // what was before is not lost with this
     recording_.emplace();
+    recording_->set_sample_rate(engine_.device_rate());
+    recording_->set_notes(engine_.notes_late(output_latency_ ? output_latency_() : 0),
+                          adds_notes_);
+    for (const engine::RecordedEvent& event : lately_) {
+        recording_->take(event, editor_.project());
+    }
+    engine_.set_adds_notes(adds_notes_);
     not_again_.clear();
     follow_armed(); // first, so that they begin with it
     engine_.set_recording(true);
@@ -201,15 +209,30 @@ void RecordModel::drop_takes()
 
 void RecordModel::drain()
 {
+    constexpr std::uint64_t remembered = 60; // seconds
     while (const auto event = engine_.take_recorded()) {
-        recording_->take(*event, editor_.project());
+        if (event->kind == engine::RecordedEvent::Kind::midi) {
+            // The one that has ended takes what was played to its end.
+            for (Closing& closing : closing_) {
+                closing.recording.take(*event, editor_.project());
+            }
+            const std::uint64_t oldest = remembered * engine_.device_rate();
+            while (!lately_.empty() && lately_.front().frame + oldest < event->frame) {
+                lately_.pop_front();
+            }
+            lately_.push_back(*event);
+        }
+        if (recording_) {
+            recording_->take(*event, editor_.project());
+        }
     }
 }
 
 void RecordModel::poll()
 {
-    write_closed(true);
     if (!recording_) {
+        drain();
+        write_closed(true);
         return;
     }
     // Before what is told: that comes after it, and has the clips as they are now.
@@ -231,6 +254,7 @@ void RecordModel::poll()
     } else if (!ending_) {
         follow_armed();
     }
+    write_closed(true);
 }
 
 void RecordModel::finish()
@@ -263,12 +287,13 @@ void RecordModel::finish()
                 sum += take.sound->frames() + take.sound->written();
             }
         }
-        return sum;
+        return sum + engine_.told_until();
     };
     const auto begun = std::chrono::steady_clock::now();
     auto moved = begun;
     std::uint64_t seen = recorded();
     while (true) {
+        drain();
         write_closed(true);
         const auto now = std::chrono::steady_clock::now();
         if (closing_.empty() || now - begun > 3s || now - moved > 500ms) {
@@ -290,9 +315,15 @@ void RecordModel::close(std::string why)
             why = "There was no memory left to record all of the sound.";
         }
     }
+    const bool any_midi = std::ranges::any_of(engine_.armed_tracks(), [&](engine::TrackId id) {
+        const auto& tracks = editor_.project().tracks();
+        const auto track = std::ranges::find(tracks, id, &engine::Track::id);
+        return track != tracks.end() && track->kind == engine::TrackKind::midi;
+    });
     closing_.push_back({.recording = std::move(*recording_),
                         .takes = std::exchange(takes_, {}),
                         .until = engine_.recorded_until(),
+                        .notes = any_midi,
                         .why = std::move(why)});
     recording_.reset();
     ending_.reset();
@@ -302,6 +333,11 @@ void RecordModel::close(std::string why)
 void RecordModel::write_closed(bool patient)
 {
     while (!closing_.empty()) {
+        const Closing& next = closing_.front();
+        if (patient && !next.recording.lost_device()
+            && next.notes && engine_.told_until() < next.recording.notes_until()) {
+            return;
+        }
         for (Take& take : closing_.front().takes) {
             if (take.audio || take.reading.valid()) {
                 continue;

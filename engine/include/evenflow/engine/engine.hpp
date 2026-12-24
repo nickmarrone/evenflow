@@ -603,7 +603,25 @@ public:
                                                          std::shared_ptr<RecordedSound> sound,
                                                          std::uint64_t round_trip);
     void stop_sound(std::uint32_t take) noexcept;
-    // Whether a sound is recorded, or about to be, on the track.
+    // Whether what is played on armed MIDI Tracks is added to their clips on the Timeline, which
+    // then sound on while they are recorded (REC-25). Not before the next recording.
+    void set_adds_notes(bool adds) noexcept
+    {
+        adds_notes_.store(adds, std::memory_order_relaxed);
+    }
+    // How many frames after what it was played to was rendered a note comes in from a MIDI
+    // input, with a device whose outputs are so late: it comes one buffer after it arrived
+    // (SYNC-6).
+    [[nodiscard]] std::uint64_t notes_late(std::uint64_t output_latency) const noexcept
+    {
+        return compensated_latency_ + device_block_frames_ + output_latency;
+    }
+    // Up to which frame of the device take_recorded() has all there is.
+    [[nodiscard]] std::uint64_t told_until() const noexcept
+    {
+        return told_until_.load(std::memory_order_acquire);
+    }
+    // Whether a sound is recorded, or about to be, on the track, or its notes are.
     [[nodiscard]] bool records_sound(TrackId track) const noexcept;
     // How many channels what the track takes in needs: 0 if it takes in nothing.
     [[nodiscard]] std::uint32_t taken_channels(TrackId track) const noexcept;
@@ -798,6 +816,8 @@ private:
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
+    // What the armed MIDI Tracks take, once their notes are played.
+    void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
     // They take in what was played up to that frame, and are over.
     void leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME;
@@ -892,6 +912,8 @@ private:
     // The sounds that are recorded.
     std::unique_ptr<SoundTakes> sounds_;
     std::uint32_t sounds_begun_ = 0; // UI thread
+    std::atomic<bool> adds_notes_{false};
+    std::atomic<std::uint64_t> told_until_{0};
     // Whether a block runs, and whether the recording was closed since release().
     std::atomic<bool> in_block_{false};
     std::atomic<bool> closed_{false};
