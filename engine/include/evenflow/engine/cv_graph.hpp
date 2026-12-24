@@ -118,6 +118,8 @@ public:
     [[nodiscard]] std::int64_t now() const noexcept EVENFLOW_REALTIME { return now_; }
 
 private:
+    friend class CvStretch;
+
     // A piece of a signal: a straight line, or a value for no time at all.
     struct Line {
         std::int64_t start = 0;
@@ -224,7 +226,16 @@ private:
         EVENFLOW_REALTIME;
     // What a cable carries until something has got there.
     [[nodiscard]] double before(const Tap& tap) const noexcept EVENFLOW_REALTIME;
-    // The same on two frames, between which nothing starts or ends.
+    // The length of a stretch that starts there, as far as all that comes in is straight; 0
+    // where something is not. What is read at its end goes to `read`.
+    [[nodiscard]] std::int64_t straight_for(const Node& node, std::int64_t frame,
+                                            std::span<CvStretch::Input> read) const noexcept
+        EVENFLOW_REALTIME;
+    // The same on two frames, between which nothing starts or ends; and before what is
+    // beyond the limits is cut off.
+    [[nodiscard]] std::pair<double, double> sums_of(const Input& input, std::int64_t from,
+                                                    std::int64_t to) const noexcept
+        EVENFLOW_REALTIME;
     [[nodiscard]] std::pair<double, double> ends_of(const Input& input, std::int64_t from,
                                                     std::int64_t to) const noexcept
         EVENFLOW_REALTIME;

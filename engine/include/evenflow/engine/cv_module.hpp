@@ -79,6 +79,8 @@ struct CvReading {
     bool fell = false;
 };
 
+class CvGraph;
+
 // Where a module is run: from a frame to the next one at which anything has to be worked out,
 // at most to the next point. The end is a plan: when something jumps before it, the next
 // stretch starts there, and elapsed() says how far this one came.
@@ -132,6 +134,12 @@ public:
     {
         length_ = std::clamp<std::int64_t>(frames, 0, length_);
     }
+
+    // For a module whose outputs go in straight lines as long as its inputs do: the stretch
+    // may then go on over the points, to where the first of its inputs' lines ends, or for
+    // ever if they all stand. Before cut(); in() goes by the new end. Nothing changes where
+    // something bends on its way in.
+    void lengthen() noexcept EVENFLOW_REALTIME;
 
     // The output goes in a straight line, `to` being its value at the end of the stretch.
     // One that is not set stays where it was.
@@ -210,7 +218,9 @@ private:
     mutable ModulationTime time_{};
     mutable bool timed_ = false;
     std::int64_t planned_ = 0; // the length that `to` of the inputs is for
-    std::span<const Input> inputs_{};
+    std::span<Input> inputs_{};
+    const CvGraph* graph_ = nullptr;
+    std::size_t node_ = 0; // in the graph
     std::span<Output> outputs_{};
     std::span<Follow> follows_{};
 };

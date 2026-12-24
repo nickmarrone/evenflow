@@ -28,6 +28,19 @@ constexpr double least_jump = 1.0e-6;
 
 constexpr double nowhere = std::numeric_limits<double>::infinity();
 
+// Lets a stretch that was planned to go from one end to the other end where nothing is left of
+// a change.
+void end_with(const CvTrail& change, CvStretch& stretch, CvTrail::Ends& ends) noexcept
+    EVENFLOW_REALTIME
+{
+    const auto planned = static_cast<double>(stretch.length());
+    change.cut(stretch);
+    if (static_cast<double>(stretch.length()) < planned) {
+        ends.to = ends.from
+                  + (ends.to - ends.from) * static_cast<double>(stretch.length()) / planned;
+    }
+}
+
 } // namespace
 
 // CvCurve
@@ -43,8 +56,8 @@ CvCurve::CvCurve(const AutomationPoints& points, const DestinationRange& range)
     }
 }
 
-CvCurve::Read CvCurve::read(CvStretch& stretch, double tick, double pace, double end) const
-    noexcept EVENFLOW_REALTIME
+CvCurve::Read CvCurve::read(CvStretch& stretch, double tick, double pace, double end,
+                            bool lengthens) const noexcept EVENFLOW_REALTIME
 {
     const auto next = std::upper_bound(points_.begin(), points_.end(), tick,
                                        [](double at, const Point& point) noexcept
@@ -60,6 +73,11 @@ CvCurve::Read CvCurve::read(CvStretch& stretch, double tick, double pace, double
         const double part = (at - before.tick) / (next->tick - before.tick);
         return before.travel + bent(part, before.curve) * (next->travel - before.travel);
     };
+    if (lengthens
+        && (next == points_.begin() || next == points_.end() || (next - 1)->hold
+            || (next - 1)->curve == 0.0 || pace == 0.0)) {
+        stretch.lengthen();
+    }
     const double corner = std::min(end, next == points_.end() ? nowhere : next->tick) - tick;
     CvCycle::cut_at(stretch, corner, pace);
     // On the first frame at or after a point the value is the point's own (AUT-5), and on the
@@ -186,7 +204,8 @@ std::int64_t CvClipCurves::wakes_at() const noexcept EVENFLOW_REALTIME
     return next_ < count_ ? coming_[next_].frame : CvModule::never;
 }
 
-CvClipCurves::Read CvClipCurves::read(CvStretch& stretch) noexcept EVENFLOW_REALTIME
+CvClipCurves::Read CvClipCurves::read(CvStretch& stretch, bool lengthens) noexcept
+    EVENFLOW_REALTIME
 {
     Read read{.another = edited_};
     edited_ = false;
@@ -197,7 +216,7 @@ CvClipCurves::Read CvClipCurves::read(CvStretch& stretch) noexcept EVENFLOW_REAL
     if (const OfClip* const curve = curve_of(now_.part.clip)) {
         const Place place = place_at(*curve, now_, stretch.frame());
         const CvCurve::Read at =
-            curve->curve.read(stretch, place.tick, now_.part.per_frame, place.end);
+            curve->curve.read(stretch, place.tick, now_.part.per_frame, place.end, lengthens);
         read.counts = true;
         read.steps = at.steps || place.tick < tick_;
         read.travel = at.travel;
@@ -244,7 +263,7 @@ void CvClipModulation::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
     trail_.move(stretch.elapsed());
     trail_.cut(stretch);
-    const CvClipCurves::Read read = curves_.read(stretch);
+    const CvClipCurves::Read read = curves_.read(stretch, false);
     const double from = read.counts ? 2.0 * read.travel.from - 1.0 : 0.0;
     const double to = read.counts ? 2.0 * read.travel.to - 1.0 : 0.0;
     // From one curve to another, or to none, in a few milliseconds (CLM-3).
@@ -288,9 +307,10 @@ void CvClipAutomation::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
     trail_.move(stretch.elapsed());
     trail_.cut(stretch);
-    const CvClipCurves::Read read = curves_.read(stretch);
+    CvClipCurves::Read read = curves_.read(stretch, true);
     const double now = trail_.now();
     if (!read.counts) {
+        stretch.lengthen();
         trail_.forget();
         (void)trail_.plan(stretch.length(), now, now);
         stretch.out(CvAutomation::travel, now);
@@ -305,6 +325,7 @@ void CvClipAutomation::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     } else if ((read.another || read.steps) && std::abs(now - read.travel.from) > least_jump) {
         trail_.leave(read.travel.from);
     }
+    end_with(trail_, stretch, read.travel);
     counts_ = true;
     const CvTrail::Ends ends = trail_.plan(stretch.length(), read.travel.from, read.travel.to);
     stretch.out(CvAutomation::travel, ends.from, ends.to);
@@ -355,7 +376,7 @@ void CvLane::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     if (!curve_.empty()) {
         const double tick = static_cast<double>(time.tick) + time.into_tick
                             + slack * time.ticks_per_frame;
-        const CvCurve::Read at = curve_.read(stretch, tick, pace, nowhere);
+        const CvCurve::Read at = curve_.read(stretch, tick, pace, nowhere, true);
         const double gone = tick - (tick_ + pace_ * static_cast<double>(stretch.elapsed()));
         const bool moved = edited_ || std::abs(gone) > 0.5 * time.ticks_per_frame;
         tick_ = tick;
@@ -369,6 +390,7 @@ void CvLane::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         } else if ((at.steps || moved) && std::abs(trail_.now() - ends.from) > least_jump) {
             trail_.leave(ends.from);
         }
+        end_with(trail_, stretch, ends);
         ends = trail_.plan(stretch.length(), ends.from, ends.to);
     }
     started_ = true;

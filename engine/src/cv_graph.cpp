@@ -525,6 +525,13 @@ std::pair<double, double> CvGraph::ends_of(const Input& input, std::int64_t from
     if (input.still) {
         return {input.value, input.value};
     }
+    const auto [first, last] = sums_of(input, from, to);
+    return {std::clamp(first, input.low, input.high), std::clamp(last, input.low, input.high)};
+}
+
+std::pair<double, double> CvGraph::sums_of(const Input& input, std::int64_t from,
+                                           std::int64_t to) const noexcept EVENFLOW_REALTIME
+{
     double first = input.base + input.glide.at(from);
     double last = input.base + input.glide.at(to);
     for (const Tap& tap : std::span{taps_}.subspan(input.first_tap, input.taps)) {
@@ -547,7 +554,58 @@ std::pair<double, double> CvGraph::ends_of(const Input& input, std::int64_t from
             last += there * tap.per_volt * value_of(strength, to);
         }
     }
-    return {std::clamp(first, input.low, input.high), std::clamp(last, input.low, input.high)};
+    return {first, last};
+}
+
+std::int64_t CvGraph::straight_for(const Node& node, std::int64_t frame,
+                                   std::span<CvStretch::Input> read) const noexcept
+    EVENFLOW_REALTIME
+{
+    if (!node.settled) {
+        return 0;
+    }
+    std::int64_t length = rest_frames;
+    for (const std::size_t n : node.patched) {
+        const Input& input = inputs_[node.first_input + n];
+        if (!input.straight) {
+            return 0;
+        }
+        for (const Tap& tap : std::span{taps_}.subspan(input.first_tap, input.taps)) {
+            if (tap.line < 0) {
+                continue;
+            }
+            const Line& line = signals_[tap.signal].line(tap.line);
+            const std::int64_t end = line.end + tap.delay;
+            if (line.from == line.to || end <= frame) {
+                continue; // it stands
+            }
+            if (input.port.kind == CvInputKind::gate) {
+                return 0; // it may go on or off on the way
+            }
+            length = std::min(length, end - frame);
+        }
+    }
+    for (const std::size_t n : node.patched) {
+        const Input& input = inputs_[node.first_input + n];
+        const double last = sums_of(input, frame, frame + length).second;
+        if (last < input.low || last > input.high) {
+            return 0;
+        }
+        read[n].to = last;
+    }
+    return length;
+}
+
+void CvStretch::lengthen() noexcept EVENFLOW_REALTIME
+{
+    // Something ends sooner than at the next point.
+    if (length_ != planned_ || length_ < graph_->next_point(frame_) - frame_) {
+        return;
+    }
+    if (const std::int64_t length = graph_->straight_for(graph_->nodes_[node_], frame_, inputs_);
+        length > length_) {
+        length_ = planned_ = length;
+    }
 }
 
 bool CvGraph::stand_still(const Node& node) const noexcept EVENFLOW_REALTIME
@@ -836,6 +894,8 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.into_block_ = frame - block_start_;
     stretch.elapsed_ = node.at == CvModule::never ? 0 : frame - node.at;
     stretch.settled_ = settled;
+    stretch.graph_ = this;
+    stretch.node_ = static_cast<std::size_t>(&node - nodes_.data());
     stretch.inputs_ = std::span{read_}.subspan(node.first_input, node.inputs);
     stretch.outputs_ = std::span{written_}.first(node.signals);
     stretch.follows_ = std::span{follows_}.subspan(node.first_signal, node.signals);
@@ -847,7 +907,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
                    && std::ranges::all_of(
                        stretch.follows_, [&](const CvStretch::Follow& follow) noexcept
                        EVENFLOW_REALTIME { return follow.said && follow.input == node.patched[0]; });
-    const std::int64_t end = stretch.rests_ && stretch.length_ == length && stand_still(node)
+    const std::int64_t end = stretch.rests_ && stretch.length_ == stretch.planned_ && stand_still(node)
                                  ? frame + rest_frames
                                  : frame + stretch.length_;
 

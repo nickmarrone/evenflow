@@ -2,8 +2,10 @@
 #include "cv_patches.hpp"
 
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_trigger.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -573,4 +575,65 @@ TEST_CASE("A cable that closes a loop through the sound is a block late, and hol
             }
         }
     }
+}
+
+namespace {
+
+// From its input, or by itself, in a straight line for as long as it may.
+class Straight final : public CvModule {
+public:
+    explicit Straight(double per_frame) : per_frame_(per_frame) {}
+    [[nodiscard]] CvPorts ports() const noexcept override
+    {
+        return {.inputs = one_input, .outputs = one_output};
+    }
+    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
+    {
+        ++runs;
+        at_ += per_frame_ * static_cast<double>(stretch.elapsed());
+        stretch.lengthen();
+        stretch.cut(1000);
+        const CvReading in = stretch.in(0);
+        stretch.out(0, at_ + in.from,
+                    at_ + in.to + per_frame_ * static_cast<double>(stretch.length()));
+    }
+    int runs = 0;
+
+private:
+    double per_frame_;
+    double at_ = 0.0;
+};
+
+} // namespace
+
+TEST_CASE("What is straight is worked out once for all of it, whatever the block",
+          "[engine][cv][TOOL-38][TOOL-39]")
+{
+    const std::size_t block = GENERATE(16U, 100U, 480U, 1000U);
+    CAPTURE(block);
+    Built built;
+    Straight& rises = built.add<Straight>({}, 0.001);
+    Straight& hears = built.add<Straight>({}, 0.0);
+    CvTrigger& gate = built.add<CvTrigger>({});
+    built.join(0, 1);
+    built.join(2, 1);
+    built.patch.cables.back().strength = 0.1; // 1 V while it is on
+    const auto graph = built.graph(1000);
+    gate.press(1500, 1.0);
+    gate.let_go(2200);
+    std::vector<double> all;
+    std::vector<double> part(block);
+    while (all.size() < 4000) {
+        graph->run(block, static_cast<std::int64_t>(all.size()));
+        graph->read(1, 0, part);
+        all.insert(all.end(), part.begin(), part.end());
+    }
+    for (std::size_t n = 0; n < 4000; ++n) {
+        INFO("frame " << n);
+        REQUIRE_THAT(all[n], WithinAbs(0.001 * static_cast<double>(n)
+                                           + (n >= 1500 && n < 2200 ? 1.0 : 0.0),
+                                       1e-9));
+    }
+    CHECK(rises.runs <= 8);
+    CHECK(hears.runs <= 16);
 }

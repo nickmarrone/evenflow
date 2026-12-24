@@ -77,7 +77,8 @@ TEST_CASE("Offsets move a control by their part of its travel, and it stops at i
                                        0.005));
     }
     CHECK(control.was_clamped() == (strength == 1.0));
-    CHECK_FALSE(control.was_clamped());
+    // It says so for as long as it is.
+    CHECK(control.was_clamped() == (strength == 1.0));
 }
 
 TEST_CASE("What moves a control is bent, and may go one way only",

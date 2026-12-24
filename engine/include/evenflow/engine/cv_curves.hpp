@@ -29,9 +29,10 @@ public:
         bool steps = false; // to another value, on the first frame
     };
     // Over the stretch, which ends at the next point or at `end` if that is earlier, both in
-    // ticks. It is at `tick` and moves on by `pace` a frame.
-    [[nodiscard]] Read read(CvStretch& stretch, double tick, double pace, double end) const
-        noexcept EVENFLOW_REALTIME;
+    // ticks. It is at `tick` and moves on by `pace` a frame. Where the curve is straight it
+    // `lengthens` the stretch, for a module that puts out just that.
+    [[nodiscard]] Read read(CvStretch& stretch, double tick, double pace, double end,
+                            bool lengthens) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool empty() const noexcept { return points_.empty(); }
 
 private:
@@ -62,7 +63,7 @@ public:
         bool steps = false;   // or goes round
         CvTrail::Ends travel{};
     };
-    [[nodiscard]] Read read(CvStretch& stretch) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Read read(CvStretch& stretch, bool lengthens) noexcept EVENFLOW_REALTIME;
 
     void take_over_from(const CvClipCurves& previous) noexcept EVENFLOW_REALTIME;
 

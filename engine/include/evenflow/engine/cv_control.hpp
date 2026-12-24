@@ -132,7 +132,7 @@ public:
     [[nodiscard]] bool was_clamped() noexcept EVENFLOW_REALTIME
     {
         const bool was = clamped_;
-        clamped_ = false;
+        clamped_ = beyond_;
         return was;
     }
 
@@ -172,6 +172,7 @@ private:
     CvRamp hand_at_{};
     CvTrail driven_{};        // the Base Value, as it was put out
     bool clamped_ = false;
+    bool beyond_ = false; // in the last stretch, which may still go on
 };
 
 } // namespace evenflow::engine

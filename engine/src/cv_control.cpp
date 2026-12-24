@@ -151,6 +151,17 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     if (edited) {
         stretch.cut(glide_); // what is left of a change goes in one line at most
     }
+    const auto there = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME { return ramp.left == 0; };
+    const bool settled =
+        there(presence_) && there(hand_) && there(hand_at_)
+        && std::ranges::all_of(layers_, [&](const Layer& layer) noexcept EVENFLOW_REALTIME {
+               return there(layer.share) && layer.at.settled()
+                      && layer.off == (layer.share.target == 0.0);
+           });
+    // It is then a sum of its inputs, but for the ends of a Range that move.
+    if (settled && !edited && stretch.stands(minimum) && stretch.stands(maximum)) {
+        stretch.lengthen();
+    }
     const std::int64_t length = stretch.length();
     const CvReading own = stretch.in(base);
     CvTrail::Ends sum{.from = own.from, .to = own.to};
@@ -189,7 +200,6 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const auto beyond = [](double at) noexcept EVENFLOW_REALTIME {
         return at < -slack || at > 1.0 + slack;
     };
-    clamped_ = clamped_ || beyond(sum.from) || beyond(sum.to);
     // Where it comes to an end of its travel, or away from it, there is a corner.
     for (const double end : {0.0, 1.0}) {
         if ((sum.from < end) == (sum.to < end) || sum.from == end || sum.to == end) {
@@ -204,15 +214,18 @@ void CvControl::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         stretch.cut(std::max<std::int64_t>(1, corner));
         sum.to = std::lerp(sum.from, sum.to, static_cast<double>(stretch.length()) / whole);
     }
+    beyond_ = beyond(sum.from) || beyond(sum.to);
+    clamped_ = clamped_ || beyond_;
     stretch.out(value, std::clamp(sum.from, 0.0, 1.0), std::clamp(sum.to, 0.0, 1.0));
-    const auto there = [](const CvRamp& ramp) noexcept EVENFLOW_REALTIME { return ramp.left == 0; };
     if (there(presence_) && there(hand_) && there(hand_at_)
         && std::ranges::all_of(layers_, [&](const Layer& layer) noexcept EVENFLOW_REALTIME {
                return there(layer.share) && layer.at.settled();
            })) {
         stretch.rest();
-        stretch.follow(base_value, offsets, 0.0, sum_of_base);
-        stretch.follow(value, offsets, 1.0, sum_of_base, 0.0, 1.0);
+        if (!beyond_) {
+            stretch.follow(base_value, offsets, 0.0, sum_of_base);
+            stretch.follow(value, offsets, 1.0, sum_of_base, 0.0, 1.0);
+        }
     }
 }
 
@@ -235,6 +248,7 @@ void CvControl::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALT
     hand_at_ = was.hand_at_;
     driven_ = was.driven_;
     clamped_ = was.clamped_;
+    beyond_ = was.beyond_;
 }
 
 } // namespace evenflow::engine
