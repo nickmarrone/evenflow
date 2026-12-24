@@ -34,9 +34,9 @@ inline void write_tone(const std::filesystem::path& file, double seconds = 1.0,
 }
 
 // Two seconds, with a tone struck each half a second.
-inline void write_struck(const std::filesystem::path& file)
+inline void write_struck(const std::filesystem::path& file, std::size_t bars = 1)
 {
-    std::vector<float> samples(96'000);
+    std::vector<float> samples(bars * 96'000);
     for (std::size_t n = 0; n < samples.size(); ++n) {
         const double since = static_cast<double>(n % 24'000) / 48'000.0;
         samples[n] = static_cast<float>(0.7 * std::sin(2.0 * std::numbers::pi * 440.0 * since)

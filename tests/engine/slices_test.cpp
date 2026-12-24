@@ -217,23 +217,27 @@ TEST_CASE("What is left after a slice is filled or silent, and slices can be sho
           "[engine][AUD-63]")
 {
     const Samples source = noise(bar_frames);
-    Sliced rig(source);
+    // Each in a rig of its own: in one of them the clip would sound still.
+    const auto play = [&source](const SliceSettings& slices, double bpm, std::size_t frames) {
+        Sliced rig(source);
+        rig.set(slices);
+        return rig.play(bpm, frames);
+    };
     // At half the tempo, the slice of 24 000 frames has 48 000.
-    const Samples filled = rig.play(60.0, 48'000);
+    const Samples filled = play({}, 60.0, 48'000);
     CHECK(loudest(filled, 24'000, 28'000) > 0.3F);
     CHECK(loudest(filled, 34'000, 38'000) < 0.8F * loudest(filled, 24'000, 28'000));
     CHECK(loudest(filled, 46'000, 47'000) < 0.1F);
 
-    rig.set({.fill = false});
-    const Samples silent = rig.play(60.0, 48'000);
+    const Samples silent = play({.fill = false}, 60.0, 48'000);
     CHECK(same(silent, 0, source, 0) >= 24'000 - fade - 1);
     CHECK(loudest(silent, 24'000, 48'000 - fade) == 0.0F);
 
-    rig.set({.length = 0.25});
-    const Samples dry = rig.play(120.0, bar_frames);
+    const Samples dry = play({.length = 0.25}, 120.0, bar_frames);
     CHECK(same(dry, 0, source, 0) >= 6'000 - fade - 1);
     CHECK(loudest(dry, 6'000, 24'000 - fade) == 0.0F);
     CHECK(same(dry, 24'000, source, 24'000) >= 3'000);
+    Sliced rig(source);
     CHECK_THROWS_AS(rig.project.set_clip_slices(rig.clip, {.length = 0.0}), std::invalid_argument);
 }
 

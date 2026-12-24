@@ -558,7 +558,7 @@ TEST_CASE("Transients are shown over the waveform, and added, dragged and delete
     const Path from = in_clip("Tempo from");
     app.wait_value(from, "Tempo: as a loop");
     const Path sensitivity = in_clip("slider:Sensitivity");
-    CHECK(app.value(sensitivity) == "50 %");
+    CHECK(app.value(sensitivity) == "50%");
     app.set(sensitivity, "0");
     app.wait_gone(transient(3));
     app.press("ctrl+z");
@@ -587,7 +587,7 @@ TEST_CASE("Transients are shown over the waveform, and added, dragged and delete
 TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AUD-57][AUD-58]")
 {
     AppWindow app;
-    write_struck(app.home() / "struck.wav");
+    write_struck(app.home() / "struck.wav", 4); // fewer hits tell no beats
     import_file(app, app.home() / "struck.wav", "Audio 1, 1");
     const Path from = in_clip("Tempo from");
     app.wait_value(from, "Tempo: as a loop");
