@@ -1609,6 +1609,19 @@ struct ProjectFileAccess {
             }
             project.loops_ = boolean(range, "on");
         }
+        if (root.find("recording") != nullptr) {
+            const Value& settings = member(root, "recording");
+            RecordSettings& record = project.record_settings_;
+            const std::uint64_t bars = whole_number(settings, "count_in");
+            if (std::ranges::none_of(RecordSettings::count_ins, [bars](int each) {
+                    return static_cast<std::uint64_t>(each) == bars;
+                })) {
+                invalid(member(settings, "count_in"), "\"count_in\" must be 0, 1, 2 or 4 bars");
+            }
+            record.count_in = static_cast<int>(bars);
+            record.punches = boolean(settings, "punch");
+            record.adds_notes = boolean(settings, "add_notes");
+        }
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         read_devices(main, project.main_, ids);
@@ -2987,6 +3000,12 @@ std::string project_document(const Project& project)
                   Value::integer(static_cast<std::uint64_t>(project.loop_range().start)));
         range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
         range.add("on", Value::boolean(project.loops()));
+    }
+    if (const RecordSettings& record = project.record_settings(); record != RecordSettings{}) {
+        Value& settings = root.add("recording", Value::object(true));
+        settings.add("count_in", Value::integer(static_cast<std::uint64_t>(record.count_in)));
+        settings.add("punch", Value::boolean(record.punches));
+        settings.add("add_notes", Value::boolean(record.adds_notes));
     }
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));

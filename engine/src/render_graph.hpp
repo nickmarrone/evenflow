@@ -780,7 +780,9 @@ public:
         return project_quantization_;
     }
     // Null if there is no such Scene.
-    // The loop range, if it is on.
+    // The loop range, on or off, for Punch (REC-21).
+    [[nodiscard]] const LoopRange& range() const noexcept { return range_; }
+    // The same, if it is on.
     [[nodiscard]] const std::optional<LoopRange>& loop() const noexcept { return loop_; }
     // The song's tempos and time signatures (TMP-1, TMP-8).
     [[nodiscard]] const TempoMap& song() const noexcept { return song_; }
@@ -1182,6 +1184,7 @@ private:
     std::vector<TrackInstrument> instruments_;
     MainNode main_;
     std::vector<SceneNode> scenes_;
+    LoopRange range_;
     std::optional<LoopRange> loop_;
     TempoMap song_;
     std::vector<CvLine> cv_lines_;

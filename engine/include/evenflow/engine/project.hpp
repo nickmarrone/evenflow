@@ -786,6 +786,17 @@ private:
     std::uint64_t next_id_ = 1;
 };
 
+// How it is recorded (REC-19, REC-21, REC-25).
+struct RecordSettings {
+    static constexpr std::array<int, 4> count_ins{0, 1, 2, 4};
+
+    int count_in = 0;     // in bars: one of count_ins
+    bool punches = false; // only what lies inside the loop range
+    bool adds_notes = false;
+
+    friend constexpr bool operator==(const RecordSettings&, const RecordSettings&) = default;
+};
+
 namespace detail {
 // How project_file.cpp reads a document into a Project (PRJ-2).
 struct ProjectFileAccess;
@@ -852,6 +863,16 @@ public:
     // Throws std::invalid_argument unless the range is valid (LoopRange::valid()).
     void set_loop_range(const LoopRange& range);
     void set_loops(bool on) noexcept { loops_ = on; }
+
+    // How it is recorded, which is saved and which an undo leaves as it is (PRJ-48).
+    [[nodiscard]] const RecordSettings& record_settings() const noexcept
+    {
+        return record_settings_;
+    }
+    void set_record_settings(const RecordSettings& settings) noexcept
+    {
+        record_settings_ = settings;
+    }
 
     // The global launch quantization (TR-10), one bar until set.
     [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
@@ -1858,6 +1879,7 @@ private:
     // them, for when an undo brings it back.
     std::vector<TrackId> folded_;
     bool loops_ = false;
+    RecordSettings record_settings_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

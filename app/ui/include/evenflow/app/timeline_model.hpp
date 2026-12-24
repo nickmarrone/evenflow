@@ -123,6 +123,8 @@ public:
 
     [[nodiscard]] engine::LoopRange loop_range() const { return project_.loop_range(); }
     [[nodiscard]] bool loops() const { return project_.loops(); }
+    // Whether only that range is recorded (REC-21).
+    [[nodiscard]] bool punches() const { return project_.record_settings().punches; }
     // An undo step (TR-18), which a gesture is one of. Moved into what is allowed: from tick
     // 0 on, and no shorter than the least. Says why nothing changed, if Lock holds it back.
     std::string set_loop_range(engine::LoopRange range, Gesture gesture = {});

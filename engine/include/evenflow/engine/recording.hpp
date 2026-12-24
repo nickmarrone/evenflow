@@ -26,9 +26,10 @@ namespace evenflow::engine {
 // What the audio thread tells while it records.
 struct RecordedEvent {
     enum class Kind : std::uint8_t {
+        nears,     // it plays from `tick` on towards where the recording is to begin (REC-21)
         begins,    // the transport runs from `tick` on, at the start or after it went elsewhere;
                    // what the tracks do there comes after it
-        breaks,    // and here it goes elsewhere
+        breaks,    // and here it goes elsewhere, or is no longer recorded
         ends,      // the recording does
         with_grid, // the track is with the Grid from here on
         starts,    // its clip starts, so far after its start marker
@@ -65,6 +66,9 @@ struct RecordedEvent {
     std::uint32_t lost = 0; // `gap`: about so many frames; 0 if that is not known
     std::uint32_t take = 0;
     std::uint64_t file_frame = 0;
+    // `sound_begins`: the file has what came in before that too. `begins`: so do the notes, from
+    // `file_frame` on, whether it was counted in or came nearer (REC-20).
+    bool ahead = false;
     MidiMessage message{};
     // `midi`: it came from a port, played to what was heard, and not from another track.
     bool from_port = false;
@@ -76,7 +80,10 @@ struct RecordedPart {
     TrackId track{};
     Tick from = 0;
     Tick until = 0;
-    std::vector<Anchor> anchors{}; // from its start, at tick 0, to its end
+    // What came in before it, for as long, is in the file too (REC-20).
+    Tick before = 0;
+    std::vector<Anchor> anchors{}; // to its end; tick 0 is so long before its start
+    std::size_t frame = 0;         // on which it starts
     Tempo tempo{};                 // at its start
     std::vector<RecordingGap> gaps{}; // where the device lost some (REC-32)
 };
@@ -117,6 +124,13 @@ public:
 
     [[nodiscard]] bool begun() const noexcept { return begun_; }
     [[nodiscard]] bool ended() const noexcept { return ended_; }
+    // Whether it has begun, and nothing is recorded where the transport is now (REC-21).
+    [[nodiscard]] bool pauses() const noexcept
+    {
+        return begun_ && !ended_ && stretches_.back().until.has_value();
+    }
+    // Whether that sound came to be recorded.
+    [[nodiscard]] bool has_sound(std::uint32_t take) const noexcept;
     // The device's frame up to which what is played to it comes in: notes are taken until then
     // though it has ended (REC-17).
     [[nodiscard]] std::uint64_t notes_until() const;
@@ -200,12 +214,15 @@ private:
         };
         std::vector<Mark> marks{};
         std::vector<Mark> gaps{};
+        // From which frame on what was played before it counts too.
+        std::optional<std::uint64_t> ahead{};
     };
     // A sound that is recorded.
     struct Sound {
         std::uint32_t take = 0;
         TrackId track{};
         std::uint64_t file_frame = 0; // of the device, on which its file begins
+        bool ahead = false;           // before it is recorded
         bool ended = false;
     };
     // A stretch of the time in which it is, or was, to come onto the track.
@@ -242,9 +259,11 @@ private:
     [[nodiscard]] SpanNotes notes_of(const NoteSpan& span, Tick until) const;
     void write_notes(Project& project, const NoteSpan& span, Tick until, Written& written) const;
 
+    // Which of the spans is the first of the sound.
+    [[nodiscard]] std::size_t first_of(const Sound& sound) const;
     void open_sounds(TrackId track, Tick at);
     void close_sounds(TrackId track, Tick at);
-    static void mark(Stretch& stretch, const RecordedEvent& event);
+    static void mark(std::vector<Stretch::Mark>& marks, const RecordedEvent& event);
     // The device's frame on which it was there.
     [[nodiscard]] static double frame_at(const Stretch& stretch, Tick tick,
                                          std::uint32_t sample_rate);
@@ -262,6 +281,7 @@ private:
     static void start(Span& span, const Project& project, const RecordedEvent& event);
 
     std::vector<Stretch> stretches_;
+    std::vector<Stretch::Mark> ahead_; // of the one to come
     std::vector<Span> spans_; // in the order they were played
     std::vector<Hand> hands_; // the same
     std::vector<Sound> sounds_;

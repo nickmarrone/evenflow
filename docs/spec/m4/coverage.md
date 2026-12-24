@@ -43,9 +43,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-16 | `app/record_sound_test.cpp` |
 | REC-17 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-18 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
-| REC-19 | Not built yet: #485 |
-| REC-20 | `app/record_notes_test.cpp`. Not built yet: Count-in, #485 |
-| REC-21 | Not built yet: #485 |
+| REC-19 | `app/count_in_test.cpp`, `ui/recording_test.cpp` |
+| REC-20 | `app/count_in_test.cpp`, `app/record_notes_test.cpp` |
+| REC-21 | `app/count_in_test.cpp`, `app/record_notes_test.cpp`, `ui/recording_test.cpp`. Not built yet: round the range, #487 |
 | REC-22 | Not built yet: #487 |
 | GRID-72 | Not built yet: #489 |
 | GRID-73 | Not built yet: #489 |
@@ -174,7 +174,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-48 | Not built yet: #514 |
+| PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
 | PRJ-49 | Not built yet: #486 |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | Not built yet: #496 |
@@ -194,7 +194,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-140 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
-| UI-143 | `ui/recording_test.cpp`. Not built yet: Count-in and Punch, #485 |
+| UI-143 | `ui/recording_test.cpp` |
 | UI-144 | `app/input_model_test.cpp`; `ui/recording_test.cpp`. Not built yet: the Slot, #489 |
 | UI-145 | Not built yet: #493 |
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
@@ -279,7 +279,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | 44 | Not built yet: #514 |
 | 45 | Not built yet: #514 |
 | 46 | Not built yet: #514 |
-| 47 | Not built yet: #514 |
+| 47 | `app/count_in_test.cpp` |
 | 48 | Not built yet: #514 |
 | 49 | Not built yet: #514 |
 | 50 | Not built yet: #514 |

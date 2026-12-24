@@ -219,9 +219,8 @@ void Recording::close_sounds(TrackId track, Tick at)
     }
 }
 
-void Recording::mark(Stretch& stretch, const RecordedEvent& event)
+void Recording::mark(std::vector<Stretch::Mark>& marks, const RecordedEvent& event)
 {
-    std::vector<Stretch::Mark>& marks = stretch.marks;
     const Stretch::Mark here{.tick = event.tick,
                              .frame = event.frame,
                              .tempo = event.tempo.value_or(marks.empty() ? Tempo{}
@@ -240,12 +239,23 @@ double Recording::frame_at(const Stretch& stretch, Tick tick, std::uint32_t samp
         next == stretch.marks.begin() ? stretch.marks.front() : *std::prev(next);
     const double frame = static_cast<double>(before.frame);
     const double on = static_cast<double>(tick - before.tick);
-    if (next == stretch.marks.end()) {
+    if (next == stretch.marks.end() || next == stretch.marks.begin()) {
         return frame + std::round(on * frames_per_tick(sample_rate, before.tempo));
     }
     return frame
            + on * static_cast<double>(next->frame - before.frame)
                  / static_cast<double>(std::max<Tick>(next->tick - before.tick, 1));
+}
+
+std::size_t Recording::first_of(const Sound& sound) const
+{
+    return static_cast<std::size_t>(
+        std::ranges::find(sound_spans_, sound.take, &SoundSpan::take) - sound_spans_.begin());
+}
+
+bool Recording::has_sound(std::uint32_t take) const noexcept
+{
+    return std::ranges::find(sounds_, take, &Sound::take) != sounds_.end();
 }
 
 std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t late,
@@ -257,7 +267,8 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
     if (sound == sounds_.end()) {
         return parts;
     }
-    for (const SoundSpan& span : sound_spans_) {
+    for (std::size_t each = 0; each < sound_spans_.size(); ++each) {
+        const SoundSpan& span = sound_spans_[each];
         if (span.take != take) {
             continue;
         }
@@ -282,11 +293,18 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
         if (until <= span.from || sample(until) <= sample(span.from)) {
             continue;
         }
-        RecordedPart part{.track = sound->track, .from = span.from, .until = until};
+        RecordedPart part{.track = sound->track,
+                          .from = span.from,
+                          .until = until,
+                          .frame = sample(span.from)};
         std::vector<Tick> ticks{span.from};
+        std::vector<Tick> ahead;
+        bool steady = true; // before it
         for (const Stretch::Mark& mark : stretch.marks) {
             if (mark.tick <= span.from) {
+                steady = steady && (ahead.empty() || mark.tempo == part.tempo);
                 part.tempo = mark.tempo;
+                ahead.push_back(mark.tick);
             } else if (mark.tick < until) {
                 ticks.push_back(mark.tick);
             }
@@ -294,36 +312,57 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
         ticks.push_back(until);
         // An Anchor only where the song did not go on as it had: each place is known to within
         // a frame, so the speeds that fit all since the last one lie between two.
+        if (sound->ahead && each == first_of(*sound)) {
+            part.before = std::max<Tick>(
+                static_cast<Tick>(std::floor(
+                    static_cast<double>(span.from)
+                    - tick_at(stretch,
+                              static_cast<double>(sound->file_frame) - static_cast<double>(late),
+                              sample_rate))),
+                0);
+        }
         const auto add = [&](Tick tick) {
-            const Anchor anchor{.sample = sample(tick), .tick = tick - span.from};
+            const Anchor anchor{.sample = sample(tick), .tick = tick - span.from + part.before};
             if (part.anchors.empty() || anchor.sample > part.anchors.back().sample) {
                 part.anchors.push_back(anchor);
             }
         };
-        add(span.from);
-        std::size_t last = 0;
-        double slowest = 0.0;
-        double fastest = std::numeric_limits<double>::infinity();
-        for (std::size_t n = 1; n < ticks.size(); ++n) {
-            const double begun = in_file(ticks[last]);
-            const auto on = static_cast<double>(ticks[n] - ticks[last]);
-            const double speed = (in_file(ticks[n]) - begun) / on;
-            if (speed < slowest || speed > fastest) {
-                add(ticks[n - 1]);
-                last = n - 1;
-                slowest = 0.0;
-                fastest = std::numeric_limits<double>::infinity();
+        const auto follow = [&](const std::vector<Tick>& places) {
+            add(places.front());
+            std::size_t last = 0;
+            double slowest = 0.0;
+            double fastest = std::numeric_limits<double>::infinity();
+            for (std::size_t n = 1; n < places.size(); ++n) {
+                const double begun = in_file(places[last]);
+                const auto on = static_cast<double>(places[n] - places[last]);
+                const double speed = (in_file(places[n]) - begun) / on;
+                if (speed < slowest || speed > fastest) {
+                    add(places[n - 1]);
+                    last = n - 1;
+                    slowest = 0.0;
+                    fastest = std::numeric_limits<double>::infinity();
+                }
+                const double from = in_file(places[last]);
+                const auto by = static_cast<double>(places[n] - places[last]);
+                slowest = std::max(slowest, (in_file(places[n]) - from - 1.0) / by);
+                fastest = std::min(fastest, (in_file(places[n]) - from + 1.0) / by);
             }
-            const double from = in_file(ticks[last]);
-            const auto by = static_cast<double>(ticks[n] - ticks[last]);
-            slowest = std::max(slowest, (in_file(ticks[n]) - from - 1.0) / by);
-            fastest = std::min(fastest, (in_file(ticks[n]) - from + 1.0) / by);
+            // The end is where it is, whatever came just before it.
+            if (part.anchors.size() > 1 && part.anchors.back().sample >= sample(places.back())) {
+                part.anchors.pop_back();
+            }
+            add(places.back());
+        };
+        if (part.before > 0 && !steady) {
+            // At one tempo, that before the first Anchor goes on as it is.
+            std::erase_if(ahead, [&](Tick tick) { return tick <= span.from - part.before; });
+            ahead.insert(ahead.begin(), span.from - part.before);
+            if (ahead.back() != span.from) {
+                ahead.push_back(span.from);
+            }
+            follow(ahead);
         }
-        // The end is where it is, whatever came just before it.
-        if (part.anchors.size() > 1 && part.anchors.back().sample >= sample(until)) {
-            part.anchors.pop_back();
-        }
-        add(until);
+        follow(ticks);
         for (const Stretch::Mark& gap : stretch.gaps) {
             if (gap.tick >= span.from && gap.tick < until && gap.frame >= sound->file_frame) {
                 part.gaps.push_back({.frame = static_cast<std::size_t>(gap.frame - sound->file_frame),
@@ -413,7 +452,12 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
             key.to = std::max(key.to, begins + 1.0);
             key.from = begins;
         }
-        return key.from >= ends || key.to <= begins || (key.from < begins && !span.first);
+        if (key.from < begins && !span.first) {
+            return true;
+        }
+        const bool ahead =
+            stretch.ahead && key.from >= static_cast<double>(*stretch.ahead); // it lies there
+        return key.from >= ends || (key.to <= begins && !ahead);
     });
     SpanNotes made;
     const auto tick_of = [&](double frame) {
@@ -468,7 +512,12 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
         return;
     }
     const SpanNotes made = notes_of(span, until);
-    if (made.notes.empty()) {
+    // Whether any is heard from there on: those before that alone make no clip.
+    const auto any_from = [](const std::vector<MidiNote>& notes, Tick from) {
+        return std::ranges::any_of(
+            notes, [from](const MidiNote& note) { return note.start + note.length > from; });
+    };
+    if (!any_from(made.notes, made.before)) {
         return; // nothing was played, and what is there stays
     }
     // "Keys 3", as a file would be named.
@@ -499,7 +548,7 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
                 clip.notes.push_back(note);
             }
         }
-        if (clip.notes.empty()) {
+        if (!any_from(clip.notes, before)) {
             return;
         }
         TimelineClip placed;
@@ -610,15 +659,30 @@ void Recording::take(const RecordedEvent& event, const Project& project)
                            .message = event.message});
         return;
     }
+    if (!ended_ && (!begun_ || pauses())) {
+        if (event.kind == Kind::nears) {
+            ahead_.clear();
+        }
+        if (event.kind == Kind::nears || (event.kind == Kind::passes && !ahead_.empty())) {
+            mark(ahead_, event);
+            return;
+        }
+    }
     if (ended_ || (!begun_ && event.kind != Kind::begins)) {
         return; // or it is still of the one before
     }
     Span* const span = open(event.track);
     switch (event.kind) {
+    case Kind::nears: break; // above
     case Kind::begins:
         begun_ = true;
         stretches_.push_back({.from = event.tick});
-        mark(stretches_.back(), event);
+        if (event.ahead) {
+            stretches_.back().marks = std::move(ahead_);
+            stretches_.back().ahead = event.file_frame;
+        }
+        ahead_.clear();
+        mark(stretches_.back().marks, event);
         for (const Sound& sound : sounds_) {
             if (!sound.ended) { // it goes on, in the same file
                 sound_spans_.push_back(
@@ -638,7 +702,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         for (Hand& hand : hands_) {
             hand.goes_on = !hand.until;
         }
-        mark(stretches_.back(), event);
+        mark(stretches_.back().marks, event);
         close_all(event.tick);
         break;
     case Kind::moves:
@@ -669,7 +733,8 @@ void Recording::take(const RecordedEvent& event, const Project& project)
             note_tracks_.push_back(event.track);
         }
         if (span == nullptr) {
-            open_notes(event.track, event.tick, stretches_.size() == 1);
+            open_notes(event.track, event.tick,
+                       stretches_.size() == 1 || stretches_.back().ahead.has_value());
         }
         break;
     case Kind::notes_end:
@@ -677,18 +742,19 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         close_notes(event.track, event.tick);
         break;
     case Kind::ends:
-        mark(stretches_.back(), event);
+        mark(stretches_.back().marks, event);
         lost_device_ = event.device_gone;
         end(event.tick);
         break;
-    case Kind::passes: mark(stretches_.back(), event); break;
+    case Kind::passes: mark(stretches_.back().marks, event); break;
     case Kind::gap:
         stretches_.back().gaps.push_back(
             {.tick = event.tick, .frame = event.frame, .lost = event.lost});
         break;
     case Kind::sound_begins:
         sounds_.push_back(
-            {.take = event.take, .track = event.track, .file_frame = event.file_frame});
+            {.take = event.take, .track = event.track, .file_frame = event.file_frame,
+             .ahead = event.ahead});
         if (span == nullptr) {
             sound_spans_.push_back(
                 {.stretch = stretches_.size() - 1, .take = event.take, .from = event.tick});

@@ -4,6 +4,8 @@
 
 #include "parts.hpp"
 
+#include <algorithm>
+
 namespace evenflow::app {
 
 RecordPanel::RecordPanel(ProjectSession& session) : session_(session)
@@ -11,14 +13,43 @@ RecordPanel::RecordPanel(ProjectSession& session) : session_(session)
     setTitle("Record settings");
     title_.setFont(parts::font(look::usual_text, parts::Weight::bold));
     armed_.setJustificationType(juce::Justification::centredRight);
-    for (juce::Label* const label : {&armed_, &adds_notes_help_}) {
+    for (juce::Label* const label :
+         {&armed_, &count_in_help_, &punches_help_, &adds_notes_help_}) {
         label->setFont(parts::font());
         label->setColour(juce::Label::textColourId, parts::to_juce(look::muted));
     }
-    for (juce::Label* const label : {&title_, &armed_, &adds_notes_help_}) {
+    count_in_.setFont(parts::font());
+    for (juce::Label* const label : {&title_, &armed_, &count_in_, &count_in_help_,
+                                     &punches_help_, &adds_notes_help_}) {
         label->setBorderSize({0, 0, 0, 0});
         addAndMakeVisible(label);
     }
+    for (std::size_t n = 0; n < count_ins_.size(); ++n) {
+        const int bars = engine::RecordSettings::count_ins[n];
+        juce::TextButton& button = count_ins_[n];
+        button.setButtonText(bars == 0 ? juce::String("Off") : juce::String(bars));
+        button.setTitle(bars == 0   ? juce::String("No count-in")
+                        : bars == 1 ? juce::String("Count-in of 1 bar")
+                                    : "Count-in of " + juce::String(bars) + " bars");
+        button.setTooltip(bars == 0 ? "Play starts at once"
+                                    : "The metronome counts so many bars before Play starts, "
+                                      "when Record is on and a track is armed");
+        button.setConnectedEdges(
+            (n > 0 ? juce::Button::ConnectedOnLeft : 0)
+            | (n + 1 < count_ins_.size() ? juce::Button::ConnectedOnRight : 0));
+        button.onClick = [this, bars] {
+            session_.recorder().set_count_in(bars);
+            show_state();
+        };
+        addAndMakeVisible(button);
+    }
+    punches_.setTooltip("Record takes only what lies inside the loop range, whether Loop is on "
+                        "or not");
+    punches_.onClick = [this] {
+        session_.recorder().set_punches(punches_.getToggleState());
+        show_state();
+    };
+    addAndMakeVisible(punches_);
     adds_notes_.setTooltip("What is played on armed MIDI Tracks is added to their clips on the "
                            "Timeline, which sound on, and does not take their place");
     adds_notes_.onClick = [this] {
@@ -47,7 +78,9 @@ void RecordPanel::open()
     show_state();
     setVisible(true);
     toFront(false);
-    adds_notes_.grabKeyboardFocus();
+    const auto chosen = std::ranges::find_if(
+        count_ins_, [](const juce::TextButton& button) { return button.getToggleState(); });
+    (chosen != count_ins_.end() ? *chosen : count_ins_.front()).grabKeyboardFocus();
     juce::Desktop::getInstance().addGlobalMouseListener(this);
     startTimerHz(10);
 }
@@ -99,7 +132,13 @@ void RecordPanel::show_state()
                                 : juce::String(armed) + " tracks are armed",
                    juce::dontSendNotification);
     disarm_.setEnabled(armed > 0);
-    adds_notes_.setToggleState(session_.recorder().adds_notes(), juce::dontSendNotification);
+    const engine::RecordSettings& settings = session_.recorder().settings();
+    for (std::size_t n = 0; n < count_ins_.size(); ++n) {
+        count_ins_[n].setToggleState(settings.count_in == engine::RecordSettings::count_ins[n],
+                                     juce::dontSendNotification);
+    }
+    punches_.setToggleState(settings.punches, juce::dontSendNotification);
+    adds_notes_.setToggleState(settings.adds_notes, juce::dontSendNotification);
 }
 
 void RecordPanel::paint(juce::Graphics& g)
@@ -117,6 +156,16 @@ void RecordPanel::resized()
     title_.setBounds(head.removeFromLeft(80));
     armed_.setBounds(head);
     area.removeFromTop(10);
+    auto count_in = area.removeFromTop(26);
+    auto choices = count_in.removeFromRight(144);
+    for (juce::TextButton& button : count_ins_) {
+        button.setBounds(choices.removeFromLeft(36));
+    }
+    count_in_.setBounds(count_in);
+    count_in_help_.setBounds(area.removeFromTop(18));
+    area.removeFromTop(4);
+    punches_.setBounds(area.removeFromTop(24));
+    punches_help_.setBounds(area.removeFromTop(18));
     adds_notes_.setBounds(area.removeFromTop(24));
     adds_notes_help_.setBounds(area.removeFromTop(18));
     disarm_.setBounds(area.removeFromBottom(26).withWidth(92));

@@ -498,7 +498,6 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     inputs_.reset();
     mixer_.reset();
     grid_.reset();
-    const bool adds_notes = recorder_ != nullptr && recorder_->adds_notes();
     recorder_.reset();
     engine_.set_recording(false);
     editor_.reset();
@@ -521,7 +520,6 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     recorder_ = std::make_unique<RecordModel>(*editor_, engine_);
     recorder_->set_round_trip(round_trip_);
     recorder_->set_output_latency(output_latency_);
-    recorder_->set_adds_notes(adds_notes);
     recorder_->set_default_stretch_mode(default_stretch_mode_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);

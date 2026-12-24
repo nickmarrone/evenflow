@@ -71,7 +71,7 @@ public:
     // Writes frames [begin, begin + count) of the block to `out[0 .. count)`: the
     // clicks of beats in the block that sound there, and the tails of earlier
     // ones, at the current volume. Beats start clicks only while the block plays
-    // and the metronome is on. Never allocates, locks or waits (RT-1).
+    // and the metronome is on, and in a count-in (REC-19). Never allocates, locks or waits (RT-1).
     void render(const TransportBlock& block, std::size_t begin, std::size_t count,
                 double* out) noexcept EVENFLOW_REALTIME;
 

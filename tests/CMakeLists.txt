@@ -87,6 +87,7 @@ add_executable(evenflow_tests
     app/lanes_model_test.cpp
     app/record_model_test.cpp
     app/input_model_test.cpp
+    app/count_in_test.cpp
     app/record_notes_test.cpp
     app/record_sound_test.cpp
     app/recording_survives_test.cpp

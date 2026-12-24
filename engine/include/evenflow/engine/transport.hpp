@@ -33,14 +33,23 @@ public:
         bool loses_clock = false;
     };
 
+    // What there is of a count-in (REC-19) in the block, in ticks from where it begins.
+    struct CountIn {
+        TickPosition start{}; // of the block's first sample
+        Tick first_tick = 0;  // as those of the block
+        Tick end_tick = 0;
+        Tick length = 0; // of all of it
+    };
+
     constexpr TransportBlock(bool playing, TickPosition start, TickRate rate,
                              std::uint32_t frames, Tick first_tick, Tick end_tick,
                              const Events& events, const Meter& meter = {},
                              const std::optional<LoopRange>& loop = {},
-                             const TempoMap* song = nullptr) noexcept
+                             const TempoMap* song = nullptr,
+                             const std::optional<CountIn>& count_in = {}) noexcept
         : playing_(playing), start_(start), rate_(rate), frames_(frames),
           first_tick_(first_tick), end_tick_(end_tick), events_(events),
-          meter_(meter), loop_(loop), song_(song)
+          meter_(meter), loop_(loop), song_(song), count_in_(count_in)
     {
     }
 
@@ -57,8 +66,13 @@ public:
     // How many ticks later, or with a minus earlier, the song position is than the
     // last block led to, while what plays goes on (SYNC-12).
     [[nodiscard]] constexpr Tick moved() const noexcept { return events_.moved; }
+    // While it is counted in, for which it does not play yet.
+    [[nodiscard]] constexpr const std::optional<CountIn>& count_in() const noexcept
+    {
+        return count_in_;
+    }
     // Whether launches wait, the transport being stopped, for the incoming clock to
-    // start (TR-3).
+    // start (TR-3), or for the count-in to be over.
     [[nodiscard]] constexpr bool launches_wait() const noexcept { return events_.launches_wait; }
     // Whether the clock followed has now been gone for a second (SYNC-13). Told once.
     [[nodiscard]] constexpr bool loses_clock() const noexcept { return events_.loses_clock; }
@@ -104,6 +118,7 @@ private:
     Meter meter_;
     std::optional<LoopRange> loop_;
     const TempoMap* song_;
+    std::optional<CountIn> count_in_;
 };
 
 // The transport as last reported by the audio thread, for display. The
@@ -118,6 +133,8 @@ struct TransportState {
     // Held against the changes of the song (TMP-11).
     bool tempo_held = false;
     bool time_signature_held = false;
+    // How many bars of the count-in are left, the one that is counted too; 0 without one.
+    int count_in = 0;
 };
 
 // What the UI thread asks of a Transport.
@@ -208,6 +225,17 @@ public:
     // with its next start.
     void stop_at_once() noexcept EVENFLOW_REALTIME { stops_at_once_ = true; }
 
+    // Before process(): how many bars are counted in when it is started from standing, 0 for
+    // none (REC-19). It stands meanwhile, and launches wait. There is no count-in while a clock
+    // is followed.
+    void set_count_in(int bars) noexcept EVENFLOW_REALTIME { count_in_bars_ = bars; }
+    // Whether the count-in is over within `block`, which it has just returned. There the block
+    // is to end, with end_count_in(), and process_rest() then plays.
+    [[nodiscard]] static bool count_in_ends(const TransportBlock& block) noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] TransportBlock end_count_in(const TransportBlock& block) noexcept
+        EVENFLOW_REALTIME;
+
     // After end_before(): the rest of the block has it stopped there, by itself.
     void stop_here() noexcept EVENFLOW_REALTIME { halt(); }
 
@@ -269,6 +297,8 @@ private:
     void apply(const Command& command, const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
     // Starts where the clock source is, if that plays, or else from the position.
     void start_playing(const IncomingClock* clock) noexcept EVENFLOW_REALTIME;
+    // The same after the count-in.
+    void begin_playing() noexcept EVENFLOW_REALTIME;
     void halt() noexcept EVENFLOW_REALTIME;
     void jump() noexcept EVENFLOW_REALTIME;
     // From `position`, with its ticks yet to sound.
@@ -294,6 +324,9 @@ private:
     }
     // Plays from the position, at `rate_`.
     [[nodiscard]] TransportBlock advance(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
+    // Counts on for so many frames, if it does.
+    [[nodiscard]] std::optional<TransportBlock::CountIn> count(std::uint32_t frames) noexcept
+        EVENFLOW_REALTIME;
     // The range that will bring it back, from `first_tick` on.
     [[nodiscard]] std::optional<LoopRange> loop_from(Tick first_tick) const noexcept
         EVENFLOW_REALTIME;
@@ -328,6 +361,7 @@ private:
     std::atomic<std::int32_t> published_tempo_{Tempo{}.hundredths_of_bpm()};
     std::atomic<std::int32_t> published_signature_{packed(TimeSignature{})};
     std::atomic<Tick> published_origin_{0};
+    std::atomic<int> published_count_in_{0};
     std::atomic<std::int64_t> published_bars_{0};
     static_assert(std::atomic<Tick>::is_always_lock_free);
     static_assert(std::atomic<std::int32_t>::is_always_lock_free);
@@ -361,6 +395,15 @@ private:
     TransportBlock::Events events_;
     // A launch waits for the clock source to play.
     bool launch_waits_ = false;
+    // How many bars there would be to count in, and the count-in there is.
+    int count_in_bars_ = 0;
+    struct CountIn {
+        int bars = 0;
+        Tick length = 0; // 0 until its first block, which knows the bars
+        TickPosition at{};
+        Tick next_tick = 0;
+    };
+    std::optional<CountIn> count_in_{};
     bool stops_at_once_ = false;
     // Playing in time with the clock source, `apart_` ticks, a whole number of
     // clocks, ahead of where it is: not 0 only if it did not start the transport.

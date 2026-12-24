@@ -297,3 +297,64 @@ TEST_CASE("Sound and notes are recorded together, and are one undo step",
     CHECK(rig.clips().empty());
     CHECK(rig.bench.clips(voice).empty());
 }
+
+TEST_CASE("Notes played while it is counted in lie before the clip, or on its start",
+          "[app][REC-20][REC-24]")
+{
+    Notes rig;
+    rig.bench.record().set_count_in(1);
+    rig.bench.record().toggle();
+    rig.bench.started = rig.bench.device->frames_run();
+    REQUIRE(rig.bench.engine.transport().locate(4 * beat));
+    REQUIRE(rig.bench.engine.transport().play());
+    // In beats of the count-in, whose fourth ends where the clip begins.
+    rig.note(1.0, 1.5, 48);
+    rig.note(3.9, 5.0, 60); // 50 ms early: meant for the start
+    rig.note(5.0, 6.0, 62);
+    rig.bench.run(8 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const TimelineClip& clip = rig.clips().front();
+    CHECK(clip.position == 4 * beat);
+    CHECK(near(clip.clip.midi()->start, 3 * beat)); // as long as what was played before
+    const std::vector<MidiNote> notes = in_song(clip);
+    REQUIRE(notes.size() == 3);
+    CHECK(near(notes[0].start, beat));
+    CHECK(notes[0].pitch == 48);
+    CHECK(notes[1].start == 4 * beat);
+    CHECK(notes[1].pitch == 60);
+    CHECK(near(notes[2].start, 5 * beat));
+}
+
+TEST_CASE("Notes played before the range alone leave what is there", "[app][REC-20][REC-21]")
+{
+    Notes rig;
+    (void)rig.clip(0, 12, 40);
+    (void)rig.bench.session->editor().edit("Range", [&] {
+        rig.project().set_loop_range({.start = 4 * beat, .end = 8 * beat});
+    });
+    rig.bench.run(256);
+    rig.bench.record().set_punches(true);
+    rig.bench.record().toggle();
+    rig.bench.started = rig.bench.device->frames_run();
+    REQUIRE(rig.bench.engine.transport().play());
+    rig.note(1.0, 1.5, 60);
+    const bool inside = GENERATE(false, true);
+    if (inside) {
+        rig.note(5.0, 6.0, 62);
+    }
+    rig.note(9.0, 9.5, 64);
+    rig.bench.run(11 * beat_frames);
+    (void)rig.bench.stop();
+    if (!inside) {
+        CHECK(rig.clips().size() == 1);
+        return;
+    }
+    REQUIRE(rig.clips().size() == 3);
+    CHECK(rig.clips()[1].position == 4 * beat);
+    CHECK(rig.clips()[2].position == 8 * beat);
+    const std::vector<MidiNote> notes = in_song(rig.clips()[1]);
+    REQUIRE(notes.size() == 2);
+    CHECK(near(notes[0].start, beat));
+    CHECK(near(notes[1].start, 5 * beat));
+}

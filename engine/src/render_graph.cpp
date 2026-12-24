@@ -1814,8 +1814,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
       project_quantization_(project.launch_quantization())
 {
     song_ = project.tempo_map();
+    range_ = project.loop_range();
     if (project.loops()) {
-        loop_ = project.loop_range();
+        loop_ = range_;
     }
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id,

@@ -41,9 +41,11 @@ struct SoundTake {
     std::atomic<bool> done{false};
 
     // ---- The audio thread's --------------------------------------------------------
-    enum class State : std::uint8_t { waits, records, leaves };
+    // `nears`: what comes in goes into the file already, before what is recorded (REC-20).
+    enum class State : std::uint8_t { waits, nears, records, leaves };
     State state = State::waits;
     bool over = false;
+    std::uint64_t begins_at = 0; // the device's frame on which the file begins
     std::uint64_t ends_at = 0; // while it leaves: the device's frame
     // What other tracks brought in this block, and in those before: it goes into the file as
     // much later as what comes from the device does, so that one place of the file is one

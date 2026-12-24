@@ -277,6 +277,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                             ? current->loop()
                             : std::nullopt);
     transport_.set_song(current != nullptr ? &current->song() : nullptr);
+    transport_.set_count_in(records() && any_armed() ? count_in_.load(std::memory_order_relaxed)
+                                                     : 0);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
 
@@ -327,9 +329,22 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     };
     // More than there can be, but for Scenes of a few samples, which are late then.
     constexpr int max_turns = 8;
+    if (Transport::count_in_ends(transport)) {
+        transport = transport_.end_count_in(transport);
+        if (transport.frames() > 0) {
+            render();
+        }
+        transport = transport_.process_rest(block.frames - from);
+        if (current != nullptr) {
+            for (TrackNode& track : current->tracks()) {
+                track.playing.player.follow_transport(transport);
+            }
+        }
+        scenes_->follow(transport, scenes);
+    }
     for (int n = 0; n < max_turns;) {
         const std::optional<ScenePlayer::Turn> turn = scenes_->turn_in(transport, scenes);
-        const std::optional<Tick> change = transport_.next_change(transport);
+        const std::optional<Tick> change = next_change(transport);
         // Where the loop range ends it goes on at its start (TR-19), whose tick sounds in
         // place of the end's.
         if (const auto& loop = transport.loop();
@@ -410,6 +425,37 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     render();
     preparing_.left -= block.frames;
     go_on_clearing();
+}
+
+bool Engine::any_armed() const noexcept EVENFLOW_REALTIME
+{
+    RenderGraph* const graph = graphs_.playing();
+    return graph != nullptr
+           && std::ranges::any_of(graph->tracks(), [](const TrackNode& track) {
+                  return track.armed.load(std::memory_order_relaxed);
+              });
+}
+
+const LoopRange* Engine::punch_range() const noexcept EVENFLOW_REALTIME
+{
+    const RenderGraph* const graph = graphs_.playing();
+    return graph != nullptr && records() && punches_.load(std::memory_order_relaxed)
+               ? &graph->range()
+               : nullptr;
+}
+
+std::optional<Tick> Engine::next_change(const TransportBlock& block) const noexcept
+    EVENFLOW_REALTIME
+{
+    std::optional<Tick> next = transport_.next_change(block);
+    if (const LoopRange* const range = punch_range(); range != nullptr && block.playing()) {
+        for (const Tick edge : {range->start, range->end}) {
+            if (edge > block.first_tick() && edge < block.end_tick() && (!next || edge < *next)) {
+                next = edge;
+            }
+        }
+    }
+    return next;
 }
 
 bool Engine::jump_is_ready() noexcept EVENFLOW_REALTIME
@@ -630,7 +676,8 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             track.playing.player.begin_block(transport, track.all_clips());
         }
         record(transport);
-        const bool rest = records_from_.has_value() && !adds_notes_.load(std::memory_order_relaxed);
+        const bool rest =
+            records_from_.has_value() && !outside_ && !adds_notes_.load(std::memory_order_relaxed);
         for (TrackNode& track : current->tracks()) {
             // What is on its Timeline makes room for what is recorded there (REC-15).
             track.block.clips_rest =
@@ -1602,6 +1649,7 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     if (records_from_ && (wanted != records_for_ || !block.playing())) {
         tell({.kind = Kind::ends, .tick = *records_from_, .frame = records_from_frame_});
         records_from_.reset();
+        outside_ = false;
         leave_sounds(records_from_frame_);
         recording_now_.store(false, std::memory_order_release);
         if (wanted == records_for_) {
@@ -1609,24 +1657,65 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
             return;
         }
     }
-    if (wanted == 0 || !block.playing()) {
+    if (wanted == 0) {
+        nears_from_.reset();
+        ahead_from_.reset();
         return;
     }
     if (records_for_ != wanted) {
         records_for_ = wanted;
         recorded_all_ = true;
     }
+    if (!block.playing()) {
+        nears_from_.reset();
+        come_nearer(block.count_in().has_value());
+        return;
+    }
     const Tick first = block.first_tick();
-    const bool anew = records_from_ != first;
+    if (const LoopRange* const range = punch_range();
+        range != nullptr && (first < range->start || first >= range->end)) {
+        if (records_from_ && !outside_) {
+            tell({.kind = Kind::breaks, .tick = *records_from_, .frame = records_from_frame_});
+            leave_sounds(records_from_frame_);
+            outside_ = true;
+            recording_now_.store(false, std::memory_order_release);
+        }
+        const bool near = first < range->start
+                          && block.along().samples_until(block.start(), range->start)
+                                 <= std::int64_t{seconds_ahead} * block.rate().sample_rate();
+        if (near) {
+            const bool begins = nears_from_ != first;
+            if (begins) {
+                tell({.kind = Kind::nears,
+                      .tick = first,
+                      .tempo = block.rate().tempo(),
+                      .frame = frame_of(block, first)});
+            }
+            tell_places(block, goes_otherwise(block, begins));
+            nears_from_ = block.end_tick();
+        } else {
+            nears_from_.reset();
+        }
+        come_nearer(near);
+        return;
+    }
+    const bool anew = outside_ || records_from_ != first;
     if (anew) {
-        if (records_from_) {
+        if (records_from_ && !outside_) {
             tell({.kind = Kind::breaks, .tick = *records_from_, .frame = records_from_frame_});
         }
+        // From standing after a count-in, or straight on.
+        const bool ahead = ahead_from_ && (!nears_from_ || nears_from_ == first);
         tell({.kind = Kind::begins,
               .tick = first,
               .tempo = block.rate().tempo(),
-              .frame = frame_of(block, first)});
+              .frame = frame_of(block, first),
+              .file_frame = ahead ? *ahead_from_ : 0,
+              .ahead = ahead});
+        outside_ = false;
     }
+    nears_from_.reset();
+    ahead_from_.reset();
     for (const TrackNode& track : graphs_.playing()->tracks()) {
         track.playing.player.record(block, track.all_clips(), track.id, anew,
                                     [this](const RecordedEvent& event) noexcept
@@ -1673,20 +1762,68 @@ void Engine::leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME
     }
 }
 
+void Engine::come_nearer(bool nears) noexcept EVENFLOW_REALTIME
+{
+    using State = SoundTake::State;
+    if (!nears) {
+        ahead_from_.reset();
+    } else if (!ahead_from_) {
+        ahead_from_ = device_frame_ + part_from_;
+    }
+    for (TrackNode& track : graphs_.playing()->tracks()) {
+        track.block.notes_recorded = false;
+    }
+    for (SoundTake* const take : sounds_->active()) {
+        if (nears && take->state == State::waits) {
+            take->state = State::nears;
+            take->begins_at = device_frame_;
+        } else if (!nears && take->state == State::nears) {
+            // It came to nothing: there is to be another.
+            take->state = State::leaves;
+            take->ends_at = device_frame_;
+        }
+    }
+}
+
+bool Engine::goes_otherwise(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME
+{
+    const double speed = block.rate().ticks_per_sample();
+    const bool same = speed == std::exchange(recorded_speed_, speed);
+    const bool was_steady = std::exchange(recorded_steady_, anew || same);
+    // In a ramp every block has a tempo of its own: there the beats do (REC-14).
+    return !anew && same != was_steady;
+}
+
+void Engine::tell_places(const TransportBlock& block, bool here) noexcept EVENFLOW_REALTIME
+{
+    const auto tell_place = [&](Tick tick) noexcept EVENFLOW_REALTIME {
+        tell({.kind = RecordedEvent::Kind::passes,
+              .tick = tick,
+              .tempo = block.rate().tempo(),
+              .frame = frame_of(block, tick)});
+    };
+    if (here) {
+        tell_place(block.first_tick());
+    }
+    constexpr Tick beat = ticks_per_quarter_note;
+    for (Tick next = (block.first_tick() + beat - 1) / beat * beat; next < block.end_tick();
+         next += beat) {
+        tell_place(next);
+    }
+}
+
 void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME
 {
     using Kind = RecordedEvent::Kind;
     using State = SoundTake::State;
     const Tick first = block.first_tick();
-    const double speed = block.rate().ticks_per_sample();
-    const bool same = speed == std::exchange(recorded_speed_, speed);
-    const bool was_steady = std::exchange(recorded_steady_, anew || same);
-    // In a ramp every block has a tempo of its own: there the beats do (REC-14).
-    bool passes = !anew && same != was_steady;
+    bool passes = goes_otherwise(block, anew);
     bool any = false;
     for (SoundTake* const take : sounds_->active()) {
         const bool stops = take->stop.load(std::memory_order_acquire);
-        if (take->state == State::waits && !stops) {
+        if ((take->state == State::waits || take->state == State::nears) && !stops) {
+            const bool ahead = take->state == State::nears;
+            take->begins_at = ahead ? take->begins_at : device_frame_;
             take->state = State::records;
             passes = passes || !anew;
             tell({.kind = Kind::sound_begins,
@@ -1694,7 +1831,8 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
                   .track = take->track,
                   .frame = frame_of(block, first),
                   .take = take->number,
-                  .file_frame = device_frame_});
+                  .file_frame = take->begins_at,
+                  .ahead = ahead});
         } else if (take->state == State::records && stops) {
             passes = passes || !anew;
             tell({.kind = Kind::sound_ends,
@@ -1723,23 +1861,11 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
     if (!any && !passes) {
         return;
     }
-    if (passes) {
-        tell({.kind = Kind::passes,
-              .tick = first,
-              .tempo = block.rate().tempo(),
-              .frame = frame_of(block, first)});
-    }
     if (device_lost_some_ && part_from_ == 0) {
         tell({.kind = Kind::gap, .tick = first, .frame = frame_of(block, first),
               .lost = device_lost_});
     }
-    constexpr Tick beat = ticks_per_quarter_note;
-    for (Tick next = (first + beat - 1) / beat * beat; next < block.end_tick(); next += beat) {
-        tell({.kind = Kind::passes,
-              .tick = next,
-              .tempo = block.rate().tempo(),
-              .frame = frame_of(block, next)});
-    }
+    tell_places(block, passes);
 }
 
 void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
@@ -1782,9 +1908,12 @@ void Engine::close_recording() noexcept EVENFLOW_REALTIME
               .frame = records_from_frame_,
               .device_gone = true});
         records_from_.reset();
+        outside_ = false;
         recording_now_.store(false, std::memory_order_release);
         record_requested_.store(0, std::memory_order_release);
     }
+    nears_from_.reset();
+    ahead_from_.reset();
     sounds_->end_all();
 }
 
@@ -2133,7 +2262,7 @@ void Engine::apply_hands(const TransportBlock& block) noexcept EVENFLOW_REALTIME
     const auto glide = static_cast<std::size_t>(release_seconds * static_cast<double>(device_rate_));
     while (const auto move = hands_.try_pop()) {
         const HeldControl& control = move->control;
-        if (records_from_) {
+        if (records_from_ && !outside_) {
             tell({.kind = move->holds ? RecordedEvent::Kind::moves : RecordedEvent::Kind::lets_go,
                   .tick = block.first_tick(),
                   .destination = control.destination,

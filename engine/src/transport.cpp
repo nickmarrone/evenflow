@@ -80,6 +80,7 @@ TransportState Transport::state() const noexcept
         .clock_lost = published_clock_lost_.load(std::memory_order_relaxed),
         .tempo_held = held_tempo_.load(std::memory_order_relaxed) != 0,
         .time_signature_held = held_signature_.load(std::memory_order_relaxed) != 0,
+        .count_in = published_count_in_.load(std::memory_order_relaxed),
     };
 }
 
@@ -95,6 +96,7 @@ void Transport::prepare(std::uint32_t sample_rate) noexcept
     // Another device brings another clock.
     in_time_ = false;
     launch_waits_ = false;
+    count_in_.reset();
     clock_lost_ = false;
     tempo_ = rate_.tempo();
     publish(tempo_);
@@ -120,6 +122,10 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     if (std::exchange(jumps_now_, false) && jump_to_ == ready) {
         jump(); // or it is another one by now
     }
+    if (clock != nullptr && count_in_) {
+        count_in_.reset(); // now the clock says when the music starts
+        start_playing(clock);
+    }
     if (clock != nullptr) {
         obey(*clock);
     }
@@ -136,7 +142,7 @@ TransportBlock Transport::process(std::uint32_t frames, const IncomingClock* clo
     rate_ = TickRate(rate_.sample_rate(), keep_in_time(clock, tempo_, frames));
 
     events_.starts = playing_ && starts_;
-    events_.launches_wait = launch_waits_;
+    events_.launches_wait = launch_waits_ || count_in_;
     return advance(frames);
 }
 
@@ -183,9 +189,49 @@ TransportBlock Transport::advance(std::uint32_t frames) noexcept EVENFLOW_REALTI
         position_ = rate_.advance(start, frames);
         starts_ = false;
     }
+    const std::optional<TransportBlock::CountIn> counted = count(frames);
     publish(tempo_);
     return TransportBlock(playing_, start, rate_, frames, first_tick, next_tick_, events_, meter_,
-                          loop_from(first_tick), tempo_of_song() ? song_ : nullptr);
+                          loop_from(first_tick), tempo_of_song() ? song_ : nullptr, counted);
+}
+
+std::optional<TransportBlock::CountIn> Transport::count(std::uint32_t frames) noexcept
+    EVENFLOW_REALTIME
+{
+    if (!count_in_ || frames == 0) {
+        return std::nullopt;
+    }
+    CountIn& counts = *count_in_;
+    if (counts.length == 0) {
+        counts.length = counts.bars * meter_.signature.ticks_per_bar();
+    }
+    const TransportBlock::CountIn part{
+        .start = counts.at,
+        .first_tick = counts.next_tick,
+        .end_tick = std::min(rate_.advance(counts.at, frames - 1).tick + 1, counts.length),
+        .length = counts.length};
+    counts.next_tick = part.end_tick;
+    counts.at = rate_.advance(counts.at, frames);
+    return part;
+}
+
+bool Transport::count_in_ends(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    const std::optional<TransportBlock::CountIn>& part = block.count_in();
+    return part && block.rate().samples_until(part->start, part->length) < block.frames();
+}
+
+TransportBlock Transport::end_count_in(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    const TransportBlock::CountIn part = *block.count_in();
+    const auto frames =
+        static_cast<std::uint32_t>(block.rate().samples_until(part.start, part.length));
+    const TransportBlock first(false, block.start(), rate_, frames, block.first_tick(),
+                               block.end_tick(), events_, meter_, {}, nullptr, part);
+    count_in_.reset();
+    begin_playing();
+    events_ = {.starts = true};
+    return first;
 }
 
 std::optional<LoopRange> Transport::loop_from(Tick first_tick) const noexcept EVENFLOW_REALTIME
@@ -315,7 +361,7 @@ void Transport::apply(const Command& command, const IncomingClock* clock) noexce
         break;
     case Command::Kind::stop:
         launch_waits_ = false;
-        if (playing_) {
+        if (playing_ || count_in_) {
             halt();
         } else {
             const bool there =
@@ -338,14 +384,14 @@ void Transport::apply(const Command& command, const IncomingClock* clock) noexce
 void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REALTIME
 {
     launch_waits_ = false;
-    if (playing_) {
+    if (playing_ || count_in_) {
         return;
     }
-    playing_ = true;
-    starts_ = true;
-    in_time_ = false;
-    home_ = position_;
-    came_from_ = next_tick_;
+    if (clock == nullptr && count_in_bars_ > 0) {
+        count_in_ = CountIn{.bars = count_in_bars_};
+        return;
+    }
+    begin_playing();
     if (clock == nullptr || !clock->running()) {
         return;
     }
@@ -362,8 +408,18 @@ void Transport::start_playing(const IncomingClock* clock) noexcept EVENFLOW_REAL
     }
 }
 
+void Transport::begin_playing() noexcept EVENFLOW_REALTIME
+{
+    playing_ = true;
+    starts_ = true;
+    in_time_ = false;
+    home_ = position_;
+    came_from_ = next_tick_;
+}
+
 void Transport::halt() noexcept EVENFLOW_REALTIME
 {
+    count_in_.reset();
     events_.halts = events_.halts || playing_;
     playing_ = false;
     if (jump_to_) {
@@ -478,6 +534,10 @@ void Transport::publish(Tempo tempo) noexcept EVENFLOW_REALTIME
 {
     published_playing_.store(playing_, std::memory_order_relaxed);
     published_clock_lost_.store(clock_lost_, std::memory_order_relaxed);
+    const Tick bar = meter_.signature.ticks_per_bar();
+    const Tick left = count_in_ ? count_in_->length - count_in_->at.tick : 0;
+    published_count_in_.store(static_cast<int>((std::max<Tick>(left, 0) + bar - 1) / bar),
+                              std::memory_order_relaxed);
     published_tick_.store(std::max<Tick>(position_.tick, 0), std::memory_order_relaxed);
     published_tempo_.store(tempo.hundredths_of_bpm(), std::memory_order_relaxed);
     published_signature_.store(packed(meter_.signature), std::memory_order_relaxed);

@@ -96,10 +96,13 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
 {
     for (SoundTake* const each : active_) {
         SoundTake& take = *each;
-        if (take.state == SoundTake::State::waits) {
-            if (take.stop.load(std::memory_order_acquire)) {
-                end(take);
-            }
+        const bool waits = take.state == SoundTake::State::waits;
+        if ((waits || take.state == SoundTake::State::nears)
+            && take.stop.load(std::memory_order_acquire)) {
+            end(take);
+            continue;
+        }
+        if (waits) {
             continue;
         }
         const bool leaves = take.state == SoundTake::State::leaves;

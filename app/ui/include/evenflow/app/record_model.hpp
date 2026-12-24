@@ -40,15 +40,12 @@ class RecordModel {
 public:
     enum class State : std::uint8_t {
         off,
-        waits,   // for the transport to run
+        waits,   // for the transport to run, or to come into the range that is recorded
         records,
     };
     using Surroundings = std::function<engine::DestinationSurroundings()>;
 
-    RecordModel(ProjectEditor& editor, engine::Engine& engine)
-        : editor_(editor), engine_(engine)
-    {
-    }
+    RecordModel(ProjectEditor& editor, engine::Engine& engine);
     // What is recorded still is given up: finish() keeps it.
     ~RecordModel();
     RecordModel(const RecordModel&) = delete;
@@ -67,9 +64,13 @@ public:
     // played to it; 0 without one.
     using OutputLatencySource = std::function<std::uint64_t()>;
     void set_output_latency(OutputLatencySource source) { output_latency_ = std::move(source); }
-    // Whether notes are added to the clips there are (REC-25), from the next recording on.
-    void set_adds_notes(bool adds) noexcept { adds_notes_ = adds; }
-    [[nodiscard]] bool adds_notes() const noexcept { return adds_notes_; }
+    // The Project's settings of it, which are no undo step (PRJ-48): how many bars are counted
+    // in (REC-19), whether only the loop range is recorded (REC-21), which Lock holds back, and
+    // whether notes are added to the clips there are (REC-25), from the next recording on.
+    [[nodiscard]] const engine::RecordSettings& settings() const;
+    void set_count_in(int bars);
+    void set_punches(bool on);
+    void set_adds_notes(bool adds);
     // That of the clips it makes (AUD-31).
     void set_default_stretch_mode(engine::StretchMode mode) noexcept { stretch_mode_ = mode; }
     // Where the sounds are written, for a test. It must outlive this.
@@ -95,11 +96,12 @@ public:
         engine::TrackId track{};
         engine::Tick from = 0;
         engine::Tick until = 0;
+        engine::Tick before = 0; // so long before `from` the sound begins
         bool midi = false;
         bool adds = false; // to what there is, which stays (REC-25)
         std::vector<engine::MidiNote> notes{}; // from `from` on
         std::shared_ptr<const engine::SoundPeaks> sound{};
-        std::optional<engine::AnchorMap> map{}; // from `from` on, into the frames of the sound
+        std::optional<engine::AnchorMap> map{}; // from there on, into the frames of the sound
         std::vector<engine::Tick> gaps{};       // in the song
         // The lowest and highest sample in each of `columns` spans of `ticks`, from the place
         // `from_tick` of the song on.
@@ -158,6 +160,7 @@ private:
         std::vector<std::uint32_t> hardware{};
         std::uint32_t channels = 0;
         bool over = false;
+        bool ended = false; // and all that the engine told of it has been taken
         std::future<std::shared_ptr<const engine::AudioData>> reading{};
         std::shared_ptr<const engine::AudioData> audio{};
     };
@@ -177,6 +180,10 @@ private:
     void follow_armed();
     void begin_take(engine::TrackId track);
     void drop_takes();
+    // The files of sounds that began before what was to be recorded, which then was not.
+    void remove_dropped();
+    void change(const engine::RecordSettings& settings);
+    void use(const engine::RecordSettings& settings) noexcept;
     void hear(const engine::RecordedEvent& event);
     void take_peaks();
     void look_at_disk();
@@ -205,7 +212,6 @@ private:
     Surroundings around_;
     RoundTripSource round_trip_;
     OutputLatencySource output_latency_;
-    bool adds_notes_ = false;
     // What armed MIDI Tracks took lately: a key may be held since before a recording.
     std::deque<engine::RecordedEvent> lately_;
     engine::StretchMode stretch_mode_ = engine::StretchMode::high_quality;
@@ -223,6 +229,7 @@ private:
     std::map<engine::TrackId, Keys> keys_; // of the MIDI Tracks
     std::optional<engine::Recording> recording_;
     std::vector<Take> takes_; // of that one
+    std::vector<std::shared_ptr<engine::RecordedSound>> dropped_; // whose files are to go
     std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed
     std::deque<Closing> closing_; // in the order they were recorded
     // It is switched off, and the engine is to say up to where it goes: the polls since then.
