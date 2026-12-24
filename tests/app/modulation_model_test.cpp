@@ -1269,7 +1269,7 @@ TEST_CASE("Only a mapping that has a strength can have it mapped", "[app][MOD-7]
     REQUIRE(rig.modulation.set_mode(amount, ModulationMode::range).empty());
     rig.modulation.start_mapping(lfo);
     CHECK(rig.modulation.click_amount(amount)
-          == "That mapping is a Range mapping: it has a range, not a strength.");
+          == "That mapping is no Offset: it has no strength.");
     CHECK_FALSE(rig.modulation.mapping());
 
     REQUIRE(rig.modulation.remove_amount(amount).empty());

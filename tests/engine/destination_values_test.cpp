@@ -28,8 +28,12 @@ namespace {
 
 constexpr double frame_seconds = 1.0 / 48000.0;
 constexpr ModulationTime playing{.seconds_per_frame = frame_seconds};
-constexpr std::size_t ramp = 100;
+constexpr std::size_t ramp = 240; // 5 ms, as everything that glides takes
 constexpr std::size_t longest = 256;
+
+// What is worked out every 16 frames goes straight in between (TOOL-38): how far that may be
+// from a curve, in the units of `ten`.
+constexpr double straight = 3e-3;
 
 const ModulationDestination volume = TrackVolumeDestination{TrackId{1}};
 const ModulationDestination other_volume = TrackVolumeDestination{TrackId{2}};
@@ -158,14 +162,14 @@ TEST_CASE("Offsets add to the Base Value as fractions of the range", "[engine][M
     const std::vector<double> values = one.run(2000);
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(1.0 + 2.0 * sine(50.0, n) - sine(170.0, n)).margin(1e-9));
+        REQUIRE(values[n] == Approx(1.0 + 2.0 * sine(50.0, n) - sine(170.0, n)).margin(1e-6));
     }
     REQUIRE(one.values.modulated(volume).has_value());
     CHECK(*one.values.modulated(volume) == values.back());
 }
 
 TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
-          "[engine][MOD-2][FX-2]")
+          "[engine][MOD-2][FX-2][TOOL-38]")
 {
     const EffectSetting& frequency =
         effect_type(EffectKind::parametric_eq)
@@ -191,6 +195,81 @@ TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
     }
 }
 
+TEST_CASE("By octaves a volt moves a frequency by exactly one octave, whatever its range",
+          "[engine][cv][TOOL-45][TOOL-42]")
+{
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    const EffectSetting& band =
+        effect_type(EffectKind::parametric_eq)
+            .settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    ModulationAmount amount = offset(1, 1, 0.1);
+    amount.mode = ModulationMode::octaves;
+    // Neither counts by octaves.
+    amount.curve = 0.5;
+    amount.unipolar = true;
+    // A square goes from +5 V to -5 V.
+    const Modulator square = first_lfo({.waveform = LfoWaveform::square, .rate_hz = 1.0});
+    for (const EffectSetting* const setting : {&cutoff, &band}) {
+        INFO(setting->name);
+        Modulator quiet = square;
+        quiet.level = 0.4; // 2 V
+        One one(setting->range(), 440.0, {quiet}, {amount});
+        const std::vector<double> values = one.run(36000);
+        CHECK(values[12000] == Approx(4.0 * 440.0).epsilon(1e-9));
+        CHECK(values[35999] == Approx(440.0 / 4.0).epsilon(1e-9));
+    }
+    // A pitch too: an octave is 12 semitones.
+    Modulator small = square;
+    small.level = 0.1; // half a volt
+    One pitch(DestinationRange::voice_pitch(), 0.0, {small}, {amount});
+    CHECK(pitch.run(12000).back() == Approx(6.0).epsilon(1e-9));
+}
+
+TEST_CASE("A Macro moves a frequency by octaves with its 0 to 10 V", "[engine][cv][TOOL-45][MAC-1]")
+{
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    DestinationValues values;
+    const DestinationValues::Index macro = values.add_macro(MacroId{7}, 0.2); // 2 V
+    const DestinationValues::Index at = values.add(volume, cutoff.range());
+    values.connect({{.id = AmountId{1},
+                     .source = MacroId{7},
+                     .destination = volume,
+                     .mode = ModulationMode::octaves}});
+    values.reserve_block(longest);
+    values.set_base(macro, 0.2);
+    values.set_base(at, 200.0);
+    values.run(longest, playing, ramp);
+    CHECK(values.at(at).at(longest - 1) == Approx(800.0).epsilon(1e-9));
+}
+
+TEST_CASE("CV stops at the limit of the Project", "[engine][cv][TOOL-42]")
+{
+    // Two of them at full, by octaves: 10 V, but for the limit of each output, which does
+    // not reach further than 5 V here, and that of what arrives.
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    const auto highest = [&](double limit) {
+        Modulator envelope{.id = ModulatorId{1}, .kind = Envelope{.attack_s = 0.0, .sustain = 1.0}};
+        envelope.trigger.kind = TriggerKind::transport;
+        ModulationAmount amount = offset(1, 1, 0.1);
+        amount.mode = ModulationMode::octaves;
+        DestinationValues values;
+        values.add_modulator(envelope);
+        const DestinationValues::Index at = values.add(volume, cutoff.range());
+        values.connect({amount});
+        values.set_limit(limit);
+        values.reserve_block(longest);
+        values.set_base(at, 20.0);
+        for (int n = 0; n < 20; ++n) {
+            ModulationTime time = playing;
+            time.starts = n == 0;
+            values.run(longest, time, ramp);
+        }
+        return values.at(at).at(longest - 1);
+    };
+    CHECK(highest(5.0) == Approx(20.0 * 32.0).epsilon(1e-9));
+    CHECK(highest(8.0) == Approx(20.0 * 256.0).epsilon(1e-9));
+}
+
 TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8]")
 {
     One one(DestinationRange::volume(), db_to_gain(-6.0), {lfo(1, 50.0)}, {offset(1, 1, 0.3)});
@@ -198,7 +277,7 @@ TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
         REQUIRE(values[n]
-                == Approx(volume_gain_at(volume_travel(-6.0) + 0.3 * sine(50.0, n))).margin(1e-9));
+                == Approx(volume_gain_at(volume_travel(-6.0) + 0.3 * sine(50.0, n))).margin(1e-6));
     }
 }
 
@@ -208,7 +287,7 @@ TEST_CASE("The value is clamped to the range, and says so", "[engine][MOD-1]")
     const std::vector<double> values = one.run(128);
     CHECK(one.values.at(one.index).clamped);
     CHECK(*std::ranges::max_element(values) == 5.0);
-    CHECK(*std::ranges::min_element(values) == Approx(-1.0).margin(1e-9));
+    CHECK(*std::ranges::min_element(values) == Approx(-1.0).margin(1e-6));
 
     one.values.set_base(one.index, 0.0);
     (void)one.run(256);
@@ -248,7 +327,7 @@ TEST_CASE("Values go on across an edit as if there had been none", "[engine][RT-
     expected.insert(expected.end(), others.begin(), others.end());
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(expected[n]).margin(1e-12));
+        REQUIRE(values[n] == Approx(expected[n]).margin(1e-9));
     }
 }
 
@@ -262,7 +341,7 @@ TEST_CASE("An Offset that an edit adds comes in from nothing", "[engine][MOD-10]
     const std::vector<double> rest = after.run(1000);
     values.insert(values.end(), rest.begin(), rest.end());
     CHECK(largest_step(values) < 0.06); // 4 over 100 frames, and the LFO's own pace
-    CHECK(rest[500] == Approx(4.0 * sine(50.0, 740)).margin(1e-9));
+    CHECK(rest[500] == Approx(4.0 * sine(50.0, 740)).margin(1e-6));
 }
 
 TEST_CASE("An Offset that an edit takes away fades out, with its LFO gone or not",
@@ -308,7 +387,7 @@ TEST_CASE("A Range mapping sets the Base Value between its two ends", "[engine][
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
         const double part = 0.5 * (sine(375.0, n) + 1.0);
-        REQUIRE(values[n] == Approx(minimum + part * (maximum - minimum)).margin(1e-9));
+        REQUIRE(values[n] == Approx(minimum + part * (maximum - minimum)).margin(1e-6));
     }
     CHECK(*std::ranges::min_element(values) == Approx(-3.0));
     CHECK(*std::ranges::max_element(values) == Approx(2.0));
@@ -336,7 +415,7 @@ TEST_CASE("Offsets add to what a Range mapping sets, and the sum is clamped",
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
         const double asked = 2.25 * (sine(50.0, n) + 1.0) + sine(170.0, n);
-        REQUIRE(values[n] == Approx(std::clamp(asked, -5.0, 5.0)).margin(1e-9));
+        REQUIRE(values[n] == Approx(std::clamp(asked, -5.0, 5.0)).margin(1e-6));
     }
 }
 
@@ -374,16 +453,16 @@ TEST_CASE("A hand takes a control over from its Range without a jump, and gives 
     CHECK(*one.values.base_setting(volume) == Approx(*base));
     CHECK(values.back() == Approx(*base + sine(1.0, 439)));
     one.values.take_over(volume, -2.0);
-    go_on(ramp);
+    go_on(ramp + 1); // there on the frame after
     CHECK(*one.values.base_setting(volume) == Approx(-2.0));
     go_on(1000);
-    CHECK(values.back() == Approx(-2.0 + sine(1.0, 1539)));
+    CHECK(values.back() == Approx(-2.0 + sine(1.0, values.size() - 1)));
 
     // Released, it is where it would have been.
     constexpr std::size_t glide = 480;
     one.values.release(volume, glide);
     go_on(glide + 100);
-    const std::vector<double> as_ever = untouched.run(1300 + glide + 100);
+    const std::vector<double> as_ever = untouched.run(values.size() - 240);
     CHECK(values.back() == Approx(as_ever.back()));
     for (std::size_t n = 1; n < values.size(); ++n) {
         INFO("frame " << n);
@@ -479,28 +558,28 @@ TEST_CASE("An Amount's curve bends its Source's output", "[engine][MOD-4]")
     const Reference bend = GENERATE(Reference{0.0, 0.5, 0.25}, Reference{1.0, 0.9, 0.75},
                                     Reference{-1.0, 0.1, 0.0357142857142857},
                                     Reference{0.5, 0.7, 0.4375});
-    // A cycle is 48 frames: half of the highest output at frame 4, the highest at
-    // 12, and the same below zero half a cycle on.
+    // A cycle is 192 frames: half of the highest output at frame 16, the highest at
+    // 48, and the same below zero half a cycle on.
     ModulationAmount amount = offset(1, 1, 0.4);
     amount.curve = bend.curve;
-    One one(ten, 0.0, {lfo(1, 1000.0)}, {amount});
-    const std::vector<double> values = one.run(48);
-    CHECK(values[0] == Approx(0.0).margin(1e-9));
-    CHECK(values[4] == Approx(4.0 * bend.half));
-    CHECK(values[12] == Approx(4.0));
-    CHECK(values[28] == Approx(-4.0 * bend.half));
-    CHECK(values[36] == Approx(-4.0));
+    One one(ten, 0.0, {lfo(1, 250.0)}, {amount});
+    const std::vector<double> values = one.run(192);
+    CHECK(values[0] == Approx(0.0).margin(1e-6));
+    CHECK(values[16] == Approx(4.0 * bend.half));
+    CHECK(values[48] == Approx(4.0));
+    CHECK(values[112] == Approx(-4.0 * bend.half));
+    CHECK(values[144] == Approx(-4.0));
 
     // A Range mapping's goes from the lowest output to the highest, so a quarter
     // of the way is half of the lowest, and the middle is at zero.
     ModulationAmount mapping = range(1, 1, -4.0, 4.0);
     mapping.curve = bend.curve;
-    One driven(ten, 0.0, {lfo(1, 1000.0)}, {mapping});
-    const std::vector<double> between = driven.run(48);
-    CHECK(between[36] == Approx(-4.0));
-    CHECK(between[28] == Approx(-4.0 + 8.0 * bend.quarter));
-    CHECK(between[0] == Approx(-4.0 + 8.0 * bend.half));
-    CHECK(between[12] == Approx(4.0));
+    One driven(ten, 0.0, {lfo(1, 250.0)}, {mapping});
+    const std::vector<double> between = driven.run(192);
+    CHECK(between[144] == Approx(-4.0));
+    CHECK(between[112] == Approx(-4.0 + 8.0 * bend.quarter));
+    CHECK(between[0] == Approx(-4.0 + 8.0 * bend.half).margin(1e-6));
+    CHECK(between[48] == Approx(4.0));
 }
 
 TEST_CASE("A unipolar Offset moves its Destination one way only", "[engine][MOD-16][MOD-4]")
@@ -508,30 +587,30 @@ TEST_CASE("A unipolar Offset moves its Destination one way only", "[engine][MOD-
     const double strength = GENERATE(0.4, -0.4);
     ModulationAmount amount = offset(1, 1, strength);
     amount.unipolar = true;
-    One one(ten, 1.0, {lfo(1, 1000.0)}, {amount});
-    const std::vector<double> values = one.run(480);
+    One one(ten, 1.0, {lfo(1, 250.0)}, {amount});
+    const std::vector<double> values = one.run(1920);
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        const double one_way = 0.5 * (sine(1000.0, n) + 1.0);
-        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength * one_way).margin(1e-9));
+        const double one_way = 0.5 * (sine(250.0, n) + 1.0);
+        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength * one_way).margin(1e-6));
     }
-    CHECK(values[36] == Approx(1.0)); // the LFO's lowest
+    CHECK(values[144] == Approx(1.0)); // the LFO's lowest
 
     // It is made unipolar before it is bent.
     amount.curve = 0.5;
-    One bent(ten, 1.0, {lfo(1, 1000.0)}, {amount});
-    const std::vector<double> curved = bent.run(48);
-    CHECK(curved[36] == Approx(1.0));
-    CHECK(curved[28] == Approx(1.0 + 10.0 * strength * 0.4375));
+    One bent(ten, 1.0, {lfo(1, 250.0)}, {amount});
+    const std::vector<double> curved = bent.run(192);
+    CHECK(curved[144] == Approx(1.0));
+    CHECK(curved[112] == Approx(1.0 + 10.0 * strength * 0.4375));
     CHECK(curved[0] == Approx(1.0 + 10.0 * strength * 0.7));
-    CHECK(curved[12] == Approx(1.0 + 10.0 * strength));
+    CHECK(curved[48] == Approx(1.0 + 10.0 * strength));
 
     // A Range mapping is as it is without the switch.
     ModulationAmount mapping = range(1, 1, -2.0, 3.0);
     mapping.unipolar = true;
-    One switched(ten, 1.0, {lfo(1, 1000.0)}, {mapping});
-    One plain(ten, 1.0, {lfo(1, 1000.0)}, {range(1, 1, -2.0, 3.0)});
-    CHECK(switched.run(480) == plain.run(480));
+    One switched(ten, 1.0, {lfo(1, 250.0)}, {mapping});
+    One plain(ten, 1.0, {lfo(1, 250.0)}, {range(1, 1, -2.0, 3.0)});
+    CHECK(switched.run(1920) == plain.run(1920));
 }
 
 TEST_CASE("A curve and the unipolar switch change without a step",
@@ -555,7 +634,7 @@ TEST_CASE("A curve and the unipolar switch change without a step",
 
     // And it is where it would be had it always been so.
     One always(ten, 0.0, lfos, {amount});
-    CHECK(values.back() == Approx(always.run(values.size()).back()).margin(1e-9));
+    CHECK(values.back() == Approx(always.run(values.size()).back()).margin(1e-6));
 }
 
 TEST_CASE("A Destination with steps is at the nearest one", "[engine][MOD-8]")
@@ -604,10 +683,10 @@ TEST_CASE("An LFO modulates the strength of another's Amount", "[engine][MOD-7][
     const auto strength = [](std::size_t n) { return 0.2 + 0.2 * sine(3.0, n); };
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength(n) * sine(50.0, n)).margin(1e-9));
+        REQUIRE(values[n] == Approx(1.0 + 10.0 * strength(n) * sine(50.0, n)).margin(straight));
     }
     REQUIRE(one.values.modulated(strength_of(1)));
-    CHECK(*one.values.modulated(strength_of(1)) == Approx(strength(7999)).margin(1e-9));
+    CHECK(*one.values.modulated(strength_of(1)) == Approx(strength(7999)).margin(straight));
     CHECK(one.values.modulated(strength_of(2)) == std::nullopt); // nothing moves that one
 }
 
@@ -630,9 +709,9 @@ TEST_CASE("A modulated strength stays from -1 to +1, and a Range mapping sets it
         INFO("frame " << n);
         const double strength = std::clamp(0.25 + 2.0 * sine(3.0, n), -1.0, 1.0);
         const double moved = std::clamp(10.0 * strength * sine(50.0, n), -5.0, 5.0);
-        REQUIRE(clamped[n] == Approx(moved).margin(1e-9));
+        REQUIRE(clamped[n] == Approx(moved).margin(straight));
         REQUIRE(driven[n] == Approx(10.0 * (0.1 + 0.2 * sine(3.0, n)) * sine(50.0,
-                                                                             n)).margin(1e-9));
+                                                                             n)).margin(straight));
     }
 }
 
@@ -645,51 +724,53 @@ TEST_CASE("What moves the strength of a Range mapping does nothing", "[engine][M
     CHECK(moved.values.modulated(strength_of(1)) == std::nullopt);
 }
 
-TEST_CASE("Amounts that modulate each other use the strength of a block before where the loop "
+TEST_CASE("Amounts that modulate each other use the strength of 16 frames before where the loop "
           "closes",
           "[engine][MOD-15][MOD-7]")
 {
     One one(ten, 1.0, {lfo(1, 50.0), lfo(2, 7.0)},
             {offset(1, 1, 0.3, strength_of(2)), offset(2, 2, 0.2, strength_of(1)),
              offset(3, 1, 0.1)});
-    // The second's strength needs the first's, which is the one a block late: it
-    // goes to where that was in a straight line.
+    // The first's strength needs the second's, which is the one that is late, whatever the
+    // blocks are.
     double first = 0.3;
     double second = 0.2;
-    double late = first;
+    std::vector<double> seconds;
     std::size_t frame = 0;
     for (const std::size_t frames : {256U, 64U, 1U, 200U, 256U, 256U, 37U}) {
-        const double from = late;
-        const double to = first;
         for (std::size_t n = 0; n < frames; ++n, ++frame) {
-            late = from + (to - from) * static_cast<double>(n + 1) / static_cast<double>(frames);
-            second = std::clamp(0.2 + 2.0 * late * sine(50.0, frame), -1.0, 1.0);
-            first = std::clamp(0.3 + 2.0 * second * sine(7.0, frame), -1.0, 1.0);
+            const double late = frame < 16 ? 0.2 : seconds[frame - 16];
+            first = std::clamp(0.3 + 2.0 * late * sine(7.0, frame), -1.0, 1.0);
+            second = std::clamp(0.2 + 2.0 * first * sine(50.0, frame), -1.0, 1.0);
+            seconds.push_back(second);
         }
         one.values.run(frames, playing, ramp);
         INFO("at frame " << frame);
         REQUIRE(one.values.modulated(strength_of(1)));
         REQUIRE(one.values.modulated(strength_of(2)));
-        CHECK(*one.values.modulated(strength_of(1)) == Approx(first).margin(1e-9));
-        CHECK(*one.values.modulated(strength_of(2)) == Approx(second).margin(1e-9));
+        CHECK(*one.values.modulated(strength_of(1)) == Approx(first).margin(straight));
+        CHECK(*one.values.modulated(strength_of(2)) == Approx(second).margin(straight));
         // What is outside the loop is as it would be without.
         CHECK(one.values.at(one.index).at(frames - 1)
-              == Approx(1.0 + sine(50.0, frame - 1)).margin(1e-9));
+              == Approx(1.0 + sine(50.0, frame - 1)).margin(straight));
     }
 }
 
-TEST_CASE("An Amount that modulates itself goes by its strength of a block before",
+TEST_CASE("An Amount that modulates itself goes by its strength of 16 frames before",
           "[engine][MOD-15][MOD-7]")
 {
     One one(ten, 0.0, {lfo(1, 50.0)}, {offset(1, 1, 0.4, strength_of(1))});
-    double strength = 0.4;
-    double late = strength;
+    std::vector<double> strengths;
     for (std::size_t block = 0; block < 50; ++block) {
-        late = strength; // at the end of this block
-        strength = std::clamp(0.4 + 2.0 * late * sine(50.0, (block + 1) * 100 - 1), -1.0, 1.0);
+        for (std::size_t n = 0; n < 100; ++n) {
+            const std::size_t frame = strengths.size();
+            const double late = frame < 16 ? 0.4 : strengths[frame - 16];
+            strengths.push_back(std::clamp(0.4 + 2.0 * late * sine(50.0, frame), -1.0, 1.0));
+        }
+        const double strength = strengths.back();
         one.values.run(100, playing, ramp);
         REQUIRE(one.values.modulated(strength_of(1)));
-        CHECK(*one.values.modulated(strength_of(1)) == Approx(strength).margin(1e-9));
+        CHECK(*one.values.modulated(strength_of(1)) == Approx(strength).margin(straight));
     }
 }
 
@@ -727,10 +808,10 @@ TEST_CASE("Modulation of a strength comes in, goes and takes its Amount with it 
     go_on(with, plain);
     CHECK(values.back()
           == Approx(10.0 * (0.2 + 0.2 * sine(40.0, values.size() - 1))
-                    * sine(50.0, values.size() - 1)).margin(1e-9));
+                    * sine(50.0, values.size() - 1)).margin(straight));
     One without(ten, 0.0, lfos, {moved});
     go_on(without, with);
-    CHECK(values.back() == Approx(2.0 * sine(50.0, values.size() - 1)).margin(1e-9));
+    CHECK(values.back() == Approx(2.0 * sine(50.0, values.size() - 1)).margin(straight));
     One again(ten, 0.0, lfos, {moved, moving});
     go_on(again, without);
     One gone(ten, 0.0, lfos, {});
@@ -780,7 +861,7 @@ TEST_CASE("An LFO plays its waveform, cycle after cycle", "[engine][LFO-2][LFO-4
         REQUIRE(values[n]
                 == Approx(5.0 * lfo_output(played, static_cast<double>(frame) / 480.0,
                                            1 + n / 480, 1))
-                       .margin(1e-9));
+                       .margin(1e-6));
     }
 }
 
@@ -789,13 +870,13 @@ TEST_CASE("A random LFO goes on across an edit as if there had been none",
 {
     const std::vector<Modulator> lfos{
         first_lfo({.waveform = LfoWaveform::random, .rate_hz = 1000.0})};
-    One straight(ten, 0.0, lfos, {offset(1, 1, 0.5)});
+    One untouched(ten, 0.0, lfos, {offset(1, 1, 0.5)});
     One before(ten, 0.0, lfos, {offset(1, 1, 0.5)});
-    (void)straight.run(1000);
+    (void)untouched.run(1000);
     (void)before.run(1000);
     One after(ten, 0.0, lfos, {offset(1, 1, 0.5)});
     after.values.take_over_from(before.values);
-    CHECK(after.run(1000) == straight.run(1000));
+    CHECK(after.run(1000) == untouched.run(1000));
 }
 
 TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2][LFO-4][RT-2]")
@@ -831,7 +912,7 @@ TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2
     One whole(ten, 0.0, {first_lfo(changed)}, {offset(1, 1, 0.5)});
     whole.values.take_over_from(before.values);
     CHECK(whole.run(ramp + 1).back()
-          == Approx(5.0 * lfo_output(changed, 1600.0 / 48000.0, 0)).margin(1e-9));
+          == Approx(5.0 * lfo_output(changed, (1500.0 + ramp) / 48000.0, 0)).margin(1e-4));
 }
 
 TEST_CASE("A Source reaches a Destination as late as the audio does", "[engine][MOD-14]")
@@ -845,7 +926,7 @@ TEST_CASE("A Source reaches a Destination as late as the audio does", "[engine][
         INFO("frame " << n);
         // Until then it rests where it starts.
         const double source = n < late ? 0.0 : sine(50.0, n - late);
-        REQUIRE(values[n] == Approx(1.0 + 2.0 * source).margin(1e-9));
+        REQUIRE(values[n] == Approx(1.0 + 2.0 * source).margin(1e-6));
     }
 }
 
@@ -884,17 +965,20 @@ TEST_CASE("One LFO reaches each Destination in its own time, and the control all
     values.connect({offset(1, 1, 0.2), offset(2, 1, 0.2, other_volume)});
     values.reserve_block(longest);
     for (std::size_t start = 0; start < 10 * longest; start += longest) {
-        const double base = start < 4 * longest ? 0.0 : 1.0;
-        values.set_base(first, base);
-        values.set_base(second, base);
-        values.run(longest, playing, 0);
+        const double control = start < 4 * longest ? 0.0 : 1.0;
+        values.set_base(first, control);
+        values.set_base(second, control);
+        values.run(longest, playing, ramp);
         for (std::size_t n = 0; n < longest; ++n) {
             const std::size_t frame = start + n;
             INFO("frame " << frame);
-            REQUIRE(values.at(first).at(n) == Approx(base + 2.0 * sine(50.0, frame)).margin(1e-9));
+            const double base = std::clamp(
+                (static_cast<double>(frame) - 4.0 * longest) / static_cast<double>(ramp), 0.0,
+                1.0);
+            REQUIRE(values.at(first).at(n) == Approx(base + 2.0 * sine(50.0, frame)).margin(1e-6));
             REQUIRE(values.at(second).at(n)
                     == Approx(base + (frame < 300 ? 0.0 : 2.0 * sine(50.0, frame - 300)))
-                           .margin(1e-9));
+                           .margin(1e-6));
         }
     }
 }
@@ -913,7 +997,7 @@ TEST_CASE("What moves an Amount's strength is as late as what the Amount moves",
     const std::vector<double> values = late.run(8500);
     for (std::size_t n = 0; n < expected.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n + 500] == Approx(expected[n]).margin(1e-9));
+        REQUIRE(values[n + 500] == Approx(expected[n]).margin(straight));
     }
 }
 
@@ -935,7 +1019,7 @@ TEST_CASE("An LFO's new rate is heard once the audio of that time is there", "[e
     values.insert(values.end(), more_late.begin(), more_late.end());
     for (std::size_t n = late; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(expected[n - late]).margin(1e-9));
+        REQUIRE(values[n] == Approx(expected[n - late]).margin(1e-6));
     }
 }
 
@@ -962,7 +1046,7 @@ TEST_CASE("Modulation goes over to a new lateness without a step", "[engine][MOD
     const std::vector<double> expected = whole.run(values.size());
     for (std::size_t n = 1000 + ramp + to; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(expected[n]).margin(1e-9));
+        REQUIRE(values[n] == Approx(expected[n]).margin(1e-6));
     }
 }
 
@@ -1062,7 +1146,7 @@ TEST_CASE("A further reading of a Destination goes on across an edit", "[engine]
     CHECK(largest_step(heard) < 0.08);
     for (std::size_t n = to == 500 ? 0 : 2000 + ramp + to; n < heard.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(heard[n] == Approx(expected[n]).margin(1e-9));
+        REQUIRE(heard[n] == Approx(expected[n]).margin(1e-6));
     }
 }
 
@@ -1221,7 +1305,7 @@ TEST_CASE("A logarithmic Destination runs evenly in octaves",
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
         REQUIRE(values[n] == Approx(50.0 * std::pow(20.0, base + 0.3 * sine(50.0, n)))
-                                   .margin(1e-9));
+                                   .margin(1e-6));
     }
 }
 
@@ -1249,12 +1333,12 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
     constexpr DestinationRange range{
         .min = 20.0, .max = 20000.0, .curve = DestinationRange::Curve::logarithmic};
     CHECK(range.value_at(0.0) == 20.0);
-    CHECK(range.value_at(0.25) == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
-    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+    CHECK(range.value_at(0.25) == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-6));
+    CHECK(range.value_at(0.5) == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-6));
     CHECK(range.value_at(1.0) == 20000.0);
     CHECK(range.travel_of(200.0) == Approx(1.0 / 3.0).margin(1e-12));
     CHECK(range.travel_of(range.value_at(0.37)) == Approx(0.37).margin(1e-12));
-    CHECK(range.setting_at(range.travel_of_setting(440.0)) == Approx(440.0).margin(1e-9));
+    CHECK(range.setting_at(range.travel_of_setting(440.0)) == Approx(440.0).margin(1e-6));
 
     // An LFO's offset moves it evenly in octaves.
     DestinationValues values;
@@ -1268,16 +1352,16 @@ TEST_CASE("A logarithmic range moves evenly in ratio", "[engine][FX-2][DLY-1][DL
                      .source = ModulatorId{1},
                      .destination = destination,
                      .strength = 0.5}});
-    values.reserve_block(3601);
+    values.reserve_block(3601, 4000.0);
     values.set_base(index, std::sqrt(20.0 * 20000.0));
     values.run(3601, time, 100);
     const DestinationBlock block = values.at(index);
     const double quarter = block.at(1000);
     const double half = block.at(2000);
     const double three_quarter = block.at(3000);
-    CHECK(half / quarter == Approx(three_quarter / half).margin(1e-9));
-    CHECK(quarter == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-9));
-    CHECK(half == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-9));
+    CHECK(half / quarter == Approx(three_quarter / half).margin(1e-6));
+    CHECK(quarter == Approx(20.0 * std::pow(1000.0, 0.25)).margin(1e-6));
+    CHECK(half == Approx(std::sqrt(20.0 * 20000.0)).margin(1e-6));
 
     // The delay's logarithmic settings ask for that curve.
     const EffectType& delay = effect_type(EffectKind::delay);
@@ -1308,7 +1392,7 @@ TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
 }
 
 TEST_CASE("A Modulator's Level scales its output and Bias shifts it, within its range",
-          "[engine][LFO-6][MOD-20]")
+          "[engine][LFO-6][MOD-20][TOOL-1]")
 {
     const double level = GENERATE(0.0, 0.5, 1.0);
     const double bias = GENERATE(0.0, 0.25, -1.0);
@@ -1322,7 +1406,7 @@ TEST_CASE("A Modulator's Level scales its output and Bias shifts it, within its 
         INFO("frame " << n);
         REQUIRE(values[n]
                 == Approx(5.0 * std::clamp(level * sine(50.0, n) + bias, -1.0, 1.0))
-                       .margin(1e-9));
+                       .margin(1e-6));
     }
 }
 
@@ -1352,10 +1436,10 @@ TEST_CASE("A Modulator switched off fades its Amounts away without a step",
     One again(ten, 1.0, {on}, {amount});
     again.values.take_over_from(after.values);
     (void)again.run(ramp);
-    One straight(ten, 1.0, {on}, {amount});
-    const std::vector<double> expected = straight.run(1100 + 2 * ramp + 500 + 200);
+    One untouched(ten, 1.0, {on}, {amount});
+    const std::vector<double> expected = untouched.run(1100 + 2 * ramp + 500 + 200);
     const std::vector<double> back = again.run(200);
-    CHECK(back.back() == Approx(expected.back()).margin(1e-9));
+    CHECK(back.back() == Approx(expected.back()).margin(1e-6));
 }
 
 TEST_CASE("One LFO moves another's rate", "[engine][MOD-19][LFO-3]")

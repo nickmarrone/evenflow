@@ -11,7 +11,7 @@
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
-#include <evenflow/engine/lfo_player.hpp>
+#include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/musical_time.hpp>
 
 #include <algorithm>

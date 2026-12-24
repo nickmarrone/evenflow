@@ -275,7 +275,9 @@ TEST_CASE("A follower on the drums drives a voltage, in time with their sound",
     const RenderedChannels heard = mix.play(length);
     const std::size_t at = first_heard(heard[0]);
     CHECK(at == loud_at + (drums_late || other_late ? std::size_t{480} : 0));
-    CHECK(first_heard(heard[2]) == at);
+    // Worked out every 16 frames, it goes there in a straight line (TOOL-38).
+    CHECK(first_heard(heard[2]) >= at);
+    CHECK(first_heard(heard[2]) <= at + 32);
     // Steady while the drums are, and by as much as they are loud.
     const auto volts = [&](std::size_t frame) {
         return static_cast<double>(heard[2][frame]) * span;

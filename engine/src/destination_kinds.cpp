@@ -705,6 +705,13 @@ std::optional<std::string> range_end_refusal(const Project& project,
         destination);
 }
 
+bool is_pitched(const Project& project, const ModulationDestination& destination)
+{
+    // Whether it is does not depend on what is loaded.
+    const std::optional<DestinationReach> reach = destination_reach(project, {}, destination);
+    return reach && reach->range.pitched;
+}
+
 double kept_range_end(const ModulationDestination& destination, double end) noexcept
 {
     return std::visit(

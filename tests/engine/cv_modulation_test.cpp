@@ -49,6 +49,10 @@ double sine(double rate_hz, std::size_t n)
     return std::sin(2.0 * std::numbers::pi * rate_hz * static_cast<double>(n) / sample_rate);
 }
 
+// An LFO is worked out every 16 frames and goes straight in between (TOOL-38): how far that
+// may be from its curve, in volts.
+constexpr double straight = 5e-4;
+
 // A Project with an Audio Track that holds an LFO, an Engine with CV outputs
 // "Pitch" (channel 2) and "Mod" (channel 3), each with a 10 V span, and the
 // loopback device around it.
@@ -118,10 +122,10 @@ TEST_CASE("One LFO drives a track's volume and a CV output at once, the CV in th
         // 0.1 % of the span, and in fact as near as a sample can say it.
         const double expected = 1.0 + 0.2 * 2.0 * span * sine(5.0, n);
         REQUIRE(std::abs(rig.volts(n) - expected) < 0.001 * span);
-        REQUIRE(rig.volts(n) == Approx(expected).margin(1e-5));
+        REQUIRE(rig.volts(n) == Approx(expected).margin(straight));
         const double gain = volume_gain_at(travel + 0.3 * sine(5.0, n));
         REQUIRE(static_cast<double>(rig.tap.output(0, n))
-                == Approx(0.5 * pan_gains(0.0).left * gain).margin(1e-6));
+                == Approx(0.5 * pan_gains(0.0).left * gain).margin(5e-5));
         // Nothing sends to the other output.
         REQUIRE(rig.tap.output(2, n) == 0.0f);
     }
@@ -137,7 +141,7 @@ TEST_CASE("An LFO at audio rate reaches the CV output sample by sample",
     rig.run(1000);
     for (std::size_t n = 0; n < 1000; ++n) {
         INFO("frame " << n);
-        REQUIRE(rig.volts(n) == Approx(span * sine(400.0, n)).margin(1e-5));
+        REQUIRE(rig.volts(n) == Approx(span * sine(400.0, n)).margin(straight));
     }
 }
 
@@ -152,7 +156,7 @@ TEST_CASE("The modulated voltage goes through the output's calibration", "[engin
         // What the output really gives is what was asked for.
         const double given = calibration.offset_volts + calibration.gain * rig.volts(n);
         INFO("frame " << n);
-        REQUIRE(given == Approx(-2.0 + 2.0 * sine(20.0, n)).margin(1e-5));
+        REQUIRE(given == Approx(-2.0 + 2.0 * sine(20.0, n)).margin(straight));
     }
 }
 
@@ -175,7 +179,7 @@ TEST_CASE("The engine tells the voltage at each CV output now, with its calibrat
     moving.engine.update(moving.project);
     moving.run(3000);
     const std::size_t last = moving.tap.heard[3].size() - 1;
-    CHECK(*moving.engine.cv_volts(3) == Approx(-2.0 + 2.0 * sine(20.0, last)).margin(1e-5));
+    CHECK(*moving.engine.cv_volts(3) == Approx(-2.0 + 2.0 * sine(20.0, last)).margin(5e-4));
 }
 
 TEST_CASE("An LFO that asks a CV output for too much is clamped, and the output shows it clips",
@@ -196,7 +200,7 @@ TEST_CASE("An LFO that asks a CV output for too much is clamped, and the output 
     for (std::size_t n = 4800 + 2400; n < 4800 + 9600; ++n) {
         INFO("frame " << n);
         const double asked = 6.0 + 8.0 * sine(10.0, n);
-        REQUIRE(rig.volts(n) == Approx(std::min(asked, span)).margin(1e-5));
+        REQUIRE(rig.volts(n) == Approx(std::min(asked, span)).margin(straight));
         if (rig.tap.output(3, n) == 1.0f) {
             ++at_top;
         }
@@ -231,7 +235,7 @@ TEST_CASE("A modulated level adds to another device's on the same output",
     rig.run(2000);
     for (std::size_t n = 0; n < 2000; ++n) {
         INFO("frame " << n);
-        REQUIRE(rig.volts(n) == Approx(3.5 + 2.0 * sine(50.0, n)).margin(1e-5));
+        REQUIRE(rig.volts(n) == Approx(3.5 + 2.0 * sine(50.0, n)).margin(straight));
     }
 }
 
@@ -256,7 +260,7 @@ TEST_CASE("The LFO goes on through an edit, and a new level is there at once",
         if (changed == 0 && base < 0.0) {
             changed = n;
         }
-        REQUIRE(base == Approx(changed == 0 ? 1.0 : -3.0).margin(1e-5));
+        REQUIRE(base == Approx(changed == 0 ? 1.0 : -3.0).margin(straight));
     }
     CHECK(changed % block_frames == 0);
     CHECK(changed >= 1024);
@@ -331,7 +335,7 @@ TEST_CASE("A Range mapping sets a CV level in volts, and another device still ad
     rig.run(4800);
     for (std::size_t n = 0; n < 4800; ++n) {
         INFO("frame " << n);
-        REQUIRE(rig.volts(n) == Approx(1.0 + 2.5 * (sine(50.0, n) + 1.0)).margin(1e-5));
+        REQUIRE(rig.volts(n) == Approx(1.0 + 2.5 * (sine(50.0, n) + 1.0)).margin(straight));
     }
     CHECK_FALSE(rig.engine.pop_problem());
     CHECK_FALSE(rig.engine.cv_level_clipping(device));

@@ -7,7 +7,7 @@
 #include "clip_curves.hpp"
 
 #include <evenflow/engine/automation.hpp>
-#include <evenflow/engine/automation_player.hpp>
+#include <evenflow/engine/clip_curves.hpp>
 #include <evenflow/engine/automation_span.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/lfo.hpp>
@@ -432,7 +432,7 @@ TEST_CASE("Clip Automation is where a looping audio clip is, also in Legato and 
 
 namespace {
 
-constexpr std::size_t ramp = 96;
+constexpr std::size_t ramp = 240; // 5 ms, as everything that glides takes
 constexpr DestinationRange ten{.min = 0.0, .max = 10.0};
 const ModulationDestination volume = TrackVolumeDestination{TrackId{1}};
 
@@ -545,7 +545,7 @@ TEST_CASE("From clip to clip a value goes over in a few milliseconds, but not in
         REQUIRE(std::abs(gone[n] - gone[n - 1]) < 0.2);
     }
     CHECK(gone[500 + lateness + 399] == Approx(8.0));
-    CHECK(gone[500 + lateness + 499] < 3.0);
+    CHECK(gone[500 + lateness + 499] < 6.0); // on its way to 2, for 100 of 240 frames
     CHECK(gone.back() == Approx(5.0));
 
     Ordered raw({}, {.min = 0.0, .max = 10.0, .smoothed = false}, lateness);

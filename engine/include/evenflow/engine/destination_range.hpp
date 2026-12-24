@@ -30,6 +30,9 @@ struct DestinationRange {
     // How many values there are, evenly apart from `min` to `max`, for a switch or
     // a list (MOD-8); 0 where every value between them is one.
     std::size_t steps = 0;
+    // A pitch in semitones, along a line, or a frequency, along a logarithmic curve: it can
+    // be moved by octaves (TOOL-45).
+    bool pitched = false;
 
     // A volume, as a linear gain.
     [[nodiscard]] static constexpr DestinationRange volume() noexcept
@@ -66,7 +69,8 @@ struct DestinationRange {
     {
         return {.min = -VoicePitchDestination::max_semitones,
                 .max = VoicePitchDestination::max_semitones,
-                .smoothed = false};
+                .smoothed = false,
+                .pitched = true};
     }
 
     // A Stack's Layer Selector (STK-22): whole numbers.
@@ -104,6 +108,9 @@ struct DestinationRange {
     // [0, 1]: the nearest step, where there are steps.
     [[nodiscard]] double travel_of(double value) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_at(double travel) const noexcept EVENFLOW_REALTIME;
+
+    // How much of the travel is an octave; 0 for what is not `pitched`.
+    [[nodiscard]] double octave() const noexcept;
 
     friend bool operator==(const DestinationRange&, const DestinationRange&) = default;
 };

@@ -3,11 +3,12 @@
 // The tempo and the time signature that a Scene sets as its clips start (GRID-45 to 47),
 // and the bars counted from there (TR-13).
 
+#include "cv_patches.hpp"
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/cv_lfo.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
-#include <evenflow/engine/lfo_player.hpp>
 #include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
@@ -28,6 +29,7 @@
 
 using namespace evenflow::engine;
 using Catch::Approx;
+using evenflow::test::Built;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 
@@ -369,16 +371,17 @@ TEST_CASE("A cycle of bars starts with the bar that a time signature starts", "[
     Lfo lfo{.waveform = LfoWaveform::ramp_up, .synced = true};
     lfo.cycle = {.bars = 1};
     const auto first_output = [&lfo](Tick tick, Tick first_bar, const TimeSignature& signature) {
-        LfoPlayer player(lfo);
-        player.start_block({.seconds_per_frame = 1.0 / 48'000.0,
+        Built built;
+        built.add<CvLfo>(CvLfo::settings_of(lfo), 1U, cv_bipolar, false);
+        const auto graph = built.graph(64);
+        graph->run(64, 0, {.seconds_per_frame = 1.0 / 48'000.0,
                             .ticks_per_frame = 3.5,
                             .tick = tick,
                             .playing = true,
                             .starts = true,
                             .ticks_per_bar = signature.ticks_per_bar(),
-                            .first_bar = first_bar},
-                           100);
-        return player.next();
+                            .first_bar = first_bar});
+        return graph->at(0, 0, 0);
     };
     const double start = first_output(0, 0, {});
     const double third = first_output(quarter, 0, three_four);

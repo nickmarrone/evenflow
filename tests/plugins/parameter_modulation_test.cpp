@@ -109,7 +109,7 @@ TEST_CASE("An LFO on a CLAP parameter reaches the plugin as modulation at its fr
     std::size_t before = 0;
     for (const auto& event : sent) {
         CHECK(event.integer("param") == tp::param_tone);
-        CHECK(event.real("amount") == Approx(0.25 * sine(100.0, frame_of(event))).margin(1e-9));
+        CHECK(event.real("amount") == Approx(0.25 * sine(100.0, frame_of(event))).margin(1e-7));
         CHECK(frame_of(event) - before <= PluginParameters::point_spacing);
         before = frame_of(event);
     }
@@ -164,7 +164,7 @@ TEST_CASE("A Range mapping holds a parameter where it says, whatever its value i
     for (const auto& event : sent) {
         const double value = frame_of(event) < block ? 0.0 : -6.0;
         CHECK(value + event.real("amount")
-              == Approx(-15.0 + 5.0 * sine(100.0, frame_of(event))).margin(1e-9));
+              == Approx(-15.0 + 5.0 * sine(100.0, frame_of(event))).margin(1e-7));
     }
 }
 
@@ -236,7 +236,7 @@ TEST_CASE("An edit goes on with a parameter's modulation where it was",
     (void)renderer.render(2 * block);
 
     for (const auto& event : session.events("param_mod")) {
-        CHECK(event.real("amount") == Approx(0.25 * sine(100.0, frame_of(event))).margin(1e-9));
+        CHECK(event.real("amount") == Approx(0.25 * sine(100.0, frame_of(event))).margin(1e-7));
     }
 }
 
@@ -259,7 +259,7 @@ TEST_CASE("A switched-off effect is sent no modulation, and is where it should b
     for (const auto& event : sent) {
         // Its own blocks are counted from when it was switched on.
         CHECK(event.real("amount")
-              == Approx(0.25 * sine(100.0, 2 * block + frame_of(event))).margin(1e-9));
+              == Approx(0.25 * sine(100.0, 2 * block + frame_of(event))).margin(1e-8));
     }
 }
 

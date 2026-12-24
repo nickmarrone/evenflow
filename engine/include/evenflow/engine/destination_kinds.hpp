@@ -70,6 +70,10 @@ copied_destination(const ModulationDestination& destination, const DestinationCo
 [[nodiscard]] bool in_decibels(const Project& project,
                                const ModulationDestination& destination) noexcept;
 
+// Whether it is a pitch or a frequency, which can be moved by octaves (TOOL-45).
+[[nodiscard]] bool is_pitched(const Project& project,
+                              const ModulationDestination& destination);
+
 // Why `end` cannot be an end of a Range mapping of it (MOD-3), in its own units;
 // none where it can.
 [[nodiscard]] std::optional<std::string>

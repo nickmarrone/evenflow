@@ -372,6 +372,36 @@ void check_settings(const Modulator& modulator)
     std::visit([](const auto& kind) { check_settings(kind); }, modulator.kind);
 }
 
+template <>
+std::span<const EffectSetting> settings_of_kind<Lfo>() noexcept EVENFLOW_REALTIME
+{
+    return lfo_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<Envelope>() noexcept EVENFLOW_REALTIME
+{
+    return envelope_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<StepSequencer>() noexcept EVENFLOW_REALTIME
+{
+    return step_sequencer_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept EVENFLOW_REALTIME
+{
+    return random_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<Follower>() noexcept EVENFLOW_REALTIME
+{
+    return follower_settings;
+}
+
 std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept
 {
     if (std::holds_alternative<Envelope>(kind)) {

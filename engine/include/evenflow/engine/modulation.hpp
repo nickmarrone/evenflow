@@ -183,8 +183,10 @@ using ModulationDestination =
                  LayerSelectorDestination, MacroDestination, MainVolumeDestination>;
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
-// Value, and a Range mapping sets it (MOD-3), in place of the control.
-enum class ModulationMode : std::uint8_t { offset, range };
+// Value, and a Range mapping sets it (MOD-3), in place of the control. By octaves
+// (TOOL-45, 1 V/oct in the window) it adds one octave for each volt of the Source, to a
+// Destination that is a pitch or a frequency.
+enum class ModulationMode : std::uint8_t { offset, range, octaves };
 
 // A Modulation Amount: one connection from a Source to a Destination.
 struct ModulationAmount {
@@ -203,7 +205,7 @@ struct ModulationAmount {
     ModulationDestination destination;
     ModulationMode mode = ModulationMode::offset;
     // An Offset's: a fraction of the Destination's full range, applied to the
-    // Source's output (MOD-2). A Range mapping has the default one.
+    // Source's output (MOD-2). A mapping that is no Offset has the default one.
     double strength = default_strength;
     // A Range mapping's (MOD-3): where the Source's lowest and highest output put
     // the Destination, in its own units: a volume or a Send's level in dB, -infinity
@@ -213,7 +215,8 @@ struct ModulationAmount {
     // The minimum may be above the maximum. An Offset has 0.
     double minimum = 0.0;
     double maximum = 0.0;
-    // How the Source's output is bent on its way (MOD-4): 0 is straight.
+    // How the Source's output is bent on its way (MOD-4): 0 is straight. By octaves it
+    // is not bent, nor made one way, and only keeps these.
     double curve = 0.0;
     // The output goes from 0 to 1 rather than from -1 to +1, so that an Offset
     // moves its Destination one way only (MOD-16). A Range mapping goes one way

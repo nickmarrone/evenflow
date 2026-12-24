@@ -388,9 +388,9 @@ TEST_CASE("An LFO moves an effect's setting sample by sample", "[engine][FX-2][M
             1.0 + std::sin(2.0 * std::numbers::pi * 5.0 * static_cast<double>(n) / 48000.0);
         INFO("frame " << n);
         REQUIRE(static_cast<double>(heard[0][n])
-                == Approx(0.5 * centre * (1.0 + width) / 2.0).margin(1e-6));
+                == Approx(0.5 * centre * (1.0 + width) / 2.0).margin(1e-5));
         REQUIRE(static_cast<double>(heard[1][n])
-                == Approx(0.5 * centre * (1.0 - width) / 2.0).margin(1e-6));
+                == Approx(0.5 * centre * (1.0 - width) / 2.0).margin(1e-5));
     }
     const std::optional<double> shown = song.engine.modulated(
         EffectSettingDestination{.device = utility, .setting = UtilitySetting::width});

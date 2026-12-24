@@ -156,12 +156,14 @@ TEST_CASE("A follower on one track moves a parameter on another in time with the
         session.project.set_amount_range(session.amount, -6.0, 0.0);
         // It hears itself, so it closes a loop; that is the other test.
         const RenderedChannels heard = session.play(4 * block);
-        CHECK(first_heard(heard[0]) == 0);
+        CHECK(first_heard(heard[0]) <= 16);
         return;
     }
     const RenderedChannels heard = session.play(kick_at + late + 4 * block);
     CHECK(first_heard(heard[1]) == kick_at + late);
-    CHECK(first_heard(heard[0]) == kick_at + late);
+    // It goes there in a straight line from one point to the next (TOOL-38).
+    CHECK(first_heard(heard[0]) >= kick_at + late - 32);
+    CHECK(first_heard(heard[0]) <= kick_at + late + 32);
     CHECK(heard[0].back() == 0.5f);
     CHECK(session.engine.amount_lateness(session.amount) == ModulationLateness{});
 }
@@ -172,7 +174,9 @@ TEST_CASE("A follower's delay holds its output back", "[engine][FOL-6]")
     session.change([](Follower& settings) { settings.delay_s = 0.01; });
     const RenderedChannels heard = session.play(kick_at + 480 + 4 * block);
     CHECK(first_heard(heard[1]) == kick_at);
-    CHECK(first_heard(heard[0]) == kick_at + 480);
+    // It is kept every 16 frames, and goes in a straight line in between (TOOL-38).
+    CHECK(first_heard(heard[0]) >= kick_at + 480 - 32);
+    CHECK(first_heard(heard[0]) <= kick_at + 480 + 32);
 }
 
 TEST_CASE("A follower whose sound is later than what it moves gets there as soon as it can, "
@@ -204,7 +208,9 @@ TEST_CASE("One that drives something ahead of its tap point is one block late an
     session.listen(group, TapPoint::before_effects);
     const RenderedChannels heard = session.play(kick_at + 4 * block);
     CHECK(first_heard(heard[1]) == kick_at);
-    CHECK(first_heard(heard[0]) == kick_at + block);
+    // And up to two points later, as it measures what it has heard.
+    CHECK(first_heard(heard[0]) >= kick_at + block);
+    CHECK(first_heard(heard[0]) <= kick_at + block + 32);
     CHECK(session.engine.amount_lateness(session.amount)
           == ModulationLateness{.frames = 0, .block = true});
 }

@@ -1425,7 +1425,7 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     for (std::size_t before = 0;;) {
         for (const ModulationAmount& amount : amounts_) {
             const bool to_it = redirected(amount.destination).has_value();
-            const bool from = from_it(amount) && (amount.mode == ModulationMode::offset || to_it);
+            const bool from = from_it(amount) && (amount.mode != ModulationMode::range || to_it);
             if (!copy_among(copied, amount.id) && (to_it || from)) {
                 copied.emplace_back(amount.id, AmountId{new_id()});
             }
@@ -2518,7 +2518,28 @@ void Project::move_amount(AmountId amount, const ModulationDestination& destinat
             throw;
         }
         target.strength = before.strength;
+    } else if (target.mode == ModulationMode::octaves && !is_pitched(*this, destination)) {
+        target.mode = ModulationMode::offset;
     }
+}
+
+void Project::set_amount_octaves(AmountId amount)
+{
+    ModulationAmount& target = this->amount(amount);
+    if (!is_pitched(*this, target.destination)) {
+        throw std::invalid_argument("Project: only a pitch or a frequency is moved by octaves");
+    }
+    target.mode = ModulationMode::octaves;
+    target.strength = ModulationAmount::default_strength;
+    target.minimum = target.maximum = 0.0;
+}
+
+void Project::set_cv_limit(double volts)
+{
+    if (!(volts >= cv_lowest_limit && volts <= cv_highest_limit)) {
+        throw std::invalid_argument("Project: the limit of CV is from 5 to 100 V");
+    }
+    cv_limit_ = volts;
 }
 
 void Project::set_amount_curve(AmountId amount, double curve)
@@ -5251,6 +5272,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.tempo_map_ = tempo_map_;
     shot.loop_range_ = loop_range_;
     shot.launch_quantization_ = launch_quantization_;
+    shot.cv_limit_ = cv_limit_;
     shot.next_actions_ = next_actions_;
     shot.main_ = main_;
     shot.modulators_ = modulators_;
@@ -5371,6 +5393,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     tempo_map_ = snapshot.tempo_map_;
     loop_range_ = snapshot.loop_range_;
     launch_quantization_ = snapshot.launch_quantization_;
+    cv_limit_ = snapshot.cv_limit_;
     next_actions_ = snapshot.next_actions_;
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
@@ -5384,7 +5407,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
 {
     if (a.scenes_ != b.scenes_ || !(a.tempo_map_ == b.tempo_map_)
         || a.loop_range_ != b.loop_range_
-        || a.launch_quantization_ != b.launch_quantization_
+        || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
         || a.amounts_ != b.amounts_ || a.lanes_ != b.lanes_

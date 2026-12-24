@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "cv_patches.hpp"
+
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_trigger.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -16,98 +20,10 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using namespace evenflow::test;
 using Catch::Matchers::WithinAbs;
 
 namespace {
-
-constexpr std::array<CvRange, 1> one_output{cv_bipolar};
-constexpr std::array<CvInputPort, 1> one_input{};
-constexpr std::array<CvInputPort, 1> one_gate{CvInputPort{.gate = true}};
-
-// Its input, as it is.
-class Through final : public CvModule {
-public:
-    [[nodiscard]] CvPorts ports() const noexcept override
-    {
-        return {.inputs = one_input, .outputs = one_output};
-    }
-    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
-    {
-        ++runs;
-        const CvReading in = stretch.in(0);
-        stretch.out(0, in.from, in.to);
-    }
-    int runs = 0;
-};
-
-// Rises by `per_frame`, and starts anew every `period` frames.
-class Saw final : public CvModule {
-public:
-    Saw(std::int64_t period, double per_frame, bool every_frame = false)
-        : period_(period), per_frame_(per_frame), every_frame_(every_frame)
-    {}
-    [[nodiscard]] CvPorts ports() const noexcept override
-    {
-        return {.outputs = one_output, .every_frame = every_frame_};
-    }
-    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
-    {
-        at_ = (at_ + stretch.elapsed()) % period_;
-        stretch.cut(every_frame_ ? 1 : period_ - at_);
-        stretch.out(0, static_cast<double>(at_) * per_frame_,
-                    static_cast<double>(at_ + stretch.length()) * per_frame_);
-    }
-    void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
-    {
-        at_ = static_cast<const Saw&>(previous).at_;
-    }
-
-private:
-    std::int64_t period_;
-    double per_frame_;
-    bool every_frame_;
-    std::int64_t at_ = 0;
-};
-
-// Gates at given frames, `length` long. One that starts while it is on is struck again.
-class Gates final : public CvModule {
-public:
-    Gates(std::vector<std::int64_t> starts, std::int64_t length)
-        : starts_(std::move(starts)), length_(length)
-    {}
-    [[nodiscard]] CvPorts ports() const noexcept override { return {.outputs = one_output}; }
-    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
-    {
-        if (next_ < starts_.size() && starts_[next_] <= stretch.frame()) {
-            if (on_ && !fallen_) {
-                fallen_ = true;
-                stretch.cut(0);
-                stretch.out(0, 0.0);
-                return;
-            }
-            on_ = true;
-            fallen_ = false;
-            off_at_ = stretch.frame() + length_;
-            ++next_;
-        } else if (on_ && stretch.frame() >= off_at_) {
-            on_ = false;
-        }
-        stretch.out(0, on_ ? cv_gate_volts : 0.0);
-    }
-    [[nodiscard]] std::int64_t wakes_at() const noexcept EVENFLOW_REALTIME override
-    {
-        const std::int64_t start = next_ < starts_.size() ? starts_[next_] : never;
-        return on_ ? std::min(start, off_at_) : start;
-    }
-
-private:
-    std::vector<std::int64_t> starts_;
-    std::int64_t length_;
-    std::size_t next_ = 0;
-    std::int64_t off_at_ = 0;
-    bool on_ = false;
-    bool fallen_ = false;
-};
 
 // Writes down when its gate went on and off.
 class Listener final : public CvModule {
@@ -141,57 +57,6 @@ private:
     std::size_t ons = 0;
     std::size_t offs = 0;
 };
-
-struct Built {
-    CvPatch patch{};
-
-    template <typename Module, typename... Arguments>
-    Module& add(std::vector<double> settings, Arguments&&... arguments)
-    {
-        auto module = std::make_unique<Module>(std::forward<Arguments>(arguments)...);
-        Module& made = *module;
-        patch.modules.push_back({.id = patch.modules.size() + 1,
-                                 .module = std::move(module),
-                                 .settings = std::move(settings)});
-        return made;
-    }
-    // By their places in the patch.
-    void join(std::size_t from, std::size_t to, double strength = 1.0)
-    {
-        patch.cables.push_back({.id = 100 + patch.cables.size(),
-                                .from = from + 1,
-                                .to = to + 1,
-                                .strength = strength});
-    }
-    [[nodiscard]] std::unique_ptr<CvGraph> graph(std::size_t max_frames = 128,
-                                                 double limit = cv_default_limit)
-    {
-        return std::make_unique<CvGraph>(std::move(patch),
-                                         CvGraph::Format{.sample_rate = 48000.0,
-                                                         .max_frames = max_frames,
-                                                         .limit = limit});
-    }
-};
-
-// What the module puts out, run in blocks of the lengths given, over and over.
-std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t frames,
-                          std::span<const std::size_t> blocks, std::int64_t song = 0)
-{
-    std::vector<double> all(frames);
-    std::size_t at = 0;
-    for (std::size_t n = 0; at < frames; ++n) {
-        const std::size_t block = std::min(blocks[n % blocks.size()], frames - at);
-        graph.run(block, song + static_cast<std::int64_t>(at));
-        graph.read(module, 0, std::span{all}.subspan(at, block));
-        at += block;
-    }
-    return all;
-}
-std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t frames)
-{
-    constexpr std::array<std::size_t, 1> blocks{128};
-    return heard(graph, module, frames, blocks);
-}
 
 } // namespace
 
@@ -592,4 +457,183 @@ TEST_CASE("A patch that goes nowhere is refused", "[engine][cv]")
         built.patch.cables.push_back({.id = 5, .from = 1, .to = 5, .to_strength = true});
     }
     CHECK_THROWS_AS(built.graph(), std::invalid_argument);
+}
+
+TEST_CASE("A module that sleeps does not run, and is right again once it is awake",
+          "[engine][cv][TOOL-38]")
+{
+    Built built;
+    built.add<Saw>({}, 5000, 0.001);
+    auto& through = built.add<Through>({});
+    built.join(0, 1);
+    const auto graph = built.graph(256);
+    constexpr std::array<std::size_t, 1> blocks{256};
+    const std::vector<double> awake = heard(*graph, 1, 1024, blocks);
+    graph->sleep(1, true);
+    const int runs = through.runs;
+    // Longer than what the graph keeps of a signal.
+    const std::vector<double> asleep = heard(*graph, 1, 40960, blocks, 1024);
+    CHECK(through.runs == runs);
+    CHECK_THAT(asleep.front(), WithinAbs(awake.back(), 0.0011));
+    CHECK(asleep.front() == asleep.back());
+    graph->sleep(1, false);
+    const std::vector<double> again = heard(*graph, 1, 1024, blocks, 41984);
+    for (std::size_t n = 0; n < again.size(); ++n) {
+        REQUIRE_THAT(again[n],
+                     WithinAbs(static_cast<double>((41984 + n) % 5000) * 0.001, 1e-9));
+    }
+}
+
+TEST_CASE("In stages, a module runs once what it hears of the sound is there",
+          "[engine][cv][TOOL-39][FOL-7]")
+{
+    Built built;
+    auto& early = built.add<Through>({1.0});
+    auto& later = built.add<Through>({2.0});
+    auto& hears_later = built.add<Through>({});
+    built.patch.modules[1].stage = 2;
+    built.join(1, 2);
+    const auto graph = built.graph(256);
+    CHECK(graph->stage_of(0) == 0);
+    CHECK(graph->stage_of(2) == 2);
+    graph->start(256, 0);
+    graph->reach(0);
+    CHECK(early.runs == 16);
+    CHECK(later.runs == 0);
+    graph->reach(1);
+    CHECK(later.runs == 0);
+    graph->reach(2);
+    CHECK(later.runs == 16);
+    CHECK(hears_later.runs >= 16);
+    CHECK(graph->now() == 0);
+    graph->finish();
+    CHECK(early.runs == 16);
+    CHECK(graph->now() == 256);
+    std::array<double, 256> values{};
+    graph->read(2, 0, values);
+    CHECK_THAT(values.back(), WithinAbs(2.0, 1e-9));
+}
+
+TEST_CASE("A cable can be late by any number of frames, across an edit too",
+          "[engine][cv][FOL-7][RT-2]")
+{
+    constexpr std::size_t late = 3001;
+    const auto make = [] {
+        Built built;
+        built.add<Saw>({}, 5000, 0.001);
+        built.add<Through>({});
+        built.join(0, 1);
+        built.patch.cables[0].delay = late;
+        return built.graph(256);
+    };
+    const auto graph = make();
+    const auto next = make();
+    std::array<double, 256> values{};
+    CvGraph* now = graph.get();
+    for (std::int64_t block = 0; block < 60; ++block) {
+        if (block == 30) {
+            next->take_over_from(*graph);
+            now = next.get();
+        }
+        now->run(256, 256 * block);
+        now->read(1, 0, values);
+        for (std::size_t n = 0; n < 256; ++n) {
+            const std::int64_t frame =
+                256 * block + static_cast<std::int64_t>(n) - static_cast<std::int64_t>(late);
+            INFO("frame " << frame);
+            REQUIRE_THAT(values[n],
+                         WithinAbs(frame < 0 ? 0.0 : static_cast<double>(frame % 5000) * 0.001,
+                                   1e-9));
+        }
+    }
+}
+
+TEST_CASE("A cable that closes a loop through the sound is a block late, and holds nothing up",
+          "[engine][cv][FOL-8]")
+{
+    Built built;
+    built.add<Through>({});
+    built.add<Saw>({}, 5000, 0.001);
+    built.patch.modules[1].stage = 3;
+    built.join(1, 0);
+    built.patch.cables[0].behind = true;
+    const auto graph = built.graph(256);
+    CHECK(graph->stage_of(0) == 0);
+    std::array<double, 256> values{};
+    for (std::int64_t block = 0; block < 10; ++block) {
+        graph->start(256, 256 * block);
+        graph->reach(0);
+        graph->read(0, 0, values); // before the other has run
+        graph->finish();
+        if (block > 0) {
+            for (std::size_t n = 0; n < 256; ++n) {
+                REQUIRE_THAT(values[n],
+                             WithinAbs(static_cast<double>(256 * (block - 1)
+                                                           + static_cast<std::int64_t>(n))
+                                           * 0.001,
+                                       1e-9));
+            }
+        }
+    }
+}
+
+namespace {
+
+// From its input, or by itself, in a straight line for as long as it may.
+class Straight final : public CvModule {
+public:
+    explicit Straight(double per_frame) : per_frame_(per_frame) {}
+    [[nodiscard]] CvPorts ports() const noexcept override
+    {
+        return {.inputs = one_input, .outputs = one_output};
+    }
+    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
+    {
+        ++runs;
+        at_ += per_frame_ * static_cast<double>(stretch.elapsed());
+        stretch.lengthen();
+        stretch.cut(1000);
+        const CvReading in = stretch.in(0);
+        stretch.out(0, at_ + in.from,
+                    at_ + in.to + per_frame_ * static_cast<double>(stretch.length()));
+    }
+    int runs = 0;
+
+private:
+    double per_frame_;
+    double at_ = 0.0;
+};
+
+} // namespace
+
+TEST_CASE("What is straight is worked out once for all of it, whatever the block",
+          "[engine][cv][TOOL-38][TOOL-39]")
+{
+    const std::size_t block = GENERATE(16U, 100U, 480U, 1000U);
+    CAPTURE(block);
+    Built built;
+    Straight& rises = built.add<Straight>({}, 0.001);
+    Straight& hears = built.add<Straight>({}, 0.0);
+    CvTrigger& gate = built.add<CvTrigger>({});
+    built.join(0, 1);
+    built.join(2, 1);
+    built.patch.cables.back().strength = 0.1; // 1 V while it is on
+    const auto graph = built.graph(1000);
+    gate.press(1500, 1.0);
+    gate.let_go(2200);
+    std::vector<double> all;
+    std::vector<double> part(block);
+    while (all.size() < 4000) {
+        graph->run(block, static_cast<std::int64_t>(all.size()));
+        graph->read(1, 0, part);
+        all.insert(all.end(), part.begin(), part.end());
+    }
+    for (std::size_t n = 0; n < 4000; ++n) {
+        INFO("frame " << n);
+        REQUIRE_THAT(all[n], WithinAbs(0.001 * static_cast<double>(n)
+                                           + (n >= 1500 && n < 2200 ? 1.0 : 0.0),
+                                       1e-9));
+    }
+    CHECK(rises.runs <= 8);
+    CHECK(hears.runs <= 16);
 }

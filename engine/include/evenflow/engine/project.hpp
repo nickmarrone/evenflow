@@ -9,6 +9,7 @@
 #include <evenflow/engine/decode_cache.hpp>
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/launch_mode.hpp>
+#include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/next_action.hpp>
 #include <evenflow/engine/media.hpp>
@@ -853,6 +854,7 @@ private:
     TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
+    double cv_limit_ = cv_default_limit; // TOOL-42
     bool next_actions_ = true;
     Track main_;
     std::uint64_t next_id_ = 1;
@@ -947,6 +949,11 @@ public:
     {
         record_settings_ = settings;
     }
+
+    // Where all CV stops, that many volts above and below 0 (TOOL-42): from 5 to 100 V, or
+    // set_cv_limit() throws std::invalid_argument.
+    [[nodiscard]] double cv_limit() const noexcept { return cv_limit_; }
+    void set_cv_limit(double volts);
 
     // The global launch quantization (TR-10), one bar until set.
     [[nodiscard]] LaunchQuantization launch_quantization() const noexcept
@@ -1783,6 +1790,9 @@ public:
     // std::invalid_argument also if another Amount is the Destination's Range
     // mapping already: it has at most one (MOD-5).
     void set_amount_range(AmountId amount, double minimum, double maximum);
+    // Lets the Amount move its Destination by one octave for each volt (TOOL-45). Throws
+    // std::invalid_argument if that is neither a pitch nor a frequency.
+    void set_amount_octaves(AmountId amount);
     // Takes the Amount to another Destination, with its strength, curve and polarity; a
     // Range mapping then goes between `minimum` and `maximum`, in the new one's units. It
     // keeps its id and its place. Throws as add_offset() and set_amount_range() do.
@@ -2045,6 +2055,7 @@ private:
     TempoMap tempo_map_;
     LoopRange loop_range_;
     LaunchQuantization launch_quantization_;
+    double cv_limit_ = cv_default_limit; // TOOL-42
     bool next_actions_ = true;
     Track main_;
     // A new id, never made before while the Project has been open.

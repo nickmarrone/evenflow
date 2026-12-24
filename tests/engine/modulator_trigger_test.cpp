@@ -4,7 +4,7 @@
 // out by DestinationValues without rendering any audio.
 
 #include <evenflow/engine/destination_values.hpp>
-#include <evenflow/engine/envelope_player.hpp>
+#include <evenflow/engine/envelope.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -54,13 +54,13 @@ struct Rig {
 
     explicit Rig(const Modulator& modulator)
     {
-        source = values.add_modulator(modulator, TimeSignature{}.ticks_per_bar(), TrackId{1});
+        source = values.add_modulator(modulator, TrackId{1});
         index = values.add(volume, DestinationRange{.min = 0.0, .max = 1.0});
         values.connect(std::vector<ModulationAmount>{{.id = AmountId{1},
                                                       .source = ModulatorId{1},
                                                       .destination = volume,
                                                       .strength = 1.0}});
-        values.reserve_block(longest);
+        values.reserve_block(longest, 1.0 / playing.seconds_per_frame);
         values.set_base(index, 0.0);
         // The Amount comes in.
         for (int n = 0; n < 4; ++n) {

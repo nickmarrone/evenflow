@@ -107,7 +107,7 @@ struct ClipCurve {
                                const DestinationRange& range) noexcept;
 
 // Where the points have it at `tick`, as a travel from 0 to 1 (AUT-3, AUT-4); at a jump, where
-// it jumps to. There is at least one. Not for the audio thread, which has AutomationPlayer.
+// it jumps to. There is at least one. Not for the audio thread, which has CvCurve.
 [[nodiscard]] double travel_at(const AutomationPoints& points, const DestinationRange& range,
                                Tick tick) noexcept;
 

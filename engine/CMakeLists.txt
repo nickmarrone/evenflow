@@ -8,7 +8,6 @@ add_library(evenflow_engine
     src/automation.cpp
     src/automation_edit.cpp
     src/automation_span.cpp
-    src/automation_player.cpp
     src/autosave.cpp
     src/background_worker.cpp
     src/aiff_reader.cpp
@@ -35,7 +34,17 @@ add_library(evenflow_engine
     src/sound_source.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
+    src/cv_control.cpp
+    src/cv_curves.cpp
+    src/cv_envelope.cpp
+    src/cv_follower.cpp
+    src/cv_given.cpp
     src/cv_graph.cpp
+    src/cv_lfo.cpp
+    src/cv_random.cpp
+    src/cv_step_sequencer.cpp
+    src/cv_trigger.cpp
+    src/cv_voices.cpp
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp
@@ -68,15 +77,12 @@ add_library(evenflow_engine
     src/midi_player.cpp
     src/input_meters.cpp
     src/level_meter.cpp
-    src/envelope_player.cpp
     src/lfo.cpp
-    src/lfo_player.cpp
     src/follower.cpp
+    src/envelope.cpp
     src/follower_player.cpp
     src/random_modulator.cpp
-    src/random_player.cpp
     src/step_sequencer.cpp
-    src/step_sequencer_player.cpp
     src/modulator.cpp
     src/mixer.cpp
     src/metronome.cpp

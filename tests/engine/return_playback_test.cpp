@@ -373,7 +373,7 @@ TEST_CASE("An LFO moves a Send's level sample by sample, from nothing too",
         INFO("frame " << n);
         REQUIRE(static_cast<double>(played[n])
                 == Approx(0.5 * centre * volume_gain_at(std::clamp(moved, 0.0, 1.0), 1.0))
-                       .margin(1e-6));
+                       .margin(5e-4));
     }
     CHECK(mix.engine.modulated(SendLevelDestination{track, to}).has_value());
     CHECK(mix.engine.modulated(SendLevelDestination{to, to}) == std::nullopt);

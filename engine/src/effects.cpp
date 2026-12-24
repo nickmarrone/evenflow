@@ -644,7 +644,10 @@ DestinationRange EffectSetting::range() const noexcept
         switch (curve) {
         case Curve::linear: return {.min = min, .max = max};
         case Curve::logarithmic:
-            return {.min = min, .max = max, .curve = DestinationRange::Curve::logarithmic};
+            return {.min = min,
+                    .max = max,
+                    .curve = DestinationRange::Curve::logarithmic,
+                    .pitched = unit == "Hz"};
         case Curve::cubic:
             return {.min = min, .max = max, .curve = DestinationRange::Curve::cubic};
         case Curve::centred_cubic:
