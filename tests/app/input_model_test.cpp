@@ -215,12 +215,12 @@ TEST_CASE("The room on the disk is told while a track is armed", "[app][UI-146][
 {
     constexpr std::uint64_t spared = 100'000'000;
     constexpr std::uint64_t minute = 60ull * 48'000 * sizeof(float); // of one channel
-    SmallDisk disk;
+    const auto disk = std::make_shared<SmallDisk>();
     Bench bench;
     StatusModel status;
     Upkeep upkeep(bench.engine, *bench.session, status);
     const auto look = [&](std::uint64_t minutes) {
-        disk.left = spared + minutes * minute;
+        disk->left = spared + minutes * minute;
         std::this_thread::sleep_for(std::chrono::milliseconds(1'010)); // it looks once a second
         bench.record().poll();
         upkeep.tick();
@@ -244,7 +244,7 @@ TEST_CASE("The room on the disk is told while a track is armed", "[app][UI-146][
     CHECK_FALSE(bench.record().seconds_left().has_value());
     CHECK_FALSE(listed());
 
-    disk.left = spared + minute / 2;
+    disk->left = spared + minute / 2;
     bench.record().toggle();
     CHECK(bench.record().state() == State::off);
     const auto refused = bench.record().take_result();

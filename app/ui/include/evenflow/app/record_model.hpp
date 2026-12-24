@@ -73,8 +73,8 @@ public:
     void set_adds_notes(bool adds);
     // That of the clips it makes (AUD-31).
     void set_default_stretch_mode(engine::StretchMode mode) noexcept { stretch_mode_ = mode; }
-    // Where the sounds are written, for a test. It must outlive this.
-    void set_disk(engine::RecorderDisk& disk) noexcept { disk_ = &disk; }
+    // Where the sounds are written, for a test, from the next recorder on.
+    void set_disk(std::shared_ptr<engine::RecorderDisk> disk) noexcept { disk_ = std::move(disk); }
 
     [[nodiscard]] State state() const noexcept;
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
@@ -215,8 +215,8 @@ private:
     // What armed MIDI Tracks took lately: a key may be held since before a recording.
     std::deque<engine::RecordedEvent> lately_;
     engine::StretchMode stretch_mode_ = engine::StretchMode::high_quality;
-    engine::FileSystemDisk own_disk_;
-    engine::RecorderDisk* disk_ = &own_disk_;
+    // The recorder's too: the engine may keep that for longer than this is there.
+    std::shared_ptr<engine::RecorderDisk> disk_ = std::make_shared<engine::FileSystemDisk>();
     std::shared_ptr<engine::SoundRecorder> recorder_;
     std::uint32_t recorder_rate_ = 0;
     std::optional<double> seconds_left_;

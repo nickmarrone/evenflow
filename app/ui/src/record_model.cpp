@@ -210,7 +210,8 @@ void RecordModel::begin_take(engine::TrackId track)
         return; // it has nothing to record, or not now
     }
     if (!recorder_ || recorder_rate_ != take.sample_rate) {
-        recorder_ = std::make_shared<engine::SoundRecorder>(*disk_, take.sample_rate);
+        recorder_ = {new engine::SoundRecorder(*disk_, take.sample_rate),
+                     [disk = disk_](engine::SoundRecorder* recorder) { delete recorder; }};
         recorder_rate_ = take.sample_rate;
     }
     const engine::Project& project = editor_.project();

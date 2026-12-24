@@ -18,8 +18,10 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::test;
@@ -505,4 +507,20 @@ TEST_CASE("A track with the Grid keeps the clips it plays, and what comes in as 
                    - frame_at(takes[0][0], takes[0][0].end(bench.project().tempo_map())))
           <= 1.0);
     CHECK(bench.engine.playback(track).with_grid);
+}
+
+TEST_CASE("A Project that is closed while it is recorded leaves the recorder its disk",
+          "[app][REC-29]")
+{
+    Bench bench;
+    auto disk = std::make_shared<FileSystemDisk>();
+    const std::weak_ptr<FileSystemDisk> there = disk;
+    bench.record().set_disk(std::move(disk));
+    (void)bench.armed("Vox", "Mic");
+    bench.start();
+    bench.run(second / 4);
+    REQUIRE(bench.record().state() == RecordModel::State::records);
+    // The engine still has the sound, and so the recorder, whose thread writes on.
+    bench.session.reset();
+    CHECK_FALSE(there.expired());
 }
