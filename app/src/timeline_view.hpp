@@ -30,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -193,7 +194,7 @@ private:
     bool waits_ = false; // Follow does, for the user looks elsewhere
     double moved_by_hand_ = 0.0; // when the view last was, in ms
     std::uint64_t selections_ = 0;
-    std::pair<engine::LoopRange, bool> seen_loop_{};
+    std::tuple<engine::LoopRange, bool, bool> seen_loop_{}; // on, and with Punch
 
     std::unique_ptr<Ruler> ruler_;
     juce::Component heads_clip_;

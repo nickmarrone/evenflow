@@ -1076,6 +1076,7 @@ enum CommandId : juce::CommandID {
     collect_command,
     play_stop_command,
     record_command,
+    punch_command,
     to_start_command,
     to_end_command,
     loop_command,
@@ -1180,6 +1181,7 @@ public:
             menu.addSubMenu("Clips and Time", timeline);
             juce::PopupMenu playing;
             playing.addCommandItem(&commands_, record_command);
+            playing.addCommandItem(&commands_, punch_command);
             playing.addSeparator();
             playing.addCommandItem(&commands_, to_start_command);
             playing.addCommandItem(&commands_, to_end_command);
@@ -1538,7 +1540,7 @@ public:
     {
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
-                           play_stop_command, record_command, to_start_command, to_end_command,
+                           play_stop_command, record_command, punch_command, to_start_command, to_end_command,
                            loop_command, loop_selection_command, back_command, release_command,
                            lanes_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
@@ -1719,6 +1721,12 @@ public:
             info.addDefaultKeypress('r', command);
             info.setTicked(session_ != nullptr
                            && session_->recorder().state() != RecordModel::State::off);
+            info.setActive(session_ != nullptr);
+            break;
+        case punch_command:
+            info.setInfo("Punch", "Records only what lies inside the loop range", "Edit", 0);
+            info.addDefaultKeypress('p', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(session_ != nullptr && session_->recorder().settings().punches);
             info.setActive(session_ != nullptr);
             break;
         case to_start_command:
@@ -1956,7 +1964,8 @@ public:
             collect_media();
             return true;
         case play_stop_command:
-            if (engine_.transport().state().playing) {
+            if (const engine::TransportState state = engine_.transport().state();
+                state.playing || state.count_in > 0) {
                 (void)engine_.transport().stop();
             } else {
                 (void)engine_.transport().play();
@@ -2091,6 +2100,11 @@ public:
         case record_command:
             if (session_ != nullptr) {
                 session_->recorder().toggle();
+            }
+            return true;
+        case punch_command:
+            if (session_ != nullptr) {
+                session_->recorder().set_punches(!session_->recorder().settings().punches);
             }
             return true;
         case to_start_command:

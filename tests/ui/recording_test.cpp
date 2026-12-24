@@ -148,6 +148,61 @@ TEST_CASE("Inputs are armed and recorded, and their clips grow in the Timeline",
     app.wait_gone({"Record settings", "button:Disarm all"});
 }
 
+TEST_CASE("Bars are counted in, and Punch records the loop range alone",
+          "[ui][UI-143][REC-19][REC-21][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_inputs}};
+    heighten(app);
+    app.choose({"Mixer", "choice:Audio 1 input"}, "In 1");
+    const Path arm{"Mixer", "button:Audio 1 arm"};
+    app.wait_until(arm, "can be armed", tip_begins("Arms this track"));
+    app.click(arm);
+    app.wait_until(arm, "is armed", is_on);
+    app.press("ctrl+t");
+    const Path loop{"Timeline", "loop:Loop range"};
+    const auto punches = [](const Part& part) { return part.value.ends_with(", Punch"); };
+
+    app.click(more);
+    app.wait_until({"Record settings", "button:No count-in"}, "is chosen", is_on);
+    app.click({"Record settings", "button:Count-in of 1 bar"});
+    app.click({"Record settings", "button:Count-in of 4 bars"});
+    app.click({"Record settings", "button:Count-in of 2 bars"});
+    app.wait_until({"Record settings", "button:Count-in of 2 bars"}, "is chosen", is_on);
+    app.click({"Record settings", "toggle:Punch"});
+    app.wait_until({"Record settings", "toggle:Punch"}, "is on", is_on);
+    app.wait_until(loop, "has the sign of Punch", punches);
+    app.save_picture(pictures() / "record-menu.png");
+    app.press("escape");
+    app.wait_gone({"Record settings", "toggle:Punch"});
+
+    app.press("ctrl+shift+p");
+    app.wait_until(loop, "is without it", std::not_fn(punches));
+
+    app.click(record);
+    app.wait_until(record, "waits", tip_begins("Waits for the transport to run"));
+    app.press("space");
+    app.wait_until(record, "counts", tip_begins("Counted in: 2 bars are left"));
+    app.save_picture(pictures() / "count-in.png");
+    app.press("space"); // ends it
+    app.wait_until(record, "waits", tip_begins("Waits for the transport to run"));
+    app.press("space");
+    app.wait_until(record, "counts on", tip_begins("Counted in: 1 bar is left"));
+    app.wait_until(record, "records", tip_begins("Records what comes in on the armed tracks;"));
+    app.press("space");
+    // The first file was of the count-in that came to nothing, and is gone.
+    app.wait_for({"Timeline", "clip:Audio 1 2"});
+
+    app.press("ctrl+shift+p");
+    app.wait_until(loop, "has it again", punches);
+    app.save_picture(pictures() / "punch.png");
+    app.click(record);
+    app.wait_until(record, "waits for the range",
+                   tip_begins("Waits for the transport to come into the loop range"));
+    app.click(record);
+    app.wait_until(record, "is off", tip_begins("Records what comes in on the armed tracks "
+                                                "inside the loop range"));
+}
+
 TEST_CASE("Record says when the performance is all it takes, and Ctrl-click arms one track alone",
           "[ui][TRK-37][UI-140][UI-143][serial]")
 {

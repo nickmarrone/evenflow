@@ -35,11 +35,11 @@ private:
 };
 
 // Record (UI-130, UI-143): its sign alone while it is off, with a word and a dashed outline while
-// it waits for the transport, and with words on red while it records: how many tracks' inputs, or
+// it waits for the transport or the loop range, or while it is counted in, and with words on red while it records: how many tracks' inputs, or
 // that it is what the Grid plays. The button for its menu stands beside it.
 class RecordButton final : public juce::Button {
 public:
-    enum class State : std::uint8_t { off, waits, records };
+    enum class State : std::uint8_t { off, waits, counts, records };
     static constexpr int without_words = 40;
     static constexpr int with_words = 98;
 
@@ -48,12 +48,14 @@ public:
         setTooltip(tip());
     }
 
-    // With so many tracks armed, or recorded.
-    void show(State state, std::size_t tracks)
+    // With so many tracks armed, or recorded, bars of the count-in left, and Punch on or off.
+    void show(State state, std::size_t tracks, int bars, bool punches)
     {
-        if (state != state_ || tracks != tracks_) {
+        if (state != state_ || tracks != tracks_ || bars != bars_ || punches != punches_) {
             state_ = state;
             tracks_ = tracks;
+            bars_ = bars;
+            punches_ = punches;
             setToggleState(state != State::off, juce::dontSendNotification);
             setTooltip(tip());
             repaint();
@@ -66,15 +68,25 @@ private:
     {
         const juce::String what = tracks_ > 0 ? "what comes in on the armed tracks"
                                               : "what the Grid plays";
-        return state_ == State::waits ? juce::String("Waits for the transport to run; click to switch it off")
+        const juce::String where = punches_ ? " inside the loop range" : "";
+        return state_ == State::waits
+                   ? juce::String(punches_ ? "Waits for the transport to come into the loop range"
+                                           : "Waits for the transport to run")
+                         + "; click to switch it off"
+               : state_ == State::counts
+                   ? "Counted in: " + juce::String(bars_)
+                         + (bars_ == 1 ? " bar is" : " bars are") + " left. Stop ends it"
                : state_ == State::records
-                   ? "Records " + what + "; click to end the recording"
-                   : "Records " + what + " into the Timeline";
+                   ? "Records " + what + where + "; click to end the recording"
+                   : "Records " + what + where + " into the Timeline";
     }
     [[nodiscard]] juce::StringArray words() const
     {
         if (state_ == State::waits) {
             return {"Waiting"};
+        }
+        if (state_ == State::counts) {
+            return {"Count-in", juce::String(bars_)};
         }
         if (tracks_ == 0) {
             return {"Performance"};
@@ -89,7 +101,7 @@ private:
             style.fill = look::stop_all;
             style.outline = look::ink;
             style.line_width = 1.5F;
-        } else if (state_ == State::waits) {
+        } else if (state_ != State::off) {
             style.fill.reset();
             style.outline = look::ink;
             style.line_width = 1.5F;
@@ -120,6 +132,8 @@ private:
     }
 
     State state_ = State::off;
+    int bars_ = 0;
+    bool punches_ = false;
     std::size_t tracks_ = 0;
 };
 

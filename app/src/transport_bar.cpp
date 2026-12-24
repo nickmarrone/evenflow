@@ -397,15 +397,17 @@ bool TransportBar::PositionField::keyPressed(const juce::KeyPress& key)
 void TransportBar::show_state()
 {
     const auto state = transport_.state();
-    play_.setToggleState(state.playing, juce::dontSendNotification);
+    play_.setToggleState(state.playing || state.count_in > 0, juce::dontSendNotification);
     using Recorder = RecordModel::State;
     const Recorder records = session_.recorder().state();
     const auto shown = records == Recorder::records ? RecordButton::State::records
-                       : records == Recorder::waits ? RecordButton::State::waits
-                                                    : RecordButton::State::off;
+                       : records == Recorder::off   ? RecordButton::State::off
+                       : state.count_in > 0         ? RecordButton::State::counts
+                                                    : RecordButton::State::waits;
     const bool moved = shown != record_.state();
     record_.show(shown, records == Recorder::records ? session_.recorder().recorded_tracks()
-                                                     : session_.inputs().armed_count());
+                                                     : session_.inputs().armed_count(),
+                 state.count_in, session_.recorder().settings().punches);
     if (moved) {
         resized();
     }

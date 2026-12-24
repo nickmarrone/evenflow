@@ -72,21 +72,37 @@ public:
         g.fillRect(ground.withTrimmedTop(layout::Sizes{}.loop_height).withTrimmedBottom(2));
 
         const bool on = owner_.model_.loops();
+        const bool punches = owner_.model_.punches();
         const auto range = loop_bounds();
         parts::paint_shape(g, range.toFloat(),
                            on ? look::PartStyle{.fill = look::ink}
-                              : look::PartStyle{.fill = look::bar, .outline = look::edge,
-                                                .line_width = 1.0F},
+                              : look::PartStyle{.fill = look::bar,
+                                                .outline = punches ? look::ink : look::edge,
+                                                .line_width = punches ? 2.0F : 1.0F},
                            2.0F);
         g.setColour(parts::to_juce(look::edge));
         g.fillRect(range.withWidth(5));
         g.fillRect(range.withLeft(range.getRight() - 5));
-        const juce::String words = on ? "Loop" : "Loop off";
         const auto seen = range.getIntersection(getLocalBounds());
-        if (seen.getWidth() > 70) {
+        g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
+        if (punches) {
+            // Record's own sign, which there is room for also where there is none for words.
+            const bool words = seen.getWidth() > 70;
+            const auto sign = juce::Rectangle<float>(11.0F, 11.0F)
+                                  .withCentre(seen.getCentre().toFloat().translated(
+                                      words ? -20.0F : 0.0F, 0.0F));
+            g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
+            if (seen.getWidth() > 24) {
+                g.drawEllipse(sign.reduced(0.75F), 1.5F);
+                g.fillEllipse(sign.reduced(3.5F));
+            }
+            if (words) {
+                g.drawText("Punch", seen.withLeft(static_cast<int>(sign.getRight()) + 4),
+                           juce::Justification::centredLeft, false);
+            }
+        } else if (seen.getWidth() > 70) {
             g.setColour(parts::to_juce(on ? look::ink_on_light : look::muted));
-            g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
-            g.drawText(words, seen, juce::Justification::centred, false);
+            g.drawText(on ? "Loop" : "Loop off", seen, juce::Justification::centred, false);
         }
 
         const int top = owner_.sizes_.loop_height;
@@ -119,7 +135,8 @@ public:
              .value = text_of(owner_.now_.position, song),
              .bounds = getLocalBounds().withTrimmedTop(owner_.sizes_.loop_height)},
             {.role = "loop", .name = "Loop range",
-             .value = text_of(loop.start, song) + " to " + text_of(loop.end, song),
+             .value = text_of(loop.start, song) + " to " + text_of(loop.end, song)
+                      + (owner_.model_.punches() ? ", Punch" : ""),
              .bounds = range, .on = owner_.model_.loops()},
             {.role = "loop start", .name = "Start of the loop",
              .value = text_of(loop.start, song), .bounds = range.withWidth(5)},
@@ -2620,7 +2637,8 @@ void TimelineView::timerCallback()
     } else if (now_.position != before.position) {
         place_line();
     }
-    if (const auto loop = std::pair{model_.loop_range(), model_.loops()}; loop != seen_loop_) {
+    if (const auto loop = std::tuple{model_.loop_range(), model_.loops(), model_.punches()};
+        loop != seen_loop_) {
         seen_loop_ = loop;
         ruler_->repaint();
     }

@@ -23,6 +23,7 @@ says "None:" and why.
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
+| `Punch` in the menu *Edit* > *Timeline*, `Ctrl+Shift+P` | Bars are counted in, and Punch records the loop range alone |
 | `Timeline` in the menu *Edit*; `Record`, `Ctrl+R`; `Go to Start`, `Home`; `Go to End`, `End`; `Loop`, `Ctrl+Shift+L`; `Loop Range to Selection`, `Ctrl+Alt+L` | The keys go to the ends of the Timeline, set its loop range and record |
 | `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
 | `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
@@ -120,6 +121,7 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
+| `Record settings`, the panel: `Count-in` (`No count-in`, `Count-in of 1 bar`, `Count-in of 2 bars`, `Count-in of 4 bars`), `Punch` | Bars are counted in, and Punch records the loop range alone |
 | `Record settings`, the panel: `Add notes`, `Disarm all`; Esc, or a click elsewhere | Inputs are armed and recorded, and their clips grow in the Timeline |
 
 ## The Grid (`grid_view`)
