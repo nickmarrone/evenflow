@@ -945,6 +945,15 @@ void AppWindow::pick_from_menu(const std::vector<std::string>& items)
          ++again) {
         click(menu);
     }
+    // A slow app can open it before it has done what was picked from the menu before, and then
+    // offers what was right until that: so open it anew.
+    const Path first{"menu item:" + items.at(1)};
+    for (int again = 0; again < 3 && !support::wait_until([&] { return shows(first); }, 5s);
+         ++again) {
+        press("escape");
+        wait_gone(opened);
+        click(menu);
+    }
     pick({items.begin() + 1, items.end()});
 }
 
