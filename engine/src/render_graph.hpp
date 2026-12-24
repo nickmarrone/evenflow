@@ -551,9 +551,9 @@ struct SelectedAudio {
 };
 using AudioSelector = std::function<SelectedAudio(const AudioClip&)>;
 
-// Gives the stretchers of a track that holds a clip in High quality (AUD-30),
+// Gives the stretchers of a track that holds a clip in Smooth (AUD-30),
 // the same for the track and pitch setting (AUD-43) in every graph; or null, and the clip plays with
-// Repitch.
+// Tape.
 using StretcherSelector =
     std::function<std::shared_ptr<StretcherPool>(TrackId, const PitchSetting&)>;
 
@@ -699,9 +699,9 @@ public:
     // port's position in its list being its index (TRK-10, TRK-12). The ports'
     // offsets are in frames at `sample_rate`.
     // Each track's plugins play the instances `resolve` gives (none: every
-    // plugin is missing), and an Audio Track's clips in High quality play
+    // plugin is missing), and an Audio Track's clips in Smooth play
     // through the stretchers `stretchers` gives for the track (none: they play
-    // with Repitch). A track whose output is a hardware output goes to the one of
+    // with Tape). A track whose output is a hardware output goes to the one of
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
     // those of `by_hand` though nothing drives them. A hardware input is likewise one of
     // `hardware_inputs`, or silent (TRK-32).

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Stretched clips in High quality (AUD-30): time and pitch change
+// Stretched clips in Smooth (AUD-30): time and pitch change
 // independently, the stretcher's latency is compensated (AUD-34), and a
 // playing clip changes mode without a click (AUD-48). Rendered offline
 // through the engine.
@@ -87,7 +87,7 @@ int upward_crossings(const Samples& samples, std::size_t from, std::size_t to)
 }
 
 // One Audio Track holding one bar of `source` at 120 BPM, fitted (so
-// stretched and looping) and in High quality, played at 100 BPM.
+// stretched and looping) and in Smooth, played at 100 BPM.
 struct HighQuality {
     TempFolder sources;
     TempFolder folder;
@@ -123,7 +123,7 @@ struct HighQuality {
 
 } // namespace
 
-TEST_CASE("A clip in High quality starts on its launch sample", "[engine][AUD-30][AUD-34]")
+TEST_CASE("A clip in Smooth starts on its launch sample", "[engine][AUD-30][AUD-34]")
 {
     // A burst of tone on the first half of every beat.
     HighQuality grid(tone(440.0, bar_frames, beat_frames, beat_frames / 2));
@@ -168,7 +168,7 @@ TEST_CASE("A clip in High quality starts on its launch sample", "[engine][AUD-30
     }
 }
 
-TEST_CASE("High quality changes the timing and keeps the pitch; Repitch changes both",
+TEST_CASE("Smooth changes the timing and keeps the pitch; Tape changes both",
           "[engine][AUD-30]")
 {
     // 220 Hz, slowed down by 1.2.
@@ -218,7 +218,7 @@ TEST_CASE("Switching a playing clip between Stretch modes makes no click",
     }
 }
 
-TEST_CASE("A clip in High quality loops in time and follows tempo changes",
+TEST_CASE("A clip in Smooth loops in time and follows tempo changes",
           "[engine][AUD-30][AUD-33][AUD-41]")
 {
     HighQuality grid(tone(440.0, bar_frames, beat_frames, beat_frames / 2));
@@ -242,7 +242,7 @@ TEST_CASE("A clip in High quality loops in time and follows tempo changes",
     }
 }
 
-TEST_CASE("A High quality clip stays in time when its loop is edited while it plays",
+TEST_CASE("A Smooth clip stays in time when its loop is edited while it plays",
           "[engine][AUD-30][AUD-41][AUD-48]")
 {
     HighQuality grid(tone(440.0, bar_frames, beat_frames, beat_frames / 2));
@@ -278,12 +278,12 @@ TEST_CASE("Launching again and again never runs out of stretchers", "[engine][AU
     }
     const std::size_t from = grid.heard.size() + 24'000;
     grid.take(48'000);
-    // Still in High quality: 55 cycles of 220 Hz in a quarter of a second, not
-    // Repitch's 46.
+    // Still in Smooth: 55 cycles of 220 Hz in a quarter of a second, not
+    // Tape's 46.
     CHECK(std::abs(upward_crossings(grid.heard, from, from + 12'000) - 55) <= 1);
 }
 
-TEST_CASE("A 4-bar loop at 95 BPM stays in time at 120 BPM for 64 bars in High quality",
+TEST_CASE("A 4-bar loop at 95 BPM stays in time at 120 BPM for 64 bars in Smooth",
           "[engine][AUD-30][AUD-34][AUD-41][acceptance][scenario-1]")
 {
     // 4 bars at 95 BPM, with a burst of tone on each of the 16 beats.

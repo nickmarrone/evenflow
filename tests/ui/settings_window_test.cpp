@@ -363,7 +363,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     open_settings(app, "General");
     app.choose(in_settings("choice:Autosave every"), "15 seconds");
     app.choose(in_settings("choice:Launch quantization of a new Project"), "2 bars");
-    app.choose(in_settings("choice:Stretch mode of new clips"), "Repitch");
+    app.choose(in_settings("choice:Stretch mode of new clips"), "Tape");
     app.choose(in_settings("choice:Imported files"), "Reference in place");
     app.choose(in_settings("choice:Sound played from the disk"), "Longer than 5 minutes");
     app.choose(in_settings("choice:Launching the selected Scene"), "Selects the next Scene");
@@ -373,7 +373,7 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
     app.wait_value({"Transport", "choice:Launch quantization"}, "2 bars");
     open_settings(app, "General");
     CHECK(app.value(in_settings("choice:Autosave every")) == "15 seconds");
-    CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Repitch");
+    CHECK(app.value(in_settings("choice:Stretch mode of new clips")) == "Tape");
     CHECK(app.value(in_settings("choice:Imported files")) == "Reference in place");
     CHECK(app.value(in_settings("choice:Sound played from the disk")) == "Longer than 5 minutes");
     CHECK(app.value(in_settings("choice:Launching the selected Scene")) == "Selects the next Scene");
@@ -382,5 +382,5 @@ TEST_CASE("The general preferences are kept, and new Projects start with them",
 
     write_tone(app.temporary() / "tone.wav");
     import_file(app, app.temporary() / "tone.wav", "Audio 1, 1");
-    app.wait_value({"component:Clip", "Stretch mode"}, "Repitch");
+    app.wait_value({"component:Clip", "Stretch mode"}, "Tape");
 }

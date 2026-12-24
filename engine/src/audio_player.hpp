@@ -30,8 +30,8 @@ struct SlicePlan; // slice_voice.hpp
 // Immutable once compiled; the graph's ClipNode owns it, and the voices
 // playing it point to it.
 struct StretchPlan {
-    // High quality: the track's stretchers, which its voices play through.
-    // Null for Repitch.
+    // Smooth: the track's stretchers, which its voices play through.
+    // Null for Tape.
     std::shared_ptr<StretcherPool> stretchers;
     AnchorMap map;
     double start_tick = 0.0;
@@ -39,7 +39,7 @@ struct StretchPlan {
     bool loop = false;
     double loop_start_tick = 0.0;
     double loop_end_tick = 0.0; // after loop_start_tick
-    // High quality: the factor the pitch is moved by (AUD-43), exactly 1
+    // Smooth: the factor the pitch is moved by (AUD-43), exactly 1
     // where there is no transposition. The stretchers are made for it.
     double pitch_scale = 1.0;
     // In Slices, where it is cut.
@@ -140,7 +140,7 @@ struct Voice {
     double rate = 0.0;
     std::size_t elapsed = 0;
     std::size_t anchor_hint = 0;
-    // A stretched voice in High quality (high_quality_voice.hpp): its
+    // A stretched voice in Smooth (high_quality_voice.hpp): its
     // stretcher, and where it is feeding it from. `tick` then does not wrap
     // round the loop; the feeding position counts the loop passes in
     // feed_offset.
@@ -302,7 +302,7 @@ private:
 void want_first(const AudioClipNode& clip, const Into& into, std::size_t frames,
                 const Pace& pace) noexcept EVENFLOW_REALTIME;
 
-// Whether a stretched voice in High quality plays its source directly (AUD-32):
+// Whether a stretched voice in Smooth plays its source directly (AUD-32):
 // at its own speed, and not transposed or detuned (AUD-43).
 [[nodiscard]] inline bool plays_directly(const StretchPlan& plan, double ticks_per_frame,
                                          double frames_per_tick) noexcept EVENFLOW_REALTIME
@@ -329,7 +329,7 @@ public:
     // How many clips can be got ready side by side, each in a place of its own.
     static constexpr std::size_t most_prepared = 3;
     // In `place`, gets `clip` ready to start() in `lead` frames, after the `frames` frames now
-    // rendered: in High quality, what its stretcher must be fed before it gives
+    // rendered: in Smooth, what its stretcher must be fed before it gives
     // the clip's first sample, a little in each call. The stretcher is the
     // clip's until it starts, another is got ready there, or drop_prepared(); so also when a
     // clip that was not got ready starts, which may need the stretcher. `into` is where it
@@ -369,7 +369,7 @@ public:
     void render(double* left, double* right, std::size_t frames, std::size_t fade_frames,
                 const Pace& pace) noexcept EVENFLOW_REALTIME;
 
-    // After a block: has each clip in High quality leave the step of its stretcher that the next
+    // After a block: has each clip in Smooth leave the step of its stretcher that the next
     // block of `frames` frames needs, if it needs one (high_quality_voice.hpp).
     void feed_ahead(std::size_t frames, const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Puts the stretchers with a step left to do, as many as there is room for,
@@ -413,7 +413,7 @@ private:
                       std::size_t fade_frames, const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Fades out the stretched clip playing while the same clip fades in from
     // where it is, played as `settings` now say (another Stretch mode, or in
-    // High quality other Anchors or another loop).
+    // Smooth other Anchors or another loop).
     void crossfade_playing(const AudioClipNode& clip, double tick,
                            std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
     // The clip is reversed now, or no longer (TED-10): goes on as far in as it is.
@@ -423,7 +423,7 @@ private:
     // and the frames until the next bit of that.
     struct Prepared {
         ClipId clip{};
-        Voice voice{}; // in High quality only
+        Voice voice{}; // in Smooth only
         const DiskSound* sound = nullptr; // that it is played from, and what it begins with
         FrameSpans begins{};
         double into = 0.0; // Into::ticks

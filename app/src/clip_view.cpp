@@ -742,12 +742,12 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
     transpose_.slider().setRange(transpose_.slider().getMinimum(),
                                  transpose_.slider().getMaximum(), 1.0);
     add_cell(transpose_, "Transpose",
-             "Moves the pitch in semitones, keeping the timing; needs High quality or Slices",
+             "Moves the pitch in semitones, keeping the timing; needs Smooth or Slices",
              [this](const ClipModel::Target& target, double value, Gesture gesture) {
                  return model_.set_transpose(target, static_cast<int>(std::lround(value)),
                                              gesture);
              });
-    add_cell(detune_, "Detune", "Moves the pitch in cents, keeping the timing; needs High quality or Slices",
+    add_cell(detune_, "Detune", "Moves the pitch in cents, keeping the timing; needs Smooth or Slices",
              [this](const ClipModel::Target& target, double value, Gesture gesture) {
                  return model_.set_detune_cents(target, value, gesture);
              });

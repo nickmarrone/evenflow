@@ -253,7 +253,7 @@ private:
     juce::TextButton halve_{"/2"};
     juce::TextButton double_{"x2"};
     juce::TextButton fit_{"Fit to bars"};
-    // Pitch (AUD-43): only a stretched clip in High quality or Slices has them.
+    // Pitch (AUD-43): only a stretched clip in Smooth or Slices has them.
     juce::ToggleButton formants_{"Formants"};
     ControlCell transpose_{"Transpose", ClipModel::transpose_control()};
     ControlCell detune_{"Detune", ClipModel::detune_control()};

@@ -127,7 +127,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | AUD-64 | `engine/slices_test.cpp` |
 | AUD-65 | `engine/slices_test.cpp`; `engine/from_disk_test.cpp`; `app/clip_model_test.cpp` |
 | AUD-66 | `engine/slices_test.cpp` |
-| AUD-67 | Not built yet: #503 |
+| AUD-67 | `app/clip_model_test.cpp` |
 
 ## Hardware Instruments and Hardware Effects
 
@@ -275,7 +275,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-22 | Not built yet: #508 |
 | TEST-23 | Not built yet: #512 |
 | TEST-24 | Not built yet: #514 |
-| TEST-25 | Not built yet: #502 |
+| TEST-25 | A person, by [the list of what to play](listening.md) |
 | 44 | Not built yet: #514 |
 | 45 | Not built yet: #514 |
 | 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |

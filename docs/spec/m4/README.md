@@ -20,7 +20,7 @@ Sound and notes from outside, recorded into the Timeline and into Slots; takes, 
 | [The window](09-window.md) | UI-140 on |
 | [Acceptance](10-acceptance.md) | TEST-18 on, scenarios 44 on |
 
-Beside them: the [open points](open-points.md), a [split into tickets](tickets.md), the [coverage list](coverage.md), and three decisions: [takes](../../adr/0020-takes-in-rows-beside-the-clips.md), [recorded files](../../adr/0021-recordings-written-in-place.md) and [the mix waiting for hardware](../../adr/0022-the-mix-waits-for-hardware.md).
+Beside them: the [open points](open-points.md), a [split into tickets](tickets.md), the [coverage list](coverage.md), the [listening checks](listening.md), and three decisions: [takes](../../adr/0020-takes-in-rows-beside-the-clips.md), [recorded files](../../adr/0021-recordings-written-in-place.md) and [the mix waiting for hardware](../../adr/0022-the-mix-waits-for-hardware.md).
 
 ## What is there already
 

@@ -66,7 +66,7 @@ void append(RenderedChannels& all, const RenderedChannels& part)
 }
 
 // Many tracks of noise, of several lengths, mono and stereo, some stretched
-// (Repitch and High quality), at varied volumes and pans, some muted; then
+// (Tape and Smooth), at varied volumes and pans, some muted; then
 // the mixer moves and an edit removes tracks (which fade out in the graph it
 // replaces). Rendered offline on `threads` render threads.
 RenderedChannels render_session(std::size_t threads)

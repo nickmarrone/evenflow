@@ -30,12 +30,12 @@
 ## Stretch modes
 
 - **AUD-30** Milestone 1 has two modes; their final names are chosen in milestone 4. *From milestone 4: they are *Tape* and *Smooth*, and a third is *Slices* ([AUD-67](../m4/05-transients-and-stretch.md)).*
-  - *Repitch*: speed and pitch change together, like tape. Transpose is unavailable in this mode.
-  - *High quality*: time and pitch change independently, using Rubber Band. Suitable for full mixes, voices and polyphonic material. It offers formant preservation when transposing.
-- **AUD-31** New clips use High quality by default *(proposed)*; the default is a setting.
+  - *Tape*: speed and pitch change together, like tape. Transpose is unavailable in this mode.
+  - *Smooth*: time and pitch change independently, using Rubber Band. Suitable for full mixes, voices and polyphonic material. It offers formant preservation when transposing.
+- **AUD-31** New clips use Smooth by default *(proposed)*; the default is a setting.
 - **AUD-32** When a clip's stretch ratio is exactly 1 and it is not transposed, it plays its source directly, so the output is bit-identical to the file.
 - **AUD-33** Changing the Project tempo re-times every stretched clip at once, while playing, without clicks. Returning to the original tempo leaves no lasting change.
-  - *Detail (proposed).* A clip in High quality may take a new tempo up one block later than the others, and is back in time within its next steps.
+  - *Detail (proposed).* A clip in Smooth may take a new tempo up one block later than the others, and is back in time within its next steps.
 - **AUD-34** The stretcher's own latency is compensated, so a stretched clip starts exactly on its launch time.
 
 ## Clip properties

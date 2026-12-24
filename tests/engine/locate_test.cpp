@@ -123,7 +123,7 @@ TEST_CASE("The old place sounds until the new one is ready, which then sounds fr
     const std::vector<float> stayed = sound.render(jumped.landed + second, block);
     CHECK(first_difference(jumped.heard, stayed) >= jumped.landed);
     const std::vector<float> there = sound.render(second, block, to);
-    // In High quality, what is got ready beforehand is stretched in other steps than what is
+    // In Smooth, what is got ready beforehand is stretched in other steps than what is
     // not, so it is a little different. A frame off, noise would be more than its own size
     // away.
     double apart = 0.0;

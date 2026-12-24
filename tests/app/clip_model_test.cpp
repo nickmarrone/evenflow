@@ -215,7 +215,7 @@ TEST_CASE("Every property of an audio clip can be changed, as an unsaved change"
     }
     SECTION("Stretch mode")
     {
-        // New clips are in High quality (AUD-31).
+        // New clips are in Smooth (AUD-31).
         CHECK(clip.stretch_mode == StretchMode::high_quality);
         message = rig.clips.set_stretch_mode(target, StretchMode::repitch);
         CHECK(clip.stretch_mode == StretchMode::repitch);
@@ -893,7 +893,7 @@ TEST_CASE("Anchors are edited only on a stretched clip, and only while it is the
     CHECK_FALSE(rig.clips.delete_anchor(audio, 0).empty());
 }
 
-TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High quality",
+TEST_CASE("Transpose, detune and formants are undoable edits of a clip in Smooth",
           "[app][AUD-30][AUD-43]")
 {
     Rig rig;
@@ -951,7 +951,7 @@ TEST_CASE("Transpose, detune and formants are undoable edits of a clip in High q
     }
 }
 
-TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[app][AUD-30][AUD-43]")
+TEST_CASE("Transpose is unavailable in Tape and in an unstretched clip", "[app][AUD-30][AUD-43]")
 {
     Rig rig;
     const auto target = rig.select_audio();
@@ -964,8 +964,8 @@ TEST_CASE("Transpose is unavailable in Repitch and in an unstretched clip", "[ap
 
     REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::high_quality).empty());
     REQUIRE(rig.clips.set_transpose(target, 3).empty());
-    // Switching to Repitch keeps the setting, which then does not sound; back
-    // in High quality it returns.
+    // Switching to Tape keeps the setting, which then does not sound; back
+    // in Smooth it returns.
     REQUIRE(rig.clips.set_stretch_mode(target, StretchMode::repitch).empty());
     CHECK(rig.audio().transpose == 3);
     CHECK_FALSE(rig.clips.view().can_transpose);
@@ -1325,4 +1325,11 @@ TEST_CASE("How a clip is sliced is set in the Clip tab", "[app][AUD-61][AUD-62][
     CHECK(rig.session.undo());
     CHECK(rig.session.undo());
     CHECK(rig.clips.view().slices.length == 0.4);
+}
+
+TEST_CASE("The Stretch modes are called Tape, Smooth and Slices", "[app][AUD-67]")
+{
+    CHECK(stretch_mode_name(StretchMode::repitch) == "Tape");
+    CHECK(stretch_mode_name(StretchMode::high_quality) == "Smooth");
+    CHECK(stretch_mode_name(StretchMode::slices) == "Slices");
 }

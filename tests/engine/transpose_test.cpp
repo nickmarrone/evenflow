@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Transpose, detune and formant preservation of a clip in High quality
+// Transpose, detune and formant preservation of a clip in Smooth
 // (AUD-30, AUD-43). The pitch heard is measured objectively, from the upward
 // zero crossings of a long steady stretch of the rendered sine.
 
@@ -111,7 +111,7 @@ double cents_between(double heard, double expected)
 }
 
 // One Audio Track holding four bars of a 440 Hz sine at 120 BPM, fitted (so
-// stretched and looping) and in High quality, playing at 120 BPM: at the
+// stretched and looping) and in Smooth, playing at 120 BPM: at the
 // clip's own speed.
 struct Transposed {
     static constexpr double source_hz = 440.0;
@@ -280,7 +280,7 @@ TEST_CASE("Transposing a playing clip changes its pitch without a gap", "[engine
     CHECK(std::abs(cents_between(measured_hz(grid.heard, 7 * rate, 8 * rate), 440.0)) < 1.0);
 }
 
-TEST_CASE("Transpose and detune have limits and need High quality", "[engine][AUD-30][AUD-43]")
+TEST_CASE("Transpose and detune have limits and need Smooth", "[engine][AUD-30][AUD-43]")
 {
     Transposed grid;
     CHECK(AudioClip::max_transpose == 48);
@@ -301,7 +301,7 @@ TEST_CASE("Transpose and detune have limits and need High quality", "[engine][AU
         std::nan("")),
                     std::invalid_argument);
 
-    // Not in Repitch (AUD-30), and not unstretched.
+    // Not in Tape (AUD-30), and not unstretched.
     grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 0);
     grid.project.set_clip_detune_cents(grid.project.clip_at(grid.track, 0), 0.0);
     grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
@@ -316,14 +316,14 @@ TEST_CASE("Transpose and detune have limits and need High quality", "[engine][AU
         2), std::invalid_argument);
 }
 
-TEST_CASE("A clip switched to Repitch plays untransposed, and transposed again in High quality",
+TEST_CASE("A clip switched to Tape plays untransposed, and transposed again in Smooth",
           "[engine][AUD-30][AUD-43]")
 {
     Transposed grid;
     grid.project.set_clip_transpose(grid.project.clip_at(grid.track, 0), 12);
     grid.project.set_clip_stretch_mode(grid.project.clip_at(grid.track, 0), StretchMode::repitch);
     grid.edited();
-    // At the clip's own speed, Repitch changes nothing.
+    // At the clip's own speed, Tape changes nothing.
     CHECK(std::abs(cents_between(grid.measure(), 440.0)) < 1.0);
 }
 

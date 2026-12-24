@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The steps of the High quality stretchers that the next block needs are left for
+// The steps of the Smooth stretchers that the next block needs are left for
 // the time after the block before it, for any thread to do (PERF-1, ADR 0016).
 
 #include "../../engine/src/high_quality_voice.hpp"
@@ -70,7 +70,7 @@ struct Played {
     double load_ahead = 0.0;
 };
 
-// Loops in High quality on an Engine with `threads` render threads, with a pause
+// Loops in Smooth on an Engine with `threads` render threads, with a pause
 // after each block. The tempo changes, edits take the graph and then tracks away,
 // the device stops and starts with other blocks, and it all ends in mid-play.
 Played play_project(std::size_t threads)

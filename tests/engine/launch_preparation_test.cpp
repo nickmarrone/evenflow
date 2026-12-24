@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A clip in High quality whose launch waits for its boundary gets its stretcher
+// A clip in Smooth whose launch waits for its boundary gets its stretcher
 // ready over the blocks before it, not all in the block it starts in (PERF-1).
 // The tests count the windows the stretchers are fed, below the engine's
 // surface, since the sound is the same either way.

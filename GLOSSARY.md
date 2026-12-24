@@ -277,7 +277,7 @@ _Avoid_: Tuning, which is meant for scales
 
 **Stretch**:
 Changing an audio clip's timing without changing its pitch, or its pitch without changing its timing. Its modes are *Tape*, *Smooth* and *Slices*.
-_Avoid_: Warp
+_Avoid_: Warp; Repitch and High quality, which the first two modes were called
 
 **Anchor**:
 A point tying a moment in a clip's audio to a musical position.

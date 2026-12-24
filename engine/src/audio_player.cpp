@@ -16,12 +16,12 @@
 namespace evenflow::engine {
 namespace {
 
-// Getting a clip in High quality ready (prepare()): about how many steps it
+// Getting a clip in Smooth ready (prepare()): about how many steps it
 // takes, and the most frames between two.
 constexpr std::size_t expected_steps = 12;
 constexpr std::size_t longest_between_steps = 1'500;
 
-// A stretched voice (Repitch, AUD-30): it moves through the clip by
+// A stretched voice (Tape, AUD-30): it moves through the clip by
 // `ticks_per_frame` a frame, and each frame plays the audio the Anchors put at
 // that tick, read at a fractional position. It loops by going back from the
 // loop's end to its start, keeping the fraction of a tick, so the loop never
@@ -579,7 +579,7 @@ void AudioPlayer::start(ClipId id, const AudioClipNode& node, std::size_t fade_f
                          .tick = tick};
         playing_.tick = stretched_tick(playing_); // inside the loop
         fade_in();
-        // In High quality, from silence, so it starts on this sample (AUD-34); part way
+        // In Smooth, from silence, so it starts on this sample (AUD-34); part way
         // in, from what comes before.
         if (settings.stretch->stretchers != nullptr) {
             if (Stretcher* stretcher = settings.stretch->stretchers->take()) {
@@ -745,7 +745,7 @@ void AudioPlayer::follow(const AudioClipNode& clip, std::size_t fade_frames) noe
     if (voice.plan != nullptr) {
         // Another Stretch mode (or the stretchers of another device rate):
         // the clip crossfades into itself, played the new way (AUD-30). So
-        // does a clip in High quality with other Anchors or another loop: its
+        // does a clip in Smooth with other Anchors or another loop: its
         // stretcher already holds audio from where the old ones put it. In Slices, one that is
         // cut otherwise.
         const StretcherPool* has = voice.stretcher != nullptr ? voice.stretcher->pool : nullptr;

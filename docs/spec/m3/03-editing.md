@@ -28,7 +28,7 @@ Every edit here is one undo step ([PRJ-30](../m1/08-project.md)) and is heard wh
 - **TED-11** An audio clip on the Timeline has a *fade in* and a *fade out*, from none (default) to the whole clip, together at most as long as it. Each has a curve from −100 % to +100 %, which bends it as [MOD-4](../m1/09-modulation.md) does. They are set by dragging a handle at the clip's upper corners or typed, in ticks for a stretched clip and in time for others.
 - **TED-12** A fade works after the clip's gain and before the track's chain, sample by sample. Where a fade is set, it takes the place of the declick at that edge ([AUD-44](../m1/03-audio-clips.md)). MIDI clips have no fades, nor have clips in Slots *(proposed)*.
 - **TED-13** Where two audio clips touch, they can have a *crossfade*: a span with the cut in its middle, over which the first fades out while the second fades in. Both play on past the cut for half of it, from their own files. Where one has no more audio, or the next clip would be reached, the crossfade is as short as that needs. Its shape is *Equal power* (default) or *Equal gain* *(proposed)*.
-- **TED-14** With *Equal gain*, a crossfade between two halves of one clip that was split gives the sound of the clip, within −90 dBFS, where it is not in High quality. A crossfade goes when its clips no longer touch, and stays when they are moved together.
+- **TED-14** With *Equal gain*, a crossfade between two halves of one clip that was split gives the sound of the clip, within −90 dBFS, where it is not in Smooth. A crossfade goes when its clips no longer touch, and stays when they are moved together.
 
 ## Whole pieces
 

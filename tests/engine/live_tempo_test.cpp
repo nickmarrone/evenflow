@@ -46,7 +46,7 @@ constexpr std::size_t frames_at_120 = 192'000;
 
 const char* name(StretchMode mode)
 {
-    return mode == StretchMode::repitch ? "Repitch" : "High quality";
+    return mode == StretchMode::repitch ? "Tape" : "Smooth";
 }
 
 // Noise from a fixed seed, at most half scale: every frame differs from its
@@ -212,7 +212,7 @@ TEST_CASE("A tempo ramp while clips play makes no click and leaves no lasting ch
 
     // Clicks are measured against the same clip at constant tempo at the
     // ramp's two ends: whatever high frequencies the Stretch mode makes of the
-    // tone on its own (Repitch raises the tone's pitch with the tempo; High
+    // tone on its own (Tape raises the tone's pitch with the tempo; High
     // quality adds some of its own), the ramp may make up to twice as much,
     // and no more. A step in the sound of a hundredth of full scale (-40 dB)
     // is ten times that, whichever mode.

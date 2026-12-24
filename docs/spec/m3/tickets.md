@@ -334,7 +334,7 @@ The curve editor of #424 under the waveform and the notes, and what becomes of C
 `Transport` gets the changes with the graph and splits a block where one falls, as for a Scene; `Meter` comes from the position. Steps of a stretcher that are begun ahead take the coming tempo. An ADR first: a ramp in steps of a 1/64 note is part of what a document means and hard to change later.
 
 - [ ] Scenario 38 passes at every buffer size
-- [ ] A High quality clip is within 1 ms through a ramp from 60 to 180 BPM in a bar
+- [ ] A Smooth clip is within 1 ms through a ramp from 60 to 180 BPM in a bar
 - [ ] Playing from any bar gives the bars and tempo of playing through
 
 ### #430

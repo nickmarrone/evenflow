@@ -842,7 +842,7 @@ private:
     // Converts the audio of every clip that at_device_rate() will be asked for and
     // has no copy of, several at a time: a Project may open with hundreds.
     void convert_clips(const Project& project);
-    // The stretchers for `track`'s clips in High quality (AUD-30).
+    // The stretchers for `track`'s clips in Smooth (AUD-30).
     std::shared_ptr<StretcherPool> stretchers_for(TrackId track, const PitchSetting& pitch);
 
     // Audio thread only.
@@ -1058,7 +1058,7 @@ private:
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
     std::vector<Converted> converted_;
-    // Each track's stretchers for each pitch setting its clips in High quality
+    // Each track's stretchers for each pitch setting its clips in Smooth
     // have (AUD-43), made when first asked for and kept while a clip uses them,
     // so that every graph gives a playing voice the same ones; made again for a
     // new device rate.

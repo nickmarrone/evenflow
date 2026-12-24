@@ -242,7 +242,7 @@ public:
     }
     // The same from the Slot that is selected.
     std::string paste_clips(const CopiedClips& clips);
-    // The Stretch mode an imported audio clip starts in (AUD-31): High quality
+    // The Stretch mode an imported audio clip starts in (AUD-31): Smooth
     // until the app says otherwise (its setting). Clips already there keep
     // theirs.
     [[nodiscard]] engine::StretchMode default_stretch_mode() const noexcept

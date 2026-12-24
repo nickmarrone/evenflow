@@ -178,12 +178,12 @@ TEST_CASE("A clip's gain, pitch and Stretch mode are set",
     app.click(in_clip("Keep formants"));
     wait_on(app, in_clip("Keep formants"));
 
-    // Repitch has the tempo move the pitch, so there is no other way to.
-    choose_for(app, "choice:Stretch mode", "Repitch");
+    // Tape has the tempo move the pitch, so there is no other way to.
+    choose_for(app, "choice:Stretch mode", "Tape");
     for (const char* part : {"slider:Transpose", "slider:Detune", "Keep formants"}) {
         app.wait_until(in_clip(part), "is off", is_disabled);
     }
-    choose_for(app, "choice:Stretch mode", "High quality");
+    choose_for(app, "choice:Stretch mode", "Smooth");
     app.wait_until(in_clip("slider:Transpose"), "is on", is_enabled);
     app.click(in_clip("Stretch"));
     app.wait_until(in_clip("choice:Stretch mode"), "is off", is_disabled);
@@ -657,7 +657,7 @@ TEST_CASE("A clip is cut into slices, which the waveform shows, and how they pla
     app.click(fill);
     wait_off(app, fill);
     // Another mode has none of it, and it is there again after.
-    app.choose(in_clip("choice:Stretch mode"), "Repitch");
+    app.choose(in_clip("choice:Stretch mode"), "Tape");
     app.wait_gone(slice(1));
     CHECK_FALSE(app.shows(fill));
     app.choose(in_clip("choice:Stretch mode"), "Slices");

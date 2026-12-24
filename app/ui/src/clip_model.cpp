@@ -970,16 +970,16 @@ std::string ClipModel::set_slice_fill(const Target& target, bool fill)
 
 namespace {
 const char* const need_pitch =
-    "Only a stretched clip in High quality or Slices can be transposed or detuned.";
+    "Only a stretched clip in Smooth or Slices can be transposed or detuned.";
 }
 
 std::string stretch_mode_name(engine::StretchMode mode)
 {
     switch (mode) {
     case engine::StretchMode::repitch:
-        return "Repitch";
+        return "Tape";
     case engine::StretchMode::high_quality:
-        return "High quality";
+        return "Smooth";
     case engine::StretchMode::slices:
         return "Slices";
     }

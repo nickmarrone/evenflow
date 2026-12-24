@@ -196,8 +196,8 @@ struct AudioClip : ClipBasics {
 
     // Pitch (AUD-43): the clip's pitch is moved by `transpose` semitones and
     // `detune_cents` cents without changing its timing. It needs Stretch on
-    // and High quality (AUD-30); the values are kept, but do not sound, while
-    // the clip is in Repitch or unstretched. `preserve_formants` keeps the
+    // and Smooth (AUD-30); the values are kept, but do not sound, while
+    // the clip is in Tape or unstretched. `preserve_formants` keeps the
     // timbre of voices where it is when the pitch moves.
     int transpose = 0;
     double detune_cents = 0.0;
@@ -1134,7 +1134,7 @@ public:
     void set_clip_slices(ClipId id, const SliceSettings& slices);
     // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
     // either way. Throws std::invalid_argument outside that, or if the clip is
-    // not stretched in High quality (AUD-30).
+    // not stretched in Smooth (AUD-30).
     void set_clip_transpose(ClipId id, int semitones);
     // Detunes by `cents`, within AudioClip::max_detune_cents either way; same
     // requirements.

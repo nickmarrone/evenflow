@@ -27,7 +27,7 @@ namespace evenflow::app {
 // systems' choosers tell them apart.
 [[nodiscard]] std::string audio_file_patterns();
 
-// "High quality", for a Stretch mode as it is shown.
+// "Smooth", for a Stretch mode as it is shown.
 [[nodiscard]] std::string stretch_mode_name(engine::StretchMode mode);
 
 // The time signatures offered for a clip (AUD-47), in menu order.
@@ -120,7 +120,7 @@ public:
         std::vector<double> cuts;
         // Pitch (AUD-43): semitones and cents, whether the formants are kept,
         // and whether the clip can be transposed at all: only a stretched clip
-        // in High quality or Slices can (AUD-30, AUD-65).
+        // in Smooth or Slices can (AUD-30, AUD-65).
         int transpose = 0;
         double detune_cents = 0.0;
         bool preserve_formants = false;
@@ -238,7 +238,7 @@ public:
     static constexpr std::chrono::milliseconds gain_interval{50};
     // Transpose by `semitones` and detune by `cents` (AUD-43), from -48 to 48
     // and -50 to 50 (what is beyond is the limit). Only a stretched clip in
-    // High quality or Slices sounds transposed or detuned; any other is refused, saying
+    // Smooth or Slices sounds transposed or detuned; any other is refused, saying
     // so. A drag, made with a gesture, is one undo step; the engine is handed
     // it once the drag has been still for pitch_interval, because
     // each new pitch makes stretchers for it, which takes a moment.
