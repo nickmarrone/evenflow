@@ -3031,7 +3031,6 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.notes = {};
     old.playing.hearing = {};
     old.playing.hardware = {};
-    old.hardware_input.reset();
     old.gone_on = true;
     if (old.output != output) {
         // Into another sum: from the one it was in, over a fade (RT-2). A move that

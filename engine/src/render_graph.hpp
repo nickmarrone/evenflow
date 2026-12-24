@@ -506,10 +506,11 @@ struct TrackNode {
     // takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
     // Audio thread: whether its hardware input is to be heard. A track that is only on the
-    // way from a soloed one brings neither that nor its clip.
+    // way from a soloed one brings neither that nor its clip, and one that has gone on in a
+    // newer graph leaves it to that.
     [[nodiscard]] bool hears_hardware() const noexcept EVENFLOW_REALTIME
     {
-        return block.input_heard && block.clip_open;
+        return block.input_heard && block.clip_open && !gone_on;
     }
     // Audio thread: whether a Send still holds some of its sound back.
     [[nodiscard]] bool sends_wait() const noexcept EVENFLOW_REALTIME
