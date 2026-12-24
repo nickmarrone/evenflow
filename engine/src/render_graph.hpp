@@ -1172,6 +1172,8 @@ private:
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.
     void set_uses();
+    // Sets TrackNode::takes_tracks.
+    void note_taken_tracks();
     // Puts the tracks that the `followers`, each with the track it is on if any, move
     // after those they listen to, and gives them their wait points (FOL-7).
     void wire_followers(

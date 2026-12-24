@@ -2468,6 +2468,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     link_clips(project);
     set_uses();
     wire_followers(followers);
+    note_taken_tracks();
     follow_modulated_levels();
     set_mixer(project);
 
@@ -2523,6 +2524,25 @@ void RenderGraph::set_uses()
     }
 }
 
+void RenderGraph::note_taken_tracks()
+{
+    const auto note = [this](TrackId into) {
+        if (TrackNode* const found = find(into)) {
+            found->takes_tracks = true;
+        }
+    };
+    for (const TrackNode& track : tracks_) {
+        if (track.output.to == WayOut::To::track) {
+            note(track.output.track);
+        }
+        for (const SendNode& send : track.sends) {
+            if (send.kind != SendNode::Kind::sidechain) {
+                note(send.to);
+            }
+        }
+    }
+}
+
 void RenderGraph::wire_followers(
     std::span<const std::pair<DestinationValues::SourceIndex, std::optional<TrackId>>> followers)
 {
@@ -2570,8 +2590,6 @@ void RenderGraph::wire_followers(
     std::vector<std::size_t> stages(tracks_.size() + 3, 0);
     for (std::size_t n = 0; n < tracks_.size(); ++n) {
         tracks_[n].own_stage = tracks_[n].place.stage;
-        tracks_[n].takes_tracks = tracks_[n].place.first_input != nullptr
-                                  || tracks_[n].place.first_send != nullptr;
         stages[n + 1] = tracks_[n].own_stage;
     }
     stages[main_user] = stage_count_;
