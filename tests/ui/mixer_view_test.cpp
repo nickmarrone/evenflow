@@ -16,12 +16,15 @@ using namespace evenflow::test::ui;
 
 namespace {
 
-// Four outputs: the first two, which Main takes, and a pair named Cue.
+// Four outputs: the first two, which Main takes, and a pair named Cue. And three inputs: a
+// pair named Field, and In 3.
 void offer_cue(const AppWindow& app)
 {
     evenflow::app::AudioSettings settings;
     settings.outputs.set_count(4, "Out");
     REQUIRE(settings.outputs.make_pair(2, 3, "Cue"));
+    settings.inputs = evenflow::app::ChannelLayout("In", 3);
+    REQUIRE(settings.inputs.make_pair(0, 1, "Field"));
     REQUIRE(evenflow::app::save_audio_settings(app.settings() / "audio.conf", settings));
 }
 
@@ -313,6 +316,34 @@ TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][U
     app.wait_gone(unit);
 }
 
+TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the device lacks it",
+          "[ui][TRK-31][TRK-32][TRK-34][UI-142][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_cue}};
+    heighten(app);
+    const Path input{"Mixer", "choice:Audio 1 input"};
+    const Path monitor{"Mixer", "button:Audio 1 input monitor"};
+    app.wait_value(input, "No input");
+    CHECK_FALSE(app.shows(monitor));
+    app.choose(input, "In 3");
+    app.wait_value(input, "In 3");
+    app.wait_value(monitor, "Auto");
+    app.click(monitor);
+    app.pick({"On"});
+    app.wait_value(monitor, "On");
+    app.choose(input, "Field");
+    app.wait_value(input, "Field");
+    app.wait_value(monitor, "On");
+    CHECK_FALSE(app.shows({"Mixer", "choice:Audio 1 input tap point"}));
+
+    const auto settings = [](const std::string& part) { return Path{"window:Settings", part}; };
+    app.pick_from_menu({"File", "Settings..."});
+    app.click(settings("button:Audio"));
+    app.enter(settings("editor:In 1+2 name"), "Room");
+    app.click(settings("button:Apply"));
+    app.wait_value(input, "Field (missing)");
+}
+
 TEST_CASE("A strip shows its output missing while the device lacks it",
           "[ui][TRK-22][serial]")
 {
@@ -352,11 +383,14 @@ TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
     app.wait_value(tap, "Post fx");
     app.choose(tap, "Pre fx");
     app.wait_value(tap, "Pre fx");
-    wait_on(app, monitor);
-    app.click(monitor);
-    wait_off(app, monitor);
+    app.wait_value(monitor, "On");
+    for (const char* name : {"Auto", "Off"}) {
+        app.click(monitor);
+        app.pick({name});
+        app.wait_value(monitor, name);
+    }
     app.press("ctrl+z");
-    wait_on(app, monitor);
+    app.wait_value(monitor, "Auto");
 
     app.click({"Mixer", "Hide inputs"});
     app.wait_gone(input);

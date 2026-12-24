@@ -18,4 +18,8 @@ struct HardwareOutput {
     friend bool operator==(const HardwareOutput&, const HardwareOutput&) = default;
 };
 
+// An input of the audio device that a track may take in (TRK-31), described in the same
+// way. A mono input goes to both sides of the track as it is.
+using HardwareInput = HardwareOutput;
+
 } // namespace evenflow::engine

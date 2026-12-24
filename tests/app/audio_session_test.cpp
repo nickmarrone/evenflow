@@ -64,6 +64,10 @@ public:
     {
         return 2 * format_.max_block_frames;
     }
+    [[nodiscard]] std::uint32_t input_latency_frames(std::size_t channel) const override
+    {
+        return channel == 1 ? 100 : 10;
+    }
 
 private:
     AudioFormat format_;
@@ -206,6 +210,35 @@ TEST_CASE("The session tells the latency of the device and the engine together",
 
     session.close();
     CHECK_FALSE(session.output_latency(64));
+}
+
+TEST_CASE("The session tells how late each input is, and corrects it", "[app][LAT-6]")
+{
+    Engine engine;
+    AudioSession session(engine, engine.transport(),
+                         candidates(failing("JACK", "no server"), fake("ALSA")));
+    CHECK_FALSE(session.round_trip());
+
+    AudioSettings settings;
+    settings.sample_rate = 48000.0;
+    settings.buffer_frames = 128;
+    REQUIRE(settings.set_latency_correction(48000.0, 256, 1.0));
+    REQUIRE(session.start(settings).open);
+    const auto first = session.round_trip(0);
+    REQUIRE(first);
+    CHECK(first->output_frames == 256);
+    CHECK(first->input_frames == 10);
+    CHECK(first->total_frames() == 256 + 10 + 48);
+    CHECK_FALSE(first->is_measured());
+    CHECK(session.round_trip()->input_frames == 100); // the latest of them
+
+    REQUIRE(settings.set_latency_correction(48000.0, 128, 2.0));
+    session.set_latency_corrections(settings.latency_corrections);
+    CHECK(session.round_trip(1)->corrected_input_frames() == 100 + 96);
+    CHECK(session.round_trip(1)->is_measured());
+
+    session.close();
+    CHECK_FALSE(session.round_trip(0));
 }
 
 TEST_CASE("Changing the buffer size while playing stops the transport and keeps state",

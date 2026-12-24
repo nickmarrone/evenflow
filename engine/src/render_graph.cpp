@@ -126,6 +126,14 @@ void RenderGraph::set_mixer(const Project& project) noexcept
     }
 }
 
+void RenderGraph::set_armed(std::span<const TrackId> armed) noexcept
+{
+    for (TrackNode& node : tracks_) {
+        node.armed.store(std::ranges::find(armed, node.id) != armed.end(),
+                         std::memory_order_relaxed);
+    }
+}
+
 bool RenderGraph::has_sends_of(const Project& project) const noexcept
 {
     return std::ranges::all_of(project.tracks(), [this](const Track& track) {
@@ -147,6 +155,16 @@ bool RenderGraph::sidechain_is_late(DeviceId device) const noexcept
                    && send.closes_loop;
         });
     });
+}
+
+void RenderGraph::follow_monitors() noexcept EVENFLOW_REALTIME
+{
+    for (TrackNode& track : tracks_) {
+        track.block.input_heard = track.input_monitor == InputMonitor::on
+                                  || (track.input_monitor == InputMonitor::automatic
+                                      && track.armed.load(std::memory_order_relaxed)
+                                      && track.playing.player.idle());
+    }
 }
 
 bool RenderGraph::read_solo() noexcept EVENFLOW_REALTIME
@@ -179,8 +197,8 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
             if (!track.block.from_solo) {
                 continue;
             }
-            // An input that is not monitored is no way (TRK-25).
-            if (track.output_track != nullptr && track.output_track->input_monitor) {
+            // An input that is not heard is no way (TRK-34).
+            if (track.output_track != nullptr && track.output_track->block.input_heard) {
                 more = mark(track.output_track->block.from_solo) || more;
             }
             // Its notes sound in another track's Instrument (TRK-26).
@@ -189,7 +207,7 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
             }
             for (const SendNode& send : track.sends) {
                 // What is soloed is not heard through what listens to it.
-                if (send.kind != SendNode::Kind::sidechain && send.target->input_monitor) {
+                if (send.kind != SendNode::Kind::sidechain && send.target->block.input_heard) {
                     more = mark(send.target->block.from_solo) || more;
                 }
             }
@@ -204,7 +222,7 @@ void RenderGraph::follow_solo(bool any_solo, std::size_t fade_frames,
                 continue;
             }
             const auto is_way = [](const TrackNode& to) noexcept EVENFLOW_REALTIME {
-                return to.block.to_solo && to.input_monitor;
+                return to.block.to_solo && to.block.input_heard;
             };
             bool leads = track.output_track != nullptr && is_way(*track.output_track);
             for (const SendNode& send : track.sends) {
@@ -943,7 +961,7 @@ void RenderGraph::mix_tracks(std::size_t stage, const MixBus& bus, std::size_t f
             skip_sides(track.place, frames, fade_frames);
             return;
         }
-        track.render_sound(frames, fade_frames, pace);
+        track.render_sound(bus.inputs, frames, fade_frames, pace);
         fill_sides(track.place, track.chain, frames, fade_frames);
         block.sound_ready = true;
     };
@@ -1229,7 +1247,7 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
     auto begin = [&](TrackNode& track) noexcept EVENFLOW_REALTIME {
         if (track.chain.needs_rounds()) {
             if (!track.block.sound_ready) {
-                track.render_sound(frames, fade_frames, pace);
+                track.render_sound(bus.inputs, frames, fade_frames, pace);
                 fill_sides(track.place, track.chain, frames, fade_frames);
                 track.block.sound_ready = true;
             }
@@ -1242,7 +1260,8 @@ bool RenderGraph::begin_chains(std::size_t stage, const MixBus& bus, std::size_t
 
 bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
 {
-    if (!playing.player.idle() || !clip_delay.drained() || takes_in_sound(place)) {
+    if (!playing.player.idle() || !clip_delay.drained() || takes_in_sound(place)
+        || playing.hardware.sounds(hardware_input, hears_hardware())) {
         return true;
     }
     for (const SendNode* first : {place.first_send, place.first_sidechain}) {
@@ -1258,8 +1277,9 @@ bool TrackNode::has_sound() const noexcept EVENFLOW_REALTIME
 
 void TrackNode::aim_shares() noexcept EVENFLOW_REALTIME
 {
-    playing.input_share.set_target(input_monitor ? 1.0 : 0.0, block.ramp_frames);
+    playing.input_share.set_target(block.input_heard ? 1.0 : 0.0, block.ramp_frames);
     playing.clip_share.set_target(block.clip_open ? 1.0 : 0.0, block.ramp_frames);
+    playing.hardware.follow(hardware_input, hears_hardware(), block.ramp_frames);
 }
 
 void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME
@@ -1267,13 +1287,15 @@ void TrackNode::skip_sound(std::size_t frames, std::size_t fade_frames) noexcept
     aim_shares();
     playing.input_share.advance(frames);
     playing.clip_share.advance(frames);
+    playing.hardware.skip(frames);
     clip_delay.skip(frames);
     for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
         send->skip(frames, fade_frames);
     }
 }
 
-void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
+void TrackNode::render_sound(const DeviceInputs& inputs, std::size_t frames,
+                             std::size_t fade_frames,
                              const Pace& pace) noexcept EVENFLOW_REALTIME
 {
     double* const left = block.out_left.data();
@@ -1295,6 +1317,7 @@ void TrackNode::render_sound(std::size_t frames, std::size_t fade_frames,
             }
         }
     }
+    playing.hardware.add_to(left, right, inputs, frames);
     const auto take_in = [&](double* to_left, double* to_right) noexcept EVENFLOW_REALTIME {
         add_inputs(place, to_left, to_right, frames);
         for (SendNode* send = place.first_send; send != nullptr; send = send->next) {
@@ -1368,9 +1391,10 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
             continue;
         }
         // Another track's notes are heard whichever track is selected.
-        const bool monitored = track.midi_monitor == MidiMonitor::on
-                               || (track.midi_monitor == MidiMonitor::automatic
-                                   && (track.notes_from != nullptr || track.id == selected));
+        const bool monitored = track.midi_monitor == InputMonitor::on
+                               || (track.midi_monitor == InputMonitor::automatic
+                                   && (track.notes_from != nullptr || track.id == selected
+                                       || track.armed.load(std::memory_order_relaxed)));
         const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.
@@ -1762,7 +1786,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const MidiInputPort> midi_inputs, double sample_rate,
                          const PluginResolver& resolve, const StretcherSelector& stretchers,
                          std::span<const HardwareOutput> hardware,
-                         std::span<const ModulationDestination> by_hand)
+                         std::span<const ModulationDestination> by_hand,
+                         std::span<const HardwareInput> hardware_inputs)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
@@ -1967,6 +1992,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         node.kind = track.kind;
         node.input_monitor = track.audio_input.monitor;
+        if (const auto input = std::ranges::find(hardware_inputs, track.audio_input.hardware,
+                                                 &HardwareInput::name);
+            input != hardware_inputs.end()) {
+            node.hardware_input = InputChannels{.left = input->left, .right = input->right};
+        }
         // It comes earlier in the Project, so it is compiled by now.
         node.group = track.group ? find(*track.group) : nullptr;
         node.output = way_out(track, node.group);
@@ -2862,6 +2892,8 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     old.playing.previews = {};
     old.playing.notes = {};
     old.playing.hearing = {};
+    old.playing.hardware = {};
+    old.hardware_input.reset();
     old.gone_on = true;
     if (old.output != output) {
         // Into another sum: from the one it was in, over a fade (RT-2). A move that
@@ -2970,7 +3002,8 @@ void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames)
         const bool takes_in =
             old.kind == TrackKind::return_track
             || (old.kind == TrackKind::audio
-                && (old.place.first_input != nullptr || old.place.first_send != nullptr));
+                && (old.place.first_input != nullptr || old.place.first_send != nullptr
+                    || old.hardware_input));
         const bool sounds_on = old.chain.plays_notes() || late
                                || takes_in || old.chain.rings()
                                || (old.kind == TrackKind::group && old.chain.needs_rounds());

@@ -106,6 +106,47 @@ TEST_CASE("The inputs and outputs are counted, named and paired", "[ui][IO-4][IO
     CHECK(app.value(in_settings("choice:Metronome")) == "Into Main");
 }
 
+TEST_CASE("The latency is corrected, and the round trip measured", "[ui][LAT-6][LAT-7][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    const Path round_trip = in_settings("label:Round trip time");
+    const auto says = [&](const Path& where, const std::string& text) {
+        app.wait_until(where, "says " + text, [&text](const Part& part) {
+            return part.value.find(text) != std::string::npos;
+        });
+    };
+    says(round_trip, "samples");
+    app.enter(in_settings("editor:Correction"), "2.5");
+    says(round_trip, "the correction adds 2.5 ms");
+    app.enter(in_settings("editor:Correction"), "500");
+    says(round_trip, "the correction adds 100.0 ms");
+
+    // Nothing joins the test's outputs to its inputs, and it says so.
+    const auto in_measuring = [](const std::string& part) {
+        return Path{"window:Measure round trip", part};
+    };
+    app.click(in_settings("button:Measure round trip..."));
+    says(in_measuring("label:About the measurement"), "take care that no loudspeaker is on it");
+    app.choose(in_measuring("choice:Out of"), "Main L");
+    app.choose(in_measuring("choice:Into"), "In 1");
+    app.click(in_measuring("button:Send the sound"));
+    says(in_measuring("label:Round trip"), "Listening, 1 of 3");
+    says(in_measuring("label:Round trip"), "Nothing came back in 2 s");
+    says(in_measuring("label:About the measurement"), "Nothing was changed.");
+    app.click(in_measuring("button:Cancel"));
+    app.wait_gone({"window:Measure round trip"});
+    says(round_trip, "the correction adds 100.0 ms");
+
+    // Reset to defaults and Apply leave it: it is a measurement.
+    app.click(in_settings("button:Reset to defaults"));
+    app.click(in_settings("button:Apply"));
+    app.wait_value(note, "Applied");
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    says(round_trip, "the correction adds 100.0 ms");
+}
+
 TEST_CASE("The device, rate, buffer, threads and MIDI ports are set",
           "[ui][IO-1][IO-3][IO-5][RT-3][serial]")
 {

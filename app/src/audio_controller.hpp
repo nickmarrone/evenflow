@@ -57,11 +57,13 @@ public:
     std::function<void()> on_status_changed;
 
 private:
-    void apply(const AudioSettings& settings);
+    void apply(const AudioSettings& chosen);
     void save_settings();
     // The calibration of a CV output of the running device (CV-3).
     void hold_cv(const std::string& output, std::optional<double> volts);
     void calibrated(const std::string& output, const engine::CvCalibration& calibration);
+    // The latency correction of the running device, at its rate and buffer size (LAT-7).
+    void corrected(double ms);
     void note(const SessionOutcome& outcome);
 
     // Hands the CV outputs the settings mark to the engine (CV-1, CV-2), the

@@ -35,6 +35,10 @@ public:
     {
         return client_.output_latency_frames();
     }
+    [[nodiscard]] std::uint32_t input_latency_frames(std::size_t channel) const override
+    {
+        return client_.input_latency_frames(channel);
+    }
 
 private:
     static JackClientOptions options(const AudioSettings& settings, const std::string& client_name,

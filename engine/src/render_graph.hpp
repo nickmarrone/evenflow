@@ -98,6 +98,7 @@
 #include <evenflow/engine/worker_pool.hpp>
 
 #include "chain.hpp"
+#include "device_input.hpp"
 #include "mix_routes.hpp"
 #include "pace.hpp"
 #include "pitch_gate_voices.hpp"
@@ -145,6 +146,7 @@ struct MixBus {
     WorkerPool* pool = nullptr;
     PerformanceMonitor& performance;
     std::size_t meter_slot_frames = 1;
+    DeviceInputs inputs{};
 };
 
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
@@ -289,6 +291,8 @@ struct TrackPlaying {
     // its clip, which is silent while the track only carries what is soloed (MIX-10).
     GainRamp input_share;
     GainRamp clip_share;
+    // What it hears of the hardware input it takes (TRK-31), by its monitor and solo.
+    HeardInput hardware;
     // Lets no more out of its chain while that is being emptied (SIG-6).
     ChainClearing clearing;
     // The level of what the track puts out, after its strip (MIX-5): the
@@ -356,6 +360,8 @@ struct TrackBlock {
     bool feeds_sidechain = false;
     // Whether solo lets an Audio Track's clip be heard, not only what it takes in.
     bool clip_open = true;
+    // Whether its monitor lets what it takes in be heard (RenderGraph::follow_monitors()).
+    bool input_heard = true;
 };
 
 struct TrackNode {
@@ -366,8 +372,12 @@ struct TrackNode {
     // Where its sound goes, and the track that is, if it is one: null otherwise.
     WayOut output;
     TrackNode* output_track = nullptr;
-    // Whether what an Audio Track takes in is heard (TRK-25).
-    bool input_monitor = true;
+    // When what an Audio Track takes in is heard (TRK-34), and the hardware input that is,
+    // if it takes one and the device has it (TRK-32).
+    InputMonitor input_monitor = InputMonitor::on;
+    std::optional<InputChannels> hardware_input;
+    // Set by the UI thread at any time (RenderGraph::set_armed()).
+    std::atomic<bool> armed{false};
     std::vector<ClipNode> clips; // in its Slots
     TimelineRuns timeline;
     [[nodiscard]] TrackClips all_clips() const noexcept EVENFLOW_REALTIME
@@ -382,7 +392,7 @@ struct TrackNode {
     // TRK-11): the input ports, or the notes of this other track, if not null (TRK-26).
     HeardMidi midi_input;
     TrackNode* notes_from = nullptr;
-    MidiMonitor midi_monitor = MidiMonitor::automatic;
+    InputMonitor midi_monitor = InputMonitor::automatic;
     // The notes it sends in a block, if any track takes them.
     NoteTape notes_sent;
     // A MIDI Track's Instrument, or its Instrument Stack, then the effects (TRK-1). A
@@ -468,6 +478,12 @@ struct TrackNode {
     // Audio thread: whether it has a sound to start from in this block: what it
     // takes in, or clips.
     [[nodiscard]] bool has_sound() const noexcept EVENFLOW_REALTIME;
+    // Audio thread: whether its hardware input is to be heard. A track that is only on the
+    // way from a soloed one brings neither that nor its clip.
+    [[nodiscard]] bool hears_hardware() const noexcept EVENFLOW_REALTIME
+    {
+        return block.input_heard && block.clip_open;
+    }
     // Audio thread: whether a Send still holds some of its sound back.
     [[nodiscard]] bool sends_wait() const noexcept EVENFLOW_REALTIME
     {
@@ -482,7 +498,7 @@ struct TrackNode {
     // Audio thread: sets out for what monitor and solo let of that be heard.
     void aim_shares() noexcept EVENFLOW_REALTIME;
     // Audio thread: puts that into its block.
-    void render_sound(std::size_t frames, std::size_t fade_frames,
+    void render_sound(const DeviceInputs& inputs, std::size_t frames, std::size_t fade_frames,
                       const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Audio thread: in place of that, while there is none.
     void skip_sound(std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
@@ -657,7 +673,8 @@ public:
     // through the stretchers `stretchers` gives for the track (none: they play
     // with Repitch). A track whose output is a hardware output goes to the one of
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
-    // those of `by_hand` though nothing drives them.
+    // those of `by_hand` though nothing drives them. A hardware input is likewise one of
+    // `hardware_inputs`, or silent (TRK-32).
     // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
@@ -665,7 +682,8 @@ public:
                 std::span<const MidiInputPort> midi_inputs = {}, double sample_rate = 0.0,
                 const PluginResolver& resolve = {}, const StretcherSelector& stretchers = {},
                 std::span<const HardwareOutput> hardware = {},
-                std::span<const ModulationDestination> by_hand = {});
+                std::span<const ModulationDestination> by_hand = {},
+                std::span<const HardwareInput> hardware_inputs = {});
 
     [[nodiscard]] std::span<TrackNode> tracks() noexcept { return tracks_; }
     // Audio thread: its routes are made, and lead to no other graph (mix_routes.hpp).
@@ -790,8 +808,13 @@ public:
     // only stores to atomics. A track the graph does not have is skipped (it
     // needs a new graph first, see Engine::update()).
     void set_mixer(const Project& project) noexcept;
+    // The tracks that are armed (TRK-37): no others are. UI thread, any time, as
+    // set_mixer().
+    void set_armed(std::span<const TrackId> armed) noexcept;
     // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
     [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
+    // Audio thread, first of these: finds out which tracks hear what they take in (TRK-34).
+    void follow_monitors() noexcept EVENFLOW_REALTIME;
     // Audio thread, before the first stage of a block: looks up which tracks are
     // soloed (MIX-4), and returns whether any is.
     [[nodiscard]] bool read_solo() noexcept EVENFLOW_REALTIME;

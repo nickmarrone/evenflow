@@ -699,7 +699,7 @@ public:
     std::string set_midi_input_track(const Target& target, engine::TrackId from);
     [[nodiscard]] std::vector<TrackChoice> midi_input_tracks(const Target& target) const;
     // When it is heard: while the track is selected, always or never.
-    std::string set_midi_monitor(const Target& target, engine::MidiMonitor monitor);
+    std::string set_midi_monitor(const Target& target, engine::InputMonitor monitor);
 
     // ---- MIDI output (TRK-12) -----------------------------------------------
 

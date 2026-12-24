@@ -60,6 +60,7 @@ add_executable(evenflow_tests
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
+    app/round_trip_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp
@@ -249,6 +250,9 @@ add_executable(evenflow_tests
     engine/track_launch_test.cpp
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
+    engine/hardware_input_test.cpp
+    engine/sound_recorder_test.cpp
+    engine/input_meters_test.cpp
     engine/track_input_test.cpp
     engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp

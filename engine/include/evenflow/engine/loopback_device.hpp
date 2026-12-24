@@ -26,6 +26,10 @@ namespace evenflow::engine {
 // AudioFormat::max_block_frames. With the default (exactly that), what a block
 // writes appears at the inputs of the next block of the same length.
 //
+// A real device tells how late its inputs and outputs are, and is a little later than
+// it tells. This one does so with what Latency says (TEST-18): the loopback is late by
+// all three together.
+//
 // MIDI: the device has AudioFormat::midi_output_ports MIDI output ports and
 // records what the callback sends each, with the device frame it leaves on
 // (the frame of the block it was written in, plus its frame in the block), so a
@@ -51,6 +55,14 @@ public:
     // is treated as 1.
     LoopbackDevice(AudioCallback& callback, const AudioFormat& format,
                    std::uint32_t latency_frames = 0);
+    // What the device tells of its latency, and what it hides, in frames. If that is less
+    // than one block in all, the rest of the block is hidden too.
+    struct Latency {
+        std::uint32_t input = 0;
+        std::uint32_t output = 0;
+        std::uint32_t hidden = 0;
+    };
+    LoopbackDevice(AudioCallback& callback, const AudioFormat& format, const Latency& latency);
     LoopbackDevice(const LoopbackDevice&) = delete;
     LoopbackDevice& operator=(const LoopbackDevice&) = delete;
     ~LoopbackDevice();
@@ -76,6 +88,10 @@ public:
     // The loopback latency in effect (never below max_block_frames).
     [[nodiscard]] std::uint32_t latency_frames() const noexcept { return latency_frames_; }
 
+    // What it tells of it: 0 unless it was given a Latency.
+    [[nodiscard]] std::uint32_t input_latency_frames() const noexcept { return told_.input; }
+    [[nodiscard]] std::uint32_t output_latency_frames() const noexcept { return told_.output; }
+
     // `message` arrives on MIDI input port `port` at device frame `frame`,
     // counted as frames_run(), which must not have run yet. The callback gets
     // it one buffer (format.max_block_frames) later, as AudioBlock::midi_inputs
@@ -95,6 +111,7 @@ private:
     AudioCallback& callback_;
     AudioFormat format_;
     std::uint32_t latency_frames_;
+    Latency told_{};
     bool started_ = false;
     std::uint64_t frames_run_ = 0;
 

@@ -18,8 +18,8 @@ using RenderedChannels = std::vector<std::vector<float>>;
 //
 // The constructor calls callback.prepare(format) and the destructor
 // callback.release(). Each render() call processes consecutive blocks of
-// format.max_block_frames frames (the last one may be shorter) with silent
-// inputs; it starts a new block, so whatever the test does between two calls
+// format.max_block_frames frames (the last one may be shorter), with
+// silent inputs unless it is given some; it starts a new block, so whatever the test does between two calls
 // reaches the callback at the first frame of the second. Every output sample
 // is set to NaN before each block, so samples the callback fails to write
 // show up in the result.
@@ -34,11 +34,16 @@ public:
 
     // Renders the next `frames` frames.
     [[nodiscard]] RenderedChannels render(std::size_t frames);
+    // The next frames with `inputs` coming in: as many as each of those channels has, one
+    // for each input of the device or fewer.
+    [[nodiscard]] RenderedChannels render(const RenderedChannels& inputs);
 
     // Frames rendered since construction.
     [[nodiscard]] std::uint64_t frames_rendered() const noexcept { return frames_rendered_; }
 
 private:
+    [[nodiscard]] RenderedChannels render(std::size_t frames, const RenderedChannels& inputs);
+
     AudioCallback& callback_;
     std::size_t block_capacity_;
     std::uint64_t frames_rendered_ = 0;

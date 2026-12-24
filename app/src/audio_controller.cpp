@@ -65,6 +65,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     if (!settings.problem()) {
         engine_.set_outputs(settings.main_outputs(), settings.cv_outputs(),
                              settings.hardware_outputs());
+        engine_.set_hardware_inputs(settings.hardware_inputs());
         engine_.metronome().set_output(settings.metronome_channel());
         engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
         engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
@@ -104,8 +105,11 @@ void AudioController::note(const SessionOutcome& outcome)
     }
 }
 
-void AudioController::apply(const AudioSettings& settings)
+void AudioController::apply(const AudioSettings& chosen)
 {
+    // Measured since the page took its copy.
+    AudioSettings settings = chosen;
+    settings.latency_corrections = settings_.latency_corrections;
     // The threads start when the audio opens again (RT-3). If it stays as it
     // was, so does their number.
     if (!settings.problem()) {
@@ -155,6 +159,15 @@ void AudioController::calibrated(const std::string& output,
     }
 }
 
+void AudioController::corrected(double ms)
+{
+    const auto trip = session_.round_trip();
+    if (trip && settings_.set_latency_correction(trip->sample_rate, trip->buffer_frames, ms)) {
+        session_.set_latency_corrections(settings_.latency_corrections);
+        save_settings();
+    }
+}
+
 std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
 {
     auto page = std::make_unique<AudioSettingsPage>(
@@ -165,6 +178,12 @@ std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
     };
     page->on_ask_latency = [this] {
         return session_.output_latency(engine_.compensated_latency());
+    };
+    page->on_ask_round_trip = [this] { return session_.round_trip(); };
+    page->on_corrected = [this](double ms) { corrected(ms); };
+    page->on_measure_round_trip = [this] {
+        return std::make_unique<RoundTripFlow>(
+            engine_, [this](std::uint32_t input) { return session_.round_trip(input); });
     };
     page->on_calibrated = [this](const std::string& output,
                                  const engine::CvCalibration& calibration) {

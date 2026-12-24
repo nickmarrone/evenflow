@@ -126,7 +126,8 @@ void BlockRenderer::set_plugin_wait(std::optional<std::chrono::nanoseconds> wait
 }
 
 std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
-                                  const TransportBlock& transport, std::size_t first,
+                                  const TransportBlock& transport,
+                                  std::span<const float* const> inputs, std::size_t first,
                                   std::size_t frames, double* left, double* right) noexcept
     EVENFLOW_REALTIME
 {
@@ -141,7 +142,8 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
                      .right = right,
                      .pool = pool_.get(),
                      .performance = performance_,
-                     .meter_slot_frames = meter_slot_frames_};
+                     .meter_slot_frames = meter_slot_frames_,
+                     .inputs = {.channels = inputs, .first = first}};
     // How far stretched clips move on in their clips with each frame (AUD-10).
     const Pace pace = Pace(transport.rate(), transport.song(), transport.start(),
                            transport.loop())
@@ -169,6 +171,7 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
         graph.listen_to_band(band_device, band_listened);
         graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
         graph.tell_transport(recent_transport_, ago);
+        graph.follow_monitors();
         const bool soloed = graph.read_solo();
         any_solo = any_solo || (soloed && &graph == current);
     });

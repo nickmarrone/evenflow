@@ -30,7 +30,7 @@ using evenflow::engine::LaunchQuantization;
 using evenflow::engine::LoopbackDevice;
 using evenflow::engine::MidiInputSource;
 using evenflow::engine::MidiMessage;
-using evenflow::engine::MidiMonitor;
+using evenflow::engine::InputMonitor;
 using evenflow::engine::MidiNote;
 using evenflow::engine::MidiOutputTarget;
 using evenflow::engine::Project;
@@ -203,9 +203,9 @@ TEST_CASE("An input port's offset delays the notes that come in", "[engine][SYNC
     Rig rig;
     rig.engine.set_midi_inputs({{.name = "Keys", .offset_ms = offset}, {.name = "Pads"}});
     rig.project.set_track_midi_input(
-        rig.one, MidiInputSource{.port = "Keys", .channel = {}, .monitor = MidiMonitor::on});
+        rig.one, MidiInputSource{.port = "Keys", .channel = {}, .monitor = InputMonitor::on});
     rig.project.set_track_midi_input(
-        rig.two, MidiInputSource{.port = "Pads", .channel = {}, .monitor = MidiMonitor::on});
+        rig.two, MidiInputSource{.port = "Pads", .channel = {}, .monitor = InputMonitor::on});
     rig.engine.update(rig.project);
     for (const std::uint32_t port : {0U, 1U}) {
         rig.device.send_midi(port, 1000, MidiMessage::note_on(0, 60, 100));

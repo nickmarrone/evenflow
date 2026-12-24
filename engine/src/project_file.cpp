@@ -507,15 +507,15 @@ void fill_device(Value& entry, const Device& device)
     }
 }
 
-constexpr MidiMonitor monitor_kinds[] = {MidiMonitor::automatic, MidiMonitor::on,
-                                         MidiMonitor::off};
+constexpr InputMonitor monitor_kinds[] = {InputMonitor::automatic, InputMonitor::on,
+                                         InputMonitor::off};
 
-std::string monitor_name(MidiMonitor monitor)
+std::string monitor_name(InputMonitor monitor)
 {
     switch (monitor) {
-    case MidiMonitor::automatic: return "auto";
-    case MidiMonitor::on: return "on";
-    case MidiMonitor::off: break;
+    case InputMonitor::automatic: return "auto";
+    case InputMonitor::on: return "on";
+    case InputMonitor::off: break;
     }
     return "off";
 }
@@ -811,8 +811,11 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         if (track.audio_input.track) {
             input.add("track", id_value(*track.audio_input.track));
         }
+        if (!track.audio_input.hardware.empty()) {
+            input.add("hardware", Value::string(track.audio_input.hardware));
+        }
         SettingWriter(input).word("tap", track.audio_input.tap, tap_point_words);
-        input.add("monitor", Value::boolean(track.audio_input.monitor));
+        input.add("monitor", Value::string(monitor_name(track.audio_input.monitor)));
         if (const auto& output = track.audio_input.output) {
             input.add("device", id_value(output->device));
             input.add("output", Value::integer(output->number));
@@ -961,6 +964,16 @@ const std::string& text(const Value& object, std::string_view key)
         invalid(value, quoted(key) + " must be text in quotes");
     }
     return value.text();
+}
+
+// The "monitor" of a track's input (TRK-11, TRK-34).
+InputMonitor read_monitor(const Value& input)
+{
+    const auto found = std::ranges::find(monitor_kinds, text(input, "monitor"), monitor_name);
+    if (found == std::end(monitor_kinds)) {
+        invalid(member(input, "monitor"), "\"monitor\" must be \"auto\", \"on\" or \"off\"");
+    }
+    return *found;
 }
 
 const std::vector<Value>& array(const Value& object, std::string_view key)
@@ -1912,13 +1925,7 @@ private:
                 }
                 track.midi_input.track = TrackId{whole_number(input, "track")};
             }
-            const std::string& monitor = text(input, "monitor");
-            const auto found = std::ranges::find(monitor_kinds, monitor, monitor_name);
-            if (found == std::end(monitor_kinds)) {
-                invalid(member(input, "monitor"),
-                        "\"monitor\" must be \"auto\", \"on\" or \"off\"");
-            }
-            track.midi_input.monitor = *found;
+            track.midi_input.monitor = read_monitor(input);
         }
 
         if (value.find("audio_output") != nullptr) {
@@ -1946,7 +1953,16 @@ private:
             }
             (void)member(input, "tap");
             SettingReader(input).word("tap", track.audio_input.tap, tap_point_words);
-            track.audio_input.monitor = boolean(input, "monitor");
+            track.audio_input.monitor = read_monitor(input);
+            if (input.find("hardware") != nullptr) {
+                track.audio_input.hardware = text(input, "hardware");
+                if (track.audio_input.hardware.empty()) {
+                    invalid(member(input, "hardware"), "\"hardware\" names a hardware input");
+                }
+                if (track.audio_input.track) {
+                    invalid(input, "an input is a track or a hardware input, not both");
+                }
+            }
             if (input.find("output") != nullptr) {
                 const auto number = whole_number(input, "output");
                 if (number < 1 || number > std::numeric_limits<std::uint32_t>::max()) {

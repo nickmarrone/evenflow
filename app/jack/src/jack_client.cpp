@@ -274,6 +274,16 @@ const engine::AudioFormat& JackClient::format() const noexcept
     return impl_->format;
 }
 
+std::uint32_t JackClient::input_latency_frames(std::size_t port) const noexcept
+{
+    if (port >= impl_->input_ports.size()) {
+        return 0;
+    }
+    jack_latency_range_t range{};
+    jack_port_get_latency_range(impl_->input_ports[port], JackCaptureLatency, &range);
+    return range.max;
+}
+
 std::uint32_t JackClient::output_latency_frames() const noexcept
 {
     std::uint32_t frames = 0;

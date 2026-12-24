@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "mixer_view.hpp"
+#include "monitor_names.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 
@@ -23,6 +24,7 @@ constexpr int refreshes_per_second = 30;
 constexpr int number_height = 24; // the volume's, over its fader
 constexpr int pre_width = 32;
 constexpr int beside_width = 34; // the button at the end of a row
+constexpr int monitor_width = 40;
 constexpr int macro_name_width = 22;
 constexpr int hide_width = 38;
 
@@ -97,12 +99,13 @@ MixerView::Strip::Strip()
     // Space plays and stops the Transport even after a click on these.
     output.setTooltip("Where this track's audio goes");
     output.setMouseClickGrabsKeyboardFocus(false);
-    input.setTooltip("The track whose audio this one takes in");
+    input.setTooltip("The input of the audio device, or the track, whose audio this track takes in");
     input.setMouseClickGrabsKeyboardFocus(false);
     tap.setTooltip("Where the audio is taken from that track");
     tap.setMouseClickGrabsKeyboardFocus(false);
     tap.offer(tap_names(), 1);
-    monitor.setTooltip("Whether what this track takes in is heard");
+    monitor.setTooltip("When what this track takes in is heard. Auto: while the track is armed "
+                       "and no clip of it sounds. On: always. Off: never");
     monitor.setMouseClickGrabsKeyboardFocus(false);
     pan_modulation.map.setTooltip("Modulates this pan with the Source picked");
 }
@@ -288,7 +291,10 @@ juce::String MixerView::row_name(const StripRow& row) const
         case Kind::send:
             return "To " + (row.place < send_names_.size() ? send_names_[row.place] : juce::String());
         case Kind::input: return "Input";
-        case Kind::taken_at: return "Taken at";
+        case Kind::taken_at:
+            return std::ranges::any_of(strips_, [](const auto& strip) { return strip->has_tap; })
+                       ? "Taken at"
+                       : "Monitor";
         case Kind::output: return "Output";
         case Kind::delay: return "Delay";
         case Kind::macro: return "Macro " + juce::String(static_cast<int>(row.place) + 1);
@@ -340,7 +346,9 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
         const auto view = at ? model_.strip(*at).input : std::nullopt;
         if (view && item < s.inputs.size()) {
             const engine::AudioInput& input = s.inputs[item];
-            if (input.output) {
+            if (!input.hardware.empty()) {
+                model_.set_hardware_input(*at, input.hardware);
+            } else if (input.output) {
                 model_.set_input(*at, *input.track, *input.output);
             } else {
                 model_.set_input(*at, input.track, view->chosen.tap);
@@ -356,11 +364,26 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
             model_.set_input(*at, view->chosen.track, taps[item].point);
         }
     };
-    s.monitor.onClick = [this, position, &s] {
-        if (const auto at = position()) {
-            model_.set_input_monitor(*at, !s.monitor.getToggleState());
-            show_state();
+    s.monitor.onClick = [this, position, track, &s] {
+        const auto at = position();
+        const auto view = at ? model_.strip(*at).input : std::nullopt;
+        if (!view) {
+            return;
         }
+        juce::PopupMenu menu;
+        for (const auto& [monitor, name] : monitors) {
+            menu.addItem(name, true, monitor == view->chosen.monitor,
+                         [self = juce::Component::SafePointer<MixerView>(this), track, wanted = monitor] {
+                             if (self == nullptr) {
+                                 return;
+                             }
+                             if (const auto now = self->model_.track_position(track)) {
+                                 self->model_.set_input_monitor(*now, wanted);
+                                 self->show_state();
+                             }
+                         });
+        }
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(s.monitor));
     };
     s.pane->rows.addChildComponent(s.input);
     s.pane->rows.addChildComponent(s.tap);
@@ -666,7 +689,7 @@ void MixerView::layout(Strip& strip, int x, int width)
                 break;
             case Kind::input: strip.input.setBounds(area); break;
             case Kind::taken_at:
-                strip.monitor.setBounds(end(beside_width));
+                strip.monitor.setBounds(end(monitor_width));
                 strip.tap.setBounds(area);
                 break;
             case Kind::output: strip.output.setBounds(area); break;
@@ -739,13 +762,16 @@ void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputVi
     strip.input.setVisible(shown);
     // Only what comes from a track has a tap point.
     strip.has_tap = view && view->chosen.track && !view->chosen.output;
-    strip.monitor.setVisible(shown && view->chosen.track);
+    strip.monitor.setVisible(shown && view->chosen.is_chosen());
     strip.tap.setVisible(shown && strip.has_tap);
     if (!view) {
         return;
     }
-    strip.input.show_text(view->chosen.track ? utf8(view->from) : juce::String(no_input));
-    strip.monitor.setToggleState(view->chosen.monitor, juce::dontSendNotification);
+    strip.input.show_text(view->chosen.is_chosen()
+                              ? utf8(view->from) + (view->found ? "" : " (missing)")
+                              : juce::String(no_input));
+    strip.input.show_missing(!view->found);
+    strip.monitor.setButtonText(name_of(view->chosen.monitor));
     strip.tap.follow(tap_item(view->chosen.tap));
 }
 
@@ -758,6 +784,16 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
     juce::StringArray items{no_input};
     std::vector<engine::AudioInput> inputs(1);
     std::vector<int> barred;
+    const auto add_hardware = [&](const std::string& name, const char* note) {
+        items.add(utf8(name) + note);
+        inputs.push_back({.hardware = name});
+    };
+    for (const std::string& name : view->hardware) {
+        add_hardware(name, "");
+    }
+    if (!view->found) {
+        add_hardware(view->chosen.hardware, " (missing)");
+    }
     for (const TrackChoice& from : model_.input_tracks(track)) {
         items.add(with_loop(utf8(from.name), from.loop));
         inputs.push_back({.track = from.id, .output = from.output});
@@ -766,7 +802,8 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
         }
     }
     const auto chosen = std::ranges::find_if(inputs, [&view](const engine::AudioInput& input) {
-        return input.track == view->chosen.track && input.output == view->chosen.output;
+        return input.track == view->chosen.track && input.output == view->chosen.output
+               && input.hardware == view->chosen.hardware;
     });
     if (strip.input.offer(items, static_cast<int>(chosen - inputs.begin()) + 1, barred)) {
         strip.inputs = std::move(inputs);
@@ -955,7 +992,7 @@ void MixerView::show_state()
         show_input(strip, view.input);
         show_delay(strip, view.delay);
         content.input = content.input || view.input;
-        content.tap = content.tap || (view.input && view.input->chosen.track);
+        content.tap = content.tap || (view.input && view.input->chosen.is_chosen());
         // MOD-6: the mark, and the value moving.
         const bool mapping = modulation_.mapping();
         tagged |= strip.show(view, model_.track_meter(*position), mapping);

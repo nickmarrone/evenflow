@@ -64,6 +64,19 @@ struct CvCalibrationEntry {
     friend bool operator==(const CvCalibrationEntry&, const CvCalibrationEntry&) = default;
 };
 
+// How much later a sound comes back than the device tells (LAT-6), as the user measured or
+// typed it, for one device, sample rate and buffer size (LAT-7).
+struct LatencyCorrection {
+    static constexpr double max_ms = 100.0; // either way
+
+    std::string device;
+    double sample_rate = 0.0;
+    std::uint32_t buffer_frames = 0;
+    double ms = 0.0;
+
+    friend bool operator==(const LatencyCorrection&, const LatencyCorrection&) = default;
+};
+
 // The named channels of one direction (inputs or outputs) and the stereo pairs
 // the user made of them (IO-4). Names are what tracks choose from, so every
 // name is non-empty and unique among the channels and pairs. A channel is in at
@@ -111,8 +124,9 @@ public:
     // The marks by name, as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
     // The selectable names with their channels, as the engine takes the outputs
-    // a track may go to (TRK-20, Engine::set_outputs()).
-    [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
+    // a track may go to (TRK-20, Engine::set_outputs()), and the inputs it may take
+    // (TRK-31, Engine::set_hardware_inputs()).
+    [[nodiscard]] std::vector<engine::HardwareOutput> hardware_channels() const;
 
     // Grows with default names ("<prefix> N", the first free), or shrinks,
     // dropping the pairs that used a removed channel.
@@ -166,6 +180,8 @@ struct AudioSettings {
     // The calibrations of the CV outputs of every device the user calibrated
     // (CV-3), so choosing another device and back keeps them.
     std::vector<CvCalibrationEntry> cv_calibrations;
+    // The latency corrections of every device, rate and buffer size measured (LAT-7).
+    std::vector<LatencyCorrection> latency_corrections;
     // How many threads render the tracks, the audio thread included (RT-3):
     // 0 for the engine's default, one per core less one; the user can lower
     // it. At most engine::WorkerPool::max_threads.
@@ -197,11 +213,21 @@ struct AudioSettings {
     // Stores the calibration of `output` on this device, replacing an earlier
     // one. False, changing nothing, if it has no positive finite gain.
     bool set_cv_calibration(std::string_view output, const engine::CvCalibration& calibration);
+    // The correction of this settings' device at that rate and buffer size, or the one that
+    // comes nearest, whose own rate and size tell. Nothing for a device never measured.
+    [[nodiscard]] std::optional<LatencyCorrection>
+    latency_correction(double rate, std::uint32_t frames) const;
+    // Stores one, replacing an earlier one. False, changing nothing, for one beyond
+    // LatencyCorrection::max_ms, or not a number.
+    bool set_latency_correction(double rate, std::uint32_t frames, double ms);
     // The CV outputs by name with their spans and this device's calibrations,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
-    // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_outputs().
+    // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_channels().
     [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
+
+    // The inputs an Audio Track may take (TRK-31), likewise.
+    [[nodiscard]] std::vector<engine::HardwareInput> hardware_inputs() const;
 
     // Why the settings cannot be used, if they cannot.
     [[nodiscard]] std::optional<std::string> problem() const;

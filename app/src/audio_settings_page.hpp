@@ -2,6 +2,7 @@
 #pragma once
 
 #include "juce_audio_backend.hpp"
+#include "round_trip_window.hpp"
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/output_latency.hpp>
@@ -58,6 +59,14 @@ public:
     // connections change it.
     std::function<std::optional<OutputLatency>()> on_ask_latency;
 
+    // The same of the way out and back in (LAT-6).
+    std::function<std::optional<RoundTrip>()> on_ask_round_trip;
+    // The user typed a correction for the rate and buffer size the audio runs at, or
+    // measured it (LAT-7). It needs no Apply.
+    std::function<void(double ms)> on_corrected;
+    // Makes what measures it.
+    std::function<std::unique_ptr<RoundTripFlow>()> on_measure_round_trip;
+
     void resized() override;
 
 private:
@@ -73,6 +82,9 @@ private:
                         std::vector<std::string> AudioSettings::*names,
                         const juce::String& tooltip);
     void show_midi_ports();
+    void show_latency();
+    void take_correction();
+    void measure_round_trip();
     // The choices for Main's and the metronome's outputs, which follow the
     // channels' names, pairs and CV marks.
     void show_outputs();
@@ -91,6 +103,18 @@ private:
     juce::Label jack_note_;
     juce::Label latency_caption_{{}, "Output latency"};
     juce::Label latency_;
+    juce::Label round_trip_caption_{{}, "Round trip"};
+    juce::Label round_trip_;
+    juce::Label correction_caption_{{}, "Correction"};
+    juce::TextEditor correction_;
+    juce::Label correction_unit_{{}, "ms"};
+    juce::TextButton measure_{"Measure round trip..."};
+    // Space plays from the main window only: it would break the measurement off.
+    struct NoKeys final : juce::KeyListener {
+        bool keyPressed(const juce::KeyPress&, juce::Component*) override { return false; }
+    };
+    NoKeys no_keys_; // outlives measuring_
+    std::unique_ptr<RoundTripWindow> measuring_;
     juce::Label midi_outputs_caption_{{}, "MIDI outputs"};
     juce::TextEditor midi_outputs_;
     juce::Label midi_inputs_caption_{{}, "MIDI inputs"};

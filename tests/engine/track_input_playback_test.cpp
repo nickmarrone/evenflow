@@ -158,7 +158,7 @@ TEST_CASE("While its monitor is off, an Audio Track's input is not heard, but it
 
     float before = static_cast<float>(ways(1, 1, 1));
     for (const bool on : {false, true}) {
-        mix.project.set_input_monitor(taker, on);
+        mix.project.set_input_monitor(taker, on ? InputMonitor::on : InputMonitor::off);
         mix.engine.update(mix.project);
         const std::vector<float> heard = mix.renderer.render(settled_after)[0];
         CHECK(largest_step(heard, before) < 0.005f);

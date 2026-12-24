@@ -638,8 +638,8 @@ TEST_CASE("A MIDI Track chooses the port, channel and monitor of its input",
 
     CHECK(rig.chain.set_midi_input_port(target, "Pads").empty());
     CHECK(rig.chain.set_midi_input_channel(target, 16).empty());
-    CHECK(rig.chain.set_midi_monitor(target, MidiMonitor::on).empty());
-    const MidiInputSource chosen{.port = "Pads", .channel = 16, .monitor = MidiMonitor::on};
+    CHECK(rig.chain.set_midi_monitor(target, InputMonitor::on).empty());
+    const MidiInputSource chosen{.port = "Pads", .channel = 16, .monitor = InputMonitor::on};
     CHECK(rig.midi_track().midi_input == chosen);
     CHECK(rig.chain.view().midi_input.source == chosen);
     CHECK(rig.changed());
@@ -671,7 +671,7 @@ TEST_CASE("A MIDI input that is not valid is refused", "[app][TRK-10]")
     const auto audio = rig.select_audio();
     CHECK_FALSE(rig.chain.view().midi_input.shown);
     CHECK_FALSE(rig.chain.set_midi_input_port(audio, "Keys").empty());
-    CHECK_FALSE(rig.chain.set_midi_monitor(audio, MidiMonitor::on).empty());
+    CHECK_FALSE(rig.chain.set_midi_monitor(audio, InputMonitor::on).empty());
     CHECK_FALSE(rig.changed());
 }
 
@@ -802,7 +802,7 @@ TEST_CASE("A MIDI Track takes the notes of another, or a port's", "[app][TRK-26]
     const std::string name = other->name;
     const auto target = rig.select_midi();
     REQUIRE(rig.chain.set_midi_input_channel(target, 4).empty());
-    REQUIRE(rig.chain.set_midi_monitor(target, MidiMonitor::on).empty());
+    REQUIRE(rig.chain.set_midi_monitor(target, InputMonitor::on).empty());
 
     auto offered = rig.chain.midi_input_tracks(target);
     REQUIRE(offered.size() == 1); // neither itself nor the Audio Track
@@ -810,7 +810,7 @@ TEST_CASE("A MIDI Track takes the notes of another, or a port's", "[app][TRK-26]
     CHECK(offered[0].loop.empty());
     CHECK(rig.chain.set_midi_input_track(target, second).empty());
     CHECK(rig.midi_track().midi_input
-          == MidiInputSource{.monitor = MidiMonitor::on, .track = second});
+          == MidiInputSource{.monitor = InputMonitor::on, .track = second});
     CHECK(rig.session.editor().history().undo_name() == "Change MIDI Input Track");
     CHECK(rig.chain.view().midi_input.track == name);
     CHECK_FALSE(rig.chain.set_midi_input_channel(target, 3).empty());
@@ -824,7 +824,7 @@ TEST_CASE("A MIDI Track takes the notes of another, or a port's", "[app][TRK-26]
 
     // A port takes its place.
     CHECK(rig.chain.set_midi_input_port(target, std::nullopt).empty());
-    CHECK(rig.midi_track().midi_input == MidiInputSource{.monitor = MidiMonitor::on});
+    CHECK(rig.midi_track().midi_input == MidiInputSource{.monitor = InputMonitor::on});
 }
 
 TEST_CASE("A MIDI Track plays the Instrument of another on a channel", "[app][TRK-26]")

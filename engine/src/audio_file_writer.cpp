@@ -3,6 +3,7 @@
 #include <evenflow/engine/audio_file_writer.hpp>
 
 #include "flac_writer.hpp"
+#include "wav_head.hpp"
 
 #include <evenflow/engine/durable_file.hpp>
 #include <evenflow/engine/path_text.hpp>
@@ -18,69 +19,9 @@
 namespace evenflow::engine {
 namespace {
 
-class Bytes {
-public:
-    explicit Bytes(bool lowest_first) : lowest_first_(lowest_first) {}
-    void tag(const char* four) { bytes_.append(four, 4); }
-    void number(std::uint64_t value, int count)
-    {
-        for (int n = 0; n < count; ++n) {
-            const int at = lowest_first_ ? n : count - 1 - n;
-            bytes_.push_back(static_cast<char>((value >> (8 * at)) & 0xFFU));
-        }
-    }
-    void zeros(std::size_t count) { bytes_.append(count, '\0'); }
-    [[nodiscard]] std::string& all() noexcept { return bytes_; }
-
-private:
-    bool lowest_first_;
-    std::string bytes_;
-};
-
 std::uint64_t frame_bytes(const AudioFileFormat& format) noexcept
 {
     return static_cast<std::uint64_t>(format.bits / 8 * 2);
-}
-
-// The head of a WAV file, always as long: a chunk that readers skip keeps the room that the
-// sizes of RF64 take.
-std::string wav_head(std::uint32_t sample_rate, const AudioFileFormat& format,
-                     std::uint64_t frames, std::uint64_t limit)
-{
-    constexpr std::uint32_t unknown = 0xFFFF'FFFF;
-    constexpr std::uint64_t before_samples = 12 + 36 + 26 + 12 + 8;
-    const std::uint64_t data = frames * frame_bytes(format);
-    const std::uint64_t riff = before_samples - 8 + data;
-    const bool large = riff > limit;
-    Bytes out(true);
-    out.tag(large ? "RF64" : "RIFF");
-    out.number(large ? unknown : riff, 4);
-    out.tag("WAVE");
-    out.tag(large ? "ds64" : "JUNK");
-    out.number(28, 4);
-    if (large) {
-        out.number(riff, 8);
-        out.number(data, 8);
-        out.number(frames, 8);
-        out.number(0, 4); // no other sizes
-    } else {
-        out.zeros(28);
-    }
-    out.tag("fmt ");
-    out.number(18, 4);
-    out.number(format.floating() ? 3 : 1, 2);
-    out.number(2, 2);
-    out.number(sample_rate, 4);
-    out.number(sample_rate * frame_bytes(format), 4);
-    out.number(frame_bytes(format), 2);
-    out.number(static_cast<std::uint64_t>(format.bits), 2);
-    out.number(0, 2);
-    out.tag("fact");
-    out.number(4, 4);
-    out.number(large ? unknown : frames, 4);
-    out.tag("data");
-    out.number(large ? unknown : data, 4);
-    return std::move(out.all());
 }
 
 std::string aiff_head(std::uint32_t sample_rate, const AudioFileFormat& format,
@@ -166,7 +107,8 @@ std::string AudioFileWriter::head() const
     case AudioFileKind::aiff:
         return aiff_head(sample_rate_, format_, frames_);
     default:
-        return wav_head(sample_rate_, format_, frames_, limit_);
+        return wav_head({.sample_rate = sample_rate_, .channels = 2, .bits = format_.bits}, frames_,
+                        limit_);
     }
 }
 

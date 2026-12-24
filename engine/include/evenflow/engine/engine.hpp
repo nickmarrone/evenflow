@@ -7,6 +7,7 @@
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
+#include <evenflow/engine/input_meters.hpp>
 #include <evenflow/engine/level_meter.hpp>
 #include <evenflow/engine/main_outputs.hpp>
 #include <evenflow/engine/metronome.hpp>
@@ -20,6 +21,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
 
@@ -314,6 +316,40 @@ public:
     {
         return hardware_outputs_;
     }
+    // The hardware inputs that Audio Tracks may take in (TRK-31): the Project last handed
+    // over by update() is compiled again for them. A track whose input is not among them
+    // hears nothing of it (TRK-32). Throws std::invalid_argument, changing nothing, for one
+    // without a name, and for a name or a channel two of them use.
+    void set_hardware_inputs(std::vector<HardwareInput> inputs);
+    [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
+    {
+        return hardware_inputs_;
+    }
+    // The levels of the device's input channels (IO-8), whatever takes them.
+    [[nodiscard]] InputMeters& input_meters() noexcept { return input_meters_; }
+
+    // Sends a test sound from an output channel of the device to an input channel joined to
+    // it by a cable, to measure how long it takes (LAT-7): round_trip_test() has what comes
+    // of it. No track hears that input meanwhile. False, doing nothing, while the transport
+    // plays or a test runs, for a CV output, and for a channel the device does not have.
+    bool begin_round_trip_test(std::uint32_t output, std::uint32_t input);
+    [[nodiscard]] RoundTripTest& round_trip_test() noexcept { return round_trip_test_; }
+
+    // ---- Arming (TRK-37) ----------------------------------------------------
+    // A state of the engine, not of the Project: it is not saved and no undo step
+    // (TRK-38). UI thread; heard from the next block on.
+
+    // Whether the track of the Project last handed over by update() can be armed: a MIDI
+    // Track, or an Audio Track with an input that is there (TRK-32).
+    [[nodiscard]] bool can_arm(TrackId track) const;
+    // Arms the track, or disarms it, and leaves the others as they are. Throws
+    // std::invalid_argument to arm one that cannot be.
+    void arm(TrackId track, bool armed);
+    void disarm_all();
+    // A track stays armed while its hardware input is missing, though it cannot be recorded:
+    // can_arm() is then false. One that goes, or has no input any more, is disarmed.
+    [[nodiscard]] const std::vector<TrackId>& armed_tracks() const noexcept { return armed_; }
+    [[nodiscard]] bool is_armed(TrackId track) const noexcept;
 
     // What a track sends on, after its volume, pan and Mute, on two channels of the device that
     // nothing else goes to, whether or not it is in a Group (EXP-4). It adds to what is there.
@@ -828,6 +864,12 @@ private:
     std::optional<Project> compiled_project_;
     std::vector<CvOutput> cv_outputs_;
     std::vector<HardwareOutput> hardware_outputs_;
+    std::vector<HardwareInput> hardware_inputs_;
+    std::vector<TrackId> armed_; // in the order they were
+    InputMeters input_meters_;
+    RoundTripTest round_trip_test_;
+    std::vector<const float*> heard_inputs_; // while that runs
+    bool played_ = false;                    // the transport, in the block before
     std::vector<MidiOutputPort> midi_outputs_;
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()
@@ -873,6 +915,7 @@ private:
     std::vector<const MidiBuffer*> rest_midi_inputs_;
     std::vector<MidiBuffer> rest_midi_out_;
     std::vector<MidiBuffer*> rest_midi_outputs_;
+    std::vector<const float*> rest_inputs_;
     std::size_t fade_frames_ = 1;
     // Audio thread only: stopping all sound (TR-14). The outputs fade out; all is emptied;
     // and after some blocks, in which plugins empty themselves, the outputs open again.

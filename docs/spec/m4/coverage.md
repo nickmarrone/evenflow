@@ -8,19 +8,19 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TRK-31 | Not built yet: #478 |
-| TRK-32 | Not built yet: #478 |
+| TRK-31 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
+| TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | Not built yet: #496 |
-| IO-7 | Not built yet: #478 |
-| IO-8 | Not built yet: #478 |
-| TRK-34 | Not built yet: #478 |
-| TRK-35 | Not built yet: #478 |
-| TRK-36 | Not built yet: #478 |
-| TRK-37 | Not built yet: #478 |
-| TRK-38 | Not built yet: #478 |
-| TRK-39 | Not built yet: #478 |
-| LAT-6 | Not built yet: #479 |
-| LAT-7 | Not built yet: #479 |
+| IO-7 | `engine/hardware_input_test.cpp` |
+| IO-8 | `engine/input_meters_test.cpp`. Not built yet in the window: #483, #498 |
+| TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
+| TRK-35 | `engine/live_midi_input_test.cpp` |
+| TRK-36 | `engine/hardware_input_test.cpp` |
+| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
+| TRK-38 | `engine/hardware_input_test.cpp` |
+| TRK-39 | Not built yet: #481, #482 |
+| LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
+| LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | Not built yet: #494 |
 | LAT-9 | Not built yet: #495 |
 | LAT-10 | Not built yet: #495 |
@@ -61,12 +61,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
-| REC-26 | Not built yet: #480 |
+| REC-26 | `engine/sound_recorder_test.cpp`. Not built yet: the Project's files, #481 |
 | REC-27 | Not built yet: #481 |
 | REC-28 | Not built yet: #484 |
-| REC-29 | Not built yet: #480 |
-| REC-30 | Not built yet: #480 |
-| REC-31 | Not built yet: #480 |
+| REC-29 | `engine/sound_recorder_test.cpp`; the `rtsan` job |
+| REC-30 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
+| REC-31 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
 | REC-32 | Not built yet: #481 |
 | REC-33 | Not built yet: #481 |
 | REC-34 | Not built yet: #484 |
@@ -268,8 +268,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TEST-18 | Not built yet: #479 |
-| TEST-19 | Not built yet: #480 |
+| TEST-18 | `app/round_trip_test.cpp`. Not built yet: the clicks that are recorded, #481 |
+| TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
 | TEST-20 | Not built yet: #484 |
 | TEST-21 | Not built yet: #499 |
 | TEST-22 | Not built yet: #508 |

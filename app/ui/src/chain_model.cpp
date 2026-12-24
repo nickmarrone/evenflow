@@ -2233,7 +2233,7 @@ std::vector<TrackChoice> ChainModel::midi_input_tracks(const Target& target) con
     return choices;
 }
 
-std::string ChainModel::set_midi_monitor(const Target& target, engine::MidiMonitor monitor)
+std::string ChainModel::set_midi_monitor(const Target& target, engine::InputMonitor monitor)
 {
     return change_midi_input(target, played("Change MIDI Monitor"),
                              [&](engine::MidiInputSource& input) -> std::string {

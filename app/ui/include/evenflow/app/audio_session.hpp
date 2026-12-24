@@ -3,6 +3,7 @@
 
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/app/output_latency.hpp>
+#include <evenflow/app/round_trip.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/transport.hpp>
 
@@ -38,6 +39,9 @@ public:
     // as far as the device tells (LAT-3). It can change while the audio runs,
     // as JACK's does with what is connected.
     [[nodiscard]] virtual std::uint32_t output_latency_frames() const = 0;
+    // How long after a frame arrived at the input channel the callback gets it, likewise
+    // (LAT-6). 0 for a channel there is not.
+    [[nodiscard]] virtual std::uint32_t input_latency_frames(std::size_t channel) const = 0;
 };
 
 // One way to reach audio. `open` prepares and starts the callback, and throws
@@ -112,6 +116,14 @@ public:
     // Engine::compensated_latency() (LAT-3), or nothing while no audio is open.
     [[nodiscard]] std::optional<OutputLatency>
     output_latency(std::size_t compensation_frames) const;
+    // How long a sound takes from the outputs, straight into the input channel (LAT-6): what
+    // the device tells of both, and what the user measured beside that for the rate and the
+    // buffer size it runs at. Nothing while no audio is open.
+    [[nodiscard]] std::optional<RoundTrip> round_trip(std::size_t input) const;
+    // Of the input channels the device has, the one that is latest.
+    [[nodiscard]] std::optional<RoundTrip> round_trip() const;
+    // Takes these corrections over (AudioSettings::latency_corrections). The audio goes on.
+    void set_latency_corrections(std::vector<LatencyCorrection> corrections);
 
 private:
     SessionOutcome open_with(const AudioSettings& settings);

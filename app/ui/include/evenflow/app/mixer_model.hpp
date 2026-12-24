@@ -54,11 +54,16 @@ public:
         // The name of the Audio Track it goes to, if it is to one.
         std::string track;
     };
-    // What an Audio Track takes in (TRK-23), and the name of the track it is from, with
-    // that of the output if it is a plugin's (PLG-60): empty if none.
+    // What an Audio Track takes in (TRK-23, TRK-31), and the name of the track it is from,
+    // with that of the output if it is a plugin's (PLG-60), or of the hardware input: empty
+    // if none.
     struct InputView {
         engine::AudioInput chosen;
         std::string from;
+        // The device's inputs it can take, by name.
+        std::vector<std::string> hardware;
+        // False while the chosen hardware input is not one of them (TRK-32).
+        bool found = true;
     };
     // How one strip looks.
     struct StripView {
@@ -119,7 +124,8 @@ public:
     // What an Audio Track takes in, and where it taps that (TRK-23, TRK-24), whether
     // that is heard (TRK-25), and the tracks it could take.
     void set_input(std::size_t track, std::optional<engine::TrackId> from, engine::TapPoint tap);
-    void set_input_monitor(std::size_t track, bool monitor);
+    void set_hardware_input(std::size_t track, const std::string& name);
+    void set_input_monitor(std::size_t track, engine::InputMonitor monitor);
     // The track's delay (TRK-30), in the unit it has, within delay_limit(). Another
     // unit keeps the time, at the audio device's rate (48 kHz before there is one).
     void set_delay(std::size_t track, double amount);

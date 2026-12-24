@@ -38,6 +38,8 @@ add_library(evenflow_app_ui
     ui/src/note_editor_model.cpp
     ui/src/pitch_names.cpp
     ui/src/output_latency.cpp
+    ui/src/round_trip.cpp
+    ui/src/round_trip_flow.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
@@ -187,6 +189,7 @@ if(EVENFLOW_WITH_JACK)
         src/parameter_panel.cpp
         src/parts.cpp
         src/report_window.cpp
+        src/round_trip_window.cpp
         src/midi_port_settings_page.cpp
         src/plugin_settings_page.cpp
         src/general_settings_page.cpp

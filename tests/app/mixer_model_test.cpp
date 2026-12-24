@@ -321,6 +321,7 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
 TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whether it is heard",
           "[app][TRK-23][TRK-24][TRK-25][UI-31]")
 {
+    using evenflow::engine::InputMonitor;
     using evenflow::engine::TapPoint;
     App app;
     app.project.remove_track(app.project.tracks()[1].id);
@@ -349,11 +350,27 @@ TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whethe
     CHECK(mixer.strip(at).input->chosen.tap == TapPoint::before_effects);
     CHECK(mixer.strip(at).input->from == app.project.track(source).name);
     CHECK(editor.history().undo_name() == "Change Input");
-    mixer.set_input_monitor(at, false);
-    CHECK_FALSE(mixer.strip(at).input->chosen.monitor);
-    CHECK(editor.history().undo_name() == "Turn Off Monitor");
-    mixer.set_input_monitor(at, true);
-    CHECK(mixer.strip(at).input->chosen.monitor);
+    mixer.set_input_monitor(at, InputMonitor::off);
+    CHECK(mixer.strip(at).input->chosen.monitor == InputMonitor::off);
+    CHECK(editor.history().undo_name() == "Change Monitor");
+    mixer.set_input_monitor(at, InputMonitor::on);
+    CHECK(mixer.strip(at).input->chosen.monitor == InputMonitor::on);
+
+    // A hardware input by its name, which stays while the device lacks it (TRK-32).
+    CHECK(mixer.strip(at).input->hardware.empty());
+    app.engine.set_hardware_inputs({{.name = "Microphone", .left = 0, .right = {}}});
+    CHECK(mixer.strip(at).input->hardware == std::vector<std::string>{"Microphone"});
+    mixer.set_hardware_input(at, "Microphone");
+    CHECK_FALSE(mixer.strip(at).input->chosen.track);
+    CHECK(mixer.strip(at).input->from == "Microphone");
+    CHECK(mixer.strip(at).input->found);
+    CHECK(mixer.strip(at).input->chosen.monitor == InputMonitor::automatic);
+    app.engine.set_hardware_inputs({});
+    CHECK(mixer.strip(at).input->from == "Microphone");
+    CHECK_FALSE(mixer.strip(at).input->found);
+    editor.undo();
+    CHECK(mixer.strip(at).input->chosen.track == source);
+    CHECK(mixer.strip(at).input->found);
 
     // One that went away while it was offered changes nothing.
     app.project.remove_track(midi);
