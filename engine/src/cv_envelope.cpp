@@ -168,9 +168,11 @@ void CvEnvelope::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     const Envelope& end = detail::settings_to(stretch, own_settings, settings_);
     const CvReading by = stretch.in(level);
     const CvReading shift = stretch.in(bias);
-    stretch.out(0, cv_levelled(at(envelope, into_), by.from, shift.from, range_),
+    stretch.out(0, cv_levelled(at(envelope, into_), by.from, shift.from, range_,
+                            CvMakes::one_way),
                 cv_levelled(at(end, into_ + static_cast<double>(stretch.length())), by.to,
-                            shift.to, range_));
+                            shift.to, range_,
+                            CvMakes::one_way));
     if (stage_ == Stage::idle || stage_ == Stage::sustain) {
         stretch.rest();
     }

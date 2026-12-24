@@ -183,11 +183,11 @@ TEST_CASE("A step sequencer's rate, direction, glide and randomness are set",
     CHECK(ModulationModel::setting_value(rig.sequencer().modulator,
                                          SequencerSetting::randomness) == 100.0);
 
-    // Its settings can be mapped from another Modulator, but not from itself.
+    // Its settings can be mapped from another Modulator, and from itself (TOOL-5).
     REQUIRE(rig.modulation.add_lfo(rig.target()).empty());
     const auto lfo = rig.modulation.view().lfos.at(0).id;
     rig.modulation.start_mapping(ModulationSource{id});
-    CHECK_FALSE(rig.modulation.click_setting(id, SequencerSetting::glide).empty());
+    REQUIRE(rig.modulation.click_setting(id, SequencerSetting::glide).empty());
     rig.modulation.start_mapping(ModulationSource{lfo});
     REQUIRE(rig.modulation.click_setting(id, SequencerSetting::glide).empty());
     CHECK(rig.sequencer().modulation[1].modulated);

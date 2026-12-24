@@ -907,6 +907,16 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
                    && std::ranges::all_of(
                        stretch.follows_, [&](const CvStretch::Follow& follow) noexcept
                        EVENFLOW_REALTIME { return follow.said && follow.input == node.patched[0]; });
+    if (stretch.length_ > length
+        && std::ranges::any_of(stretch.outputs_, [&](const CvStretch::Output& each) noexcept
+                               EVENFLOW_REALTIME { return held(each.to) != each.to; })) {
+        // On the way it gets to the limit, where it is not straight: only to the next point.
+        const double part = static_cast<double>(length) / static_cast<double>(stretch.length_);
+        for (CvStretch::Output& each : stretch.outputs_) {
+            each.to = each.from + (each.to - each.from) * part;
+        }
+        stretch.length_ = length;
+    }
     const std::int64_t end = stretch.rests_ && stretch.length_ == stretch.planned_ && stand_still(node)
                                  ? frame + rest_frames
                                  : frame + stretch.length_;

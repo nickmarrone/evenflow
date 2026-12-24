@@ -1724,6 +1724,8 @@ public:
     // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
     // It drifts, synced, a 1/2 note a step (RND-2), and its trigger is the transport.
     ModulatorId add_random(ModulatorOwner owner = {});
+    // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
+    ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
@@ -1780,6 +1782,11 @@ public:
     [[nodiscard]] const std::vector<ModulationAmount>& amounts() const noexcept { return amounts_; }
     // Maps the Source to `destination`, on any track (MOD-11) or another Amount
     // (MOD-7), with an Offset of `strength` (MOD-2, MOD-10).
+    // Whether what it puts out only ever goes one way from 0, as a voice's gate does and what
+    // has a range from 0 V up (TOOL-43).
+    [[nodiscard]] bool goes_one_way(const ModulationSource& source) const noexcept;
+    // Sets the range of one of a module's outputs (TOOL-43).
+    void set_output_range(const ModuleOutput& output, OutputRange range);
     AmountId add_offset(const ModulationSource& source, const ModulationDestination& destination,
                         double strength);
     // Makes the Amount an Offset of this strength, from -1 to +1 (MOD-2).

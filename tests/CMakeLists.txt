@@ -159,6 +159,7 @@ add_executable(evenflow_tests
     engine/cv_lfo_test.cpp
     engine/cv_random_test.cpp
     engine/cv_step_sequencer_test.cpp
+    engine/cv_attenuverter_test.cpp
     engine/cv_trigger_test.cpp
     engine/cv_voices_test.cpp
     engine/destination_values_test.cpp

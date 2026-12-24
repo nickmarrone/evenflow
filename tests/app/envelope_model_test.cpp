@@ -266,7 +266,8 @@ TEST_CASE("An envelope's settings are Destinations of other Sources", "[app][MOD
     const auto lfo = rig.modulation.view().lfos.at(0).id;
 
     rig.modulation.start_mapping(ModulationSource{envelope});
-    CHECK_FALSE(rig.modulation.click_setting(envelope, EnvelopeSetting::attack).empty());
+    // A module may feed itself (TOOL-5).
+    CHECK(rig.modulation.click_setting(envelope, EnvelopeSetting::attack).empty());
     CHECK_FALSE(rig.modulation.mapping());
 
     rig.modulation.start_mapping(ModulationSource{lfo});

@@ -1,6 +1,6 @@
 # Tickets for milestone 4
 
-A split into pull requests, in the order to do them. Each names its issue. T35 to T44 and T49 to T56 are CV, listed in the order to do them, under [#510](https://github.com/nickmarrone/evenflow/issues/510): the user settled the model on 2026-12-24 ([Q18](open-points.md#q18)) and approved the text of [CV](11-cv-tools.md). The user settled the [open points](open-points.md) on 2026-12-23, and the last of them on 2026-12-24.
+A split into pull requests, in the order to do them. Each names its issue. T35 to T44 and T49 to T57 are CV, listed in the order to do them, under [#510](https://github.com/nickmarrone/evenflow/issues/510): the user settled the model on 2026-12-24 ([Q18](open-points.md#q18)) and approved the text of [CV](11-cv-tools.md). The user settled the [open points](open-points.md) on 2026-12-23, and the last of them on 2026-12-24.
 
 Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV modules are there. T16 and T17, T18, T21, T24 to T28, T32 to T34, and T35 to T44 with T49 to T56, can be moved.
 
@@ -642,6 +642,19 @@ Modules as cards that the user places freely, with cables between them.
 - *Blocked by:* T41, T39, T40, T51
 
 - [ ] A window test draws a curve, a keyframe and a row of gates; one stroke is one undo step
+
+### T57
+
+**Scope: see CV over time**
+
+- *Issue:* [#547](https://github.com/nickmarrone/evenflow/issues/547)
+- *Requirements:* TOOL-61, TOOL-62, TOOL-63, TOOL-64, TOOL-65
+- *Blocked by:* T52, T54
+
+- [ ] A gate's edge is shown on its own sample, and every jump is seen, however short
+- [ ] What is shown is what the graph puts out, across an edit and at several buffer sizes
+- [ ] Nothing on the audio thread waits for the window
+- [ ] A window test shows an LFO and a gate, and reads a voltage with *Hold*
 
 ### T42
 

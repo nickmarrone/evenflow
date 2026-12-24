@@ -218,6 +218,10 @@ _Avoid_: Control signal
 Something with inputs and outputs for CV, such as an LFO, an Attenuverter or a Gate sequencer. From milestone 4 on every Modulator is one.
 _Avoid_: CV tool
 
+**Scope**:
+The panel that shows CV over time, in volts.
+_Avoid_: Oscilloscope panel, analyser
+
 **Gate**:
 A CV that is either on or off, such as that of a note while it is held. It starts what it is patched to.
 

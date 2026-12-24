@@ -35,7 +35,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     const TrackId bass = project.add_midi_track("Bass");
     const Modulator& own = project.modulator(project.add_random());
     CHECK(own.name == "Project RND 1");
-    CHECK_FALSE(own.unipolar());
+    CHECK_FALSE(own.range().unipolar());
     REQUIRE(own.random() != nullptr);
     CHECK(own.lfo() == nullptr);
     const RandomModulator settings = *own.random();

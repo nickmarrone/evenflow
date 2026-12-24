@@ -13,9 +13,9 @@ look::Source source_kind(const engine::Project& project, const engine::Modulatio
     if (std::holds_alternative<engine::MacroId>(source)) {
         return look::Source::macro;
     }
-    const auto* const id = std::get_if<engine::ModulatorId>(&source);
+    const auto* const id = std::get_if<engine::ModuleOutput>(&source);
     const engine::Modulator* const modulator =
-        id == nullptr ? nullptr : project.find_modulator(*id);
+        id == nullptr ? nullptr : project.find_modulator(id->module);
     if (modulator == nullptr) {
         return look::Source::note;
     }

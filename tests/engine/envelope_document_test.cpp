@@ -30,7 +30,7 @@ TEST_CASE("An envelope starts with its defaults and the trigger of where it is",
     CHECK(on_midi.name == "ENV 1");
     REQUIRE(on_midi.envelope() != nullptr);
     CHECK(on_midi.lfo() == nullptr);
-    CHECK(on_midi.unipolar());
+    CHECK(on_midi.range().unipolar());
     CHECK(*on_midi.envelope() == Envelope{});
     CHECK(on_midi.envelope()->attack_s == 0.005);
     CHECK(on_midi.envelope()->decay_s == 0.3);

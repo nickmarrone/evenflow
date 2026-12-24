@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/destination_values.hpp>
 
+#include <evenflow/engine/cv_attenuverter.hpp>
 #include <evenflow/engine/cv_lfo.hpp>
 #include <evenflow/engine/cv_random.hpp>
 #include <evenflow/engine/cv_step_sequencer.hpp>
@@ -167,7 +168,23 @@ CvRange range_of(const ModulationSource& source, const std::optional<Modulator>&
     if (std::holds_alternative<MacroId>(source)) {
         return {.low = 0.0, .high = 1.0}; // it is a control, on its travel
     }
-    return (modulator ? modulator->unipolar() : is_unipolar(source)) ? cv_unipolar : cv_bipolar;
+    if (modulator) {
+        const auto* const output = std::get_if<ModuleOutput>(&source);
+        return modulator->range(output != nullptr ? output->output : 0);
+    }
+    return is_unipolar(source) ? cv_unipolar : cv_bipolar;
+}
+
+// The input of its module that a setting of a Modulator goes to: Level and Bias, where it has
+// them, are the last two, in that order.
+std::size_t input_of(const Modulator& modulator, std::size_t setting, std::size_t inputs)
+{
+    if (!has_level_and_bias(modulator.kind)) {
+        return setting;
+    }
+    return setting == ModulatorSetting::level  ? inputs - 2
+           : setting == ModulatorSetting::bias ? inputs - 1
+                                               : setting - ModulatorSetting::bias - 1;
 }
 
 // Marks it, and says whether it was.
@@ -212,6 +229,11 @@ private:
     void add_fields(Number id)
     {
         add(static_cast<std::uint64_t>(id));
+    }
+    void add_fields(const ModuleOutput& of)
+    {
+        add_fields(of.module);
+        add(of.output);
     }
     void add_fields(const VoiceSource& of)
     {
@@ -276,7 +298,8 @@ constexpr double nothing = std::numeric_limits<double>::quiet_NaN();
 DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator& modulator,
                                                                 std::optional<TrackId> owner)
 {
-    Source source{.id = modulator.id, .modulator = modulator, .trigger = modulator.trigger};
+    Source source{.id = modulator.id, .modulator = modulator, .trigger = modulator.trigger,
+                  .switched_on = modulator.on};
     source.range = range_of(source.id, source.modulator);
     if (!source.trigger.track) {
         source.trigger.track = owner;
@@ -288,8 +311,19 @@ DestinationValues::SourceIndex DestinationValues::add_modulator(const Modulator&
         controls_[index].base = destinations_[index].last = modulator_setting(modulator, n);
         source.settings.push_back(index);
     }
+    const SourceIndex first = sources_.size();
     sources_.push_back(std::move(source));
-    return sources_.size() - 1;
+    for (std::size_t n = 1; n < output_count(modulator.kind); ++n) {
+        // It has the settings too, which are needed before it and lead to it.
+        Source further{.id = ModuleOutput(modulator.id, n),
+                       .settings = sources_[first].settings,
+                       .switched_on = modulator.on,
+                       .output = n,
+                       .first = first};
+        further.range = modulator.range(n);
+        sources_.push_back(std::move(further));
+    }
+    return first;
 }
 
 void DestinationValues::set_clip_curves(SourceIndex source,
@@ -323,6 +357,11 @@ DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValue
 void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
 {
     sources_[index].notes = &voices;
+    for (Source& source : sources_) {
+        if (source.first == index) {
+            source.notes = &voices;
+        }
+    }
 }
 
 DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSource& source,
@@ -869,6 +908,11 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                            .first;
                 gate = CvStepSequencer::reset;
                 shaped(std::type_identity<CvStepSequencer>{});
+            } else if constexpr (std::is_same_v<Kind, Attenuverter>) {
+                node = building
+                           .add<CvAttenuverter>(id, CvAttenuverter::settings_of(kind),
+                                                kind.channels.size(), range)
+                           .first;
             } else if constexpr (std::is_same_v<Kind, RandomModulator>) {
                 node = building
                            .add<CvRandom>(id, CvRandom::settings_of(kind, level_at, bias_at),
@@ -933,7 +977,13 @@ void DestinationValues::build_source(Building& building, SourceIndex index)
             shown.publish(nothing);
         }
     }
-    if (source.modulator) {
+    if (source.first) {
+        source.node = sources_[*source.first].node;
+        if (source.notes == nullptr) {
+            source.heard = source.node;
+            return;
+        }
+    } else if (source.modulator) {
         if (source.notes == nullptr) {
             build_modulator(building, source, no_voice);
             source.heard = source.node;
@@ -1036,6 +1086,76 @@ void DestinationValues::build_controls(Building& building, Index index)
     }
 }
 
+void DestinationValues::patch_input(Building& building, const Destination& input,
+                                    const Source& of, std::size_t voice, std::size_t node,
+                                    std::size_t place)
+{
+    for (const std::size_t n : input.connections) {
+        const Connection& connection = connections_[n];
+        const Source& source = sources_[connection.source];
+        if (connection.amount.mode != ModulationMode::offset || !source.on()
+            || source.heard == none) {
+            continue;
+        }
+        const auto id = [&](Part part) {
+            return Id(part)
+                .add(static_cast<std::uint64_t>(connection.amount.id))
+                .add(of.notes != nullptr ? of.notes->track() + 1 : 0)
+                .add(voice);
+        };
+        // Voice to voice where both have them, else the one that is heard.
+        const bool own = of.notes != nullptr && source.notes == of.notes;
+        std::size_t from = own ? source.node + voice : source.heard;
+        std::size_t output = own || source.followed == nullptr ? source.output : 0;
+        // A Macro is on its travel, which counts as 0 to 10 V.
+        double per_volt = source.macro ? cv_unipolar.high : 1.0;
+        const std::size_t delay = input.lateness > source.tap_lateness
+                                      ? input.lateness - source.tap_lateness
+                                      : 0;
+        const bool shaped = connection.amount.curve != 0.0 || connection.amount.unipolar;
+        if (shaped) {
+            const std::size_t shape =
+                building
+                    .add<CvShape>(id(Part::shape),
+                                  CvShape::settings_of(connection.amount.curve,
+                                                       connection.amount.unipolar),
+                                  source.range)
+                    .first;
+            CvPatch::Cable& cable =
+                building.join(id(Part::signal), from, output, shape, CvShape::signal);
+            cable.behind = connection.behind;
+            cable.delay = delay;
+            if (of.notes != nullptr) {
+                notes_of(of.notes).nodes[voice].push_back(shape);
+            }
+            from = shape;
+            output = 0;
+            per_volt = source.macro ? cv_unipolar.high : source.range.high;
+        }
+        const Id offset = id(Part::offset);
+        CvPatch::Cable& cable = building.join(offset, from, output, node, place);
+        cable.per_volt = per_volt;
+        cable.strength = connection.amount.strength;
+        if (!shaped) {
+            cable.behind = connection.behind;
+            cable.delay = delay;
+        }
+        const Destination& strength = destinations_[connection.strength];
+        if (strength.active()) {
+            // From the travel, 0 to 1, to -1 to +1.
+            cable.strength = -1.0;
+            CvPatch::Cable& by = building.join(id(Part::strength),
+                                               control_node(strength, of.notes, voice),
+                                               CvControl::value, node, 0);
+            by.to = offset.value();
+            by.to_strength = true;
+            by.per_volt = 2.0;
+            by.behind = connection.strength_behind;
+            by.before = travel_of_base(connection.strength);
+        }
+    }
+}
+
 void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
 {
     if (graph_ && frames <= room_ && sample_rate == sample_rate_) {
@@ -1091,7 +1211,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
 
     for (const Source& source : sources_) {
         // What moves its settings, for each of its voices.
-        for (std::size_t n = 0; n < source.settings.size(); ++n) {
+        for (std::size_t n = 0; !source.first && n < source.settings.size(); ++n) {
             const Destination& setting = destinations_[source.settings[n]];
             if (!setting.active()) {
                 continue;
@@ -1100,17 +1220,20 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
             for (std::size_t voice = 0; voice < voices; ++voice) {
                 const std::size_t node = source.node + voice;
                 CvPatch::Module& module = building.patch.modules[node];
-                const std::size_t inputs = module.settings.size();
-                // Level and Bias are the last two inputs of every module, in that order.
-                const std::size_t input = n == ModulatorSetting::level  ? inputs - 2
-                                          : n == ModulatorSetting::bias ? inputs - 1
-                                                                        : n - ModulatorSetting::bias - 1;
-                module.settings[input] = 0.0;
-                building
-                    .join(Id(Part::setting).add(setting.id).add(voice),
-                          control_node(setting, source.notes, voice), CvControl::value, node,
-                          input)
-                    .before = travel_of_base(source.settings[n]);
+                const std::size_t input = input_of(*source.modulator, n, module.settings.size());
+                // An input in volts gets its control's, and not the place on its travel.
+                const double least = setting.range.volts ? setting.range.min : 0.0;
+                const double span =
+                    setting.range.volts ? setting.range.max - setting.range.min : 1.0;
+                module.settings[input] = least;
+                CvPatch::Cable& cable = building.join(
+                    Id(Part::setting).add(setting.id).add(voice),
+                    control_node(setting, source.notes, voice), CvControl::value, node, input);
+                cable.per_volt = span;
+                cable.before = span * travel_of_base(source.settings[n]);
+                if (setting.range.volts) {
+                    patch_input(building, setting, source, voice, node, input);
+                }
             }
         }
         if (source.followed != nullptr) {
@@ -1202,8 +1325,10 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         for (const std::size_t n : destination.connections) {
             const Connection& connection = connections_[n];
             const Source& source = sources_[connection.source];
-            if (connection.shape == none) {
-                continue;
+            if (connection.shape == none
+                || (destination.range.volts
+                    && connection.amount.mode == ModulationMode::offset)) {
+                continue; // that is patched into the module itself
             }
             std::size_t from = connection.shape;
             if (notes != nullptr && source.notes == notes) {

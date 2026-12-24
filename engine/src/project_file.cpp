@@ -580,6 +580,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         }
         SettingWriter writer(entry);
         Modulator::describe(modulator, writer);
+        if (!modulator.outputs.empty()) {
+            writer.each("outputs", modulator.outputs, modulator.outputs.size());
+        }
         if (const Lfo* const lfo = modulator.lfo()) {
             Lfo::describe(*lfo, writer);
         }
@@ -594,6 +597,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         }
         if (const RandomModulator* const random = modulator.random()) {
             RandomModulator::describe(*random, writer);
+        }
+        if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
+            Attenuverter::describe(*attenuverter, writer);
         }
         // An envelope's trigger depends on its owner, so it is always written; an
         // LFO's or a step sequencer's when it is not the transport, as an LFO's was in
@@ -730,11 +736,12 @@ void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
 // (CV-17), or what every note of a track has (VOX-2).
 void add_source(Value& amount, const ModulationSource& source)
 {
-    if (const auto* const modulator = std::get_if<ModulatorId>(&source)) {
-        amount.add("source", id_value(*modulator));
+    Value& value = amount.add("source", Value::object(true));
+    if (const auto* const output = std::get_if<ModuleOutput>(&source)) {
+        value.add("module", id_value(output->module));
+        value.add("output", Value::number(static_cast<double>(output->output)));
         return;
     }
-    Value& value = amount.add("source", Value::object(true));
     if (const auto* const macro = std::get_if<MacroId>(&source)) {
         value.add("kind", Value::string("macro"));
         value.add("macro", id_value(*macro));
@@ -2438,12 +2445,14 @@ private:
             modulator.kind = Follower{};
         } else if (kind == modulator_kind_word(RandomModulator{})) {
             modulator.kind = RandomModulator{};
+        } else if (kind == modulator_kind_word(Attenuverter{})) {
+            modulator.kind = Attenuverter{};
         } else if (kind == modulator_kind_word(ClipModulation{})) {
             modulator.kind = ClipModulation{};
         } else if (kind != modulator_kind_word(Lfo{})) {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
-                                           "\"step_sequencer\", \"follower\", \"random\" "
-                                           "or \"clip_modulation\"");
+                                           "\"step_sequencer\", \"follower\", \"random\", "
+                                           "\"clip_modulation\" or \"attenuverter\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
@@ -2459,6 +2468,9 @@ private:
                 std::decay_t<decltype(settings)>::describe(settings, reader);
             },
             modulator.kind);
+        if (value.find("outputs") != nullptr) {
+            reader.each("outputs", modulator.outputs, output_count(modulator.kind));
+        }
         reader.word("trigger", modulator.trigger.kind, trigger_kind_words);
         if (value.find("trigger_track") != nullptr) {
             modulator.trigger.track = TrackId{whole_number(value, "trigger_track")};
@@ -2649,8 +2661,9 @@ private:
     static ModulationSource read_source(const Value& value)
     {
         const Value& source = member(value, "source");
-        if (source.kind() != Value::Kind::object) {
-            return ModulatorId{whole_number(value, "source")};
+        if (source.find("module") != nullptr) {
+            return ModuleOutput{ModulatorId{whole_number(source, "module")},
+                                static_cast<std::size_t>(whole_number(source, "output"))};
         }
         const std::string kind = text(source, "kind");
         if (kind == "macro") {

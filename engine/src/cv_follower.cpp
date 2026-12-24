@@ -133,8 +133,10 @@ void CvFollower::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
                     : to_;
     const CvReading by = stretch.in(level);
     const CvReading shift = stretch.in(bias);
-    stretch.out(0, cv_levelled(from, by.from, shift.from, range_),
-                cv_levelled(to, by.to, shift.to, range_));
+    stretch.out(0, cv_levelled(from, by.from, shift.from, range_,
+                            CvMakes::one_way),
+                cv_levelled(to, by.to, shift.to, range_,
+                            CvMakes::one_way));
     from_ = from;
     to_ = to;
     length_ = stretch.length();

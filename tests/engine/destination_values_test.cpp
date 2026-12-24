@@ -242,6 +242,131 @@ TEST_CASE("A Macro moves a frequency by octaves with its 0 to 10 V", "[engine][c
     CHECK(values.at(at).at(longest - 1) == Approx(800.0).epsilon(1e-9));
 }
 
+namespace {
+
+ModulationAmount into_input(std::uint64_t id, const ModulationSource& source, std::uint64_t module,
+                            std::size_t channel, double strength = 1.0)
+{
+    return {.id = AmountId{id},
+            .source = source,
+            .destination = ModulatorSettingDestination{
+                ModulatorId{module}, channel * AttenuverterSetting::count},
+            .strength = strength};
+}
+
+} // namespace
+
+TEST_CASE("Between modules volts go as they are, times the strength, and a control sees them as "
+          "a part of the range",
+          "[engine][cv][TOOL-1][TOOL-2][TOOL-4][TOOL-8][TOOL-44]")
+{
+    const Modulator turned{.id = ModulatorId{2},
+                           .kind = Attenuverter{.channels = {{.level = -0.5, .offset = 1.0},
+                                                             {.input = 2.0, .level = 0.25}}}};
+    // -5 to +5 V in; the first channel's is -0.5 of that and 1 V up, the second's half of it,
+    // on the 2 V of its own control, a quarter of it.
+    const auto first = [](std::size_t n) { return -2.5 * sine(50.0, n) + 1.0; };
+    const auto second = [](std::size_t n) { return 0.25 * (2.0 + 2.5 * sine(50.0, n)); };
+    const std::size_t output = GENERATE(0U, 1U, 2U);
+    CAPTURE(output);
+    One one(ten, 0.0, {lfo(1, 50.0), turned},
+            {into_input(1, ModulatorId{1}, 2, 0), into_input(2, ModulatorId{1}, 2, 1, 0.5),
+             {.id = AmountId{3},
+              .source = ModuleOutput(ModulatorId{2}, output),
+              .destination = volume,
+              .strength = 0.5}});
+    const std::vector<double> values = one.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        const double volts = output == 1   ? first(n)
+                             : output == 2 ? second(n)
+                                           : first(n) + second(n);
+        INFO("frame " << n);
+        // 5 V are all of its swing, which at 50 % is 5 of the 10 either way.
+        REQUIRE(values[n] == Approx(volts).margin(1e-3));
+    }
+}
+
+TEST_CASE("A strength and a curve on the way into a module", "[engine][cv][TOOL-2][MOD-7][MOD-4]")
+{
+    const Modulator through{.id = ModulatorId{2}, .kind = Attenuverter{}};
+    const ModulationAmount out{.id = AmountId{3},
+                               .source = ModulatorId{2},
+                               .destination = volume,
+                               .strength = 0.5};
+    {
+        // The strength, 0.5, which goes from -1 to +1, moved by a tenth of that either way.
+        One one(ten, 0.0, {lfo(1, 50.0), through, lfo(3, 20.0)},
+                {into_input(1, ModulatorId{1}, 2, 0, 0.5),
+                 {.id = AmountId{2},
+                  .source = ModulatorId{3},
+                  .destination = AmountDestination{AmountId{1}},
+                  .strength = 0.1},
+                 out});
+        const std::vector<double> values = one.run(2000);
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            INFO("frame " << n);
+            REQUIRE(values[n]
+                    == Approx(5.0 * sine(50.0, n) * (0.5 + 0.2 * sine(20.0, n))).margin(1e-3));
+        }
+    }
+    {
+        // One way it goes from 0 to +5 V.
+        ModulationAmount one_way = into_input(1, ModulatorId{1}, 2, 0);
+        one_way.unipolar = true;
+        One one(ten, 0.0, {lfo(1, 50.0), through}, {one_way, out});
+        const std::vector<double> values = one.run(2000);
+        for (std::size_t n = 0; n < values.size(); ++n) {
+            INFO("frame " << n);
+            REQUIRE(values[n] == Approx(2.5 * (1.0 + sine(50.0, n))).margin(1e-3));
+        }
+    }
+}
+
+TEST_CASE("Through three modules a jump is on the same frame at a control that follows at once",
+          "[engine][cv][TOOL-5][TOOL-39][TOOL-46]")
+{
+    DestinationRange volts = ten; // as a Hardware CV out's
+    volts.smoothed = false;
+    const Modulator square = first_lfo({.waveform = LfoWaveform::square, .rate_hz = 7.0});
+    const auto through = [](std::uint64_t id) {
+        return Modulator{.id = ModulatorId{id}, .kind = Attenuverter{}};
+    };
+    One direct(volts, 0.0, {square}, {offset(1, 1, 0.5)});
+    One chained(volts, 0.0, {square, through(2), through(3), through(4)},
+                {into_input(1, ModulatorId{1}, 2, 0), into_input(2, ModulatorId{2}, 3, 0),
+                 into_input(3, ModulatorId{3}, 4, 0), offset(4, 4, 0.5)});
+    CHECK(chained.run(20000) == direct.run(20000));
+}
+
+TEST_CASE("An output goes over all of the range that is chosen for it, and a control over all of "
+          "its way",
+          "[engine][cv][TOOL-43][TOOL-44][MOD-20]")
+{
+    // The LFO goes from the lowest to the highest volt of the range.
+    Modulator modulator = lfo(1, 50.0);
+    const OutputRange chosen = GENERATE(OutputRange::usual, OutputRange::up_5, OutputRange::up_8,
+                                        OutputRange::up_10, OutputRange::either_10);
+    modulator.outputs = {{.range = chosen}};
+    const CvRange range = modulator.range();
+    CAPTURE(range.low, range.high);
+    const auto volts = [&](std::size_t n) {
+        return range.low + 0.5 * (sine(50.0, n) + 1.0) * (range.high - range.low);
+    };
+    One one(ten, 0.0, {modulator}, {offset(1, 1, 0.5)});
+    const std::vector<double> values = one.run(2000);
+    // Into a module it goes in volts, whatever the range is: here a tenth of them.
+    One other(ten, 0.0,
+              {modulator,
+               {.id = ModulatorId{2}, .kind = Attenuverter{.channels = {{.level = 0.1}}}}},
+              {into_input(1, ModulatorId{1}, 2, 0), offset(2, 2, 0.5)});
+    const std::vector<double> through = other.run(2000);
+    for (std::size_t n = 0; n < values.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(values[n] == Approx(5.0 * volts(n) / range.high).margin(1e-3));
+        REQUIRE(through[n] == Approx(0.1 * volts(n)).margin(1e-3));
+    }
+}
+
 TEST_CASE("CV stops at the limit of the Project", "[engine][cv][TOOL-42]")
 {
     // Two of them at full, by octaves: 10 V, but for the limit of each output, which does

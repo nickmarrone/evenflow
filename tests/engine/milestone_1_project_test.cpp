@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A Project that milestone 1 saved opens and plays as it did there (PRJ-40). What is in
-// it, and how it came to be, is in tests/fixtures/milestone_1/.
+// it, and how it came to be, is in tests/fixtures/milestone_1/. Its Sources are written as they
+// are now: until version 1 a change of the file does not carry old Projects along (ADR 0024).
 
 #include "../fixtures/milestone_1/project.hpp"
 
@@ -55,7 +56,7 @@ TEST_CASE("A Project of milestone 1 opens and plays as it did then",
     CHECK(loudest > 1.0);
     CHECK(furthest < 1.0e-3); // of sums over 480 samples
 
-    // Saved again it is still in the form that milestone 1 reads.
+    // Saved again it opens as the same.
     save_project(project);
     CHECK(project_document(open_project(folder.path())) == project_document(project));
 }
