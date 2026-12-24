@@ -112,12 +112,14 @@ public:
     void fade_out(std::size_t fade_frames) noexcept EVENFLOW_REALTIME
     {
         sound_.fade_out(fade_frames);
+        launches_.leave_recording();
         launches_ = {};
         timeline_ = {};
     }
 
-    void begin_block(const TransportBlock& block, const TrackClips& clips) noexcept
-        EVENFLOW_REALTIME
+    // `frame` is the device's on which the block begins.
+    void begin_block(const TransportBlock& block, const TrackClips& clips,
+                     std::uint64_t frame = 0) noexcept EVENFLOW_REALTIME
     {
         sound_.begin_block();
         had_grid_ = launches_.has_track();
@@ -125,13 +127,33 @@ public:
         if (follows) {
             timeline_.begin_block(block, *clips.timeline, sound_);
         }
-        launches_.begin_block(block, clips.grid, sound_, timeline_, clips.timeline);
+        launches_.begin_block(block, clips.grid, sound_, timeline_, clips.timeline, frame);
+        drop_recordings(clips.grid);
         if (follows && !launches_.has_track()) {
             TimelineFollower::look_ahead(block, *clips.timeline, sound_);
         } else {
             sound_.get_ready(std::nullopt, ClipPlayer::timeline_place);
         }
     }
+    // The recordings into its Slots that were launched, and now neither wait nor began, or are
+    // not to.
+    void drop_recordings(std::span<const ClipNode> clips) noexcept EVENFLOW_REALTIME
+    {
+        for (const ClipNode& clip : clips) {
+            if (SlotRecording* const recording = clip.recording.get();
+                recording != nullptr && recording->asked
+                && recording->state() == SlotRecording::State::waits
+                && (!launches_.waits_to_record(*recording) || recording->stops())) {
+                if (recording->stops()) {
+                    launches_.cancel();
+                }
+                recording->drop();
+            }
+        }
+    }
+    [[nodiscard]] bool records_into_slot() const noexcept { return launches_.records(); }
+    // The device goes: one is over.
+    void leave_recording() noexcept EVENFLOW_REALTIME { launches_.leave_recording(); }
     // Then gets ready what the Timeline has at `at`, to which the transport goes in `lead`
     // frames, or where it stands (TR-15); nothing without. `anew` if that has changed.
     void prepare_at(const std::optional<TickPosition>& at, const SongRate& rate, const std::optional<LoopRange>& loop,

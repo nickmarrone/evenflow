@@ -93,7 +93,15 @@ bool valid_anchors(std::span<const Anchor> anchors, std::size_t frames) noexcept
 AnchorMap::AnchorMap(std::span<const Anchor> anchors, double frame_scale,
                      double fallback_frames_per_tick, std::uint32_t sample_rate)
 {
-    points_.reserve(anchors.size());
+    reserve(anchors.size());
+    assign(anchors, frame_scale, fallback_frames_per_tick, sample_rate);
+}
+
+void AnchorMap::assign(std::span<const Anchor> anchors, double frame_scale,
+                       double fallback_frames_per_tick, std::uint32_t sample_rate) noexcept
+    EVENFLOW_REALTIME
+{
+    points_.clear();
     for (const Anchor& anchor : anchors) {
         points_.push_back(Point{.frame = static_cast<double>(anchor.sample) * frame_scale,
                                 .tick = static_cast<double>(anchor.tick),

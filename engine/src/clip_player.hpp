@@ -17,11 +17,13 @@
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/slot_recording.hpp>
 #include <evenflow/engine/transport.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <variant>
@@ -51,6 +53,8 @@ struct ClipNode {
     NextActionNode next{};
     // On the Timeline only, if any of them has a curve.
     std::vector<ClipPiece> pieces{};
+    // It is recorded into its Slot, or was just now: see there.
+    std::shared_ptr<SlotRecording> recording{};
 };
 
 class TimelineRuns;

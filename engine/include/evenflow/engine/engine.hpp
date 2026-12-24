@@ -22,6 +22,7 @@
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
+#include <evenflow/engine/slot_recording.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
@@ -48,6 +49,7 @@ class ScenePlayer;
 class BlockRenderer;
 class StretcherPool;
 class SoundTakes;
+struct SoundTake;
 struct PitchSetting;
 struct TrackNode;
 struct SceneNode;
@@ -71,6 +73,7 @@ struct ClipCommand {
         launch_group,
         go_back,
         go_back_all,
+        end_recordings,
     };
     Kind kind = Kind::launch;
     TrackId track{};
@@ -78,6 +81,7 @@ struct ClipCommand {
     SceneId scene{}; // for the Scene ones and launch_group, whose `track` is the Group
     double place = 0.0; // for launch_from
     int steps = 0;      // for nudge
+    std::uint32_t group = 0; // for end_recordings
 };
 
 // What a Scene that started has set (GRID-45).
@@ -603,6 +607,29 @@ public:
                                                          std::shared_ptr<RecordedSound> sound,
                                                          std::uint64_t round_trip);
     void stop_sound(std::uint32_t take) noexcept;
+    // Records what armed tracks take in into empty Slots, all from the same boundary of the
+    // global launch quantization on (GRID-72, GRID-75), and starts the transport if it stands.
+    // The sounds are as record_sound() has them. The caller looks at what becomes of each.
+    // Nothing, and nothing happens, if a track takes nothing in, too many are recorded, or the
+    // transport cannot start.
+    struct IntoSlot {
+        TrackId track{};
+        ClipId clip{};   // Project::reserve_clip_id()
+        Tick length = 0; // or 0, until end_slots()
+        std::shared_ptr<SoundRecorder> recorder{}; // not of a MIDI Track
+        std::shared_ptr<RecordedSound> sound{};
+        std::uint64_t round_trip = 0;
+    };
+    [[nodiscard]] std::vector<std::shared_ptr<SlotRecording>>
+    record_into_slots(std::span<const IntoSlot> slots);
+    // Those that began together end on their next boundary.
+    bool end_slots(std::uint32_t group) noexcept;
+    // It ends where it is, or does not begin.
+    void stop_slot(SlotRecording& recording) noexcept;
+    // What was played up to now, for one of notes.
+    void set_slot_notes(SlotRecording& recording, std::vector<MidiNote> notes);
+    // The clip has been in the Project for a while, or there will be none.
+    void forget_slot(const std::shared_ptr<SlotRecording>& recording);
     // Whether what is played on armed MIDI Tracks is added to their clips on the Timeline, which
     // then sound on while they are recorded (REC-25). Not before the next recording.
     void set_adds_notes(bool adds) noexcept
@@ -839,6 +866,11 @@ private:
     // What the MIDI Tracks take that are armed or heard, once their notes are played.
     void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
+    // None if the track takes nothing in.
+    [[nodiscard]] std::unique_ptr<SoundTake> make_take(TrackId track,
+                                                       std::shared_ptr<SoundRecorder> recorder,
+                                                       std::shared_ptr<RecordedSound> sound,
+                                                       std::uint64_t round_trip);
     // Before it is recorded: whether what comes in goes into the files already.
     void come_nearer(bool nears) noexcept EVENFLOW_REALTIME;
     // Whether the song goes on at another speed from here on, as far as that is to be told.
@@ -951,6 +983,9 @@ private:
     // The sounds that are recorded.
     std::unique_ptr<SoundTakes> sounds_;
     std::uint32_t sounds_begun_ = 0; // UI thread
+    // UI thread: into Slots, until they are forgotten.
+    std::vector<std::shared_ptr<SlotRecording>> slots_;
+    std::uint32_t slot_groups_ = 0;
     std::atomic<bool> adds_notes_{false};
     std::atomic<std::uint64_t> told_until_{0};
     // Whether a block runs, and whether the recording was closed since release().

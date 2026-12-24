@@ -106,6 +106,7 @@ add_library(evenflow_engine
     src/reverse.cpp
     src/recorder_disk.cpp
     src/recording.cpp
+    src/slot_recording.cpp
     src/audio_file_writer.cpp
     src/flac_writer.cpp
     src/timeline_export.cpp

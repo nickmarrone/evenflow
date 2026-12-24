@@ -3543,6 +3543,31 @@ ClipId Project::put_in_slot(TrackId track, std::size_t scene, const TimelineClip
     return id;
 }
 
+ClipId Project::reserve_clip_id() noexcept
+{
+    const std::uint64_t id = std::max(next_id_, unmade_id_);
+    unmade_id_ = id + 1;
+    return ClipId{id};
+}
+
+void Project::put_recorded(TrackId track, std::size_t scene, ClipId id, AnyClip clip)
+{
+    Slot& target = slot(track, scene);
+    if (!target.empty()) {
+        throw std::invalid_argument("Project: there is a clip in this Slot");
+    }
+    const Track& on = find_track(tracks_, track);
+    if (clip.is_midi()) {
+        require_midi_track(on);
+    } else {
+        require_audio_track(on);
+    }
+    clip->id = id;
+    target.clip = std::move(clip);
+    settle_clip_automation(target, track);
+    next_id_ = std::max(next_id_, static_cast<std::uint64_t>(id) + 1);
+}
+
 ClipId Project::create_midi_clip_at(TrackId track, Tick position, Tick length)
 {
     if (length <= 0) {

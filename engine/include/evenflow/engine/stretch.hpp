@@ -3,6 +3,7 @@
 
 #include <evenflow/engine/file_tempo.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/settings.hpp>
 
 #include <array>
@@ -96,6 +97,11 @@ public:
     // say so more exactly.
     AnchorMap(std::span<const Anchor> anchors, double frame_scale, double fallback_frames_per_tick,
               std::uint32_t sample_rate = 0);
+    // The audio thread puts others in their place, for which reserve() has made room.
+    void assign(std::span<const Anchor> anchors, double frame_scale,
+                double fallback_frames_per_tick, std::uint32_t sample_rate) noexcept
+        EVENFLOW_REALTIME;
+    void reserve(std::size_t anchors) { points_.reserve(anchors); }
 
     // The frame playing at `tick`. `hint` is the segment the last call found;
     // keep it between calls and a steadily moving tick costs next to nothing.

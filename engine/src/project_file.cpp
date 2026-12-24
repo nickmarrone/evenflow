@@ -1634,6 +1634,14 @@ struct ProjectFileAccess {
             record.count_in = static_cast<int>(bars);
             record.punches = boolean(settings, "punch");
             record.adds_notes = boolean(settings, "add_notes");
+            const std::uint64_t length = whole_number(settings, "slot_length");
+            if (std::ranges::none_of(RecordSettings::slot_lengths, [length](int each) {
+                    return static_cast<std::uint64_t>(each) == length;
+                })) {
+                invalid(member(settings, "slot_length"),
+                        "\"slot_length\" must be 0, 1, 2, 4, 8 or 16 bars");
+            }
+            record.slot_bars = static_cast<int>(length);
         }
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
@@ -3039,6 +3047,7 @@ std::string project_document(const Project& project)
         settings.add("count_in", Value::integer(static_cast<std::uint64_t>(record.count_in)));
         settings.add("punch", Value::boolean(record.punches));
         settings.add("add_notes", Value::boolean(record.adds_notes));
+        settings.add("slot_length", Value::integer(static_cast<std::uint64_t>(record.slot_bars)));
     }
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));

@@ -28,7 +28,7 @@ double inside(double into, bool loop, double loop_length) noexcept EVENFLOW_REAL
 
 double inside(double into, const MidiClipNode& clip) noexcept EVENFLOW_REALTIME
 {
-    return inside(into, clip.loop, static_cast<double>(clip.loop_end - clip.loop_begin));
+    return inside(into, clip.loop, static_cast<double>(clip.segment_end() - clip.loop_begin));
 }
 
 double inside(double into, const StretchPlan& plan) noexcept EVENFLOW_REALTIME
@@ -54,7 +54,7 @@ TrackLaunches::Part TrackLaunches::part_of(const ClipNode& clip) noexcept EVENFL
     if (const auto* const notes = std::get_if<MidiClipNode>(&clip.content)) {
         return {.start = static_cast<double>(notes->start),
                 .end = static_cast<double>(notes->segment_end()),
-                .loop = notes->loop && notes->loop_end > notes->loop_begin,
+                .loop = notes->goes_round(),
                 .loop_begin = static_cast<double>(notes->loop_begin)};
     }
     const StretchPlan* const plan = std::get<AudioClipNode>(clip.content).settings.stretch;
@@ -87,7 +87,7 @@ PlayLength play_length(const ClipNode& clip, int times) noexcept
 void TrackLaunches::come(const ClipNode* clip, Tick tick, std::optional<Tempo> tempo) noexcept
     EVENFLOW_REALTIME
 {
-    if (clip != nullptr && !clip->active) {
+    if ((clip != nullptr && !clip->active) || recording_ != nullptr) {
         return;
     }
     coming_ = {.kind = clip != nullptr ? Action::Kind::launch : Action::Kind::stop,
@@ -285,6 +285,7 @@ void TrackLaunches::follow_transport(const TransportBlock& block) noexcept EVENF
     if (block.moved() != 0) {
         since_.tick += block.moved();
         playing_.started += block.moved();
+        recorded_from_ += block.moved();
         playing_.pass_end += block.moved();
         if (waiting_.kind != Action::Kind::none) {
             waiting_.tick =
@@ -314,6 +315,54 @@ void TrackLaunches::follow(std::span<const ClipNode> clips) noexcept EVENFLOW_RE
     if (held_.mode != LaunchMode::trigger && find_active(clips, held_.clip) == nullptr) {
         held_ = {};
     }
+    if (recording_ != nullptr && find_active(clips, recording_->wanted().clip) == nullptr) {
+        leave_recording();
+    }
+}
+
+void TrackLaunches::leave_recording() noexcept EVENFLOW_REALTIME
+{
+    if (SlotRecording* const recording = std::exchange(recording_, nullptr)) {
+        recording->end(recording->length(), recording->until_frame());
+    }
+}
+
+void TrackLaunches::end_recording(const Due& at) noexcept EVENFLOW_REALTIME
+{
+    if (SlotRecording* const recording = std::exchange(recording_, nullptr)) {
+        recording->end(at.tick - recorded_from_, frame_ + at.frame);
+    }
+}
+
+bool TrackLaunches::record_clip(const ClipNode& clip, const Due& at,
+                                ClipPlayer& sound) noexcept EVENFLOW_REALTIME
+{
+    SlotRecording& recording = *clip.recording;
+    if (recording_ != &recording) {
+        if (recording.state() != SlotRecording::State::waits) {
+            return false; // a clip by now, like any other
+        }
+        stop_clip(at, sound);
+        recording_ = &recording;
+        recorded_from_ = at.tick;
+        recording.begin(frame_ + at.frame, since_.rate);
+        return true;
+    }
+    end_recording(at);
+    if (recording.state() != SlotRecording::State::ended) {
+        return true; // on the tick on which it began
+    }
+    if (recording.then_stops()) {
+        stop_clip(at, sound);
+        return true;
+    }
+    if (const int late = recording.passes_late(); late > 0) {
+        waiting_ = {.kind = Action::Kind::launch,
+                    .clip = clip.id,
+                    .tick = at.tick + late * recording.length()};
+        return true;
+    }
+    return false;
 }
 
 TrackLaunches::Due TrackLaunches::due_at(const TransportBlock& block, Tick tick) noexcept
@@ -450,6 +499,10 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
                              std::span<const ClipNode> clips, ClipPlayer& sound) noexcept
     EVENFLOW_REALTIME
 {
+    if (clip.recording != nullptr && record_clip(clip, at, sound)) {
+        return;
+    }
+    end_recording(at);
     take_track(at, sound);
     const double rate = since_.rate;
     Into into;
@@ -489,6 +542,7 @@ void TrackLaunches::start_clip(const ClipNode& clip, std::optional<double> place
 void TrackLaunches::stop_clip(const Due& at, ClipPlayer& sound, bool goes_back) noexcept
     EVENFLOW_REALTIME
 {
+    end_recording(at);
     take_track(at, sound);
     sound.change({.frame = static_cast<std::uint32_t>(at.frame),
                   .tick = at.tick,
@@ -559,8 +613,10 @@ void TrackLaunches::do_next(const Due& at, std::span<const ClipNode> clips,
 
 void TrackLaunches::begin_block(const TransportBlock& block, std::span<const ClipNode> clips,
                               ClipPlayer& sound, TimelineFollower& follower,
-                              const TimelineRuns* runs) noexcept EVENFLOW_REALTIME
+                              const TimelineRuns* runs, std::uint64_t device_frame) noexcept
+    EVENFLOW_REALTIME
 {
+    frame_ = device_frame;
     const Timeline timeline{.block = block, .follower = follower, .runs = runs};
     changed_at_.reset();
     if (!block.playing()) {
@@ -570,6 +626,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         }
         now_ = {.kind = Action::Kind::stop, .transports = true};
         draws_ = 0;
+        leave_recording();
     } else if (waiting_.held) {
         waiting_.tick = next_launch_boundary(block.first_tick(), waiting_.quantization, meter_);
         waiting_.held = false;
@@ -582,7 +639,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
     }
     // With the Timeline, that follows the transport by itself. The user's stop takes a Track
     // off it, whether anything plays or not (GRID-65).
-    if (now_.kind == Action::Kind::stop
+    if (now_.kind == Action::Kind::stop && recording_ == nullptr
         && (now_.transports ? !has_track_ || !sound.playing()
                             : has_track_ && !sound.playing())) {
         now_ = {};
@@ -592,6 +649,11 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
     nudge_ = 0; // or a launch undoes it (GRID-52)
     const double rate = block.rate().ticks_per_sample();
     since_.advance(0, rate);
+    if (recording_ != nullptr && recording_->stops()) {
+        now_ = {.kind = Action::Kind::stop};
+    } else if (recording_ != nullptr) {
+        recording_->go_on(block.first_tick() - recorded_from_, frame_, rate);
+    }
     std::size_t at = 0; // how far since_ has come
     const auto come_to = [&](std::size_t frame) noexcept EVENFLOW_REALTIME {
         since_.advance(frame - at, rate);
@@ -608,6 +670,24 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
     while (block.playing() && sound.has_room()) {
         const Due by_hand = waiting_.kind != Action::Kind::none ? due_at(block, waiting_.tick)
                                                                 : Due{};
+        // One of so many bars ends by itself, as if it had been launched again (GRID-73).
+        const Due full = recording_ != nullptr && recording_->wanted().length > 0
+                             ? due_at(block, recorded_from_ + recording_->wanted().length)
+                             : Due{};
+        if (full.frame != not_due && (by_hand.frame == not_due || full.tick < by_hand.tick)) {
+            come_to(std::max(at, full.frame));
+            if (const ClipNode* const clip = find_clip(clips, recording_->wanted().clip)) {
+                const Action waits = waiting_;
+                start_clip(*clip, std::nullopt, full, clips, sound);
+                if (waits.kind != Action::Kind::none) {
+                    // What the user asked for goes before its own start, if that is late.
+                    waiting_ = waits;
+                }
+            } else {
+                end_recording(full);
+            }
+            continue;
+        }
         const bool comes = coming_.kind != Action::Kind::none;
         const Due scene = comes ? due_at(block, coming_.tick) : Due{};
         Due next = next_due(block).value_or(Due{});
@@ -619,7 +699,10 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         }
         if (scene.frame < by_hand.frame && scene.frame <= next.frame) {
             come_to(std::max(at, scene.frame));
-            carry_out(std::exchange(coming_, {}), scene, clips, sound, timeline);
+            const Action by_itself = std::exchange(coming_, {});
+            if (recording_ == nullptr) {
+                carry_out(by_itself, scene, clips, sound, timeline);
+            }
             continue;
         }
         // Both at once: what is replaced has no say any more (NEXT-8).
@@ -629,7 +712,7 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
             continue;
         }
         come_to(std::max(at, by_hand.frame));
-        const Action due = waiting_;
+        const Action due = std::exchange(waiting_, {});
         carry_out(due, by_hand, clips, sound, timeline);
         if (coming_.tick <= by_hand.tick) {
             coming_ = {};
@@ -637,9 +720,8 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
         if (held_.mode == LaunchMode::repeat && due.kind == Action::Kind::launch
             && due.clip == held_.clip) {
             held_.started = true;
+            waiting_ = due;
             waiting_.tick += step(due.quantization);
-        } else {
-            waiting_ = {};
         }
     }
     come_to(block.frames());
@@ -648,6 +730,9 @@ void TrackLaunches::begin_block(const TransportBlock& block, std::span<const Cli
             ++playing_.passes;
             playing_.pass_end += std::llround(playing_.part.end - playing_.part.loop_begin);
         }
+    }
+    if (recording_ != nullptr) {
+        recording_->come_to(block.end_tick() - recorded_from_, frame_ + block.frames());
     }
     look_ahead(block, clips, sound);
     coming_ = {};
@@ -723,6 +808,9 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
             left < preparation_frames && (ahead == nullptr || left <= lead)) {
             lead = left;
             ahead = find_clip(clips, waiting_.clip);
+            if (ahead != nullptr && ahead->recording != nullptr) {
+                ahead = nullptr; // it begins to be recorded, or comes out of memory
+            }
             place = waiting_.place;
             due.tick = waiting_.tick;
             pace = pace_at(waiting_.tempo);
