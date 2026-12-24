@@ -10,7 +10,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | TRK-31 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
-| TRK-33 | Not built yet: #496 |
+| TRK-33 | `app/main_input_test.cpp`; `app/mixer_model_test.cpp`; `app/takes_model_test.cpp`; `ui/mixer_view_test.cpp` |
 | IO-7 | `engine/hardware_input_test.cpp` |
 | IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |

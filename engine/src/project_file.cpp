@@ -822,6 +822,9 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         if (!track.audio_input.hardware.empty()) {
             input.add("hardware", Value::string(track.audio_input.hardware));
         }
+        if (track.audio_input.main) {
+            input.add("main", Value::boolean(true));
+        }
         SettingWriter(input).word("tap", track.audio_input.tap, tap_point_words);
         input.add("monitor", Value::string(monitor_name(track.audio_input.monitor)));
         if (const auto& output = track.audio_input.output) {
@@ -2012,6 +2015,13 @@ private:
                 }
                 if (track.audio_input.track) {
                     invalid(input, "an input is a track or a hardware input, not both");
+                }
+            }
+            if (input.find("main") != nullptr) {
+                track.audio_input.main = boolean(input, "main");
+                if (track.audio_input.main
+                    && (track.audio_input.track || !track.audio_input.hardware.empty())) {
+                    invalid(input, "an input is Main or something else, not both");
                 }
             }
             if (input.find("output") != nullptr) {

@@ -319,7 +319,7 @@ TEST_CASE("A strip chooses where its track's audio goes", "[app][TRK-20][TRK-22]
 }
 
 TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whether it is heard",
-          "[app][TRK-23][TRK-24][TRK-25][UI-31]")
+          "[app][TRK-23][TRK-24][TRK-25][TRK-33][UI-31]")
 {
     using evenflow::engine::InputMonitor;
     using evenflow::engine::TapPoint;
@@ -371,6 +371,11 @@ TEST_CASE("An Audio Track's strip chooses its input, where it taps it and whethe
     editor.undo();
     CHECK(mixer.strip(at).input->chosen.track == source);
     CHECK(mixer.strip(at).input->found);
+
+    mixer.set_main_input(at); // TRK-33
+    CHECK(mixer.strip(at).input->from == "Main");
+    CHECK(mixer.strip(at).input->found);
+    editor.undo();
 
     // One that went away while it was offered changes nothing.
     app.project.remove_track(midi);

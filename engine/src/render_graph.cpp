@@ -142,7 +142,8 @@ TakenIn RenderGraph::taken_in(TrackId track) const noexcept
     }
     return {.hardware = node->hardware_input,
             .tracks = node->takes_tracks,
-            .tracks_late = node->input_latency};
+            .tracks_late = node->input_latency,
+            .main = node->takes_main};
 }
 
 bool RenderGraph::has_sends_of(const Project& project) const noexcept
@@ -1706,14 +1707,17 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
 }
 
-void RenderGraph::apply_main_volume(double* left, double* right, std::size_t frames) noexcept
-    EVENFLOW_REALTIME
+void RenderGraph::apply_main_volume(double* left, double* right, double* click,
+                                    std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     const DestinationBlock volume = destinations_.at(main_.volume);
     for (std::size_t n = 0; n < frames; ++n) {
         const double gain = volume.at(n);
         left[n] *= gain;
         right[n] *= gain;
+        if (click != nullptr) {
+            click[n] *= gain;
+        }
     }
 }
 
@@ -2044,6 +2048,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         }
         node.kind = track.kind;
         node.input_monitor = track.audio_input.monitor;
+        node.takes_main = track.audio_input.main;
         if (const auto input = std::ranges::find(hardware_inputs, track.audio_input.hardware,
                                                  &HardwareInput::name);
             input != hardware_inputs.end()) {

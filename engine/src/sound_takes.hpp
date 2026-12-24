@@ -34,6 +34,7 @@ struct SoundTake {
     std::shared_ptr<RecordedSound> sound;
     std::optional<InputChannels> input; // of the device
     bool takes_tracks = false;          // what other tracks bring, as well or alone
+    bool takes_main = false;            // the same of Main (TRK-33)
     // How many frames after a place of the song was rendered what was played to it comes in:
     // the file goes on for as long after the end (REC-17).
     std::uint64_t late = 0;
@@ -85,6 +86,10 @@ public:
     // Frees those that are done.
     void reclaim();
     [[nodiscard]] bool has(TrackId track) const noexcept;
+    // Whether one is recorded, or waits to be, that takes Main; a memory does not count.
+    [[nodiscard]] bool has_main() const noexcept;
+    // For so many frames in each block.
+    void prepare(std::size_t block_frames);
 
     // ---- Audio thread, or another while no block runs --------------------------------
     // First in a block of the device.
@@ -95,6 +100,11 @@ public:
     {
         return active_;
     }
+    // The same as has_main().
+    [[nodiscard]] bool records_main() const noexcept EVENFLOW_REALTIME;
+    // Main as it goes out, but for the metronome, from that frame of the block on.
+    void take_main(const double* left, const double* right, std::size_t at,
+                   std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Last in the block, whose first frame is the device's `frame`. `gap`: the device lost
     // some before it, about `lost`.
     void write(std::span<const float* const> inputs, std::uint64_t frame, std::size_t frames,
@@ -112,6 +122,7 @@ private:
     void drop_ended() noexcept EVENFLOW_REALTIME;
 
     std::vector<std::unique_ptr<SoundTake>> takes_;
+    std::array<std::vector<float>, 2> main_; // of this block
     SpscQueue<SoundTake*, capacity> added_;
     std::vector<SoundTake*> active_; // the audio thread's; never more than its capacity
 };

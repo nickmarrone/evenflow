@@ -242,6 +242,9 @@ void ProjectSession::poll_recordings()
     slots_->poll();
     slot_notes_->poll();
     kept_->poll();
+    if (std::exchange(main_recorded_, engine_.records_main()) != engine_.records_main()) {
+        editor_->hand_over(); // Listen rests meanwhile (TRK-33)
+    }
 }
 
 void ProjectSession::finish_recordings()

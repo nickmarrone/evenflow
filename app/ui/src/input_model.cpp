@@ -28,7 +28,7 @@ bool InputModel::shows(const engine::Track& track) const
         return true;
     }
     if (track.kind != engine::TrackKind::midi) {
-        return track.audio_input.monitor == engine::InputMonitor::on;
+        return track.audio_input.monitor == engine::InputMonitor::on && !track.audio_input.main;
     }
     return track.midi_input.monitor == engine::InputMonitor::on
            || recorder_.notes_in(track.id).any;

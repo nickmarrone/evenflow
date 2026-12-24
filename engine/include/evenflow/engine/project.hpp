@@ -499,9 +499,15 @@ struct AudioInput {
     // In place of a track: the input of the device with this name (IO-4), kept while the
     // device has none (TRK-32). Empty for none.
     std::string hardware{};
+    // In place of either: Main, after its volume and without the metronome (TRK-33). It is
+    // recorded, and never heard through the track.
+    bool main = false;
 
     // Whether it is anything at all.
-    [[nodiscard]] bool is_chosen() const noexcept { return track.has_value() || !hardware.empty(); }
+    [[nodiscard]] bool is_chosen() const noexcept
+    {
+        return track.has_value() || !hardware.empty() || main;
+    }
 
     friend bool operator==(const AudioInput&, const AudioInput&) = default;
 };
@@ -1132,6 +1138,8 @@ public:
     // it. Its monitor starts at *Auto*, and at *On* again where another kind of input takes its
     // place (TRK-34). Throws std::invalid_argument for an empty name too.
     void set_hardware_input(TrackId track, std::string name);
+    // The same, of Main (TRK-33).
+    void set_main_input(TrackId track);
     // A track's delay (TRK-30), clamped to its limits; in samples, rounded to a
     // whole number. Throws std::invalid_argument for NaN and std::out_of_range
     // if there is no such track.

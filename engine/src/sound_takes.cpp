@@ -64,6 +64,42 @@ void SoundTakes::begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME
     }
 }
 
+void SoundTakes::prepare(std::size_t block_frames)
+{
+    for (std::vector<float>& side : main_) {
+        side.assign(block_frames, 0.0F);
+    }
+}
+
+bool SoundTakes::has_main() const noexcept
+{
+    return std::ranges::any_of(takes_, [](const std::unique_ptr<SoundTake>& take) {
+        return take->takes_main && take->memory == nullptr
+               && !take->done.load(std::memory_order_acquire);
+    });
+}
+
+bool SoundTakes::records_main() const noexcept EVENFLOW_REALTIME
+{
+    for (const SoundTake* const take : active_) {
+        if (take->takes_main && take->memory == nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void SoundTakes::take_main(const double* left, const double* right, std::size_t at,
+                           std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t room = main_[0].size();
+    const std::size_t count = std::min(frames, room - std::min(at, room));
+    for (std::size_t n = 0; n < count; ++n) {
+        main_[0][at + n] = static_cast<float>(left[n]);
+        main_[1][at + n] = static_cast<float>(right[n]);
+    }
+}
+
 void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_REALTIME
 {
     for (SoundTake* const take : active_) {
@@ -160,7 +196,7 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
             return channel < inputs.size() ? inputs[channel] : nullptr;
         };
         std::array<const float*, 2> sides{from_device(0), from_device(1)};
-        if (take.takes_tracks || gap || take.step_left > 0) {
+        if (take.takes_tracks || take.takes_main || gap || take.step_left > 0) {
             const std::size_t ring = take.held[0].size();
             const auto& brought_here = brought_for(take);
             for (std::size_t side = 0; side < 2; ++side) {
@@ -179,6 +215,10 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
                             at = at + 1 == ring ? 0 : at + 1;
                         }
                         sample += brought;
+                    }
+                    if (take.takes_main) {
+                        const float main = main_[side][n];
+                        sample += std::isfinite(main) ? main : 0.0F;
                     }
                     if (gap && n == first) {
                         take.step[side] = take.last[side] - sample;

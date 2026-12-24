@@ -74,6 +74,8 @@ public:
     }
     // The band of a parametric EQ that is heard by itself (PEQ-8): none for
     // DeviceId{}.
+    // Audio thread: nothing is listened to until this says otherwise (TRK-33).
+    void rest_listening(bool rests) noexcept EVENFLOW_REALTIME { listening_rests_ = rests; }
     void listen_to_band(DeviceId device, std::size_t band) noexcept
     {
         band_listened_.store(band, std::memory_order_relaxed);
@@ -123,6 +125,7 @@ private:
     // In nanoseconds; -1 for half the block.
     std::atomic<std::int64_t> plugin_wait_{-1};
     std::atomic<std::uint64_t> listened_{0};
+    bool listening_rests_ = false; // audio thread
     std::atomic<std::uint64_t> band_device_{0};
     std::atomic<std::size_t> band_listened_{0};
 

@@ -297,6 +297,7 @@ private:
     std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<SlotRecorder> slots_; // which that hears for
     std::unique_ptr<SlotNotes> slot_notes_; // and this
+    bool main_recorded_ = false;
     std::unique_ptr<KeptModel> kept_;       // the same
     int kept_minutes_ = KeptModel::default_minutes;
     std::unique_ptr<GridModel> grid_;

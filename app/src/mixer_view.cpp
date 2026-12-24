@@ -346,7 +346,9 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
         const auto view = at ? model_.strip(*at).input : std::nullopt;
         if (view && item < s.inputs.size()) {
             const engine::AudioInput& input = s.inputs[item];
-            if (!input.hardware.empty()) {
+            if (input.main) {
+                model_.set_main_input(*at);
+            } else if (!input.hardware.empty()) {
                 model_.set_hardware_input(*at, input.hardware);
             } else if (input.output) {
                 model_.set_input(*at, *input.track, *input.output);
@@ -762,7 +764,8 @@ void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputVi
     strip.input.setVisible(shown);
     // Only what comes from a track has a tap point.
     strip.has_tap = view && view->chosen.track && !view->chosen.output;
-    strip.monitor.setVisible(shown && view->chosen.is_chosen());
+    // Main is never heard through the track (TRK-33).
+    strip.monitor.setVisible(shown && view->chosen.is_chosen() && !view->chosen.main);
     strip.tap.setVisible(shown && strip.has_tap);
     if (!view) {
         return;
@@ -794,6 +797,8 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
     if (!view->found) {
         add_hardware(view->chosen.hardware, " (missing)");
     }
+    items.add("Main");
+    inputs.push_back({.main = true});
     for (const TrackChoice& from : model_.input_tracks(track)) {
         items.add(with_loop(utf8(from.name), from.loop));
         inputs.push_back({.track = from.id, .output = from.output});
@@ -803,7 +808,7 @@ void MixerView::offer_inputs(Strip& strip, std::size_t track)
     }
     const auto chosen = std::ranges::find_if(inputs, [&view](const engine::AudioInput& input) {
         return input.track == view->chosen.track && input.output == view->chosen.output
-               && input.hardware == view->chosen.hardware;
+               && input.hardware == view->chosen.hardware && input.main == view->chosen.main;
     });
     if (strip.input.offer(items, static_cast<int>(chosen - inputs.begin()) + 1, barred)) {
         strip.inputs = std::move(inputs);

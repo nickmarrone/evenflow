@@ -86,6 +86,7 @@ add_executable(evenflow_tests
     app/strip_layout_test.cpp
     app/lanes_model_test.cpp
     app/loop_takes_test.cpp
+    app/main_input_test.cpp
     app/record_model_test.cpp
     app/input_model_test.cpp
     app/kept_model_test.cpp

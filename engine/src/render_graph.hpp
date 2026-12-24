@@ -386,6 +386,7 @@ struct TakenIn {
     std::optional<InputChannels> hardware; // if the device has it
     bool tracks = false;
     std::size_t tracks_late = 0; // how late what they bring is
+    bool main = false;           // Main itself, which is recorded alone (TRK-33)
 };
 
 struct TrackNode {
@@ -399,6 +400,7 @@ struct TrackNode {
     // When what an Audio Track takes in is heard (TRK-34), and the hardware input that is,
     // if it takes one and the device has it (TRK-32).
     InputMonitor input_monitor = InputMonitor::on;
+    bool takes_main = false; // TRK-33
     std::optional<InputChannels> hardware_input;
     // Set by the UI thread at any time (RenderGraph::set_armed()).
     std::atomic<bool> armed{false};
@@ -1136,8 +1138,8 @@ public:
 
     // Audio thread: scales the `frames` frames that run_modulation() was last called for, of
     // Main's sum, by Main's volume (MIX-7, MIX-14).
-    void apply_main_volume(double* left, double* right, std::size_t frames) noexcept
-        EVENFLOW_REALTIME;
+    void apply_main_volume(double* left, double* right, double* click,
+                           std::size_t frames) noexcept EVENFLOW_REALTIME;
 
     // Launches the Scene's row, or with `group` what it has of that Group's tracks.
     void launch_row(SceneId scene, std::optional<TrackId> group,
