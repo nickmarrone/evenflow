@@ -579,9 +579,9 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Now`, `About the tuning`, `Tuning`, `What it is`, `Heard`, `Lowest note`, `Highest note`, `Go on`, Space, `Voice measured`, `Note measured`, `Table name`, `Keep` | A voice is tuned with the space bar alone |
-| `Voice 1` and the others, `Heard on`, `Notes measured`, `What to do`, `Stop`, `Check`, `Close`, `Cancel`, Return, Esc | A pitch table is checked, and the tuner says when it hears nothing |
-| `Try again`, `Skip this note`, `Tune again`, `Move the table` | The same button and its neighbours: what they say and do is tested without the window in `tests/app/voice_tuner_test.cpp` |
+| `Tuner`, `Now`, `About the tuning`, `Tuning`, `What it is`, `Heard`, `Lowest note`, `Highest note`, `Go on`, Space, `Voice measured`, `Note measured`, `Table name`, `Keep` | A voice is tuned with the space bar alone |
+| `Voice <number>`, `Heard on`, `Notes measured` (`Every 3 semitones`, `Every semitone`), `What to do`, `Stop`, `Check`, `Close`, `Cancel`, Return, Esc | A pitch table is checked, and the tuner says when it hears nothing |
+| `Try again`, `Skip this note`, `Tune again`, `Move the table` | One button goes through the tuning, and says what it does next |
 
 ## Settings: MIDI (`midi_port_settings_page`)
 

@@ -1230,7 +1230,7 @@ TEST_CASE("Device settings and calibration are never written into the Project",
 
     // Every key the document may hold; a new one must be a Project setting.
     const std::set<std::string> allowed = {
-        "format", "schema_version", "ticks_per_quarter_note", "next_id", "tempo",
+        "format", "schema_version", "ticks_per_quarter_note", "next_id", "tempo", "tempo_from", "tempo_sure",
         "time_signature", "numerator", "denominator", "launch_quantization", "grid",
         "triplet", "main", "volume_db", "scenes", "id", "name", "colour", "tracks",
         "kind", "mixer", "pan", "mute", "solo", "clips", "scene", "file", "start",

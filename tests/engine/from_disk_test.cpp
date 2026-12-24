@@ -326,9 +326,12 @@ TEST_CASE("A stretched loop does not need what comes after its end", "[engine][D
         Engine engine;
         engine.prepare({.sample_rate = 48'000.0, .max_block_frames = 480, .output_channels = 2});
         engine.update(copy);
-        // Its picture is made of all of it.
-        const auto overview = copy.track(track).timeline[0].clip.audio()->overview;
-        for (int wait = 0; wait < 5'000 && !overview->complete(); ++wait) {
+        // Its picture is made of all of it, and its transients are looked for in all of it.
+        const AudioClip& of = *copy.track(track).timeline[0].clip.audio();
+        for (int wait = 0; wait < 5'000
+                           && !(of.overview->complete() && of.found_transients
+                                && of.found_transients->complete());
+             ++wait) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         part->read_past = false;
