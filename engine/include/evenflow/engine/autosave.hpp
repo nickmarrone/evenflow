@@ -28,29 +28,35 @@
 // devices no longer in the Project are removed from `autosave/state`. Saving
 // removes the whole recovery copy, state included.
 //
-// Not covered yet: a Project that has no folder of its own yet, and plugin
-// state that changes without the document changing (it is not noticed until
-// something else changes).
+// Not covered yet: plugin state that changes without the document changing (it is not
+// noticed until something else changes).
 
 #include <evenflow/engine/background_worker.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/recording_list.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace evenflow::engine {
 
 // How often a Project with unsaved changes is autosaved, unless the user chose
 // another interval (PRJ-20).
 inline constexpr std::chrono::seconds autosave_interval{60};
+
+// The same for one that is being recorded into: with what the recorder may still have in memory
+// (RecorderLimits::flush), and the time it takes, this stays within the 5 s of REC-34.
+inline constexpr std::chrono::milliseconds recording_copy_interval{1500};
 
 // The recovery copy's name inside the Project folder's `autosave/` folder.
 inline constexpr std::string_view autosave_document_name = "project.json";
@@ -115,6 +121,9 @@ public:
     // open all the same, it is copied again at the next interval.
     void given_up(Time now);
 
+    // Whether there is a recovery copy that was made since the Project was opened or last saved.
+    [[nodiscard]] bool copied() const noexcept { return copied_; }
+
     // Whether poll() would look at the Project now.
     [[nodiscard]] bool due(Time now) const noexcept { return folder_ && now >= next_; }
 
@@ -125,6 +134,23 @@ public:
     // on the calling thread, only when a copy is written.
     bool poll(const Project& project, Time now, const PluginStateSource& states = {},
               std::uint64_t revision = 0);
+
+    // ---- While something is recorded ----------------------------------------------
+    // What is recorded cannot be done again, so it is copied far more often than the rest
+    // (REC-34). Such a copy leaves the plugins' state as the last one of poll() has it, and is
+    // put into words by the worker, so that it takes the UI thread only what copying the
+    // Project takes. The next poll() that is due writes one of its own.
+
+    // Whether it is time for one: a while after the one before, if that has been written.
+    [[nodiscard]] bool due_while_recording(Time now) const noexcept
+    {
+        return folder_ && now >= next_while_recording_ && !*writes_recording_;
+    }
+    // Has the worker write a copy of `so_far`, and the list of the recordings in it.
+    void copy_while_recording(std::unique_ptr<const Project> so_far,
+                              std::vector<ListedRecording> recordings, Time now);
+    // Something was recorded and is in the Project now: the next poll() is due.
+    void hurry(Time now) noexcept { next_ = now; }
 
     // Whether a recovery copy made since the Project was opened or last saved
     // holds the state of the plugin of `device`: the latest there is, if the
@@ -150,6 +176,11 @@ private:
     std::uint64_t last_revision_ = 0;
     std::set<DeviceId> states_held_;
     Time next_;
+    bool copied_ = false;
+    Time next_while_recording_{};
+    // The worker has one to write still.
+    std::shared_ptr<std::atomic<bool>> writes_recording_ =
+        std::make_shared<std::atomic<bool>>(false);
     std::atomic<bool> failed_{false};
     mutable std::mutex error_mutex_;
     std::optional<std::string> error_;

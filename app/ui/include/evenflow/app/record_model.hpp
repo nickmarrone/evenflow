@@ -8,6 +8,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/recorder_disk.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/recording_list.hpp>
 #include <evenflow/engine/sound_peaks.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
 #include <evenflow/engine/stretch.hpp>
@@ -122,6 +123,17 @@ public:
     // nothing.
     [[nodiscard]] std::optional<engine::Project> project_so_far() const;
 
+    // Whether there is something of a recording that is not in the Project yet.
+    [[nodiscard]] bool busy() const noexcept
+    {
+        return (recording_ && recording_->begun()) || !closing_.empty();
+    }
+    // How many have been written into the Project.
+    [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+    // The files of what is recorded, and of what was since forget_files(), with their places.
+    [[nodiscard]] std::vector<engine::ListedRecording> files() const;
+    void forget_files() { written_files_.clear(); }
+
     // What there is to say about the last recording once it has ended, and whether it has put
     // something on the Timeline. Once.
     struct Result {
@@ -179,6 +191,9 @@ private:
     void write_takes(engine::Project& project, const engine::Recording& recording,
                      const std::vector<Take>& takes, engine::Tick until,
                      engine::Recording::Written& written) const;
+    // Adds the files of those to `files`.
+    void list(const engine::Recording& recording, const std::vector<Take>& takes,
+              engine::Tick until, std::vector<engine::ListedRecording>& files) const;
     [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
     [[nodiscard]] engine::DestinationSurroundings around() const
     {
@@ -212,6 +227,8 @@ private:
     std::deque<Closing> closing_; // in the order they were recorded
     // It is switched off, and the engine is to say up to where it goes: the polls since then.
     std::optional<int> ending_;
+    std::vector<engine::ListedRecording> written_files_;
+    std::uint64_t written_ = 0;
     std::optional<Result> result_;
 };
 

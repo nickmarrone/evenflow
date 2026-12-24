@@ -9,11 +9,16 @@
 #include "steps.hpp"
 
 #include <evenflow/app/audio_settings.hpp>
+#include <evenflow/engine/recording_list.hpp>
+#include <evenflow/engine/sound_recorder.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace evenflow::test::ui;
 
@@ -48,6 +53,27 @@ void write_recording(const AppWindow& app)
     clip.clip.audio()->gaps.push_back({.frame = 24'000, .lost = 144});
     (void)project.place_clip(voice, std::move(clip), 0);
     save_project(project);
+}
+
+// The same song, saved, with a recording that a crash left out of it.
+void leave_recording(const AppWindow& app)
+{
+    using namespace evenflow::engine;
+    write_recording(app);
+    const auto folder = app.home() / "Song";
+    FileSystemDisk disk;
+    SoundRecorder recorder(disk, 48'000);
+    const auto sound = recorder.begin(folder / "media" / "Bass 1.wav", 1);
+    REQUIRE(sound != nullptr);
+    const std::vector<float> level(96'000, 0.25F);
+    recorder.write(*sound, level.data(), nullptr, level.size());
+    recorder.end(*sound);
+    while (!sound->finished()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    write_recording_list(folder, {{.file = std::filesystem::path("media") / "Bass 1.wav",
+                                   .track = "Bass",
+                                   .at = 4 * ticks_per_quarter_note}});
 }
 
 const Path record{"Transport", "button:Record"};
@@ -166,4 +192,69 @@ TEST_CASE("The mark of a dropout says how long it was, and is dismissed", "[ui][
     app.wait_until(clip, "has it again", [](const Part& part) {
         return part.value.find("dropout") != std::string::npos;
     });
+}
+
+TEST_CASE("After a crash a Project never saved is offered with its recordings",
+          "[ui][REC-28][REC-34][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_inputs}};
+    heighten(app);
+    app.choose({"Mixer", "choice:Audio 1 input"}, "In 1");
+    app.click({"Mixer", "button:Audio 1 arm"});
+    app.press("ctrl+t");
+    app.click(record);
+    app.click({"Transport", "button:Play"});
+    app.wait_until({"Timeline", "clip:Audio 1, recording"}, "has two bars", [](const Part& part) {
+        return part.value.starts_with("audio, records, 2 bars");
+    });
+    app.crash_and_restart();
+    const Path question{"dialog:Restore the unsaved Project?"};
+    app.wait_for(question);
+    app.save_picture(pictures() / "restore-the-unsaved.png");
+    app.click({question.front(), "button:Restore"});
+    app.wait_gone(question);
+    app.wait_for({"Timeline", "clip:Audio 1 1"});
+
+    // It goes only once the user knows what goes.
+    const Path sure{"dialog:Delete the recordings?"};
+    app.press("ctrl+q");
+    app.click({"dialog:Save changes?", "button:Don't save"});
+    app.wait_for(sure);
+    app.save_picture(pictures() / "delete-the-recordings.png");
+    app.click({sure.front(), "button:Cancel"});
+    app.wait_gone(sure);
+    app.wait_for({"Timeline", "clip:Audio 1 1"});
+    app.press("ctrl+q");
+    app.click({"dialog:Save changes?", "button:Don't save"});
+    app.click({sure.front(), "button:Delete them"});
+    app.restart_after_quit();
+    app.wait_for({"Transport"});
+    CHECK_FALSE(app.shows(question));
+}
+
+TEST_CASE("Recordings found are put on new tracks or left, from the list of problems",
+          "[ui][PRJ-50]")
+{
+    AppWindow app({.prepare = leave_recording});
+    app.pick_from_menu({"File", "Open..."});
+    app.answer_chooser("Open a Project folder", app.home() / "Song");
+    app.wait_for({"Grid", "track:Voice"});
+    app.press("ctrl+t");
+    app.click({"Status bar", "button:Problems"});
+    SECTION("put on new tracks")
+    {
+        app.wait_for({"button:Put on new tracks"});
+        app.save_picture(pictures() / "recordings-found.png");
+        app.click({"button:Put on new tracks"});
+        app.wait_until({"Timeline", "clip:Bass 1"}, "is where it was played", [](const Part& part) {
+            return part.value.find("at 2.1.1") != std::string::npos;
+        });
+        app.wait_gone({"button:Put on new tracks"});
+    }
+    SECTION("left")
+    {
+        app.click({"button:Leave them"});
+        app.wait_gone({"button:Leave them"});
+        CHECK_FALSE(app.shows({"Timeline", "clip:Bass 1"}));
+    }
 }

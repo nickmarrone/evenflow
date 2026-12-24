@@ -17,7 +17,8 @@ namespace evenflow::app {
 //   - Save writes the Project; a Project never saved asks for its folder,
 //     which is Save As. Cancelling that chooser, or a Save that fails,
 //     cancels the whole request: nothing closes.
-//   - Discard goes on without saving.
+//   - Discard goes on without saving. If recordings go with a Project never saved, it says
+//     how long they are and asks once more (REC-28).
 //   - Cancel goes nowhere.
 //
 // The first save over a Project that was migrated from an older document
@@ -54,6 +55,9 @@ public:
         std::function<void(const std::string& title, int from_version,
                            std::function<void(bool)> reply)>
             confirm_overwrite;
+        // Asks whether that many seconds of recordings may be deleted, with the Project that
+        // was never saved (REC-28); replies true to go on. Without it nobody is asked.
+        std::function<void(double seconds, std::function<void(bool)> reply)> confirm_loss = {};
     };
 
     UnsavedChangesGuard(ProjectSession& session, Prompts prompts);

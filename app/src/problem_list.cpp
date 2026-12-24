@@ -29,6 +29,8 @@ juce::String name_of(StatusModel::Action action, bool searching)
     case StatusModel::Action::link_file: return "Link file...";
     case StatusModel::Action::settings: return "Settings...";
     case StatusModel::Action::reset: return "Reset";
+    case StatusModel::Action::place_recordings: return "Put on new tracks";
+    case StatusModel::Action::leave_recordings: return "Leave them";
     }
     return {};
 }

@@ -350,6 +350,8 @@ Every control of [the window's file](../spec/m3/09-window.md). The drawings are 
 | The length of what is recorded | On the red head of the clip that grows. [recording 1] |
 | How long the disk has room | Status bar, before *Clock out*. [recording 1] |
 | *Dismiss Dropout Marks* | *Edit > Clips and Time* |
+| *Restore the unsaved Project?*, *Delete the recordings?* | Dialogs, at the start and when a Project never saved is given up |
+| *Put on new tracks*, *Leave them* | The list of problems, at the recordings found after a crash |
 
 [timeline 1]: timeline-1-build-1440x800.png
 [timeline 2]: timeline-2-perform-1440x800.png

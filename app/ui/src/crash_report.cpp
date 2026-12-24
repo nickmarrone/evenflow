@@ -46,6 +46,7 @@ std::string_view name_of(engine::ProblemKind kind)
     case ProblemKind::broken_loop: return "a loop of Sends grew past all bounds";
     case ProblemKind::dropouts: return "dropouts";
     case ProblemKind::recording: return "a recording ended by itself";
+    case ProblemKind::recording_found: return "a crash left recordings out of the Project";
     case ProblemKind::recording_disk: return "the disk had no room, or did not keep up";
     }
     return "unknown";

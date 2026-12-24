@@ -89,6 +89,7 @@ add_executable(evenflow_tests
     app/input_model_test.cpp
     app/record_notes_test.cpp
     app/record_sound_test.cpp
+    app/recording_survives_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
     app/timeline_editor_test.cpp
@@ -254,6 +255,7 @@ add_executable(evenflow_tests
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
     engine/hardware_input_test.cpp
+    engine/recording_list_test.cpp
     engine/sound_recorder_test.cpp
     engine/input_meters_test.cpp
     engine/track_input_test.cpp
@@ -335,7 +337,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     target_link_libraries(evenflow_tests PRIVATE X11::X11)
     target_sources(evenflow_tests PRIVATE support/private_pipewire.cpp support/processes.cpp
-        support/xvfb.cpp)
+        support/xvfb.cpp app/recording_killed_test.cpp)
 endif()
 
 # The JACK client's tests need libjack's headers, and a running JACK server to

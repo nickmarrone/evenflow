@@ -589,6 +589,8 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
 
 void RecordModel::write(Closing& closing)
 {
+    list(closing.recording, closing.takes, closing.until, written_files_);
+    ++written_;
     engine::Recording::Written written;
     Result result;
     try {
@@ -622,10 +624,44 @@ void RecordModel::write(Closing& closing)
     result_ = std::move(result);
 }
 
+void RecordModel::list(const engine::Recording& recording, const std::vector<Take>& takes,
+                       engine::Tick until, std::vector<engine::ListedRecording>& files) const
+{
+    const auto& tracks = editor_.project().tracks();
+    for (const Take& take : takes) {
+        if (take.sound->frames() == 0) {
+            continue;
+        }
+        const auto track = std::ranges::find(tracks, take.track, &engine::Track::id);
+        engine::ListedRecording& file = files.emplace_back();
+        file.file = take.stored;
+        file.track = track != tracks.end() ? track->name : engine::utf8(take.stored.stem());
+        const std::vector<engine::RecordedPart> parts = recording.parts_of(
+            take.number, take.late, take.sample_rate, take.sound->frames(), until);
+        if (!parts.empty()) {
+            file.at = parts.front().from;
+            file.frame = parts.front().anchors.front().sample;
+            file.tempo = parts.front().tempo;
+        }
+    }
+}
+
+std::vector<engine::ListedRecording> RecordModel::files() const
+{
+    std::vector<engine::ListedRecording> all = written_files_;
+    for (const Closing& closing : closing_) {
+        list(closing.recording, closing.takes, closing.until, all);
+    }
+    if (recording_ && recording_->begun()) {
+        list(*recording_, takes_, engine_.recorded_until(), all);
+    }
+    return all;
+}
+
 std::optional<engine::Project> RecordModel::project_so_far() const
 {
     const bool goes_on = recording_ && recording_->begun();
-    if (!goes_on && closing_.empty()) {
+    if (!busy()) {
         return std::nullopt;
     }
     engine::Project copy = editor_.project();

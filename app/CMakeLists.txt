@@ -73,6 +73,7 @@ add_library(evenflow_app_ui
     ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
+    ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
     ui/src/waveform_trace.cpp
 )

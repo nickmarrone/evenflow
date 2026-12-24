@@ -22,6 +22,7 @@ add_library(evenflow_engine
     src/consolidate.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
+    src/recording_list.cpp
     src/sound_recorder.cpp
     src/sound_takes.cpp
     src/compressed_decoders.cpp

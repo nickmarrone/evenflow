@@ -61,6 +61,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
+#include <evenflow/app/unsaved_projects.hpp>
 #include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -73,12 +74,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <functional>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -299,6 +302,10 @@ public:
                 break;
             case StatusModel::Action::settings: show_settings(); break;
             case StatusModel::Action::reset: break; // the list does that itself
+            case StatusModel::Action::place_recordings:
+                grid_.show_message(session_.place_found_recordings());
+                break;
+            case StatusModel::Action::leave_recordings: session_.leave_found_recordings(); break;
             }
         };
         // Space plays and stops from wherever the user last clicked, so a click
@@ -1440,6 +1447,7 @@ public:
         });
         keep_crash_state();
         offer_crash_report();
+        offer_unsaved_project();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
         parts_sheet_ = open_parts_sheet_if_asked();
@@ -2562,6 +2570,22 @@ private:
                             .withButton("Cancel", 0);
                     juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
                 },
+            .confirm_loss =
+                [](double seconds, std::function<void(bool)> reply) {
+                    const auto minutes = static_cast<int>(std::ceil(seconds / 60.0));
+                    const juce::String length =
+                        seconds < 60.0 ? juce::String(std::ceil(seconds), 0) + " seconds"
+                                       : juce::String(minutes) + " minutes";
+                    const auto options =
+                        juce::MessageBoxOptions()
+                            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                            .withTitle("Delete the recordings?")
+                            .withMessage("This Project was never saved: " + length
+                                         + " of recordings are deleted with it.")
+                            .withButton("Cancel", 0) // the first has the keys
+                            .withButton("Delete them", 1);
+                    juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
+                },
         };
     }
 
@@ -2586,14 +2610,81 @@ private:
         return file_of(session_->project().folder()).getParentDirectory();
     }
 
-    // Until its first Save As, a new Project keeps the media it imports (AUD-2)
-    // in a new folder in the temporary directory.
-    static juce::File make_scratch_folder()
+    // Until its first Save As, a new Project keeps the media it imports (AUD-2) and records in
+    // a folder that a crash leaves (REC-28).
+    static UnsavedProjects unsaved_projects()
     {
-        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                                      .getNonexistentChildFile("Evenflow Project", "", false);
-        (void)folder.createDirectory();
-        return folder;
+        return UnsavedProjects(path_of(settings_folder().getChildFile("Unsaved")));
+    }
+
+    // Whether no other Evenflow has that folder, which this one then has until it ends.
+    [[nodiscard]] bool claim(const std::filesystem::path& folder)
+    {
+        const juce::String name = file_of(folder).getFullPathName();
+        if (claims_.contains(name)) {
+            return true;
+        }
+        auto lock = std::make_unique<juce::InterProcessLock>("evenflow-unsaved-"
+                                                             + juce::String::toHexString(name.hashCode64()));
+        if (!lock->enter(0)) {
+            return false;
+        }
+        claims_[name] = std::move(lock);
+        return true;
+    }
+
+    [[nodiscard]] juce::File make_scratch_folder()
+    {
+        try {
+            return file_of(
+                unsaved_projects().make([this](const auto& folder) { return claim(folder); }));
+        } catch (const std::exception&) {
+            // The settings folder cannot be written: better there than nowhere.
+            const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                          .getNonexistentChildFile("Evenflow Project", "", false);
+            (void)folder.createDirectory();
+            return folder;
+        }
+    }
+
+    // Offers the Project that was never saved when Evenflow last ended, if there is one
+    // (REC-28). "Not now" leaves it, for the next start.
+    void offer_unsaved_project()
+    {
+        const std::vector<std::filesystem::path> left = unsaved_projects().left_over(
+            [this](const auto& folder) {
+                return folder != path_of(scratch_folder_) && claim(folder);
+            });
+        if (left.empty()) {
+            return;
+        }
+        const auto options =
+            juce::MessageBoxOptions()
+                .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                .withTitle("Restore the unsaved Project?")
+                .withMessage("Evenflow ended before a Project with recordings was saved. They are "
+                             "still there.")
+                .withButton("Restore", 1)
+                .withButton("Not now", 0);
+        juce::AlertWindow::showAsync(options, [this, folder = left.front()](int choice) {
+            if (choice == 1) {
+                (void)guard_->request([this, folder] { open_unsaved(folder); });
+            }
+        });
+    }
+
+    void open_unsaved(const std::filesystem::path& folder)
+    {
+        window_->hide_project();
+        std::string error;
+        try {
+            session_->open_unsaved(folder);
+            (void)std::exchange(scratch_folder_, file_of(folder)).deleteRecursively();
+        } catch (const std::exception& problem) {
+            error = std::string("Could not open the Project: ") + problem.what();
+        }
+        window_->show_project();
+        report_project_error(error);
     }
 
     // File > New, once nothing of the open Project can be lost.
@@ -2776,6 +2867,7 @@ private:
     AppLookAndFeel look_;
     std::unique_ptr<FocusMark> focus_mark_;
     juce::File scratch_folder_;
+    std::map<juce::String, std::unique_ptr<juce::InterProcessLock>> claims_; // by claim()
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.

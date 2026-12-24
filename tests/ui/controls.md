@@ -42,6 +42,7 @@ says "None:" and why.
 | Saving, quitting or closing while a number is typed | A number still being typed counts when the user saves or quits |
 | `Save changes?`: `Save`, `Don't save`, `Cancel` | Quitting asks about unsaved changes; A new Project replaces the open one |
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
+| `Restore the unsaved Project?`: `Restore`, `Not now`; `Delete the recordings?`: `Delete them`, `Cancel` | After a crash a Project never saved is offered with its recordings |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
 | `Export...` | The Timeline is exported, with a word on what is missing |
@@ -504,6 +505,7 @@ says "None:" and why.
 | --- | --- |
 | `Close`, `Dismiss`, `Settings...`, `Heading` | The list of problems opens when asked, and each is dismissed |
 | `Reload` | A plugin that crashes is listed and reloaded |
+| `Put on new tracks`, `Leave them` | Recordings found are put on new tracks or left, from the list of problems |
 | `Search a folder...`, `Link file...` | Missing files are searched for in a folder |
 | `Stop searching` | None: a search of a test's few folders is over before it can be clicked; "A search can be cancelled" tests it without the window |
 | `Reset` | None: a dropout cannot be made to order; "Resetting the dropouts counts them from none again" tests it without the window |

@@ -19,6 +19,9 @@ bool UnsavedChangesGuard::request(std::function<void()> proceed)
     }
     session_.recorder().finish(); // what was played so far is a change too
     if (!session_.has_unsaved_changes()) {
+        if (session_.autosaver().copied()) {
+            session_.give_up_changes(); // of something that was undone
+        }
         proceed();
         return true;
     }
@@ -45,6 +48,16 @@ void UnsavedChangesGuard::answered(Answer answer, std::function<void()> proceed)
         finish(false, proceed);
         return;
     case Answer::discard:
+        if (const double seconds = session_.unsaved_recordings();
+            seconds > 0.0 && prompts_.confirm_loss) {
+            prompts_.confirm_loss(seconds, [this, proceed = std::move(proceed)](bool confirmed) {
+                if (confirmed) {
+                    session_.give_up_changes();
+                }
+                finish(confirmed, proceed);
+            });
+            return;
+        }
         session_.give_up_changes();
         finish(true, proceed);
         return;

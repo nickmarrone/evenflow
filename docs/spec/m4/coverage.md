@@ -63,13 +63,13 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | MID-45 | Not built yet: #492 |
 | REC-26 | `engine/sound_recorder_test.cpp`; `app/record_sound_test.cpp` |
 | REC-27 | `app/record_sound_test.cpp` |
-| REC-28 | Not built yet: #484 |
+| REC-28 | `app/recording_survives_test.cpp`; `app/recording_killed_test.cpp`; `ui/recording_test.cpp` |
 | REC-29 | `engine/sound_recorder_test.cpp`; the `rtsan` job |
 | REC-30 | `engine/sound_recorder_test.cpp`; what the status bar says by UI-146 |
 | REC-31 | `engine/sound_recorder_test.cpp`; `app/input_model_test.cpp` |
 | REC-32 | `app/record_sound_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | REC-33 | `app/record_sound_test.cpp` |
-| REC-34 | Not built yet: #484 |
+| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp`. Not built yet: controllers, #491 |
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
@@ -176,7 +176,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | PRJ-48 | Not built yet: #514 |
 | PRJ-49 | Not built yet: #486 |
-| PRJ-50 | Not built yet: #484 |
+| PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | Not built yet: #496 |
 | PRJ-52 | Not built yet: #497 |
 | PRJ-53 | Not built yet: #497 |
@@ -270,7 +270,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
-| TEST-20 | Not built yet: #484 |
+| TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
 | TEST-21 | Not built yet: #499 |
 | TEST-22 | Not built yet: #508 |
 | TEST-23 | Not built yet: #512 |
