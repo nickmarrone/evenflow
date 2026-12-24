@@ -1,8 +1,8 @@
 # Tickets for milestone 4
 
-A split into pull requests, in the order to do them. Each names its issue. T35 to T44, the CV tools, share one that waits: the user wants to refine the idea first. The user settled the [open points](open-points.md) on 2026-12-23, except two points on control signals ([Q16](open-points.md#q16), [Q17](open-points.md#q17)), which touch T35 and T41.
+A split into pull requests, in the order to do them. Each names its issue. T35 to T44 and T49 to T51, CV, share one that waits: the user settled the model on 2026-12-24 ([Q18](open-points.md#q18)) and has yet to approve this text. The user settled the [open points](open-points.md) on 2026-12-23, except whether CV gets a tab of its own ([Q17](open-points.md#q17)), which touches T41.
 
-Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV tools are there. T16 and T17, T18, T21, T24 to T28, T32 to T34 and T35 to T44 can be moved.
+Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV modules are there. T16 and T17, T18, T21, T24 to T28, T32 to T34, and T35 to T44 with T49 to T51, can be moved.
 
 Four decisions have an ADR: how takes are kept ([0020](../../adr/0020-takes-in-rows-beside-the-clips.md), T11), how recordings are written ([0021](../../adr/0021-recordings-written-in-place.md), T5), that the mix waits for hardware ([0022](../../adr/0022-the-mix-waits-for-hardware.md), T20) and how long sound is held ([0023](../../adr/0023-long-sound-at-fixed-addresses.md), #497). Every ticket puts its tests into [coverage.md](coverage.md) in place of *Not built yet*. Milestone 3 has to be accepted first ([#442](https://github.com/nickmarrone/evenflow/issues/442)).
 
@@ -445,16 +445,18 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 ### T35
 
-**Modulators with inputs and several outputs**
+**CV in volts, and modules with inputs and several outputs**
 
 - *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
-- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9, TOOL-38, TOOL-39, TOOL-40
+- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9, TOOL-38, TOOL-39, TOOL-40, TOOL-42, TOOL-43, TOOL-44, TOOL-45
 - *Blocked by:* nothing
 
-What all tools share, with the *Attenuverter* as the first of them. How a Modulator gets inputs and more than one output, and how control signals run at a lower rate beside the audio, touches the render graph and the Project file, so its design comes first, with an ADR.
+What all modules share, with the *Attenuverter* as the first new one. How a Modulator gets inputs and more than one output, how it all comes to be in volts, and how CV runs at a lower rate beside the audio, touches the render graph and the Project file, so its design comes first, with an ADR.
 
-- [ ] A chain of three tools reaches a CV output on the same sample as its Source
-- [ ] A loop of tools is one block late, and nothing else is
+- [ ] A chain of three modules reaches a Hardware CV out on the same sample as what feeds it
+- [ ] A loop of modules is one block late, and nothing else is
+- [ ] An octave is 1 V at the end of any chain, within a tenth of a cent
+- [ ] What the Modulators there are move sounds as before, by the tests there are
 
 ### T36
 
@@ -468,11 +470,11 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 ### T37
 
-**Hold, Slew and Quantizer**
+**Noise, Hold, Slew and Quantizer**
 
 - *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
-- *Requirements:* TOOL-11, TOOL-12, TOOL-19, TOOL-20
-- *Blocked by:* T35
+- *Requirements:* TOOL-11, TOOL-12, TOOL-19, TOOL-20, TOOL-60
+- *Blocked by:* T35, T50
 
 - [ ] A held value is the one on the sample of the gate, at every buffer size
 
@@ -504,24 +506,25 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 - *Requirements:* TOOL-26, TOOL-27, TOOL-28, TOOL-29, TOOL-30, TOOL-31
 - *Blocked by:* T35
 
-- [ ] One tool is, by its settings alone, an envelope, an LFO and a step sequencer
+- [ ] One module is, by its settings alone, an envelope, an LFO and a step sequencer
 - [ ] Segments are added and removed while it runs, without a jump
 
 ### T41
 
-**CV tools in the window**
+**CV in the window**
 
 - *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
-- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35, TOOL-41
-- *Blocked by:* T2, T36, T37, T38, T39, T40
+- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35, TOOL-41, TOOL-46
+- *Blocked by:* T2, T36, T37, T38, T39, T40, T50, T51
 
 The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and can come first.
 
-- [ ] A window test patches three tools with cables, and one without the mouse
+- [ ] A window test patches three modules with cables, and one without the mouse
+- [ ] A window test makes random notes on a synth: Noise, Hold, Quantizer, and a Gate sequencer
 
 ### T42
 
-**CV inputs as Sources**
+**Hardware CV in**
 
 - *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* CV-36, CV-37, CV-38, CV-39, CV-40
@@ -544,11 +547,11 @@ The line inputs of the UltraLite mk3 pass changes only, so gates and triggers ca
 
 ### T44
 
-**The CV tools are fast enough**
+**The CV modules are fast enough**
 
 - *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
 - *Requirements:* PERF-20
-- *Blocked by:* T36, T37, T38, T39, T40
+- *Blocked by:* T36, T37, T38, T39, T40, T51
 
 - [ ] The target is met on the development machine, over several runs
 
@@ -598,3 +601,38 @@ The scenarios as tests, the hardware check, the manual, and `PRODUCT.md`.
 
 - [ ] No row of the coverage list says *Not built yet*
 - [ ] The user has recorded an evening with the modular
+
+### T49
+
+**Triggers are gates in cables**
+
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
+- *Requirements:* TOOL-47
+- *Blocked by:* T35
+
+Comes right after T35: most modules need a gate.
+
+- [ ] An LFO starts an envelope, on the frame
+- [ ] Every trigger there is starts what it did, by the tests there are
+
+### T50
+
+**Notes and CV meet**
+
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
+- *Requirements:* TOOL-48, TOOL-49, TOOL-50, TOOL-51, TOOL-52, TOOL-53, TOOL-54
+- *Blocked by:* T49
+
+- [ ] Pitch and gate played into a synth as CV give the notes they were made from, on their frames
+- [ ] Notes made from CV are recorded into a clip
+- [ ] A chord goes through a notes cable as a chord
+
+### T51
+
+**Gate sequencer**
+
+- *Issue:* [#510](https://github.com/nickmarrone/evenflow/issues/510)
+- *Requirements:* TOOL-55, TOOL-56, TOOL-57, TOOL-58, TOOL-59
+- *Blocked by:* T49, T50
+
+- [ ] Each gate begins and ends on its frame, at every buffer size, also when a clock from outside moves it on

@@ -1,6 +1,6 @@
 # Milestone 4: recording
 
-Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). Two points on control signals are open ([Q16](open-points.md#q16), [Q17](open-points.md#q17)). Values marked *(proposed)* are starting points and may still change once they can be used.
+Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). One point is open, whether CV gets a tab of its own ([Q17](open-points.md#q17)). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md), [the new look](../look/README.md) and [milestone 3](../m3/README.md), whose rules stay as they are except where a file here says otherwise.
 
@@ -15,7 +15,7 @@ Sound and notes from outside, recorded into the Timeline and into Slots; takes, 
 | [Transients, tempo and Slices](05-transients-and-stretch.md) | AUD-51 on |
 | [Hardware Instruments and Hardware Effects](06-hardware-devices.md) | HWD, EXP-17 on |
 | [The oscillator tuner](07-tuner.md) | TUN, CV-35 |
-| [CV tools](11-cv-tools.md) | TOOL, CV-36 on, SYNC-17 on, PERF-20 |
+| [CV](11-cv-tools.md) | TOOL, CV-36 on, SYNC-17 on, PERF-20 |
 | [Project and performance](08-project-and-performance.md) | PRJ-48 on, PERF-14 on |
 | [The window](09-window.md) | UI-140 on |
 | [Acceptance](10-acceptance.md) | TEST-18 on, scenarios 44 on |
@@ -35,7 +35,7 @@ Beside them: the [open points](open-points.md), a [split into tickets](tickets.m
 | What | Where it goes |
 |---|---|
 | MIDI mapping, and so starting a recording from a pedal ([Q15](open-points.md#q15)) | Milestone 5 |
-| Recording voltages; CV tools with a copy for each voice | Milestone 5 |
+| Recording voltages; the new CV modules with a copy for each voice | Milestone 5 |
 | Quantizing and humanizing notes; grooves | Milestone 5 |
 | Pressure on single keys, MPE, scales and tunings other than equal temperament | Milestone 5 |
 | Freezing and bouncing a track with its Devices | Milestone 5 |
@@ -66,6 +66,7 @@ Each says so where it stands.
 - [CV-12](../m1/07-cv-and-sync.md): is connected to a pitch wheel ([CV-34](01-inputs-and-monitoring.md)). [MID-2](../m1/04-midi-clips.md) and [MID-40](../m1/04-midi-clips.md): controllers are imported and passed on too.
 - [AUD-20](../m1/03-audio-clips.md): the source tempo can come from the transients ([AUD-54](05-transients-and-stretch.md)). [AUD-30](../m1/03-audio-clips.md): the modes have their final names ([AUD-67](05-transients-and-stretch.md)).
 - [PRJ-20](../m1/08-project.md), as decided on 2026-12-13: a Project that was never saved has a recovery copy from its first recording on ([REC-28](02-recording.md)).
+- [MOD-13](../m1/09-modulation.md): most modulation is worked out every 16 frames, with lines between ([TOOL-38](11-cv-tools.md)). [MOD-21](../m2/04-modulators.md): a trigger is a gate that is patched in ([TOOL-47](11-cv-tools.md)). [MOD-20](../m2/04-modulators.md), [VOX-2](../m2/04-modulators.md) and [CV-17](../m1/07-cv-and-sync.md): what goes from 0 or −1 to +1 there is in volts ([TOOL-43](11-cv-tools.md)). [CV-1](../m1/07-cv-and-sync.md): a CV output is called *Hardware CV out* ([TOOL-46](11-cv-tools.md)).
 
 ## Where the documents disagree
 
@@ -78,4 +79,4 @@ Each says so where it stands.
 
 ## New terms
 
-They are in the [glossary](../../../GLOSSARY.md), as proposals like the rest: *Arm*, *Monitor*, *Round trip*, *Outboard*, *Count-in*, *Punch*, *Take*, *Use*, *Keep what was played*, *Controller curve*, *Transient*, *Slice*, *Hardware Instrument*, *Hardware Effect*, *Pitch table*. *Record* gets a wider meaning. *Tape*, *Smooth* and *Slices* are the names of the Stretch modes, and *CV tool* and *Gate input* belong to the CV tools.
+They are in the [glossary](../../../GLOSSARY.md), as proposals like the rest: *Arm*, *Monitor*, *Round trip*, *Outboard*, *Count-in*, *Punch*, *Take*, *Use*, *Keep what was played*, *Controller curve*, *Transient*, *Slice*, *Hardware Instrument*, *Hardware Effect*, *Pitch table*. *Record* gets a wider meaning. *Tape*, *Smooth* and *Slices* are the names of the Stretch modes, and *CV*, *CV module*, *Gate*, *Notes cable*, *Hardware CV out* and *Hardware CV in* belong to CV.
