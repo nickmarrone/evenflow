@@ -61,6 +61,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/round_trip_test.cpp
+    app/voice_tuner_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp
@@ -450,8 +451,9 @@ if(EVENFLOW_WITH_JACK)
             LABELS "vcv;TEST-3;${labels}" RUN_SERIAL TRUE TIMEOUT 240 SKIP_RETURN_CODE 4
             ${evenflow_test_properties})
     endfunction()
-    evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]" "")
+    evenflow_add_vcv_test(vcv.rack "[vcv]~[chord]~[sequencer]~[tuner]" "")
     evenflow_add_vcv_test(vcv.calibrated-chord "[vcv][chord]" "CV-3;CV-6;CV-10;CV-11;CV-13")
+    evenflow_add_vcv_test(vcv.tuner "[vcv][tuner]" "TUN-9;TEST-22;CV-35")
     evenflow_add_vcv_test(vcv.clocked-sequencer "[vcv][sequencer]" "CV-30;CV-31;CV-32;CV-33")
 endif()
 

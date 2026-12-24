@@ -40,6 +40,7 @@ add_library(evenflow_app_ui
     ui/src/output_latency.cpp
     ui/src/round_trip.cpp
     ui/src/round_trip_flow.cpp
+    ui/src/voice_tuner.cpp
     ui/src/parameter_panel_model.cpp
     ui/src/patch_cable.cpp
     ui/src/plugin_catalog.cpp
