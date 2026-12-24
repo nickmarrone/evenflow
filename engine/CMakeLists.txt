@@ -28,6 +28,8 @@ add_library(evenflow_engine
     src/sound_memory.cpp
     src/sound_takes.cpp
     src/unused_media.cpp
+    src/disk_sound.cpp
+    src/sound_source.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_kinds.cpp
