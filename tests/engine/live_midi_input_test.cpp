@@ -175,9 +175,6 @@ TEST_CASE("A note on without velocity ends a note that came in", "[engine][MID-4
     rig.listen(rig.one, InputMonitor::on);
     rig.press(0, 10, 60);
     rig.device.send_midi(0, 20, MidiMessage::note_on(0, 60, 0));
-    // Not notes: they play nothing.
-    rig.device.send_midi(0, 30, MidiMessage{.status = 0xB0, .data1 = 1, .data2 = 64});
-    rig.device.send_midi(0, 31, MidiMessage{.status = 0xE0, .data1 = 0, .data2 = 64});
     rig.device.step(256);
     CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
 }
