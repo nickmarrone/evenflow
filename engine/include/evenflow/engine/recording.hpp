@@ -101,6 +101,7 @@ struct RecordedNotes {
     Tick from = 0;
     Tick until = 0;
     std::vector<MidiNote> notes{};
+    std::vector<ControllerCurve> controllers{}; // what was moved meanwhile (MID-43)
     bool beside = false; // as RecordedPart has it
 };
 
@@ -279,7 +280,14 @@ private:
     struct SpanNotes {
         std::vector<MidiNote> notes{};
         Tick before = 0;
-        // Whether any is heard from the start of the span on.
+        // What controllers did meanwhile, as long as each did: ticks counted likewise.
+        struct Moved {
+            ControllerCurve curve;
+            Tick from = 0;
+            Tick to = 0;
+        };
+        std::vector<Moved> controllers{};
+        // Whether any note is heard from the start of the span on.
         [[nodiscard]] bool any_heard() const noexcept
         {
             return std::ranges::any_of(notes, [this](const MidiNote& note) {
@@ -287,6 +295,8 @@ private:
             });
         }
     };
+    [[nodiscard]] std::vector<SpanNotes::Moved> controllers_of(const NoteSpan& span, Tick until,
+                                                               Tick before) const;
     // With or without the keys that are held still.
     [[nodiscard]] SpanNotes notes_of(const NoteSpan& span, Tick until, bool with_held = true) const;
     [[nodiscard]] bool goes_round() const noexcept;

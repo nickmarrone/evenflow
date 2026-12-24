@@ -6,6 +6,7 @@
 
 #include "track_notes.hpp"
 
+#include <evenflow/engine/controller_curve.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
@@ -24,6 +25,7 @@ namespace evenflow::engine {
 // plays, in ticks from the clip's start.
 struct MidiClipNode {
     std::vector<MidiNote> notes; // valid_notes()
+    std::vector<ControllerCurve> controllers{}; // at most one for each (MID-43)
     // Where playback begins, and, without a loop, where it ends.
     Tick start = 0;
     Tick region_end = 0;
@@ -99,8 +101,20 @@ private:
         EVENFLOW_REALTIME;
     void end_all(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
 
+    // Says on `frame` where the clip's controllers are at `place` in it, those that it has not
+    // told so already (MID-44).
+    void tell_controllers(const MidiClipNode& clip, Tick place, std::uint32_t frame,
+                          BlockNotes& out) noexcept EVENFLOW_REALTIME;
+    // The clip goes: those that rest go back to 0, and the others stay.
+    void rest_controllers(std::uint32_t frame, BlockNotes& out) noexcept EVENFLOW_REALTIME;
+
     bool playing_ = false;
     ClipId clip_{};
+    // Where it last put each controller (MidiController::place()), and how far into the clip
+    // that was looked up.
+    static constexpr std::int16_t not_told = std::numeric_limits<std::int16_t>::min();
+    std::array<std::int16_t, MidiController::places> told_ = make_none_told();
+    Tick controlled_to_ = 0;
     // The tick of the clip that falls on transport tick `anchor_transport_`:
     // the clip is at anchor_clip_ + (tick - anchor_transport_) at any tick
     // until it loops, which starts a new anchor.
@@ -113,6 +127,14 @@ private:
     std::array<Tick, MidiNote::max_pitch + 1U> ends_at_ = make_not_sounding();
     std::uint32_t sounding_ = 0;
 
+    static constexpr std::array<std::int16_t, MidiController::places> make_none_told() noexcept
+    {
+        std::array<std::int16_t, MidiController::places> none{};
+        for (std::int16_t& each : none) {
+            each = not_told;
+        }
+        return none;
+    }
     static constexpr std::array<Tick, MidiNote::max_pitch + 1U> make_not_sounding() noexcept
     {
         std::array<Tick, MidiNote::max_pitch + 1U> notes{};

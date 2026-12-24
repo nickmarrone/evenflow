@@ -124,6 +124,34 @@ TEST_CASE("Notes added to a clip in one pass are heard in the next on their plac
     CHECK(loop.bench.engine.playback(loop.keys).clip == loop.clip);
 }
 
+TEST_CASE("Controllers moved while notes are added are the clip's too", "[app][GRID-76][MID-43]")
+{
+    Loop loop;
+    loop.start();
+    const auto wheel = [&](double beats, std::uint8_t value) {
+        loop.bench.device->send_midi(0,
+                                     loop.begun + loop.bench.device->output_latency_frames()
+                                         + static_cast<std::uint64_t>(beats * 24'000.0),
+                                     MidiMessage::control_change(0, 1, value));
+    };
+    wheel(1.0, 10);
+    wheel(2.0, 20);
+    wheel(3.0, 30); // held on into the second pass, up to its first beat
+    wheel(4.5, 40);
+    loop.bench.run(3 * second);
+    loop.notes().press(loop.keys, 0);
+    const MidiClip& clip = *loop.project().track(loop.keys).slots[0].clip.midi();
+    CHECK(clip.notes.size() == 1);
+    REQUIRE(clip.controllers.size() == 1);
+    const ControllerCurve& curve = clip.controllers[0];
+    CHECK(curve.value_at(beat / 4) == 30);
+    CHECK(curve.value_at(beat + beat / 2) == 10);
+    CHECK(curve.value_at(2 * beat + beat / 2) == 20);
+    CHECK(curve.value_at(3 * beat + beat / 2) == 30);
+    loop.bench.session->editor().undo();
+    CHECK(loop.project().track(loop.keys).slots[0].clip.midi()->controllers.empty());
+}
+
 TEST_CASE("A note held across the end of the loop ends there", "[app][GRID-76]")
 {
     Loop loop;

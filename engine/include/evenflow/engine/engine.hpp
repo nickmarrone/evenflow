@@ -627,7 +627,8 @@ public:
     // It ends where it is, or does not begin.
     void stop_slot(SlotRecording& recording) noexcept;
     // What was played up to now, for one of notes.
-    void set_slot_notes(SlotRecording& recording, std::vector<MidiNote> notes);
+    void set_slot_notes(SlotRecording& recording, std::vector<MidiNote> notes,
+                        std::vector<ControllerCurve> controllers = {});
     // The clip has been in the Project for a while, or there will be none.
     void forget_slot(const std::shared_ptr<SlotRecording>& recording);
     // Whether what is played on armed MIDI Tracks is added to their clips on the Timeline, which

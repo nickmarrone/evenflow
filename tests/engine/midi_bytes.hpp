@@ -53,6 +53,24 @@ public:
         bytes_.push_back(program);
         return *this;
     }
+    MidiTrackBytes& channel_pressure(std::uint32_t delta, std::uint8_t channel, std::uint8_t value)
+    {
+        append(vlq(delta));
+        bytes_.push_back(static_cast<std::uint8_t>(0xD0U | channel));
+        bytes_.push_back(value);
+        return *this;
+    }
+    MidiTrackBytes& control_change(std::uint32_t delta, std::uint8_t channel, std::uint8_t number,
+                                   std::uint8_t value)
+    {
+        return channel_message(delta, 0xB0U | channel, number, value);
+    }
+    // From 0 to 16383, with 8192 in the middle.
+    MidiTrackBytes& pitch_bend(std::uint32_t delta, std::uint8_t channel, int value)
+    {
+        return channel_message(delta, 0xE0U | channel, static_cast<std::uint8_t>(value % 128),
+                               static_cast<std::uint8_t>(value / 128));
+    }
     MidiTrackBytes& name(std::uint32_t delta, const std::string& text)
     {
         return meta(delta, 0x03, std::vector<std::uint8_t>(text.begin(), text.end()));

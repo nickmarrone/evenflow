@@ -41,7 +41,8 @@ SlotNotes::SlotNotes(ProjectEditor& editor, engine::Engine& engine, RecordModel&
     editor_.add_heard(this, {.differs =
                                  [this] {
                                      return std::ranges::any_of(adding_, [](const auto& each) {
-                                         return !each.second.notes.empty();
+                                         return !each.second.notes.empty()
+                                                || !each.second.moved.empty();
                                      });
                                  },
                              .change = [this](engine::Project& heard) { put(heard, false); }});
@@ -124,9 +125,32 @@ void SlotNotes::hear(const engine::RecordedEvent& event)
     }
 }
 
+const SlotNotes::Place* SlotNotes::place_at(engine::TrackId track, engine::ClipId clip,
+                                            std::int64_t frame) const
+{
+    const auto found = places_.find(track);
+    if (found == places_.end()) {
+        return nullptr;
+    }
+    const auto after = std::ranges::upper_bound(found->second, frame, {}, &Place::frame);
+    return after != found->second.begin() && std::prev(after)->clip == clip ? &*std::prev(after)
+                                                                            : nullptr;
+}
+
 void SlotNotes::press_key(engine::TrackId track, Adding& adding, const engine::MidiMessage& message,
                           std::int64_t frame)
 {
+    if (const auto controller = engine::MidiController::of(message)) {
+        if (const Place* const place = place_at(track, adding.clip, frame)) {
+            adding.moved.push_back({.controller = *controller,
+                                    .step = engine::MidiController::step_of(message),
+                                    .frame = frame,
+                                    .place = place->at(frame),
+                                    .rate = place->rate});
+            editor_.hear_anew(std::chrono::milliseconds(100));
+        }
+        return;
+    }
     if (!message.is_note_on() && !message.is_note_off()) {
         return;
     }
@@ -142,16 +166,15 @@ void SlotNotes::press_key(engine::TrackId track, Adding& adding, const engine::M
     if (!message.is_note_on() || message.data2 == 0) {
         return;
     }
-    const std::deque<Place>& places = places_[track];
-    const auto after = std::ranges::upper_bound(places, frame, {}, &Place::frame);
-    if (after == places.begin() || std::prev(after)->clip != adding.clip) {
+    const Place* const place = place_at(track, adding.clip, frame);
+    if (place == nullptr) {
         return; // the clip does not play
     }
     adding.held.push_back({.channel = message.channel(),
                            .pitch = message.data1,
                            .velocity = message.data2,
                            .from = frame,
-                           .place = std::prev(after)->at(frame)});
+                           .place = place->at(frame)});
 }
 
 engine::MidiNote SlotNotes::note_of(engine::TrackId track, const Adding& adding, const Key& key,
@@ -184,6 +207,62 @@ engine::MidiNote SlotNotes::note_of(engine::TrackId track, const Adding& adding,
             .velocity = key.velocity};
 }
 
+void SlotNotes::put_controllers(engine::Project& project, const engine::MidiClip& clip,
+                                const Adding& adding)
+{
+    using engine::Tick;
+    const Tick begin = clip.loop ? clip.loop_begin() : clip.start;
+    const Tick end = end_of(clip);
+    std::vector<engine::ControllerCurve> curves = clip.controllers;
+    std::map<engine::MidiController, std::vector<Moved>> each;
+    for (const Moved& moved : adding.moved) {
+        each[moved.controller].push_back(moved);
+    }
+    for (const auto& [controller, all] : each) {
+        // What came in one pass is put there together.
+        engine::AutomationPoints part;
+        Tick from = 0;
+        const auto put_part = [&, &which = controller](Tick to) {
+            if (!part.empty() && to > from) {
+                engine::put_controller(curves, which, from, to, part);
+            }
+            part.clear();
+        };
+        const auto add = [&](Tick at, int step) {
+            if (part.empty()) {
+                from = at;
+            } else if (part.back().tick == at - from) {
+                part.pop_back(); // only the last of them is left
+            }
+            part.push_back({.tick = at - from, .value = static_cast<double>(step), .hold = true});
+        };
+        for (std::size_t n = 0; n < all.size(); ++n) {
+            const Tick at = std::clamp<Tick>(std::llround(all[n].place), 0, end - 1);
+            if (n > 0) {
+                const Moved& before = all[n - 1];
+                const double went = static_cast<double>(all[n].frame - before.frame) * before.rate;
+                if (went >= static_cast<double>(end - begin)) {
+                    // It stayed there for a whole time round.
+                    put_part(end);
+                    add(begin, before.step);
+                    put_part(end);
+                    add(begin, before.step);
+                } else if (all[n].place < before.place) {
+                    put_part(end);
+                    add(begin, before.step);
+                }
+            }
+            add(at, all[n].step);
+            if (n + 1 == all.size()) {
+                put_part(at + 1);
+            }
+        }
+    }
+    for (const engine::ControllerCurve& curve : curves) {
+        project.set_controller_curve(adding.clip, curve.controller, curve.points());
+    }
+}
+
 void SlotNotes::put(engine::Project& project, engine::TrackId id, const Adding& adding,
                     bool with_held) const
 {
@@ -192,6 +271,9 @@ void SlotNotes::put(engine::Project& project, engine::TrackId id, const Adding& 
         track != nullptr ? clip_of(*track, adding.clip) : nullptr;
     if (clip == nullptr) {
         return; // it was deleted meanwhile
+    }
+    if (!adding.moved.empty()) {
+        put_controllers(project, *clip, adding);
     }
     const engine::Tick end = end_of(*clip);
     const auto add = [&](engine::MidiNote note) {
@@ -225,7 +307,7 @@ void SlotNotes::end(engine::TrackId track)
     }
     const Adding adding = std::move(found->second);
     adding_.erase(found);
-    if (adding.notes.empty() && adding.held.empty()) {
+    if (adding.notes.empty() && adding.held.empty() && adding.moved.empty()) {
         return;
     }
     (void)editor_.edit(played("Add Notes"),
@@ -258,7 +340,8 @@ void SlotNotes::finish()
 bool SlotNotes::busy() const
 {
     return std::ranges::any_of(adding_, [](const auto& each) {
-        return !each.second.notes.empty() || !each.second.held.empty();
+        return !each.second.notes.empty() || !each.second.held.empty()
+               || !each.second.moved.empty();
     });
 }
 

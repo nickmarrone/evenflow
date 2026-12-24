@@ -410,9 +410,11 @@ void SlotRecorder::poll()
             item.keys = item.notes->keys_moved();
             auto played = item.notes->notes_so_far(std::max<engine::Tick>(
                 item.recording->length(), 1));
-            engine_.set_slot_notes(*item.recording, played.empty()
-                                                        ? std::vector<engine::MidiNote>{}
-                                                        : std::move(played.front().notes));
+            if (played.empty()) {
+                played.emplace_back();
+            }
+            engine_.set_slot_notes(*item.recording, std::move(played.front().notes),
+                                   std::move(played.front().controllers));
         }
     }
     write_ready(true);
@@ -524,6 +526,7 @@ std::optional<engine::AnyClip> SlotRecorder::clip_of(const Item& item,
         std::vector<engine::RecordedNotes> played = item.notes->notes_so_far(length);
         if (!played.empty()) {
             clip.notes = std::move(played.front().notes);
+            clip.controllers = std::move(played.front().controllers);
         }
     }
     return clip;

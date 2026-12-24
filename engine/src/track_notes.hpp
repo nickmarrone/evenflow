@@ -143,11 +143,13 @@ public:
                   const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
     // What a controller sends goes where the notes go (MID-41), in one order with them.
-    void control(const MidiMessage& message, std::uint32_t frame, const NoteOutputs& out) noexcept
-        EVENFLOW_REALTIME;
-    // Puts back on the block's first frame what would be left hanging where they went: the
+    // Of two sources that move one, the last counts (CV-34).
+    void control(NoteSource source, const MidiMessage& message, std::uint32_t frame,
+                 const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    // Puts back on the block's first frame what `source` left hanging where they went: the
     // pitch bend, the pressure and the pedal.
-    void rest_controllers(const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+    void rest_controllers_of(NoteSource source, const NoteOutputs& out) noexcept
+        EVENFLOW_REALTIME;
 
     // Ends the notes `source` plays, on the block's first frame.
     void end_all_of(NoteSource source, const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
@@ -168,10 +170,10 @@ private:
     std::array<std::uint8_t, pitches> played_by_{};
     // Where the sounding notes were sent.
     MidiDestination sent_to_{};
-    // Which controllers are not at rest there.
-    bool bent_ = false;
-    bool pressed_ = false;
-    bool pedal_down_ = false;
+    // Which source has moved these from where they rest, if one has, as a bit.
+    std::uint8_t bent_by_ = 0;
+    std::uint8_t pressed_by_ = 0;
+    std::uint8_t pedal_by_ = 0;
 };
 
 // Previewed notes (MID-28): notes the user plays from the editor, apart from
@@ -246,6 +248,8 @@ public:
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void control(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool clips_rest() const noexcept EVENFLOW_REALTIME { return clips_rest_; }
 
     // After the last of them: the rest of the block of `frames` frames.
     void finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME;

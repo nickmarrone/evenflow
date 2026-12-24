@@ -98,6 +98,65 @@ std::vector<ClipCurve> curves_over(const Project& project, const TrackSpan& span
     return curves;
 }
 
+// What the MIDI clips of the part have for each controller (MID-43), one after the other. Where
+// one has nothing it is at rest, or stays where it was (MID-44).
+std::vector<ControllerCurve> controllers_over(const Project& project, const TrackSpan& span)
+{
+    const TempoMap& song = project.tempo_map();
+    const std::vector<TimelineClip> clips = clips_in(project, span);
+    std::map<MidiController, AutomationPoints> all;
+    for (const TimelineClip& clip : clips) {
+        if (clip.clip->active) {
+            for (const ControllerCurve& curve : clip.clip.midi()->controllers) {
+                all.try_emplace(curve.controller);
+            }
+        }
+    }
+    std::vector<ControllerCurve> curves;
+    for (auto& [controller, points] : all) {
+        const auto leave = [&, &made = points, which = controller](Tick at) {
+            const double value = which.rests() || made.empty() ? 0.0 : made.back().value;
+            if (which.rests() || !made.empty()) {
+                append_part(made, {{.tick = 0, .value = value, .hold = true}}, at);
+            }
+        };
+        Tick done = 0; // from the start of the part
+        for (std::size_t n = 0; n < clips.size(); ++n) {
+            const TimelineClip& clip = clips[n];
+            const std::vector<ControllerCurve>& own = clip.clip.midi()->controllers;
+            const auto curve = std::ranges::find(own, controller, &ControllerCurve::controller);
+            if (!clip.clip->active || curve == own.end()) {
+                continue;
+            }
+            const Tick starts = std::max(clip.position, span.from);
+            const Tick ends = std::min(heard_until(clips, n, song), span.to);
+            if (starts - span.from > done || points.empty()) {
+                leave(done);
+            }
+            const ClipPath path = path_of(clip, song);
+            for_each_pass(path.start, path.loops, path.loop_begin, path.loop_end,
+                          ends - clip.position, [&](Tick place, Tick at, Tick pass) {
+                              const Tick late = std::max(starts - clip.position - at, Tick{0});
+                              if (late < pass) {
+                                  append_part(points,
+                                              part_of(curve->points(), controller.range(),
+                                                      place + late, place + pass),
+                                              clip.position + at + late - span.from);
+                              }
+                          });
+            done = ends - span.from;
+            leave(done);
+        }
+        for (AutomationPoint& point : points) {
+            point.value = std::round(point.value); // where a slope was cut
+        }
+        if (!points.empty()) {
+            curves.emplace_back(controller, std::move(points));
+        }
+    }
+    return curves;
+}
+
 // What the new clip has of the first of the old ones.
 void take_looks(ClipBasics& made, const Project& project, const TrackSpan& span)
 {
@@ -201,6 +260,7 @@ TimelineClip consolidated_notes(const Project& project, const TrackSpan& span)
         });
     }
     std::ranges::sort(made.notes, note_order);
+    made.controllers = controllers_over(project, span);
     take_looks(made, project, span);
     TimelineClip placed;
     placed.length = made.length;

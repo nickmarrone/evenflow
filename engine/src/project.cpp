@@ -2248,6 +2248,33 @@ void Project::set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints p
     }
 }
 
+void Project::set_controller_curve(ClipId id, const MidiController& controller,
+                                   AutomationPoints points)
+{
+    TimelineClip* const take = take_in(id);
+    if (take != nullptr && !take->clip.is_midi()) {
+        throw std::invalid_argument("Project: only a MIDI clip has controllers");
+    }
+    std::vector<ControllerCurve>& all =
+        (take != nullptr ? *take->clip.midi() : midi_clip_in(id)).controllers;
+    if (points.empty()) {
+        std::erase_if(all, [&controller](const ControllerCurve& curve) {
+            return curve.controller == controller;
+        });
+        return;
+    }
+    if (const auto refused = points_refusal(controller, points)) {
+        throw std::invalid_argument("Project: " + *refused);
+    }
+    ControllerCurve curve(controller, std::move(points));
+    const auto place = std::ranges::lower_bound(all, controller, {}, &ControllerCurve::controller);
+    if (place != all.end() && place->controller == controller) {
+        *place = std::move(curve);
+    } else {
+        all.insert(place, std::move(curve));
+    }
+}
+
 bool Project::has_clip_automation(const ModulationDestination& destination) const noexcept
 {
     const std::optional<TrackId> on = track_of(destination);
@@ -4498,6 +4525,7 @@ std::vector<MidiClip> Project::read_notes(const std::filesystem::path& file)
         }
         clip.length = std::max<Tick>(1, (last + bar - 1) / bar) * bar;
         clip.notes = std::move(parts[n].notes);
+        clip.controllers = std::move(parts[n].controllers);
     }
     return clips;
 }
@@ -4944,7 +4972,12 @@ std::size_t bytes_of_clip(const Holder& slot) noexcept
         bytes += bytes_of(slot.clip.midi()->name)
                  + slot.clip.midi()->notes.capacity() * sizeof(MidiNote)
                  + bytes_of(slot.clip.midi()->automation)
-                 + bytes_of(slot.clip.midi()->curves);
+                 + bytes_of(slot.clip.midi()->curves)
+                 + slot.clip.midi()->controllers.capacity() * sizeof(ControllerCurve);
+        for (const ControllerCurve& curve : slot.clip.midi()->controllers) {
+            bytes += curve.points().capacity() * sizeof(AutomationPoint)
+                     + curve.steps().capacity() * sizeof(ControllerCurve::Step);
+        }
     }
     return bytes;
 }

@@ -12,6 +12,8 @@
 #include <evenflow/engine/midi_note.hpp>
 
 #include <cstdint>
+#include <evenflow/engine/controller_curve.hpp>
+
 #include <filesystem>
 #include <span>
 #include <stdexcept>
@@ -38,6 +40,8 @@ struct MidiFileTrack {
     // file never closes ends where its track does; a note with no length is
     // dropped.
     std::vector<MidiNote> notes;
+    // What the controllers do (MID-45), those of all its channels together.
+    std::vector<ControllerCurve> controllers{};
 };
 
 // Reads the tracks of a Standard MIDI File held in `bytes`, in the order of

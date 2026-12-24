@@ -2092,9 +2092,11 @@ bool Engine::end_slots(std::uint32_t group) noexcept
         ClipCommand{.kind = ClipCommand::Kind::end_recordings, .group = group});
 }
 
-void Engine::set_slot_notes(SlotRecording& recording, std::vector<MidiNote> notes)
+void Engine::set_slot_notes(SlotRecording& recording, std::vector<MidiNote> notes,
+                            std::vector<ControllerCurve> controllers)
 {
     recording.notes = std::move(notes);
+    recording.controllers = std::move(controllers);
     if (compiled_project_) {
         compile(*compiled_project_);
     }

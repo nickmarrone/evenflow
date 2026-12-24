@@ -68,8 +68,17 @@ private:
         std::int64_t from = 0;
         double place = 0.0;
     };
+    // A step of a controller (MID-43): there it is from that place of the clip on.
+    struct Moved {
+        engine::MidiController controller{};
+        int step = 0;
+        std::int64_t frame = 0;
+        double place = 0.0;
+        double rate = 0.0;
+    };
     struct Adding {
         engine::ClipId clip{};
+        std::vector<Moved> moved{};
         std::vector<Key> held{};
         std::vector<engine::MidiNote> notes{}; // that have ended, in the order they did
     };
@@ -77,6 +86,12 @@ private:
     void hear(const engine::RecordedEvent& event);
     void press_key(engine::TrackId track, Adding& adding, const engine::MidiMessage& message,
                    std::int64_t frame);
+    // The place of that clip at that frame; none while it does not play.
+    [[nodiscard]] const Place* place_at(engine::TrackId track, engine::ClipId clip,
+                                        std::int64_t frame) const;
+    // Each as long as it was moved.
+    static void put_controllers(engine::Project& project, const engine::MidiClip& clip,
+                                const Adding& adding);
     [[nodiscard]] engine::MidiNote note_of(engine::TrackId track, const Adding& adding,
                                            const Key& key, std::int64_t until) const;
     void end(engine::TrackId track);

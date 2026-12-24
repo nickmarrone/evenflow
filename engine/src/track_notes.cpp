@@ -132,19 +132,23 @@ void TrackNotes::note_off(NoteSource source, std::uint8_t pitch, std::uint32_t f
     }
 }
 
-void TrackNotes::control(const MidiMessage& message, std::uint32_t frame,
+void TrackNotes::control(NoteSource source, const MidiMessage& message, std::uint32_t frame,
                          const NoteOutputs& out) noexcept EVENFLOW_REALTIME
 {
+    const auto moved = [source](bool from_rest) noexcept {
+        return from_rest ? bit_of(source) : std::uint8_t{0};
+    };
     if (message.is_pitch_bend()) {
-        bent_ = message != MidiMessage::pitch_bend(message.channel(), MidiMessage::no_bend);
+        bent_by_ =
+            moved(message != MidiMessage::pitch_bend(message.channel(), MidiMessage::no_bend));
     } else if (message.is_channel_pressure()) {
-        pressed_ = message.data1 != 0;
+        pressed_by_ = moved(message.data1 != 0);
     } else if (message.is_control_change() && message.data1 == MidiMessage::sustain_pedal) {
-        pedal_down_ = message.data2 != 0; // half-way down is something to a synthesizer
+        pedal_by_ = moved(message.data2 != 0); // half-way down is something to a synthesizer
     } else if (message.is_control_change() && message.data1 == MidiMessage::reset_controllers) {
-        bent_ = false;
-        pressed_ = false;
-        pedal_down_ = false;
+        bent_by_ = 0;
+        pressed_by_ = 0;
+        pedal_by_ = 0;
     }
     if (sent_to_.instruments) {
         for (const TrackVoices& each : out.pitch_gates) {
@@ -165,16 +169,17 @@ void TrackNotes::control(const MidiMessage& message, std::uint32_t frame,
     }
 }
 
-void TrackNotes::rest_controllers(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
+void TrackNotes::rest_controllers_of(NoteSource source, const NoteOutputs& out) noexcept
+    EVENFLOW_REALTIME
 {
-    if (bent_) {
-        control(MidiMessage::pitch_bend(0, MidiMessage::no_bend), 0, out);
+    if (bent_by_ == bit_of(source)) {
+        control(source, MidiMessage::pitch_bend(0, MidiMessage::no_bend), 0, out);
     }
-    if (pressed_) {
-        control(MidiMessage::channel_pressure(0, 0), 0, out);
+    if (pressed_by_ == bit_of(source)) {
+        control(source, MidiMessage::channel_pressure(0, 0), 0, out);
     }
-    if (pedal_down_) {
-        control(MidiMessage::control_change(0, MidiMessage::sustain_pedal, 0), 0, out);
+    if (pedal_by_ == bit_of(source)) {
+        control(source, MidiMessage::control_change(0, MidiMessage::sustain_pedal, 0), 0, out);
     }
 }
 
@@ -196,7 +201,8 @@ void TrackNotes::end_all(const NoteOutputs& out) noexcept EVENFLOW_REALTIME
     if (out.voices != nullptr) {
         out.voices->end_all(0);
     }
-    rest_controllers(out);
+    rest_controllers_of(NoteSource::clips, out);
+    rest_controllers_of(NoteSource::input, out);
 }
 
 bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
@@ -347,6 +353,7 @@ BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNote
     notes_.begin_block(to, out_);
     if (clips_rest_) {
         notes_.end_all_of(NoteSource::clips, out_);
+        notes_.rest_controllers_of(NoteSource::clips, out_);
     }
     previews_.start(notes_, out_);
 }
@@ -367,6 +374,15 @@ void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVEN
     notes_.note_off(NoteSource::clips, pitch, frame, out_);
 }
 
+void BlockNotes::control(const MidiMessage& message, std::uint32_t frame) noexcept
+    EVENFLOW_REALTIME
+{
+    others_up_to(frame);
+    if (!clips_rest_) {
+        notes_.control(NoteSource::clips, message, frame, out_);
+    }
+}
+
 void BlockNotes::finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
@@ -383,7 +399,7 @@ void BlockNotes::others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME
         const MidiMessage& message = event->message;
         // A note on with no velocity is a note off on the wire.
         if (message.is_controller()) {
-            notes_.control(message, event->frame, out_);
+            notes_.control(NoteSource::input, message, event->frame, out_);
         } else if (message.is_note_on() && message.data2 != 0) {
             notes_.note_on(NoteSource::input, message.data1, message.data2, event->frame, out_);
         } else {

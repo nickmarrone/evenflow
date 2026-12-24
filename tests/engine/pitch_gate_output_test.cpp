@@ -712,6 +712,33 @@ TEST_CASE("The wheel bends the pitch by the set range, on its frame", "[engine][
     CHECK(rig.all(pitch_channel, 700, 900, sample(0.0)));
 }
 
+TEST_CASE("Acceptance scenario 58: a clip bends the pitch, and has the bend from its first note",
+          "[engine][CV-34][MID-44][acceptance]")
+{
+    Rig rig;
+    rig.clip({note(60, 0, 1'000), note(64, 1'000, 4'000)});
+    set_pitch_gate(rig.project, rig.track, &PitchGateDevice::bend_range, 12.0);
+    rig.project.set_controller_curve(rig.clip_, {},
+                                     {{.tick = 0, .value = 0.0, .hold = true},
+                                      {.tick = tick_at(500), .value = 8'191.0, .hold = true},
+                                      {.tick = tick_at(2'000), .value = -4'096.0, .hold = true}});
+    const bool middle = GENERATE(false, true);
+    CAPTURE(middle);
+    const std::size_t from = middle ? 1'000 : 0;
+    if (middle) {
+        rig.project.set_midi_clip_region(rig.clip_, tick_at(1'000), std::nullopt);
+    }
+    rig.device.start();
+    rig.launch();
+    rig.run(3'000);
+    if (!middle) {
+        CHECK(rig.all(pitch_channel, 0, 500, sample(0.0)));
+        CHECK(rig.all(pitch_channel, 500, 1'000, sample(1.0)));
+    }
+    CHECK(rig.all(pitch_channel, 1'000 - from, 2'000 - from, sample(4.0 / 12.0 + 1.0)));
+    CHECK(rig.all(pitch_channel, 2'000 - from, 2'900 - from, sample(4.0 / 12.0 - 0.5)));
+}
+
 TEST_CASE("The pedal holds a gate until both the key and the pedal are up", "[engine][MID-42]")
 {
     LiveRig rig;
