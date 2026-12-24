@@ -215,18 +215,18 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | TOOL-42 | `engine/cv_graph_test.cpp`; in a Project `engine/modulation_document_test.cpp` and `engine/destination_values_test.cpp`. Not built yet, the control for the limit: #539 |
-| TOOL-43 | `engine/cv_lfo_test.cpp`. Not built yet, the choice of another range: #528 |
-| TOOL-44 | `engine/cv_control_test.cpp` |
+| TOOL-43 | `engine/cv_lfo_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, choosing it in the window: #539 |
+| TOOL-44 | `engine/cv_control_test.cpp`, `engine/destination_values_test.cpp` |
 | TOOL-45 | `engine/destination_values_test.cpp`; `engine/modulation_document_test.cpp`. Not built yet in the window: #539 |
 | TOOL-3 | `engine/cv_graph_test.cpp`; `engine/cv_trigger_test.cpp`. Not built yet in a Project: #529 |
 | TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
 | TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
 | TOOL-40 | `engine/cv_follower_test.cpp` |
 | TOOL-46 | Not built yet: #539 |
-| TOOL-1 | `engine/destination_values_test.cpp`. Not built yet, a module with several outputs in a Project: #528 |
-| TOOL-2 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #528 |
-| TOOL-4 | Not built yet: #528 |
-| TOOL-5 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #528 |
+| TOOL-1 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
+| TOOL-2 | `engine/cv_graph_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
+| TOOL-4 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`, `app/modulation_model_test.cpp` |
+| TOOL-5 | `engine/cv_graph_test.cpp`, `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `app/modulation_model_test.cpp` |
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp` |
 | TOOL-47 | Not built yet: #529 |
@@ -237,8 +237,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-52 | Not built yet: #530 |
 | TOOL-53 | Not built yet: #530 |
 | TOOL-54 | Not built yet: #530 |
-| TOOL-8 | Not built yet: #528 |
-| TOOL-9 | Not built yet: #528 |
+| TOOL-8 | `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
+| TOOL-9 | `engine/cv_attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
 | TOOL-37 | Not built yet: #531 |
 | TOOL-36 | Not built yet: #531 |
 | TOOL-10 | Not built yet: #531 |
@@ -274,6 +274,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-33 | Not built yet: #540 |
 | TOOL-34 | Not built yet: #539 |
 | TOOL-35 | Not built yet: #541 |
+| TOOL-61 | Not built yet: #547 |
+| TOOL-62 | Not built yet: #547 |
+| TOOL-63 | Not built yet: #547 |
+| TOOL-64 | Not built yet: #547 |
+| TOOL-65 | Not built yet: #547 |
 | CV-36 | Not built yet: #542 |
 | CV-37 | Not built yet: #542 |
 | CV-38 | Not built yet: #542 |

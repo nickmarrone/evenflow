@@ -127,6 +127,14 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 - **TOOL-34** The card of a CV level shows each mapping on it with where it comes from, a strength from −100 to +100 % and *Invert*, so a voltage is turned down or over where it leaves. It is the same Amount as in the list of the output. An output can also be patched straight to a Hardware CV out, which then has its voltage exactly, as far as the interface goes ([CV-4](../m1/07-cv-and-sync.md)).
 - **TOOL-35** Keyframes and Segments are drawn and changed with the mouse and from the keyboard, and scroll sideways when they do not fit. One stroke is one undo step.
 
+## Scope
+
+- **TOOL-61** The *Scope* is a panel that shows up to 4 CV signals over time, one colour each, on a grid in volts. A gate is shown as one, and a pitch can be read as a note. It can stay open while the user works in the CV tab, the Chain or the Grid.
+- **TOOL-62** Any output, any cable and any Hardware CV in or out can be shown: with *Show in Scope* in its menu, or by dropping a cable on the panel. A cable shows what arrives, after its strength. One trace can follow whatever is selected.
+- **TOOL-63** Time across goes from 5 ms to 30 s, or a number of beats or bars, in line with the transport. Volts are ±10 V, or fitted to each signal.
+- **TOOL-64** It runs freely, or starts each sweep when a chosen signal rises through a chosen voltage, so that a repeating shape stands still. *Hold* stops the picture, and the pointer then reads the time and the volts at a place, and between two places.
+- **TOOL-65** Watching changes nothing: it is not part of the sound, is not in undo, and costs nothing while the panel is closed. Which signals it shows is saved with the Project.
+
 ## From the modular
 
 - **CV-36** The user marks an input channel of the audio device as a *Hardware CV in* in the settings. It has a *span*, the voltage that the interface reads as digital full scale, and a calibration of two points as an output has ([CV-2](../m1/07-cv-and-sync.md), [CV-3](../m1/07-cv-and-sync.md)); both stay on the computer.
