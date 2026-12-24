@@ -824,6 +824,8 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         return; // or it is still of the one before
     }
     Span* const span = open(event.track);
+    const bool beside =
+        span != nullptr || std::ranges::find(beside_, event.track) != beside_.end();
     switch (event.kind) {
     case Kind::nears: break; // above
     case Kind::begins: {
@@ -889,7 +891,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
             note_tracks_.push_back(event.track);
         }
         open_notes(event.track, event.tick,
-                   stretches_.size() == 1 || stretches_.back().ahead.has_value(), span != nullptr);
+                   stretches_.size() == 1 || stretches_.back().ahead.has_value(), beside);
         break;
     case Kind::notes_end:
         std::erase(note_tracks_, event.track);
@@ -912,7 +914,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         sound_spans_.push_back({.stretch = stretches_.size() - 1,
                                 .take = event.take,
                                 .from = event.tick,
-                                .beside = span != nullptr});
+                                .beside = beside});
         break;
     case Kind::sound_ends:
         for (Sound& sound : sounds_) {

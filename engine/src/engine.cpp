@@ -684,6 +684,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             track.playing.player.begin_block(transport, track.all_clips(),
                                              device_frame_ + part_from_);
         }
+        tell_song(transport);
         record(transport);
         const bool rest =
             records_from_.has_value() && !outside_ && !adds_notes_.load(std::memory_order_relaxed);
@@ -1639,12 +1640,68 @@ void Engine::set_recording(bool on) noexcept
     if (records()) {
         return;
     }
-    while (recorded_->try_pop()) {
-        // Of the one before.
-    }
     recording_overran_.store(false, std::memory_order_relaxed);
     recordings_ = std::max(recordings_ + 1, 1U);
     record_requested_.store(recordings_, std::memory_order_release);
+}
+
+void Engine::tell_song(const TransportBlock& block) noexcept EVENFLOW_REALTIME
+{
+    using Kind = RecordedEvent::Kind;
+    const auto keep = [this](RecordedEvent event) noexcept EVENFLOW_REALTIME {
+        event.kept = true;
+        if (!recorded_->try_push(event)) {
+            song_from_.reset(); // it begins anew once there is room
+            return false;
+        }
+        return true;
+    };
+    const bool wanted =
+        std::ranges::any_of(graphs_.playing()->tracks(), [](const TrackNode& track) {
+            return track.armed.load(std::memory_order_relaxed);
+        });
+    if (!wanted || !block.playing()) {
+        if (song_from_) {
+            (void)keep({.kind = Kind::ends, .tick = *song_from_, .frame = song_from_frame_});
+        }
+        song_from_.reset();
+        return;
+    }
+    const Tick first = block.first_tick();
+    const bool anew = song_from_ != first;
+    if (anew) {
+        if (song_from_) {
+            (void)keep({.kind = Kind::breaks,
+                        .tick = went_round_.value_or(*song_from_),
+                        .frame = song_from_frame_,
+                        .round = went_round_.has_value()});
+        }
+        (void)keep({.kind = Kind::begins,
+                    .tick = first,
+                    .tempo = block.rate().tempo(),
+                    .frame = frame_of(block, first)});
+    }
+    if (device_lost_some_ && part_from_ == 0) {
+        (void)keep({.kind = Kind::gap, .tick = first, .frame = frame_of(block, first),
+                    .lost = device_lost_});
+    }
+    song_from_ = block.end_tick();
+    song_from_frame_ = frame_of(block, block.end_tick());
+    const auto pass = [&](Tick tick) noexcept EVENFLOW_REALTIME {
+        return keep({.kind = Kind::passes,
+                     .tick = tick,
+                     .tempo = block.rate().tempo(),
+                     .frame = frame_of(block, tick)});
+    };
+    if (goes_otherwise(song_speed_, block, anew) && !pass(first)) {
+        return;
+    }
+    constexpr Tick beat = ticks_per_quarter_note;
+    for (Tick next = (first + beat - 1) / beat * beat; next < block.end_tick(); next += beat) {
+        if (!pass(next)) {
+            return;
+        }
+    }
 }
 
 void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
@@ -1702,7 +1759,7 @@ void Engine::record(const TransportBlock& block) noexcept EVENFLOW_REALTIME
                       .tempo = block.rate().tempo(),
                       .frame = frame_of(block, first)});
             }
-            tell_places(block, goes_otherwise(block, begins));
+            tell_places(block, goes_otherwise(recorded_speed_, block, begins));
             nears_from_ = block.end_tick();
         } else {
             nears_from_.reset();
@@ -1769,7 +1826,7 @@ std::uint64_t Engine::frame_of(const TransportBlock& block, Tick tick) const noe
 void Engine::leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME
 {
     for (SoundTake* const take : sounds_->active()) {
-        if (take->state == SoundTake::State::records && take->slot == nullptr) {
+        if (take->state == SoundTake::State::records && take->goes_by_song()) {
             take->state = SoundTake::State::leaves;
             take->ends_at = frame + take->late;
         }
@@ -1788,7 +1845,7 @@ void Engine::come_nearer(bool nears) noexcept EVENFLOW_REALTIME
         track.playing.notes_recorded = false;
     }
     for (SoundTake* const take : sounds_->active()) {
-        if (take->slot != nullptr) {
+        if (!take->goes_by_song()) {
             continue;
         }
         if (nears && take->state == State::waits) {
@@ -1802,11 +1859,12 @@ void Engine::come_nearer(bool nears) noexcept EVENFLOW_REALTIME
     }
 }
 
-bool Engine::goes_otherwise(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME
+bool Engine::goes_otherwise(ToldSpeed& told, const TransportBlock& block, bool anew) noexcept
+    EVENFLOW_REALTIME
 {
     const double speed = block.rate().ticks_per_sample();
-    const bool same = speed == std::exchange(recorded_speed_, speed);
-    const bool was_steady = std::exchange(recorded_steady_, anew || same);
+    const bool same = speed == std::exchange(told.speed, speed);
+    const bool was_steady = std::exchange(told.steady, anew || same);
     // In a ramp every block has a tempo of its own: there the beats do (REC-14).
     return !anew && same != was_steady;
 }
@@ -1834,10 +1892,10 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
     using Kind = RecordedEvent::Kind;
     using State = SoundTake::State;
     const Tick first = block.first_tick();
-    bool passes = goes_otherwise(block, anew);
+    bool passes = goes_otherwise(recorded_speed_, block, anew);
     bool any = false;
     for (SoundTake* const take : sounds_->active()) {
-        if (take->slot != nullptr) {
+        if (!take->goes_by_song()) {
             continue;
         }
         const bool stops = take->stop.load(std::memory_order_acquire);
@@ -1974,6 +2032,14 @@ void Engine::close_recording() noexcept EVENFLOW_REALTIME
         recording_now_.store(false, std::memory_order_release);
         record_requested_.store(0, std::memory_order_release);
     }
+    if (song_from_) {
+        (void)recorded_->try_push({.kind = RecordedEvent::Kind::ends,
+                                   .tick = *song_from_,
+                                   .frame = song_from_frame_,
+                                   .device_gone = true,
+                                   .kept = true});
+        song_from_.reset();
+    }
     nears_from_.reset();
     ahead_from_.reset();
     if (RenderGraph* const graph = graphs_.playing()) {
@@ -2004,6 +2070,19 @@ std::optional<Engine::BegunSound> Engine::record_sound(TrackId track,
     if (!take) {
         return std::nullopt;
     }
+    const BegunSound begun{.take = take->number, .late = take->late};
+    return sounds_->add(std::move(take)) ? std::optional(begun) : std::nullopt;
+}
+
+std::optional<Engine::BegunSound> Engine::remember_sound(TrackId track,
+                                                         std::shared_ptr<SoundMemory> memory,
+                                                         std::uint64_t round_trip)
+{
+    std::unique_ptr<SoundTake> take = make_take(track, nullptr, nullptr, round_trip);
+    if (!take) {
+        return std::nullopt;
+    }
+    take->memory = std::move(memory);
     const BegunSound begun{.take = take->number, .late = take->late};
     return sounds_->add(std::move(take)) ? std::optional(begun) : std::nullopt;
 }

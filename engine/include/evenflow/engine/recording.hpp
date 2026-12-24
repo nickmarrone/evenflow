@@ -78,6 +78,9 @@ struct RecordedEvent {
     bool from_port = false;
     bool round = false;       // `breaks`: at the end of the loop range, to go on at its start
     bool device_gone = false; // `ends`: for want of the device, or since it was opened anew
+    // `begins`, `passes`, `breaks`, `ends` and `gap`: not of a recording, but told of the song
+    // for as long as a track is armed, for what is kept of what was played (REC-38).
+    bool kept = false;
 };
 
 // What was recorded of one track in one go, as a clip of the file it went into (REC-14).
@@ -126,6 +129,9 @@ public:
         notes_late_ = late;
         adds_notes_ = adds;
     }
+    // What these tracks take is a take only, and does not come onto their Timelines, as if they
+    // were with the Grid. Before anything is taken.
+    void set_beside(std::vector<TrackId> tracks) { beside_ = std::move(tracks); }
     // Puts those that are added to the clips there are into a Project that is played while it
     // goes on, so that they are heard in the next pass of the loop range, which ends at
     // `until`, for the engine to play meanwhile: without takes, and without the keys that are
@@ -332,6 +338,7 @@ private:
     std::vector<SoundSpan> sound_spans_;
     std::vector<Played> played_;
     std::vector<NoteSpan> note_spans_;
+    std::vector<TrackId> beside_;
     std::vector<TrackId> note_tracks_; // whose notes are recorded now
     std::uint64_t notes_late_ = 0;
     std::uint32_t sample_rate_ = 48'000;

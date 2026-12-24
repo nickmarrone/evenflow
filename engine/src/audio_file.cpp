@@ -8,6 +8,7 @@
 #include <evenflow/engine/audio_file.hpp>
 
 #include "audio_file_internal.hpp"
+#include "wav_head.hpp"
 
 #include <algorithm>
 #include <array>
@@ -279,6 +280,39 @@ AudioData read_audio_file(const std::filesystem::path& path)
         return WavReader(path).read();
     }
     return detail::decode_bytes(path, *kind, detail::read_whole_file(path));
+}
+
+void write_audio_file(const std::filesystem::path& path, const AudioData& audio)
+{
+    const auto channels = static_cast<std::uint32_t>(audio.channel_count());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    const std::string head =
+        wav_head({.sample_rate = audio.sample_rate(), .channels = channels}, audio.frames(),
+                 0xFFFF'FFFFULL);
+    out.write(head.data(), static_cast<std::streamsize>(head.size()));
+    constexpr std::size_t at_once = 65'536;
+    std::vector<char> bytes;
+    for (std::size_t done = 0; done < audio.frames() && out;) {
+        const std::size_t count = std::min(at_once, audio.frames() - done);
+        bytes.clear();
+        for (std::size_t n = done; n < done + count; ++n) {
+            for (std::uint32_t channel = 0; channel < channels; ++channel) {
+                const auto bits = std::bit_cast<std::uint32_t>(audio.channel(channel)[n]);
+                for (int shift = 0; shift < 32; shift += 8) {
+                    bytes.push_back(static_cast<char>(bits >> shift & 0xFFU));
+                }
+            }
+        }
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        done += count;
+    }
+    out.close();
+    if (!out) {
+        std::error_code trouble;
+        std::filesystem::remove(path, trouble);
+        throw std::runtime_error("The file \"" + utf8(path.filename())
+                                 + "\" could not be written.");
+    }
 }
 
 } // namespace evenflow::engine

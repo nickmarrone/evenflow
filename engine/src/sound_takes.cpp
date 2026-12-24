@@ -40,7 +40,8 @@ void SoundTakes::reclaim()
 bool SoundTakes::has(TrackId track) const noexcept
 {
     return std::ranges::any_of(takes_, [track](const auto& take) {
-        return take->track == track && take->slot == nullptr && !take->done.load(std::memory_order_acquire)
+        return take->track == track && take->goes_by_song()
+               && !take->done.load(std::memory_order_acquire)
                && !take->stop.load(std::memory_order_acquire);
     });
 }
@@ -76,7 +77,7 @@ void SoundTakes::listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_
         }
         // As a MIDI Track's (REC-15).
         node->block.clips_rest = node->block.clips_rest
-                                 || (take->state == SoundTake::State::records && !take->slot
+                                 || (take->state == SoundTake::State::records && take->goes_by_song()
                                      && !node->playing.player.with_grid());
     }
 }
@@ -109,6 +110,13 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
     for (SoundTake* const each : active_) {
         SoundTake& take = *each;
         std::size_t first = 0; // of the block
+        if (take.memory != nullptr) {
+            if (take.stop.load(std::memory_order_acquire)) {
+                end(take);
+                continue;
+            }
+            take.state = SoundTake::State::records;
+        }
         if (take.slot != nullptr) {
             using Of = SlotRecording::State;
             const Of slot = take.slot->state();
@@ -198,7 +206,11 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
             for (const float*& side : sides) {
                 side = side != nullptr ? side + first : nullptr;
             }
-            take.recorder->write(*take.sound, sides[0], sides[1], count - first);
+            if (take.memory != nullptr) {
+                take.memory->write(sides[0], sides[1], count - first, frame);
+            } else {
+                take.recorder->write(*take.sound, sides[0], sides[1], count - first);
+            }
             if (take.slot != nullptr) {
                 if (gap) {
                     take.slot->lose(lost);
@@ -215,7 +227,11 @@ void SoundTakes::write(std::span<const float* const> inputs, std::uint64_t frame
 
 void SoundTakes::end(SoundTake& take) noexcept EVENFLOW_REALTIME
 {
-    take.recorder->end(*take.sound);
+    if (take.memory != nullptr) {
+        take.memory->end();
+    } else {
+        take.recorder->end(*take.sound);
+    }
     take.over = true;
 }
 

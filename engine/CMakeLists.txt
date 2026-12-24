@@ -25,6 +25,7 @@ add_library(evenflow_engine
     src/sidechain_key.cpp
     src/recording_list.cpp
     src/sound_recorder.cpp
+    src/sound_memory.cpp
     src/sound_takes.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp

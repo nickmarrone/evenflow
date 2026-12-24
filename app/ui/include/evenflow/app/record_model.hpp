@@ -89,6 +89,21 @@ public:
     // Begins a file for what the track takes in; none if that is nothing, or not now, or there
     // is no memory left, which take_result() then says.
     [[nodiscard]] std::optional<NewSound> begin_sound(engine::TrackId track);
+    // A name in the media folder that no file has, as stored in the Project.
+    [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
+    [[nodiscard]] std::uint64_t round_trip(const std::vector<std::uint32_t>& hardware) const
+    {
+        return round_trip_ && !hardware.empty() ? round_trip_(hardware) : 0;
+    }
+    // A sound that was recorded, of which `part` is a clip.
+    struct RecordedClip {
+        std::filesystem::path stored{};
+        std::shared_ptr<const engine::AudioData> audio{};
+        engine::RecordedPart part{};
+    };
+    // Puts them on the Timelines, and into take rows with what gives way to them (TAKE-1).
+    void place(engine::Project& project, std::vector<RecordedClip> clips,
+               engine::Recording::Written& written) const;
     // Nothing came of it: its file goes once it is finished.
     void drop_sound(std::shared_ptr<engine::RecordedSound> sound)
     {
@@ -248,7 +263,6 @@ private:
     // Adds the files of those to `files`.
     void list(const engine::Recording& recording, const std::vector<Take>& takes,
               engine::Tick until, std::vector<engine::ListedRecording>& files) const;
-    [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
     [[nodiscard]] engine::DestinationSurroundings around() const
     {
         return around_ ? around_() : engine::DestinationSurroundings{};

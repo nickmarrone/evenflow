@@ -48,6 +48,7 @@ class LiveMidi;
 class ScenePlayer;
 class BlockRenderer;
 class StretcherPool;
+class SoundMemory;
 class SoundTakes;
 struct SoundTake;
 struct PitchSetting;
@@ -606,6 +607,11 @@ public:
                                                          std::shared_ptr<SoundRecorder> recorder,
                                                          std::shared_ptr<RecordedSound> sound,
                                                          std::uint64_t round_trip);
+    // Has it remembered from now on, whatever is recorded, until stop_sound() or the device
+    // goes (REC-38). Nothing if the track takes nothing in, or too many are recorded.
+    [[nodiscard]] std::optional<BegunSound> remember_sound(TrackId track,
+                                                           std::shared_ptr<SoundMemory> memory,
+                                                           std::uint64_t round_trip);
     void stop_sound(std::uint32_t take) noexcept;
     // Records what armed tracks take in into empty Slots, all from the same boundary of the
     // global launch quantization on (GRID-72, GRID-75), and starts the transport if it stands.
@@ -862,6 +868,8 @@ private:
                                                     const RenderGraph* graph) noexcept
         EVENFLOW_REALTIME;
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
+    // Where the song is, while a track is armed (RecordedEvent::kept).
+    void tell_song(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // What the MIDI Tracks take that are armed or heard, once their notes are played.
@@ -877,8 +885,13 @@ private:
     // Before it is recorded: whether what comes in goes into the files already.
     void come_nearer(bool nears) noexcept EVENFLOW_REALTIME;
     // Whether the song goes on at another speed from here on, as far as that is to be told.
-    [[nodiscard]] bool goes_otherwise(const TransportBlock& block, bool anew) noexcept
-        EVENFLOW_REALTIME;
+    // The last speed, as ticks a frame, and whether it was the same in the part before.
+    struct ToldSpeed {
+        double speed = 0.0;
+        bool steady = false;
+    };
+    [[nodiscard]] static bool goes_otherwise(ToldSpeed& told, const TransportBlock& block,
+                                             bool anew) noexcept EVENFLOW_REALTIME;
     // On which frames it is on its beats, and `here`.
     void tell_places(const TransportBlock& block, bool here) noexcept EVENFLOW_REALTIME;
     // They take in what was played up to that frame, and are over.
@@ -979,10 +992,12 @@ private:
     std::int64_t block_began_ = 0;
     std::uint32_t frames_before_ = 0; // of the block before
     std::uint64_t seen_xruns_ = 0;
-    // What the places of the song lie by (RecordedEvent::Kind::passes): the last tempo, as ticks
-    // a frame, whether it was the same in the part before.
-    double recorded_speed_ = 0.0;
-    bool recorded_steady_ = false;
+    // What the places of the song lie by (RecordedEvent::Kind::passes), of what is recorded and
+    // of the song that is told while a track is armed: up to where that was, and on which frame.
+    ToldSpeed recorded_speed_{};
+    ToldSpeed song_speed_{};
+    std::optional<Tick> song_from_{};
+    std::uint64_t song_from_frame_ = 0;
     // The sounds that are recorded.
     std::unique_ptr<SoundTakes> sounds_;
     std::uint32_t sounds_begun_ = 0; // UI thread

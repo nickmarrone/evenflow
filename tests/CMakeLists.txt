@@ -245,6 +245,7 @@ add_executable(evenflow_tests
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
+    engine/sound_memory_test.cpp
     engine/takes_test.cpp
     engine/timeline_edit_test.cpp
     engine/recording_moves_test.cpp
