@@ -75,7 +75,7 @@ public:
         const auto add = [whole](double& to, const float* from, std::size_t n, double by) noexcept
                              EVENFLOW_REALTIME {
             if (from != nullptr && std::isfinite(from[n])) {
-                const double sample = double{from[n]};
+                const double sample = static_cast<double>(from[n]);
                 to += whole ? sample : by * sample;
             }
         };

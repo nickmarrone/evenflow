@@ -48,7 +48,8 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
 double InputMeters::take_peak(std::uint32_t channel) noexcept
 {
     return channel < max_channels
-               ? double{channels_[channel].peak.exchange(0.0f, std::memory_order_relaxed)}
+               ? static_cast<double>(
+                   channels_[channel].peak.exchange(0.0f, std::memory_order_relaxed))
                : 0.0;
 }
 
