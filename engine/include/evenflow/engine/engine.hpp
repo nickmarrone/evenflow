@@ -609,6 +609,10 @@ public:
     {
         adds_notes_.store(adds, std::memory_order_relaxed);
     }
+    [[nodiscard]] bool adds_notes() const noexcept
+    {
+        return adds_notes_.load(std::memory_order_relaxed);
+    }
     // How many frames after what it was played to was rendered a note comes in from a MIDI
     // input, with a device whose outputs are so late: it comes one buffer after it arrived
     // (SYNC-6).
@@ -816,7 +820,7 @@ private:
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
-    // What the armed MIDI Tracks take, once their notes are played.
+    // What the MIDI Tracks take that are armed or heard, once their notes are played.
     void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
     // They take in what was played up to that frame, and are over.
@@ -904,6 +908,9 @@ private:
     std::uint64_t device_frame_ = 0;
     std::uint32_t part_from_ = 0;
     bool device_lost_some_ = false; // before this block (REC-32)
+    std::uint32_t device_lost_ = 0; // about how many frames, as the clock has it
+    std::int64_t block_began_ = 0;
+    std::uint32_t frames_before_ = 0; // of the block before
     std::uint64_t seen_xruns_ = 0;
     // What the places of the song lie by (RecordedEvent::Kind::passes): the last tempo, as ticks
     // a frame, whether it was the same in the part before.

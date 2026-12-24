@@ -58,6 +58,7 @@ void Upkeep::follow_status()
     }
     status_.sync_crashed_plugins(engine_.plugins(), session_.project());
     (void)status_.sync_media(session_.project());
+    status_.follow(engine::ProblemKind::recording_disk, session_.recorder().disk_trouble());
     const std::optional<std::string> autosave = session_.autosaver().last_error();
     status_.follow(engine::ProblemKind::autosave,
                    autosave ? std::optional("Could not autosave the Project: " + *autosave)

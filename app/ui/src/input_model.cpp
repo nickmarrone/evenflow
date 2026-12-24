@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include <evenflow/app/input_model.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace evenflow::app {
+namespace {
+
+constexpr double notes_fall_per_second = 3.0;
+
+} // namespace
+
+const engine::Track* InputModel::find(engine::TrackId track) const
+{
+    const auto& tracks = editor_.project().tracks();
+    const auto found = std::ranges::find(tracks, track, &engine::Track::id);
+    return found != tracks.end() ? &*found : nullptr;
+}
+
+bool InputModel::shows(const engine::Track& track) const
+{
+    if (!track.can_record()) {
+        return false;
+    }
+    if (engine_.is_armed(track.id)) {
+        return true;
+    }
+    if (track.kind != engine::TrackKind::midi) {
+        return track.audio_input.monitor == engine::InputMonitor::on;
+    }
+    return track.midi_input.monitor == engine::InputMonitor::on
+           || recorder_.notes_in(track.id).any;
+}
+
+void InputModel::update(double seconds)
+{
+    std::map<std::uint32_t, double> peaks; // of the channels, each read once
+    const auto peak_of = [&](std::uint32_t channel) {
+        const auto [at, added] = peaks.try_emplace(channel, 0.0);
+        if (added) {
+            at->second = engine_.input_meters().take_peak(channel);
+        }
+        return at->second;
+    };
+    std::map<engine::TrackId, Shown> shown;
+    for (const engine::Track& track : editor_.project().tracks()) {
+        if (!shows(track)) {
+            continue;
+        }
+        const auto before = shown_.find(track.id);
+        Shown now = before != shown_.end() ? before->second : Shown{};
+        if (track.kind == engine::TrackKind::midi) {
+            const RecordModel::NotesIn notes = recorder_.notes_in(track.id);
+            now.notes = std::max(notes.level, now.notes - notes_fall_per_second * seconds);
+        } else if (const auto channels = engine_.taken_hardware(track.id); !channels.empty()) {
+            const double left = peak_of(channels.front());
+            const double right = peak_of(channels.back());
+            now.level.update({.peak_left = left, .peak_right = right}, seconds);
+            now.clipped = std::ranges::any_of(channels, [this](std::uint32_t channel) {
+                return engine_.input_meters().clipped(channel);
+            });
+        } else {
+            now.level.update({}, seconds);
+            now.clipped = false;
+        }
+        shown.emplace(track.id, now);
+    }
+    shown_ = std::move(shown);
+}
+
+InputModel::View InputModel::view(engine::TrackId id) const
+{
+    View view;
+    const engine::Track* const track = find(id);
+    if (track == nullptr
+        || (track->kind != engine::TrackKind::midi && track->kind != engine::TrackKind::audio)) {
+        return view;
+    }
+    view.notes = track->kind == engine::TrackKind::midi;
+    view.arm = !track->can_record()       ? Arm::no_input
+               : !engine_.can_arm(id)     ? Arm::missing
+               : recorder_.records(id)    ? Arm::records
+               : engine_.is_armed(id)     ? Arm::armed
+                                          : Arm::off;
+    const auto found = shown_.find(id);
+    if (found == shown_.end()) {
+        return view;
+    }
+    view.shown = true;
+    view.note_level = found->second.notes;
+    if (!view.notes) {
+        view.stereo = engine_.taken_channels(id) == 2;
+        const auto from = track->audio_input.track;
+        const auto at = from ? mixer_.track_position(*from) : std::nullopt;
+        view.level = at ? mixer_.track_meter(*at) : found->second.level.view();
+        if (!at) {
+            view.level.clipped = found->second.clipped;
+        }
+    }
+    return view;
+}
+
+std::string InputModel::click(engine::TrackId id, bool only)
+{
+    const engine::Track* const track = find(id);
+    if (track == nullptr) {
+        return {};
+    }
+    const bool armed = engine_.is_armed(id);
+    if (!armed || only) {
+        if (!track->can_record()) {
+            return track->name + " has no input. Choose one in its Input row to arm it.";
+        }
+        if (!engine_.can_arm(id)) {
+            return "The audio device has no input \"" + track->audio_input.hardware + "\", which "
+                   + track->name + " takes.";
+        }
+    }
+    if (only) {
+        disarm_all();
+    }
+    engine_.arm(id, only || !armed);
+    return {};
+}
+
+void InputModel::disarm_all()
+{
+    engine_.disarm_all();
+}
+
+void InputModel::clear_clip(engine::TrackId track)
+{
+    for (const std::uint32_t channel : engine_.taken_hardware(track)) {
+        engine_.input_meters().clear_clip(channel);
+    }
+    if (const auto found = shown_.find(track); found != shown_.end()) {
+        found->second.clipped = false;
+    }
+}
+
+} // namespace evenflow::app

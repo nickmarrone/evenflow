@@ -53,14 +53,17 @@ struct StripPlan {
 [[nodiscard]] StripPlan strip_plan(int height, std::size_t rows);
 
 // Where the parts stand, from the strip's own corner. A column has all the rows, those out
-// of sight too, below each other; a row has as many as there is room for.
+// of sight too, below each other; a row has as many as there is room for. The arm button of a
+// track that can be armed is as wide as it is high.
 struct StripPlaces {
     FrameArea level;
     FrameArea mute;
     FrameArea solo;
+    FrameArea arm;
     std::vector<FrameArea> rows;
 };
-[[nodiscard]] StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows);
+[[nodiscard]] StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows,
+                                          bool arm = false);
 [[nodiscard]] StripPlaces strip_as_row(int width, int height, std::size_t rows);
 
 } // namespace evenflow::app

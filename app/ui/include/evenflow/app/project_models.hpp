@@ -36,6 +36,7 @@ struct OpenProjectModels {
     GridModel& grid; // of the session
     MixerModel& mixer;
     RecordModel& recorder;
+    InputModel& inputs;
     Clipboard clipboard;
     ModulationModel modulation;
     LanesModel lanes;

@@ -158,14 +158,48 @@ SoundRecorder::DiskState SoundRecorder::disk_state() const noexcept
 
 double SoundRecorder::seconds_left(const std::filesystem::path& folder, std::size_t channels) const
 {
-    const std::uint64_t room = disk_.room(folder);
-    const double usable = room > limits_.spared ? static_cast<double>(room - limits_.spared) : 0.0;
+    return seconds_left(disk_, folder, channels, sample_rate_, limits_);
+}
+
+double SoundRecorder::seconds_left(RecorderDisk& disk, const std::filesystem::path& folder,
+                                   std::size_t channels, std::uint32_t sample_rate,
+                                   const RecorderLimits& limits)
+{
+    const std::uint64_t room = disk.room(folder);
+    const double usable = room > limits.spared ? static_cast<double>(room - limits.spared) : 0.0;
     return usable
            / (static_cast<double>(std::max<std::size_t>(channels, 1) * sizeof(float))
-              * sample_rate_);
+              * sample_rate);
 }
 
 // ---- Audio thread ---------------------------------------------------------------
+
+void RecordedSound::add_to_peak(const float* left, const float* right,
+                                std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    const auto sample = [](const float* side, std::size_t n) {
+        return side != nullptr && std::isfinite(side[n]) ? side[n] : 0.0F;
+    };
+    for (std::size_t n = 0; n < frames; ++n) {
+        const float one = sample(left, n);
+        const float other = channels_ > 1 ? sample(right, n) : one;
+        if (peak_frames_ == 0) {
+            peak_ = {.min = std::min(one, other), .max = std::max(one, other)};
+        } else {
+            peak_.min = std::min({peak_.min, one, other});
+            peak_.max = std::max({peak_.max, one, other});
+        }
+        if (++peak_frames_ == WaveformOverview::frames_per_peak) {
+            peak_frames_ = 0;
+            while (silent_peaks_ > 0 && peaks_.try_push(Peak{})) {
+                --silent_peaks_; // the rest stay where they belong
+            }
+            if (silent_peaks_ > 0 || !peaks_.try_push(peak_)) {
+                ++silent_peaks_;
+            }
+        }
+    }
+}
 
 void SoundRecorder::write(RecordedSound& sound, const float* left, const float* right,
                           std::size_t frames) noexcept EVENFLOW_REALTIME
@@ -178,6 +212,7 @@ void SoundRecorder::write(RecordedSound& sound, const float* left, const float* 
         end(sound);
         return;
     }
+    sound.add_to_peak(left, right, frames);
     const std::size_t channels = sound.channels_;
     const std::array<const float*, 2> sides{left, right};
     const std::size_t most = RecordedChunk::samples_in_all / channels;

@@ -11,6 +11,7 @@ namespace evenflow::app {
 OpenProjectModels::OpenProjectModels(ProjectSession& session, engine::Engine& engine,
                                      ChainModel& chain, PresetsModel& presets)
     : grid(session.grid()), mixer(session.mixer()), recorder(session.recorder()),
+      inputs(session.inputs()),
       clipboard(session, engine, chain),
       modulation(session, engine,
                  [&chain](const std::optional<std::string>& output) {

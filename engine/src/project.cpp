@@ -4288,6 +4288,11 @@ void Project::add_midi_note(ClipId id, const MidiNote& note)
     add_note(midi_clip_in(id).notes, note);
 }
 
+void Project::dismiss_gaps(ClipId id)
+{
+    clip_in(id).gaps.clear();
+}
+
 void Project::place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy)
 {
     place_notes(midi_clip_in(id).notes, placements, copy);

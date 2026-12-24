@@ -320,7 +320,7 @@ TEST_CASE("After a dropout the recording lies where it was, with a mark there", 
     REQUIRE(bench.clips(track).size() == 1);
     const AudioClip& clip = audio(bench.clips(track).front());
     REQUIRE(clip.gaps.size() == 1);
-    CHECK(std::abs(static_cast<double>(clip.gaps.front()) - 48'256.0) < 512.0);
+    CHECK(std::abs(static_cast<double>(clip.gaps.front().frame) - 48'256.0) < 512.0);
     const auto found = clicks_in(clip.audio->channel(0));
     REQUIRE(found.size() >= 5);
     for (std::size_t n = 0; n < found.size(); ++n) {

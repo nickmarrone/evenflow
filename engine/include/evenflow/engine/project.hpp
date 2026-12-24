@@ -119,6 +119,13 @@ struct ClipBasics {
     friend bool operator==(const ClipBasics&, const ClipBasics&) = default;
 };
 
+// A place in a recorded file where the audio device lost some of what came in (REC-32).
+struct RecordingGap {
+    std::size_t frame = 0;  // of the file
+    std::uint32_t lost = 0; // about so many frames; 0 if that is not known
+    friend bool operator==(const RecordingGap&, const RecordingGap&) = default;
+};
+
 // A clip of audio in a Slot.
 struct AudioClip : ClipBasics {
     // The loudest gain a clip can have, in decibels (AUD-42).
@@ -187,9 +194,9 @@ struct AudioClip : ClipBasics {
     // file. This is where all was before, for when it is turned round again.
     std::optional<ClipPositions> reversed{};
 
-    // Where the device lost some of it as it was recorded (REC-32): frames of the file, also of
-    // one that plays backwards.
-    std::vector<std::size_t> gaps{};
+    // Where the device lost some of it as it was recorded (REC-32), until the user dismisses
+    // that; also of one that plays backwards.
+    std::vector<RecordingGap> gaps{};
 
     // Whether `transpose` and `detune_cents` sound, and may be set (AUD-30, AUD-43).
     [[nodiscard]] bool can_transpose() const noexcept
@@ -1239,6 +1246,8 @@ public:
 
     // Adds a note, keeping the clip's notes free of overlaps (MID-3, MID-25).
     void add_midi_note(ClipId id, const MidiNote& note);
+    // Takes the marks of what was lost from the audio clip (REC-32).
+    void dismiss_gaps(ClipId id);
     // Moves, resizes or copies several notes in one change (MID-23..25): see
     // place_notes(). Throws what it does, and for a clip that is not there as
     // add_midi_note() does; the clip is then unchanged.

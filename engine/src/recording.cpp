@@ -326,7 +326,8 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
         add(until);
         for (const Stretch::Mark& gap : stretch.gaps) {
             if (gap.tick >= span.from && gap.tick < until && gap.frame >= sound->file_frame) {
-                part.gaps.push_back(static_cast<std::size_t>(gap.frame - sound->file_frame));
+                part.gaps.push_back({.frame = static_cast<std::size_t>(gap.frame - sound->file_frame),
+                                     .lost = gap.lost});
             }
         }
         parts.push_back(std::move(part));
@@ -433,6 +434,30 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
     }
     normalize_notes(made.notes);
     return made;
+}
+
+std::vector<RecordedNotes> Recording::notes_so_far(Tick now) const
+{
+    std::vector<RecordedNotes> all;
+    for (const NoteSpan& span : note_spans_) {
+        const Tick until = span.until.value_or(now);
+        if (until <= span.from) {
+            continue;
+        }
+        SpanNotes made = notes_of(span, until);
+        for (MidiNote& note : made.notes) {
+            note.start -= made.before;
+            if (note.start < 0) {
+                note.length = std::max<Tick>(note.length + note.start, 1);
+                note.start = 0;
+            }
+        }
+        all.push_back({.track = span.track,
+                       .from = span.from,
+                       .until = until,
+                       .notes = std::move(made.notes)});
+    }
+    return all;
 }
 
 void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
@@ -658,7 +683,8 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         break;
     case Kind::passes: mark(stretches_.back(), event); break;
     case Kind::gap:
-        stretches_.back().gaps.push_back({.tick = event.tick, .frame = event.frame});
+        stretches_.back().gaps.push_back(
+            {.tick = event.tick, .frame = event.frame, .lost = event.lost});
         break;
     case Kind::sound_begins:
         sounds_.push_back(

@@ -1414,6 +1414,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
                                || (track.midi_monitor == InputMonitor::automatic
                                    && (track.notes_from != nullptr || track.id == selected
                                        || track.armed.load(std::memory_order_relaxed)));
+        track.block.hears_notes = monitored;
         const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.

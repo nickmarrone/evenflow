@@ -59,6 +59,13 @@ public:
         };
         std::optional<Crossfade> crossfade_in{};
         std::optional<Crossfade> crossfade_out{};
+        // Where the device lost some of it as it was recorded (REC-32), in the song.
+        struct Gap {
+            engine::Tick at = 0;
+            double milliseconds = 0.0; // about; 0 if that is not known
+            friend bool operator==(const Gap&, const Gap&) = default;
+        };
+        std::vector<Gap> gaps{};
         friend bool operator==(const ClipView&, const ClipView&) = default;
     };
     // Those of the track that are at least in part from `from` up to `to`, in order. A Group

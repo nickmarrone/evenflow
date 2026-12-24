@@ -4,12 +4,19 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/recorder_disk.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/sound_peaks.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
+#include <evenflow/engine/stretch.hpp>
 
 #include <cstdint>
+#include <map>
+#include <cstddef>
+#include <chrono>
+#include <bitset>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -71,6 +78,40 @@ public:
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
     void toggle();
 
+    // Whether the track's sound or notes are recorded now, and how many tracks' are.
+    [[nodiscard]] bool records(engine::TrackId track) const;
+    [[nodiscard]] std::size_t recorded_tracks() const;
+
+    // What comes in on a MIDI Track that is armed or heard.
+    struct NotesIn {
+        double level = 0.0; // 0 to 1: how hard the last was pressed, while a key is held
+        bool any = false;   // that came in during the last seconds
+    };
+    [[nodiscard]] NotesIn notes_in(engine::TrackId track) const;
+
+    // What is recorded on a track, as it grows (UI-144), and until it is in the Project.
+    struct Growing {
+        engine::TrackId track{};
+        engine::Tick from = 0;
+        engine::Tick until = 0;
+        bool midi = false;
+        bool adds = false; // to what there is, which stays (REC-25)
+        std::vector<engine::MidiNote> notes{}; // from `from` on
+        std::shared_ptr<const engine::SoundPeaks> sound{};
+        std::optional<engine::AnchorMap> map{}; // from `from` on, into the frames of the sound
+        std::vector<engine::Tick> gaps{};       // in the song
+        // The lowest and highest sample in each of `columns` spans of `ticks`, from the place
+        // `from_tick` of the song on.
+        [[nodiscard]] std::vector<engine::Peak> peaks(double from_tick, double ticks,
+                                                      std::size_t columns) const;
+    };
+    [[nodiscard]] std::vector<Growing> growing() const;
+
+    // How long the disk has room for what the armed tracks take in (REC-31), once that is less
+    // than an hour; and what is wrong with it, in words (REC-30).
+    [[nodiscard]] std::optional<double> seconds_left() const noexcept { return seconds_left_; }
+    [[nodiscard]] std::optional<std::string> disk_trouble() const;
+
     // Call regularly, often enough that the engine's queue does not fill up (REC-9).
     void poll();
     // Ends it at once and writes what there is, for when the Project is about to go. Waits for
@@ -100,6 +141,7 @@ private:
         std::filesystem::path stored{}; // relative to the Project's folder
         std::shared_ptr<engine::SoundRecorder> recorder{}; // which writes what is left of it
         std::shared_ptr<engine::RecordedSound> sound{};
+        std::shared_ptr<engine::SoundPeaks> peaks = std::make_shared<engine::SoundPeaks>();
         // What it takes in: with another input it is over (REC-36).
         std::vector<std::uint32_t> hardware{};
         std::uint32_t channels = 0;
@@ -113,6 +155,7 @@ private:
         std::vector<Take> takes;
         engine::Tick until = 0;
         bool notes = false; // may still come in
+        bool adds = false;  // them to the clips there are
         std::string why; // unless the user ended it
     };
 
@@ -122,6 +165,11 @@ private:
     void follow_armed();
     void begin_take(engine::TrackId track);
     void drop_takes();
+    void hear(const engine::RecordedEvent& event);
+    void take_peaks();
+    void look_at_disk();
+    // That of all armed tracks; none if they have no sound.
+    [[nodiscard]] std::optional<double> room_for_armed() const;
     void close(std::string why);
     // Writes those into the Project whose sounds are there. If not `patient`, all, with what
     // the files have.
@@ -150,6 +198,14 @@ private:
     engine::RecorderDisk* disk_ = &own_disk_;
     std::shared_ptr<engine::SoundRecorder> recorder_;
     std::uint32_t recorder_rate_ = 0;
+    std::optional<double> seconds_left_;
+    std::chrono::steady_clock::time_point looked_at_disk_{};
+    struct Keys {
+        std::bitset<128> held{};
+        double level = 0.0;
+        std::chrono::steady_clock::time_point last{};
+    };
+    std::map<engine::TrackId, Keys> keys_; // of the MIDI Tracks
     std::optional<engine::Recording> recording_;
     std::vector<Take> takes_; // of that one
     std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed

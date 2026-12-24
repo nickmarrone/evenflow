@@ -30,6 +30,7 @@ enum class ProblemKind : std::uint32_t {
                     // goes back to (SIG-5)
     dropouts,       // blocks were late, so the sound was interrupted; the UI finds it
     recording,      // a recording ended by itself (REC-37); the UI finds it
+    recording_disk, // it is full, or nearly, or does not keep up (REC-30, REC-31); the UI finds it
 };
 
 // One problem that needs the user. Fixed size and plain bytes, so the audio

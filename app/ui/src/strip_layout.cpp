@@ -65,14 +65,19 @@ StripPlan strip_plan(int height, std::size_t rows)
     return plan;
 }
 
-StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows)
+StripPlaces strip_as_column(int width, const StripPlan& plan, std::size_t rows, bool arm)
 {
     StripPlaces places;
     const int across = width - 2 * margin;
-    const int button = (across - gap) / 2;
+    const int buttons = arm ? across - gap - button_height : across;
+    const int button = (buttons - gap) / 2;
     places.level = {margin, 0, across, plan.level_height};
     places.mute = {margin, plan.level_height, button, button_height};
-    places.solo = {margin + across - button, plan.level_height, button, button_height};
+    places.solo = {margin + buttons - button, plan.level_height, button, button_height};
+    if (arm) {
+        places.arm = {margin + across - button_height, plan.level_height, button_height,
+                      button_height};
+    }
     int y = plan.level_height + strip_buttons_height;
     for (std::size_t n = 0; n < rows; ++n) {
         places.rows.push_back({margin, y, across, strip_row_height});

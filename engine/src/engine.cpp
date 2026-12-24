@@ -187,6 +187,13 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
     const std::int64_t begin = performance_.begin_block();
     const std::uint64_t xruns = performance_.xruns();
     device_lost_some_ = xruns != std::exchange(seen_xruns_, xruns);
+    // What there was no block for since the one before.
+    const double since = static_cast<double>(begin - std::exchange(block_began_, begin)) * 1.0e-9
+                         * device_rate_;
+    const double lost = since - static_cast<double>(std::exchange(frames_before_, block.frames));
+    device_lost_ = device_lost_some_ && lost > 0.0
+                       ? static_cast<std::uint32_t>(std::min(lost, 60.0 * device_rate_))
+                       : 0;
     sounds_->begin_block(block.frames);
     const bool rests = rests_.load(std::memory_order_relaxed);
     rest_.set_target(rests ? 0.0 : 1.0, fade_frames_);
@@ -1723,7 +1730,8 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
               .frame = frame_of(block, first)});
     }
     if (device_lost_some_ && part_from_ == 0) {
-        tell({.kind = Kind::gap, .tick = first, .frame = frame_of(block, first)});
+        tell({.kind = Kind::gap, .tick = first, .frame = frame_of(block, first),
+              .lost = device_lost_});
     }
     constexpr Tick beat = ticks_per_quarter_note;
     for (Tick next = (first + beat - 1) / beat * beat; next < block.end_tick(); next += beat) {
@@ -1739,7 +1747,8 @@ void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
     using Kind = RecordedEvent::Kind;
     const std::uint64_t here = device_frame_ + part_from_;
     for (const TrackNode& track : graph.tracks()) {
-        if (track.kind != TrackKind::midi || !track.armed.load(std::memory_order_relaxed)) {
+        if (track.kind != TrackKind::midi
+            || !(track.block.hears_notes || track.armed.load(std::memory_order_relaxed))) {
             continue;
         }
         if (track.notes_from != nullptr) {

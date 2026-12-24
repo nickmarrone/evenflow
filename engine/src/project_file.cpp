@@ -259,8 +259,10 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     add_anchors(value, clip.anchors);
     if (!clip.gaps.empty()) { // where the device lost some (REC-32)
         Value& gaps = value.add("gaps", Value::array());
-        for (const std::size_t frame : clip.gaps) {
-            gaps.push(Value::integer(frame));
+        for (const RecordingGap& gap : clip.gaps) {
+            Value& one = gaps.push(Value::object());
+            one.add("frame", Value::integer(gap.frame));
+            one.add("lost", Value::integer(gap.lost));
         }
     }
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
@@ -2871,7 +2873,9 @@ private:
         }
         if (value.find("gaps") != nullptr) {
             for (const Value& gap : array(value, "gaps")) {
-                clip.gaps.push_back(static_cast<std::size_t>(as_whole_number(gap, "gaps")));
+                clip.gaps.push_back(
+                    {.frame = static_cast<std::size_t>(whole_number(gap, "frame")),
+                     .lost = static_cast<std::uint32_t>(whole_number(gap, "lost"))});
             }
         }
         return clip;

@@ -97,6 +97,25 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
             if (n > 0) {
                 view.crossfade_in = crossfade(n - 1);
             }
+            // As it was recorded, forwards; where a clip loops, in the first pass.
+            if (!audio->gaps.empty() && !view.offline && !view.reversed) {
+                const std::uint32_t rate = audio->audio->sample_rate();
+                std::optional<engine::AnchorMap> map;
+                if (audio->stretch && !audio->anchors.empty()) {
+                    map.emplace(audio->anchors, 1.0,
+                                engine::frames_per_tick(rate, audio->source_tempo));
+                }
+                for (const engine::RecordingGap& gap : audio->gaps) {
+                    const auto frame = static_cast<double>(gap.frame);
+                    const double into =
+                        map ? map->tick_at(frame) - static_cast<double>(TimelineLoop::of(*placed).first)
+                            : (frame - static_cast<double>(audio->start)) / per_tick;
+                    const Tick at = view.start + static_cast<Tick>(std::llround(into));
+                    if (at >= view.start && at < view.end) {
+                        view.gaps.push_back({.at = at, .milliseconds = 1000.0 * gap.lost / rate});
+                    }
+                }
+            }
         }
         view.plays = !playback.with_grid && view.active && playback.clip == view.id;
         if (const TimelineLoop loop = TimelineLoop::of(*placed); loop.span > 0) {

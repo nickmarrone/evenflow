@@ -89,6 +89,16 @@ TEST_CASE("The same parts of a strip stand as a column and as a row", "[app][UI-
         CHECK(row.y >= column.mute.bottom());
     }
 
+    CHECK(column.arm.width == 0);
+    // With a round arm button after Mute and Solo.
+    const StripPlaces armed =
+        strip_as_column(86, strip_plan(height, rows.size()), rows.size(), true);
+    check_apart(armed, 86, height);
+    CHECK(armed.arm.width == armed.arm.height);
+    CHECK(armed.arm.x > armed.solo.right());
+    CHECK(armed.arm.right() == column.solo.right());
+    CHECK(armed.mute.width == armed.solo.width);
+
     // Beside a lane of the Timeline: as many as there is room for, all in one line.
     const StripPlaces row = strip_as_row(1400, 28, rows.size());
     REQUIRE(row.rows.size() == rows.size());

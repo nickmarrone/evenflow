@@ -8,6 +8,8 @@
 
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/recorder_disk.hpp>
+#include <evenflow/engine/spsc_queue.hpp>
+#include <evenflow/engine/waveform_overview.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -15,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 namespace evenflow::engine {
 
@@ -60,8 +63,16 @@ public:
         return finished_.load(std::memory_order_acquire);
     }
 
+    // The lowest and highest sample, over its channels, of the next
+    // WaveformOverview::frames_per_peak frames that were recorded, whatever the disk does. One
+    // thread, which looks more often than every few seconds, or some are silent.
+    [[nodiscard]] std::optional<Peak> take_peak() noexcept { return peaks_.try_pop(); }
+
 private:
     friend class SoundRecorder;
+
+    void add_to_peak(const float* left, const float* right, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
 
     std::filesystem::path file_;
     std::uint32_t channels_;
@@ -73,6 +84,10 @@ private:
     std::atomic<bool> finished_{false};
     // The audio thread's: what is being filled. There is one until it has ended.
     RecordedChunk* filling_ = nullptr;
+    Peak peak_{};
+    std::size_t peak_frames_ = 0;
+    std::uint32_t silent_peaks_ = 0; // that there was no room for
+    SpscQueue<Peak, 8192> peaks_;
     // The writer's.
     std::unique_ptr<RecorderFile> open_;
     bool head_is_old_ = false;
@@ -119,6 +134,11 @@ public:
     // spared (REC-31).
     [[nodiscard]] double seconds_left(const std::filesystem::path& folder,
                                       std::size_t channels) const;
+    // The same before there is a recorder.
+    [[nodiscard]] static double seconds_left(RecorderDisk& disk,
+                                             const std::filesystem::path& folder,
+                                             std::size_t channels, std::uint32_t sample_rate,
+                                             const RecorderLimits& limits = {});
 
     // ---- Audio thread, or another while that does not run ------------------------
     // Records so many frames more. Null is silence, and so is what is not a number (SIG-5).

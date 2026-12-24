@@ -62,6 +62,7 @@ add_library(evenflow_app_ui
     ui/src/timeline_editor.cpp
     ui/src/timeline_layout.cpp
     ui/src/lanes_model.cpp
+    ui/src/input_model.cpp
     ui/src/record_model.cpp
     ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp

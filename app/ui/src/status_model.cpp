@@ -22,6 +22,7 @@ bool about_the_project(engine::ProblemKind kind)
     case engine::ProblemKind::plugin_scan:
     case engine::ProblemKind::dropouts:
     case engine::ProblemKind::recording:
+    case engine::ProblemKind::recording_disk:
     case engine::ProblemKind::preferences:
         return false;
     case engine::ProblemKind::missing_media:
@@ -107,6 +108,8 @@ std::string StatusModel::describe(const engine::Problem& problem)
         return "The sound dropped out";
     case engine::ProblemKind::recording:
         return "A recording ended by itself";
+    case engine::ProblemKind::recording_disk:
+        return "There is little room on the disk for a recording";
     }
     return "Unknown problem";
 }

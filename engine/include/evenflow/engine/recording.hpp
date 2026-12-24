@@ -45,7 +45,8 @@ struct RecordedEvent {
         gap,          // the device lost some of what came in before this
         notes_begin,  // the notes the MIDI Track takes are recorded from here on
         notes_end,    // and from here on not any more
-        midi,         // what an armed MIDI Track took on that frame, whether it is recorded or not
+        midi,         // what a MIDI Track that is armed or heard took on that frame, whether it
+                      // is recorded or not
     };
     Kind kind = Kind::begins;
     Tick tick = 0;
@@ -61,6 +62,7 @@ struct RecordedEvent {
     // The frame of the device on which `tick` is rendered, counted from when the engine was
     // made. Not of what a track plays or a hand does.
     std::uint64_t frame = 0;
+    std::uint32_t lost = 0; // `gap`: about so many frames; 0 if that is not known
     std::uint32_t take = 0;
     std::uint64_t file_frame = 0;
     MidiMessage message{};
@@ -76,7 +78,15 @@ struct RecordedPart {
     Tick until = 0;
     std::vector<Anchor> anchors{}; // from its start, at tick 0, to its end
     Tempo tempo{};                 // at its start
-    std::vector<std::size_t> gaps{}; // in the file: where the device lost some (REC-32)
+    std::vector<RecordingGap> gaps{}; // where the device lost some (REC-32)
+};
+
+// What was recorded of the notes of a MIDI Track in one go up to now, in ticks from `from`.
+struct RecordedNotes {
+    TrackId track{};
+    Tick from = 0;
+    Tick until = 0;
+    std::vector<MidiNote> notes{};
 };
 
 // The clip as it is on a Timeline when it plays from `at` up to `until` and is at `place`, in the
@@ -100,6 +110,8 @@ public:
         notes_late_ = late;
         adds_notes_ = adds;
     }
+    // Those that are recorded, if it is `now`. A key held since before is there from the start.
+    [[nodiscard]] std::vector<RecordedNotes> notes_so_far(Tick now) const;
     // A key pressed this long before the start was meant for it (REC-20), in seconds.
     static constexpr double early_note = 0.1;
 
@@ -184,6 +196,7 @@ private:
             Tick tick = 0;
             std::uint64_t frame = 0;
             Tempo tempo{};
+            std::uint32_t lost = 0;
         };
         std::vector<Mark> marks{};
         std::vector<Mark> gaps{};

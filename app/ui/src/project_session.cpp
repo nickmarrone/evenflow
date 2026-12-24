@@ -302,6 +302,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
     // The models and the history refer to the Project: gone before it is
     // replaced. The history starts empty (PRJ-31).
+    inputs_.reset();
     mixer_.reset();
     grid_.reset();
     const bool adds_notes = recorder_ != nullptr && recorder_->adds_notes();
@@ -334,6 +335,7 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     grid_->set_reference_media_in_place(reference_media_in_place_);
     grid_->set_selects_next_scene(selects_next_scene_);
     mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
+    inputs_ = std::make_unique<InputModel>(*editor_, engine_, *mixer_, *recorder_);
 }
 
 std::optional<engine::PluginParameterDestination> ProjectSession::touched() const

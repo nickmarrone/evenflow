@@ -4,6 +4,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_editor.hpp>
+#include <evenflow/app/input_model.hpp>
 #include <evenflow/app/record_model.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
@@ -70,6 +71,8 @@ public:
     // Record (REC-1). Replaced with the Project.
     [[nodiscard]] RecordModel& recorder() noexcept { return *recorder_; }
     [[nodiscard]] const RecordModel& recorder() const noexcept { return *recorder_; }
+    // What comes in, and what is armed.
+    [[nodiscard]] InputModel& inputs() noexcept { return *inputs_; }
     // Lock (UI-110), which stays as it is when another Project comes.
     [[nodiscard]] EditLock& edit_lock() noexcept { return edit_lock_; }
 
@@ -247,6 +250,7 @@ private:
     std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
+    std::unique_ptr<InputModel> inputs_; // after the mixer and the recorder
     bool untitled_ = true;
     std::optional<engine::Autosaver::Time> saved_at_;
     // The Project was restored from its recovery copy and not saved since: its

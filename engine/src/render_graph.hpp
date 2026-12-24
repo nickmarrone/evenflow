@@ -364,6 +364,8 @@ struct TrackBlock {
     bool input_heard = true;
     // Whether its Timeline's clips rest since it is recorded there (REC-15).
     bool clips_rest = false;
+    // Whether the notes that come in on a MIDI Track are heard.
+    bool hears_notes = false;
     // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
     bool notes_recorded = false;
     // Where what other tracks bring it is to go too, before its monitor and by itself, if it
