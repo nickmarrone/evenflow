@@ -609,6 +609,19 @@ public:
     {
         adds_notes_.store(adds, std::memory_order_relaxed);
     }
+    [[nodiscard]] bool adds_notes() const noexcept
+    {
+        return adds_notes_.load(std::memory_order_relaxed);
+    }
+    // How many bars are counted in when the transport starts from standing while recording waits
+    // and a track is armed (REC-19): 0 for none.
+    void set_count_in(int bars) noexcept { count_in_.store(bars, std::memory_order_relaxed); }
+    // Whether only what lies inside the loop range is recorded, whether that is on or not
+    // (REC-21). Recording waits before it and after it, and goes on where the transport comes
+    // back into it.
+    void set_punches(bool on) noexcept { punches_.store(on, std::memory_order_relaxed); }
+    // What came in for so long before the range is recorded too, and lies before the clip.
+    static constexpr int seconds_ahead = 10;
     // How many frames after what it was played to was rendered a note comes in from a MIDI
     // input, with a device whose outputs are so late: it comes one buffer after it arrived
     // (SYNC-6).
@@ -796,6 +809,13 @@ private:
     void process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     // Whether the transport can go where it is to go.
     [[nodiscard]] bool jump_is_ready() noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] bool any_armed() const noexcept EVENFLOW_REALTIME;
+    // The range that alone is recorded, if there is one.
+    [[nodiscard]] const LoopRange* punch_range() const noexcept EVENFLOW_REALTIME;
+    // Where in the block another part of it begins: the song's (Transport::next_change()), or an
+    // end of the range that is recorded.
+    [[nodiscard]] std::optional<Tick> next_change(const TransportBlock& block) const noexcept
+        EVENFLOW_REALTIME;
     // A stop or a return to the Timeline while the transport is stopped.
     void apply_standing(const ClipCommand& command) noexcept EVENFLOW_REALTIME;
     void prepare_place(const TransportBlock& transport) noexcept EVENFLOW_REALTIME;
@@ -816,9 +836,16 @@ private:
     void post_problem(const Problem& problem) noexcept EVENFLOW_REALTIME;
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
-    // What the armed MIDI Tracks take, once their notes are played.
+    // What the MIDI Tracks take that are armed or heard, once their notes are played.
     void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
+    // Before it is recorded: whether what comes in goes into the files already.
+    void come_nearer(bool nears) noexcept EVENFLOW_REALTIME;
+    // Whether the song goes on at another speed from here on, as far as that is to be told.
+    [[nodiscard]] bool goes_otherwise(const TransportBlock& block, bool anew) noexcept
+        EVENFLOW_REALTIME;
+    // On which frames it is on its beats, and `here`.
+    void tell_places(const TransportBlock& block, bool here) noexcept EVENFLOW_REALTIME;
     // They take in what was played up to that frame, and are over.
     void leave_sounds(std::uint64_t frame) noexcept EVENFLOW_REALTIME;
     // The device's frame on which a tick of the block, or its end, is rendered.
@@ -888,6 +915,8 @@ private:
     std::vector<TrackOutput> track_outputs_;
     std::map<TrackId, std::size_t> output_latencies_; // of those
     std::optional<Tick> stop_at_;
+    std::atomic<int> count_in_{0};
+    std::atomic<bool> punches_{false};
     // Which recording is wanted, or 0 for none.
     std::atomic<std::uint32_t> record_requested_{0};
     std::uint32_t recordings_ = 0; // UI thread: how many there were
@@ -898,12 +927,22 @@ private:
     std::optional<Tick> records_from_{};
     std::uint32_t records_for_ = 0; // which recording that is
     bool recorded_all_ = true;      // the queue had room so far
+    bool outside_ = false;          // the range, after it was recorded there
+    bool records_round_ = false; // the loop range counts for this recording (REC-22)
+    std::optional<Tick> went_round_; // from there, just before this part of the block
+    // The tick after the last one played on the way to the range, and from which frame on what
+    // comes in counts already, also in a count-in.
+    std::optional<Tick> nears_from_{};
+    std::optional<std::uint64_t> ahead_from_{};
     std::uint64_t records_from_frame_ = 0; // on which that tick is
     // The device's frames since the engine was made, before this block, and before the part of
     // it that is rendered.
     std::uint64_t device_frame_ = 0;
     std::uint32_t part_from_ = 0;
     bool device_lost_some_ = false; // before this block (REC-32)
+    std::uint32_t device_lost_ = 0; // about how many frames, as the clock has it
+    std::int64_t block_began_ = 0;
+    std::uint32_t frames_before_ = 0; // of the block before
     std::uint64_t seen_xruns_ = 0;
     // What the places of the song lie by (RecordedEvent::Kind::passes): the last tempo, as ticks
     // a frame, whether it was the same in the part before.

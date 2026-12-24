@@ -34,41 +34,64 @@ private:
     }
 };
 
-// Record (UI-130): its sign alone while it is off, with a word and a dashed outline while it waits
-// for the transport, and with a word on red while it records. The word is beside the sign, or
-// under it where the button is narrow.
+// Record (UI-130, UI-143): its sign alone while it is off, with a word and a dashed outline while
+// it waits for the transport or the loop range, or while it is counted in, and with words on red while it records: how many tracks' inputs, or
+// that it is what the Grid plays. The button for its menu stands beside it.
 class RecordButton final : public juce::Button {
 public:
-    enum class State : std::uint8_t { off, waits, records };
-    static constexpr int narrow = 50;
-    static constexpr int wide = 104; // with a word beside the sign
+    enum class State : std::uint8_t { off, waits, counts, records };
+    static constexpr int without_words = 40;
+    static constexpr int with_words = 98;
 
     explicit RecordButton(const juce::String& name) : juce::Button(name)
     {
-        setTooltip(tip(state_));
+        setTooltip(tip());
     }
 
-    void show(State state)
+    // With so many tracks armed, or recorded, bars of the count-in left, and Punch on or off.
+    void show(State state, std::size_t tracks, int bars, bool punches)
     {
-        if (state != state_) {
+        if (state != state_ || tracks != tracks_ || bars != bars_ || punches != punches_) {
             state_ = state;
+            tracks_ = tracks;
+            bars_ = bars;
+            punches_ = punches;
             setToggleState(state != State::off, juce::dontSendNotification);
-            setTooltip(tip(state));
+            setTooltip(tip());
             repaint();
         }
     }
     [[nodiscard]] State state() const noexcept { return state_; }
 
 private:
-    [[nodiscard]] static const char* tip(State state)
+    [[nodiscard]] juce::String tip() const
     {
-        return state == State::waits     ? "Waits for the transport to run; click to switch it off"
-               : state == State::records ? "Records what the Grid plays; click to end the recording"
-                                         : "Records what the Grid plays into the Timeline";
+        const juce::String what = tracks_ > 0 ? "what comes in on the armed tracks"
+                                              : "what the Grid plays";
+        const juce::String where = punches_ ? " inside the loop range" : "";
+        return state_ == State::waits
+                   ? juce::String(punches_ ? "Waits for the transport to come into the loop range"
+                                           : "Waits for the transport to run")
+                         + "; click to switch it off"
+               : state_ == State::counts
+                   ? "Counted in: " + juce::String(bars_)
+                         + (bars_ == 1 ? " bar is" : " bars are") + " left. Stop ends it"
+               : state_ == State::records
+                   ? "Records " + what + where + "; click to end the recording"
+                   : "Records " + what + where + " into the Timeline";
     }
-    [[nodiscard]] juce::String word() const
+    [[nodiscard]] juce::StringArray words() const
     {
-        return state_ == State::waits ? "Waiting" : state_ == State::records ? "Records" : "";
+        if (state_ == State::waits) {
+            return {"Waiting"};
+        }
+        if (state_ == State::counts) {
+            return {"Count-in", juce::String(bars_)};
+        }
+        if (tracks_ == 0) {
+            return {"Performance"};
+        }
+        return {"Recording", juce::String(tracks_) + (tracks_ == 1 ? " track" : " tracks")};
     }
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
@@ -78,34 +101,71 @@ private:
             style.fill = look::stop_all;
             style.outline = look::ink;
             style.line_width = 1.5F;
-        } else if (state_ == State::waits) {
+        } else if (state_ != State::off) {
             style.fill.reset();
             style.outline = look::ink;
             style.line_width = 1.5F;
             style.dashed = true;
         }
         parts::paint_shape(g, area, style);
-        const juce::String words = word();
-        const bool beside = getWidth() > narrow;
-        const float size = words.isEmpty() || beside ? 18.0F : 14.0F;
+        const bool off = state_ == State::off;
         const juce::Point<float> centre =
-            words.isEmpty() ? area.getCentre()
-            : beside        ? juce::Point<float>(20.0F, area.getCentreY())
-                            : juce::Point<float>(area.getCentreX(), 11.0F);
-        g.setColour(parts::to_juce(state_ == State::off && (over || down) ? look::live : look::ink));
-        g.drawEllipse(juce::Rectangle<float>(size, size).withCentre(centre), 2.0F);
-        g.fillEllipse(juce::Rectangle<float>(size * 0.45F, size * 0.45F).withCentre(centre));
-        g.setFont(parts::font(beside ? look::usual_text : look::smallest_text, parts::Weight::bold));
-        if (beside) {
-            g.drawText(words, getLocalBounds().withTrimmedLeft(36), juce::Justification::centredLeft,
-                       false);
+            off ? area.getCentre() : juce::Point<float>(19.0F, area.getCentreY());
+        const auto disc = [&](float size) {
+            return juce::Rectangle<float>(size, size).withCentre(centre);
+        };
+        g.setColour(parts::to_juce(off && (over || down) ? look::live : look::ink));
+        if (state_ == State::records) {
+            g.fillEllipse(disc(16.0F));
         } else {
-            g.drawText(words, getLocalBounds().withTrimmedTop(19), juce::Justification::centred,
-                       false);
+            g.drawEllipse(disc(18.0F), 2.0F);
+            g.fillEllipse(disc(8.0F));
+        }
+        if (!off) {
+            g.setFont(parts::font(tracks_ == 0 && state_ == State::records ? look::smallest_text
+                                                                          : look::usual_text,
+                                  parts::Weight::bold));
+            g.drawFittedText(words().joinIntoString("\n"),
+                             getLocalBounds().withTrimmedLeft(34).withTrimmedRight(2),
+                             juce::Justification::centredLeft, 2, 1.0F);
         }
     }
 
     State state_ = State::off;
+    int bars_ = 0;
+    bool punches_ = false;
+    std::size_t tracks_ = 0;
+};
+
+// Opens the menu of Record; light while that is open.
+class RecordMenuButton final : public juce::Button {
+public:
+    static constexpr int width = 24;
+    RecordMenuButton() : juce::Button("Record settings")
+    {
+        getProperties().set("opens", "Record settings");
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        const bool on = getToggleState();
+        auto style = look::button(false);
+        if (on) {
+            style.fill = look::ink;
+        }
+        parts::paint_shape(g, area, style);
+        const auto centre = area.getCentre();
+        juce::Path arrow;
+        arrow.startNewSubPath(centre.translated(-4.0F, -2.0F));
+        arrow.lineTo(centre.translated(0.0F, 2.5F));
+        arrow.lineTo(centre.translated(4.0F, -2.0F));
+        g.setColour(parts::to_juce(on             ? look::ink_on_light
+                                   : over || down ? look::live
+                                                  : look::ink));
+        g.strokePath(arrow, juce::PathStrokeType(2.0F));
+    }
 };
 
 class StopButton final : public juce::Button {
@@ -179,14 +239,17 @@ private:
         const auto area = getLocalBounds().toFloat();
         paint_switch(g, area, on);
         const auto jack = juce::Rectangle<float>(16.0F, 16.0F).withCentre({16.0F, area.getCentreY()});
+        const bool roomy = area.getWidth() > 40.0F; // for its name
         g.setColour(parts::to_juce(on ? look::edge : look::nickel));
         g.fillEllipse(jack);
         g.setColour(parts::to_juce(look::well));
         g.fillEllipse(jack.reduced(4.0F));
         g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
-        g.setFont(parts::font());
-        g.drawText(getButtonText(), area.withTrimmedLeft(29.0F), juce::Justification::centredLeft,
-                   false);
+        if (roomy) {
+            g.setFont(parts::font());
+            g.drawText(getButtonText(), area.withTrimmedLeft(29.0F),
+                       juce::Justification::centredLeft, false);
+        }
     }
 };
 
@@ -214,9 +277,11 @@ private:
             shackle.lineTo(20.0F, y);
         }
         g.strokePath(shackle, juce::PathStrokeType(2.0F));
-        g.setFont(parts::font());
-        g.drawText(getButtonText(), area.withTrimmedLeft(28.0F), juce::Justification::centredLeft,
-                   false);
+        if (area.getWidth() > 40.0F) { // there is room for its name
+            g.setFont(parts::font());
+            g.drawText(getButtonText(), area.withTrimmedLeft(28.0F),
+                       juce::Justification::centredLeft, false);
+        }
     }
 };
 

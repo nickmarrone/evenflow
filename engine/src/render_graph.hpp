@@ -283,6 +283,8 @@ struct TrackPlaying {
     NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
+    // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
+    bool notes_recorded = false;
     // Where its sound went until the last edit that gave it another output, and how
     // much of it has moved since: 0 to 1. Settled at any other time.
     WayOut former_output;
@@ -364,8 +366,8 @@ struct TrackBlock {
     bool input_heard = true;
     // Whether its Timeline's clips rest since it is recorded there (REC-15).
     bool clips_rest = false;
-    // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
-    bool notes_recorded = false;
+    // Whether the notes that come in on a MIDI Track are heard.
+    bool hears_notes = false;
     // Where what other tracks bring it is to go too, before its monitor and by itself, if it
     // is recorded (TRK-39): null otherwise. As long as what is left of the device's block.
     std::array<float*, 2> brought{};
@@ -463,6 +465,9 @@ struct TrackNode {
     // Its stage in this graph alone, for which the followers' wait points were worked
     // out (DestinationValues::schedule()).
     std::size_t own_stage = 0;
+    // Whether other tracks go into it, in this graph alone. `place` is the audio thread's once
+    // the graph plays; this stays, so any thread may ask.
+    bool takes_tracks = false;
 
     // An edit took the Instrument away, or the track while its sound was held
     // back, so this graph, being replaced, fades the track out (RT-2).
@@ -775,7 +780,9 @@ public:
         return project_quantization_;
     }
     // Null if there is no such Scene.
-    // The loop range, if it is on.
+    // The loop range, on or off, for Punch (REC-21).
+    [[nodiscard]] const LoopRange& range() const noexcept { return range_; }
+    // The same, if it is on.
     [[nodiscard]] const std::optional<LoopRange>& loop() const noexcept { return loop_; }
     // The song's tempos and time signatures (TMP-1, TMP-8).
     [[nodiscard]] const TempoMap& song() const noexcept { return song_; }
@@ -1165,6 +1172,8 @@ private:
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.
     void set_uses();
+    // Sets TrackNode::takes_tracks.
+    void note_taken_tracks();
     // Puts the tracks that the `followers`, each with the track it is on if any, move
     // after those they listen to, and gives them their wait points (FOL-7).
     void wire_followers(
@@ -1177,6 +1186,7 @@ private:
     std::vector<TrackInstrument> instruments_;
     MainNode main_;
     std::vector<SceneNode> scenes_;
+    LoopRange range_;
     std::optional<LoopRange> loop_;
     TempoMap song_;
     std::vector<CvLine> cv_lines_;

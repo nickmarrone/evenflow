@@ -12,11 +12,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | Not built yet: #496 |
 | IO-7 | `engine/hardware_input_test.cpp` |
-| IO-8 | `engine/input_meters_test.cpp`. Not built yet in the window: #483, #498 |
+| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-35 | `engine/live_midi_input_test.cpp` |
 | TRK-36 | `engine/hardware_input_test.cpp` |
-| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
+| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | TRK-38 | `engine/hardware_input_test.cpp` |
 | TRK-39 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
@@ -35,7 +35,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | REC-10 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
-| REC-11 | Not built yet: #486 |
+| REC-11 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-12 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | REC-13 | Not built yet: #494 |
 | REC-14 | `app/record_sound_test.cpp`, `engine/stretch_test.cpp` |
@@ -43,10 +43,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-16 | `app/record_sound_test.cpp` |
 | REC-17 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-18 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
-| REC-19 | Not built yet: #485 |
-| REC-20 | `app/record_notes_test.cpp`. Not built yet: Count-in, #485 |
-| REC-21 | Not built yet: #485 |
-| REC-22 | Not built yet: #487 |
+| REC-19 | `app/count_in_test.cpp`, `ui/recording_test.cpp` |
+| REC-20 | `app/count_in_test.cpp`, `app/record_notes_test.cpp` |
+| REC-21 | `app/count_in_test.cpp`, `app/record_notes_test.cpp`, `ui/recording_test.cpp`, `app/loop_takes_test.cpp` |
+| REC-22 | `app/loop_takes_test.cpp` |
 | GRID-72 | Not built yet: #489 |
 | GRID-73 | Not built yet: #489 |
 | GRID-74 | Not built yet: #489 |
@@ -56,20 +56,20 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-78 | Not built yet: #489 |
 | GRID-79 | Not built yet: #489 |
 | REC-23 | `app/record_notes_test.cpp` |
-| REC-24 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
-| REC-25 | `app/record_notes_test.cpp`. Not built yet: its switch, #483, and the passes of a loop, #487 |
+| REC-24 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
+| REC-25 | `app/record_notes_test.cpp`, `app/loop_takes_test.cpp` |
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
 | REC-26 | `engine/sound_recorder_test.cpp`; `app/record_sound_test.cpp` |
 | REC-27 | `app/record_sound_test.cpp` |
-| REC-28 | Not built yet: #484 |
+| REC-28 | `app/recording_survives_test.cpp`; `app/recording_killed_test.cpp`; `ui/recording_test.cpp` |
 | REC-29 | `engine/sound_recorder_test.cpp`; the `rtsan` job |
-| REC-30 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
-| REC-31 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
-| REC-32 | `app/record_sound_test.cpp`. Not built yet: the mark as it is drawn, #483 |
+| REC-30 | `engine/sound_recorder_test.cpp`; what the status bar says by UI-146 |
+| REC-31 | `engine/sound_recorder_test.cpp`; `app/input_model_test.cpp` |
+| REC-32 | `app/record_sound_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | REC-33 | `app/record_sound_test.cpp` |
-| REC-34 | Not built yet: #484 |
+| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp`. Not built yet: controllers, #491 |
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
@@ -80,18 +80,18 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TAKE-1 | Not built yet: #486 |
-| TAKE-2 | Not built yet: #486 |
-| TAKE-3 | Not built yet: #487 |
-| TAKE-4 | Not built yet: #486 |
-| TAKE-5 | Not built yet: #486 |
-| TAKE-6 | Not built yet: #486 |
-| TAKE-7 | Not built yet: #488 |
-| TAKE-8 | Not built yet: #488 |
-| TAKE-9 | Not built yet: #486 |
-| TAKE-10 | Not built yet: #488 |
-| TAKE-11 | Not built yet: #486 |
-| TAKE-12 | Not built yet: #486 |
+| TAKE-1 | `engine/takes_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
+| TAKE-2 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
+| TAKE-3 | `app/loop_takes_test.cpp` |
+| TAKE-4 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp`, `app/record_sound_test.cpp` |
+| TAKE-5 | `engine/takes_test.cpp`, `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| TAKE-6 | `engine/takes_test.cpp` |
+| TAKE-7 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| TAKE-8 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| TAKE-9 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
+| TAKE-10 | `engine/takes_test.cpp`, `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| TAKE-11 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
+| TAKE-12 | `engine/takes_test.cpp` |
 
 ## Playing from the disk
 
@@ -174,9 +174,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-48 | Not built yet: #514 |
-| PRJ-49 | Not built yet: #486 |
-| PRJ-50 | Not built yet: #484 |
+| PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
+| PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
+| PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | Not built yet: #496 |
 | PRJ-52 | Not built yet: #497 |
 | PRJ-53 | Not built yet: #497 |
@@ -191,15 +191,15 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| UI-140 | Not built yet: #483 |
-| UI-141 | Not built yet: #483 |
-| UI-142 | Not built yet: #483 |
-| UI-143 | Not built yet: #483 |
-| UI-144 | Not built yet: #483 |
+| UI-140 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
+| UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
+| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
+| UI-143 | `ui/recording_test.cpp` |
+| UI-144 | `app/input_model_test.cpp`; `ui/recording_test.cpp`. Not built yet: the Slot, #489 |
 | UI-145 | Not built yet: #493 |
-| UI-146 | Not built yet: #483 |
-| UI-147 | Not built yet: #488 |
-| UI-148 | Not built yet: #488 |
+| UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
+| UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
+| UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | Not built yet: #501 |
 | UI-150 | Not built yet: #492 |
 | UI-151 | Not built yet: #505 |
@@ -270,7 +270,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
-| TEST-20 | Not built yet: #484 |
+| TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
 | TEST-21 | Not built yet: #499 |
 | TEST-22 | Not built yet: #508 |
 | TEST-23 | Not built yet: #512 |
@@ -278,8 +278,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TEST-25 | Not built yet: #502 |
 | 44 | Not built yet: #514 |
 | 45 | Not built yet: #514 |
-| 46 | Not built yet: #514 |
-| 47 | Not built yet: #514 |
+| 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |
+| 47 | `app/count_in_test.cpp` |
 | 48 | Not built yet: #514 |
 | 49 | Not built yet: #514 |
 | 50 | Not built yet: #514 |

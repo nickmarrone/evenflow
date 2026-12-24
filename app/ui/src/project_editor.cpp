@@ -14,7 +14,7 @@ ProjectEditor::ProjectEditor(engine::Project& project, engine::Engine& engine, C
     : project_(project),
       engine_(engine),
       history_(project),
-      hand_over_([this] { engine_.update(project_); },
+      hand_over_([this] { update_engine(); },
                  clock ? clock : Clock([] { return std::chrono::steady_clock::now(); })),
       lock_(lock),
       clock_(clock ? std::move(clock) : Clock([] { return std::chrono::steady_clock::now(); }))
@@ -47,6 +47,20 @@ std::string ProjectEditor::commit(EditName name, const std::function<std::string
         }
         throw;
     }
+}
+
+void ProjectEditor::update_engine()
+{
+    std::optional<engine::Project> other;
+    for (const auto& [whose, heard] : heard_) {
+        if (heard.differs()) {
+            if (!other) {
+                other.emplace(project_);
+            }
+            heard.change(*other);
+        }
+    }
+    engine_.update(other ? *other : project_);
 }
 
 void ProjectEditor::follow_scenes()

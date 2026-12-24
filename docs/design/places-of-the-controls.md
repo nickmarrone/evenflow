@@ -340,6 +340,19 @@ Every control of [the window's file](../spec/m3/09-window.md). The drawings are 
 | *Export...* | *File* menu; a window of its own. [timeline 9] |
 | Split, Consolidate, Cut, Copy, Paste, Duplicate, Delete, the loop range to the selection | *Edit* menu, and the right-click menu of a clip or a time selection |
 
+## What recording adds
+
+| Control | Place |
+| --- | --- |
+| *Arm* | A round button beside Mute and Solo, in the head of a row and in a strip. [recording 1], [recording 4] |
+| The level of an input | Beside *Arm* in a row, beside the meter in a strip. [recording 1], [recording 4] |
+| The menu of *Record*: *Count-in*, *Punch*, *Add notes*, *Disarm all* | The arrow beside *Record*. [recording 2] |
+| The length of what is recorded | On the red head of the clip that grows. [recording 1] |
+| How long the disk has room | Status bar, before *Clock out*. [recording 1] |
+| *Dismiss Dropout Marks* | *Edit > Clips and Time* |
+| *Restore the unsaved Project?*, *Delete the recordings?* | Dialogs, at the start and when a Project never saved is given up |
+| *Put on new tracks*, *Leave them* | The list of problems, at the recordings found after a crash |
+
 [timeline 1]: timeline-1-build-1440x800.png
 [timeline 2]: timeline-2-perform-1440x800.png
 [timeline 4]: timeline-4-lanes-1440x800.png
@@ -349,3 +362,6 @@ Every control of [the window's file](../spec/m3/09-window.md). The drawings are 
 [timeline 8]: timeline-8-clip-automation-1440x800.png
 [timeline 9]: timeline-9-export.png
 [timeline 10]: timeline-10-every-state.png
+[recording 1]: recording-1-timeline-1440x800.png
+[recording 2]: recording-2-record-menu-1440x800.png
+[recording 4]: recording-4-grid-1440x800.png

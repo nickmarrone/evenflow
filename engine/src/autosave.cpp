@@ -88,7 +88,9 @@ void Autosaver::watch(fs::path folder, std::string saved_document, Time now,
     last_revision_ = revision;
     last_document_ = std::move(saved_document);
     states_held_.clear();
+    copied_ = false;
     next_ = now + interval_;
+    next_while_recording_ = now;
     clear_error();
 }
 
@@ -105,6 +107,7 @@ void Autosaver::saved(std::string saved_document, Time now, std::uint64_t revisi
     last_revision_ = revision;
     last_document_ = std::move(saved_document);
     states_held_.clear();
+    copied_ = false;
     next_ = now + interval_;
     // Everything is in the saved document, so a failed recovery copy no
     // longer matters; one still being written tells by itself if it fails.
@@ -118,6 +121,7 @@ void Autosaver::saved(std::string saved_document, Time now, std::uint64_t revisi
 void Autosaver::given_up(Time now)
 {
     states_held_.clear();
+    copied_ = false;
     next_ = now + interval_;
     clear_error();
     if (folder_) {
@@ -140,6 +144,7 @@ bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& 
         return false;
     }
     failed_ = false;
+    copied_ = true;
     last_document_ = document;
     last_revision_ = revision;
     // The plugins' state is asked for here, where the Sandbox may be spoken
@@ -185,6 +190,35 @@ bool Autosaver::poll(const Project& project, Time now, const PluginStateSource& 
         }
     });
     return true;
+}
+
+void Autosaver::copy_while_recording(std::unique_ptr<const Project> so_far,
+                                     std::vector<ListedRecording> recordings, Time now)
+{
+    if (!folder_) {
+        return;
+    }
+    next_while_recording_ = now + recording_copy_interval;
+    last_document_.clear(); // whatever poll() has next is another one
+    copied_ = true;
+    *writes_recording_ = true;
+    worker_.post([this, folder = *folder_, so_far = std::shared_ptr(std::move(so_far)),
+                  recordings = std::move(recordings), writes = writes_recording_] {
+        try {
+            // The list first: with it the files are found, whatever comes of the copy.
+            write_recording_list(folder, recordings);
+            const fs::path path = autosave_document_path(folder);
+            make_folders_durably(path.parent_path());
+            write_file_durably(path, project_document(*so_far));
+            const std::scoped_lock lock(error_mutex_);
+            error_.reset();
+        } catch (const std::exception& e) {
+            const std::scoped_lock lock(error_mutex_);
+            error_ = e.what();
+            failed_ = true;
+        }
+        *writes = false;
+    });
 }
 
 void Autosaver::wait_idle()

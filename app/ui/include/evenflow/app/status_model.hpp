@@ -115,7 +115,15 @@ public:
     [[nodiscard]] std::vector<Entry> worst_first() const;
 
     // What the user can do about a problem from the list (UI-58), beside dismissing it.
-    enum class Action : std::uint8_t { reload, search_folder, link_file, settings, reset };
+    enum class Action : std::uint8_t {
+        reload,
+        search_folder,
+        link_file,
+        settings,
+        reset,
+        place_recordings, // those found (PRJ-50)
+        leave_recordings,
+    };
     [[nodiscard]] static std::vector<Action> actions_for(const Entry& entry);
 
     // A problem's message in two parts: what happened, and what that means.

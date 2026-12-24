@@ -198,30 +198,8 @@ void Recording::close_all(Tick at)
     }
 }
 
-void Recording::open_sounds(TrackId track, Tick at)
+void Recording::mark(std::vector<Stretch::Mark>& marks, const RecordedEvent& event)
 {
-    for (const Sound& sound : sounds_) {
-        if (sound.track == track && !sound.ended) {
-            sound_spans_.push_back(
-                {.stretch = stretches_.size() - 1, .take = sound.take, .from = at});
-        }
-    }
-}
-
-void Recording::close_sounds(TrackId track, Tick at)
-{
-    for (SoundSpan& span : sound_spans_) {
-        if (!span.until && std::ranges::any_of(sounds_, [&](const Sound& sound) {
-                return sound.take == span.take && sound.track == track;
-            })) {
-            span.until = at;
-        }
-    }
-}
-
-void Recording::mark(Stretch& stretch, const RecordedEvent& event)
-{
-    std::vector<Stretch::Mark>& marks = stretch.marks;
     const Stretch::Mark here{.tick = event.tick,
                              .frame = event.frame,
                              .tempo = event.tempo.value_or(marks.empty() ? Tempo{}
@@ -240,12 +218,23 @@ double Recording::frame_at(const Stretch& stretch, Tick tick, std::uint32_t samp
         next == stretch.marks.begin() ? stretch.marks.front() : *std::prev(next);
     const double frame = static_cast<double>(before.frame);
     const double on = static_cast<double>(tick - before.tick);
-    if (next == stretch.marks.end()) {
+    if (next == stretch.marks.end() || next == stretch.marks.begin()) {
         return frame + std::round(on * frames_per_tick(sample_rate, before.tempo));
     }
     return frame
            + on * static_cast<double>(next->frame - before.frame)
                  / static_cast<double>(std::max<Tick>(next->tick - before.tick, 1));
+}
+
+std::size_t Recording::first_of(const Sound& sound) const
+{
+    return static_cast<std::size_t>(
+        std::ranges::find(sound_spans_, sound.take, &SoundSpan::take) - sound_spans_.begin());
+}
+
+bool Recording::has_sound(std::uint32_t take) const noexcept
+{
+    return std::ranges::find(sounds_, take, &Sound::take) != sounds_.end();
 }
 
 std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t late,
@@ -257,7 +246,8 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
     if (sound == sounds_.end()) {
         return parts;
     }
-    for (const SoundSpan& span : sound_spans_) {
+    for (std::size_t each = 0; each < sound_spans_.size(); ++each) {
+        const SoundSpan& span = sound_spans_[each];
         if (span.take != take) {
             continue;
         }
@@ -282,11 +272,20 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
         if (until <= span.from || sample(until) <= sample(span.from)) {
             continue;
         }
-        RecordedPart part{.track = sound->track, .from = span.from, .until = until};
+        RecordedPart part{.track = sound->track,
+                          .from = span.from,
+                          .until = until,
+                          .frame = sample(span.from),
+                          .beside = span.beside,
+                          .broken_off = stretch.broken_off()};
         std::vector<Tick> ticks{span.from};
+        std::vector<Tick> ahead;
+        bool steady = true; // before it
         for (const Stretch::Mark& mark : stretch.marks) {
             if (mark.tick <= span.from) {
+                steady = steady && (ahead.empty() || mark.tempo == part.tempo);
                 part.tempo = mark.tempo;
+                ahead.push_back(mark.tick);
             } else if (mark.tick < until) {
                 ticks.push_back(mark.tick);
             }
@@ -294,39 +293,61 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
         ticks.push_back(until);
         // An Anchor only where the song did not go on as it had: each place is known to within
         // a frame, so the speeds that fit all since the last one lie between two.
+        if (sound->ahead && each == first_of(*sound)) {
+            part.before = std::max<Tick>(
+                static_cast<Tick>(std::floor(
+                    static_cast<double>(span.from)
+                    - tick_at(stretch,
+                              static_cast<double>(sound->file_frame) - static_cast<double>(late),
+                              sample_rate))),
+                0);
+        }
         const auto add = [&](Tick tick) {
-            const Anchor anchor{.sample = sample(tick), .tick = tick - span.from};
+            const Anchor anchor{.sample = sample(tick), .tick = tick - span.from + part.before};
             if (part.anchors.empty() || anchor.sample > part.anchors.back().sample) {
                 part.anchors.push_back(anchor);
             }
         };
-        add(span.from);
-        std::size_t last = 0;
-        double slowest = 0.0;
-        double fastest = std::numeric_limits<double>::infinity();
-        for (std::size_t n = 1; n < ticks.size(); ++n) {
-            const double begun = in_file(ticks[last]);
-            const auto on = static_cast<double>(ticks[n] - ticks[last]);
-            const double speed = (in_file(ticks[n]) - begun) / on;
-            if (speed < slowest || speed > fastest) {
-                add(ticks[n - 1]);
-                last = n - 1;
-                slowest = 0.0;
-                fastest = std::numeric_limits<double>::infinity();
+        const auto follow = [&](const std::vector<Tick>& places) {
+            add(places.front());
+            std::size_t last = 0;
+            double slowest = 0.0;
+            double fastest = std::numeric_limits<double>::infinity();
+            for (std::size_t n = 1; n < places.size(); ++n) {
+                const double begun = in_file(places[last]);
+                const auto on = static_cast<double>(places[n] - places[last]);
+                const double speed = (in_file(places[n]) - begun) / on;
+                if (speed < slowest || speed > fastest) {
+                    add(places[n - 1]);
+                    last = n - 1;
+                    slowest = 0.0;
+                    fastest = std::numeric_limits<double>::infinity();
+                }
+                const double from = in_file(places[last]);
+                const auto by = static_cast<double>(places[n] - places[last]);
+                slowest = std::max(slowest, (in_file(places[n]) - from - 1.0) / by);
+                fastest = std::min(fastest, (in_file(places[n]) - from + 1.0) / by);
             }
-            const double from = in_file(ticks[last]);
-            const auto by = static_cast<double>(ticks[n] - ticks[last]);
-            slowest = std::max(slowest, (in_file(ticks[n]) - from - 1.0) / by);
-            fastest = std::min(fastest, (in_file(ticks[n]) - from + 1.0) / by);
+            // The end is where it is, whatever came just before it.
+            if (part.anchors.size() > 1 && part.anchors.back().sample >= sample(places.back())) {
+                part.anchors.pop_back();
+            }
+            add(places.back());
+        };
+        if (part.before > 0 && !steady) {
+            // At one tempo, that before the first Anchor goes on as it is.
+            std::erase_if(ahead, [&](Tick tick) { return tick <= span.from - part.before; });
+            ahead.insert(ahead.begin(), span.from - part.before);
+            if (ahead.back() != span.from) {
+                ahead.push_back(span.from);
+            }
+            follow(ahead);
         }
-        // The end is where it is, whatever came just before it.
-        if (part.anchors.size() > 1 && part.anchors.back().sample >= sample(until)) {
-            part.anchors.pop_back();
-        }
-        add(until);
+        follow(ticks);
         for (const Stretch::Mark& gap : stretch.gaps) {
             if (gap.tick >= span.from && gap.tick < until && gap.frame >= sound->file_frame) {
-                part.gaps.push_back(static_cast<std::size_t>(gap.frame - sound->file_frame));
+                part.gaps.push_back({.frame = static_cast<std::size_t>(gap.frame - sound->file_frame),
+                                     .lost = gap.lost});
             }
         }
         parts.push_back(std::move(part));
@@ -334,10 +355,11 @@ std::vector<RecordedPart> Recording::parts_of(std::uint32_t take, std::uint64_t 
     return parts;
 }
 
-void Recording::open_notes(TrackId track, Tick at, bool first)
+void Recording::open_notes(TrackId track, Tick at, bool first, bool beside)
 {
     note_spans_.push_back(
-        {.stretch = stretches_.size() - 1, .track = track, .from = at, .first = first});
+        {.stretch = stretches_.size() - 1, .track = track, .from = at, .first = first,
+         .beside = beside});
 }
 
 void Recording::close_notes(TrackId track, Tick at)
@@ -347,6 +369,45 @@ void Recording::close_notes(TrackId track, Tick at)
             span.until = at;
         }
     }
+}
+
+void Recording::change_side(TrackId track, Tick at, bool beside)
+{
+    // What has only just begun did so on the other side.
+    const auto turn = [&](auto& spans, const auto& is_of_track, const auto& open_again) {
+        for (std::size_t n = 0, many = spans.size(); n < many; ++n) {
+            if (spans[n].until || !is_of_track(spans[n])) {
+                continue;
+            }
+            if (spans[n].from == at) {
+                spans[n].beside = beside;
+            } else {
+                spans[n].until = at;
+                open_again(n);
+            }
+        }
+    };
+    turn(
+        sound_spans_,
+        [&](const SoundSpan& span) {
+            return std::ranges::any_of(sounds_, [&](const Sound& sound) {
+                return sound.take == span.take && sound.track == track;
+            });
+        },
+        [&](std::size_t n) {
+            SoundSpan next{.stretch = sound_spans_[n].stretch, .take = sound_spans_[n].take};
+            next.from = at;
+            next.beside = beside;
+            sound_spans_.push_back(next);
+        });
+    turn(
+        note_spans_, [&](const NoteSpan& span) { return span.track == track; },
+        [&](std::size_t n) {
+            NoteSpan next{.stretch = note_spans_[n].stretch, .track = track};
+            next.from = at;
+            next.beside = beside;
+            note_spans_.push_back(next);
+        });
 }
 
 double Recording::tick_at(const Stretch& stretch, double frame, std::uint32_t sample_rate)
@@ -371,7 +432,7 @@ std::uint64_t Recording::notes_until() const
     return stretches_.empty() ? 0 : stretches_.back().marks.back().frame + notes_late_;
 }
 
-Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
+Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until, bool with_held) const
 {
     const Stretch& stretch = stretches_[span.stretch];
     const double begins = frame_at(stretch, span.from, sample_rate_);
@@ -408,11 +469,19 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
     }
     const double early = early_note * sample_rate_;
     std::erase_if(keys, [&](Key& key) {
+        if (!with_held && std::isinf(key.to)) {
+            return true;
+        }
         if (key.from < begins && key.from >= begins - early && span.first) {
             key.to = std::max(key.to, begins + 1.0);
             key.from = begins;
         }
-        return key.from >= ends || key.to <= begins || (key.from < begins && !span.first);
+        if (key.from < begins && !span.first) {
+            return true;
+        }
+        const bool ahead =
+            stretch.ahead && key.from >= static_cast<double>(*stretch.ahead); // it lies there
+        return key.from >= ends || (key.to <= begins && !ahead);
     });
     SpanNotes made;
     const auto tick_of = [&](double frame) {
@@ -435,54 +504,100 @@ Recording::SpanNotes Recording::notes_of(const NoteSpan& span, Tick until) const
     return made;
 }
 
+std::vector<RecordedNotes> Recording::notes_so_far(Tick now) const
+{
+    std::vector<RecordedNotes> all;
+    for (const NoteSpan& span : note_spans_) {
+        const Tick until = span.until.value_or(now);
+        if (until <= span.from) {
+            continue;
+        }
+        SpanNotes made = notes_of(span, until);
+        for (MidiNote& note : made.notes) {
+            note.start -= made.before;
+            if (note.start < 0) {
+                note.length = std::max<Tick>(note.length + note.start, 1);
+                note.start = 0;
+            }
+        }
+        all.push_back({.track = span.track,
+                       .from = span.from,
+                       .until = until,
+                       .notes = std::move(made.notes),
+                       .beside = span.beside});
+    }
+    return all;
+}
+
 void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
-                            Written& written) const
+                            Written& written, bool meanwhile) const
 {
     const auto on = std::ranges::find(project.tracks(), span.track, &Track::id);
     if (until <= span.from || on == project.tracks().end()) {
         return;
     }
-    const SpanNotes made = notes_of(span, until);
-    if (made.notes.empty()) {
+    const SpanNotes made = notes_of(span, until, !meanwhile || span.until.has_value());
+    if (!made.any_heard()) {
         return; // nothing was played, and what is there stays
     }
     // "Keys 3", as a file would be named.
     const auto unused_name = [&] {
         for (int number = 1;; ++number) {
             std::string name = on->name + " " + std::to_string(number);
-            if (std::ranges::none_of(project.track(span.track).timeline,
-                                     [&](const TimelineClip& clip) {
-                                         return clip.clip->name == name;
-                                     })) {
+            const auto has_it = [&name](const TimelineClip& clip) {
+                return clip.clip->name == name;
+            };
+            if (std::ranges::none_of(on->timeline, has_it)
+                && std::ranges::none_of(on->takes, [&](const std::vector<TimelineClip>& row) {
+                       return std::ranges::any_of(row, has_it);
+                   })) {
                 return name;
             }
         }
     };
     const std::string name = unused_name();
-    // A clip from `from` up to `to` with those notes that begin there.
-    const auto place = [&](Tick from, Tick to, Tick before) {
+    // A clip from `from` up to `to` with those notes that begin there, if any is heard.
+    const auto clip_over = [&](Tick from, Tick to, Tick before) -> std::optional<TimelineClip> {
+        SpanNotes there{.before = before};
+        const Tick length = before + to - from;
+        const Tick first = from - span.from + made.before - before;
+        for (MidiNote note : made.notes) {
+            note.start -= first;
+            if (note.start >= 0 && note.start < length) {
+                note.length = std::min(note.length, length - note.start);
+                there.notes.push_back(note);
+            }
+        }
+        if (!there.any_heard()) {
+            return std::nullopt;
+        }
         MidiClip clip;
         clip.name = name;
         clip.loop = false;
         clip.start = before;
-        clip.length = before + to - from;
-        const Tick first = from - span.from + made.before - before;
-        for (MidiNote note : made.notes) {
-            note.start -= first;
-            if (note.start >= 0 && note.start < clip.length) {
-                note.length = std::min(note.length, clip.length - note.start);
-                clip.notes.push_back(note);
-            }
-        }
-        if (clip.notes.empty()) {
-            return;
-        }
+        clip.length = length;
+        clip.notes = std::move(there.notes);
         TimelineClip placed;
+        placed.position = from;
         placed.length = to - from;
         placed.clip = std::move(clip);
-        (void)project.place_clip(span.track, std::move(placed), from);
+        return placed;
     };
-    if (!adds_notes_) {
+    const auto place = [&](Tick from, Tick to, Tick before) {
+        if (auto clip = clip_over(from, to, before)) {
+            (void)project.place_clip(span.track, std::move(*clip), from);
+        }
+    };
+    const Stretch& stretch = stretches_[span.stretch];
+    if (!meanwhile && !(adds_notes_ && goes_round())) {
+        if (auto take = clip_over(span.from, until, made.before)) {
+            take->broken_off = stretch.broken_off();
+            (void)project.add_takes(span.track, {std::move(*take)});
+        }
+    }
+    if (span.beside || (stretch.broken_off() && !adds_notes_)) {
+        // The track has the clips that it played there (REC-11), or a pass that is whole (TAKE-3).
+    } else if (!adds_notes_) {
         project.clear_timeline(span.track, span.from, until);
         place(span.from, until, made.before);
     } else {
@@ -521,6 +636,25 @@ void Recording::write_notes(Project& project, const NoteSpan& span, Tick until,
     }
     if (std::ranges::find(written.tracks, span.track) == written.tracks.end()) {
         written.tracks.push_back(span.track);
+    }
+}
+
+bool Recording::goes_round() const noexcept
+{
+    return std::ranges::any_of(stretches_,
+                               [](const Stretch& stretch) { return stretch.goes_round; });
+}
+
+void Recording::add_notes_to(Project& project, Tick until) const
+{
+    if (!adds_notes_) {
+        return;
+    }
+    Written written;
+    for (const NoteSpan& span : note_spans_) {
+        if (!span.beside) {
+            write_notes(project, span, span.until.value_or(until), written, true);
+        }
     }
 }
 
@@ -585,15 +719,31 @@ void Recording::take(const RecordedEvent& event, const Project& project)
                            .message = event.message});
         return;
     }
+    if (!ended_ && (!begun_ || pauses())) {
+        if (event.kind == Kind::nears) {
+            ahead_.clear();
+        }
+        if (event.kind == Kind::nears || (event.kind == Kind::passes && !ahead_.empty())) {
+            mark(ahead_, event);
+            return;
+        }
+    }
     if (ended_ || (!begun_ && event.kind != Kind::begins)) {
         return; // or it is still of the one before
     }
     Span* const span = open(event.track);
     switch (event.kind) {
-    case Kind::begins:
+    case Kind::nears: break; // above
+    case Kind::begins: {
+        const bool round = !stretches_.empty() && stretches_.back().goes_round;
         begun_ = true;
-        stretches_.push_back({.from = event.tick});
-        mark(stretches_.back(), event);
+        stretches_.push_back({.from = event.tick, .came_round = round});
+        if (event.ahead) {
+            stretches_.back().marks = std::move(ahead_);
+            stretches_.back().ahead = event.file_frame;
+        }
+        ahead_.clear();
+        mark(stretches_.back().marks, event);
         for (const Sound& sound : sounds_) {
             if (!sound.ended) { // it goes on, in the same file
                 sound_spans_.push_back(
@@ -609,11 +759,13 @@ void Recording::take(const RecordedEvent& event, const Project& project)
             }
         }
         break;
+    }
     case Kind::breaks:
+        stretches_.back().goes_round = event.round;
         for (Hand& hand : hands_) {
             hand.goes_on = !hand.until;
         }
-        mark(stretches_.back(), event);
+        mark(stretches_.back().marks, event);
         close_all(event.tick);
         break;
     case Kind::moves:
@@ -643,30 +795,31 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         if (std::ranges::find(note_tracks_, event.track) == note_tracks_.end()) {
             note_tracks_.push_back(event.track);
         }
-        if (span == nullptr) {
-            open_notes(event.track, event.tick, stretches_.size() == 1);
-        }
+        open_notes(event.track, event.tick,
+                   stretches_.size() == 1 || stretches_.back().ahead.has_value(), span != nullptr);
         break;
     case Kind::notes_end:
         std::erase(note_tracks_, event.track);
         close_notes(event.track, event.tick);
         break;
     case Kind::ends:
-        mark(stretches_.back(), event);
+        mark(stretches_.back().marks, event);
         lost_device_ = event.device_gone;
         end(event.tick);
         break;
-    case Kind::passes: mark(stretches_.back(), event); break;
+    case Kind::passes: mark(stretches_.back().marks, event); break;
     case Kind::gap:
-        stretches_.back().gaps.push_back({.tick = event.tick, .frame = event.frame});
+        stretches_.back().gaps.push_back(
+            {.tick = event.tick, .frame = event.frame, .lost = event.lost});
         break;
     case Kind::sound_begins:
         sounds_.push_back(
-            {.take = event.take, .track = event.track, .file_frame = event.file_frame});
-        if (span == nullptr) {
-            sound_spans_.push_back(
-                {.stretch = stretches_.size() - 1, .take = event.take, .from = event.tick});
-        }
+            {.take = event.take, .track = event.track, .file_frame = event.file_frame,
+             .ahead = event.ahead});
+        sound_spans_.push_back({.stretch = stretches_.size() - 1,
+                                .take = event.take,
+                                .from = event.tick,
+                                .beside = span != nullptr});
         break;
     case Kind::sound_ends:
         for (Sound& sound : sounds_) {
@@ -682,8 +835,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         if (span == nullptr) {
             spans_.push_back(
                 {.stretch = stretches_.size() - 1, .track = event.track, .from = event.tick});
-            close_sounds(event.track, event.tick);
-            close_notes(event.track, event.tick);
+            change_side(event.track, event.tick, true);
         }
         break;
     case Kind::starts:
@@ -701,10 +853,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
         if (span != nullptr) {
             close(*span, event.tick);
             span->until = event.tick;
-            open_sounds(event.track, event.tick);
-            if (std::ranges::find(note_tracks_, event.track) != note_tracks_.end()) {
-                open_notes(event.track, event.tick, false);
-            }
+            change_side(event.track, event.tick, false);
         }
         break;
     }
@@ -884,6 +1033,17 @@ Recording::Written Recording::write(Project& project, const DestinationSurroundi
     };
     // Before the clips: how far one without Stretch gets depends on it.
     written.tempo = write_tempo(project, now);
+    // All that gives way first, so that what is recorded lies above it in one row.
+    for (const NoteSpan& span : note_spans_) {
+        const Tick until = span.until.value_or(now);
+        if (!adds_notes_ && !span.beside && !stretches_[span.stretch].broken_off()
+            && until > span.from
+            && std::ranges::any_of(project.tracks(),
+                                   [&](const Track& track) { return track.id == span.track; })
+            && notes_of(span, until).any_heard()) {
+            project.keep_as_takes(span.track, span.from, until);
+        }
+    }
     for (std::size_t n = 0; n < stretches_.size(); ++n) {
         for (const Span& span : spans_) {
             const Tick until = span.until.value_or(now);

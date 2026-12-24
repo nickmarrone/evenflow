@@ -124,6 +124,24 @@ TEST_CASE("A note played on a beat that is heard is on that beat",
     CHECK(near(notes[2].length, beat / 4));
 }
 
+TEST_CASE("An edit while a key is held leaves its note in one piece", "[app][REC-23]")
+{
+    Notes rig;
+    rig.bench.start();
+    rig.note(1.0, 3.0, 60);
+    for (int n = 1; n <= 8; ++n) {
+        rig.bench.run(beat_frames / 2);
+        (void)rig.bench.session->editor().edit("Volume", [&] {
+            rig.project().set_track_volume(rig.keys, -0.5 * n);
+        });
+    }
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const auto& notes = rig.clips()[0].clip.midi()->notes;
+    REQUIRE(notes.size() == 1);
+    CHECK(std::abs(static_cast<double>(notes[0].length - 2 * beat)) < 0.01 * beat);
+}
+
 TEST_CASE("What is played to the last beat is recorded though it comes in after the end",
           "[app][REC-17][REC-23]")
 {
@@ -194,7 +212,7 @@ TEST_CASE("A key held where the position is moved ends there", "[app][REC-18][RE
 }
 
 TEST_CASE("What is recorded takes the place of what was there, or is added to it",
-          "[app][REC-15][REC-25]")
+          "[app][REC-15][REC-25][TAKE-1]")
 {
     const bool adds = GENERATE(false, true);
     CAPTURE(adds);
@@ -219,8 +237,19 @@ TEST_CASE("What is recorded takes the place of what was there, or is added to it
         REQUIRE(notes.size() == 2);
         CHECK(near(notes[0].start, beat * 5 / 4));
         CHECK(near(notes[1].start, 3 * beat));
+        const auto& takes = rig.project().track(rig.keys).takes;
+        REQUIRE(takes.size() == 2);
+        REQUIRE(takes[0].size() == 1);
+        CHECK(in_song(takes[0][0]).size() == 2);
+        CHECK(in_song(takes[0][0])[0].pitch == 40);
+        REQUIRE(takes[1].size() == 1);
+        CHECK(in_song(takes[1][0]) == notes);
         return;
     }
+    // What was played alone.
+    REQUIRE(rig.project().track(rig.keys).takes.size() == 1);
+    REQUIRE(rig.project().track(rig.keys).takes[0].size() == 1);
+    CHECK(in_song(rig.project().track(rig.keys).takes[0][0]).size() == 2);
     REQUIRE(rig.clips().size() == 2);
     const std::vector<MidiNote> there = in_song(rig.clips()[0]);
     REQUIRE(there.size() == 3);
@@ -296,4 +325,92 @@ TEST_CASE("Sound and notes are recorded together, and are one undo step",
     CHECK(rig.bench.session->undo());
     CHECK(rig.clips().empty());
     CHECK(rig.bench.clips(voice).empty());
+}
+
+TEST_CASE("Notes played while it is counted in lie before the clip, or on its start",
+          "[app][REC-20][REC-24]")
+{
+    Notes rig;
+    rig.bench.record().set_count_in(1);
+    rig.bench.record().toggle();
+    rig.bench.started = rig.bench.device->frames_run();
+    REQUIRE(rig.bench.engine.transport().locate(4 * beat));
+    REQUIRE(rig.bench.engine.transport().play());
+    // In beats of the count-in, whose fourth ends where the clip begins.
+    rig.note(1.0, 1.5, 48);
+    rig.note(3.9, 5.0, 60); // 50 ms early: meant for the start
+    rig.note(5.0, 6.0, 62);
+    rig.bench.run(8 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const TimelineClip& clip = rig.clips().front();
+    CHECK(clip.position == 4 * beat);
+    CHECK(near(clip.clip.midi()->start, 3 * beat)); // as long as what was played before
+    const std::vector<MidiNote> notes = in_song(clip);
+    REQUIRE(notes.size() == 3);
+    CHECK(near(notes[0].start, beat));
+    CHECK(notes[0].pitch == 48);
+    CHECK(notes[1].start == 4 * beat);
+    CHECK(notes[1].pitch == 60);
+    CHECK(near(notes[2].start, 5 * beat));
+}
+
+TEST_CASE("Notes played before the range alone leave what is there", "[app][REC-20][REC-21]")
+{
+    Notes rig;
+    (void)rig.clip(0, 12, 40);
+    (void)rig.bench.session->editor().edit("Range", [&] {
+        rig.project().set_loop_range({.start = 4 * beat, .end = 8 * beat});
+    });
+    rig.bench.run(256);
+    rig.bench.record().set_punches(true);
+    rig.bench.record().toggle();
+    rig.bench.started = rig.bench.device->frames_run();
+    REQUIRE(rig.bench.engine.transport().play());
+    rig.note(1.0, 1.5, 60);
+    const bool inside = GENERATE(false, true);
+    if (inside) {
+        rig.note(5.0, 6.0, 62);
+    }
+    rig.note(9.0, 9.5, 64);
+    rig.bench.run(11 * beat_frames);
+    (void)rig.bench.stop();
+    if (!inside) {
+        CHECK(rig.clips().size() == 1);
+        return;
+    }
+    REQUIRE(rig.clips().size() == 3);
+    CHECK(rig.clips()[1].position == 4 * beat);
+    CHECK(rig.clips()[2].position == 8 * beat);
+    const std::vector<MidiNote> notes = in_song(rig.clips()[1]);
+    REQUIRE(notes.size() == 2);
+    CHECK(near(notes[0].start, beat));
+    CHECK(near(notes[1].start, 5 * beat));
+}
+
+TEST_CASE("Notes for a track with the Grid are a take, and its clips stay", "[app][REC-11]")
+{
+    Notes rig;
+    ClipId loop{};
+    (void)rig.bench.session->editor().edit("Loop", [&] {
+        loop = rig.project().create_midi_clip(rig.keys, 0).id;
+        rig.project().add_midi_note(loop, {.pitch = 36, .start = 0, .length = beat});
+        rig.project().set_launch_quantization(LaunchQuantization::none());
+    });
+    rig.bench.run(256);
+    rig.bench.start();
+    REQUIRE(rig.bench.engine.launch_clip(rig.keys, loop));
+    rig.note(1.0, 1.5, 60);
+    rig.bench.run(2 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    REQUIRE(rig.clips()[0].clip.midi()->notes.size() == 1);
+    CHECK(rig.clips()[0].clip.midi()->notes[0].pitch == 36);
+    const auto& takes = rig.project().track(rig.keys).takes;
+    REQUIRE(takes.size() == 1);
+    REQUIRE(takes[0].size() == 1);
+    const std::vector<MidiNote> notes = in_song(takes[0][0]);
+    REQUIRE(notes.size() == 1);
+    CHECK(notes[0].pitch == 60);
+    CHECK(near(notes[0].start, beat));
 }

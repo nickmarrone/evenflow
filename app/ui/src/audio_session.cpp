@@ -139,13 +139,17 @@ SessionOutcome AudioSession::start(const AudioSettings& settings)
 
 void AudioSession::stop_transport_and_wait()
 {
-    if (!transport_.state().playing) {
+    const auto runs = [this] {
+        const engine::TransportState state = transport_.state();
+        return state.playing || state.count_in > 0;
+    };
+    if (!runs()) {
         // Stopping a stopped transport would return it to the start (TR-2).
         return;
     }
     transport_.stop();
     const auto deadline = std::chrono::steady_clock::now() + stop_timeout;
-    while (transport_.state().playing && std::chrono::steady_clock::now() < deadline) {
+    while (runs() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }

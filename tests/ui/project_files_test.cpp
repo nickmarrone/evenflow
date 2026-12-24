@@ -179,9 +179,8 @@ TEST_CASE("A new Project replaces the open one", "[ui][PRJ-1][PRJ-20][UI-20]")
     wait_title(app, "Untitled");
     // The media of the one given up are gone with it.
     const auto scratch = std::count_if(
-        fs::directory_iterator(app.temporary()), fs::directory_iterator(), [](const auto& entry) {
-            return entry.path().filename().string().starts_with("Evenflow Project");
-        });
+        fs::directory_iterator(app.settings() / "Unsaved"), fs::directory_iterator(),
+        [](const auto& entry) { return entry.is_directory(); });
     CHECK(scratch == 1);
 
     save_as(app, app.home() / "Song");

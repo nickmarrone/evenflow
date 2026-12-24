@@ -85,11 +85,16 @@ add_executable(evenflow_tests
     app/status_text_test.cpp
     app/strip_layout_test.cpp
     app/lanes_model_test.cpp
+    app/loop_takes_test.cpp
     app/record_model_test.cpp
+    app/input_model_test.cpp
+    app/count_in_test.cpp
     app/record_notes_test.cpp
     app/record_sound_test.cpp
+    app/recording_survives_test.cpp
     app/tempo_model_test.cpp
     app/point_editor_test.cpp
+    app/takes_model_test.cpp
     app/timeline_editor_test.cpp
     app/timeline_layout_test.cpp
     app/timeline_model_test.cpp
@@ -238,6 +243,7 @@ add_executable(evenflow_tests
     engine/grid_or_timeline_test.cpp
     engine/loop_range_test.cpp
     engine/timeline_playback_test.cpp
+    engine/takes_test.cpp
     engine/timeline_edit_test.cpp
     engine/recording_moves_test.cpp
     engine/recording_test.cpp
@@ -253,6 +259,7 @@ add_executable(evenflow_tests
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
     engine/hardware_input_test.cpp
+    engine/recording_list_test.cpp
     engine/sound_recorder_test.cpp
     engine/input_meters_test.cpp
     engine/track_input_test.cpp
@@ -334,7 +341,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     target_link_libraries(evenflow_tests PRIVATE X11::X11)
     target_sources(evenflow_tests PRIVATE support/private_pipewire.cpp support/processes.cpp
-        support/xvfb.cpp)
+        support/xvfb.cpp app/recording_killed_test.cpp)
 endif()
 
 # The JACK client's tests need libjack's headers, and a running JACK server to
@@ -384,7 +391,9 @@ if(EVENFLOW_WITH_JACK)
         ui/timeline_edit_test.cpp
         ui/timeline_keys_test.cpp
         ui/lanes_test.cpp
+        ui/take_rows_test.cpp
     ui/record_test.cpp
+    ui/recording_test.cpp
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp

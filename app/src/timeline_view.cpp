@@ -72,21 +72,37 @@ public:
         g.fillRect(ground.withTrimmedTop(layout::Sizes{}.loop_height).withTrimmedBottom(2));
 
         const bool on = owner_.model_.loops();
+        const bool punches = owner_.model_.punches();
         const auto range = loop_bounds();
         parts::paint_shape(g, range.toFloat(),
                            on ? look::PartStyle{.fill = look::ink}
-                              : look::PartStyle{.fill = look::bar, .outline = look::edge,
-                                                .line_width = 1.0F},
+                              : look::PartStyle{.fill = look::bar,
+                                                .outline = punches ? look::ink : look::edge,
+                                                .line_width = punches ? 2.0F : 1.0F},
                            2.0F);
         g.setColour(parts::to_juce(look::edge));
         g.fillRect(range.withWidth(5));
         g.fillRect(range.withLeft(range.getRight() - 5));
-        const juce::String words = on ? "Loop" : "Loop off";
         const auto seen = range.getIntersection(getLocalBounds());
-        if (seen.getWidth() > 70) {
+        g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
+        if (punches) {
+            // Record's own sign, which there is room for also where there is none for words.
+            const bool words = seen.getWidth() > 70;
+            const auto sign = juce::Rectangle<float>(11.0F, 11.0F)
+                                  .withCentre(seen.getCentre().toFloat().translated(
+                                      words ? -20.0F : 0.0F, 0.0F));
+            g.setColour(parts::to_juce(on ? look::ink_on_light : look::ink));
+            if (seen.getWidth() > 24) {
+                g.drawEllipse(sign.reduced(0.75F), 1.5F);
+                g.fillEllipse(sign.reduced(3.5F));
+            }
+            if (words) {
+                g.drawText("Punch", seen.withLeft(static_cast<int>(sign.getRight()) + 4),
+                           juce::Justification::centredLeft, false);
+            }
+        } else if (seen.getWidth() > 70) {
             g.setColour(parts::to_juce(on ? look::ink_on_light : look::muted));
-            g.setFont(parts::font(look::smallest_text, parts::Weight::semi_bold));
-            g.drawText(words, seen, juce::Justification::centred, false);
+            g.drawText(on ? "Loop" : "Loop off", seen, juce::Justification::centred, false);
         }
 
         const int top = owner_.sizes_.loop_height;
@@ -119,7 +135,8 @@ public:
              .value = text_of(owner_.now_.position, song),
              .bounds = getLocalBounds().withTrimmedTop(owner_.sizes_.loop_height)},
             {.role = "loop", .name = "Loop range",
-             .value = text_of(loop.start, song) + " to " + text_of(loop.end, song),
+             .value = text_of(loop.start, song) + " to " + text_of(loop.end, song)
+                      + (owner_.model_.punches() ? ", Punch" : ""),
              .bounds = range, .on = owner_.model_.loops()},
             {.role = "loop start", .name = "Start of the loop",
              .value = text_of(loop.start, song), .bounds = range.withWidth(5)},
@@ -332,6 +349,7 @@ public:
         explicit Head(engine::TrackId of) : track(of), level(true) {}
         BackButton back{"Back"};
         LanesButton lanes;
+        TakesButton takes;
         GridModel::Side side{};
         engine::TrackId track;
         LevelControls level;
@@ -358,7 +376,7 @@ public:
             }
             Head& head = *heads.emplace_back(std::make_unique<Head>(row.track));
             head.level.work(row.track,
-                            {owner_.mixer_, owner_.modulation_,
+                            {owner_.mixer_, owner_.inputs_, owner_.modulation_,
                              [this](const std::string& message) {
                                  if (owner_.on_message) {
                                      owner_.on_message(message);
@@ -377,6 +395,11 @@ public:
                 owner_.place_rows();
             };
             addChildComponent(head.lanes);
+            head.takes.onClick = [this, track = row.track] {
+                owner_.takes_model_.switch_track(track);
+                owner_.place_rows();
+            };
+            addChildComponent(head.takes);
         }
         all_ = std::move(heads);
     }
@@ -395,16 +418,18 @@ public:
             head.level.name(owner_.rows_[n].name);
             auto side = owner_.grid_.side(*at);
             head.back.show(owner_.rows_[n].name, side, owner_.large());
-            const int before = head.lanes.wanted_width();
+            const int before = under_name(head);
             head.lanes.show(owner_.rows_[n].name, owner_.lanes_model_.automated(head.track),
                             owner_.lanes_model_.unfolded(head.track));
-            if (side != head.side || before != head.lanes.wanted_width()) {
+            head.takes.show(owner_.rows_[n].name, owner_.takes_model_.rows(head.track),
+                            owner_.takes_model_.open(head.track));
+            if (side != head.side || before != under_name(head)) {
                 head.side = std::move(side);
                 place_lanes_button(n);
                 repaint(bounds_of(n));
             }
             tagged |= head.level.show(owner_.mixer_.strip(*at), owner_.mixer_.track_meter(*at),
-                                      mapping);
+                                      owner_.inputs_.view(head.track), mapping);
             auto volts = owner_.model_.voltages(*at, outputs);
             if (volts != head.volts) {
                 tagged |= volts.empty() != head.volts.empty();
@@ -436,9 +461,12 @@ public:
             const juce::Rectangle<int> mute(x + fader + 8, row.getCentreY() - tall / 2, button,
                                             tall);
             const auto solo = mute.translated(button + 4, 0);
-            level.place_buttons(mute, solo);
-            all_[n]->back.setBounds(solo.getRight() + 6, solo.getY(),
-                                    getWidth() - solo.getRight() - 10, tall);
+            const auto arm = solo.translated(button + 4, 0).withWidth(tall);
+            const juce::Rectangle<int> input(arm.getRight() + 4, arm.getCentreY() - 9,
+                                             InputLevel::width, 18);
+            level.place_buttons(mute, solo, arm, input);
+            const int back = input.getRight() + 6;
+            all_[n]->back.setBounds(back, solo.getY(), getWidth() - back - 4, tall);
             all_[n]->lanes.setVisible(!large); // Perform has none (UI-131)
             place_lanes_button(n);
         }
@@ -578,8 +606,17 @@ private:
     void place_lanes_button(std::size_t n)
     {
         const auto name = name_bounds(n);
-        all_[n]->lanes.setBounds(name.getX() + 4, name.getBottom() + 2,
-                                 all_[n]->lanes.wanted_width(), 20);
+        LanesButton& lanes = all_[n]->lanes;
+        TakesButton& takes = all_[n]->takes;
+        lanes.setBounds(name.getX() + 4, name.getBottom() + 2, lanes.wanted_width(), 20);
+        takes.setBounds(lanes.getRight() + 4, lanes.getY(), takes.wanted_width(), 20);
+        takes.setVisible(takes.wanted_width() > 0 && !owner_.large());
+    }
+    // So much of the line there the two buttons take.
+    [[nodiscard]] static int under_name(const Head& head)
+    {
+        const int takes = head.takes.wanted_width();
+        return head.lanes.wanted_width() + (takes > 0 ? takes + 4 : 0);
     }
     [[nodiscard]] int name_width() const { return owner_.large() ? 130 : 112; }
     [[nodiscard]] juce::Rectangle<int> bounds_of(std::size_t n) const
@@ -615,7 +652,7 @@ private:
         const std::string& plays = all_[n]->side.plays;
         auto area = name_bounds(n)
                         .translated(0, name_bounds(n).getHeight())
-                        .withTrimmedLeft(owner_.large() ? 8 : 8 + all_[n]->lanes.wanted_width());
+                        .withTrimmedLeft(owner_.large() ? 8 : 8 + under_name(*all_[n]));
         g.setColour(parts::to_juce(plays.empty() ? look::muted : look::ink));
         g.setFont(parts::font(owner_.large() ? 15.0F : look::usual_text));
         if (plays.empty()) {
@@ -672,6 +709,7 @@ public:
     void repaint_changed()
     {
         auto now = in_sight();
+        repaint_growing();
         const std::size_t edits = owner_.model_.edits();
         auto selected = std::pair{owner_.edits_.clips(), owner_.edits_.time()};
         if (selected != selected_) {
@@ -735,6 +773,9 @@ public:
                 paint_member(g, row, n);
             }
         }
+        for (const RecordModel::Growing& one : growing_) {
+            paint_growing(g, one);
+        }
         for (const TimelineEditor::Ghost& ghost : ghosts) {
             paint_ghost(g, ghost);
         }
@@ -784,6 +825,9 @@ public:
                 if (clip.with_grid) {
                     says.add("waits, as its track is with the Grid");
                 }
+                for (const TimelineModel::ClipView::Gap& lost : clip.gaps) {
+                    says.add(gap_text(lost));
+                }
                 says.add("at " + text_of(clip.start, owner_.now_.song));
                 const auto lasts = [&](double ticks) {
                     return utf8(clip_region::format_length(static_cast<Tick>(std::llround(ticks)),
@@ -815,6 +859,21 @@ public:
                                  .colour = parts::to_juce(clip.colour.value_or(row.colour)),
                                  .selected = owner_.edits_.is_selected(clip.id),
                                  .on = clip.plays});
+            }
+        }
+        for (const RecordModel::Growing& one : growing_) {
+            if (const auto row = row_of(one.track)) {
+                juce::StringArray says{one.midi ? "notes" : "audio", "records", length_of(one)};
+                for (const Tick lost : one.gaps) {
+                    says.add("a dropout at " + text_of(lost, owner_.now_.song));
+                }
+                parts.push_back({.role = "clip",
+                                 .name = owner_.rows_[*row].name + ", recording",
+                                 .value = says.joinIntoString(", "),
+                                 .bounds = bounds_of(one, *row)
+                                               .getSmallestIntegerContainer()
+                                               .getIntersection(getLocalBounds()),
+                                 .on = true});
             }
         }
         if (const auto time = time_bounds()) {
@@ -1615,9 +1674,137 @@ private:
                 last = x;
             }
         }
+        for (const TimelineModel::ClipView::Gap& lost : clip.gaps) {
+            picture.gaps.push_back(static_cast<float>(sight.x_of(static_cast<double>(lost.at))));
+        }
         parts::paint_timeline_clip(
             g, area, getLocalBounds().toFloat(), picture,
             [&](juce::Rectangle<float> inside) { paint_contents(g, inside, clip, slid); });
+    }
+
+    // ---- What is recorded (UI-144) -------------------------------------------------------
+
+    void repaint_growing()
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (now - growing_at_ < 60.0) {
+            return;
+        }
+        growing_at_ = now;
+        std::vector<RecordModel::Growing> grown = owner_.recorder_.growing();
+        if (grown.empty() && growing_.empty()) {
+            return;
+        }
+        const auto tell = [this](const std::vector<RecordModel::Growing>& all) {
+            for (const RecordModel::Growing& one : all) {
+                if (const auto row = row_of(one.track)) {
+                    repaint(bounds_of(one, *row).getSmallestIntegerContainer().expanded(2));
+                }
+            }
+        };
+        tell(growing_);
+        growing_ = std::move(grown);
+        tell(growing_);
+    }
+
+    [[nodiscard]] juce::Rectangle<float> bounds_of(const RecordModel::Growing& one,
+                                                   std::size_t row) const
+    {
+        return span_of(one.from, one.until, bounds_of_row(row).reduced(0, 2));
+    }
+
+    [[nodiscard]] juce::String length_of(const RecordModel::Growing& one) const
+    {
+        const Tick bars = (one.until - one.from) / owner_.now_.signature.ticks_per_bar();
+        return bars == 1 ? juce::String("1 bar") : juce::String(bars) + " bars";
+    }
+
+    void paint_growing(juce::Graphics& g, const RecordModel::Growing& one) const
+    {
+        const auto row = row_of(one.track);
+        if (!row) {
+            return;
+        }
+        const auto area = bounds_of(one, *row);
+        const auto shown = area.getIntersection(g.getClipBounds().toFloat());
+        if (shown.isEmpty()) {
+            return;
+        }
+        const layout::Sight& sight = owner_.look_.sight;
+        if (!one.adds) { // else the clip it goes into can be seen under it
+            g.setColour(parts::to_juce(look::ground));
+            g.fillRect(area);
+        }
+        const float band = std::min(owner_.large() ? 28.0F : 17.0F, area.getHeight());
+        g.setColour(parts::to_juce(owner_.rows_[*row].colour));
+        const auto inside = area.withTrimmedTop(band).reduced(1.0F, 3.0F);
+        if (inside.getHeight() >= 6.0F) {
+            juce::RectangleList<float> marks;
+            if (one.midi) {
+                const auto range = std::ranges::minmax_element(one.notes, {},
+                                                               &engine::MidiNote::pitch);
+                const float thick = std::min(3.0F, inside.getHeight() / 6.0F);
+                for (const engine::MidiNote& note : one.notes) {
+                    const int span = range.max->pitch - range.min->pitch;
+                    const float high =
+                        span == 0 ? 0.5F
+                                  : static_cast<float>(note.pitch - range.min->pitch)
+                                        / static_cast<float>(span);
+                    const auto x = static_cast<float>(
+                        sight.x_of(static_cast<double>(one.from + note.start)));
+                    const auto end = static_cast<float>(
+                        sight.x_of(static_cast<double>(one.from + note.start + note.length)));
+                    marks.addWithoutMerging(
+                        {x + 1.0F, inside.getY() + (1.0F - high) * (inside.getHeight() - thick),
+                         std::max(end - x - 1.0F, 1.0F), thick});
+                }
+            } else {
+                const auto wide = shown.getSmallestIntegerContainer();
+                const auto peaks = one.peaks(sight.tick_at(wide.getX()), sight.ticks_in(1.0),
+                                             static_cast<std::size_t>(wide.getWidth()));
+                const float half = inside.getHeight() / 2.0F;
+                for (std::size_t n = 0; n < peaks.size(); ++n) {
+                    const float up = std::max(std::clamp(peaks[n].max, 0.0F, 1.0F) * half, 0.5F);
+                    const float down = std::max(std::clamp(-peaks[n].min, 0.0F, 1.0F) * half, 0.5F);
+                    marks.addWithoutMerging({static_cast<float>(wide.getX()) + static_cast<float>(n),
+                                             inside.getCentreY() - up, 1.0F, up + down});
+                }
+            }
+            const juce::Graphics::ScopedSaveState saved(g);
+            g.reduceClipRegion(inside.getSmallestIntegerContainer());
+            g.fillRectList(marks);
+        }
+        const auto head = area.withHeight(band);
+        g.setColour(parts::to_juce(look::stop_all));
+        g.fillRect(head);
+        g.setColour(parts::to_juce(look::ink));
+        g.drawRect(area, 1.5F);
+        for (const Tick lost : one.gaps) {
+            parts::paint_gap(g, {static_cast<float>(sight.x_of(static_cast<double>(lost))),
+                                 area.getBottom()});
+        }
+        const float size = band > 20.0F ? 13.0F : 9.0F;
+        // In the part that is in sight.
+        const float left = std::max(area.getX(), 0.0F) + 6.0F;
+        if (area.getRight() - left < size + 4.0F) {
+            return;
+        }
+        g.setColour(parts::to_juce(look::ink));
+        g.fillEllipse(left, head.getCentreY() - size / 2.0F, size, size);
+        g.setFont(parts::font(band > 20.0F ? 20.0F : look::usual_text, parts::Weight::bold));
+        const auto words = head.withLeft(left + size + 4.0F);
+        const juce::String length = length_of(one);
+        if (juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), length)
+            <= words.getWidth()) {
+            g.drawText(length, words, juce::Justification::centredLeft, false);
+        }
+    }
+
+    [[nodiscard]] juce::String gap_text(const TimelineModel::ClipView::Gap& lost) const
+    {
+        return "a dropout at " + text_of(lost.at, owner_.now_.song)
+               + (lost.milliseconds >= 0.1 ? ", " + juce::String(lost.milliseconds, 1) + " ms"
+                                          : juce::String());
     }
 
     // `slid` later than the clip has them now.
@@ -1626,39 +1813,7 @@ private:
     {
         layout::Sight sight = owner_.look_.sight;
         sight.first -= static_cast<double>(slid);
-        const auto shown =
-            g.getClipBounds().getIntersection(area.getSmallestIntegerContainer());
-        if (shown.isEmpty()) {
-            return;
-        }
-        juce::RectangleList<float> marks;
-        const double from = sight.tick_at(shown.getX());
-        const double to = sight.tick_at(shown.getRight());
-        if (clip.midi) {
-            const float thick = std::min(3.0F, area.getHeight() / 6.0F);
-            for (const auto& note : owner_.model_.notes(clip.id, static_cast<Tick>(from),
-                                                        static_cast<Tick>(to) + 1)) {
-                const auto x = static_cast<float>(sight.x_of(static_cast<double>(note.start)));
-                const auto end = static_cast<float>(sight.x_of(static_cast<double>(note.end)));
-                marks.addWithoutMerging(
-                    {x + 1.0F,
-                     area.getY() + static_cast<float>(1.0 - note.pitch) * (area.getHeight() - thick),
-                     std::max(end - x - 1.0F, 1.0F), thick});
-            }
-        } else {
-            const auto peaks = owner_.model_.sound(clip.id, from, sight.ticks_in(1.0),
-                                                   static_cast<std::size_t>(shown.getWidth()));
-            const float half = area.getHeight() / 2.0F;
-            for (std::size_t n = 0; n < peaks.size(); ++n) {
-                const float up = std::clamp(peaks[n].max, 0.0F, 1.0F) * half;
-                const float down = std::clamp(-peaks[n].min, 0.0F, 1.0F) * half;
-                marks.addWithoutMerging({static_cast<float>(shown.getX())
-                                             + static_cast<float>(n),
-                                         area.getCentreY() - std::max(up, 0.5F), 1.0F,
-                                         std::max(up, 0.5F) + std::max(down, 0.5F)});
-            }
-        }
-        g.fillRectList(marks);
+        parts::paint_clip_contents(g, area, owner_.model_, clip, sight);
     }
 
     // What the tracks of a Group have, thin.
@@ -1683,6 +1838,8 @@ private:
 
     TimelineView& owner_;
     std::vector<SeenRow> seen_;
+    std::vector<RecordModel::Growing> growing_;
+    double growing_at_ = 0.0; // when that was, in milliseconds
     std::size_t edits_ = 0;
     std::pair<std::vector<engine::ClipId>, std::optional<TimelineEditor::TimeSelection>> selected_;
     Hold hold_ = Hold::none;
@@ -1714,10 +1871,10 @@ public:
 // ---- The view ----------------------------------------------------------------------------
 
 TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                           ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
+                           InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TakesModel& takes, TempoModel& tempo,
                            std::function<std::vector<engine::CvOutput>()> cv_outputs)
-    : model_(model), edits_(edits), grid_(grid), mixer_(mixer), modulation_(modulation),
-      lanes_model_(lanes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
+    : model_(model), edits_(edits), grid_(grid), mixer_(mixer), inputs_(inputs), recorder_(recorder), modulation_(modulation),
+      lanes_model_(lanes), takes_model_(takes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
       ruler_(std::make_unique<Ruler>(*this)), heads_(std::make_unique<Heads>(*this)),
       clips_(std::make_unique<Clips>(*this)), line_(std::make_unique<PositionLine>()),
       row_height_(row_height_control())
@@ -1779,6 +1936,9 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     draw_.setClickingTogglesState(true);
     draw_.setTooltip("Dragging in a lane draws: a value for each step that Snap has, or with Alt "
                      "held a line that follows the hand");
+    use_.setClickingTogglesState(true);
+    use_.setTitle("Use by dragging");
+    use_.setTooltip("Dragging over a part of a take uses it at once");
     step_.setTitle("Snap");
     step_.setTooltip("What clips and the loop range snap to when they are dragged: lines this "
                      "far apart, or those in sight. Alt held does not snap");
@@ -1804,7 +1964,7 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     }
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
              &tempo_, &loop_, &follow_, &all_, &counts_, ruler_.get(), &heads_clip_, clips_.get(),
-             &row_height_, &step_, &draw_}) {
+             &row_height_, &step_, &draw_, &use_}) {
         addAndMakeVisible(part);
     }
     heads_clip_.addAndMakeVisible(*heads_);
@@ -1813,6 +1973,7 @@ TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridMode
     pinned_heads_clip_.addAndMakeVisible(pinned_heads_);
     pinned_curves_clip_.addAndMakeVisible(pinned_curves_);
     lanes_ = std::make_unique<LaneRows>(lanes_model_, lane_surroundings());
+    takes_ = std::make_unique<TakeRows>(takes_model_, take_surroundings());
     addChildComponent(*line_);
     sync_rows();
     startTimerHz(refreshes_per_second);
@@ -1881,6 +2042,7 @@ void TimelineView::set_look(const TimelineLook& look)
     step_.follow(look_.step ? static_cast<int>(*look_.step) + 2 : 1);
     edits_.set_step(look_.step);
     lanes_model_.open_again(look_.lanes, look_.unfolded);
+    takes_model_.open_again(look_.takes);
     resized();
     repaint();
     show_state();
@@ -1902,7 +2064,7 @@ void TimelineView::paint(juce::Graphics& g)
     g.setFont(parts::font(look::smallest_text));
     g.drawText("Row height", 10, getHeight() - bar_room, 62, bar_room,
                juce::Justification::centredLeft, false);
-    g.drawText("Snap", 146, getHeight() - bar_room, 30, bar_room,
+    g.drawText("Snap", 122, getHeight() - bar_room, 30, bar_room,
                juce::Justification::centredLeft, false);
 }
 
@@ -1933,9 +2095,10 @@ void TimelineView::resized()
     pinned_bar_.setVisible(all_pinned > pinned);
     set_pinned_scroll(pinned_y_);
     time_bar_.setBounds(time_x, bottom + (bar_room - bar_width) / 2, wide, bar_width);
-    row_height_.setBounds(72, bottom, 60, bar_room);
-    step_.setBounds(178, bottom + 1, 86, bar_room - 2);
-    draw_.setBounds(268, bottom + 1, 46, bar_room - 2);
+    row_height_.setBounds(70, bottom, 50, bar_room);
+    step_.setBounds(152, bottom + 1, 80, bar_room - 2);
+    draw_.setBounds(236, bottom + 1, 42, bar_room - 2);
+    use_.setBounds(280, bottom + 1, 36, bar_room - 2);
     draw_.setVisible(!large()); // Perform has no lanes
 
     auto switches = juce::Rectangle<int>(6, ruler_y() + 11, sizes_.head_width - 12, 24);
@@ -2000,7 +2163,8 @@ void TimelineView::place_rows()
     std::vector<int> heights;
     std::vector<int> under;
     for (const Row& row : rows_) {
-        under.push_back(large() ? 0 : lanes_->room_under(row.track));
+        under.push_back(large() ? 0
+                                : takes_->room_under(row.track) + lanes_->room_under(row.track));
         heights.push_back(std::min(sizes_.row_height + look_.taller_of(static_cast<std::uint64_t>(row.track)),
                                    layout::most_row_height));
     }
@@ -2083,17 +2247,27 @@ LaneRows::Surroundings TimelineView::lane_surroundings()
 void TimelineView::place_lanes()
 {
     std::vector<LaneRows::Place> places;
+    std::vector<TakeRows::Place> takes;
     if (!large()) {
         for (std::size_t n = 0; n < rows_.size() && n < heights_.count(); ++n) {
             const int y = heights_.y(n) + heights_.height(n) + layout::row_gap;
-            places.push_back({.track = rows_[n].track, .heads_y = y, .curves_y = y - scroll_y_});
+            takes.push_back({.track = rows_[n].track, .heads_y = y, .strips_y = y - scroll_y_});
+            const int lanes_y = y + takes_->room_under(rows_[n].track);
+            places.push_back({.track = rows_[n].track, .heads_y = lanes_y,
+                              .curves_y = lanes_y - scroll_y_});
         }
         places.push_back({});
     }
+    takes_->place(takes, *heads_, *clips_);
     lanes_->place(places, *heads_, *clips_, pinned_heads_, pinned_curves_);
+    use_.setVisible(!large() && std::ranges::any_of(rows_, [this](const Row& row) {
+        return takes_model_.open(row.track);
+    }));
     auto open = lanes_model_.remembered();
     auto unfolded = lanes_model_.remembered_unfolded();
-    if (open != look_.lanes || unfolded != look_.unfolded) {
+    auto open_takes = takes_model_.remembered();
+    if (open != look_.lanes || unfolded != look_.unfolded || open_takes != look_.takes) {
+        look_.takes = std::move(open_takes);
         look_.lanes = std::move(open);
         look_.unfolded = std::move(unfolded);
         look_changed();
@@ -2127,6 +2301,74 @@ void TimelineView::switch_lanes()
         }
     }
     place_rows();
+}
+
+void TimelineView::switch_takes()
+{
+    std::vector<engine::TrackId> tracks;
+    for (const Row& row : rows_) {
+        if (row.selected) {
+            tracks.push_back(row.track);
+        }
+    }
+    if (std::ranges::none_of(tracks, [this](engine::TrackId track) {
+            return takes_model_.rows(track) > 0;
+        })) {
+        say("The selected tracks have no takes.");
+        return;
+    }
+    takes_model_.switch_tracks(tracks);
+    place_rows();
+}
+
+bool TimelineView::on_takes() const
+{
+    return takes_->has_focus();
+}
+
+TakeRows::Surroundings TimelineView::take_surroundings()
+{
+    return {.timeline = model_,
+            .sight = [this] { return look_.sight; },
+            .marks = [this] { return marks(); },
+            .snapped = [this](Tick tick) { return edits_.snapped(tick, look_.sight); },
+            .step = [this] { return edits_.step(look_.sight); },
+            .position = [this] { return now_.position; },
+            .position_text = [this](Tick tick) { return text_of(tick, now_.song); },
+            .go_along = [this](int by) { set_sight(layout::scrolled(look_.sight, by), true); },
+            .show =
+                [this](Tick tick) {
+                    const double x = look_.sight.x_of(static_cast<double>(tick));
+                    if (x < 0.0 || x > time_width()) {
+                        set_sight(layout::following(look_.sight, tick, time_width()), true);
+                    }
+                },
+            .uses = [this] { return use_.isVisible() && use_.getToggleState(); },
+            .say = [this](const std::string& refused) { say(refused); },
+            .name_of =
+                [this](engine::TrackId track) {
+                    const auto at = grid_.track_position(track);
+                    return at ? utf8(grid_.track_name(*at)) : juce::String();
+                },
+            .colour_of =
+                [this](engine::TrackId track) {
+                    const auto at = grid_.track_position(track);
+                    return parts::to_juce(at ? grid_.track_colour(*at).value_or(look::muted)
+                                             : look::muted);
+                },
+            .taller = [this] { return look_.takes_taller; },
+            .set_taller =
+                [this](int taller) {
+                    look_.takes_taller = taller;
+                    place_rows();
+                    look_changed();
+                },
+            .copy =
+                [this] {
+                    if (on_copy) {
+                        on_copy();
+                    }
+                }};
 }
 
 void TimelineView::reveal(std::size_t track)
@@ -2222,6 +2464,7 @@ void TimelineView::time_moved()
     tempo_rows_->repaint_times();
     clips_->repaint();
     lanes_->repaint_curves();
+    takes_->repaint_strips();
 }
 
 void TimelineView::place_time_bar()
@@ -2465,7 +2708,8 @@ void TimelineView::timerCallback()
     } else if (now_.position != before.position) {
         place_line();
     }
-    if (const auto loop = std::pair{model_.loop_range(), model_.loops()}; loop != seen_loop_) {
+    if (const auto loop = std::tuple{model_.loop_range(), model_.loops(), model_.punches()};
+        loop != seen_loop_) {
         seen_loop_ = loop;
         ruler_->repaint();
     }
@@ -2474,7 +2718,8 @@ void TimelineView::timerCallback()
     tempo_rows_->show_state();
     heads_->show_state();
     clips_->repaint_changed();
-    if (lanes_->show_state()) {
+    const bool other_takes = takes_->show_state();
+    if (lanes_->show_state() || other_takes) {
         place_rows(); // undone, or a parameter has gone
     }
 }

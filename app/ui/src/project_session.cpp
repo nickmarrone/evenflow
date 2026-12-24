@@ -2,13 +2,21 @@
 
 #include <evenflow/app/project_session.hpp>
 
+#include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/autosave.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/recording_list.hpp>
+#include <evenflow/engine/stretch.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <set>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <utility>
 
 namespace evenflow::app {
@@ -62,7 +70,8 @@ std::string ProjectSession::title() const
 bool ProjectSession::has_unsaved_changes() const
 {
     return recovered_ || engine::project_document(*project_) != saved_document_
-           || editor_->history().plugins_unsaved();
+           || editor_->history().plugins_unsaved()
+           || (untitled_ && !unsaved_files().empty()); // which go with it, also when undone
 }
 
 void ProjectSession::save()
@@ -82,20 +91,51 @@ void ProjectSession::save()
     history().mark_saved();
     autosaver_.saved(saved_document_, clock_(), history().plugin_revision());
     saved_at_ = clock_();
+    restored_.clear();
+    recorder_->forget_files();
+    keep_list();
 }
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
     recorder_->finish(); // its files are to move too
+    const std::filesystem::path before = project_->folder();
     engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
+    // The recordings that the document does not name go along: one that was undone may be
+    // wanted again (REC-35).
+    bool all_moved = true;
+    for (const engine::ListedRecording& each : unsaved_files()) {
+        std::error_code trouble;
+        const std::filesystem::path to = folder / each.file;
+        if (std::filesystem::exists(to, trouble)
+            || !std::filesystem::exists(before / each.file, trouble)) {
+            continue;
+        }
+        std::filesystem::create_directories(to.parent_path(), trouble);
+        std::filesystem::create_hard_link(before / each.file, to, trouble);
+        if (trouble) {
+            trouble.clear();
+            std::filesystem::copy_file(before / each.file, to, trouble);
+        }
+        all_moved = all_moved && !trouble;
+    }
     recovered_ = false;
     engine_.plugins().set_state_folders(state_folders());
     migrated_from_.reset();
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
-    untitled_ = false;
+    const bool first = std::exchange(untitled_, false);
     saved_at_ = clock_();
     watch_for_autosave();
+    if (first && all_moved) {
+        // Nothing is left there to come back for (REC-28).
+        engine::discard_recovery(before);
+        std::error_code ignored;
+        std::filesystem::remove(engine::recording_list_path(before), ignored);
+    }
+    restored_.clear();
+    recorder_->forget_files();
+    keep_list();
 }
 
 std::optional<std::chrono::seconds> ProjectSession::saved_ago() const
@@ -128,13 +168,25 @@ bool ProjectSession::has_recovery(const std::filesystem::path& folder)
 void ProjectSession::give_up_changes()
 {
     autosaver_.given_up(clock_());
+    // Their files stay, but for those of a Project never saved, which go with its folder.
+    std::vector<engine::ListedRecording> left = untitled_ ? decltype(found_){} : found_;
+    autosave_worker_.post([folder = project_->folder(), left = std::move(left)] {
+        try {
+            engine::write_recording_list(folder, left);
+        } catch (const std::exception&) {
+            // It is told of once more, then.
+        }
+    });
+    autosaver_.wait_idle();
 }
 
 void ProjectSession::open(const std::filesystem::path& folder)
 {
     // Read first, so a Project that cannot be opened changes nothing.
+    std::vector<engine::ListedRecording> listed = listed_in(folder);
     auto opened = engine::open_project_migrating(folder, services_);
     install(std::make_unique<engine::Project>(std::move(opened.project)), false);
+    sort_out(std::move(listed));
     migrated_from_ = opened.migrated_from;
     saved_document_ = engine::project_document(*project_);
     history().mark_saved();
@@ -142,7 +194,9 @@ void ProjectSession::open(const std::filesystem::path& folder)
 
 void ProjectSession::open_recovered(const std::filesystem::path& folder)
 {
+    std::vector<engine::ListedRecording> listed = listed_in(folder); // which mends them
     install(std::make_unique<engine::Project>(engine::read_recovery(folder, services_)), true);
+    sort_out(std::move(listed));
     // Unsaved until saved (PRJ-22): measured from the saved document, or from
     // nothing if there is none.
     std::ifstream saved(folder / engine::project_document_name, std::ios::binary);
@@ -150,6 +204,116 @@ void ProjectSession::open_recovered(const std::filesystem::path& folder)
     // A save writes over the saved document, not the recovery copy: if that is
     // an older one, the first save asks (PRJ-2).
     migrated_from_ = engine::older_schema_version(saved_document_);
+}
+
+void ProjectSession::open_unsaved(const std::filesystem::path& folder)
+{
+    open_recovered(folder);
+    untitled_ = true;
+    saved_at_.reset();
+}
+
+double ProjectSession::unsaved_recordings() const
+{
+    double seconds = 0.0;
+    if (untitled_) {
+        for (const engine::ListedRecording& each : unsaved_files()) {
+            seconds += engine::mend_recording(project_->folder() / each.file).value_or(0.0);
+        }
+    }
+    return seconds;
+}
+
+std::vector<engine::ListedRecording> ProjectSession::unsaved_files() const
+{
+    std::vector<engine::ListedRecording> all = found_;
+    all.insert(all.end(), restored_.begin(), restored_.end());
+    const std::vector<engine::ListedRecording> made = recorder_->files();
+    all.insert(all.end(), made.begin(), made.end());
+    return all;
+}
+
+void ProjectSession::keep_list()
+{
+    autosave_worker_.post([folder = project_->folder(), all = unsaved_files()] {
+        try {
+            engine::write_recording_list(folder, all);
+        } catch (const std::exception&) {
+            // The files are there all the same, and the autosave says when the disk fails.
+        }
+    });
+}
+
+std::vector<engine::ListedRecording>
+ProjectSession::listed_in(const std::filesystem::path& folder)
+{
+    std::vector<engine::ListedRecording> listed = engine::read_recording_list(folder);
+    std::erase_if(listed, [&folder](const engine::ListedRecording& each) {
+        return engine::mend_recording(folder / each.file).value_or(0.0) <= 0.0;
+    });
+    return listed;
+}
+
+void ProjectSession::sort_out(std::vector<engine::ListedRecording> listed)
+{
+    std::set<std::filesystem::path> named;
+    engine::for_each_audio_clip(project_->tracks(), [&named](const engine::AudioClip& clip) {
+        named.insert(clip.file);
+    });
+    for (engine::ListedRecording& each : listed) {
+        (named.contains(each.file) ? restored_ : found_).push_back(std::move(each));
+    }
+}
+
+std::string ProjectSession::place_found_recordings()
+{
+    struct Read {
+        engine::ListedRecording from;
+        std::shared_ptr<const engine::AudioData> audio;
+    };
+    std::vector<Read> read;
+    try {
+        for (const engine::ListedRecording& each : found_) {
+            read.push_back({each, std::make_shared<const engine::AudioData>(
+                                      engine::read_audio_file(project_->folder() / each.file))});
+        }
+    } catch (const std::exception& error) {
+        return std::string("The recordings could not be read: ") + error.what();
+    }
+    std::string refused = editor_->edit("Place Recordings Found", [&] {
+        for (const Read& each : read) {
+            const engine::Tick length = static_cast<engine::Tick>(
+                static_cast<double>(each.audio->frames()
+                                    - std::min<std::uint64_t>(each.from.frame,
+                                                              each.audio->frames()))
+                / engine::frames_per_tick(each.audio->sample_rate(), each.from.tempo));
+            if (length <= 0) {
+                continue;
+            }
+            const engine::TrackId track = project_->add_audio_track(each.from.track);
+            engine::TimelineClip placed = project_->recorded_clip(each.from.file, each.audio);
+            engine::AudioClip& clip = *placed.clip.audio();
+            clip.stretch = true;
+            clip.stretch_mode = default_stretch_mode_;
+            clip.source_tempo = each.from.tempo;
+            clip.anchors = {{.sample = static_cast<std::size_t>(each.from.frame), .tick = 0},
+                            {.sample = each.audio->frames(), .tick = length}};
+            clip.start_tick = 0;
+            clip.end_tick = length;
+            (void)project_->place_clip(track, std::move(placed), each.from.at);
+        }
+    });
+    if (refused.empty()) {
+        restored_.insert(restored_.end(), found_.begin(), found_.end()); // until it is saved
+        found_.clear();
+    }
+    return refused;
+}
+
+void ProjectSession::leave_found_recordings()
+{
+    found_.clear();
+    keep_list();
 }
 
 // Stop, then return to the start (TR-2), so nothing of the old Project plays on
@@ -253,17 +417,41 @@ void ProjectSession::watch_for_autosave()
 {
     autosaver_.watch(project_->folder(), engine::project_document(*project_), clock_(),
                      history().plugin_revision());
+    autosaves_ = true;
 }
 
 void ProjectSession::poll_autosave()
 {
-    if (!untitled_) {
-        const engine::Autosaver::Time now = clock_();
+    const engine::Autosaver::Time now = clock_();
+    const bool busy = recorder_->busy();
+    // Also one that was over before anyone looked.
+    const std::uint64_t written = recorder_->written();
+    const bool ended = std::exchange(recordings_seen_, written) != written;
+    if ((busy || ended) && !autosaves_) {
+        // From now on there is something that cannot be made again (REC-28).
+        autosaver_.watch(project_->folder(), {}, now, history().plugin_revision());
+        autosaves_ = true;
+    }
+    if (busy) {
+        recorded_ = true;
+        if (autosaver_.due_while_recording(now)) {
+            if (std::optional<engine::Project> so_far = recorder_->project_so_far()) {
+                autosaver_.copy_while_recording(
+                    std::make_unique<const engine::Project>(std::move(*so_far)), unsaved_files(),
+                    now);
+            }
+        }
+    } else if (std::exchange(recorded_, false) || ended) {
+        autosaver_.hurry(now); // it is in the Project now, whole
+    }
+    if (autosaves_) {
         // With what is being recorded (REC-6).
         const std::optional<engine::Project> so_far =
             autosaver_.due(now) ? recorder_->project_so_far() : std::nullopt;
-        (void)autosaver_.poll(so_far ? *so_far : *project_, now, plugin_states(),
-                              history().plugin_revision());
+        if (autosaver_.poll(so_far ? *so_far : *project_, now, plugin_states(),
+                            history().plugin_revision())) {
+            keep_list();
+        }
     }
 }
 
@@ -300,11 +488,16 @@ void ProjectSession::set_selects_next_scene(bool on)
 
 void ProjectSession::show(std::unique_ptr<engine::Project> project)
 {
+    found_.clear();
+    restored_.clear();
+    autosaves_ = false;
+    recorded_ = false;
+    recordings_seen_ = 0;
     // The models and the history refer to the Project: gone before it is
     // replaced. The history starts empty (PRJ-31).
+    inputs_.reset();
     mixer_.reset();
     grid_.reset();
-    const bool adds_notes = recorder_ != nullptr && recorder_->adds_notes();
     recorder_.reset();
     engine_.set_recording(false);
     editor_.reset();
@@ -327,13 +520,13 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     recorder_ = std::make_unique<RecordModel>(*editor_, engine_);
     recorder_->set_round_trip(round_trip_);
     recorder_->set_output_latency(output_latency_);
-    recorder_->set_adds_notes(adds_notes);
     recorder_->set_default_stretch_mode(default_stretch_mode_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);
     grid_->set_selects_next_scene(selects_next_scene_);
     mixer_ = std::make_unique<MixerModel>(*editor_, engine_);
+    inputs_ = std::make_unique<InputModel>(*editor_, engine_, *mixer_, *recorder_);
 }
 
 std::optional<engine::PluginParameterDestination> ProjectSession::touched() const

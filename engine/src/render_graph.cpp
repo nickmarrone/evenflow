@@ -141,7 +141,7 @@ TakenIn RenderGraph::taken_in(TrackId track) const noexcept
         return {};
     }
     return {.hardware = node->hardware_input,
-            .tracks = node->place.first_input != nullptr || node->place.first_send != nullptr,
+            .tracks = node->takes_tracks,
             .tracks_late = node->input_latency};
 }
 
@@ -1414,6 +1414,7 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
                                || (track.midi_monitor == InputMonitor::automatic
                                    && (track.notes_from != nullptr || track.id == selected
                                        || track.armed.load(std::memory_order_relaxed)));
+        track.block.hears_notes = monitored;
         const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
         if (!(heard == track.playing.hearing)) {
             // The end of a note it has started hearing may not come any more.
@@ -1813,8 +1814,9 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
       project_quantization_(project.launch_quantization())
 {
     song_ = project.tempo_map();
+    range_ = project.loop_range();
     if (project.loops()) {
-        loop_ = project.loop_range();
+        loop_ = range_;
     }
     for (const Scene& scene : project.scenes()) {
         scenes_.push_back(SceneNode{.id = scene.id,
@@ -2466,6 +2468,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     link_clips(project);
     set_uses();
     wire_followers(followers);
+    note_taken_tracks();
     follow_modulated_levels();
     set_mixer(project);
 
@@ -2518,6 +2521,25 @@ void RenderGraph::set_uses()
     destinations_.set_use(main_.volume, {.user = main_user, .pass = 2});
     for (const CvLevelNode& node : cv_levels_) {
         destinations_.set_use(node.level, {.user = main_user + 1, .pass = 0});
+    }
+}
+
+void RenderGraph::note_taken_tracks()
+{
+    const auto note = [this](TrackId into) {
+        if (TrackNode* const found = find(into)) {
+            found->takes_tracks = true;
+        }
+    };
+    for (const TrackNode& track : tracks_) {
+        if (track.output.to == WayOut::To::track) {
+            note(track.output.track);
+        }
+        for (const SendNode& send : track.sends) {
+            if (send.kind != SendNode::Kind::sidechain) {
+                note(send.to);
+            }
+        }
     }
 }
 

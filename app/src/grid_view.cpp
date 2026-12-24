@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "grid_view.hpp"
+#include "colour_menu.hpp"
 #include "parts.hpp"
 #include <evenflow/app/look.hpp>
 #include "juce_text.hpp"
@@ -1819,21 +1820,6 @@ void GridView::add_menu_items(juce::PopupMenu& menu)
     if (add_media_items) {
         add_media_items(menu);
     }
-}
-
-void GridView::add_colour_menu(juce::PopupMenu& menu, std::optional<engine::Colour> current,
-                               std::function<void(std::optional<engine::Colour>)> choose)
-{
-    juce::PopupMenu colours;
-    colours.addItem("Default", true, !current.has_value(), [choose] { choose(std::nullopt); });
-    for (const NamedColour& named : colour_choices()) {
-        juce::PopupMenu::Item item(juce::String(named.name));
-        item.setColour(colour_of(named.colour))
-            .setTicked(current == named.colour)
-            .setAction([choose, colour = named.colour] { choose(colour); });
-        colours.addItem(item);
-    }
-    menu.addSubMenu("Colour", colours);
 }
 
 void GridView::show_selection_menu()

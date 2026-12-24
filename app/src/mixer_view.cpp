@@ -124,9 +124,9 @@ MixerView::SendRow::SendRow(engine::TrackId to_return)
     modulated.map.setTooltip("Modulates this Send with the Source picked");
 }
 
-MixerView::MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
-                     SharedScroll& scroll)
-    : model_(model), grid_(grid), modulation_(modulation), shared_(scroll)
+MixerView::MixerView(MixerModel& model, InputModel& inputs, GridModel& grid,
+                     ModulationModel& modulation, SharedScroll& scroll)
+    : model_(model), inputs_(inputs), grid_(grid), modulation_(modulation), shared_(scroll)
 {
     for (Pane* const pane : {&tracks_, &pinned_}) {
         pane->strips = std::make_unique<Frames>(*this);
@@ -426,7 +426,7 @@ void MixerView::make_strip(Strip& s, engine::TrackId track)
     // The strip is for a track, not a position: each control looks the
     // track up when used, and does nothing if it has gone.
     const auto position = [this, track] { return model_.track_position(track); };
-    s.work(track, {model_, modulation_, [this](const std::string& message) { told(message); },
+    s.work(track, {model_, inputs_, modulation_, [this](const std::string& message) { told(message); },
                    [this] {
                        sync_strips();
                        show_state(); // the others' Solo buttons follow at once
@@ -647,12 +647,12 @@ void MixerView::layout(Strip& strip, int x, int width)
     using Kind = StripRow::Kind;
     strip.x = x;
     strip.width = width;
-    const StripPlaces places = strip_as_column(width, strip_plan_, rows_.size());
+    const StripPlaces places = strip_as_column(width, strip_plan_, rows_.size(), strip.can_arm());
     const auto at = [x](const FrameArea& part, int down) {
         return juce::Rectangle<int>(x + part.x, part.y - down, part.width, part.height);
     };
     layout_level(strip, at(places.level, 0));
-    strip.place_buttons(at(places.mute, 0), at(places.solo, 0));
+    strip.place_buttons(at(places.mute, 0), at(places.solo, 0), at(places.arm, 0));
 
     const auto shown = [this](Kind kind) {
         return std::ranges::find(rows_, kind, &StripRow::kind) != rows_.end();
@@ -964,8 +964,10 @@ void MixerView::timerCallback()
     // The meters move by the time that has really passed, whatever the timer's
     // rate turns out to be.
     const double now = juce::Time::getMillisecondCounterHiRes();
-    model_.poll_meters(last_poll_ms_ > 0.0 ? (now - last_poll_ms_) / 1000.0
-                                           : 1.0 / refreshes_per_second);
+    const double since = last_poll_ms_ > 0.0 ? (now - last_poll_ms_) / 1000.0
+                                             : 1.0 / refreshes_per_second;
+    model_.poll_meters(since);
+    inputs_.update(since);
     last_poll_ms_ = now;
     show_state();
 }
@@ -995,7 +997,7 @@ void MixerView::show_state()
         content.tap = content.tap || (view.input && view.input->chosen.is_chosen());
         // MOD-6: the mark, and the value moving.
         const bool mapping = modulation_.mapping();
-        tagged |= strip.show(view, model_.track_meter(*position), mapping);
+        tagged |= strip.show(view, model_.track_meter(*position), inputs_.view(ids_[n]), mapping);
         tagged |= strip.pan_modulation.show(
             strip.pan, pan, [&strip](double at) { return strip.pan.getTextFromValue(at); },
             mapping);

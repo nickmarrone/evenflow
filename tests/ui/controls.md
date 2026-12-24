@@ -23,9 +23,12 @@ says "None:" and why.
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
+| `Punch` in the menu *Edit* > *Timeline*, `Ctrl+Shift+P` | Bars are counted in, and Punch records the loop range alone |
 | `Timeline` in the menu *Edit*; `Record`, `Ctrl+R`; `Go to Start`, `Home`; `Go to End`, `End`; `Loop`, `Ctrl+Shift+L`; `Loop Range to Selection`, `Ctrl+Alt+L` | The keys go to the ends of the Timeline, set its loop range and record |
 | `Back to Timeline` in *Edit > Timeline*, `Ctrl+B` | The keys bring tracks back to the Timeline, the selected ones or all |
 | `Release All`, `Ctrl+Shift+R`; `Lanes`, `Ctrl+Shift+A` | The keys show the lanes of the selected track, and release all |
+| `Takes` in *Edit*, with `Show Takes`, `Ctrl+Shift+T`; `Delete Unused Takes` | Takes are chosen, named, copied and deleted with the keys and their menu |
+| `Next Take`, `Ctrl+Down`; `Previous Take`, `Ctrl+Up` | The next take is put in place of a clip while the loop range goes round; Takes are chosen, named, copied and deleted with the keys and their menu |
 | `Timeline` in the menu *View*, `Ctrl+T` | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes |
 | `Show Whole Timeline`; `Zoom In`, `Ctrl+=`; `Zoom Out`, `Ctrl+-` | The Timeline is zoomed and scrolled, and the Project's view is remembered |
 | `Patch View` | Patch view shows the cables of one Source or of all |
@@ -42,6 +45,7 @@ says "None:" and why.
 | Saving, quitting or closing while a number is typed | A number still being typed counts when the user saves or quits |
 | `Save changes?`: `Save`, `Don't save`, `Cancel` | Quitting asks about unsaved changes; A new Project replaces the open one |
 | `Save over the older document?` | None: there is only one version of the document so far; "Restoring a recovery copy over an older document still asks before saving over it" tests the question without the window |
+| `Restore the unsaved Project?`: `Restore`, `Not now`; `Delete the recordings?`: `Delete them`, `Cancel` | After a crash a Project never saved is offered with its recordings |
 | `Recover unsaved changes?`: `Restore`, `Open saved`, `Show both`, `Cancel` | A Project is recovered after a crash |
 | Undo, `Ctrl+Z`; Redo, `Ctrl+Shift+Z`, `Ctrl+Y` | Undo and Redo work from the keys and the menu |
 | `Export...` | The Timeline is exported, with a word on what is missing |
@@ -59,6 +63,7 @@ says "None:" and why.
 | `Clips and Time` in the menu *Edit*; `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
 | `Crossfade` in *Edit > Clips and Time* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
+| `Dismiss Dropout Marks` in *Edit > Clips and Time* | The mark of a dropout says how long it was, and is dismissed |
 | `Consolidate` in *Edit > Clips and Time*, `Ctrl+M` | Pieces of a clip become one with Ctrl+M, and are there again after Undo |
 | `Take the Tempo from This Clip` in *Edit > Clips and Time* | The tempo is taken from a clip, by the menu |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+K` | Clips are cut, copied, pasted, duplicated, split and deleted |
@@ -98,7 +103,8 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards |
+| `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards; Inputs are armed and recorded, and their clips grow in the Timeline |
+| `Record settings`, the arrow beside it | Inputs are armed and recorded, and their clips grow in the Timeline |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
@@ -112,6 +118,13 @@ says "None:" and why.
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
 | `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 | `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
+
+## The menu of Record (`record_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Record settings`, the panel: `Count-in` (`No count-in`, `Count-in of 1 bar`, `Count-in of 2 bars`, `Count-in of 4 bars`), `Punch` | Bars are counted in, and Punch records the loop range alone |
+| `Record settings`, the panel: `Add notes`, `Disarm all`; Esc, or a click elsewhere | Inputs are armed and recorded, and their clips grow in the Timeline |
 
 ## The Grid (`grid_view`)
 
@@ -191,6 +204,13 @@ says "None:" and why.
 | The same in a row of the Timeline | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes; Rows select, rename, fold and mix, and are made higher |
 | `Map volume`, `Map mute` (`Map <track> volume`) | An LFO is mapped to the mixer, and the mappings are set |
 
+## Arm, and what comes in (`arm_button`)
+
+| Control | Test |
+| --- | --- |
+| `Arm` (`<track> arm`) in a strip and in a row; with Ctrl | Inputs are armed and recorded, and their clips grow in the Timeline; Record says when the performance is all it takes, and Ctrl-click arms one track alone |
+| The level of the input (`<track> input level`) | Inputs are armed and recorded, and their clips grow in the Timeline |
+
 ## The Timeline (`timeline_view`)
 
 | Control | Test |
@@ -216,6 +236,7 @@ says "None:" and why.
 | `Back` in the head of a track | A launched clip takes its track to the Grid, and Back to Timeline brings it back |
 | `Lanes of Main and Returns`, the scroll bar, and the wheel | All lanes with automation are opened at once, each of its own height |
 | `Draw` | Automation is drawn by the grid, and with Alt as the hand goes |
+| `Use` (`Use by dragging`) | Parts are chosen from three takes with the mouse |
 | `Tempo`, which opens the rows | Tempo changes are added, dragged, typed, ramped and deleted with the mouse |
 
 ## Tempo and time signature along the Timeline (`tempo_rows`)
@@ -252,6 +273,22 @@ says "None:" and why.
 | `Close lane: <lane>` | Show Automation opens the lane of a control, whose sign leads there |
 | `Delete Automation` | Show Automation opens the lane of a control, whose sign leads there |
 | `Release` (`Release lane: <lane>`) | A lane says that it is held, rests or is driven |
+
+## The colours in a menu (`colour_menu`)
+
+| Control | Test |
+| --- | --- |
+| `Colour` with `Default` and the colours | Takes are chosen, named, copied and deleted with the keys and their menu; Tracks are added, renamed, coloured, moved, copied and deleted |
+
+## The takes of a track (`take_rows`)
+
+| Control | Test |
+| --- | --- |
+| `Takes: <track>` | Parts are chosen from three takes with the mouse |
+| `Listen` (`Listen: <track>, <row>`), `Use` (`Use: <track>, <row>`) | Parts are chosen from three takes with the mouse |
+| `Takes: <track>, <row>`: a click, a drag, a double-click, and the lower edge of its head | Parts are chosen from three takes with the mouse |
+| `Takes: <track>, <row>`: the arrows, with Shift, Return, Escape, Delete | Takes are chosen, named, copied and deleted with the keys and their menu |
+| `Use Take`, `Rename Take...` with `Name of the take`, `Colour` (`Default` and the colours), `Copy Take`, `Delete Take`, `Delete Unused Takes` in its menu | Takes are chosen, named, copied and deleted with the keys and their menu |
 
 ## The detail area (`detail_area`)
 
@@ -479,6 +516,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Problems`, `Worst problem` | The list of problems opens when asked, and each is dismissed |
+| `Disk` | The room on the disk is told while a track is armed |
 | `Clock out`, `Dropouts`, `CPU load` (`CPU`), `Saved`, `Audio`, `Settings...` | The status bar says how the app does |
 | `Message` | Missing files are searched for in a folder |
 
@@ -488,6 +526,7 @@ says "None:" and why.
 | --- | --- |
 | `Close`, `Dismiss`, `Settings...`, `Heading` | The list of problems opens when asked, and each is dismissed |
 | `Reload` | A plugin that crashes is listed and reloaded |
+| `Put on new tracks`, `Leave them` | Recordings found are put on new tracks or left, from the list of problems |
 | `Search a folder...`, `Link file...` | Missing files are searched for in a folder |
 | `Stop searching` | None: a search of a test's few folders is over before it can be clicked; "A search can be cancelled" tests it without the window |
 | `Reset` | None: a dropout cannot be made to order; "Resetting the dropouts counts them from none again" tests it without the window |

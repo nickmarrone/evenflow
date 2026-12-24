@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/upkeep.hpp>
+#include <evenflow/engine/path_text.hpp>
 
 #include <optional>
 #include <string>
@@ -58,6 +59,16 @@ void Upkeep::follow_status()
     }
     status_.sync_crashed_plugins(engine_.plugins(), session_.project());
     (void)status_.sync_media(session_.project());
+    status_.follow(engine::ProblemKind::recording_disk, session_.recorder().disk_trouble());
+    std::optional<std::string> found;
+    for (const engine::ListedRecording& each : session_.found_recordings()) {
+        found = (found ? *found + ", " : std::string("Recordings found: "))
+                + engine::utf8(each.file.filename());
+    }
+    if (found) {
+        *found += ". A crash left them out of this Project.";
+    }
+    status_.follow(engine::ProblemKind::recording_found, found);
     const std::optional<std::string> autosave = session_.autosaver().last_error();
     status_.follow(engine::ProblemKind::autosave,
                    autosave ? std::optional("Could not autosave the Project: " + *autosave)

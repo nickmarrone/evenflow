@@ -45,6 +45,13 @@ TransportBar::TransportBar(engine::Engine& engine, ProjectSession& session, Grid
         show_state();
     };
     addAndMakeVisible(record_);
+    record_menu_.setTooltip("How Record records, and Disarm all");
+    record_menu_.onClick = [this] {
+        if (on_record_menu) {
+            on_record_menu();
+        }
+    };
+    addAndMakeVisible(record_menu_);
     play_.onClick = [this] { (void)transport_.play(); };
     // Stop while stopped returns to the start (TR-2).
     stop_.onClick = [this] { (void)transport_.stop(); };
@@ -303,12 +310,13 @@ void TransportBar::resized()
     const bool roomy = getWidth() >= 1400;
     const int close = roomy ? 0 : 4;
     // Its room is always the same, so that Play stays where it is.
-    auto record = area.removeFromLeft(roomy ? RecordButton::wide : RecordButton::narrow)
-                      .withSizeKeepingCentre(roomy ? RecordButton::wide : RecordButton::narrow, 36);
+    constexpr int record_width = RecordButton::with_words + RecordMenuButton::width;
+    auto record = area.removeFromLeft(record_width).withSizeKeepingCentre(record_width, 36);
+    record_menu_.setBounds(record.removeFromRight(RecordMenuButton::width));
     record_.setBounds(record_.state() == RecordButton::State::off
-                          ? record.removeFromRight(RecordButton::narrow)
+                          ? record.removeFromRight(RecordButton::without_words)
                           : record);
-    area.removeFromLeft(roomy ? 12 : 8);
+    area.removeFromLeft(roomy ? 8 : 4);
     place(play_, 46, 4);
     place(stop_, 46, 10 - close);
     place(stop_all_sound_, 92 - close, 12 - close);
@@ -342,9 +350,12 @@ void TransportBar::resized()
 
     // From the right: how the window is used.
     auto right = getLocalBounds().withTrimmedRight(8);
-    lock_.setBounds(right.removeFromRight(62).withSizeKeepingCentre(62, 32));
+    // Their signs alone where there is no room.
+    const int lock = roomy ? 62 : 32;
+    const int patch = roomy ? 96 : 32;
+    lock_.setBounds(right.removeFromRight(lock).withSizeKeepingCentre(lock, 32));
     right.removeFromRight(6);
-    patch_view_.setBounds(right.removeFromRight(96).withSizeKeepingCentre(96, 32));
+    patch_view_.setBounds(right.removeFromRight(patch).withSizeKeepingCentre(patch, 32));
     right.removeFromRight(8);
     const int layouts_width = roomy ? 126 : 104;
     auto layouts = right.removeFromRight(layouts_width).withSizeKeepingCentre(layouts_width, 32);
@@ -386,14 +397,18 @@ bool TransportBar::PositionField::keyPressed(const juce::KeyPress& key)
 void TransportBar::show_state()
 {
     const auto state = transport_.state();
-    play_.setToggleState(state.playing, juce::dontSendNotification);
+    play_.setToggleState(state.playing || state.count_in > 0, juce::dontSendNotification);
     using Recorder = RecordModel::State;
     const Recorder records = session_.recorder().state();
-    if (const auto shown = records == Recorder::records ? RecordButton::State::records
-                           : records == Recorder::waits ? RecordButton::State::waits
-                                                        : RecordButton::State::off;
-        shown != record_.state()) {
-        record_.show(shown);
+    const auto shown = records == Recorder::records ? RecordButton::State::records
+                       : records == Recorder::off   ? RecordButton::State::off
+                       : state.count_in > 0         ? RecordButton::State::counts
+                                                    : RecordButton::State::waits;
+    const bool moved = shown != record_.state();
+    record_.show(shown, records == Recorder::records ? session_.recorder().recorded_tracks()
+                                                     : session_.inputs().armed_count(),
+                 state.count_in, session_.recorder().settings().punches);
+    if (moved) {
         resized();
     }
     lock_.setToggleState(session_.edit_lock().on(), juce::dontSendNotification); // from the menu

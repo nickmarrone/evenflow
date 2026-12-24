@@ -22,6 +22,7 @@ add_library(evenflow_engine
     src/consolidate.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
+    src/recording_list.cpp
     src/sound_recorder.cpp
     src/sound_takes.cpp
     src/compressed_decoders.cpp
@@ -108,6 +109,7 @@ add_library(evenflow_engine
     src/audio_file_writer.cpp
     src/flac_writer.cpp
     src/timeline_export.cpp
+    src/takes.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp

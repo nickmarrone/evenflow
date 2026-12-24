@@ -59,6 +59,16 @@ public:
     // The tag of the selected Source; empty if none is.
     void show_selected(const juce::String& tag);
     std::function<void(const Patch&)> on_patch;
+    // The button of Record's menu was clicked; its place, for the menu; whether that is open.
+    std::function<void()> on_record_menu;
+    [[nodiscard]] juce::Rectangle<int> record_bounds() const
+    {
+        return record_.getBounds().getUnion(record_menu_.getBounds());
+    }
+    void show_record_menu(bool open)
+    {
+        record_menu_.setToggleState(open, juce::dontSendNotification);
+    }
 
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
@@ -78,6 +88,7 @@ private:
     engine::Transport& transport_;
     juce::MenuBarComponent menus_;
     RecordButton record_{"Record"};
+    RecordMenuButton record_menu_;
     PlayButton play_{"Play"};
     StopButton stop_{"Stop"};
     StopAllSoundButton stop_all_sound_{"Stop all sound"};

@@ -31,6 +31,8 @@ struct TimelineLook {
     };
     std::vector<Lane> lanes{};
     std::vector<std::uint64_t> unfolded{}; // the tracks whose lanes are in sight
+    std::vector<std::uint64_t> takes{}; // the tracks whose takes are in sight (UI-147)
+    int takes_taller = 0;               // their rows, all of them, than they start
     bool tempo = false; // the rows of tempo and time signature are
     [[nodiscard]] int taller_of(std::uint64_t track) const
     {

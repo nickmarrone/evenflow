@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace evenflow::engine {
@@ -43,6 +44,18 @@ struct ClipReach {
 // two, of which the second gets its id from `new_id`.
 void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, const TempoMap& song,
                 const std::function<ClipId()>& new_id);
+
+// The clip cut in two at `at`, both where they were, the second with the same id. None if `at` is
+// not inside it.
+[[nodiscard]] std::optional<std::pair<TimelineClip, TimelineClip>>
+cut_in_two(const TimelineClip& clip, Tick at, const TempoMap& song);
+
+// Moves what a Timeline has from `at` on so much later (TED-16). A clip across it is cut in two,
+// of which the second gets its id from `new_id`.
+void open_span(std::vector<TimelineClip>& timeline, Tick at, Tick length, const TempoMap& song,
+               const std::function<ClipId()>& new_id);
+// Moves what is from `to` on to `from`, once clear_span() has made room there.
+void close_span(std::vector<TimelineClip>& timeline, Tick from, Tick to);
 
 // Whether `next` goes on exactly where `clip` leaves off, so that they play as one (TLN-8).
 [[nodiscard]] bool plays_on_into(const TimelineClip& clip, const TimelineClip& next, const TempoMap& song);

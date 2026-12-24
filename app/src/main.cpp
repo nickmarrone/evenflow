@@ -28,6 +28,7 @@
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
 #include "problem_list.hpp"
+#include "record_panel.hpp"
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
@@ -60,6 +61,7 @@
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/status_model.hpp>
 #include <evenflow/app/unsaved_changes_guard.hpp>
+#include <evenflow/app/unsaved_projects.hpp>
 #include <evenflow/app/upkeep.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
@@ -72,12 +74,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <functional>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -130,6 +134,7 @@ public:
           modulation_model_(open.modulation), lanes_model_(open.lanes),
           perform_model_(open.perform), timeline_model_(open.timeline),
           timeline_editor_(open.timeline_editor),
+          takes_(open.takes),
           consolidator_(open.consolidator),
           transport_bar_(models.engine, session_, open.grid, menus),
           grid_(open.grid, models.clips, scroll_),
@@ -138,11 +143,12 @@ public:
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
           detail_(open.grid, chain_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
-          mixer_(open.mixer, open.grid, open.modulation, scroll_),
-          timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.modulation,
-                    open.lanes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
+          mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
+          timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
+                    open.recorder, open.modulation,
+                    open.lanes, open.takes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
           status_(models.engine, session_, status),
-          problems_(status),
+          problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
@@ -174,6 +180,17 @@ public:
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
         addChildComponent(find_);
+        addChildComponent(record_panel_); // under Record
+        transport_bar_.on_record_menu = [this] {
+            if (record_panel_.isVisible()) {
+                record_panel_.close();
+                return;
+            }
+            place_record_panel();
+            record_panel_.open();
+            transport_bar_.show_record_menu(true);
+        };
+        record_panel_.on_closed = [this] { transport_bar_.show_record_menu(false); };
         status_.on_settings = show_settings;
         status_.show_audio(audio_.runs_on());
         audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
@@ -203,6 +220,7 @@ public:
             keep(timeline_.look());
         };
         timeline_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        timeline_.on_copy = [this] { copy_take(); };
         timeline_.on_track_menu = [this] { grid_.show_track_menu(); };
         timeline_.on_fold = [this](engine::TrackId group) { grid_.fold(group); };
         grid_.on_timeline = [this](bool shown) { show_timeline(shown); };
@@ -286,6 +304,10 @@ public:
                 break;
             case StatusModel::Action::settings: show_settings(); break;
             case StatusModel::Action::reset: break; // the list does that itself
+            case StatusModel::Action::place_recordings:
+                grid_.show_message(session_.place_found_recordings());
+                break;
+            case StatusModel::Action::leave_recordings: session_.leave_found_recordings(); break;
             }
         };
         // Space plays and stops from wherever the user last clicked, so a click
@@ -640,6 +662,47 @@ public:
                && session_.grid().selection().kind == GridModel::Selection::Kind::clip;
     }
     void delete_clips() { grid_.show_message(timeline_editor_.remove()); }
+    // The keys are, or were last, in a take row.
+    [[nodiscard]] bool on_takes() const
+    {
+        return timeline_.isVisible()
+               && (part_with(juce::Component::getCurrentlyFocusedComponent())
+                       ? timeline_.on_takes()
+                       : on_takes_);
+    }
+    [[nodiscard]] bool take_selected() { return on_takes() && takes_.selected().has_value(); }
+    void delete_takes() { grid_.show_message(takes_.remove_selected()); }
+    void copy_take()
+    {
+        if (CopiedClips clips = takes_.copied(); !clips.rows.empty()) {
+            clipboard_.copy_clips(std::move(clips));
+            grid_.show_message({});
+        } else {
+            grid_.show_message("No take is selected.");
+        }
+    }
+    [[nodiscard]] bool can_use_next_take()
+    {
+        return timeline_.isVisible()
+               && (takes_.selected().has_value() || timeline_editor_.anything_selected());
+    }
+    void use_next_take(bool below) { grid_.show_message(takes_.use_next(below)); }
+    [[nodiscard]] std::vector<engine::TrackId> selected_tracks() const
+    {
+        std::vector<engine::TrackId> tracks;
+        for (const std::size_t track : session_.grid().selected_tracks()) {
+            tracks.push_back(session_.grid().track_id(track));
+        }
+        return tracks;
+    }
+    [[nodiscard]] bool can_delete_unused_takes() const
+    {
+        return takes_.can_remove_unused(selected_tracks());
+    }
+    void delete_unused_takes()
+    {
+        grid_.show_message(takes_.remove_unused(selected_tracks()));
+    }
     void cut_clips()
     {
         if (session_.edit_lock().holds_back()) {
@@ -728,10 +791,15 @@ public:
             status_.show_message(result.message);
         }
     }
+    [[nodiscard]] bool has_dropout_marks() const { return timeline_editor_.can_dismiss_gaps(); }
+    void dismiss_dropout_marks() { grid_.show_message(timeline_editor_.dismiss_gaps()); }
     void take_tempo() { grid_.show_message(timeline_editor_.take_tempo()); }
 
     [[nodiscard]] bool can_copy()
     {
+        if (on_takes()) {
+            return take_selected();
+        }
         if (clips_selected()) {
             return true;
         }
@@ -751,6 +819,10 @@ public:
     }
     void copy()
     {
+        if (on_takes()) {
+            copy_take();
+            return;
+        }
         if (on_clips()) {
             if (CopiedClips clips = timeline_editor_.copied(); !clips.rows.empty()) {
                 clipboard_.copy_clips(std::move(clips));
@@ -887,6 +959,13 @@ public:
         }
     }
 
+    void place_record_panel()
+    {
+        const auto under = getLocalArea(&transport_bar_, transport_bar_.record_bounds());
+        record_panel_.setBounds(under.getX(), under.getBottom() + 4, RecordPanel::width,
+                                RecordPanel::height);
+    }
+
     // Under the transport bar, in the middle.
     void place_find()
     {
@@ -944,6 +1023,7 @@ private:
         if (const auto part = part_with(focused)) {
             part_ = *part;
             on_clips_ = timeline_.on_clips();
+            on_takes_ = timeline_.on_takes();
         }
         if (focused == nullptr || !isParentOf(focused)) {
             return;
@@ -1003,6 +1083,7 @@ private:
     Part part_ = Part::grid;
     std::optional<double> over_switch_since_; // clips are dragged there, in ms
     bool on_clips_ = false; // the clips of the Timeline had the focus last
+    bool on_takes_ = false; // or a take row
     // Where the keys were last in each area (next_area()).
     std::array<juce::Component::SafePointer<juce::Component>, area_count> left_at_;
     juce::Component::SafePointer<juce::Component> keys_from_; // the window
@@ -1016,6 +1097,7 @@ private:
     PerformModel& perform_model_;
     TimelineModel& timeline_model_;
     TimelineEditor& timeline_editor_;
+    TakesModel& takes_;
     Consolidator& consolidator_;
     // Shared by the Grid and the mixer, so the strips scroll with the columns.
     SharedScroll scroll_;
@@ -1033,6 +1115,7 @@ private:
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;
+    RecordPanel record_panel_;
     FindPanel find_;
     MediaLinkActions media_;
 };
@@ -1046,6 +1129,7 @@ enum CommandId : juce::CommandID {
     collect_command,
     play_stop_command,
     record_command,
+    punch_command,
     to_start_command,
     to_end_command,
     loop_command,
@@ -1053,6 +1137,10 @@ enum CommandId : juce::CommandID {
     back_command,
     release_command,
     lanes_command,
+    takes_command,
+    next_take_command,
+    previous_take_command,
+    delete_unused_takes_command,
     launch_command,
     stop_all_command,
     all_back_command,
@@ -1067,6 +1155,7 @@ enum CommandId : juce::CommandID {
     split_command,
     crossfade_command,
     reverse_command,
+    dismiss_gaps_command,
     consolidate_command,
     take_tempo_command,
     crop_command,
@@ -1138,6 +1227,7 @@ public:
             timeline.addCommandItem(&commands_, split_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, dismiss_gaps_command);
             timeline.addCommandItem(&commands_, consolidate_command);
             timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
@@ -1148,6 +1238,7 @@ public:
             menu.addSubMenu("Clips and Time", timeline);
             juce::PopupMenu playing;
             playing.addCommandItem(&commands_, record_command);
+            playing.addCommandItem(&commands_, punch_command);
             playing.addSeparator();
             playing.addCommandItem(&commands_, to_start_command);
             playing.addCommandItem(&commands_, to_end_command);
@@ -1158,6 +1249,12 @@ public:
             playing.addCommandItem(&commands_, release_command);
             playing.addCommandItem(&commands_, lanes_command);
             menu.addSubMenu("Timeline", playing);
+            juce::PopupMenu takes;
+            takes.addCommandItem(&commands_, takes_command);
+            takes.addCommandItem(&commands_, previous_take_command);
+            takes.addCommandItem(&commands_, next_take_command);
+            takes.addCommandItem(&commands_, delete_unused_takes_command);
+            menu.addSubMenu("Takes", takes);
             menu.addCommandItem(&commands_, group_command);
             menu.addCommandItem(&commands_, ungroup_command);
             menu.addSeparator();
@@ -1415,6 +1512,7 @@ public:
         });
         keep_crash_state();
         offer_crash_report();
+        offer_unsaved_project();
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
         probe_ = std::make_unique<WindowProbe>();
         parts_sheet_ = open_parts_sheet_if_asked();
@@ -1495,6 +1593,10 @@ public:
         case back_command: view.back_to_timeline(); break;
         case release_command: view.release_all(); break;
         case lanes_command: view.timeline().switch_lanes(); break;
+        case takes_command: view.timeline().switch_takes(); break;
+        case next_take_command: view.use_next_take(true); break;
+        case previous_take_command: view.use_next_take(false); break;
+        case delete_unused_takes_command: view.delete_unused_takes(); break;
         default: break;
         }
     }
@@ -1505,14 +1607,16 @@ public:
     {
         JUCEApplication::getAllCommands(commands);
         commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
-                           play_stop_command, record_command, to_start_command, to_end_command,
+                           play_stop_command, record_command, punch_command, to_start_command, to_end_command,
                            loop_command, loop_selection_command, back_command, release_command,
-                           lanes_command,
+                           lanes_command, takes_command, next_take_command,
+                           previous_take_command, delete_unused_takes_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
                            split_command, crossfade_command, reverse_command,
+                           dismiss_gaps_command,
                            consolidate_command, take_tempo_command, crop_command, insert_time_command,
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
@@ -1687,6 +1791,12 @@ public:
                            && session_->recorder().state() != RecordModel::State::off);
             info.setActive(session_ != nullptr);
             break;
+        case punch_command:
+            info.setInfo("Punch", "Records only what lies inside the loop range", "Edit", 0);
+            info.addDefaultKeypress('p', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(session_ != nullptr && session_->recorder().settings().punches);
+            info.setActive(session_ != nullptr);
+            break;
         case to_start_command:
             info.setInfo("Go to Start", "Goes to the start of the Timeline", "Edit", 0);
             info.addDefaultKeypress(juce::KeyPress::homeKey, 0);
@@ -1728,6 +1838,32 @@ public:
             info.setInfo("Lanes", "Shows the lanes of the selected tracks, or hides them", "Edit", 0);
             info.addDefaultKeypress('a', command | juce::ModifierKeys::shiftModifier);
             info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
+            break;
+        case takes_command:
+            info.setInfo("Show Takes", "Shows the takes of the selected tracks, or hides them", "Edit", 0);
+            info.addDefaultKeypress('t', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(choices_.timeline && !choices_.lower_fills && main_view() != nullptr);
+            break;
+        case next_take_command:
+        case previous_take_command: {
+            const bool next = id == next_take_command;
+            info.setInfo(next ? "Next Take" : "Previous Take",
+                         next ? "Puts the take below in place of the selected clip or time"
+                              : "Puts the take above in place of the selected clip or time",
+                         "Edit", 0);
+            if (next) {
+                info.addDefaultKeypress(juce::KeyPress::downKey, command);
+            } else {
+                info.addDefaultKeypress(juce::KeyPress::upKey, command);
+            }
+            info.setActive(main_view() != nullptr && main_view()->can_use_next_take());
+            break;
+        }
+        case delete_unused_takes_command:
+            info.setInfo("Delete Unused Takes",
+                         "Deletes the takes of the selected tracks of which nothing is used",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->can_delete_unused_takes());
             break;
         case stop_all_sound_command:
             info.setInfo("Stop All Sound",
@@ -1795,6 +1931,13 @@ public:
                          "Edit", 0);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case dismiss_gaps_command:
+            info.setInfo("Dismiss Dropout Marks",
+                         "Takes the marks from the selected clips that say where the audio device "
+                         "lost some of a recording",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->has_dropout_marks());
+            break;
         case consolidate_command:
             info.setInfo("Consolidate",
                          "Makes one clip that sounds the same of the selected clips of each "
@@ -1858,7 +2001,8 @@ public:
             info.addDefaultKeypress(juce::KeyPress::deleteKey, 0);
             info.addDefaultKeypress(juce::KeyPress::backspaceKey, 0);
             info.setActive(kind == Kind::clip || kind == Kind::track || kind == Kind::scene
-                           || (main_view() != nullptr && main_view()->clips_selected()));
+                           || (main_view() != nullptr
+                               && (main_view()->clips_selected() || main_view()->take_selected())));
             break;
         case group_command:
             info.setInfo("Group", "Puts the selected tracks into a new Group", "Edit", 0);
@@ -1915,7 +2059,8 @@ public:
             collect_media();
             return true;
         case play_stop_command:
-            if (engine_.transport().state().playing) {
+            if (const engine::TransportState state = engine_.transport().state();
+                state.playing || state.count_in > 0) {
                 (void)engine_.transport().stop();
             } else {
                 (void)engine_.transport().play();
@@ -2024,6 +2169,11 @@ public:
                 main_view()->reverse_clips();
             }
             return true;
+        case dismiss_gaps_command:
+            if (main_view() != nullptr) {
+                main_view()->dismiss_dropout_marks();
+            }
+            return true;
         case consolidate_command:
             if (main_view() != nullptr) {
                 main_view()->consolidate();
@@ -2047,6 +2197,11 @@ public:
                 session_->recorder().toggle();
             }
             return true;
+        case punch_command:
+            if (session_ != nullptr) {
+                session_->recorder().set_punches(!session_->recorder().settings().punches);
+            }
+            return true;
         case to_start_command:
         case to_end_command:
         case loop_command:
@@ -2054,6 +2209,10 @@ public:
         case back_command:
         case release_command:
         case lanes_command:
+        case takes_command:
+        case next_take_command:
+        case previous_take_command:
+        case delete_unused_takes_command:
             if (MainView* const view = main_view()) {
                 on_timeline(info.commandID, *view);
             }
@@ -2440,6 +2599,10 @@ private:
             main_view()->duplicate_in_detail();
             return true;
         }
+        if (info.commandID == delete_command && main_view()->on_takes()) {
+            main_view()->delete_takes();
+            return true;
+        }
         // Never the track under them, when no clip is selected.
         if (info.commandID == delete_command && main_view()->on_clips()) {
             main_view()->delete_clips();
@@ -2524,6 +2687,22 @@ private:
                             .withButton("Cancel", 0);
                     juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
                 },
+            .confirm_loss =
+                [](double seconds, std::function<void(bool)> reply) {
+                    const auto minutes = static_cast<int>(std::ceil(seconds / 60.0));
+                    const juce::String length =
+                        seconds < 60.0 ? juce::String(std::ceil(seconds), 0) + " seconds"
+                                       : juce::String(minutes) + " minutes";
+                    const auto options =
+                        juce::MessageBoxOptions()
+                            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                            .withTitle("Delete the recordings?")
+                            .withMessage("This Project was never saved: " + length
+                                         + " of recordings are deleted with it.")
+                            .withButton("Cancel", 0) // the first has the keys
+                            .withButton("Delete them", 1);
+                    juce::AlertWindow::showAsync(options, [reply](int choice) { reply(choice == 1); });
+                },
         };
     }
 
@@ -2548,14 +2727,81 @@ private:
         return file_of(session_->project().folder()).getParentDirectory();
     }
 
-    // Until its first Save As, a new Project keeps the media it imports (AUD-2)
-    // in a new folder in the temporary directory.
-    static juce::File make_scratch_folder()
+    // Until its first Save As, a new Project keeps the media it imports (AUD-2) and records in
+    // a folder that a crash leaves (REC-28).
+    static UnsavedProjects unsaved_projects()
     {
-        const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                                      .getNonexistentChildFile("Evenflow Project", "", false);
-        (void)folder.createDirectory();
-        return folder;
+        return UnsavedProjects(path_of(settings_folder().getChildFile("Unsaved")));
+    }
+
+    // Whether no other Evenflow has that folder, which this one then has until it ends.
+    [[nodiscard]] bool claim(const std::filesystem::path& folder)
+    {
+        const juce::String name = file_of(folder).getFullPathName();
+        if (claims_.contains(name)) {
+            return true;
+        }
+        auto lock = std::make_unique<juce::InterProcessLock>("evenflow-unsaved-"
+                                                             + juce::String::toHexString(name.hashCode64()));
+        if (!lock->enter(0)) {
+            return false;
+        }
+        claims_[name] = std::move(lock);
+        return true;
+    }
+
+    [[nodiscard]] juce::File make_scratch_folder()
+    {
+        try {
+            return file_of(
+                unsaved_projects().make([this](const auto& folder) { return claim(folder); }));
+        } catch (const std::exception&) {
+            // The settings folder cannot be written: better there than nowhere.
+            const juce::File folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                          .getNonexistentChildFile("Evenflow Project", "", false);
+            (void)folder.createDirectory();
+            return folder;
+        }
+    }
+
+    // Offers the Project that was never saved when Evenflow last ended, if there is one
+    // (REC-28). "Not now" leaves it, for the next start.
+    void offer_unsaved_project()
+    {
+        const std::vector<std::filesystem::path> left = unsaved_projects().left_over(
+            [this](const auto& folder) {
+                return folder != path_of(scratch_folder_) && claim(folder);
+            });
+        if (left.empty()) {
+            return;
+        }
+        const auto options =
+            juce::MessageBoxOptions()
+                .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                .withTitle("Restore the unsaved Project?")
+                .withMessage("Evenflow ended before a Project with recordings was saved. They are "
+                             "still there.")
+                .withButton("Restore", 1)
+                .withButton("Not now", 0);
+        juce::AlertWindow::showAsync(options, [this, folder = left.front()](int choice) {
+            if (choice == 1) {
+                (void)guard_->request([this, folder] { open_unsaved(folder); });
+            }
+        });
+    }
+
+    void open_unsaved(const std::filesystem::path& folder)
+    {
+        window_->hide_project();
+        std::string error;
+        try {
+            session_->open_unsaved(folder);
+            (void)std::exchange(scratch_folder_, file_of(folder)).deleteRecursively();
+        } catch (const std::exception& problem) {
+            error = std::string("Could not open the Project: ") + problem.what();
+        }
+        window_->show_project();
+        report_project_error(error);
     }
 
     // File > New, once nothing of the open Project can be lost.
@@ -2738,6 +2984,7 @@ private:
     AppLookAndFeel look_;
     std::unique_ptr<FocusMark> focus_mark_;
     juce::File scratch_folder_;
+    std::map<juce::String, std::unique_ptr<juce::InterProcessLock>> claims_; // by claim()
     // Set once the user has answered the question that quitting asks.
     bool quit_confirmed_ = false;
     // Declared before the audio, so it outlives the audio thread's callbacks.

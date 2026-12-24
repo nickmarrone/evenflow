@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/reverse.hpp>
 #include <evenflow/engine/automation_edit.hpp>
+#include <evenflow/engine/takes.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 #include <evenflow/engine/path_text.hpp>
 #include <evenflow/engine/project.hpp>
@@ -829,6 +830,18 @@ TrackId Project::add_track(TrackKind kind, std::string name)
     return id;
 }
 
+namespace {
+
+// The track's Timeline and each row of its takes.
+template <typename Body>
+void for_each_row(Track& track, const Body& body)
+{
+    body(track.timeline);
+    std::ranges::for_each(track.takes, body);
+}
+
+} // namespace
+
 AudioClip Project::copy_of(const AudioClip& clip)
 {
     AudioClip copy = clip;
@@ -922,9 +935,11 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
                 slot.clip->id = ClipId{new_id()};
             }
         }
-        for (TimelineClip& placed : copy.timeline) {
-            placed = copy_of(placed);
-        }
+        for_each_row(copy, [this](std::vector<TimelineClip>& row) {
+            for (TimelineClip& placed : row) {
+                placed = copy_of(placed);
+            }
+        });
         for (Device& device : copy.devices) {
             renew_ids(device, renewed);
         }
@@ -1006,7 +1021,7 @@ double checked_strength(double strength)
 
 namespace {
 
-// Every clip of the track, in its Slots and on its Timeline.
+// Every clip of the track, in its Slots, on its Timeline and in its takes.
 template <typename Body>
 void for_each_clip(Track& track, const Body& body)
 {
@@ -1016,7 +1031,7 @@ void for_each_clip(Track& track, const Body& body)
         }
     };
     std::ranges::for_each(track.slots, of);
-    std::ranges::for_each(track.timeline, of);
+    for_each_row(track, [&of](auto& row) { std::ranges::for_each(row, of); });
 }
 
 } // namespace
@@ -2196,7 +2211,8 @@ const std::vector<ClipCurve>& Project::clip_curves(ClipId clip) const
 void Project::set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints points,
                              std::optional<Tick> length)
 {
-    const ClipPlace place = where_is(clip);
+    TimelineClip* const take = take_in(clip);
+    const ClipPlace place = take == nullptr ? where_is(clip) : ClipPlace{.track = find_take(clip)->track};
     const std::vector<ModulatorId> sources = clip_modulation(place.track);
     if (std::ranges::count(sources, source) == 0) {
         throw std::out_of_range("Project: no such Clip Modulation on the clip's track");
@@ -2212,7 +2228,7 @@ void Project::set_clip_curve(ClipId clip, ModulatorId source, AutomationPoints p
         })) {
         throw std::invalid_argument("Project: a point of Clip Modulation is from -1 to 1");
     }
-    TimelineClip* const there = placed(clip);
+    TimelineClip* const there = take != nullptr ? take : placed(clip);
     std::vector<ClipCurve>& all =
         there != nullptr ? curves_in(*there) : curves_in(slot(place.track, place.scene));
     const auto found = std::ranges::find(all, source, &ClipCurve::source);
@@ -3596,6 +3612,7 @@ void require_kind(const Track& track, const TimelineClip& clip)
 
 void Project::put_on_timeline(Track& track, TimelineClip clip)
 {
+    clip.broken_off = false;
     drop_clip_automation(clip);
     settle_clip_curves(curves_in(clip), track.id);
     clear_span(track.timeline, clip.position, clip.end(tempo_map_), tempo_map_,
@@ -3762,28 +3779,9 @@ void Project::insert_time(Tick at, Tick length)
         return;
     }
     for (Track& track : tracks_) {
-        std::vector<TimelineClip>& timeline = track.timeline;
-        // The last one that begins before is the only one that can be heard across it.
-        const auto next =
-            std::ranges::lower_bound(timeline, at, {}, &TimelineClip::position);
-        if (next != timeline.begin()) {
-            const ClipId across = std::prev(next)->id();
-            const bool cut_short = next != timeline.end() && next->position == at;
-            if (cut_short && std::prev(next)->end(tempo_map_) > at) {
-                if (auto heard = with_edges(*std::prev(next), std::prev(next)->position, at,
-                                            tempo_map_)) {
-                    cut_end(*heard);
-                    *std::prev(next) = std::move(*heard);
-                }
-            } else {
-                (void)split_clip(across, at);
-            }
-        }
-        for (TimelineClip& clip : timeline) {
-            if (clip.position >= at) {
-                clip.position += length;
-            }
-        }
+        for_each_row(track, [&](std::vector<TimelineClip>& row) {
+            open_span(row, at, length, tempo_map_, [this] { return ClipId{new_id()}; });
+        });
     }
     tempo_map_ = tempo_map_.with_time_inserted(at, length);
     for (Track& track : tracks_) {
@@ -3805,12 +3803,13 @@ void Project::remove_time(Tick from, Tick to)
     }
     const Tick length = to - from;
     for (Track& track : tracks_) {
-        clear_timeline(track.id, from, to);
-        for (TimelineClip& clip : track.timeline) {
-            if (clip.position >= to) {
-                clip.position -= length;
-            }
-        }
+        for_each_row(track, [&](std::vector<TimelineClip>& row) {
+            clear_span(row, from, to, tempo_map_, [this] { return ClipId{new_id()}; });
+        });
+        drop_loose_crossfades(track);
+        for_each_row(track,
+                     [&](std::vector<TimelineClip>& row) { close_span(row, from, to); });
+        std::erase_if(track.takes, [](const auto& row) { return row.empty(); });
     }
     tempo_map_ = tempo_map_.with_time_removed(from, to);
     const auto after = [&](Tick tick) {
@@ -3826,22 +3825,15 @@ std::optional<ClipId> Project::split_clip(ClipId clip, Tick at)
     if (there == nullptr) {
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
-    const Tick end = there->end(tempo_map_);
-    if (at <= there->position || at >= end) {
+    auto parts = cut_in_two(*there, at, tempo_map_);
+    if (!parts) {
         return std::nullopt;
     }
-    auto first = with_edges(*there, there->position, at, tempo_map_);
-    auto second = with_edges(*there, at, end, tempo_map_);
-    if (!first || !second) {
-        return std::nullopt;
-    }
-    cut_end(*first);
-    cut_start(*second);
-    second = copy_of(*second);
-    const ClipId id = second->id();
+    TimelineClip second = copy_of(parts->second);
+    const ClipId id = second.id();
     auto& timeline = find_track(tracks_, where_is(clip).track).timeline;
-    *there = std::move(*first);
-    timeline.insert(std::ranges::find(timeline, clip, &TimelineClip::id) + 1, std::move(*second));
+    *there = std::move(parts->first);
+    timeline.insert(std::ranges::find(timeline, clip, &TimelineClip::id) + 1, std::move(second));
     return id;
 }
 
@@ -3874,6 +3866,208 @@ void Project::slip_clip(ClipId clip, Tick by)
         throw std::out_of_range("Project: no such clip on the Timeline");
     }
     *there = slipped(*there, by, tempo_map_);
+}
+
+// ---- Takes (TAKE-1 to TAKE-12) --------------------------------------------------
+
+std::optional<TakePlace> Project::find_take(ClipId take) const
+{
+    for (const Track& track : tracks_) {
+        for (std::size_t row = 0; row < track.takes.size(); ++row) {
+            const auto found = std::ranges::find(track.takes[row], take, &TimelineClip::id);
+            if (found != track.takes[row].end()) {
+                return TakePlace{.track = track.id, .row = row, .take = &*found};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+TimelineClip* Project::take_in(ClipId id) noexcept
+{
+    for (Track& track : tracks_) {
+        for (std::vector<TimelineClip>& row : track.takes) {
+            if (const auto found = std::ranges::find(row, id, &TimelineClip::id);
+                found != row.end()) {
+                return &*found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::vector<ClipId> Project::add_takes(TrackId track, std::vector<TimelineClip> takes)
+{
+    Track& on = find_track(tracks_, track);
+    for (const TimelineClip& take : takes) {
+        require_kind(on, take);
+        if (take.position < 0) {
+            throw std::invalid_argument("Project: the Timeline begins at tick 0");
+        }
+    }
+    if (takes.empty()) {
+        return {};
+    }
+    const auto over_one = [&](const TimelineClip& take) {
+        return std::ranges::any_of(on.takes.back(), [&](const TimelineClip& there) {
+            return there.position < take.end(tempo_map_) && there.end(tempo_map_) > take.position;
+        });
+    };
+    if (on.takes.empty() || std::ranges::any_of(takes, over_one)) {
+        on.takes.emplace_back();
+    }
+    std::vector<TimelineClip>& row = on.takes.back();
+    std::vector<ClipId> ids;
+    for (TimelineClip& take : takes) {
+        take = copy_of(take);
+        take.crossfade.reset();
+        take.clip->active = true; // it is to be heard once it is used
+        drop_clip_automation(take);
+        settle_clip_curves(curves_in(take), track);
+        ids.push_back(take.id());
+        row.insert(std::ranges::upper_bound(row, take.position, {}, &TimelineClip::position),
+                   std::move(take));
+    }
+    return ids;
+}
+
+void Project::keep_as_takes(TrackId track, Tick from, Tick to)
+{
+    const Track& on = find_track(tracks_, track);
+    constexpr Tick far = std::numeric_limits<Tick>::max() / 2;
+    const auto no_id = [] { return ClipId{}; }; // each gets one as a take
+    std::vector<TimelineClip> parts = on.timeline;
+    clear_span(parts, 0, from, tempo_map_, no_id);
+    clear_span(parts, to, far, tempo_map_, no_id);
+    std::erase_if(parts, [&](const TimelineClip& part) {
+        const Tick end = part.end(tempo_map_);
+        if (part.clip.midi() && part.clip.midi()->notes.empty()) {
+            return true;
+        }
+        // What a clip that ends on a sample has over the edge is nothing to keep.
+        if (tempo_map_.seconds_at(static_cast<double>(end))
+                - tempo_map_.seconds_at(static_cast<double>(part.position))
+            < use_crossfade) {
+            return true;
+        }
+        return std::ranges::any_of(on.takes, [&](const std::vector<TimelineClip>& row) {
+            return std::ranges::any_of(row, [&](const TimelineClip& take) {
+                const std::vector<TickSpan> same = same_in(take, part, tempo_map_);
+                return same.size() == 1 && same.front().from <= part.position + 1
+                       && same.front().to >= end - 1;
+            });
+        });
+    });
+    (void)add_takes(track, std::move(parts));
+}
+
+std::optional<ClipId> Project::use_take(ClipId take, Tick from, Tick to)
+{
+    const std::optional<TakePlace> place = find_take(take);
+    if (!place) {
+        throw std::out_of_range("Project: no such take");
+    }
+    const TimelineClip& whole = *place->take;
+    const Tick end = whole.end(tempo_map_);
+    from = std::max(from, whole.position);
+    to = std::min(to, end);
+    if (from >= to) {
+        return std::nullopt;
+    }
+    std::optional<TimelineClip> part = with_edges(whole, from, to, tempo_map_);
+    if (!part) {
+        return std::nullopt;
+    }
+    if (from > whole.position) {
+        cut_start(*part);
+    }
+    if (to < end) {
+        cut_end(*part);
+    }
+    Track& on = find_track(tracks_, place->track);
+    TimelineClip used = copy_of(*part);
+    const ClipId id = used.id();
+    put_on_timeline(on, std::move(used));
+    drop_loose_crossfades(on);
+    const auto there = std::ranges::find(on.timeline, id, &TimelineClip::id);
+    const auto n = static_cast<std::size_t>(there - on.timeline.begin());
+    if (n > 0) {
+        crossfade_after(on, n - 1);
+    }
+    crossfade_after(on, n);
+    return id;
+}
+
+void Project::set_take_name(ClipId take, std::string name)
+{
+    TimelineClip* const there = take_in(take);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such take");
+    }
+    there->clip->name = std::move(name);
+}
+
+void Project::set_take_colour(ClipId take, std::optional<Colour> colour)
+{
+    TimelineClip* const there = take_in(take);
+    if (there == nullptr) {
+        throw std::out_of_range("Project: no such take");
+    }
+    there->clip->colour = colour;
+}
+
+void Project::remove_take(ClipId take)
+{
+    const std::optional<TakePlace> place = find_take(take);
+    if (!place) {
+        throw std::out_of_range("Project: no such take");
+    }
+    Track& on = find_track(tracks_, place->track);
+    std::erase_if(on.takes[place->row],
+                  [take](const TimelineClip& each) { return each.id() == take; });
+    std::erase_if(on.takes, [](const std::vector<TimelineClip>& row) { return row.empty(); });
+}
+
+std::size_t Project::remove_unused_takes(TrackId track)
+{
+    Track& on = find_track(tracks_, track);
+    std::size_t gone = 0;
+    for (std::vector<TimelineClip>& row : on.takes) {
+        gone += std::erase_if(row, [&](const TimelineClip& take) {
+            return parts_in_use(on, take, tempo_map_).empty();
+        });
+    }
+    std::erase_if(on.takes, [](const std::vector<TimelineClip>& row) { return row.empty(); });
+    return gone;
+}
+
+void Project::play_takes(TrackId track, std::size_t row)
+{
+    Track& on = find_track(tracks_, track);
+    on.timeline = on.takes.at(row);
+    on.takes.clear();
+}
+
+void Project::crossfade_after(Track& track, std::size_t n)
+{
+    std::vector<TimelineClip>& timeline = track.timeline;
+    timeline[n].crossfade.reset(); // that into what was there
+    if (n + 1 >= timeline.size() || !timeline[n].clip.audio()
+        || !clips_touch(timeline[n], timeline[n + 1], tempo_map_)
+        || plays_on_into(timeline[n], timeline[n + 1], tempo_map_)) {
+        return;
+    }
+    const double cut = tempo_map_.seconds_at(static_cast<double>(timeline[n + 1].position));
+    const double length =
+        tempo_map_.tick_at(cut + use_crossfade) - tempo_map_.tick_at(cut);
+    timeline[n].crossfade =
+        Crossfade{.length = std::max<Tick>(static_cast<Tick>(std::llround(length)), 2)};
+    if (crossfade_reach(timeline, n, tempo_map_) == 0) {
+        timeline[n].crossfade.reset(); // one of them has no more sound
+        return;
+    }
+    timeline[n].fade_out = {};
+    timeline[n + 1].fade_in = {};
 }
 
 void Project::remove_clip(ClipId clip)
@@ -4288,6 +4482,11 @@ void Project::add_midi_note(ClipId id, const MidiNote& note)
     add_note(midi_clip_in(id).notes, note);
 }
 
+void Project::dismiss_gaps(ClipId id)
+{
+    clip_in(id).gaps.clear();
+}
+
 void Project::place_midi_notes(ClipId id, std::span<const NotePlacement> placements, bool copy)
 {
     place_notes(midi_clip_in(id).notes, placements, copy);
@@ -4437,16 +4636,17 @@ Project::start_overview(const std::filesystem::path& stored, const std::shared_p
 
 namespace {
 
-// A copy of the track without its Slots and its Timeline. The binding names every member of a
+// A copy of the track without its Slots, its Timeline and its takes. The binding names every member of a
 // Track, so it stops compiling when Track gains one: none can be left out of a
 // snapshot by mistake.
 Track head_of(const Track& track)
 {
-    const auto& [id, kind, group, name, colour, slots, timeline, mixer, devices, midi_output,
+    const auto& [id, kind, group, name, colour, slots, timeline, takes, mixer, devices, midi_output,
                  midi_input, modulators, sends, audio_output, audio_input, delay,
                  perform_controls] = track;
     (void)slots;
     (void)timeline;
+    (void)takes;
     return Track{.id = id,
                  .kind = kind,
                  .group = group,
@@ -4454,6 +4654,7 @@ Track head_of(const Track& track)
                  .colour = colour,
                  .slots = {},
                  .timeline = {},
+                 .takes = {},
                  .mixer = mixer,
                  .devices = devices,
                  .midi_output = midi_output,
@@ -4496,6 +4697,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
 {
     using Part = ProjectSnapshot::TrackPart;
     using SharedSlot = std::shared_ptr<const Slot>;
+    using SharedClips = std::vector<std::shared_ptr<const TimelineClip>>;
 
     ProjectSnapshot shot;
     shot.scenes_ = scenes_;
@@ -4533,7 +4735,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
                 return part->head.id == track.id;
             });
         }
-        Part part{.head = head_of(track), .slots = {}, .timeline = {}};
+        Part part{.head = head_of(track), .slots = {}, .timeline = {}, .takes = {}, .take_rows = {}};
         part.slots.reserve(track.slots.size());
         bool same = before != nullptr && (*before)->head == part.head
                     && (*before)->slots.size() == track.slots.size()
@@ -4561,25 +4763,33 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
             same = same && kept == (*before)->slots[s];
             part.slots.push_back(std::move(kept));
         }
-        part.timeline.reserve(track.timeline.size());
-        for (std::size_t n = 0; n < track.timeline.size(); ++n) {
-            const TimelineClip& clip = track.timeline[n];
-            std::shared_ptr<const TimelineClip> kept;
-            if (before != nullptr) {
-                const auto* found =
-                    find_from((*before)->timeline, n, [&clip](const auto& old) {
-                        return old->id() == clip.id();
-                    });
-                if (found != nullptr && **found == clip) {
-                    kept = *found;
+        const auto share = [&same](const std::vector<TimelineClip>& clips, SharedClips& to,
+                                   const SharedClips* from) {
+            for (const TimelineClip& clip : clips) {
+                const std::size_t n = to.size();
+                std::shared_ptr<const TimelineClip> kept;
+                if (from != nullptr) {
+                    const auto* found = find_from(
+                        *from, n, [&clip](const auto& old) { return old->id() == clip.id(); });
+                    if (found != nullptr && **found == clip) {
+                        kept = *found;
+                    }
                 }
+                if (!kept) {
+                    kept = std::make_shared<const TimelineClip>(clip);
+                }
+                same = same && n < from->size() && kept == (*from)[n];
+                to.push_back(std::move(kept));
             }
-            if (!kept) {
-                kept = std::make_shared<const TimelineClip>(clip);
-            }
-            same = same && kept == (*before)->timeline[n];
-            part.timeline.push_back(std::move(kept));
+        };
+        const Part* const old = before != nullptr ? before->get() : nullptr;
+        part.timeline.reserve(track.timeline.size());
+        share(track.timeline, part.timeline, old != nullptr ? &old->timeline : nullptr);
+        for (const std::vector<TimelineClip>& row : track.takes) {
+            part.take_rows.push_back(row.size());
+            share(row, part.takes, old != nullptr ? &old->takes : nullptr);
         }
+        same = same && old->take_rows == part.take_rows;
         shot.tracks_.push_back(same ? *before : std::make_shared<const Part>(std::move(part)));
     }
     return shot;
@@ -4598,6 +4808,14 @@ void Project::restore(const ProjectSnapshot& snapshot)
         track.timeline.reserve(part->timeline.size());
         for (const auto& clip : part->timeline) {
             track.timeline.push_back(*clip);
+        }
+        std::size_t take = 0;
+        for (const std::size_t many : part->take_rows) {
+            std::vector<TimelineClip>& row = track.takes.emplace_back();
+            row.reserve(many);
+            for (const std::size_t end = take + many; take < end; ++take) {
+                row.push_back(*part->takes[take]);
+            }
         }
         tracks.push_back(std::move(track));
     }
@@ -4636,7 +4854,8 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
             return a_clip == b_clip || *a_clip == *b_clip;
         };
         if (!(x->head == y->head) || x->slots.size() != y->slots.size()
-            || !std::ranges::equal(x->timeline, y->timeline, same)) {
+            || !std::ranges::equal(x->timeline, y->timeline, same)
+            || x->take_rows != y->take_rows || !std::ranges::equal(x->takes, y->takes, same)) {
             return false;
         }
         for (std::size_t s = 0; s < x->slots.size(); ++s) {
@@ -4768,15 +4987,19 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
         const auto old = std::ranges::find_if(other.tracks_, [&part](const auto& one) {
             return one->head.id == part->head.id;
         });
-        bytes += part->timeline.capacity() * sizeof(part->timeline.front());
-        for (std::size_t n = 0; n < part->timeline.size(); ++n) {
-            const auto& clip = part->timeline[n];
-            if (old == other.tracks_.end()
-                || find_from((*old)->timeline, n, [&](const auto& one) { return one == clip; })
-                       == nullptr) {
-                bytes += bytes_of_clip(*clip);
+        const auto add = [&](const auto& clips, const auto& before) {
+            bytes += clips.capacity() * sizeof(clips.front());
+            for (std::size_t n = 0; n < clips.size(); ++n) {
+                if (old == other.tracks_.end()
+                    || find_from(before(**old), n, [&](const auto& one) { return one == clips[n]; })
+                           == nullptr) {
+                    bytes += bytes_of_clip(*clips[n]);
+                }
             }
-        }
+        };
+        add(part->timeline, [](const TrackPart& one) -> const auto& { return one.timeline; });
+        add(part->takes, [](const TrackPart& one) -> const auto& { return one.takes; });
+        bytes += part->take_rows.capacity() * sizeof(std::size_t);
     }
     return bytes;
 }

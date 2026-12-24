@@ -36,22 +36,40 @@ std::vector<std::size_t> TimelineModel::rows() const
 
 std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tick from, Tick to) const
 {
-    std::vector<ClipView> views;
     if (track >= project_.tracks().size()) {
-        return views; // an edit elsewhere took it
+        return {}; // an edit elsewhere took it
     }
     const engine::Track& row = project_.tracks()[track];
-    if (row.timeline.empty()) {
+    return views(row.timeline, engine_.playback(row.id), from, to);
+}
+
+std::vector<TimelineModel::ClipView> TimelineModel::takes(engine::TrackId track, std::size_t row,
+                                                          Tick from, Tick to) const
+{
+    const auto of = std::ranges::find(project_.tracks(), track, &engine::Track::id);
+    if (of == project_.tracks().end() || row >= of->takes.size()) {
+        return {};
+    }
+    engine::TrackPlayback playback = engine_.playback(track);
+    playback.with_grid = false; // a take waits for nothing
+    return views(of->takes[row], playback, from, to);
+}
+
+std::vector<TimelineModel::ClipView>
+TimelineModel::views(const std::vector<engine::TimelineClip>& row,
+                     const engine::TrackPlayback& playback, Tick from, Tick to) const
+{
+    std::vector<ClipView> views;
+    if (row.empty()) {
         return views;
     }
     const engine::TempoMap& song = this->song();
-    const engine::TrackPlayback playback = engine_.playback(row.id);
     // The one before may reach into it.
-    auto placed = std::ranges::upper_bound(row.timeline, from, {}, &engine::TimelineClip::position);
-    if (placed != row.timeline.begin()) {
+    auto placed = std::ranges::upper_bound(row, from, {}, &engine::TimelineClip::position);
+    if (placed != row.begin()) {
         --placed;
     }
-    for (; placed != row.timeline.end() && placed->position < to; ++placed) {
+    for (; placed != row.end() && placed->position < to; ++placed) {
         const auto next = placed + 1;
         ClipView view;
         view.id = placed->id();
@@ -59,7 +77,7 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
         view.end = placed->end(song);
         view.midi = placed->clip.is_midi();
         view.with_grid = playback.with_grid;
-        if (next != row.timeline.end()) {
+        if (next != row.end()) {
             view.end = std::min(view.end, next->position);
         }
         if (view.end <= from) {
@@ -82,20 +100,39 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
             };
             view.fade_in = shown(placed->fade_in);
             view.fade_out = shown(placed->fade_out);
-            const auto n = static_cast<std::size_t>(placed - row.timeline.begin());
+            const auto n = static_cast<std::size_t>(placed - row.begin());
             const auto crossfade = [&](std::size_t before) -> std::optional<ClipView::Crossfade> {
-                const Tick reach = engine::crossfade_reach(row.timeline, before, song);
+                const Tick reach = engine::crossfade_reach(row, before, song);
                 if (reach <= 0) {
                     return std::nullopt;
                 }
                 return ClipView::Crossfade{
                     .reach = reach,
-                    .equal_power = row.timeline[before].crossfade->shape
+                    .equal_power = row[before].crossfade->shape
                                    == engine::Crossfade::Shape::equal_power};
             };
             view.crossfade_out = crossfade(n);
             if (n > 0) {
                 view.crossfade_in = crossfade(n - 1);
+            }
+            // As it was recorded, forwards; where a clip loops, in the first pass.
+            if (!audio->gaps.empty() && !view.offline && !view.reversed) {
+                const std::uint32_t rate = audio->audio->sample_rate();
+                std::optional<engine::AnchorMap> map;
+                if (audio->stretch && !audio->anchors.empty()) {
+                    map.emplace(audio->anchors, 1.0,
+                                engine::frames_per_tick(rate, audio->source_tempo));
+                }
+                for (const engine::RecordingGap& gap : audio->gaps) {
+                    const auto frame = static_cast<double>(gap.frame);
+                    const double into =
+                        map ? map->tick_at(frame) - static_cast<double>(TimelineLoop::of(*placed).first)
+                            : (frame - static_cast<double>(audio->start)) / per_tick;
+                    const Tick at = view.start + static_cast<Tick>(std::llround(into));
+                    if (at >= view.start && at < view.end) {
+                        view.gaps.push_back({.at = at, .milliseconds = 1000.0 * gap.lost / rate});
+                    }
+                }
             }
         }
         view.plays = !playback.with_grid && view.active && playback.clip == view.id;
@@ -116,8 +153,11 @@ std::vector<TimelineModel::ClipView> TimelineModel::clips(std::size_t track, Tic
 
 const engine::TimelineClip* TimelineModel::find(engine::ClipId clip) const
 {
-    const auto place = project_.find_clip(clip);
-    return place ? place->timeline : nullptr;
+    if (const auto place = project_.find_clip(clip)) {
+        return place->timeline;
+    }
+    const auto take = project_.find_take(clip);
+    return take ? take->take : nullptr;
 }
 
 std::vector<TimelineModel::NoteMark> TimelineModel::notes(engine::ClipId clip, Tick from,

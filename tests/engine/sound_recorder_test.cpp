@@ -349,6 +349,25 @@ TEST_CASE("The store grows while the disk stands still, and only where it is ful
     CHECK(right_up_to(three.sound->file(), 3, 1) == 10'000);
 }
 
+TEST_CASE("Once a sound is finished, the room it had in memory is there for the next",
+          "[engine][REC-30][TEST-19]")
+{
+    const TempFolder folder;
+    TestDisk disk;
+    RecorderLimits limits = quick();
+    limits.memory = 4 * 32'768; // what one sound takes from the start
+    SoundRecorder recorder(disk, 48'000, limits);
+    for (int n = 0; n < 200; ++n) {
+        const auto sound = recorder.begin(folder.path() / (std::to_string(n) + ".wav"), 1);
+        CAPTURE(n);
+        REQUIRE(sound);
+        recorder.end(*sound);
+        while (!sound->finished()) {
+            std::this_thread::yield();
+        }
+    }
+}
+
 TEST_CASE("Of a full or failing disk that takes sound again, nothing is missing",
           "[engine][REC-30][REC-31][TEST-19]")
 {

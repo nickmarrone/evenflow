@@ -259,8 +259,10 @@ Value clip_value(const AudioClip& clip, const Placed& placed)
     add_anchors(value, clip.anchors);
     if (!clip.gaps.empty()) { // where the device lost some (REC-32)
         Value& gaps = value.add("gaps", Value::array());
-        for (const std::size_t frame : clip.gaps) {
-            gaps.push(Value::integer(frame));
+        for (const RecordingGap& gap : clip.gaps) {
+            Value& one = gaps.push(Value::object());
+            one.add("frame", Value::integer(gap.frame));
+            one.add("lost", Value::integer(gap.lost));
         }
     }
     value.add("start_tick", Value::integer(static_cast<std::uint64_t>(clip.start_tick)));
@@ -865,11 +867,24 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
         }
     }
     // Those on the Timeline (PRJ-45), only when there are some.
+    const auto add_placed = [](Value& row, const TimelineClip& placed) -> Value& {
+        return row.push(placed.clip.audio() ? clip_value(*placed.clip.audio(), &placed)
+                                            : midi_clip_value(*placed.clip.midi(), &placed));
+    };
     if (!track.timeline.empty()) {
-        Value& timeline = value.add("timeline", Value::array());
+        Value& row = value.add("timeline", Value::array());
         for (const TimelineClip& placed : track.timeline) {
-            timeline.push(placed.clip.audio() ? clip_value(*placed.clip.audio(), &placed)
-                                      : midi_clip_value(*placed.clip.midi(), &placed));
+            add_placed(row, placed);
+        }
+    }
+    // The takes (PRJ-49) row after row, the lowest first, so that a new one comes last.
+    if (!track.takes.empty()) {
+        Value& takes = value.add("takes", Value::array());
+        for (const std::vector<TimelineClip>& row : track.takes) {
+            Value& to = takes.push(Value::array());
+            for (const TimelineClip& take : row) {
+                add_placed(to, take).add("broken_off", Value::boolean(take.broken_off));
+            }
         }
     }
     // Those without their stop mark (GRID-40), by Scene.
@@ -1607,6 +1622,19 @@ struct ProjectFileAccess {
             }
             project.loops_ = boolean(range, "on");
         }
+        if (root.find("recording") != nullptr) {
+            const Value& settings = member(root, "recording");
+            RecordSettings& record = project.record_settings_;
+            const std::uint64_t bars = whole_number(settings, "count_in");
+            if (std::ranges::none_of(RecordSettings::count_ins, [bars](int each) {
+                    return static_cast<std::uint64_t>(each) == bars;
+                })) {
+                invalid(member(settings, "count_in"), "\"count_in\" must be 0, 1, 2 or 4 bars");
+            }
+            record.count_in = static_cast<int>(bars);
+            record.punches = boolean(settings, "punch");
+            record.adds_notes = boolean(settings, "add_notes");
+        }
         const Value& main = member(root, "main");
         project.main_.mixer.volume_db = decibels(main, "volume_db", MixerStrip::max_volume_db);
         read_devices(main, project.main_, ids);
@@ -2038,7 +2066,20 @@ private:
         }
         if (value.find("timeline") != nullptr) {
             for (const Value& entry : array(value, "timeline")) {
-                read_placed(entry, track, ids);
+                read_placed(entry, track.kind, track.timeline, ids);
+            }
+        }
+        if (value.find("takes") != nullptr) {
+            for (const Value& row : array(value, "takes")) {
+                if (row.kind() != Value::Kind::array || row.items().empty()) {
+                    invalid(row, "a row of takes is a list of at least one");
+                }
+                std::vector<TimelineClip>& takes = track.takes.emplace_back();
+                for (const Value& entry : row.items()) {
+                    read_placed(entry, track.kind, takes, ids);
+                    takes.back().crossfade.reset();
+                    takes.back().broken_off = boolean(entry, "broken_off");
+                }
             }
         }
         return track;
@@ -2079,20 +2120,22 @@ private:
         }
     }
 
-    // A clip on the Timeline (PRJ-45), which goes after those of the track read before it.
-    static void read_placed(const Value& entry, Track& track, Ids& ids)
+    // A clip on the Timeline (PRJ-45) of a track of that kind, or a take, which goes after those
+    // of the `row` read before it.
+    static void read_placed(const Value& entry, TrackKind kind, std::vector<TimelineClip>& row,
+                            Ids& ids)
     {
-        if (sums_tracks(track.kind)) {
+        if (sums_tracks(kind)) {
             invalid(entry, "a Group and a Return have no clips on the Timeline");
         }
         TimelineClip placed;
         placed.position = tick(entry, "position");
-        if (accepts_midi_clips(track.kind)) {
+        if (accepts_midi_clips(kind)) {
             placed.clip = read_midi_clip(entry, ids);
         } else {
             placed.clip = read_clip(entry, ids);
         }
-        if (!track.timeline.empty() && placed.position <= track.timeline.back().position) {
+        if (!row.empty() && placed.position <= row.back().position) {
             invalid(member(entry, "position"), "the clips of a Timeline go by their position");
         }
         if (placed.loops()) {
@@ -2104,7 +2147,7 @@ private:
         if (placed.clip.audio()) {
             read_fades(entry, placed);
         }
-        track.timeline.push_back(std::move(placed));
+        row.push_back(std::move(placed));
     }
 
     // The "mixer" of a track or a Layer.
@@ -2664,14 +2707,19 @@ private:
     {
         const ClipId clip{whole_number(value, "clip")};
         const std::optional<ClipPlace> place = project.find_clip(clip);
-        if (!place) {
+        const std::optional<TakePlace> take = project.find_take(clip);
+        if (!place && !take) {
             invalid(member(value, "clip"), "there is no such clip");
         }
+        const TimelineClip* const of_take = take ? take->take : nullptr;
+        const std::vector<ClipCurve>& there =
+            of_take != nullptr ? of_take->clip->curves : project.clip_curves(clip);
+        const TrackId track = take ? take->track : place->track;
         const ModulatorId source{whole_number(value, "source")};
-        if (std::ranges::count(project.clip_modulation(place->track), source) == 0) {
+        if (std::ranges::count(project.clip_modulation(track), source) == 0) {
             invalid(member(value, "source"), "there is no such Clip Modulation on its track");
         }
-        if (std::ranges::count(project.clip_curves(clip), source, &ClipCurve::source) > 0) {
+        if (std::ranges::count(there, source, &ClipCurve::source) > 0) {
             invalid(member(value, "source"), "a clip has one curve for a Source");
         }
         AutomationPoints points = read_all_points(value, false);
@@ -2871,7 +2919,9 @@ private:
         }
         if (value.find("gaps") != nullptr) {
             for (const Value& gap : array(value, "gaps")) {
-                clip.gaps.push_back(static_cast<std::size_t>(as_whole_number(gap, "gaps")));
+                clip.gaps.push_back(
+                    {.frame = static_cast<std::size_t>(whole_number(gap, "frame")),
+                     .lost = static_cast<std::uint32_t>(whole_number(gap, "lost"))});
             }
         }
         return clip;
@@ -2984,6 +3034,12 @@ std::string project_document(const Project& project)
         range.add("end", Value::integer(static_cast<std::uint64_t>(project.loop_range().end)));
         range.add("on", Value::boolean(project.loops()));
     }
+    if (const RecordSettings& record = project.record_settings(); record != RecordSettings{}) {
+        Value& settings = root.add("recording", Value::object(true));
+        settings.add("count_in", Value::integer(static_cast<std::uint64_t>(record.count_in)));
+        settings.add("punch", Value::boolean(record.punches));
+        settings.add("add_notes", Value::boolean(record.adds_notes));
+    }
     Value& main = root.add(
         "main", Value::object(project.main().devices.empty() && project.main().modulators.empty()));
     main.add("volume_db", decibels_value(project.main_volume_db()));
@@ -3086,6 +3142,9 @@ std::string project_document(const Project& project)
     for (const Track& track : project.tracks()) {
         std::ranges::for_each(track.slots, add_curves);
         std::ranges::for_each(track.timeline, add_curves);
+        for (const std::vector<TimelineClip>& row : track.takes) {
+            std::ranges::for_each(row, add_curves);
+        }
     }
     if (!curves.items().empty()) {
         root.add("clip_modulation", std::move(curves));

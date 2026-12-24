@@ -4,6 +4,7 @@
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_editor.hpp>
+#include <evenflow/app/input_model.hpp>
 #include <evenflow/app/record_model.hpp>
 #include <evenflow/app/undo_history.hpp>
 #include <evenflow/engine/autosave.hpp>
@@ -70,6 +71,8 @@ public:
     // Record (REC-1). Replaced with the Project.
     [[nodiscard]] RecordModel& recorder() noexcept { return *recorder_; }
     [[nodiscard]] const RecordModel& recorder() const noexcept { return *recorder_; }
+    // What comes in, and what is armed.
+    [[nodiscard]] InputModel& inputs() noexcept { return *inputs_; }
     // Lock (UI-110), which stays as it is when another Project comes.
     [[nodiscard]] EditLock& edit_lock() noexcept { return edit_lock_; }
 
@@ -201,6 +204,22 @@ public:
     // unsaved changes until the user saves.
     void open_recovered(const std::filesystem::path& folder);
 
+    // Opens a Project that was never saved and that a crash has left in `folder`
+    // (UnsavedProjects, REC-28): it is untitled still.
+    void open_unsaved(const std::filesystem::path& folder);
+    // How long the recordings are that would go with a Project never saved, in seconds.
+    [[nodiscard]] double unsaved_recordings() const;
+
+    // Recordings found (PRJ-50): files of recordings that a crash has left and that the
+    // document does not name. Put on new tracks, each where it was played, as one undo step
+    // (returns why not, or nothing); or left where they are, and not told of again.
+    [[nodiscard]] const std::vector<engine::ListedRecording>& found_recordings() const noexcept
+    {
+        return found_;
+    }
+    std::string place_found_recordings();
+    void leave_found_recordings();
+
     // Loads plugins that crashed again (PLG-12), each with its state from the last
     // save or autosave, whichever is the later; a Project never saved has
     // neither, so its plugins start with their defaults. No edit: there is
@@ -214,8 +233,9 @@ public:
 
     // Call regularly (about once a second) from the UI thread: writes a
     // recovery copy when an autosave interval has passed and the Project has
-    // unsaved changes (PRJ-20). The write runs on a background thread. An
-    // untitled Project is not autosaved.
+    // unsaved changes (PRJ-20), and every other second while something is recorded (REC-34).
+    // The write runs on a background thread. An untitled Project is autosaved from its first
+    // recording on (REC-28).
     void poll_autosave();
     // Waits for pending recovery copies to be written (tests, quitting).
     void finish_autosave() { autosaver_.wait_idle(); }
@@ -238,6 +258,14 @@ private:
     [[nodiscard]] engine::PluginStateSource plugin_states();
     [[nodiscard]] engine::PluginStateSource plugin_states_to_save();
     void watch_for_autosave();
+    // The recordings of the Project that the saved document may not name.
+    [[nodiscard]] std::vector<engine::ListedRecording> unsaved_files() const;
+    void keep_list();
+    // Those that are listed in the folder, with files that can be read.
+    [[nodiscard]] static std::vector<engine::ListedRecording>
+    listed_in(const std::filesystem::path& folder);
+    // Sorts them into those that the Project names, and those that are found.
+    void sort_out(std::vector<engine::ListedRecording> listed);
 
     engine::Engine& engine_;
     engine::MediaServices services_;
@@ -247,12 +275,18 @@ private:
     std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<GridModel> grid_;
     std::unique_ptr<MixerModel> mixer_;
+    std::unique_ptr<InputModel> inputs_; // after the mixer and the recorder
     bool untitled_ = true;
     std::optional<engine::Autosaver::Time> saved_at_;
     // The Project was restored from its recovery copy and not saved since: its
     // plugins' state is in `autosave/state`, where the saved one may be older.
     bool recovered_ = false;
     std::optional<int> migrated_from_;
+    std::vector<engine::ListedRecording> found_;
+    std::vector<engine::ListedRecording> restored_; // that the recovery copy named
+    bool autosaves_ = false;                        // it has a folder, or was recorded into
+    bool recorded_ = false;                         // at the last poll_autosave()
+    std::uint64_t recordings_seen_ = 0;             // there
     engine::StretchMode default_stretch_mode_ = engine::StretchMode::high_quality;
     RecordModel::RoundTripSource round_trip_;
     RecordModel::OutputLatencySource output_latency_;

@@ -116,6 +116,16 @@ public:
     Project& project() { return session->project(); }
     RecordModel& record() { return session->recorder(); }
     // As the app does: it looks after the recording while the audio goes on.
+    // The recorder has memory for ten seconds, which pass here in a few milliseconds: less than
+    // its thread may take to have a turn on a busy machine.
+    void keep_with_disk()
+    {
+        const auto since = std::chrono::steady_clock::now();
+        while (record().behind_disk() > 3 * second
+               && std::chrono::steady_clock::now() - since < std::chrono::seconds(5)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     void run(std::size_t frames)
     {
         while (frames > 0) {
@@ -123,6 +133,7 @@ public:
             session->editor().poll();
             device->step(part);
             record().poll();
+            keep_with_disk();
             frames -= part;
         }
     }

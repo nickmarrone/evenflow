@@ -573,6 +573,29 @@ std::string TimelineEditor::reverse()
     });
 }
 
+bool TimelineEditor::can_dismiss_gaps() const
+{
+    return std::ranges::any_of(clips_, [this](ClipId id) {
+        const TimelineClip* const clip = find(id);
+        return clip != nullptr && clip->clip.audio() && !clip->clip.audio()->gaps.empty();
+    });
+}
+
+std::string TimelineEditor::dismiss_gaps()
+{
+    if (!can_dismiss_gaps()) {
+        return "Select a clip with the mark of a dropout to dismiss it.";
+    }
+    return editor_.edit("Dismiss Dropout Marks", [&] {
+        for (const ClipId id : clips()) {
+            if (const TimelineClip* const clip = find(id);
+                clip != nullptr && clip->clip.audio() && !clip->clip.audio()->gaps.empty()) {
+                project_.dismiss_gaps(id);
+            }
+        }
+    });
+}
+
 std::string TimelineEditor::take_tempo()
 {
     const TimelineClip* const clip = clips().size() == 1 ? find(clips().front()) : nullptr;

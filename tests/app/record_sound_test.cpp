@@ -6,6 +6,8 @@
 
 #include "recording_bench.hpp"
 
+#include <evenflow/engine/takes.hpp>
+
 #include <evenflow/engine/project_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,8 +18,10 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::test;
@@ -226,7 +230,7 @@ TEST_CASE("What another track plays is recorded where that track has it",
     bench.engine.arm(taker, true);
     bench.start();
     bench.run(2 * second);
-    (void)bench.stop();
+    CAPTURE(bench.stop().message, bench.project().track(taker).takes.size());
     REQUIRE(bench.clips(taker).size() == 1);
     const TimelineClip& clip = bench.clips(taker).front();
     const auto from = static_cast<std::size_t>(std::llround(frame_at(clip, beat)));
@@ -237,7 +241,7 @@ TEST_CASE("What another track plays is recorded where that track has it",
 }
 
 TEST_CASE("The track's own clips rest while it is recorded, and give way",
-          "[app][REC-15]")
+          "[app][REC-15][TAKE-1][TAKE-4]")
 {
     Bench bench;
     const TrackId track = bench.armed("Keys", "Line"); // on which nothing comes
@@ -260,6 +264,35 @@ TEST_CASE("The track's own clips rest while it is recorded, and give way",
     CHECK(audio(bench.clips(track)[1]).name == "old");
     CHECK(bench.clips(track)[1].position
           == bench.clips(track)[0].end(bench.project().tempo_map()));
+
+    // Both are takes: what gave way, for as long as it did, and over it what was recorded.
+    const auto names = [&] {
+        std::vector<std::vector<std::string>> rows;
+        for (const auto& row : bench.project().track(track).takes) {
+            auto& there = rows.emplace_back();
+            for (const TimelineClip& take : row) {
+                there.push_back(take.clip->name);
+            }
+        }
+        return rows;
+    };
+    CHECK(names() == std::vector<std::vector<std::string>>{{"old"}, {"Keys 1"}});
+    const auto& takes = bench.project().track(track).takes;
+    CHECK(takes[0][0].position == 0);
+    CHECK(std::abs(takes[0][0].end(bench.project().tempo_map()) - bench.clips(track)[1].position) <= 4);
+    const TimelineClip& recorded = takes[1][0];
+    CHECK(recorded.position == 0);
+    CHECK(audio(recorded).audio == audio(bench.clips(track)[0]).audio);
+    CHECK(parts_in_use(bench.project().track(track), recorded, bench.project().tempo_map()).size() == 1);
+
+    // Once more: the take that gives way is there already, and "old" has more to give.
+    bench.start();
+    bench.run(2 * second);
+    (void)bench.stop();
+    CHECK(names()
+          == std::vector<std::vector<std::string>>{{"old"}, {"Keys 1", "old"}, {"Keys 2"}});
+    CHECK(bench.session->undo());
+    CHECK(names().size() == 2);
 }
 
 TEST_CASE("The performance and what comes in are one recording", "[app][REC-10][REC-35]")
@@ -320,7 +353,7 @@ TEST_CASE("After a dropout the recording lies where it was, with a mark there", 
     REQUIRE(bench.clips(track).size() == 1);
     const AudioClip& clip = audio(bench.clips(track).front());
     REQUIRE(clip.gaps.size() == 1);
-    CHECK(std::abs(static_cast<double>(clip.gaps.front()) - 48'256.0) < 512.0);
+    CHECK(std::abs(static_cast<double>(clip.gaps.front().frame) - 48'256.0) < 512.0);
     const auto found = clicks_in(clip.audio->channel(0));
     REQUIRE(found.size() >= 5);
     for (std::size_t n = 0; n < found.size(); ++n) {
@@ -441,7 +474,8 @@ TEST_CASE("What goes before the Project ends the recording, with all of it", "[a
     CHECK(bench.record().state() == State::off);
 }
 
-TEST_CASE("A track with the Grid keeps the clips it plays, not what comes in", "[app][REC-11]")
+TEST_CASE("A track with the Grid keeps the clips it plays, and what comes in as a take",
+          "[app][REC-11]")
 {
     Bench bench;
     const TrackId track = bench.armed("Loop", "Mic");
@@ -461,4 +495,32 @@ TEST_CASE("A track with the Grid keeps the clips it plays, not what comes in", "
     REQUIRE(bench.clips(track).size() == 2);
     CHECK(audio(bench.clips(track)[0]).name == "Loop 1");
     CHECK(audio(bench.clips(track)[1]).name == "loop");
+    // All that came in, first beside the Timeline's clips and then beside the Grid's.
+    const auto& takes = bench.project().track(track).takes;
+    REQUIRE(takes.size() == 1);
+    REQUIRE(takes[0].size() == 2);
+    CHECK(takes[0][0].position == bench.clips(track)[0].position);
+    CHECK(takes[0][1].clip->name == "Loop 1");
+    CHECK(takes[0][1].position == bench.clips(track)[1].position);
+    CHECK(audio(takes[0][1]).audio == audio(bench.clips(track)[0]).audio);
+    CHECK(std::abs(frame_at(takes[0][1], takes[0][1].position)
+                   - frame_at(takes[0][0], takes[0][0].end(bench.project().tempo_map())))
+          <= 1.0);
+    CHECK(bench.engine.playback(track).with_grid);
+}
+
+TEST_CASE("A Project that is closed while it is recorded leaves the recorder its disk",
+          "[app][REC-29]")
+{
+    Bench bench;
+    auto disk = std::make_shared<FileSystemDisk>();
+    const std::weak_ptr<FileSystemDisk> there = disk;
+    bench.record().set_disk(std::move(disk));
+    (void)bench.armed("Vox", "Mic");
+    bench.start();
+    bench.run(second / 4);
+    REQUIRE(bench.record().state() == RecordModel::State::records);
+    // The engine still has the sound, and so the recorder, whose thread writes on.
+    bench.session.reset();
+    CHECK_FALSE(there.expired());
 }

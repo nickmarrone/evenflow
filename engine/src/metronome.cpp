@@ -70,14 +70,15 @@ void Metronome::render(const TransportBlock& block, std::size_t begin, std::size
     const double volume = volume_.load(std::memory_order_relaxed);
     std::size_t done = 0; // frames of out written
 
-    if (block.playing() && enabled_.load(std::memory_order_relaxed)) {
-        const Meter& meter = block.meter();
-        const Tick per_beat = meter.signature.ticks_per_beat();
-        // The first beat in the block, and every one after, counted from the first of
-        // the bars.
-        const Tick first_beat = (block.first_tick() - meter.origin + per_beat - 1) / per_beat;
-        for (Tick beat = first_beat; meter.origin + beat * per_beat < block.end_tick(); ++beat) {
-            const std::size_t at = block.sample_offset(meter.origin + beat * per_beat);
+    const Meter& meter = block.meter();
+    const Tick per_beat = meter.signature.ticks_per_beat();
+    // The first beat from `first` on, and every one after up to `end`, counted from the first
+    // of the bars.
+    const auto click = [&](Tick origin, Tick first, Tick end,
+                           const auto& sample_of) noexcept EVENFLOW_REALTIME {
+        for (Tick beat = (first - origin + per_beat - 1) / per_beat;
+             origin + beat * per_beat < end; ++beat) {
+            const std::size_t at = sample_of(origin + beat * per_beat);
             if (at < begin) {
                 continue; // in an earlier chunk of this block
             }
@@ -89,6 +90,18 @@ void Metronome::render(const TransportBlock& block, std::size_t begin, std::size
             done = position;
             start(beat % meter.signature.numerator == 0);
         }
+    };
+    if (const auto& counted = block.count_in()) {
+        click(0, counted->first_tick, counted->end_tick,
+              [&](Tick tick) noexcept EVENFLOW_REALTIME {
+                  return static_cast<std::size_t>(
+                      block.rate().samples_until(counted->start, tick));
+              });
+    } else if (block.playing() && enabled_.load(std::memory_order_relaxed)) {
+        click(meter.origin, block.first_tick(), block.end_tick(),
+              [&](Tick tick) noexcept EVENFLOW_REALTIME {
+                  return std::size_t{block.sample_offset(tick)};
+              });
     }
     play(voice_, out + done, count - done, volume);
 }

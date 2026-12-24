@@ -59,9 +59,11 @@ add_library(evenflow_app_ui
     ui/src/status_text.cpp
     ui/src/strip_layout.cpp
     ui/src/copied_clips.cpp
+    ui/src/takes_model.cpp
     ui/src/timeline_editor.cpp
     ui/src/timeline_layout.cpp
     ui/src/lanes_model.cpp
+    ui/src/input_model.cpp
     ui/src/record_model.cpp
     ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp
@@ -72,6 +74,7 @@ add_library(evenflow_app_ui
     ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
+    ui/src/unsaved_projects.cpp
     ui/src/upkeep.cpp
     ui/src/waveform_trace.cpp
 )
@@ -212,11 +215,13 @@ if(EVENFLOW_WITH_JACK)
         src/curve_view.cpp
         src/clip_curves.cpp
         src/lane_rows.cpp
+        src/take_rows.cpp
         src/tempo_rows.cpp
         src/timeline_view.cpp
         src/modulation_view.cpp
         src/problem_list.cpp
         src/status_bar.cpp
+        src/record_panel.cpp
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp

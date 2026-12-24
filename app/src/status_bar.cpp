@@ -139,7 +139,7 @@ StatusBar::StatusBar(engine::Engine& engine, ProjectSession& session, StatusMode
     message_.setTitle("Message");
     message_.setMinimumHorizontalScale(1.0F);
     for (juce::Component* const part : std::initializer_list<juce::Component*>{
-             &problems_, &worst_, &message_, &clock_, &dropouts_, &cpu_, &saved_, &audio_,
+             &problems_, &worst_, &message_, &disk_, &clock_, &dropouts_, &cpu_, &saved_, &audio_,
              &settings_}) {
         addAndMakeVisible(part);
     }
@@ -191,7 +191,10 @@ void StatusBar::resized()
     settings_.setBounds(area.removeFromRight(width_of(settings_.getButtonText()) + 20));
     // The name of a sound card can be long.
     const int widest_audio = std::max(200, getWidth() / 5);
-    for (Figure* const figure : {&audio_, &saved_, &cpu_, &dropouts_, &clock_}) {
+    for (Figure* const figure : {&audio_, &saved_, &cpu_, &dropouts_, &clock_, &disk_}) {
+        if (figure == &disk_ && !disk_.isVisible()) {
+            continue;
+        }
         area.removeFromRight(gap);
         const int wanted = figure->wanted_width() + 1;
         figure->setBounds(area.removeFromRight(figure == &audio_ ? std::min(wanted, widest_audio)
@@ -236,6 +239,12 @@ void StatusBar::refresh()
         }
     }
     show(worst_, worst);
+    const auto left = session_.recorder().seconds_left();
+    disk_.setVisible(left.has_value());
+    if (left) {
+        disk_.show(*left < 60.0 ? juce::String("under 1 min left")
+                                : juce::String(static_cast<int>(*left / 60.0)) + " min left");
+    }
     clock_.show(clock_sent_text(engine_.sends_clock(), engine_.transport().state().playing));
     dropouts_.show(juce::String(model_.dropouts()));
     cpu_.show(juce::String(juce::roundToInt(engine_.performance().cpu_load() * 100.0)) + "%");

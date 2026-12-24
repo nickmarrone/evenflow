@@ -61,6 +61,14 @@ struct SoundRecorder::Parts {
     std::mutex mutex;
     std::condition_variable wake;
     std::vector<std::unique_ptr<RecordedChunk>> chunks;
+    // While there is no sound, for which the audio thread would take some; with the mutex.
+    void take_back()
+    {
+        while (empty.try_pop()) {
+        }
+        empty_count.store(0, std::memory_order_relaxed);
+        chunks.clear();
+    }
     std::vector<std::shared_ptr<RecordedSound>> sounds; // that are not finished
     bool stopping = false;
 
@@ -117,6 +125,7 @@ std::shared_ptr<RecordedSound> SoundRecorder::begin(std::filesystem::path file,
     auto sound = std::make_shared<RecordedSound>(std::move(file), channels);
     const std::scoped_lock lock(parts_->mutex);
     if (parts_->sounds.empty()) {
+        parts_->take_back();
         parts_->no_room.store(false, std::memory_order_release);
     }
     const std::size_t most =
@@ -158,14 +167,48 @@ SoundRecorder::DiskState SoundRecorder::disk_state() const noexcept
 
 double SoundRecorder::seconds_left(const std::filesystem::path& folder, std::size_t channels) const
 {
-    const std::uint64_t room = disk_.room(folder);
-    const double usable = room > limits_.spared ? static_cast<double>(room - limits_.spared) : 0.0;
+    return seconds_left(disk_, folder, channels, sample_rate_, limits_);
+}
+
+double SoundRecorder::seconds_left(RecorderDisk& disk, const std::filesystem::path& folder,
+                                   std::size_t channels, std::uint32_t sample_rate,
+                                   const RecorderLimits& limits)
+{
+    const std::uint64_t room = disk.room(folder);
+    const double usable = room > limits.spared ? static_cast<double>(room - limits.spared) : 0.0;
     return usable
            / (static_cast<double>(std::max<std::size_t>(channels, 1) * sizeof(float))
-              * sample_rate_);
+              * sample_rate);
 }
 
 // ---- Audio thread ---------------------------------------------------------------
+
+void RecordedSound::add_to_peak(const float* left, const float* right,
+                                std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    const auto sample = [](const float* side, std::size_t n) {
+        return side != nullptr && std::isfinite(side[n]) ? side[n] : 0.0F;
+    };
+    for (std::size_t n = 0; n < frames; ++n) {
+        const float one = sample(left, n);
+        const float other = channels_ > 1 ? sample(right, n) : one;
+        if (peak_frames_ == 0) {
+            peak_ = {.min = std::min(one, other), .max = std::max(one, other)};
+        } else {
+            peak_.min = std::min({peak_.min, one, other});
+            peak_.max = std::max({peak_.max, one, other});
+        }
+        if (++peak_frames_ == WaveformOverview::frames_per_peak) {
+            peak_frames_ = 0;
+            while (silent_peaks_ > 0 && peaks_.try_push(Peak{})) {
+                --silent_peaks_; // the rest stay where they belong
+            }
+            if (silent_peaks_ > 0 || !peaks_.try_push(peak_)) {
+                ++silent_peaks_;
+            }
+        }
+    }
+}
 
 void SoundRecorder::write(RecordedSound& sound, const float* left, const float* right,
                           std::size_t frames) noexcept EVENFLOW_REALTIME
@@ -178,6 +221,7 @@ void SoundRecorder::write(RecordedSound& sound, const float* left, const float* 
         end(sound);
         return;
     }
+    sound.add_to_peak(left, right, frames);
     const std::size_t channels = sound.channels_;
     const std::array<const float*, 2> sides{left, right};
     const std::size_t most = RecordedChunk::samples_in_all / channels;
@@ -270,6 +314,8 @@ void SoundRecorder::write_out()
             parts.waiting.pop_front();
             const std::scoped_lock lock(parts.mutex);
             if (chunk->last) {
+                // Whoever sees that can begin another at once, in the room that this leaves.
+                chunk->sound->finished_.store(true, std::memory_order_release);
                 std::erase(parts.open, chunk->sound);
                 std::erase_if(parts.sounds,
                               [&](const auto& each) { return each.get() == chunk->sound; });
@@ -296,8 +342,7 @@ bool SoundRecorder::put(RecordedChunk& chunk)
 {
     RecordedSound& sound = *chunk.sound;
     if (chunk.last && chunk.at + chunk.frames == 0) {
-        sound.finished_.store(true, std::memory_order_release); // there is no file of nothing
-        return true;
+        return true; // there is no file of nothing
     }
     const auto fails = [this](DiskState how) {
         parts_->disk.store(how, std::memory_order_release);
@@ -337,7 +382,6 @@ bool SoundRecorder::put(RecordedChunk& chunk)
             return fails(DiskState::failing);
         }
         sound.open_.reset();
-        sound.finished_.store(true, std::memory_order_release);
     }
     return true;
 }
@@ -386,11 +430,7 @@ void SoundRecorder::keep_room()
         }
         const std::size_t empty = parts.empty_count.load(std::memory_order_relaxed);
         if (parts.sounds.empty()) {
-            // The audio thread has no sound to take chunks for, so they can be taken back.
-            while (parts.empty.try_pop()) {
-            }
-            parts.empty_count.store(0, std::memory_order_relaxed);
-            parts.chunks.clear();
+            parts.take_back();
             parts.behind.store(false, std::memory_order_release);
             more = false;
             continue;

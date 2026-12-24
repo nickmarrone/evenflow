@@ -76,6 +76,12 @@ std::string TimelineViews::to_text() const
         for (const std::uint64_t track : look.unfolded) {
             out << "lanes_of\t" << track << '\n';
         }
+        for (const std::uint64_t track : look.takes) {
+            out << "takes_of\t" << track << '\n';
+        }
+        if (look.takes_taller != 0) {
+            out << "takes_taller\t" << look.takes_taller << '\n';
+        }
         if (look.tempo) {
             out << "tempo\n";
         }
@@ -107,6 +113,18 @@ std::optional<TimelineViews> TimelineViews::from_text(std::string_view text, std
             } else if (known && fields[0] == "lanes_of" && fields.size() == 2
                        && whole(fields[1], track)) {
                 views.kept_.back().look.unfolded.push_back(track);
+            }
+            continue;
+        }
+        if (fields[0] == "takes_of" || fields[0] == "takes_taller") {
+            int taller = 0;
+            std::uint64_t track = 0;
+            if (known && fields.size() == 2 && fields[0] == "takes_of"
+                && whole(fields[1], track)) {
+                views.kept_.back().look.takes.push_back(track);
+            } else if (known && fields.size() == 2 && fields[0] == "takes_taller"
+                       && whole_int(fields[1], taller) && allowed(taller)) {
+                views.kept_.back().look.takes_taller = taller;
             }
             continue;
         }

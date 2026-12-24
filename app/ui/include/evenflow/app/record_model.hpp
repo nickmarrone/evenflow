@@ -4,12 +4,20 @@
 #include <evenflow/app/project_editor.hpp>
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/recorder_disk.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/recording_list.hpp>
+#include <evenflow/engine/sound_peaks.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
+#include <evenflow/engine/stretch.hpp>
 
 #include <cstdint>
+#include <map>
+#include <cstddef>
+#include <chrono>
+#include <bitset>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -32,15 +40,12 @@ class RecordModel {
 public:
     enum class State : std::uint8_t {
         off,
-        waits,   // for the transport to run
+        waits,   // for the transport to run, or to come into the range that is recorded
         records,
     };
     using Surroundings = std::function<engine::DestinationSurroundings()>;
 
-    RecordModel(ProjectEditor& editor, engine::Engine& engine)
-        : editor_(editor), engine_(engine)
-    {
-    }
+    RecordModel(ProjectEditor& editor, engine::Engine& engine);
     // What is recorded still is given up: finish() keeps it.
     ~RecordModel();
     RecordModel(const RecordModel&) = delete;
@@ -59,17 +64,56 @@ public:
     // played to it; 0 without one.
     using OutputLatencySource = std::function<std::uint64_t()>;
     void set_output_latency(OutputLatencySource source) { output_latency_ = std::move(source); }
-    // Whether notes are added to the clips there are (REC-25), from the next recording on.
-    void set_adds_notes(bool adds) noexcept { adds_notes_ = adds; }
-    [[nodiscard]] bool adds_notes() const noexcept { return adds_notes_; }
+    // The Project's settings of it, which are no undo step (PRJ-48): how many bars are counted
+    // in (REC-19), whether only the loop range is recorded (REC-21), which Lock holds back, and
+    // whether notes are added to the clips there are (REC-25), from the next recording on.
+    [[nodiscard]] const engine::RecordSettings& settings() const;
+    void set_count_in(int bars);
+    void set_punches(bool on);
+    void set_adds_notes(bool adds);
     // That of the clips it makes (AUD-31).
     void set_default_stretch_mode(engine::StretchMode mode) noexcept { stretch_mode_ = mode; }
-    // Where the sounds are written, for a test. It must outlive this.
-    void set_disk(engine::RecorderDisk& disk) noexcept { disk_ = &disk; }
+    // Where the sounds are written, for a test, from the next recorder on.
+    void set_disk(std::shared_ptr<engine::RecorderDisk> disk) noexcept { disk_ = std::move(disk); }
 
     [[nodiscard]] State state() const noexcept;
     // Switches it on, or off, which ends the recording. Under Lock it is not switched on.
     void toggle();
+
+    // Whether the track's sound or notes are recorded now, and how many tracks' are.
+    [[nodiscard]] bool records(engine::TrackId track) const;
+    [[nodiscard]] std::size_t recorded_tracks() const;
+
+    // What comes in on a MIDI Track that is armed or heard.
+    struct NotesIn {
+        double level = 0.0; // 0 to 1: how hard the last was pressed, while a key is held
+        bool any = false;   // that came in during the last seconds
+    };
+    [[nodiscard]] NotesIn notes_in(engine::TrackId track) const;
+
+    // What is recorded on a track, as it grows (UI-144), and until it is in the Project.
+    struct Growing {
+        engine::TrackId track{};
+        engine::Tick from = 0;
+        engine::Tick until = 0;
+        engine::Tick before = 0; // so long before `from` the sound begins
+        bool midi = false;
+        bool adds = false; // to what there is, which stays (REC-25)
+        std::vector<engine::MidiNote> notes{}; // from `from` on
+        std::shared_ptr<const engine::SoundPeaks> sound{};
+        std::optional<engine::AnchorMap> map{}; // from there on, into the frames of the sound
+        std::vector<engine::Tick> gaps{};       // in the song
+        // The lowest and highest sample in each of `columns` spans of `ticks`, from the place
+        // `from_tick` of the song on.
+        [[nodiscard]] std::vector<engine::Peak> peaks(double from_tick, double ticks,
+                                                      std::size_t columns) const;
+    };
+    [[nodiscard]] std::vector<Growing> growing() const;
+
+    // How long the disk has room for what the armed tracks take in (REC-31), once that is less
+    // than an hour; and what is wrong with it, in words (REC-30).
+    [[nodiscard]] std::optional<double> seconds_left() const noexcept { return seconds_left_; }
+    [[nodiscard]] std::optional<std::string> disk_trouble() const;
 
     // Call regularly, often enough that the engine's queue does not fill up (REC-9).
     void poll();
@@ -80,6 +124,19 @@ public:
     // The Project with what is recorded up to now, for the recovery copy; none if there is
     // nothing.
     [[nodiscard]] std::optional<engine::Project> project_so_far() const;
+
+    // Whether there is something of a recording that is not in the Project yet.
+    [[nodiscard]] bool busy() const noexcept
+    {
+        return (recording_ && recording_->begun()) || !closing_.empty();
+    }
+    // How many have been written into the Project.
+    [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+    // How many frames of the sound that is furthest behind have yet to reach the disk.
+    [[nodiscard]] std::uint64_t behind_disk() const noexcept;
+    // The files of what is recorded, and of what was since forget_files(), with their places.
+    [[nodiscard]] std::vector<engine::ListedRecording> files() const;
+    void forget_files() { written_files_.clear(); }
 
     // What there is to say about the last recording once it has ended, and whether it has put
     // something on the Timeline. Once.
@@ -100,10 +157,12 @@ private:
         std::filesystem::path stored{}; // relative to the Project's folder
         std::shared_ptr<engine::SoundRecorder> recorder{}; // which writes what is left of it
         std::shared_ptr<engine::RecordedSound> sound{};
+        std::shared_ptr<engine::SoundPeaks> peaks = std::make_shared<engine::SoundPeaks>();
         // What it takes in: with another input it is over (REC-36).
         std::vector<std::uint32_t> hardware{};
         std::uint32_t channels = 0;
         bool over = false;
+        bool ended = false; // and all that the engine told of it has been taken
         std::future<std::shared_ptr<const engine::AudioData>> reading{};
         std::shared_ptr<const engine::AudioData> audio{};
     };
@@ -113,6 +172,7 @@ private:
         std::vector<Take> takes;
         engine::Tick until = 0;
         bool notes = false; // may still come in
+        bool adds = false;  // them to the clips there are
         std::string why; // unless the user ended it
     };
 
@@ -122,6 +182,19 @@ private:
     void follow_armed();
     void begin_take(engine::TrackId track);
     void drop_takes();
+    // The files of sounds that began before what was to be recorded, which then was not.
+    void remove_dropped();
+    void change(const engine::RecordSettings& settings);
+    void use(const engine::RecordSettings& settings) noexcept;
+    void hear(const engine::RecordedEvent& event);
+    // While notes are added and the loop range goes round, the engine plays them already.
+    [[nodiscard]] bool adds_heard_notes() const;
+    void add_notes(engine::Project& heard) const;
+    void hear_added_notes();
+    void take_peaks();
+    void look_at_disk();
+    // That of all armed tracks; none if they have no sound.
+    [[nodiscard]] std::optional<double> room_for_armed() const;
     void close(std::string why);
     // Writes those into the Project whose sounds are there. If not `patient`, all, with what
     // the files have.
@@ -131,6 +204,9 @@ private:
     void write_takes(engine::Project& project, const engine::Recording& recording,
                      const std::vector<Take>& takes, engine::Tick until,
                      engine::Recording::Written& written) const;
+    // Adds the files of those to `files`.
+    void list(const engine::Recording& recording, const std::vector<Take>& takes,
+              engine::Tick until, std::vector<engine::ListedRecording>& files) const;
     [[nodiscard]] std::filesystem::path unused_file(const std::string& track) const;
     [[nodiscard]] engine::DestinationSurroundings around() const
     {
@@ -142,20 +218,31 @@ private:
     Surroundings around_;
     RoundTripSource round_trip_;
     OutputLatencySource output_latency_;
-    bool adds_notes_ = false;
     // What armed MIDI Tracks took lately: a key may be held since before a recording.
     std::deque<engine::RecordedEvent> lately_;
     engine::StretchMode stretch_mode_ = engine::StretchMode::high_quality;
-    engine::FileSystemDisk own_disk_;
-    engine::RecorderDisk* disk_ = &own_disk_;
+    // The recorder's too: the engine may keep that for longer than this is there.
+    std::shared_ptr<engine::RecorderDisk> disk_ = std::make_shared<engine::FileSystemDisk>();
     std::shared_ptr<engine::SoundRecorder> recorder_;
     std::uint32_t recorder_rate_ = 0;
+    std::optional<double> seconds_left_;
+    std::chrono::steady_clock::time_point looked_at_disk_{};
+    struct Keys {
+        std::bitset<128> held{};
+        double level = 0.0;
+        std::chrono::steady_clock::time_point last{};
+    };
+    std::map<engine::TrackId, Keys> keys_; // of the MIDI Tracks
     std::optional<engine::Recording> recording_;
+    std::size_t heard_keys_ = 0; // of its notes, how many the engine was told of
     std::vector<Take> takes_; // of that one
+    std::vector<std::shared_ptr<engine::RecordedSound>> dropped_; // whose files are to go
     std::set<engine::TrackId> not_again_; // tracks whose sound has ended, until they are disarmed
     std::deque<Closing> closing_; // in the order they were recorded
     // It is switched off, and the engine is to say up to where it goes: the polls since then.
     std::optional<int> ending_;
+    std::vector<engine::ListedRecording> written_files_;
+    std::uint64_t written_ = 0;
     std::optional<Result> result_;
 };
 

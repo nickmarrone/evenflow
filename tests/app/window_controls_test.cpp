@@ -107,6 +107,8 @@ std::string with_shortcuts_spelled(const std::string& key, const std::string& mo
                                                      {"juce::KeyPress::backspaceKey", "Backspace"},
                                                      {"juce::KeyPress::leftKey", "Left"},
                                                      {"juce::KeyPress::rightKey", "Right"},
+                                                     {"juce::KeyPress::upKey", "Up"},
+                                                     {"juce::KeyPress::downKey", "Down"},
                                                      {"juce::KeyPress::homeKey", "Home"},
                                                      {"juce::KeyPress::endKey", "End"}};
     std::string name;
