@@ -141,7 +141,7 @@ TakenIn RenderGraph::taken_in(TrackId track) const noexcept
         return {};
     }
     return {.hardware = node->hardware_input,
-            .tracks = node->place.first_input != nullptr || node->place.first_send != nullptr,
+            .tracks = node->takes_tracks,
             .tracks_late = node->input_latency};
 }
 
@@ -2569,6 +2569,8 @@ void RenderGraph::wire_followers(
     std::vector<std::size_t> stages(tracks_.size() + 3, 0);
     for (std::size_t n = 0; n < tracks_.size(); ++n) {
         tracks_[n].own_stage = tracks_[n].place.stage;
+        tracks_[n].takes_tracks = tracks_[n].place.first_input != nullptr
+                                  || tracks_[n].place.first_send != nullptr;
         stages[n + 1] = tracks_[n].own_stage;
     }
     stages[main_user] = stage_count_;

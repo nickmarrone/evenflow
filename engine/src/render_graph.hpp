@@ -465,6 +465,9 @@ struct TrackNode {
     // Its stage in this graph alone, for which the followers' wait points were worked
     // out (DestinationValues::schedule()).
     std::size_t own_stage = 0;
+    // Whether other tracks go into it, in this graph alone. `place` is the audio thread's once
+    // the graph plays; this stays, so any thread may ask.
+    bool takes_tracks = false;
 
     // An edit took the Instrument away, or the track while its sound was held
     // back, so this graph, being replaced, fades the track out (RT-2).
