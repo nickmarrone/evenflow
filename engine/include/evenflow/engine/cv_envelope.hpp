@@ -30,8 +30,11 @@ public:
     [[nodiscard]] static std::vector<double> settings_of(const Envelope& envelope,
                                                          double level = 1.0, double bias = 0.0);
 
+    // It is through, or has not started: nothing of it is heard (VOX-7).
+    [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME { return stage_ == Stage::idle; }
+
     [[nodiscard]] CvPorts ports() const noexcept override;
-    void prepare(double sample_rate) override { sample_rate_ = sample_rate; }
+    void prepare(double sample_rate, std::size_t /*max_frames*/) override { sample_rate_ = sample_rate; }
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override;
 

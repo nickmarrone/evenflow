@@ -35,11 +35,15 @@ add_library(evenflow_engine
     src/sound_source.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
+    src/cv_clip_modulation.cpp
+    src/cv_control.cpp
     src/cv_envelope.cpp
+    src/cv_follower.cpp
     src/cv_graph.cpp
     src/cv_lfo.cpp
     src/cv_random.cpp
     src/cv_step_sequencer.cpp
+    src/cv_voices.cpp
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp

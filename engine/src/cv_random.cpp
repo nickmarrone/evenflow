@@ -67,7 +67,7 @@ CvPorts CvRandom::ports() const noexcept
     return {.inputs = ports_in, .outputs = {&range_, 1}};
 }
 
-void CvRandom::prepare(double sample_rate)
+void CvRandom::prepare(double sample_rate, std::size_t /*max_frames*/)
 {
     sample_rate_ = sample_rate;
     trail_.prepare(sample_rate);

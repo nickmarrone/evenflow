@@ -262,6 +262,9 @@ template <>
 template <>
 [[nodiscard]] std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept
     EVENFLOW_REALTIME;
+template <>
+[[nodiscard]] std::span<const EffectSetting> settings_of_kind<Follower>() noexcept
+    EVENFLOW_REALTIME;
 // The value of one, as modulation has it.
 [[nodiscard]] double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept;
 // Sets one of an LFO's own settings from such a value: a list or a switch to its

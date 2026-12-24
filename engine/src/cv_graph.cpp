@@ -91,10 +91,10 @@ CvGraph::CvGraph(CvPatch patch, const Format& format)
     if (!(limit_ >= cv_lowest_limit && limit_ <= cv_highest_limit)) {
         throw std::invalid_argument("the limit of CV is out of range");
     }
-    connect(patch);
+    connect(patch, format.max_frames);
     for (std::size_t n = 0; n < nodes_.size(); ++n) {
         nodes_[n].module = std::move(patch.modules[n].module);
-        nodes_[n].module->prepare(format.sample_rate);
+        nodes_[n].module->prepare(format.sample_rate, format.max_frames);
     }
     put_in_order();
     make_room(format.max_frames);
@@ -102,7 +102,7 @@ CvGraph::CvGraph(CvPatch patch, const Format& format)
 
 CvGraph::~CvGraph() = default;
 
-void CvGraph::connect(const CvPatch& patch)
+void CvGraph::connect(const CvPatch& patch, std::size_t max_frames)
 {
     const auto demand = [](bool holds, const char* what) {
         if (!holds) {
@@ -123,7 +123,8 @@ void CvGraph::connect(const CvPatch& patch)
                           .first_input = inputs_.size(),
                           .inputs = ports.inputs.size(),
                           .first_signal = signals_.size(),
-                          .signals = ports.outputs.size()});
+                          .signals = ports.outputs.size(),
+                          .stage = module.stage});
         for (std::size_t n = 0; n < ports.inputs.size(); ++n) {
             const CvInputPort port = ports.inputs[n];
             const bool volts =
@@ -191,7 +192,10 @@ void CvGraph::connect(const CvPatch& patch)
                          .node = node,
                          .signal = nodes_[node].first_signal + cable.output,
                          .strength = first_strength_ + n,
-                         .per_volt = cable.per_volt});
+                         .per_volt = cable.per_volt,
+                         .delay = static_cast<std::int64_t>(
+                             cable.behind ? std::max(cable.delay, max_frames) : cable.delay),
+                         .behind = cable.behind});
     }
 
     // Each node with all that comes in, the strengths included.
@@ -226,6 +230,9 @@ void CvGraph::put_in_order()
         open.push_back(n);
         for (const std::size_t tap : nodes_[n].all_taps) {
             const std::size_t from = taps_[tap].node;
+            if (taps_[tap].behind) {
+                continue;
+            }
             if (found[from] == 0) {
                 visit(from);
                 lowest[n] = std::min(lowest[n], lowest[from]);
@@ -255,7 +262,9 @@ void CvGraph::put_in_order()
     std::vector<std::vector<std::size_t>> hears(nodes_.size());
     for (std::size_t n = 0; n < nodes_.size(); ++n) {
         for (const std::size_t tap : nodes_[n].all_taps) {
-            hears[taps_[tap].node].push_back(n);
+            if (!taps_[tap].behind) {
+                hears[taps_[tap].node].push_back(n);
+            }
         }
     }
     std::vector<std::size_t> place(nodes_.size(), 0);
@@ -288,11 +297,24 @@ void CvGraph::put_in_order()
         }
         for (const std::size_t n : part) {
             for (const std::size_t tap : nodes_[n].all_taps) {
-                if (part_of[taps_[tap].node] == p && place[taps_[tap].node] >= place[n]) {
-                    taps_[tap].delay = cv_point_frames;
+                if (!taps_[tap].behind && part_of[taps_[tap].node] == p
+                    && place[taps_[tap].node] >= place[n]) {
+                    taps_[tap].delay = std::max(taps_[tap].delay, cv_point_frames);
                     group.loop = true;
                 }
             }
+        }
+        // Parts come after what they hear, whose stages are settled.
+        for (const std::size_t n : part) {
+            group.stage = std::max(group.stage, nodes_[n].stage);
+            for (const std::size_t tap : nodes_[n].all_taps) {
+                if (!taps_[tap].behind) {
+                    group.stage = std::max(group.stage, nodes_[taps_[tap].node].stage);
+                }
+            }
+        }
+        for (const std::size_t n : part) {
+            nodes_[n].stage = group.stage;
         }
         groups_.push_back(group);
     }
@@ -300,7 +322,10 @@ void CvGraph::put_in_order()
 
 void CvGraph::make_room(std::size_t max_frames)
 {
-    // A block takes half of a ring at most, so that what a loop hears late is still there.
+    for (const Tap& tap : taps_) {
+        nodes_[tap.node].kept = std::max(nodes_[tap.node].kept, tap.delay);
+    }
+    // A block takes half of a ring at most, so that what is heard late is still there.
     // Most modules jump now and then; those on every frame, and what hears them, need more.
     const std::size_t usual = std::bit_ceil(256 + max_frames / 8);
     const std::size_t dense = std::bit_ceil(256 + 2 * max_frames);
@@ -319,8 +344,11 @@ void CvGraph::make_room(std::size_t max_frames)
         }
     }
     for (std::size_t n = 0; n < nodes_.size(); ++n) {
+        const auto kept = static_cast<std::size_t>(nodes_[n].kept);
+        const std::size_t room =
+            is_dense[n] ? std::bit_ceil(dense + 2 * kept) : std::bit_ceil(usual + kept / 8);
         for (std::size_t s = 0; s < nodes_[n].signals; ++s) {
-            signals_[nodes_[n].first_signal + s].lines.resize(2 * (is_dense[n] ? dense : usual));
+            signals_[nodes_[n].first_signal + s].lines.resize(2 * room);
         }
         nodes_[n].most_lines = static_cast<std::int64_t>(is_dense[n] ? dense : usual);
     }
@@ -355,21 +383,28 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         node.carried = true;
         node.module->take_over_from(before);
         node.at = was.at;
+        node.sleeps = was.sleeps;
         for (std::size_t s = 0; s < node.signals; ++s) {
             const Signal& from = previous.signals_[was.first_signal + s];
             Signal& to = signals_[node.first_signal + s];
-            // As far back as a loop hears.
+            // As far back as it is heard.
+            const std::int64_t back = now_ - std::max(cv_point_frames, node.kept);
             const std::int64_t most =
                 static_cast<std::int64_t>(std::min(from.lines.size(), to.lines.size()) / 2);
             const std::int64_t oldest = std::max<std::int64_t>(0, from.count - most);
             std::int64_t first = from.count;
             while (first > oldest
-                   && (first == from.count || from.line(first).start > now_ - cv_point_frames)) {
+                   && (first == from.count || from.line(first).start > back)) {
                 --first;
             }
             for (std::int64_t line = first; line < from.count; ++line) {
                 to.add(from.line(line));
             }
+        }
+    }
+    for (Node& node : nodes_) {
+        if (!node.carried) {
+            node.module->joins();
         }
     }
     old = 0;
@@ -473,6 +508,13 @@ ModulationTime CvGraph::time_after(std::int64_t frames) const noexcept EVENFLOW_
 void CvGraph::run(std::size_t frames, std::int64_t song_frame, const ModulationTime& time) noexcept
     EVENFLOW_REALTIME
 {
+    start(frames, song_frame, time);
+    finish();
+}
+
+void CvGraph::start(std::size_t frames, std::int64_t song_frame,
+                    const ModulationTime& time) noexcept EVENFLOW_REALTIME
+{
     // Less than a frame apart is only rounding.
     const ModulationTime expected = time_after(now_ - block_start_);
     const double apart = static_cast<double>(time.tick - expected.tick)
@@ -488,22 +530,64 @@ void CvGraph::run(std::size_t frames, std::int64_t song_frame, const ModulationT
     time_ = time;
     block_start_ = now_;
     to_song_ = song_frame - now_;
-    const std::int64_t end = now_ + static_cast<std::int64_t>(frames);
-    block_end_ = end;
+    block_end_ = now_ + static_cast<std::int64_t>(frames);
     for (Node& node : nodes_) {
         node.room = node.most_lines;
     }
-    for (const Group& group : groups_) {
-        std::int64_t from = now_;
-        while (from < end) {
-            const std::int64_t to = group.loop ? std::min(end, next_point(from)) : end;
-            for (std::size_t n = group.first; n < group.first + group.count; ++n) {
-                run_node(nodes_[order_[n]], from, to);
-            }
-            from = to;
+    for (Group& group : groups_) {
+        group.done = false;
+    }
+}
+
+void CvGraph::reach(std::size_t stage) noexcept EVENFLOW_REALTIME
+{
+    for (Group& group : groups_) {
+        if (!group.done && group.stage <= stage) {
+            run_group(group);
         }
     }
-    now_ = end;
+}
+
+void CvGraph::finish() noexcept EVENFLOW_REALTIME
+{
+    for (Group& group : groups_) {
+        if (!group.done) {
+            run_group(group);
+        }
+    }
+    now_ = block_end_;
+}
+
+void CvGraph::run_group(Group& group) noexcept EVENFLOW_REALTIME
+{
+    group.done = true;
+    for (std::int64_t from = block_start_; from < block_end_;) {
+        const std::int64_t to = group.loop ? std::min(block_end_, next_point(from)) : block_end_;
+        for (std::size_t n = group.first; n < group.first + group.count; ++n) {
+            Node& node = nodes_[order_[n]];
+            if (!node.sleeps) {
+                run_node(node, from, to);
+            }
+        }
+        from = to;
+    }
+}
+
+void CvGraph::sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME
+{
+    Node& node = nodes_[module];
+    if (node.sleeps && !sleeps) {
+        node.stale = true;
+        // What it has not heard may no longer be there.
+        for (const std::size_t n : node.all_taps) {
+            const Signal& signal = signals_[taps_[n].signal];
+            taps_[n].line = std::max(
+                taps_[n].line,
+                std::max<std::int64_t>(
+                    -1, signal.count - static_cast<std::int64_t>(signal.lines.size() / 2)));
+        }
+    }
+    node.sleeps = sleeps;
 }
 
 void CvGraph::run_node(Node& node, std::int64_t begin, std::int64_t end) noexcept

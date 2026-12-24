@@ -456,3 +456,121 @@ TEST_CASE("A patch that goes nowhere is refused", "[engine][cv]")
     }
     CHECK_THROWS_AS(built.graph(), std::invalid_argument);
 }
+
+TEST_CASE("A module that sleeps does not run, and is right again once it is awake",
+          "[engine][cv][TOOL-38]")
+{
+    Built built;
+    built.add<Saw>({}, 5000, 0.001);
+    auto& through = built.add<Through>({});
+    built.join(0, 1);
+    const auto graph = built.graph(256);
+    constexpr std::array<std::size_t, 1> blocks{256};
+    const std::vector<double> awake = heard(*graph, 1, 1024, blocks);
+    graph->sleep(1, true);
+    const int runs = through.runs;
+    // Longer than what the graph keeps of a signal.
+    const std::vector<double> asleep = heard(*graph, 1, 40960, blocks, 1024);
+    CHECK(through.runs == runs);
+    CHECK_THAT(asleep.front(), WithinAbs(awake.back(), 0.0011));
+    CHECK(asleep.front() == asleep.back());
+    graph->sleep(1, false);
+    const std::vector<double> again = heard(*graph, 1, 1024, blocks, 41984);
+    for (std::size_t n = 0; n < again.size(); ++n) {
+        REQUIRE_THAT(again[n],
+                     WithinAbs(static_cast<double>((41984 + n) % 5000) * 0.001, 1e-9));
+    }
+}
+
+TEST_CASE("In stages, a module runs once what it hears of the sound is there",
+          "[engine][cv][TOOL-39][FOL-7]")
+{
+    Built built;
+    auto& early = built.add<Through>({1.0});
+    auto& later = built.add<Through>({2.0});
+    auto& hears_later = built.add<Through>({});
+    built.patch.modules[1].stage = 2;
+    built.join(1, 2);
+    const auto graph = built.graph(256);
+    CHECK(graph->stage_of(0) == 0);
+    CHECK(graph->stage_of(2) == 2);
+    graph->start(256, 0);
+    graph->reach(0);
+    CHECK(early.runs == 16);
+    CHECK(later.runs == 0);
+    graph->reach(1);
+    CHECK(later.runs == 0);
+    graph->reach(2);
+    CHECK(later.runs == 16);
+    CHECK(hears_later.runs >= 16);
+    CHECK(graph->now() == 0);
+    graph->finish();
+    CHECK(early.runs == 16);
+    CHECK(graph->now() == 256);
+    std::array<double, 256> values{};
+    graph->read(2, 0, values);
+    CHECK_THAT(values.back(), WithinAbs(2.0, 1e-9));
+}
+
+TEST_CASE("A cable can be late by any number of frames, across an edit too",
+          "[engine][cv][FOL-7][RT-2]")
+{
+    constexpr std::size_t late = 3001;
+    const auto make = [] {
+        Built built;
+        built.add<Saw>({}, 5000, 0.001);
+        built.add<Through>({});
+        built.join(0, 1);
+        built.patch.cables[0].delay = late;
+        return built.graph(256);
+    };
+    const auto graph = make();
+    const auto next = make();
+    std::array<double, 256> values{};
+    CvGraph* now = graph.get();
+    for (std::int64_t block = 0; block < 60; ++block) {
+        if (block == 30) {
+            next->take_over_from(*graph);
+            now = next.get();
+        }
+        now->run(256, 256 * block);
+        now->read(1, 0, values);
+        for (std::size_t n = 0; n < 256; ++n) {
+            const std::int64_t frame =
+                256 * block + static_cast<std::int64_t>(n) - static_cast<std::int64_t>(late);
+            INFO("frame " << frame);
+            REQUIRE_THAT(values[n],
+                         WithinAbs(frame < 0 ? 0.0 : static_cast<double>(frame % 5000) * 0.001,
+                                   1e-9));
+        }
+    }
+}
+
+TEST_CASE("A cable that closes a loop through the sound is a block late, and holds nothing up",
+          "[engine][cv][FOL-8]")
+{
+    Built built;
+    built.add<Through>({});
+    built.add<Saw>({}, 5000, 0.001);
+    built.patch.modules[1].stage = 3;
+    built.join(1, 0);
+    built.patch.cables[0].behind = true;
+    const auto graph = built.graph(256);
+    CHECK(graph->stage_of(0) == 0);
+    std::array<double, 256> values{};
+    for (std::int64_t block = 0; block < 10; ++block) {
+        graph->start(256, 256 * block);
+        graph->reach(0);
+        graph->read(0, 0, values); // before the other has run
+        graph->finish();
+        if (block > 0) {
+            for (std::size_t n = 0; n < 256; ++n) {
+                REQUIRE_THAT(values[n],
+                             WithinAbs(static_cast<double>(256 * (block - 1)
+                                                           + static_cast<std::int64_t>(n))
+                                           * 0.001,
+                                       1e-9));
+            }
+        }
+    }
+}

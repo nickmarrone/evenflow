@@ -20,6 +20,9 @@ struct CvPatch {
         std::unique_ptr<CvModule> module{};
         // The steady voltage under each input's cables. What is not given is 0.
         std::vector<double> settings{};
+        // The stage of a block from which it can run, as what it hears of the sound is made
+        // in the one before. What hears it runs no earlier.
+        std::size_t stage = 0;
     };
     struct Cable {
         std::uint64_t id = 0;
@@ -33,6 +36,11 @@ struct CvPatch {
         double strength = 1.0;
         // What a volt counts for there: other than 1 only where it goes to no voltage.
         double per_volt = 1.0;
+        // How many frames later it gets there, for what moves a sound that is late itself.
+        std::size_t delay = 0;
+        // It closes a loop through the sound, so what comes from it is not there yet when it
+        // is needed: it is a whole block late, and puts nothing in order.
+        bool behind = false;
     };
     std::vector<Module> modules{};
     std::vector<Cable> cables{};
@@ -68,10 +76,25 @@ public:
     void run(std::size_t frames, std::int64_t song_frame, const ModulationTime& time = {}) noexcept
         EVENFLOW_REALTIME;
 
+    // The same in stages, for modules that hear a sound made in the same block: start(), then
+    // reach() for one stage after another, and finish() for all that is left.
+    void start(std::size_t frames, std::int64_t song_frame,
+               const ModulationTime& time = {}) noexcept EVENFLOW_REALTIME;
+    void reach(std::size_t stage) noexcept EVENFLOW_REALTIME;
+    void finish() noexcept EVENFLOW_REALTIME;
+    // The stage that a module's outputs are there from.
+    [[nodiscard]] std::size_t stage_of(std::size_t module) const noexcept EVENFLOW_REALTIME
+    {
+        return nodes_[module].stage;
+    }
+
+    // Between runs: a module that sleeps does not run, and its outputs stay where they are.
+    void sleep(std::size_t module, bool sleeps) noexcept EVENFLOW_REALTIME;
+
     // For the audio thread, between runs. `module` is its place in the patch.
     void set(std::size_t module, std::size_t input, double volts) noexcept EVENFLOW_REALTIME;
 
-    // The output on each frame of the block last run, from its first.
+    // The output on each frame of the block last run or started, from its first.
     void read(std::size_t module, std::size_t output, std::span<double> values) const noexcept
         EVENFLOW_REALTIME;
 
@@ -106,6 +129,7 @@ private:
         std::size_t strength = 0; // an input
         double per_volt = 1.0;
         std::int64_t delay = 0;
+        bool behind = false;
         std::int64_t line = -1; // the one that counts now
 
         // Where the one after it starts.
@@ -142,20 +166,26 @@ private:
         bool carried = false;                 // it goes on from a graph before
         std::int64_t most_lines = 0;          // in a block
         std::int64_t room = 0;                // for lines, in what is left of this one
+        std::int64_t kept = 0; // how far back its outputs are heard
+        std::size_t stage = 0;
+        bool sleeps = false;
     };
     // Nodes that run one after the other, or in turns if they are a loop.
     struct Group {
         std::size_t first = 0; // in order_
         std::size_t count = 0;
         bool loop = false;
+        std::size_t stage = 0;
+        bool done = true; // in this block
     };
 
     // The time that is `frames` frames after the block's first.
     [[nodiscard]] ModulationTime time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double held(double volts) const noexcept EVENFLOW_REALTIME;
-    void connect(const CvPatch& patch);
+    void connect(const CvPatch& patch, std::size_t max_frames);
     void put_in_order();
     void make_room(std::size_t max_frames);
+    void run_group(Group& group) noexcept EVENFLOW_REALTIME;
     void run_node(Node& node, std::int64_t begin, std::int64_t end) noexcept EVENFLOW_REALTIME;
     void work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double value_of(const Input& input, std::int64_t frame) const noexcept

@@ -44,7 +44,7 @@ CvPorts CvLfo::ports() const noexcept
     return {.inputs = ports_in, .outputs = {&range_, 1}, .every_frame = fast_};
 }
 
-void CvLfo::prepare(double sample_rate)
+void CvLfo::prepare(double sample_rate, std::size_t /*max_frames*/)
 {
     sample_rate_ = sample_rate;
     trail_.prepare(sample_rate);

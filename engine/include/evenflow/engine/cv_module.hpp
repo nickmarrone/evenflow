@@ -146,7 +146,8 @@ public:
     // The same for as long as it lives.
     [[nodiscard]] virtual CvPorts ports() const noexcept = 0;
 
-    virtual void prepare(double /*sample_rate*/) {}
+    // UI thread, once, before anything else. No run() of the graph is longer than `max_frames`.
+    virtual void prepare(double /*sample_rate*/, std::size_t /*max_frames*/) {}
 
     virtual void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME = 0;
 
@@ -156,6 +157,9 @@ public:
     {
         return never;
     }
+
+    // An edit has put it into a graph that runs already, so it may have to start softly.
+    virtual void joins() noexcept EVENFLOW_REALTIME {}
 
     // Goes on where `previous` was, which is of the same type.
     virtual void take_over_from(const CvModule& /*previous*/) noexcept EVENFLOW_REALTIME {}

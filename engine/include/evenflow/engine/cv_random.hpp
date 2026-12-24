@@ -29,7 +29,7 @@ public:
                                                          double level = 1.0, double bias = 0.0);
 
     [[nodiscard]] CvPorts ports() const noexcept override;
-    void prepare(double sample_rate) override;
+    void prepare(double sample_rate, std::size_t /*max_frames*/) override;
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override;
 
