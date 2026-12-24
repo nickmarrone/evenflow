@@ -46,7 +46,7 @@ void ClipPlayer::get_ready(const std::optional<Ahead>& ahead, std::size_t place)
     EVENFLOW_REALTIME
 {
     ahead_[place] = ahead;
-    const ClipId prepared = audio_.prepared(place).clip;
+    const ClipId prepared = audio_.prepared(place);
     if ((ahead ? ahead->clip : ClipId{}) != prepared
         && std::ranges::none_of(changes(), [&](const Change& change) noexcept {
                return change.starts && change.clip == prepared;
@@ -70,9 +70,9 @@ bool ClipPlayer::follow(const TrackClips& clips, std::size_t fade_frames) noexce
     };
     for (std::size_t place = 0; place < AudioPlayer::most_prepared; ++place) {
         // Whether it is still to start the next block sees.
-        const Voice& prepared = audio_.prepared(place);
+        const ClipId prepared = audio_.prepared(place);
         const ClipNode* const next =
-            prepared.audio != nullptr ? still_there(prepared.clip) : nullptr;
+            prepared != ClipId{} ? still_there(prepared) : nullptr;
         const auto* const next_audio =
             next != nullptr ? std::get_if<AudioClipNode>(&next->content) : nullptr;
         if (next_audio != nullptr) {

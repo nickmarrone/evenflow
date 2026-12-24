@@ -2,6 +2,8 @@
 
 #include <evenflow/engine/reverse.hpp>
 
+#include <evenflow/engine/sound_source.hpp>
+
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -108,6 +110,9 @@ void reverse(TimelineClip& clip)
 
 AudioData reversed(const AudioData& audio)
 {
+    if (audio.disk() != nullptr) {
+        return {backwards(audio.disk()->source()), audio.reader()};
+    }
     std::vector<std::vector<float>> channels;
     channels.reserve(audio.channel_count());
     for (std::size_t n = 0; n < audio.channel_count(); ++n) {

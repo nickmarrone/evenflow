@@ -16,6 +16,12 @@ const AudioClipNode* by_frames(const TimelineRun& run) noexcept EVENFLOW_REALTIM
     return audio != nullptr && audio->settings.stretch == nullptr ? audio : nullptr;
 }
 
+const AudioClipNode* audio_at(const TimelineRuns& runs, Tick at) noexcept EVENFLOW_REALTIME
+{
+    const TimelineRun* const run = runs.at(at);
+    return run != nullptr ? std::get_if<AudioClipNode>(&run->clip.content) : nullptr;
+}
+
 std::int64_t length_in_frames(const AudioClipNode& audio) noexcept EVENFLOW_REALTIME
 {
     const std::size_t end = std::min(audio.settings.end, audio.audio->frames());
@@ -233,11 +239,16 @@ void TimelineFollower::go_on(const TransportBlock& block, Tick from, const Timel
     frames_left_ -= block.frames();
 }
 
+bool TimelineFollower::plays_from_disk(const TimelineRuns& runs, Tick at) noexcept
+    EVENFLOW_REALTIME
+{
+    const AudioClipNode* const audio = audio_at(runs, at);
+    return audio != nullptr && audio->audio != nullptr && audio->audio->disk() != nullptr;
+}
+
 bool TimelineFollower::takes_time(const TimelineRuns& runs, Tick at) noexcept EVENFLOW_REALTIME
 {
-    const TimelineRun* const run = runs.at(at);
-    const auto* const audio =
-        run != nullptr ? std::get_if<AudioClipNode>(&run->clip.content) : nullptr;
+    const AudioClipNode* const audio = audio_at(runs, at);
     return audio != nullptr && audio->plan != nullptr && audio->plan->stretchers != nullptr;
 }
 
@@ -248,7 +259,7 @@ void TimelineFollower::look_to(const TickPosition& at, const SongRate& rate,
 {
     const Tick tick = at.tick + (at.fraction > 0 ? 1 : 0);
     std::optional<ClipPlayer::Ahead> ahead;
-    if (takes_time(runs, tick)) {
+    if (takes_time(runs, tick) || plays_from_disk(runs, tick)) {
         const TimelineRun& run = *runs.at(tick);
         ahead = {.clip = run.clip.id,
                  .lead = lead,

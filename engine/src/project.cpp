@@ -3270,7 +3270,7 @@ AudioClip Project::read_audio(const std::filesystem::path& file, bool fit_to_tem
     if (!services_.cache) {
         services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
     }
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = services_.cache->open(file, services_.from_disk);
     std::filesystem::path stored = storage == MediaStorage::reference
                                        ? reference_in_place(file)
                                        : copy_into_project(file, folder_);
@@ -3383,7 +3383,7 @@ std::size_t Project::relink_media(const std::filesystem::path& missing,
     if (!services_.cache) {
         services_.cache = std::make_shared<DecodeCache>(DecodeCache::default_folder());
     }
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = services_.cache->open(file, services_.from_disk);
     for (const AudioClip* clip : clips) {
         if (auto reason = media_mismatch(*clip, audio)) {
             throw std::invalid_argument("That file will not do: " + *reason);
@@ -4653,7 +4653,7 @@ void Project::load_media(AudioClip& clip)
     // An absolute path (a file referenced in place, PRJ-4) replaces the
     // folder.
     const std::filesystem::path file = folder_ / clip.file;
-    auto audio = std::make_shared<const AudioData>(services_.cache->load(file));
+    auto audio = services_.cache->open(file, services_.from_disk);
     clip.overview = start_overview(file, audio);
     clip.audio = std::move(audio);
 }
@@ -4676,7 +4676,7 @@ Project::start_overview(const std::filesystem::path& stored, const std::shared_p
         // The task does not keep the audio alive: a clip removed before the
         // task starts is simply skipped.
         try {
-            const std::string hash = DecodeCache::content_hash(stored);
+            const std::string hash = cache->known_hash(stored);
             if (cache->load_overview(hash, *overview)) {
                 return;
             }

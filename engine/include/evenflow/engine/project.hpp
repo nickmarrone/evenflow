@@ -310,6 +310,8 @@ struct MediaServices {
     // import. A worker shared with other Projects, or one a test keeps busy,
     // goes here.
     std::shared_ptr<BackgroundWorker> worker{};
+    // Which files are played from the disk; without a reader all are in memory.
+    FromDisk from_disk{};
 };
 
 // A media file that clips name and that is not loaded (AUD-50): the file as

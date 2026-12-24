@@ -43,6 +43,8 @@ public:
                         const std::optional<LoopRange>& loop, std::size_t lead,
                         const TimelineRuns& runs, ClipPlayer& sound) noexcept EVENFLOW_REALTIME;
     // Whether there is something to get ready for that.
+    [[nodiscard]] static bool plays_from_disk(const TimelineRuns& runs, Tick at) noexcept
+        EVENFLOW_REALTIME;
     [[nodiscard]] static bool takes_time(const TimelineRuns& runs, Tick at) noexcept
         EVENFLOW_REALTIME;
 

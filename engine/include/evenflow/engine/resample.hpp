@@ -16,6 +16,9 @@ namespace evenflow::engine {
 // round(frames * target_rate / rate) frames and lines up with the source in
 // time (no delay). Mono stays mono. With the same rate, returns a copy.
 //
+// One that is played from the disk (DSK-1) stays so, and is converted as it is read, but
+// between two odd rates is converted whole, into memory.
+//
 // Throws std::invalid_argument if target_rate is 0, std::runtime_error if the
 // converter fails. Allocates and takes time (a few hundredths of a second for a
 // minute of audio between usual rates, and as much as a third of a second more

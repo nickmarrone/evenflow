@@ -277,6 +277,18 @@ AudioData resample(const AudioData& source, std::uint32_t target_rate)
     if (target_rate == 0) {
         throw std::invalid_argument("resample: the target rate must be positive");
     }
+    if (source.disk() != nullptr) {
+        if (auto converted = at_rate(source.disk()->source(), target_rate)) {
+            return {std::move(converted), source.reader()};
+        }
+        Channels whole(source.channel_count(), std::vector<float>(source.frames()));
+        std::vector<float*> into;
+        for (std::vector<float>& channel : whole) {
+            into.push_back(channel.data());
+        }
+        source.read(0, source.frames(), into);
+        return resample(AudioData(source.sample_rate(), std::move(whole)), target_rate);
+    }
     const std::uint32_t source_rate = source.sample_rate();
     const std::size_t frames = source.frames();
     if (source_rate == target_rate || frames == 0) {

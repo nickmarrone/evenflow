@@ -2,12 +2,22 @@
 #pragma once
 
 #include <evenflow/engine/audio_data.hpp>
+#include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
+#include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 
 namespace evenflow::engine {
+
+// Which files are played from the disk (DSK-1), and what reads them.
+struct FromDisk {
+    std::shared_ptr<DiskReader> reader{}; // null: none are
+    double longer_than = 60.0;            // seconds
+};
 
 // The cache of decoded audio and of waveform overviews (AUD-3), in a folder
 // outside any Project, keyed by the SHA-256 of the file's bytes. The same
@@ -45,6 +55,16 @@ public:
     // that. WAV and AIFF are read directly.
     [[nodiscard]] AudioData load(const std::filesystem::path& file) const;
 
+    // The same, but a file that is long enough is not read whole: it is played from the disk.
+    // A long file of another format than WAV is played from its decoded copy (DSK-4), which is
+    // made the first time; if it cannot be kept, the audio is in memory after all.
+    [[nodiscard]] std::shared_ptr<const AudioData> open(const std::filesystem::path& file,
+                                                        const FromDisk& from_disk) const;
+
+    // content_hash(), but remembered for a file with the same path, size and time of change, so
+    // that a long file is not read whole each time a Project is opened (TLN-13).
+    [[nodiscard]] std::string known_hash(const std::filesystem::path& file) const;
+
     // Fills `overview` from the entry for the content `hash`. Returns false,
     // changing nothing, if there is none (or it does not fit the overview).
     [[nodiscard]] bool load_overview(const std::string& hash, WaveformOverview& overview) const;
@@ -53,6 +73,11 @@ public:
     void store_overview(const std::string& hash, const WaveformOverview& overview) const noexcept;
 
 private:
+    // Decodes the file `bytes` of the content `hash`, or takes it from the cache.
+    [[nodiscard]] AudioData decoded(const std::filesystem::path& file, AudioFileKind kind,
+                                    std::span<const std::uint8_t> bytes,
+                                    const std::string& hash) const;
+
     std::filesystem::path folder_;
 };
 

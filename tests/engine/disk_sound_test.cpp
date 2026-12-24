@@ -246,18 +246,6 @@ TEST_CASE("A sound whose file is gone says so, and keeps what is there", "[engin
     sound->release(0, part);
 }
 
-TEST_CASE("An export has all it asked for", "[engine][DSK-8]")
-{
-    const auto sound = std::make_shared<const DiskSound>(std::make_shared<const Counting>(9 * part));
-    DiskReader reader;
-    reader.add(sound);
-    sound->want(0, part, true);
-    sound->want(3 * part, 9 * part, false);
-    reader.bring_all();
-    CHECK(holds_and_lets_go(*sound, 0, part));
-    CHECK(holds_and_lets_go(*sound, 3 * part, 9 * part));
-}
-
 TEST_CASE("Samples are right for whoever holds them while parts come and go", "[engine][DSK-5][RT-1]")
 {
     const auto sound = std::make_shared<const DiskSound>(std::make_shared<const Counting>(40 * part));

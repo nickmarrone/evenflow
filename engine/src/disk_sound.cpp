@@ -303,22 +303,6 @@ std::vector<std::shared_ptr<const DiskSound>> DiskReader::sounds()
     return all;
 }
 
-void DiskReader::bring_all()
-{
-    for (const std::shared_ptr<const DiskSound>& sound : sounds()) {
-        const std::lock_guard lock(sound->mutex_);
-        const auto now = DiskSound::Clock::now();
-        sound->note_asked(now);
-        for (std::vector<std::size_t>* const wanted : {&sound->now_, &sound->ahead_}) {
-            for (const std::size_t part : std::exchange(*wanted, {})) {
-                if ((sound->states_[part].load(std::memory_order_relaxed) & DiskSound::there) == 0) {
-                    sound->bring(part, now);
-                }
-            }
-        }
-    }
-}
-
 void DiskReader::run()
 {
     using namespace std::chrono_literals;

@@ -149,8 +149,6 @@ public:
 
     // Brings what is asked of it, for as long as it lives.
     void add(const std::shared_ptr<const DiskSound>& sound);
-    // Brings all that has been asked for up to now, before it returns: for an export (DSK-8).
-    void bring_all();
 
     // How long a part stays after it was last asked for.
     static constexpr std::chrono::seconds stays{8};

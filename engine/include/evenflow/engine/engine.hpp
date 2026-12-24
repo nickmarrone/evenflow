@@ -51,6 +51,7 @@ class StretcherPool;
 class SoundMemory;
 class SoundTakes;
 struct SoundTake;
+struct HeldStart;
 struct PitchSetting;
 struct TrackNode;
 struct SceneNode;
@@ -828,6 +829,7 @@ public:
 private:
     // UI thread. Compiles `project` for the device rate and hands it over.
     void compile(const Project& project);
+    void hold_starts(RenderGraph& graph);
     struct Converted;
     // UI thread. The audio a clip holding `audio` plays at the device rate.
     std::shared_ptr<const AudioData> at_device_rate(const std::shared_ptr<const AudioData>& audio);
@@ -944,8 +946,10 @@ private:
         std::optional<Tick> at{};
         Tempo tempo{};
         std::int64_t left = 0;
+        std::int64_t disk_left = 0; // the same for what comes from the disk (DSK-3)
     };
     Preparing preparing_;
+    bool waits_for_disk_ = false; // AudioFormat::waits_for_disk
     // The selected track's id, or 0, which no track has.
     std::atomic<std::uint64_t> selected_track_{0};
     std::atomic<MainOutputs> main_outputs_{};
@@ -1036,6 +1040,8 @@ private:
         bool used = false;
     };
     std::optional<Project> compiled_project_;
+    // What the clips that are played from the disk begin with stays in memory (DSK-2).
+    std::vector<HeldStart> held_starts_;
     std::vector<CvOutput> cv_outputs_;
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;

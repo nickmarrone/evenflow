@@ -199,9 +199,24 @@ public:
         return clips.timeline != nullptr && !launches_.has_track()
                && TimelineFollower::takes_time(*clips.timeline, tick);
     }
+    [[nodiscard]] bool plays_from_disk_at(Tick tick, const TrackClips& clips) const noexcept
+        EVENFLOW_REALTIME
+    {
+        return clips.timeline != nullptr && !launches_.has_track()
+               && TimelineFollower::plays_from_disk(*clips.timeline, tick);
+    }
     [[nodiscard]] bool is_prepared() const noexcept
     {
         return sound_.is_ready(ClipPlayer::jump_place);
+    }
+    void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
+    {
+        sound_.set_waits_for_disk(waits);
+    }
+    // Whether what it plays first there has come from the disk, if it is played from there.
+    [[nodiscard]] bool has_sound_there() const noexcept EVENFLOW_REALTIME
+    {
+        return sound_.has_sound(ClipPlayer::jump_place);
     }
     // Tells `tell` what the Track does in the block begun, for a recording (REC-2): with `anew`
     // also how it is as that begins.

@@ -163,6 +163,16 @@ struct Voice {
     std::size_t direct = 0;
     double direct_phase = 0.0;
 
+    // One that is played from the disk (DSK-5): whether what it needs is not there, how far it
+    // has faded out for that, of `lack_length` frames, and whether it reads nothing at all.
+    bool lacks = false;
+    bool reads_nothing = false;
+    std::size_t lacking = 0;
+    std::size_t lack_length = 1;
+    bool waits = false; // AudioPlayer::set_waits_for_disk()
+    // The same for what a stretcher is fed.
+    bool feeds_nothing = false;
+
     // The declick fades' own gain at `frame`.
     [[nodiscard]] double edge_gain(std::size_t frame) const noexcept EVENFLOW_REALTIME;
     // The gain of the next frame but for the declicks', with all that moves it one frame on;
@@ -178,7 +188,7 @@ struct Voice {
     // Whether next_gain() stays as it is while the voice moves so far through its fades.
     [[nodiscard]] bool gain_stands_for(double moves) const noexcept EVENFLOW_REALTIME
     {
-        return gain_left == 0 && fade_length == 0 && come_left == 0
+        return gain_left == 0 && fade_length == 0 && come_left == 0 && !lacks && lacking == 0
                && (fades.in <= 0.0 || since >= fades.in)
                && (fades.out <= 0.0 || since + moves <= fades.total - fades.out);
     }
@@ -199,6 +209,58 @@ struct Voice {
     // frame while the share is 1).
     double follow_speed(bool own_speed, double frame, std::size_t fade_frames,
                         double& read) noexcept EVENFLOW_REALTIME;
+};
+
+// How long after its start marker a clip starts (Legato, GRID-36; a place in it, GRID-50 and
+// 51): a stretched one in ticks, another in frames.
+struct Into {
+    double ticks = 0.0;
+    std::size_t frames = 0;
+    // As if it had played from its start (TR-16): its notes that began before and are not
+    // over sound too.
+    bool resumes = false;
+
+    [[nodiscard]] bool part_way() const noexcept { return frames != 0 || ticks != 0.0; }
+};
+
+// Frames [first, end) of a clip's audio.
+struct FrameSpan {
+    std::size_t first = 0;
+    std::size_t end = 0;
+};
+// Of a loop, what is up to its end and what is from its start.
+using FrameSpans = std::array<FrameSpan, 2>;
+
+// What of the audio is read by `voice` in its next `frames` frames.
+[[nodiscard]] FrameSpans read_next(const Voice& voice, std::size_t frames,
+                                   const Pace& pace) noexcept EVENFLOW_REALTIME;
+// What is read of `clip` in its first `frames` frames when it starts so far in.
+[[nodiscard]] FrameSpans read_first(const AudioClipNode& clip, const Into& into,
+                                    std::size_t frames, const Pace& pace) noexcept
+    EVENFLOW_REALTIME;
+
+// What is held of a sound that is played from the disk, for as long as this lives. Any sound
+// that is in memory is.
+class HeldSpans {
+public:
+    HeldSpans(const DiskSound* sound, const FrameSpans& spans) noexcept EVENFLOW_REALTIME;
+    // If it `waits`, until they are there or cannot be read.
+    HeldSpans(const DiskSound* sound, const FrameSpans& spans, bool waits) noexcept
+        EVENFLOW_REALTIME;
+    ~HeldSpans() noexcept EVENFLOW_REALTIME;
+    HeldSpans(const HeldSpans&) = delete;
+    HeldSpans& operator=(const HeldSpans&) = delete;
+    HeldSpans(HeldSpans&&) = delete;
+    HeldSpans& operator=(HeldSpans&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return holds_; }
+
+private:
+    [[nodiscard]] bool hold() const noexcept EVENFLOW_REALTIME;
+
+    const DiskSound* sound_;
+    FrameSpans spans_;
+    bool holds_ = true;
 };
 
 // One sample of `data` (`size` frames long) at fractional frame `position`,
@@ -230,18 +292,6 @@ struct Voice {
     return plan.pitch_scale == 1.0 && at_own_speed(ticks_per_frame, frames_per_tick);
 }
 
-// How long after its start marker a clip starts (Legato, GRID-36; a place in it, GRID-50 and
-// 51): a stretched one in ticks, another in frames.
-struct Into {
-    double ticks = 0.0;
-    std::size_t frames = 0;
-    // As if it had played from its start (TR-16): its notes that began before and are not
-    // over sound too.
-    bool resumes = false;
-
-    [[nodiscard]] bool part_way() const noexcept { return frames != 0 || ticks != 0.0; }
-};
-
 // The sound of an Audio Track's clips: at most one plays at a time (GRID-2),
 // and clips that were stopped, replaced or removed fade out (RT-2). Every fade
 // lasts exactly the fade length it was started with, so a voice that began
@@ -272,14 +322,17 @@ public:
     void drop_prepared(std::size_t place) noexcept EVENFLOW_REALTIME;
     void drop_prepared() noexcept EVENFLOW_REALTIME;
     // Whether nothing is left to do for the clip there until it starts.
-    [[nodiscard]] bool is_ready(std::size_t place) const noexcept
+    [[nodiscard]] bool is_ready(std::size_t place) const noexcept EVENFLOW_REALTIME
     {
-        return prepared_[place].voice.audio != nullptr && prepared_[place].steps == 0;
+        const Prepared& prepared = prepared_[place];
+        return prepared.clip != ClipId{} && prepared.steps == 0 && has_sound(place);
     }
-    // The clip got ready there; audio is nullptr if none is.
-    [[nodiscard]] const Voice& prepared(std::size_t place) const noexcept
+    // Whether the sound it begins with is there, if a clip there is played from the disk (DSK-3).
+    [[nodiscard]] bool has_sound(std::size_t place) const noexcept EVENFLOW_REALTIME;
+    // The clip got ready there; ClipId{} if none is.
+    [[nodiscard]] ClipId prepared(std::size_t place) const noexcept
     {
-        return prepared_[place].voice;
+        return prepared_[place].clip;
     }
     // After an edit: the clip got ready there is now `clip`.
     void follow_prepared(std::size_t place, const AudioClipNode& clip) noexcept
@@ -323,7 +376,14 @@ public:
                               [](const Voice& voice) { return voice.audio == nullptr; });
     }
 
+    // Whether sound that is not there yet is waited for, instead of being silent (DSK-8).
+    void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME { waits_for_disk_ = waits; }
+    // How often a clip that sounds has begun to lack what it needs from the disk (DSK-5).
+    [[nodiscard]] std::uint32_t times_lacking() const noexcept { return times_lacking_; }
+
 private:
+    void render_voice(Voice& voice, double* left, double* right, std::size_t frames,
+                      std::size_t fade_frames, const Pace& pace) noexcept EVENFLOW_REALTIME;
     // Fades out the stretched clip playing while the same clip fades in from
     // where it is, played as `settings` now say (another Stretch mode, or in
     // High quality other Anchors or another loop).
@@ -335,7 +395,10 @@ private:
     // A clip to start, silent till then; what is left to do for it, about,
     // and the frames until the next bit of that.
     struct Prepared {
-        Voice voice{};
+        ClipId clip{};
+        Voice voice{}; // in High quality only
+        const DiskSound* sound = nullptr; // that it is played from, and what it begins with
+        FrameSpans begins{};
         double into = 0.0; // Into::ticks
         std::size_t steps = 0;
         std::size_t wait = 0;
@@ -344,6 +407,8 @@ private:
     Voice playing_;
     std::array<Voice, 3> fading_{};
     std::array<Prepared, most_prepared> prepared_{};
+    std::uint32_t times_lacking_ = 0;
+    bool waits_for_disk_ = false;
 };
 
 } // namespace evenflow::engine
