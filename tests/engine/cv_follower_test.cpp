@@ -70,7 +70,7 @@ std::vector<double> sound(std::size_t frames)
 } // namespace
 
 TEST_CASE("A follower's output is how loud the sound is, at most a point late",
-          "[engine][cv][FOL-1][FOL-2][FOL-3][FOL-4][FOL-5]")
+          "[engine][cv][FOL-1][FOL-2][FOL-3][FOL-4][FOL-5][TOOL-40]")
 {
     Follower settings;
     settings.gain_db = 3.0;

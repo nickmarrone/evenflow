@@ -169,7 +169,7 @@ TEST_CASE("Offsets add to the Base Value as fractions of the range", "[engine][M
 }
 
 TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
-          "[engine][MOD-2][FX-2]")
+          "[engine][MOD-2][FX-2][TOOL-38]")
 {
     const EffectSetting& frequency =
         effect_type(EffectKind::parametric_eq)
@@ -193,6 +193,81 @@ TEST_CASE("An LFO moves a logarithmic setting evenly in octaves",
                         * (sine(50.0, n + 1) - sine(50.0, n)))
                      .margin(1e-8));
     }
+}
+
+TEST_CASE("By octaves a volt moves a frequency by exactly one octave, whatever its range",
+          "[engine][cv][TOOL-45][TOOL-42]")
+{
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    const EffectSetting& band =
+        effect_type(EffectKind::parametric_eq)
+            .settings[ParametricEqSetting::band(0, ParametricEqSetting::frequency)];
+    ModulationAmount amount = offset(1, 1, 0.1);
+    amount.mode = ModulationMode::octaves;
+    // Neither counts by octaves.
+    amount.curve = 0.5;
+    amount.unipolar = true;
+    // A square goes from +5 V to -5 V.
+    const Modulator square = first_lfo({.waveform = LfoWaveform::square, .rate_hz = 1.0});
+    for (const EffectSetting* const setting : {&cutoff, &band}) {
+        INFO(setting->name);
+        Modulator quiet = square;
+        quiet.level = 0.4; // 2 V
+        One one(setting->range(), 440.0, {quiet}, {amount});
+        const std::vector<double> values = one.run(36000);
+        CHECK(values[12000] == Approx(4.0 * 440.0).epsilon(1e-9));
+        CHECK(values[35999] == Approx(440.0 / 4.0).epsilon(1e-9));
+    }
+    // A pitch too: an octave is 12 semitones.
+    Modulator small = square;
+    small.level = 0.1; // half a volt
+    One pitch(DestinationRange::voice_pitch(), 0.0, {small}, {amount});
+    CHECK(pitch.run(12000).back() == Approx(6.0).epsilon(1e-9));
+}
+
+TEST_CASE("A Macro moves a frequency by octaves with its 0 to 10 V", "[engine][cv][TOOL-45][MAC-1]")
+{
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    DestinationValues values;
+    const DestinationValues::Index macro = values.add_macro(MacroId{7}, 0.2); // 2 V
+    const DestinationValues::Index at = values.add(volume, cutoff.range());
+    values.connect({{.id = AmountId{1},
+                     .source = MacroId{7},
+                     .destination = volume,
+                     .mode = ModulationMode::octaves}});
+    values.reserve_block(longest);
+    values.set_base(macro, 0.2);
+    values.set_base(at, 200.0);
+    values.run(longest, playing, ramp);
+    CHECK(values.at(at).at(longest - 1) == Approx(800.0).epsilon(1e-9));
+}
+
+TEST_CASE("CV stops at the limit of the Project", "[engine][cv][TOOL-42]")
+{
+    // Two of them at full, by octaves: 10 V, but for the limit of each output, which does
+    // not reach further than 5 V here, and that of what arrives.
+    const EffectSetting& cutoff = effect_type(EffectKind::filter).settings[FilterSetting::frequency];
+    const auto highest = [&](double limit) {
+        Modulator envelope{.id = ModulatorId{1}, .kind = Envelope{.attack_s = 0.0, .sustain = 1.0}};
+        envelope.trigger.kind = TriggerKind::transport;
+        ModulationAmount amount = offset(1, 1, 0.1);
+        amount.mode = ModulationMode::octaves;
+        DestinationValues values;
+        values.add_modulator(envelope);
+        const DestinationValues::Index at = values.add(volume, cutoff.range());
+        values.connect({amount});
+        values.set_limit(limit);
+        values.reserve_block(longest);
+        values.set_base(at, 20.0);
+        for (int n = 0; n < 20; ++n) {
+            ModulationTime time = playing;
+            time.starts = n == 0;
+            values.run(longest, time, ramp);
+        }
+        return values.at(at).at(longest - 1);
+    };
+    CHECK(highest(5.0) == Approx(20.0 * 32.0).epsilon(1e-9));
+    CHECK(highest(8.0) == Approx(20.0 * 256.0).epsilon(1e-9));
 }
 
 TEST_CASE("A volume's Offsets add on the fader's travel", "[engine][MOD-2][MIX-8]")
@@ -1317,7 +1392,7 @@ TEST_CASE("A cubic range starts at 0 and reaches its maximum at the top",
 }
 
 TEST_CASE("A Modulator's Level scales its output and Bias shifts it, within its range",
-          "[engine][LFO-6][MOD-20]")
+          "[engine][LFO-6][MOD-20][TOOL-1]")
 {
     const double level = GENERATE(0.0, 0.5, 1.0);
     const double bias = GENERATE(0.0, 0.25, -1.0);

@@ -128,7 +128,7 @@ Modulator per_voice(ModulatorKind kind)
 
 } // namespace
 
-TEST_CASE("Two notes at once have an envelope each, from its own start", "[engine][VOX-1]")
+TEST_CASE("Two notes at once have an envelope each, from its own start", "[engine][VOX-1][TOOL-6]")
 {
     // The same however the block is cut up.
     for (const std::size_t run : {block, std::size_t{96}, std::size_t{32}}) {
@@ -211,7 +211,7 @@ TEST_CASE("A random Modulator per voice has a sequence for each note", "[engine]
 }
 
 TEST_CASE("What has one value follows the most recent note through its release, then the one held",
-          "[engine][VOX-4][VOX-7]")
+          "[engine][VOX-4][VOX-7][TOOL-6]")
 {
     Rig rig(per_voice(lines));
     rig.next([](NoteVoices& voices) { voices.note_on(0, 60, 127, 0); });

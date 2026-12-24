@@ -214,21 +214,21 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TOOL-42 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527, and the control for the limit: #539 |
-| TOOL-43 | Not built yet: #527 |
-| TOOL-44 | Not built yet: #527 |
-| TOOL-45 | Not built yet: #527 |
-| TOOL-3 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
-| TOOL-38 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
-| TOOL-39 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
-| TOOL-40 | Not built yet: #527 |
+| TOOL-42 | `engine/cv_graph_test.cpp`; in a Project `engine/modulation_document_test.cpp` and `engine/destination_values_test.cpp`. Not built yet, the control for the limit: #539 |
+| TOOL-43 | `engine/cv_lfo_test.cpp`. Not built yet, the choice of another range: #528 |
+| TOOL-44 | `engine/cv_control_test.cpp` |
+| TOOL-45 | `engine/destination_values_test.cpp`; `engine/modulation_document_test.cpp`. Not built yet in the window: #539 |
+| TOOL-3 | `engine/cv_graph_test.cpp`; `engine/cv_trigger_test.cpp`. Not built yet in a Project: #529 |
+| TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
+| TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
+| TOOL-40 | `engine/cv_follower_test.cpp` |
 | TOOL-46 | Not built yet: #539 |
-| TOOL-1 | Not built yet: #527 |
-| TOOL-2 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
-| TOOL-4 | Not built yet: #527 |
-| TOOL-5 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
-| TOOL-6 | Not built yet: #527 |
-| TOOL-7 | Not built yet: #527 |
+| TOOL-1 | `engine/destination_values_test.cpp`. Not built yet, a module with several outputs in a Project: #528 |
+| TOOL-2 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #528 |
+| TOOL-4 | Not built yet: #528 |
+| TOOL-5 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #528 |
+| TOOL-6 | `engine/per_voice_modulation_test.cpp` |
+| TOOL-7 | `engine/cv_random_test.cpp` |
 | TOOL-47 | Not built yet: #529 |
 | TOOL-48 | Not built yet: #530 |
 | TOOL-49 | Not built yet: #530 |

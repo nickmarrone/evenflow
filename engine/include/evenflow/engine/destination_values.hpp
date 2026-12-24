@@ -166,6 +166,8 @@ public:
     [[nodiscard]] std::optional<ModulationLateness> lateness_of(AmountId amount) const noexcept;
     // Last of all: puts the patch together, for blocks of up to `frames` frames.
     void reserve_block(std::size_t frames, double sample_rate = 48000.0);
+    // Where all CV stops (TOOL-42), in volts either way. Before reserve_block().
+    void set_limit(double volts) noexcept { limit_ = volts; }
 
     // Audio thread.
 
@@ -491,6 +493,7 @@ private:
     std::vector<std::size_t> stages_; // of the users
     std::vector<Notes> notes_;
     double sample_rate_ = 48000.0;
+    double limit_ = cv_default_limit;
 
     std::unique_ptr<CvGraph> graph_;
     std::size_t room_ = 0;            // the longest block it takes

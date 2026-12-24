@@ -1657,6 +1657,13 @@ struct ProjectFileAccess {
             invalid(member(root, "launch_quantization"), "\"launch_quantization\" must be given");
         }
         project.launch_quantization_ = *quantization(root, "launch_quantization");
+        if (root.find("cv_limit") != nullptr) {
+            const double limit = number(root, "cv_limit");
+            if (!(limit >= cv_lowest_limit && limit <= cv_highest_limit)) {
+                invalid(member(root, "cv_limit"), "the limit of CV is from 5 to 100 V");
+            }
+            project.cv_limit_ = limit;
+        }
         project.next_actions_ =
             root.find("next_actions") == nullptr || boolean(root, "next_actions");
         if (root.find("loop_range") != nullptr) {
@@ -2881,8 +2888,16 @@ private:
             amount.maximum = end("maximum");
             return amount;
         }
+        if (mode == "octaves") {
+            if (!is_pitched(project, amount.destination)) {
+                invalid(member(value, "mode"), "only a pitch or a frequency is moved by octaves");
+            }
+            amount.mode = ModulationMode::octaves;
+            return amount;
+        }
         if (mode != "offset") {
-            invalid(member(value, "mode"), "an Amount's mode is \"offset\" or \"range\"");
+            invalid(member(value, "mode"),
+                    "an Amount's mode is \"offset\", \"range\" or \"octaves\"");
         }
         amount.strength = strength(value, "strength");
         return amount;
@@ -3167,6 +3182,9 @@ std::string project_document(const Project& project)
         }
     }
     root.add("launch_quantization", quantization_value(project.launch_quantization()));
+    if (project.cv_limit() != cv_default_limit) {
+        root.add("cv_limit", Value::number(project.cv_limit()));
+    }
     if (!project.next_actions()) {
         root.add("next_actions", Value::boolean(false));
     }
@@ -3228,6 +3246,10 @@ std::string project_document(const Project& project)
             if (amount.mode == ModulationMode::offset) {
                 entry.add("mode", Value::string("offset"));
                 entry.add("strength", Value::number(amount.strength));
+                continue;
+            }
+            if (amount.mode == ModulationMode::octaves) {
+                entry.add("mode", Value::string("octaves"));
                 continue;
             }
             // In the Destination's units (MOD-3), decibels among them.

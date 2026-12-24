@@ -50,8 +50,7 @@ const char* const voice_gone = "That voice is no longer in the Project.";
 const char* const macro_gone = "That Macro is no longer in the Project.";
 const char* const amount_gone = "That mapping is no longer in the Project.";
 const char* const second_range = "That parameter has a Range mapping already.";
-const char* const no_strength =
-    "That mapping is a Range mapping: it has a range, not a strength.";
+const char* const no_strength = "That mapping is no Offset: it has no strength.";
 const char* const not_loaded = "The plugin is not loaded, so its range is not known.";
 const char* const could_not = "That could not be done.";
 
@@ -1242,7 +1241,7 @@ ModulationModel::View ModulationModel::view() const
             shown.strength = amount.strength;
             shown.modulation =
                 control_modulation(project, engine_, engine::AmountDestination{amount.id});
-        } else {
+        } else if (amount.mode == engine::ModulationMode::range) {
             shown.minimum = control_of(project, amount.destination, amount.minimum);
             shown.maximum = control_of(project, amount.destination, amount.maximum);
             const auto reach = reach_of(amount.destination);
@@ -2774,6 +2773,21 @@ std::string ModulationModel::set_mode(engine::AmountId id, engine::ModulationMod
     if (!reach) {
         return not_loaded;
     }
+    if (mode == engine::ModulationMode::octaves) {
+        if (!reach->range.pitched) {
+            return "Only a pitch or a frequency can be moved by 1 V/oct.";
+        }
+        return edit("Change Mapping to 1 V/oct", [&]() -> std::string {
+            session_.project().set_amount_octaves(id);
+            return {};
+        });
+    }
+    if (amount->mode == engine::ModulationMode::octaves && mode == engine::ModulationMode::offset) {
+        return edit("Change Mapping to Offset", [&]() -> std::string {
+            session_.project().set_amount_strength(id, engine::ModulationAmount::default_strength);
+            return {};
+        });
+    }
     const bool one_way = amount->unipolar || engine::is_unipolar(amount->source);
     if (mode == engine::ModulationMode::offset) {
         // A bipolar Source moves it that far either way, a unipolar one once. A
@@ -2894,7 +2908,7 @@ std::string ModulationModel::set_unipolar(engine::AmountId amount, bool unipolar
         return amount_gone;
     }
     if (found->mode != engine::ModulationMode::offset) {
-        return "That mapping is a Range mapping: it goes from its minimum to its maximum.";
+        return "Only an Offset goes one way or both.";
     }
     if (engine::is_unipolar(found->source)) {
         return "A voice's gate and velocity only ever go one way.";

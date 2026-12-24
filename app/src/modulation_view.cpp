@@ -125,7 +125,7 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
         strength->set_tells_now(true);
         moved.map.setTooltip("Modulates this strength with the Source that waits");
         plus.setTooltip("Modulates this strength with another Source");
-    } else {
+    } else if (amount.mode == engine::ModulationMode::range) {
         minimum = end(amount.minimum_control, "Minimum: the value at the Source's lowest");
         maximum = end(amount.maximum_control, "Maximum: the value at the Source's highest; below "
                                               "the minimum, it works upside down");
@@ -133,7 +133,7 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     offset.setTooltip("Adds to what the control says");
     range.setTooltip("Sets the value between two ends, in place of the control");
     offset.setToggleState(is_offset, juce::dontSendNotification);
-    range.setToggleState(!is_offset, juce::dontSendNotification);
+    range.setToggleState(amount.mode == engine::ModulationMode::range, juce::dontSendNotification);
     offset.setConnectedEdges(juce::Button::ConnectedOnRight);
     range.setConnectedEdges(juce::Button::ConnectedOnLeft);
     destination.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
@@ -536,7 +536,7 @@ void ModulationView::rebuild_amounts()
             amounts_list_.addChildComponent(row.moved.tag);
             amounts_list_.addAndMakeVisible(row.plus);
             amounts_list_.addChildComponent(row.moved.map);
-        } else {
+        } else if (row.minimum) {
             slide(*row.minimum, [this, id](ValueSlider& slider) {
                 return model_.set_minimum(id, slider.getValue(), slider.gesture());
             });
@@ -810,7 +810,7 @@ void ModulationView::show_amounts()
                          waits)
                      || relaid;
             row.plus.setVisible(!waits);
-        } else {
+        } else if (row.minimum) {
             row.minimum->setTitle(destination + " minimum");
             row.maximum->setTitle(destination + " maximum");
             row.minimum->follow(amount.minimum);
@@ -1030,7 +1030,9 @@ void ModulationView::paint(juce::Graphics& g)
         g.drawText(name, amounts_view_.getX() + column.getX(), amounts_view_.getY() - titles_height,
                    width, titles_height, juce::Justification::centredLeft, false);
     };
-    over(first.strength ? *first.strength : *first.minimum, "Strength or range", 110);
+    if (first.strength || first.minimum) {
+        over(first.strength ? *first.strength : *first.minimum, "Strength or range", 110);
+    }
     over(first.curve, "Curve", 40);
     over(first.plus, "Map", 30);
     if (std::ranges::any_of(amounts_, [](const auto& row) { return row->voices.isVisible(); })) {
@@ -1242,7 +1244,7 @@ void ModulationView::layout_amounts()
         if (row->strength) {
             row->strength->setBounds(strength);
             row->moved.map.setBounds(strength);
-        } else {
+        } else if (row->minimum) {
             row->minimum->setBounds(strength.removeFromLeft(58));
             row->maximum->setBounds(strength.removeFromRight(58));
         }

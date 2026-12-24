@@ -10,6 +10,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <type_traits>
 #include <tuple>
 #include <unordered_map>
@@ -88,6 +89,16 @@ double DestinationRange::value_at(double travel) const noexcept EVENFLOW_REALTIM
         return min * std::pow(max / min, travel);
     }
     return min + travel * (max - min);
+}
+
+double DestinationRange::octave() const noexcept
+{
+    if (!pitched) {
+        return 0.0;
+    }
+    constexpr double semitones = 12.0;
+    return curve == Curve::logarithmic ? std::numbers::ln2 / std::log(max / min)
+                                       : semitones / (max - min);
 }
 
 double DestinationRange::travel_of_setting(double setting) const noexcept
@@ -410,7 +421,7 @@ void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
             strength = add_reading(find_reading(id, 0), reading);
         }
         connection.strength = strength;
-    } else {
+    } else if (amount.mode == ModulationMode::range) {
         destinations_[place].mapped = true;
     }
     destinations_[place].connections.push_back(connections_.size());
@@ -1125,22 +1136,32 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 .add(notes != nullptr ? notes->track() + 1 : 0)
                 .add(voice);
         };
-        const bool one_way =
-            connection.amount.unipolar || connection.amount.mode == ModulationMode::range;
+        // By octaves it carries the volts as they are (TOOL-45), those of a Macro, which is
+        // on its travel here, from 0 to 10.
+        const bool octaves = connection.amount.mode == ModulationMode::octaves;
+        const bool one_way = !octaves
+                             && (connection.amount.unipolar
+                                 || connection.amount.mode == ModulationMode::range);
+        const double curve = octaves ? 0.0 : connection.amount.curve;
+        const bool travels = std::holds_alternative<MacroId>(source.id);
+        const CvRange range = !octaves  ? source.range
+                              : travels ? CvRange{.low = 0.0, .high = 1.0 / cv_unipolar.high}
+                                        : CvRange{.low = -1.0, .high = 1.0};
+        const std::uint64_t way = octaves ? 2 : one_way ? 1 : 0;
         const std::size_t delay = voice == no_voice && destination.lateness > source.tap_lateness
                                       ? destination.lateness - source.tap_lateness
                                       : 0;
-        if (connection.amount.curve == 0.0 && !connection.behind && delay == 0) {
-            const Id shared = Id(Part::plain_shape).add(from).add(output).add(one_way ? 1 : 0);
+        if (curve == 0.0 && !connection.behind && delay == 0) {
+            const Id shared = Id(Part::plain_shape).add(from).add(output).add(way);
             const auto [found, made] = plain.try_emplace(shared.value(), none);
             if (made) {
                 const std::uint64_t heard = building.patch.modules[from].id;
                 const auto part_id = [&](Part part) {
-                    return Id(part).add(heard).add(output).add(one_way ? 1 : 0);
+                    return Id(part).add(heard).add(output).add(way);
                 };
                 found->second = building
                                     .add<CvShape>(part_id(Part::plain_shape),
-                                                  CvShape::settings_of(0.0, one_way), source.range)
+                                                  CvShape::settings_of(0.0, one_way), range)
                                     .first;
                 building.join(part_id(Part::plain_signal), from, output, found->second,
                               CvShape::signal);
@@ -1150,8 +1171,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         const std::size_t node =
             building
                 .add<CvShape>(id(Part::shape),
-                              CvShape::settings_of(connection.amount.curve, one_way),
-                              source.range)
+                              CvShape::settings_of(curve, one_way), range)
                 .first;
         CvPatch::Cable& cable =
             building.join(id(Part::signal), from, output, node, CvShape::signal);
@@ -1205,8 +1225,13 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 building.join(id(Part::range, amount), from, 0, node, CvControl::range);
                 continue;
             }
-            const Destination& strength = destinations_[connection.strength];
             const Id offset = id(Part::offset, amount);
+            if (connection.amount.mode == ModulationMode::octaves) {
+                building.join(offset, from, 0, node, CvControl::offsets).strength =
+                    destination.range.octave();
+                continue;
+            }
+            const Destination& strength = destinations_[connection.strength];
             building.join(offset, from, 0, node, CvControl::offsets).strength =
                 connection.amount.strength;
             if (strength.active()) {
@@ -1256,7 +1281,8 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
 
     graph_ = std::make_unique<CvGraph>(
         std::move(building.patch),
-        CvGraph::Format{.sample_rate = sample_rate_, .max_frames = room_});
+        CvGraph::Format{
+            .sample_rate = sample_rate_, .max_frames = room_, .limit = limit_});
     for (Notes& notes : notes_) {
         notes.awake.reset();
         for (std::size_t voice = 0; voice < NoteVoices::count; ++voice) {

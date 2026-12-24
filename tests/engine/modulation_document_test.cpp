@@ -5,6 +5,7 @@
 
 #include "wav_writer.hpp"
 
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
@@ -661,6 +662,62 @@ TEST_CASE("A track's pan and mute take Amounts, which are saved and opened",
     REQUIRE(project.amounts().size() == 2);
     CHECK(project.amounts()[0].destination == ModulationDestination{TrackPanDestination{copy}});
     CHECK(project.amounts()[1].destination == ModulationDestination{TrackMuteDestination{copy}});
+}
+
+TEST_CASE("A mapping by octaves is for a pitch or a frequency, and is saved",
+          "[engine][TOOL-45][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const TrackId track = project.add_audio_track("Drums");
+    const DeviceId filter = project.add_device(track, EffectDevice::of(EffectKind::filter));
+    const ModulatorId lfo = project.add_lfo(track);
+    const EffectSettingDestination cutoff{filter, FilterSetting::frequency};
+    const AmountId amount = project.add_offset(lfo, cutoff, 0.5);
+    const AmountId other = project.add_offset(lfo, TrackVolumeDestination{track}, 0.5);
+    CHECK_THROWS_AS(project.set_amount_octaves(other), std::invalid_argument);
+    project.set_amount_octaves(amount);
+    CHECK(project.amounts()[0].mode == ModulationMode::octaves);
+    CHECK_FALSE(project.amounts_to(cutoff).range);
+
+    const std::string document = project_document(project);
+    CHECK_THAT(document, ContainsSubstring(R"("mode": "octaves"})"));
+    CHECK(read_project_document(document, folder.path()).amounts() == project.amounts());
+    std::string broken = document;
+    broken.replace(broken.find("\"mode\": \"offset\""), 16, "\"mode\": \"octaves\"");
+    CHECK_THROWS_AS(read_project_document(broken, folder.path()), ProjectFileError);
+
+    // An LFO's rate is a frequency too, and what is copied stays as it is.
+    const ModulatorId second = project.add_lfo(track);
+    project.move_amount(amount, ModulatorSettingDestination{second, LfoSetting::rate}, 0.0, 0.0);
+    CHECK(project.amounts()[0].mode == ModulationMode::octaves);
+    (void)project.duplicate_track(track);
+    CHECK(std::ranges::count(project.amounts(), ModulationMode::octaves, &ModulationAmount::mode)
+          == 2);
+    // On what is neither it is an Offset.
+    project.move_amount(amount, TrackPanDestination{track}, 0.0, 0.0);
+    CHECK(project.amounts()[0].mode == ModulationMode::offset);
+}
+
+TEST_CASE("The Project keeps its limit of CV", "[engine][TOOL-42][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    CHECK(project.cv_limit() == 10.0);
+    CHECK_THAT(project_document(project), !ContainsSubstring("cv_limit"));
+    const ProjectSnapshot before = project.snapshot();
+    project.set_cv_limit(100.0);
+    CHECK_FALSE(project.snapshot(&before) == before);
+    project.set_cv_limit(5.0);
+    CHECK_THROWS_AS(project.set_cv_limit(4.9), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_cv_limit(100.1), std::invalid_argument);
+    CHECK_THROWS_AS(project.set_cv_limit(not_a_number), std::invalid_argument);
+    std::string document = project_document(project);
+    CHECK(read_project_document(document, folder.path()).cv_limit() == 5.0);
+    document.replace(document.find("\"cv_limit\": 5"), 13, "\"cv_limit\": 3");
+    CHECK_THROWS_AS(read_project_document(document, folder.path()), ProjectFileError);
+    project.restore(before);
+    CHECK(project.cv_limit() == 10.0);
 }
 
 TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",

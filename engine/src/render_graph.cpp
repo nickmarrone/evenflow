@@ -2514,6 +2514,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     }
     add_macros(project.main());
     std::ranges::for_each(project.tracks(), add_macros);
+    destinations_.set_limit(project.cv_limit());
     destinations_.connect(project.amounts());
     for (const AutomationLane& lane : project.lanes()) {
         const std::optional<TrackId> on = project.track_of(lane.destination);
