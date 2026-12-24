@@ -65,6 +65,7 @@ add_library(evenflow_app_ui
     ui/src/lanes_model.cpp
     ui/src/input_model.cpp
     ui/src/record_model.cpp
+    ui/src/slot_notes.cpp
     ui/src/slot_recorder.cpp
     ui/src/tempo_model.cpp
     ui/src/clip_curves_model.cpp

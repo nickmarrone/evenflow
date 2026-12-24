@@ -315,6 +315,8 @@ public:
     // Whether the Track is with the Grid (GRID-60), and how long it is until it goes back to
     // its Timeline, if that waits.
     [[nodiscard]] bool with_grid() const noexcept { return launches_.has_track(); }
+    // The notes of the clip that plays.
+    [[nodiscard]] const MidiPlayer& midi() const noexcept { return sound_.midi(); }
     // The frame of the block begun from which it is, if it was not before in that block.
     [[nodiscard]] std::optional<std::size_t> changed_at() const noexcept
     {

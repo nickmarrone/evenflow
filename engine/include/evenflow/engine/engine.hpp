@@ -864,6 +864,8 @@ private:
     // What the tracks do in the block begun.
     void record(const TransportBlock& block) noexcept EVENFLOW_REALTIME;
     // What the MIDI Tracks take that are armed or heard, once their notes are played.
+    void tell_places(RenderGraph& graph, const TransportBlock& transport) noexcept
+        EVENFLOW_REALTIME;
     void tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
     void record_sounds(const TransportBlock& block, bool anew) noexcept EVENFLOW_REALTIME;
     // None if the track takes nothing in.

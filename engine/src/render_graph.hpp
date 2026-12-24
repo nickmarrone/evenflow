@@ -285,6 +285,14 @@ struct TrackPlaying {
     HeardMidi hearing;
     // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
     bool notes_recorded = false;
+    // Where the clip it plays from the Grid is, as was last told (GRID-76).
+    struct PlaceTold {
+        ClipId clip{};
+        MidiPlayer::Anchor anchor{};
+        double rate = 0.0;
+        std::uint64_t frame = 0;
+    };
+    PlaceTold place_told;
     // Where its sound went until the last edit that gave it another output, and how
     // much of it has moved since: 0 to 1. Settled at any other time.
     WayOut former_output;

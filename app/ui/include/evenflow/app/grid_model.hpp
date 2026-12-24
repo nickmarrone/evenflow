@@ -22,6 +22,7 @@
 
 namespace evenflow::app {
 
+class SlotNotes;
 class SlotRecorder;
 
 // The launch quantization values the user can choose (TR-10), in menu order:
@@ -91,6 +92,8 @@ public:
         Record record = Record::no;
         std::string record_words{}; // "0.2.2", "3 bars", "3 of 8", "Ends 0.2.2"
         std::string record_more{};  // "open end", "5 left", "7 bars"
+        // Whether what is played is added to its notes (GRID-76); none without that control.
+        std::optional<bool> adds_notes{};
         std::optional<double> record_part{}; // of the length it is to have, 0 to 1
 
         friend bool operator==(const SlotView&, const SlotView&) = default;
@@ -446,7 +449,13 @@ public:
     // copies of tracks or a Scene. Returns false if nothing was duplicated.
     bool duplicate_selection();
     // ---- Recording into Slots (GRID-72 to GRID-79), which the session's SlotRecorder does.
-    void set_slot_recorder(SlotRecorder* slots) noexcept { slots_ = slots; }
+    void set_slot_recorder(SlotRecorder* slots, SlotNotes* notes) noexcept
+    {
+        slots_ = slots;
+        notes_ = notes;
+    }
+    // Add notes, on the MIDI clip of an armed track (GRID-76): on or off.
+    void press_add_notes(std::size_t track, std::size_t scene);
     // The control of an empty Slot: take_remark() says why nothing happened.
     void press_record(std::size_t track, std::size_t scene);
     // Its stop mark, which the control stands in place of.
@@ -588,6 +597,7 @@ private:
     void show_recording(SlotView& view, std::size_t track, std::size_t scene) const;
 
     SlotRecorder* slots_ = nullptr;
+    SlotNotes* notes_ = nullptr;
     std::string remark_; // take_remark()
     engine::Project& project_;
     engine::Engine& engine_;

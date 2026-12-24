@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/slot_notes.hpp>
 #include <evenflow/app/slot_recorder.hpp>
 #include <evenflow/app/status_text.hpp>
 
@@ -242,6 +243,9 @@ GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
     view.launch_mode = holds.clip->launch_mode;
     view.next_action = holds.clip->next_action.on;
     view.active = holds.clip->active;
+    if (notes_ != nullptr && notes_->can_add(column.id, scene)) {
+        view.adds_notes = notes_->adds(column.id, scene);
+    }
     if (const engine::AudioClip* const clip = holds.clip.audio()) {
         view.reversed = clip->reversed.has_value();
         if (clip->offline()) {
@@ -1742,6 +1746,13 @@ std::string GridModel::why_not_there(std::size_t track, std::size_t scene) const
     return slots_ != nullptr && slots_->at(column.id, scene)
                ? column.name + " is being recorded in that Slot."
                : "";
+}
+
+void GridModel::press_add_notes(std::size_t track, std::size_t scene)
+{
+    if (notes_ != nullptr) {
+        notes_->press(track_id(track), scene);
+    }
 }
 
 void GridModel::press_record(std::size_t track, std::size_t scene)

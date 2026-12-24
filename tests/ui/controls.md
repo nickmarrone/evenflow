@@ -143,6 +143,7 @@ says "None:" and why.
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |
 | The record control of an empty Slot of an armed track; `Record`, `Cancel recording`, `End recording`, `Then stop` in its menu; `Record Scene` in a Scene's | Slots are recorded from their control, the keys and the menus |
+| The control at the right of a MIDI clip's Slot on an armed track, and `Add notes` in its menu | Notes are added to the clip of a Slot from its control and its menu |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | A clip's launch mode decides what holding and pressing its launch controls does |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |

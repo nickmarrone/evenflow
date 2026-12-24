@@ -415,3 +415,29 @@ TEST_CASE("Slots are recorded from their control, the keys and the menus",
     app.press("space");
     app.wait_until({"Grid", "slot:Audio 1, 6"}, "holds a clip", holds("Audio 1"));
 }
+
+TEST_CASE("Notes are added to the clip of a Slot from its control and its menu",
+          "[ui][GRID-76][serial]")
+{
+    AppWindow app{{.sound = true}};
+    heighten(app);
+    add_midi_track(app);
+    const Path slot{"Grid", "slot:MIDI 1, 1"};
+    const Path control{"Grid", "add notes:MIDI 1, 1"};
+    app.click(slot);
+    app.wait_value(slot, "MIDI clip");
+    CHECK_FALSE(app.shows(control));
+    app.click({"Mixer", "button:MIDI 1 arm"});
+    app.wait_until(control, "is off", is_off);
+    app.click(control);
+    app.wait_until(control, "is on", is_on);
+    app.wait_until(slot, "plays", is_on);
+    app.save_picture(pictures() / "add-notes.png");
+    app.click(control);
+    app.wait_until(control, "is off again", is_off);
+    app.right_click(slot);
+    app.pick({"Add notes"});
+    app.wait_until(control, "is on again", is_on);
+    app.click({"Mixer", "button:MIDI 1 arm"});
+    app.wait_gone(control);
+}

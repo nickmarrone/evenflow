@@ -80,6 +80,13 @@ public:
     [[nodiscard]] bool is_playing() const noexcept { return playing_; }
     // Where in the clip it is.
     [[nodiscard]] Tick place() const noexcept { return position_; }
+    // It has been at `clip`, in its own ticks, on `transport`, and gone on from there since.
+    struct Anchor {
+        Tick clip = 0;
+        Tick transport = 0;
+        friend bool operator==(const Anchor&, const Anchor&) = default;
+    };
+    [[nodiscard]] Anchor anchor() const noexcept { return {anchor_clip_, anchor_transport_}; }
     [[nodiscard]] ClipId playing_clip() const noexcept { return clip_; }
     // How far through the part that plays the clip playing, `clip`, is after the
     // ticks rendered last, 0 to 1.

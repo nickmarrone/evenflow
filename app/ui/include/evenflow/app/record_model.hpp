@@ -100,10 +100,14 @@ public:
     {
         return engine_.notes_late(output_latency_ ? output_latency_() : 0);
     }
-    // Hears what armed MIDI Tracks take, recorded or not.
-    void set_hearer(std::function<void(const engine::RecordedEvent&)> hearer)
+    // Hears what armed MIDI Tracks take, recorded or not, and where their clips are.
+    void add_hearer(const void* whose, std::function<void(const engine::RecordedEvent&)> hearer)
     {
-        hearer_ = std::move(hearer);
+        hearers_.emplace_back(whose, std::move(hearer));
+    }
+    void remove_hearer(const void* whose)
+    {
+        std::erase_if(hearers_, [whose](const auto& each) { return each.first == whose; });
     }
     // Says of a clip that the engine plays whether it is still to come into the Project. Until
     // it is there, what is told from then on waits.
@@ -281,7 +285,8 @@ private:
     std::vector<engine::ListedRecording> written_files_;
     std::uint64_t written_ = 0;
     std::optional<Result> result_;
-    std::function<void(const engine::RecordedEvent&)> hearer_;
+    std::vector<std::pair<const void*, std::function<void(const engine::RecordedEvent&)>>>
+        hearers_;
     std::function<bool(engine::ClipId)> to_come_;
     std::deque<engine::RecordedEvent> held_; // from the first that waits for a clip on
     std::vector<std::weak_ptr<engine::RecordedSound>> begun_; // which have their files

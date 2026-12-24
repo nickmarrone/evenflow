@@ -722,6 +722,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                           instruments);
     });
     if (current != nullptr) {
+        tell_places(*current, transport); // first: what is played goes by that
         tell_notes(*current);
     }
     // They leave with the audio of the same time (LAT-1), give or take what the
@@ -1885,6 +1886,47 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
               .lost = device_lost_});
     }
     tell_places(block, passes);
+}
+
+void Engine::tell_places(RenderGraph& graph, const TransportBlock& transport) noexcept
+    EVENFLOW_REALTIME
+{
+    const std::uint64_t here = device_frame_ + part_from_;
+    for (TrackNode& track : graph.tracks()) {
+        if (track.kind != TrackKind::midi) {
+            continue;
+        }
+        const MidiPlayer& midi = track.playing.player.midi();
+        const bool plays = track.armed.load(std::memory_order_relaxed) && transport.playing()
+                           && track.playing.player.with_grid() && midi.is_playing();
+        TrackPlaying::PlaceTold& told = track.playing.place_told;
+        TrackPlaying::PlaceTold now{.frame = here};
+        Tick at = transport.first_tick();
+        if (plays) {
+            now.clip = midi.playing_clip();
+            now.anchor = midi.anchor();
+            now.rate = transport.rate().ticks_per_sample();
+            if (transport.contains(now.anchor.transport)) { // it starts or comes round in here
+                at = now.anchor.transport;
+                now.frame = here + transport.sample_offset(at);
+            }
+        }
+        const bool same = told.clip == now.clip && told.anchor == now.anchor
+                          && told.rate == now.rate;
+        // And once a beat, so that nothing that is not a whole number adds up.
+        if (same
+            && (!plays || static_cast<double>(now.frame - told.frame) * now.rate
+                              < static_cast<double>(ticks_per_quarter_note))) {
+            continue;
+        }
+        told = now;
+        tell({.kind = RecordedEvent::Kind::clip_place,
+              .track = track.id,
+              .clip = now.clip,
+              .place = static_cast<double>(now.anchor.clip + (at - now.anchor.transport)),
+              .value = now.rate,
+              .frame = now.frame});
+    }
 }
 
 void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME

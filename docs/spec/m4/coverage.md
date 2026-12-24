@@ -51,7 +51,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-73 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | GRID-74 | `app/slot_recording_test.cpp` |
 | GRID-75 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
-| GRID-76 | Not built yet: #490 |
+| GRID-76 | `app/slot_notes_test.cpp`; `ui/recording_test.cpp` |
 | GRID-77 | `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | GRID-78 | `app/slot_recording_test.cpp` |
 | GRID-79 | `app/slot_recording_test.cpp` |

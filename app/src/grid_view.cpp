@@ -590,6 +590,14 @@ public:
                                          .bounds = part.bounds});
                     }
                 }
+                if (slot.adds_notes) {
+                    parts.push_back({.role = "add notes",
+                                     .name = part.name,
+                                     .value = *slot.adds_notes ? "adds what is played" : "",
+                                     .bounds = part.bounds.withLeft(part.bounds.getRight()
+                                                                    - parts::add_notes_width),
+                                     .on = *slot.adds_notes});
+                }
                 if (slot.record != GridModel::SlotView::Record::no) {
                     using Record = GridModel::SlotView::Record;
                     const bool can = slot.record == Record::can;
@@ -645,6 +653,9 @@ public:
             if (on_launch_zone(*cell, event.x)) {
                 model.press_launch(cell->track, cell->scene);
             }
+        } else if (model.slot(cell->track, cell->scene).adds_notes
+                   && owner_.bounds_of(*cell)->getRight() - event.x <= parts::add_notes_width) {
+            model.press_add_notes(cell->track, cell->scene);
         } else if (model.slot(cell->track, cell->scene).filled) {
             if (on_launch_zone(*cell, event.x)) {
                 model.press_launch(cell->track, cell->scene);
@@ -2066,6 +2077,11 @@ void GridView::populate_menu(juce::PopupMenu& menu)
         };
         if (filled) {
             add_launch();
+            if (const auto adds = model_.slot(selected.track, selected.scene).adds_notes) {
+                menu.addItem("Add notes", true, *adds, with_slot(track, scene, [](GridView& view, Cell cell) {
+                                 view.model_.press_add_notes(cell.track, cell.scene);
+                             }));
+            }
             menu.addItem("Rename clip...", [self, track, scene] {
                 if (self != nullptr) {
                     self->begin_rename({RenameTarget::Kind::clip, track, scene});

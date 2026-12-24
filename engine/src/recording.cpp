@@ -711,6 +711,9 @@ void Recording::start(Span& span, const Project& project, const RecordedEvent& e
 void Recording::take(const RecordedEvent& event, const Project& project)
 {
     using Kind = RecordedEvent::Kind;
+    if (event.kind == Kind::clip_place) {
+        return; // of the Grid's clips, not of the song
+    }
     if (event.kind == Kind::midi) {
         const std::uint64_t late = event.from_port ? notes_late_ : 0;
         played_.push_back({.track = event.track,
@@ -790,6 +793,7 @@ void Recording::take(const RecordedEvent& event, const Project& project)
     case Kind::signature:
         stretches_.back().signatures.emplace_back(event.tick, event.signature);
         break;
+    case Kind::clip_place:
     case Kind::midi: break; // above
     case Kind::notes_begin:
         if (std::ranges::find(note_tracks_, event.track) == note_tracks_.end()) {

@@ -341,10 +341,16 @@ void RecordModel::drain()
 {
     constexpr std::uint64_t remembered = 60; // seconds
     while (const auto event = engine_.take_recorded()) {
+        if (event->kind == engine::RecordedEvent::Kind::clip_place) {
+            for (const auto& [whose, hears] : hearers_) {
+                hears(*event);
+            }
+            continue;
+        }
         if (event->kind == engine::RecordedEvent::Kind::midi) {
             hear(*event);
-            if (hearer_) {
-                hearer_(*event);
+            for (const auto& [whose, hears] : hearers_) {
+                hears(*event);
             }
             // The one that has ended takes what was played to its end.
             for (Closing& closing : closing_) {

@@ -49,6 +49,9 @@ struct RecordedEvent {
         notes_end,    // and from here on not any more
         midi,         // what a MIDI Track that is armed or heard took on that frame, whether it
                       // is recorded or not
+        clip_place,   // from that frame on the clip that an armed MIDI Track plays from the Grid
+                      // is at `place`, and goes on by `value` ticks a frame; no clip: none plays.
+                      // Told whenever that is not so any more, and now and then
     };
     Kind kind = Kind::begins;
     Tick tick = 0;
