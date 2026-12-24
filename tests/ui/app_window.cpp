@@ -40,7 +40,8 @@ namespace {
 
 // How long a test waits for anything the app should do. Long, for a busy machine
 // and the sanitizers; only a failing test waits for all of it.
-constexpr auto patience = 30s;
+// Under a sanitizer, beside other tests, the app may need a minute to render a file.
+constexpr auto patience = EVENFLOW_SANITIZED != 0 ? 90s : 30s;
 
 // The app being worked, for keep_evidence().
 AppWindow* current = nullptr;
