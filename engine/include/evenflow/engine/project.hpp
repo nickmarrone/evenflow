@@ -1724,6 +1724,8 @@ public:
     // Adds a random Modulator (RND-1) as add_lfo() adds an LFO, named "RND 1", ...
     // It drifts, synced, a 1/2 note a step (RND-2), and its trigger is the transport.
     ModulatorId add_random(ModulatorOwner owner = {});
+    // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
+    ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept

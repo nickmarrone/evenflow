@@ -299,6 +299,7 @@ private:
         std::optional<Modulator> modulator{};
         std::vector<Index> settings{};
         ModulatorTrigger trigger{};
+        bool switched_on = true;
         const NoteVoices* notes = nullptr; // of one that is per voice
         std::vector<CurveOfClip> clips{};
         // A follower's: where it hears, and how late its sound is.
@@ -309,13 +310,15 @@ private:
         std::vector<Index> needs{};
         std::optional<Index> macro{}; // the Destination that it puts out
 
-        [[nodiscard]] bool on() const noexcept { return !modulator || modulator->on; }
+        [[nodiscard]] bool on() const noexcept { return switched_on; }
 
         // In the patch: its module, the first of its voices', and the one that puts out one
         // value for all; what its output counts from and to.
         std::size_t node = none;
         std::size_t heard = none;
         std::size_t output = 0;
+        // Of a module's further outputs: the Source that is its first, whose module it is.
+        std::optional<SourceIndex> first{};
         CvRange range{};
         CvTrigger* starts = nullptr;
         CvFollower* follower = nullptr;
@@ -453,6 +456,10 @@ private:
     void build_source(Building& building, SourceIndex source);
     void build_modulator(Building& building, Source& source, std::size_t voice);
     void build_controls(Building& building, Index destination);
+    // Patches what is mapped to an input in volts of the module at `node`, for a voice of
+    // `of` or its one copy, into its input at `place` (TOOL-2).
+    void patch_input(Building& building, const Destination& input, const Source& of,
+                     std::size_t voice, std::size_t node, std::size_t place);
     [[nodiscard]] CvControl* build_control(Building& building, Index destination,
                                            const NoteVoices* notes, std::size_t voice);
     // The module that a strength or a setting comes from, for a voice.

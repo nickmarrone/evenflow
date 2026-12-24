@@ -1217,6 +1217,12 @@ ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
     return add_modulator(owner, {.kind = StepSequencer{}});
 }
 
+ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
+{
+    return add_modulator(owner,
+                         {.kind = Attenuverter{.channels = {{.level = inverts ? -1.0 : 1.0}}}});
+}
+
 ModulatorId Project::add_random(ModulatorOwner owner)
 {
     return add_modulator(owner, {.kind = RandomModulator{}});
@@ -1357,7 +1363,13 @@ void Project::set_modulator(const Modulator& modulator)
         follower != nullptr && follower->source && *follower->source != main_track) {
         (void)find_track(tracks_, *follower->source);
     }
+    const bool fewer = output_count(modulator.kind) < output_count(target.kind)
+                       || modulator_settings(modulator.kind).size()
+                              < modulator_settings(target.kind).size();
     target = modulator;
+    if (fewer) {
+        drop_loose_amounts(); // those of the inputs and outputs that are gone
+    }
 }
 
 void Project::set_lfo(ModulatorId lfo, const Lfo& settings)

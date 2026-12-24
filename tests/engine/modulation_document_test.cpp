@@ -1225,3 +1225,44 @@ TEST_CASE("A Modulator moved to another owner keeps its Amounts", "[engine][MOD-
     CHECK(opened.modulators() == project.modulators());
     CHECK(opened.amounts() == amounts);
 }
+
+TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped to them goes with "
+          "them",
+          "[engine][cv][document][TOOL-1][TOOL-4][TOOL-8][TOOL-9]")
+{
+    const evenflow::test::TempFolder folder;
+    Project project(folder.path(), 0);
+    const ModulatorId lfo = project.add_lfo();
+    const ModulatorId inverter = project.add_attenuverter({}, true);
+    const ModulatorId id = project.add_attenuverter();
+    CHECK(project.modulator(inverter).attenuverter()->channels.front().level == -1.0);
+    CHECK(project.modulator(id).name == "Project ATT 2");
+    CHECK(project.tag_of(ModuleOutput(id)) == "A2");
+
+    Modulator changed = project.modulator(id);
+    changed.kind = Attenuverter{.channels = {{}, {.input = 3.0, .level = 0.5, .offset = -2.0}}};
+    project.set_modulator(changed);
+    REQUIRE(output_count(changed.kind) == 3);
+    CHECK(module_output_name(changed.kind, 0) == "Mix");
+    CHECK(module_output_name(changed.kind, 2) == "Out 2");
+    CHECK(project.has(ModuleOutput(id, 2)));
+    CHECK_FALSE(project.has(ModuleOutput(id, 3)));
+
+    const ModulatorSettingDestination second{id, AttenuverterSetting::count};
+    (void)project.add_offset(lfo, second, 1.0);
+    (void)project.add_offset(ModuleOutput(id, 2), MainVolumeDestination{}, 0.5);
+    const AmountId mix = project.add_offset(ModuleOutput(id, 0), MainVolumeDestination{}, 0.5);
+    const std::string document = project_document(project);
+    CHECK(project_document(read_project_document(document, folder.path())) == document);
+
+    // Without the second channel what was mapped to and from it is gone.
+    changed.kind = Attenuverter{};
+    project.set_modulator(changed);
+    REQUIRE(project.amounts().size() == 1);
+    CHECK(project.amounts().front().id == mix);
+
+    changed.kind = Attenuverter{.channels = std::vector<Attenuverter::Channel>(9)};
+    CHECK_THROWS_AS(project.set_modulator(changed), std::invalid_argument);
+    changed.kind = Attenuverter{.channels = {{.level = 1.5}}};
+    CHECK_THROWS_AS(project.set_modulator(changed), std::invalid_argument);
+}

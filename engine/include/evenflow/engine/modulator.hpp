@@ -5,6 +5,7 @@
 // colour, an on/off switch, Level and Bias, and the settings that are its
 // Destinations.
 
+#include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
@@ -48,7 +49,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 
 // What a Modulator is.
 using ModulatorKind =
-    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation>;
+    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter>;
 
 // MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
 // synced or held, which nothing starts, has one all the same.
@@ -137,6 +138,15 @@ struct Modulator {
         return std::get_if<RandomModulator>(&kind);
     }
 
+    [[nodiscard]] const Attenuverter* attenuverter() const noexcept
+    {
+        return std::get_if<Attenuverter>(&kind);
+    }
+    [[nodiscard]] Attenuverter* attenuverter() noexcept
+    {
+        return std::get_if<Attenuverter>(&kind);
+    }
+
     [[nodiscard]] bool of_clips() const noexcept
     {
         return std::holds_alternative<ClipModulation>(kind);
@@ -158,9 +168,17 @@ struct Modulator {
 // Modulation".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
-// How many outputs one of this kind has (TOOL-4).
+// How many outputs one of this kind has, and the name of each, empty where there is only one
+// (TOOL-4). An Attenuverter's are Mix and then one for each channel.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
-// What its tag starts with (MOD-23): L, E, Q, F, R or C.
+[[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
+// Whether it has the Level and Bias of its one output (MOD-20). An Attenuverter has a level and
+// an offset for each channel instead.
+[[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept
+{
+    return !std::holds_alternative<Attenuverter>(kind);
+}
+// What its tag starts with (MOD-23): L, E, Q, F, R, C or A.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
@@ -282,6 +300,15 @@ void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
 void set_modulator_setting(Follower& follower, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // And for a random Modulator's.
+// An Attenuverter's are the input, the level and the offset of each channel in turn.
+struct AttenuverterSetting {
+    static constexpr std::size_t input = 0;
+    static constexpr std::size_t level = 1;
+    static constexpr std::size_t offset = 2;
+    static constexpr std::size_t count = 3; // of a channel
+};
+void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
+                           double value) noexcept EVENFLOW_REALTIME;
 void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 

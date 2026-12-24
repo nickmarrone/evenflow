@@ -642,7 +642,7 @@ DestinationRange EffectSetting::range() const noexcept
         return DestinationRange::stepped(0.0, max, choices.size());
     case Type::number:
         switch (curve) {
-        case Curve::linear: return {.min = min, .max = max};
+        case Curve::linear: return {.min = min, .max = max, .volts = volts};
         case Curve::logarithmic:
             return {.min = min,
                     .max = max,

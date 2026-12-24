@@ -70,6 +70,9 @@ struct EffectSetting {
     // Whether modulation moves it (FX-2). Look Ahead is the one setting that is
     // not a Destination, because a change of it recompiles the graph (FX-7).
     bool modulated = true;
+    // An input of a CV module: what is mapped to it goes in as the volts it has (TOOL-2),
+    // and may take it beyond `min` and `max`, which are those of its own control.
+    bool volts = false;
 
     // How its values are moved along and modulated, a level as a gain.
     [[nodiscard]] DestinationRange range() const noexcept;

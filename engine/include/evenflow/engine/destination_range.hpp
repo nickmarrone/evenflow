@@ -33,6 +33,9 @@ struct DestinationRange {
     // A pitch in semitones, along a line, or a frequency, along a logarithmic curve: it can
     // be moved by octaves (TOOL-45).
     bool pitched = false;
+    // An input of a CV module: an Offset is added to it in volts, at 100 % as they are
+    // (TOOL-2), and may take it beyond the range, which is that of its own control.
+    bool volts = false;
 
     // A volume, as a linear gain.
     [[nodiscard]] static constexpr DestinationRange volume() noexcept
