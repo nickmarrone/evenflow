@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 
 namespace evenflow::engine {
 namespace {
@@ -216,6 +217,10 @@ void TimelineRuns::finish()
         }
     }
     std::ranges::sort(by_id_);
+    from_disk_ = std::ranges::any_of(runs_, [](const TimelineRun& run) {
+        const auto* const audio = std::get_if<AudioClipNode>(&run.clip.content);
+        return audio != nullptr && audio->audio != nullptr && audio->audio->disk() != nullptr;
+    });
 }
 
 std::size_t TimelineRuns::first_from(Tick tick) const noexcept EVENFLOW_REALTIME
