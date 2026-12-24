@@ -43,6 +43,7 @@ add_library(evenflow_engine
     src/cv_lfo.cpp
     src/cv_random.cpp
     src/cv_step_sequencer.cpp
+    src/cv_attenuverter.cpp
     src/cv_trigger.cpp
     src/cv_voices.cpp
     src/destination_kinds.cpp
