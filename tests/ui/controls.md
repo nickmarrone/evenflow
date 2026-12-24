@@ -53,6 +53,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
+| `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
 | `Stop All Sound`, `Ctrl+Shift+Space` | Stop all sound stops everything and switches Freeze off |
@@ -124,6 +125,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Record settings`, the panel: `Count-in` (`No count-in`, `Count-in of 1 bar`, `Count-in of 2 bars`, `Count-in of 4 bars`), `Punch` | Bars are counted in, and Punch records the loop range alone |
+| `Record settings`, the panel: `Record length` (`Record length open`, `Record length 1 bar`, `Record length 2 bars`, `Record length 4 bars`, `Record length 8 bars`, `Record length 16 bars`) | Slots are recorded from their control, the keys and the menus |
 | `Record settings`, the panel: `Add notes`, `Disarm all`; Esc, or a click elsewhere | Inputs are armed and recorded, and their clips grow in the Timeline |
 
 ## The Grid (`grid_view`)
@@ -140,6 +142,7 @@ says "None:" and why.
 | `Add Scene` (`+`), `Rename Scene...`, `Move up`, `Move down`, `Duplicate Scene`, `Delete Scene` | Scenes are added, renamed, coloured, moved, copied and deleted |
 | `New MIDI clip`, `Rename clip...`, `Duplicate clip`, `Delete clip`, `Name`; a clip dragged, and copied by a drag with Ctrl or Alt | Clips are made, renamed, coloured, moved, copied and deleted |
 | `Stop mark` of an empty Slot and the mark itself; `Cancel launch` of a Slot and of a Scene | Stop marks, cancelling what waits, and stopping everything |
+| The record control of an empty Slot of an armed track; `Record`, `Cancel recording`, `End recording`, `Then stop` in its menu; `Record Scene` in a Scene's | Slots are recorded from their control, the keys and the menus |
 | `Launch mode` of a clip (`Trigger`, `Gate`, `Toggle`, `Repeat`), and holding the launch edge of its Slot or `Return` | A clip's launch mode decides what holding and pressing its launch controls does |
 | `Launch quantization` of a clip | A clip's name, colour and launch settings are set |
 | `Import audio file...`, `Import MIDI file...`, files dropped, `Import an audio file into the Slot`, `Import a MIDI file into the Slot` | Files are imported into Slots |

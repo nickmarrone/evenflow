@@ -71,6 +71,55 @@ void paint_selection(juce::Graphics& g, juce::Rectangle<float> area, bool on_lig
     paint_shape(g, area.expanded(2.0F), look::selection, 3.0F);
 }
 
+// A ring with a dot: it can record, or will. Red with a white line and a disc: it does.
+void paint_record(juce::Graphics& g, juce::Rectangle<float> area,
+                  const GridModel::SlotView& slot, bool large)
+{
+    using Record = GridModel::SlotView::Record;
+    const bool records = slot.record == Record::records || slot.record == Record::ends;
+    if (slot.record == Record::can) {
+        paint_shape(g, area, {.outline = look::edge, .line_width = 1.0F}, 2.0F);
+    } else {
+        look::PartStyle style{.outline = look::ink,
+                              .line_width = 2.0F,
+                              .dashed = slot.record != Record::records};
+        if (records) {
+            style.fill = look::stop_all;
+        }
+        paint_shape(g, area, style, 2.0F);
+    }
+    const auto ink = to_juce(look::ink);
+    const float size = large ? 17.0F : 11.0F;
+    // In Perform there is a line under it, once there is anything to say.
+    const bool two_lines = large && slot.record != Record::can;
+    const auto disc = juce::Rectangle<float>(size, size).withCentre(
+        {area.getX() + (large ? 15.0F : 12.0F),
+         two_lines ? area.getY() + 15.0F : area.getCentreY()});
+    g.setColour(ink);
+    if (records) {
+        g.fillEllipse(disc);
+    } else {
+        g.drawEllipse(disc.reduced(0.75F), 1.5F);
+        g.fillEllipse(disc.reduced(size * 0.32F));
+    }
+    auto text = area.withLeft(disc.getRight() + 5.0F).withTrimmedRight(4.0F);
+    if (two_lines) {
+        text = text.withHeight(30.0F);
+    }
+    g.setFont(font(large ? 18.0F : look::usual_text, Weight::bold));
+    g.drawText(utf8(slot.record_words), text, juce::Justification::centredLeft, true);
+    if (two_lines) {
+        g.setFont(font(14.0F, Weight::semi_bold));
+        g.drawText(utf8(slot.record_more),
+                   area.withTrimmedLeft(8.0F).withTop(area.getY() + 24.0F).withHeight(16.0F),
+                   juce::Justification::centredLeft, true);
+    }
+    if (records && slot.record_part) {
+        g.fillRect(area.withTop(area.getBottom() - (large ? 4.0F : 3.0F))
+                       .withWidth(area.getWidth() * static_cast<float>(*slot.record_part)));
+    }
+}
+
 } // namespace
 
 void paint_play_sign(juce::Graphics& g, juce::Point<float> left, float size, juce::Colour colour,
@@ -111,6 +160,13 @@ void paint_slot(juce::Graphics& g, juce::Rectangle<float> area, const GridModel:
     switch (state) {
     case SlotState::empty:
     case SlotState::group_empty:
+        if (slot.record != GridModel::SlotView::Record::no) {
+            paint_record(g, area, slot, large);
+            if (selected) {
+                paint_selection(g, area, false);
+            }
+            return;
+        }
         paint_shape(g, area,
                     {.outline = state == SlotState::empty ? look::edge : look::line,
                      .line_width = 1.0F},

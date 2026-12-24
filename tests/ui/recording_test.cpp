@@ -313,3 +313,105 @@ TEST_CASE("Recordings found are put on new tracks or left, from the list of prob
         CHECK_FALSE(app.shows({"Timeline", "clip:Bass 1"}));
     }
 }
+
+TEST_CASE("Slots are recorded from their control, the keys and the menus",
+          "[ui][GRID-72][GRID-73][GRID-75][GRID-77][UI-144][UI-156][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_inputs}};
+    heighten(app);
+    add_midi_track(app);
+    app.choose({"Mixer", "choice:Audio 1 input"}, "In 1");
+    const Path arm{"Mixer", "button:Audio 1 arm"};
+    const Path keys{"Mixer", "button:MIDI 1 arm"};
+    app.wait_until(arm, "can be armed", tip_begins("Arms this track"));
+    app.wait_for({"Grid", "stop mark:Audio 1, 1"});
+    app.click(arm);
+    app.click(keys);
+    app.wait_for({"Grid", "record control:Audio 1, 1"});
+    app.wait_for({"Grid", "record control:MIDI 1, 1"});
+    app.wait_gone({"Grid", "stop mark:Audio 1, 1"});
+
+    // How long, in the menu of Record.
+    app.click(more);
+    app.wait_until({"Record settings", "button:Record length open"}, "is chosen", is_on);
+    for (const char* length : {"1 bar", "2 bars", "4 bars", "8 bars", "16 bars"}) {
+        const Path button{"Record settings", std::string("button:Record length ") + length};
+        app.click(button);
+        app.wait_until(button, "is chosen", is_on);
+    }
+    app.click({"Record settings", "button:Record length 2 bars"});
+    app.save_picture(pictures() / "record-length.png");
+    app.press("escape");
+    app.wait_gone({"Record settings", "button:Record length open"});
+
+    // From its control: that starts the transport, and after two bars it plays.
+    // The number depends on whether the file of one that was called off is gone by then.
+    const auto holds = [](const std::string& track) {
+        return [track](const Part& part) { return part.value.starts_with(track + " "); };
+    };
+    const Path first{"Grid", "slot:Audio 1, 1"};
+    app.click({"Grid", "record control:Audio 1, 1"});
+    app.wait_until({"Grid", "records:Audio 1, 1"}, "has begun", [](const Part& part) {
+        return part.value == "1 of 2, 1 left";
+    });
+    app.wait_until(arm, "records", tip_begins("Records what comes in."));
+    app.wait_until(first, "plays", [](const Part& part) {
+        return part.on && part.value == "Audio 1 1";
+    });
+
+    // From its menu, on a boundary that is far off: it waits, is to stop, and is called off.
+    app.click({"Transport", "Launch quantization"});
+    app.scroll({"menu item:1 bar"}, 5); // it opens at what is chosen, below the longer ones
+    app.pick({"8 bars"});
+    const Path second{"Grid", "slot:Audio 1, 2"};
+    app.right_click(second);
+    app.pick({"Record"});
+    app.wait_for({"Grid", "waits to record:Audio 1, 2"});
+    app.save_picture(pictures() / "slot-waits.png");
+    app.right_click(second);
+    app.pick({"Then stop"});
+    app.right_click(second);
+    app.pick({"Cancel recording"});
+    app.wait_for({"Grid", "record control:Audio 1, 2"});
+
+    // Return, on both ends, with an open length.
+    app.click(more);
+    app.click({"Record settings", "button:Record length open"});
+    app.press("escape");
+    app.choose({"Transport", "Launch quantization"}, "1 bar");
+    app.click({"Grid", "record control:Audio 1, 2"});
+    app.wait_until({"Grid", "records:Audio 1, 2"}, "is open", [](const Part& part) {
+        return part.value == "1 bar, open end";
+    });
+    app.save_picture(pictures() / "slot-records.png");
+    app.press("return");
+    app.wait_until({"Grid", "records:Audio 1, 2"}, "is to end", [](const Part& part) {
+        return part.value.starts_with("Ends 0.");
+    });
+    app.wait_until(second, "holds a clip", holds("Audio 1"));
+
+    // Record Scene, on both tracks, from the keys, and ended from a Slot's menu and them.
+    app.click({"Grid", "scene:4"});
+    app.press("ctrl+shift+return");
+    app.wait_for({"Grid", "records:Audio 1, 4"});
+    app.wait_for({"Grid", "records:MIDI 1, 4"});
+    app.save_picture(pictures() / "scene-records.png");
+    app.right_click({"Grid", "slot:Audio 1, 4"});
+    app.pick({"End recording"});
+    app.wait_until({"Grid", "slot:Audio 1, 4"}, "holds a clip", holds("Audio 1"));
+    app.click({"Grid", "scene:4"});
+    app.press("ctrl+shift+return");
+    app.wait_until({"Grid", "slot:MIDI 1, 4"}, "holds a clip", holds("MIDI 1"));
+    app.right_click({"Grid", "scene:5"});
+    app.pick({"Record Scene"});
+    app.wait_for({"Grid", "records:MIDI 1, 5"});
+    app.press("ctrl+shift+return");
+    app.wait_until({"Grid", "slot:MIDI 1, 5"}, "holds a clip", holds("MIDI 1"));
+
+    // Below the last clip.
+    app.click({"Grid", "track:Audio 1"});
+    app.pick_from_menu({"Edit", "Timeline", "Record into the Next Empty Slot"});
+    app.wait_for({"Grid", "records:Audio 1, 6"});
+    app.press("space");
+    app.wait_until({"Grid", "slot:Audio 1, 6"}, "holds a clip", holds("Audio 1"));
+}

@@ -22,7 +22,7 @@ public:
     RecordPanel& operator=(RecordPanel&&) = delete;
 
     static constexpr int width = 288;
-    static constexpr int height = 238;
+    static constexpr int height = 286;
 
     std::function<void()> on_closed;
 
@@ -44,6 +44,9 @@ private:
     juce::Label count_in_{{}, "Count-in"};
     std::array<juce::TextButton, engine::RecordSettings::count_ins.size()> count_ins_;
     juce::Label count_in_help_{{}, "Bars, before it starts from standing"};
+    juce::Label length_{{}, "Record length"};
+    std::array<juce::TextButton, engine::RecordSettings::slot_lengths.size()> lengths_;
+    juce::Label length_help_{{}, "Bars, of a clip that is recorded in the Grid"};
     juce::ToggleButton punches_{"Punch"};
     juce::Label punches_help_{{}, "Only inside the loop range"};
     juce::ToggleButton adds_notes_{"Add notes"};

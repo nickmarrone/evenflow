@@ -1141,6 +1141,8 @@ enum CommandId : juce::CommandID {
     next_take_command,
     previous_take_command,
     delete_unused_takes_command,
+    record_scene_command,
+    record_below_command,
     launch_command,
     stop_all_command,
     all_back_command,
@@ -1239,6 +1241,8 @@ public:
             juce::PopupMenu playing;
             playing.addCommandItem(&commands_, record_command);
             playing.addCommandItem(&commands_, punch_command);
+            playing.addCommandItem(&commands_, record_scene_command);
+            playing.addCommandItem(&commands_, record_below_command);
             playing.addSeparator();
             playing.addCommandItem(&commands_, to_start_command);
             playing.addCommandItem(&commands_, to_end_command);
@@ -1496,7 +1500,7 @@ public:
         });
         edits_timer_.start(edits_milliseconds, [this] {
             session_->editor().poll();
-            session_->recorder().poll();
+            session_->poll_recordings();
             if (const auto result = session_->recorder().take_result()) {
                 if (result->by_itself) {
                     status_.report({engine::ProblemKind::recording, 0, 0}, result->message);
@@ -1504,6 +1508,9 @@ public:
                 if (main_view() != nullptr) {
                     main_view()->show_recorded(*result);
                 }
+            }
+            if (const auto message = session_->slots().take_message(); message && main_view() != nullptr) {
+                main_view()->show_recorded({.message = *message});
             }
             if (main_view() != nullptr) {
                 main_view()->poll_consolidating();
@@ -1611,6 +1618,7 @@ public:
                            loop_command, loop_selection_command, back_command, release_command,
                            lanes_command, takes_command, next_take_command,
                            previous_take_command, delete_unused_takes_command,
+                           record_scene_command, record_below_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
@@ -1769,6 +1777,21 @@ public:
             info.setActive(session_
                            && ((session_->grid().can_launch_selection() && !unseen)
                                || session_->grid().launch_is_pressed()));
+            break;
+        case record_scene_command:
+            info.setInfo("Record Scene",
+                         "Records into the selected Scene's empty Slots of all armed tracks, or "
+                         "ends that",
+                         "Edit", 0);
+            info.addDefaultKeypress(juce::KeyPress::returnKey,
+                                    command | juce::ModifierKeys::shiftModifier);
+            info.setActive(session_ != nullptr && !unseen && session_->grid().can_record_scene());
+            break;
+        case record_below_command:
+            info.setInfo("Record into the Next Empty Slot",
+                         "Records below the last clip of the selected tracks that are armed",
+                         "Edit", 0);
+            info.setActive(session_ != nullptr && session_->inputs().armed_count() > 0);
             break;
         case stop_all_command:
             info.setInfo("Stop All Clips",
@@ -2239,6 +2262,8 @@ public:
             }
             return true;
         case launch_command:
+        case record_scene_command:
+        case record_below_command:
         case duplicate_command:
         case delete_command:
         case group_command:
@@ -2626,6 +2651,12 @@ private:
             } else {
                 grid->launch_selected();
             }
+            break;
+        case record_scene_command:
+            grid->record_selected_scene();
+            break;
+        case record_below_command:
+            grid->record_below();
             break;
         case duplicate_command:
             grid->duplicate_selected();
