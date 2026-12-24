@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <string>
 
 using namespace evenflow::test::ui;
@@ -165,4 +166,41 @@ TEST_CASE("The global launch quantization is chosen, and undone", "[ui][TR-10][P
     app.wait_value(quantization, "1/4");
     app.press("ctrl+shift+z");
     app.wait_value(quantization, "1/32 triplet");
+}
+
+TEST_CASE("Nothing in the transport bar covers anything else, at any width", "[ui][UI-56][UI-145]")
+{
+    AppWindow app;
+    const std::string cables = "button:Cables of the selected Source";
+    const std::vector<std::string> in_order{
+        "button:Record", "button:Record settings", "button:Play", "button:Stop",
+        "button:Stop all sound", "Position", "slider:Tempo", "Beats in a bar", "Beat length",
+        "Launch quantization", "button:Metronome", "button:Next Actions", cables, "button:Perform",
+        "button:Build"};
+    const auto apart = [&] {
+        int right = 0;
+        for (const std::string& name : in_order) {
+            if (name == cables && !app.shows({"Transport", name})) {
+                continue; // in Patch view only
+            }
+            const Part part = app.part({"Transport", name});
+            INFO(name);
+            CHECK(part.x >= right);
+            right = part.x + part.width;
+        }
+    };
+    for (const int width : {1280, 1440, 1700}) {
+        CAPTURE(width);
+        app.resize_window("Untitled - Evenflow", {width, 800});
+        app.wait_until({"Transport"}, "is as wide",
+                       [width](const Part& part) { return part.width == width; });
+        apart();
+        app.click({"Transport", "button:Patch view"});
+        app.wait_for({"Transport", "slider:Cable opacity"});
+        apart();
+        app.save_picture(std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures"
+                         / ("bar-" + std::to_string(width) + ".png"));
+        app.click({"Transport", "button:Patch view"});
+        app.wait_gone({"Transport", "slider:Cable opacity"});
+    }
 }

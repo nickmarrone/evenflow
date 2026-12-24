@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "audio_settings_page.hpp"
+
+#include <evenflow/app/app_preferences.hpp>
 #include "parts.hpp"
 #include "track_text.hpp"
 #include <evenflow/app/look.hpp>
@@ -410,6 +412,25 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
                         "programs");
     addAndMakeVisible(threads_);
     show_render_threads();
+    addAndMakeVisible(kept_caption_);
+    kept_.setTitle("Memory for Keep what was played");
+    kept_.setTooltip("What comes in on the armed tracks is remembered for this long, so that Keep "
+                     "what was played can make clips of it");
+    for (const int minutes : kept_minutes_choices) {
+        kept_.addItem(minutes == 0   ? juce::String("Off")
+                      : minutes == 1 ? juce::String("1 minute")
+                                     : juce::String(minutes) + " minutes",
+                      minutes + 1);
+    }
+    kept_.onChange = [this] {
+        show_kept_bytes();
+        if (on_kept_minutes) {
+            on_kept_minutes(kept_.getSelectedId() - 1);
+        }
+    };
+    addAndMakeVisible(kept_);
+    kept_bytes_.setTitle("Memory taken");
+    addAndMakeVisible(kept_bytes_);
     addAndMakeVisible(main_output_caption_);
     main_output_.setTooltip("The two outputs Main goes to: the first two, or a stereo pair");
     addAndMakeVisible(main_output_);
@@ -723,6 +744,26 @@ void AudioSettingsPage::reset_to_defaults()
     set_note({});
 }
 
+void AudioSettingsPage::show_kept(int minutes, std::function<std::size_t(int minutes)> bytes)
+{
+    bytes_kept_ = std::move(bytes);
+    kept_.setSelectedId(minutes + 1, juce::dontSendNotification);
+    show_kept_bytes();
+}
+
+void AudioSettingsPage::show_kept_bytes()
+{
+    const int minutes = kept_.getSelectedId() - 1;
+    const auto megabytes = [this](int many) {
+        return juce::String(juce::roundToInt(static_cast<double>(bytes_kept_(many)) / 1e6)) + " MB";
+    };
+    kept_bytes_.setText(!bytes_kept_ || minutes < 0 ? juce::String()
+                        : minutes == 0 ? juce::String("Nothing is remembered")
+                                       : megabytes(1) + " a minute, " + megabytes(minutes)
+                                             + " in all, for what is armed or one stereo input",
+                        juce::dontSendNotification);
+}
+
 void AudioSettingsPage::resized()
 {
     auto area = getLocalBounds().reduced(12);
@@ -749,6 +790,12 @@ void AudioSettingsPage::resized()
     row(midi_outputs_caption_, midi_outputs_);
     row(midi_inputs_caption_, midi_inputs_);
     row(threads_caption_, threads_);
+    auto kept = area.removeFromTop(row_height);
+    kept_caption_.setBounds(kept.removeFromLeft(110));
+    kept_.setBounds(kept.removeFromLeft(120));
+    kept.removeFromLeft(gap);
+    kept_bytes_.setBounds(kept);
+    area.removeFromTop(gap);
     auto outputs = area.removeFromTop(row_height);
     main_output_caption_.setBounds(outputs.removeFromLeft(110));
     main_output_.setBounds(outputs.removeFromLeft(220));

@@ -185,3 +185,18 @@ TEST_CASE("An autosave interval or launch quantization that is not offered keeps
     CHECK(read("autosave_seconds\n") == AppPreferences{});
     CHECK(read("default_launch_quantization\t3 bars\n") == AppPreferences{});
 }
+
+TEST_CASE("The memory for what was played is kept in the preferences", "[app][REC-38]")
+{
+    CHECK(AppPreferences{}.kept_minutes == 5);
+    AppPreferences preferences;
+    for (const int minutes : kept_minutes_choices) {
+        preferences.kept_minutes = minutes;
+        CHECK(app_preferences_from_text(to_text(preferences)) == preferences);
+    }
+    for (const char* wrong : {"-1", "31", "many"}) {
+        CHECK(app_preferences_from_text(to_text(AppPreferences{}) + "kept_minutes\t" + wrong + "\n")
+                  ->kept_minutes
+              == 5);
+    }
+}

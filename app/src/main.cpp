@@ -1142,6 +1142,7 @@ enum CommandId : juce::CommandID {
     previous_take_command,
     delete_unused_takes_command,
     record_scene_command,
+    keep_command,
     record_below_command,
     launch_command,
     stop_all_command,
@@ -1241,6 +1242,7 @@ public:
             juce::PopupMenu playing;
             playing.addCommandItem(&commands_, record_command);
             playing.addCommandItem(&commands_, punch_command);
+            playing.addCommandItem(&commands_, keep_command);
             playing.addCommandItem(&commands_, record_scene_command);
             playing.addCommandItem(&commands_, record_below_command);
             playing.addSeparator();
@@ -1512,6 +1514,9 @@ public:
             if (const auto message = session_->slots().take_message(); message && main_view() != nullptr) {
                 main_view()->show_recorded({.message = *message});
             }
+            if (const auto message = session_->kept().take_message(); message && main_view() != nullptr) {
+                main_view()->show_recorded({.message = *message});
+            }
             if (main_view() != nullptr) {
                 main_view()->poll_consolidating();
             }
@@ -1618,7 +1623,7 @@ public:
                            loop_command, loop_selection_command, back_command, release_command,
                            lanes_command, takes_command, next_take_command,
                            previous_take_command, delete_unused_takes_command,
-                           record_scene_command, record_below_command,
+                           record_scene_command, record_below_command, keep_command,
                            launch_command, stop_all_command, all_back_command, stop_all_sound_command,
                            cancel_launches_command,
                            nudge_back_command, nudge_forward_command,
@@ -1792,6 +1797,14 @@ public:
                          "Records below the last clip of the selected tracks that are armed",
                          "Edit", 0);
             info.setActive(session_ != nullptr && session_->inputs().armed_count() > 0);
+            break;
+        case keep_command:
+            info.setInfo("Keep What Was Played",
+                         "Makes clips of what came in on the armed tracks lately, though it was "
+                         "not recorded",
+                         "Edit", 0);
+            info.addDefaultKeypress('k', command | juce::ModifierKeys::shiftModifier);
+            info.setActive(session_ != nullptr && session_->kept().remembers());
             break;
         case stop_all_command:
             info.setInfo("Stop All Clips",
@@ -2215,6 +2228,9 @@ public:
                 session_->grid().all_back_to_timeline();
             }
             return true;
+        case keep_command:
+            session_->kept().keep();
+            return true;
         case record_command:
             if (session_ != nullptr) {
                 session_->recorder().toggle();
@@ -2300,6 +2316,7 @@ private:
         session_->set_default_stretch_mode(preferences_.default_stretch_mode);
         session_->set_reference_media_in_place(preferences_.reference_media_in_place);
         session_->set_selects_next_scene(preferences_.select_next_scene);
+        session_->set_kept_minutes(preferences_.kept_minutes);
         session_->set_automation_follows(preferences_.automation_follows_clips);
         if (main_view() != nullptr) {
             main_view()->follow_choices();
@@ -2404,12 +2421,15 @@ private:
             if (settings_window_ == nullptr) {
                 update_midi_ports();
                 settings_window_ = std::make_unique<SettingsWindow>(
-                    "Settings", *window_, *commands_.getKeyMappings(), audio_.make_settings_page(),
+                    "Settings", *window_, *commands_.getKeyMappings(), audio_settings_page(),
                     std::make_unique<MidiPortSettingsPage>(*midi_ports_),
                     std::make_unique<PluginSettingsPage>(*plugin_settings_),
                     std::make_unique<GeneralSettingsPage>(
                         preferences_,
-                        [this](const AppPreferences& chosen) { change_preferences(chosen); }),
+                        [this](AppPreferences chosen) {
+                            chosen.kept_minutes = preferences_.kept_minutes; // of the audio page
+                            change_preferences(chosen);
+                        }),
                     [this] { update_midi_ports(); });
                 settings_window_->on_closed = [this] { settings_window_->page().hidden(); };
             }
@@ -2417,6 +2437,19 @@ private:
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("Settings: ") + problem.what());
         }
+    }
+
+    [[nodiscard]] std::unique_ptr<AudioSettingsPage> audio_settings_page()
+    {
+        auto page = audio_.make_settings_page();
+        page->show_kept(preferences_.kept_minutes,
+                        [this](int minutes) { return session_->kept().bytes(minutes); });
+        page->on_kept_minutes = [this](int minutes) {
+            AppPreferences changed = preferences_;
+            changed.kept_minutes = minutes;
+            change_preferences(changed);
+        };
+        return page;
     }
 
     // The MIDI page lists the ports the audio settings name (SYNC-3, SYNC-4).

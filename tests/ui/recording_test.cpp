@@ -8,6 +8,7 @@
 #include "song.hpp"
 #include "steps.hpp"
 
+#include <evenflow/app/app_preferences.hpp>
 #include <evenflow/app/audio_settings.hpp>
 #include <evenflow/engine/recording_list.hpp>
 #include <evenflow/engine/sound_recorder.hpp>
@@ -201,6 +202,56 @@ TEST_CASE("Bars are counted in, and Punch records the loop range alone",
     app.click(record);
     app.wait_until(record, "is off", tip_begins("Records what comes in on the armed tracks "
                                                 "inside the loop range"));
+}
+
+TEST_CASE("What was played is kept from its button and the keys, as far back as the settings say",
+          "[ui][UI-145][UI-154][REC-38][REC-39][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = offer_inputs}};
+    heighten(app);
+    const Path keep{"Transport", "button:Keep what was played"};
+    const Path message{"Status bar", "Message"};
+    app.wait_for({"Transport", "button:Play"});
+    CHECK_FALSE(app.shows(keep));
+    const int play_at = app.part({"Transport", "button:Play"}).x;
+    app.choose({"Mixer", "choice:Audio 1 input"}, "In 1");
+    const Path arm{"Mixer", "button:Audio 1 arm"};
+    app.wait_until(arm, "can be armed", tip_begins("Arms this track"));
+    app.click(arm);
+    app.wait_until(keep, "says how far back", tip_begins("Makes clips of what came in on the armed "
+                                                         "tracks in the last 5 minutes"));
+    CHECK(app.part({"Transport", "button:Play"}).x == play_at);
+    app.save_picture(pictures() / "keep.png");
+
+    // Nothing sounds at the test's inputs.
+    app.click(keep);
+    app.wait_value(message, "Nothing came in on the armed tracks.");
+    app.click(arm);
+    app.wait_gone(keep);
+
+    app.press("ctrl+comma");
+    const auto in_settings = [](const std::string& part) {
+        return Path{"window:Settings", part};
+    };
+    app.wait_for(in_settings("choice:Memory for Keep what was played"));
+    app.wait_value(in_settings("label:Memory taken"),
+                   "23 MB a minute, 115 MB in all, for what is armed or one stereo input");
+    app.choose(in_settings("choice:Memory for Keep what was played"), "10 minutes");
+    app.wait_value(in_settings("label:Memory taken"),
+                   "23 MB a minute, 230 MB in all, for what is armed or one stereo input");
+    app.save_picture(pictures() / "keep-settings.png");
+    app.wait_until("the choice is kept", [&] {
+        const auto saved =
+            evenflow::app::load_app_preferences(evenflow::app::app_preferences_file(app.settings()));
+        return saved && saved->kept_minutes == 10;
+    });
+    app.close_window("Settings");
+    app.wait_gone(in_settings("label:Memory taken"));
+    app.click(arm);
+    app.wait_until(keep, "goes further back", tip_begins("Makes clips of what came in on the armed "
+                                                         "tracks in the last 10 minutes"));
+    app.press("ctrl+shift+k");
+    app.wait_value(message, "Nothing came in on the armed tracks.");
 }
 
 TEST_CASE("Record says when the performance is all it takes, and Ctrl-click arms one track alone",

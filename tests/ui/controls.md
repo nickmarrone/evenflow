@@ -53,6 +53,7 @@ says "None:" and why.
 | `History...` | The history list jumps to any step |
 | `Find...`, `Ctrl+F`, `Find` | Something is found by part of its name, and gone to, with the keyboard alone |
 | `Play / Stop`, `Space` | Space plays and stops whatever was clicked last |
+| `Keep What Was Played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Record Scene`, `Ctrl+Shift+Return`; `Record into the Next Empty Slot`; `Return` on an empty Slot of an armed track | Slots are recorded from their control, the keys and the menus |
 | `Launch Selection`, `Return` | Clips and Scenes are launched and stopped |
 | `Nudge Clip Back`, `Ctrl+Shift+Left`; `Nudge Clip Forward`, `Ctrl+Shift+Right` | A clip is played from a place in it, and nudged |
@@ -106,6 +107,7 @@ says "None:" and why.
 | --- | --- |
 | `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards; Inputs are armed and recorded, and their clips grow in the Timeline |
 | `Record settings`, the arrow beside it | Inputs are armed and recorded, and their clips grow in the Timeline |
+| `Keep what was played`, `Ctrl+Shift+K` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
@@ -551,6 +553,7 @@ says "None:" and why.
 | Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
+| `Memory for Keep what was played`, `Memory taken` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Round trip time`, `Correction`, `Measure round trip...` | The latency is corrected, and the round trip measured |
 
 ## Measure round trip (`round_trip_window`)

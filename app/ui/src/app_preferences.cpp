@@ -37,6 +37,7 @@ std::string to_text(const AppPreferences& preferences)
     out << "automation_follows_clips\t"
         << (preferences.automation_follows_clips ? "true" : "false") << '\n';
     out << "select_next_scene\t" << (preferences.select_next_scene ? "true" : "false") << '\n';
+    out << "kept_minutes\t" << preferences.kept_minutes << '\n';
     return out.str();
 }
 
@@ -73,6 +74,13 @@ std::optional<AppPreferences> app_preferences_from_text(std::string_view text, s
                 [](std::chrono::seconds interval) { return std::to_string(interval.count()); });
             if (chosen != autosave_interval_choices.end()) {
                 preferences.autosave_interval = *chosen;
+            }
+        } else if (key == "kept_minutes") {
+            const auto chosen =
+                std::ranges::find(kept_minutes_choices, word,
+                                  [](int minutes) { return std::to_string(minutes); });
+            if (chosen != kept_minutes_choices.end()) {
+                preferences.kept_minutes = *chosen;
             }
         } else if (key == "default_launch_quantization") {
             const auto choices = launch_quantization_choices();

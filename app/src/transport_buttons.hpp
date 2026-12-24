@@ -168,6 +168,37 @@ private:
     }
 };
 
+// Makes clips of what was played while nothing recorded (UI-145); says how far back that goes.
+class KeepButton final : public juce::Button {
+public:
+    static constexpr int width = 44;
+    KeepButton() : juce::Button("Keep what was played") {}
+    void show(int minutes)
+    {
+        if (minutes != minutes_) {
+            minutes_ = minutes;
+            setTooltip("Makes clips of what came in on the armed tracks in the last "
+                       + (minutes == 1 ? juce::String("minute")
+                                       : juce::String(minutes) + " minutes")
+                       + ", though it was not recorded");
+            repaint();
+        }
+    }
+
+private:
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto area = getLocalBounds();
+        parts::paint_shape(g, area.toFloat(), look::button(false));
+        g.setColour(parts::to_juce(over || down ? look::live : look::ink));
+        g.setFont(parts::font(look::smallest_text, parts::Weight::bold));
+        g.drawFittedText("Keep\n" + juce::String(minutes_) + " min", area,
+                         juce::Justification::centred, 2, 1.0F);
+    }
+
+    int minutes_ = -1;
+};
+
 class StopButton final : public juce::Button {
 public:
     explicit StopButton(const juce::String& name) : juce::Button(name) {}

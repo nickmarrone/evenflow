@@ -89,6 +89,7 @@ private:
     juce::MenuBarComponent menus_;
     RecordButton record_{"Record"};
     RecordMenuButton record_menu_;
+    KeepButton keep_;
     PlayButton play_{"Play"};
     StopButton stop_{"Stop"};
     StopAllSoundButton stop_all_sound_{"Stop all sound"};

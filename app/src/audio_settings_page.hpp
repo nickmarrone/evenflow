@@ -9,6 +9,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -67,9 +68,15 @@ public:
     // Makes what measures it.
     std::function<std::unique_ptr<RoundTripFlow>()> on_measure_round_trip;
 
+    // How far back Keep what was played reaches, in minutes, and how many bytes a minute takes
+    // of what is armed (REC-38, REC-39). It needs no Apply.
+    void show_kept(int minutes, std::function<std::size_t(int minutes)> bytes);
+    std::function<void(int minutes)> on_kept_minutes;
+
     void resized() override;
 
 private:
+    void show_kept_bytes();
     void timerCallback() override;
     class ChannelEditor;
 
@@ -121,6 +128,10 @@ private:
     juce::TextEditor midi_inputs_;
     juce::Label threads_caption_{{}, "Render threads"};
     juce::ComboBox threads_;
+    juce::Label kept_caption_{{}, "Keep played"};
+    juce::ComboBox kept_;
+    juce::Label kept_bytes_;
+    std::function<std::size_t(int)> bytes_kept_;
     juce::Label main_output_caption_{{}, "Main output"};
     juce::ComboBox main_output_;
     juce::Label metronome_output_caption_{{}, "Metronome"};
