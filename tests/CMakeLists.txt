@@ -275,6 +275,7 @@ add_executable(evenflow_tests
     engine/track_input_test.cpp
     engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp
+    engine/program_memory_test.cpp
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
     engine/resample_test.cpp
