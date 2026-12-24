@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "cv_patches.hpp"
 
-#include <evenflow/engine/cv_clip_modulation.hpp>
+#include <evenflow/engine/cv_curves.hpp>
 #include <evenflow/engine/lfo.hpp>
 
 #include <catch2/catch_test_macros.hpp>
