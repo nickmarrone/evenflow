@@ -340,8 +340,10 @@ std::string DecodeCache::known_hash(const fs::path& file) const
     if (trouble) {
         return content_hash(file); // which says what is wrong
     }
+    // libc++ counts in 128 bits, of which it needs 64 for some centuries yet.
+    const auto time = static_cast<long long>(changed.time_since_epoch().count());
     const std::string about = utf8(whole) + '\n' + std::to_string(size) + '\n'
-                              + std::to_string(changed.time_since_epoch().count());
+                              + std::to_string(time);
     const fs::path entry =
         folder_ / "known"
         / detail::sha256_hex(std::vector<std::uint8_t>(about.begin(), about.end()));
