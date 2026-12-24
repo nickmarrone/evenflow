@@ -50,6 +50,7 @@ add_library(evenflow_engine
     src/instrument_notes.cpp
     src/note_voices.cpp
     src/note_zones.cpp
+    src/oscillator_link.cpp
     src/pitch_gate_voice.cpp
     src/pitch_gate_voices.cpp
     src/json.cpp
