@@ -940,7 +940,7 @@ TEST_CASE("CV level devices and clocks are set up", "[ui][CV-20][CV-30][CV-31][C
 }
 
 TEST_CASE("What a MIDI Track plays from and sends to is chosen",
-          "[ui][TRK-10][TRK-11][TRK-12][serial]")
+          "[ui][TRK-10][TRK-11][TRK-12][REC-13][serial]")
 {
     AppWindow app{{.sound = true}};
     add_midi_track(app);
@@ -954,6 +954,9 @@ TEST_CASE("What a MIDI Track plays from and sends to is chosen",
     for (const char* name : {"On", "Off", "Auto"}) {
         pick_for(app, monitor, name, name);
     }
+    app.click(monitor);
+    app.pick({"Placed as heard"});
+    app.pick_from_menu({"Edit", "Undo Place Recordings"});
 
     const Path out{"Chain", "component:MIDI out", "Port"};
     const Path out_channel{"Chain", "component:MIDI out", "Channel"};

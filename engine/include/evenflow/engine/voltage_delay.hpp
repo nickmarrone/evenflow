@@ -31,6 +31,7 @@ public:
         wanted_ = frames;
         delay_ = frames;
         position_ = 0;
+        hold_ = 0;
     }
 
     // UI thread, while it is not played: replaces what it holds by 0 V.
@@ -38,7 +39,12 @@ public:
     {
         std::fill(ring_.begin(), ring_.end(), 0.0);
         delay_ = wanted_;
+        hold_ = 0;
     }
+
+    // Audio thread, after take_over_from(): a shorter delay waits `frames` frames before it
+    // counts, and the old one plays on until then (LAT-8).
+    void hold(std::size_t frames) noexcept EVENFLOW_REALTIME { hold_ = std::max(hold_, frames); }
 
     // Audio thread: delays the next `frames` frames, in place.
     void process(double* volts, std::size_t frames) noexcept EVENFLOW_REALTIME
@@ -49,7 +55,11 @@ public:
         for (std::size_t n = 0; n < frames; ++n) {
             ring_[position_] = volts[n];
             // One frame later each frame is the same voltage again.
-            delay_ = std::min(delay_ + 1, wanted_);
+            if (hold_ > 0) {
+                --hold_;
+            } else {
+                delay_ = std::min(delay_ + 1, wanted_);
+            }
             volts[n] = ring_[(position_ - delay_) & (ring_.size() - 1)];
             position_ = (position_ + 1) & (ring_.size() - 1);
         }
@@ -63,6 +73,7 @@ public:
         if (ring_.empty() || old.ring_.empty()) {
             return;
         }
+        hold_ = old.hold_;
         if (old.ring_.size() >= ring_.size()) {
             std::swap(ring_, old.ring_);
             position_ = old.position_;
@@ -84,6 +95,7 @@ private:
     std::size_t position_ = 0; // where the next one goes
     std::size_t wanted_ = 0;   // the delay it was made for
     std::size_t delay_ = 0;    // the one heard, which grows to that while it holds
+    std::size_t hold_ = 0;     // frames until it may shrink
 };
 
 } // namespace evenflow::engine

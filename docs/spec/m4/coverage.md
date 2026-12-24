@@ -21,7 +21,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-39 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
 | LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
-| LAT-8 | Not built yet: #494 |
+| LAT-8 | `engine/live_latency_test.cpp`, `engine/delay_line_test.cpp`, `app/held_back_text_test.cpp`, `ui/mixer_view_test.cpp` |
 | LAT-9 | Not built yet: #495 |
 | LAT-10 | Not built yet: #495 |
 | LAT-11 | Not built yet: #495 |
@@ -37,7 +37,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-10 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-11 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-12 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
-| REC-13 | Not built yet: #494 |
+| REC-13 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `engine/project_file_test.cpp`, `ui/mixer_view_test.cpp`, `ui/chain_view_test.cpp` |
 | REC-14 | `app/record_sound_test.cpp`, `engine/stretch_test.cpp` |
 | REC-15 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-16 | `app/record_sound_test.cpp` |

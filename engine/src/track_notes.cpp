@@ -342,49 +342,79 @@ const LiveMidiEvent* LiveNotes::next_up_to(std::uint32_t frame) noexcept EVENFLO
 // ---- BlockNotes ---------------------------------------------------------------
 
 BlockNotes::BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
-                       const MidiDestination& to, const NoteOutputs& out,
-                       bool clips_rest) noexcept EVENFLOW_REALTIME
+                       const MidiDestination& to, const NoteOutputs& out, bool clips_rest,
+                       WaitingNotes& waiting) noexcept EVENFLOW_REALTIME
     : notes_(notes),
       previews_(previews),
       live_(live),
       out_(out),
-      clips_rest_(clips_rest)
+      clips_rest_(clips_rest),
+      waiting_(waiting)
 {
     notes_.begin_block(to, out_);
     if (clips_rest_) {
+        waiting_.clear();
         notes_.end_all_of(NoteSource::clips, out_);
         notes_.rest_controllers_of(NoteSource::clips, out_);
     }
     previews_.start(notes_, out_);
 }
 
+bool BlockNotes::waits(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
+    if (clips_rest_ || !waiting_.holds()) {
+        return false;
+    }
+    waiting_.add(message, frame,
+                 [this](const MidiMessage& oldest, std::uint32_t now) noexcept EVENFLOW_REALTIME {
+                     leave(oldest, now);
+                 });
+    return true;
+}
+
 void BlockNotes::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
     EVENFLOW_REALTIME
 {
-    others_up_to(frame);
-    if (clips_rest_) {
-        return;
+    const MidiMessage message = MidiMessage::note_on(0, pitch, velocity);
+    if (!waits(message, frame)) {
+        leave(message, frame);
     }
-    notes_.note_on(NoteSource::clips, pitch, velocity, frame, out_);
 }
 
 void BlockNotes::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
-    others_up_to(frame);
-    notes_.note_off(NoteSource::clips, pitch, frame, out_);
+    const MidiMessage message = MidiMessage::note_off(0, pitch);
+    if (!waits(message, frame)) {
+        leave(message, frame);
+    }
 }
 
 void BlockNotes::control(const MidiMessage& message, std::uint32_t frame) noexcept
     EVENFLOW_REALTIME
 {
+    if (!waits(message, frame)) {
+        leave(message, frame);
+    }
+}
+
+void BlockNotes::leave(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME
+{
     others_up_to(frame);
-    if (!clips_rest_) {
-        notes_.control(NoteSource::clips, message, frame, out_);
+    if (message.is_controller()) {
+        if (!clips_rest_) {
+            notes_.control(NoteSource::clips, message, frame, out_);
+        }
+    } else if (!message.is_note_on()) {
+        notes_.note_off(NoteSource::clips, message.data1, frame, out_);
+    } else if (!clips_rest_) {
+        notes_.note_on(NoteSource::clips, message.data1, message.data2, frame, out_);
     }
 }
 
 void BlockNotes::finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME
 {
+    waiting_.leave_until(frames, [this](const MidiMessage& message, std::uint32_t frame) noexcept
+                                     EVENFLOW_REALTIME { leave(message, frame); });
     if (frames == 0) {
         return;
     }

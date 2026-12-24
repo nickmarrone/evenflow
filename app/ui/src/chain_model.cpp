@@ -2,6 +2,8 @@
 
 #include <evenflow/app/chain_model.hpp>
 
+#include <evenflow/app/held_back_text.hpp>
+
 #include <evenflow/app/plugin_outputs.hpp>
 
 #include <evenflow/app/control_modulation.hpp>
@@ -487,6 +489,8 @@ ChainModel::View ChainModel::view() const
         || std::ranges::find(available.midi_inputs, *track.midi_input.port)
                != available.midi_inputs.end();
     view.midi_input_ports = available.midi_inputs;
+    view.midi_input.waits = held_back_text(engine_, session_.project(), track.id);
+    view.midi_input.as_heard = track.placed_as_heard;
     if (track.midi_input.track) {
         view.midi_input.track = session_.project().track(*track.midi_input.track).name;
     }
@@ -2289,6 +2293,14 @@ std::string ChainModel::set_midi_monitor(const Target& target, engine::InputMoni
                                  input.monitor = monitor;
                                  return {};
                              });
+}
+
+std::string ChainModel::set_placed_as_heard(const Target& target, bool as_heard)
+{
+    return edit(target, "Place Recordings", [&](const engine::Track& track) -> std::string {
+        session_.project().set_placed_as_heard(track.id, as_heard);
+        return {};
+    });
 }
 
 // ---- MIDI output --------------------------------------------------------------

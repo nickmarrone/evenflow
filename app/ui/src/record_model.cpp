@@ -340,7 +340,14 @@ void RecordModel::remove_dropped()
 void RecordModel::drain()
 {
     constexpr std::uint64_t remembered = 60; // seconds
-    while (const auto event = engine_.take_recorded()) {
+    while (auto event = engine_.take_recorded()) {
+        if (event->kind == engine::RecordedEvent::Kind::midi && event->from_port) {
+            // All who hear it take off how late notes are; one that is placed as heard is less
+            // late than that (REC-13).
+            if (const auto late = engine_.heard_late(event->track)) {
+                event->frame += notes_late() - std::min(notes_late(), *late);
+            }
+        }
         if (event->kept || event->kind == engine::RecordedEvent::Kind::clip_place) {
             for (const auto& [whose, hears] : hearers_) {
                 hears(*event);

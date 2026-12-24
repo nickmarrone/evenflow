@@ -317,7 +317,7 @@ TEST_CASE("A strip's delay is set in ms or samples, and hidden", "[ui][TRK-30][U
 }
 
 TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the device lacks it",
-          "[ui][TRK-31][TRK-32][TRK-34][UI-142][serial]")
+          "[ui][TRK-31][TRK-32][TRK-34][UI-142][REC-13][LAT-8][serial]")
 {
     AppWindow app{{.sound = true, .prepare = offer_cue}};
     heighten(app);
@@ -331,6 +331,16 @@ TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the
     app.click(monitor);
     app.pick({"On"});
     app.wait_value(monitor, "On");
+    app.click(monitor);
+    app.pick({"Placed as heard"});
+    app.pick_from_menu({"Edit", "Undo Place Recordings"});
+    const Path waits{"Mixer", "label:Audio 1 waits"};
+    CHECK_FALSE(app.shows(waits));
+    app.click({"Grid", "track:Main"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Compressor"});
+    app.choose({"Chain", "component:Effect 1 settings", "choice:Look Ahead"}, "5 ms");
+    app.wait_value(waits, "+5.0 ms");
     app.choose(input, "Field");
     app.wait_value(input, "Field");
     app.wait_value(monitor, "On");

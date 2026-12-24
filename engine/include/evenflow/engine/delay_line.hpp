@@ -9,7 +9,8 @@
 // older one's (take_over_from()): the sound then goes on, and if the two delays
 // differ, it fades from the old to the new one (LAT-2). A longer delay may ask
 // for sound from before the line began, which nobody kept; it then fades in as
-// soon as there is some, after a short silence.
+// soon as there is some, after a short silence. A line that may get a longer delay
+// later is given room for it, and then keeps enough of the past to have no silence.
 
 #include <evenflow/engine/realtime.hpp>
 
@@ -27,10 +28,12 @@ class DelayLine {
 public:
     // UI thread, before the line is played: gives it a delay of `frames` frames,
     // with silence in it. Allocates. A line with no delay needs no room, and
-    // leaves what goes through it as it is.
-    void prepare(std::size_t frames)
+    // leaves what goes through it as it is. With `room` it keeps the last `room` frames
+    // all the same.
+    void prepare(std::size_t frames, std::size_t room = 0)
     {
-        ring_.assign(frames == 0 ? 0 : std::bit_ceil(frames + 1), Frame{});
+        const std::size_t kept = std::max(frames, room);
+        ring_.assign(kept == 0 ? 0 : std::bit_ceil(kept + 1), Frame{});
         wanted_ = frames;
         forget();
     }
@@ -44,6 +47,10 @@ public:
 
     // The delay it has, or is about to fade to, in frames.
     [[nodiscard]] std::size_t delay() const noexcept EVENFLOW_REALTIME { return wanted_; }
+
+    // Audio thread, after take_over_from(): a change of delay waits `frames` frames before
+    // it fades. The old delay plays on until then.
+    void hold(std::size_t frames) noexcept EVENFLOW_REALTIME { hold_ = std::max(hold_, frames); }
 
     // Whether only silence comes out for as long as only silence goes in. skip()
     // then does what process() would.
@@ -68,7 +75,9 @@ public:
             return;
         }
         for (std::size_t n = 0; n < frames; ++n) {
-            if (!fading_ && delay_ != wanted_) {
+            if (hold_ > 0) {
+                --hold_;
+            } else if (!fading_ && delay_ != wanted_) {
                 fading_ = true;
                 next_ = wanted_;
                 faded_ = 0;
@@ -110,6 +119,7 @@ public:
     void skip(std::size_t frames) noexcept EVENFLOW_REALTIME
     {
         delay_ = wanted_;
+        hold_ -= std::min(hold_, frames);
         // More silence changes nothing once the line holds nothing else.
         for (std::size_t n = 0; n < frames && quiet_ < ring_.size(); ++n) {
             write(Frame{});
@@ -141,6 +151,7 @@ public:
         faded_ = old.faded_;
         fade_length_ = old.fade_length_;
         wait_ = old.wait_;
+        hold_ = old.hold_;
         old.wanted_ = 0;
         old.forget();
     }
@@ -156,6 +167,7 @@ private:
         known_ = 0;
         quiet_ = ring_.size();
         fading_ = false;
+        hold_ = 0;
     }
 
     void write(const Frame& in) noexcept EVENFLOW_REALTIME
@@ -187,6 +199,7 @@ private:
     std::size_t faded_ = 0; // frames of the fade so far
     std::size_t fade_length_ = 1;
     std::size_t wait_ = 0; // frames of it before `next_` comes in
+    std::size_t hold_ = 0; // frames until a change may begin
 };
 
 } // namespace evenflow::engine

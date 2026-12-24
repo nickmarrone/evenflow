@@ -64,6 +64,35 @@ TEST_CASE("What is played to a click lies on its beats, at every buffer size",
     }
 }
 
+TEST_CASE("A sound placed as heard lies later by as much as it was heard later",
+          "[app][REC-13]")
+{
+    // Only while the track lets it be heard.
+    const bool heard = GENERATE(true, false);
+    CAPTURE(heard);
+    Bench bench(128, {.input = 2'500, .output = 3'100, .hidden = 0}, 0);
+    bench.clicks(beat, 6);
+    const TrackId track = bench.armed("One", "Mic");
+    (void)bench.session->editor().edit("Place", [&] {
+        bench.project().set_placed_as_heard(track, true);
+        // The outputs go back into the input here.
+        bench.project().set_track_volume(track, -60.0);
+        bench.project().set_input_monitor(track,
+                                          heard ? InputMonitor::automatic : InputMonitor::off);
+    });
+    bench.start();
+    bench.run(3 * second);
+    CHECK(bench.stop().written);
+    REQUIRE(bench.clips(track).size() == 1);
+    const TimelineClip& clip = bench.clips(track).front();
+    const auto found = clicks_in(audio(clip).audio->channel(0));
+    REQUIRE(found.size() >= 4);
+    for (std::size_t n = 0; n < found.size(); ++n) {
+        const double at = frame_at(clip, beat + static_cast<Tick>(n) * beat);
+        CHECK(std::abs(static_cast<double>(found[n]) - at - (heard ? 5'600.0 : 0.0)) <= 1.0);
+    }
+}
+
 TEST_CASE("A recording plays its samples as they came in, and is one undo step",
           "[app][REC-14][REC-26][REC-35][AUD-32]")
 {

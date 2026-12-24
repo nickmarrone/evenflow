@@ -50,7 +50,7 @@ Under PipeWire or JACK, Evenflow has a port named `MIDI In`. Connect your keyboa
 - **On**: always, for example to play two tracks at once
 - **Off**: never
 
-Evenflow does not record what you play yet.
+What you play is not held back for other tracks, however long their plugins take. If you still hear it late, the card says why, for example `+20 ms by Reverb`: a reverb the track sends to needs that long. Turn that Send down, or use another effect while you play.
 
 ## Send notes to another device
 

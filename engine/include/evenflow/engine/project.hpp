@@ -642,6 +642,9 @@ struct Track {
     AudioInput audio_input;
     // How late or early all it sends out leaves (TRK-30).
     TrackDelay delay;
+    // Whether what is recorded on it lies where it was heard through the track, and not where it
+    // was played (REC-13).
+    bool placed_as_heard = false;
     // What the user chose for Controls in Perform, in the order chosen (PRJ-43).
     std::vector<ModulationDestination> perform_controls{};
 
@@ -1220,6 +1223,9 @@ public:
     // whole number. Throws std::invalid_argument for NaN and std::out_of_range
     // if there is no such track.
     void set_track_delay(TrackId track, TrackDelay delay);
+    // Whether a recording lies where it was heard (REC-13). Throws std::out_of_range if there
+    // is no such track and std::invalid_argument for a Group or a Return, which record nothing.
+    void set_placed_as_heard(TrackId track, bool as_heard);
     // When an Audio Track's input is heard (TRK-34). Throws as set_track_input().
     void set_input_monitor(TrackId track, InputMonitor monitor);
     // The loop that `output` would close (TRK-27), as the tracks whose sound would go

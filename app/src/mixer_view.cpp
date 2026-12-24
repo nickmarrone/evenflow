@@ -315,6 +315,7 @@ void MixerView::name_controls(Strip& strip, const juce::String& track)
     strip.input.setTitle(track + " input");
     strip.tap.setTitle(track + " input tap point");
     strip.monitor.setTitle(track + " input monitor");
+    strip.waits.setTitle(track + " waits");
     strip.delay.setTitle(track + " delay");
     strip.delay_unit.setTitle(track + " delay unit");
     strip.pan_modulation.map.setTitle("Map " + track + " pan");
@@ -373,6 +374,9 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
             return;
         }
         juce::PopupMenu menu;
+        if (!view->waits.empty()) {
+            menu.addSectionHeader("Heard later: " + utf8(view->waits));
+        }
         for (const auto& [monitor, name] : monitors) {
             menu.addItem(name, true, monitor == view->chosen.monitor,
                          [self = juce::Component::SafePointer<MixerView>(this), track, wanted = monitor] {
@@ -385,11 +389,24 @@ void MixerView::make_routing(Strip& s, engine::TrackId track)
                              }
                          });
         }
+        menu.addSeparator();
+        menu.addItem("Placed as heard", true, view->as_heard,
+                     [self = juce::Component::SafePointer<MixerView>(this), track,
+                      wanted = !view->as_heard] {
+                         if (self == nullptr) {
+                             return;
+                         }
+                         if (const auto now = self->model_.track_position(track)) {
+                             self->model_.set_placed_as_heard(*now, wanted);
+                             self->show_state();
+                         }
+                     });
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(s.monitor));
     };
     s.pane->rows.addChildComponent(s.input);
     s.pane->rows.addChildComponent(s.tap);
     s.pane->rows.addChildComponent(s.monitor);
+    s.pane->rows.addChildComponent(s.waits);
     s.pane->rows.addChildComponent(s.output);
 }
 
@@ -693,6 +710,7 @@ void MixerView::layout(Strip& strip, int x, int width)
             case Kind::taken_at:
                 strip.monitor.setBounds(end(monitor_width));
                 strip.tap.setBounds(area);
+                strip.waits.setBounds(area);
                 break;
             case Kind::output: strip.output.setBounds(area); break;
             case Kind::delay:
@@ -775,6 +793,10 @@ void MixerView::show_input(Strip& strip, const std::optional<MixerModel::InputVi
                               : juce::String(no_input));
     strip.input.show_missing(!view->found);
     strip.monitor.setButtonText(name_of(view->chosen.monitor));
+    // Where a hardware input has no tap point.
+    strip.waits.setVisible(shown && !strip.has_tap && !view->waits_in_all.empty());
+    strip.waits.setText(view->waits_in_all, juce::dontSendNotification);
+    strip.waits.setTooltip("What is played live is heard later: " + utf8(view->waits));
     strip.tap.follow(tap_item(view->chosen.tap));
 }
 

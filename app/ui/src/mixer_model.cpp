@@ -2,6 +2,8 @@
 
 #include <evenflow/app/mixer_model.hpp>
 
+#include <evenflow/app/held_back_text.hpp>
+
 #include "positions.hpp"
 
 #include <evenflow/app/plugin_outputs.hpp>
@@ -143,7 +145,10 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
                                        : input.track ? project_.track(*input.track).name
                                                    : input.hardware,
                                .hardware = {},
-                               .found = input.hardware.empty()};
+                               .found = input.hardware.empty(),
+                               .waits = held_back_text(engine_, project_, column.id),
+                               .waits_in_all = held_back_in_all(engine_, column.id),
+                               .as_heard = column.placed_as_heard};
         for (const engine::HardwareInput& each : engine_.hardware_inputs()) {
             view.input->hardware.push_back(each.name);
             view.input->found = view.input->found || each.name == input.hardware;
@@ -238,6 +243,11 @@ void MixerModel::set_input_monitor(std::size_t track, engine::InputMonitor monit
 {
     editor_.edit(played("Change Monitor"),
                  [&] { project_.set_input_monitor(id(track), monitor); });
+}
+
+void MixerModel::set_placed_as_heard(std::size_t track, bool as_heard)
+{
+    editor_.edit("Place Recordings", [&] { project_.set_placed_as_heard(id(track), as_heard); });
 }
 
 namespace {

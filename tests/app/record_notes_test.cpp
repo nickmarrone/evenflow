@@ -124,6 +124,31 @@ TEST_CASE("A note played on a beat that is heard is on that beat",
     CHECK(near(notes[2].length, beat / 4));
 }
 
+TEST_CASE("Notes placed as heard lie later by as much as they were heard later", "[app][REC-13]")
+{
+    const bool heard = GENERATE(true, false);
+    CAPTURE(heard);
+    Notes rig(128, {.input = 2'000, .output = 5'000});
+    (void)rig.bench.session->editor().edit("Place", [&] {
+        rig.project().set_placed_as_heard(rig.keys, true);
+        rig.project().set_track_midi_input(
+            rig.keys,
+            MidiInputSource{.monitor = heard ? InputMonitor::automatic : InputMonitor::off});
+    });
+    rig.bench.start();
+    rig.note(1.0, 1.5, 60);
+    rig.bench.run(4 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const std::vector<MidiNote> notes = in_song(rig.clips().front());
+    REQUIRE(notes.size() == 1);
+    // One buffer after it arrived, and what the outputs take.
+    const auto later = static_cast<Tick>(5'128.0 / static_cast<double>(beat_frames)
+                                         * static_cast<double>(beat));
+    CHECK(near(notes[0].start, beat + (heard ? later : 0)));
+    CHECK(near(notes[0].length, beat / 2));
+}
+
 TEST_CASE("An edit while a key is held leaves its note in one piece", "[app][REC-23]")
 {
     Notes rig;

@@ -85,6 +85,7 @@
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
 #include <evenflow/engine/mixer.hpp>
+#include <evenflow/engine/held_back.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/midi_ports.hpp>
 #include <evenflow/engine/musical_time.hpp>
@@ -280,6 +281,7 @@ struct TrackPlaying {
     // A MIDI Track's previewed notes, and what sounds of these, of its clips'
     // and of its input's.
     NotePreviews previews;
+    WaitingNotes waiting; // its clips' notes, while it is played live (LAT-8)
     TrackNotes notes;
     // A voice for each of those notes (VOX-1), which per-voice Sources go by.
     NoteVoices voices;
@@ -324,6 +326,7 @@ struct TrackPlaying {
     Published<std::uint64_t> stop_left;
     Published<std::uint64_t> back_left;
     Published<bool> with_grid;
+    Published<bool> idle; // no clip of it plays
     Published<std::uint64_t> next_left;
 };
 
@@ -450,15 +453,18 @@ struct TrackNode {
     MixPlace place;
     // How many frames late the sound is that it starts from: what it takes in (LAT-1).
     std::size_t input_latency = 0;
+    // What is played on it is heard, as it was when this graph was made (LAT-8).
+    bool live = false;
     // How late its sound is where it goes, but for its own delay.
     std::size_t output_latency = 0;
     // How much later than the others all it sends out leaves, in frames: earlier if
     // below 0 (TRK-30).
     std::int64_t own_delay = 0;
     // With a delay of its own, what its devices send to a CV line goes through a
-    // lane of the track's before it adds to the line's (CV-6).
+    // lane of the track's before it adds to the line's (CV-6). What its notes make always does.
     struct CvLane {
         std::size_t line = 0; // the index in RenderGraph::cv_lines()
+        bool of_notes = false; // from a pitch and gate device, whose notes may have waited
         std::uint32_t channel = 0;
         std::vector<double> scratch;
         VoltageDelay delay;
@@ -716,7 +722,8 @@ public:
                 std::span<const HardwareOutput> hardware = {},
                 std::span<const ModulationDestination> by_hand = {},
                 std::span<const HardwareInput> hardware_inputs = {},
-                std::span<const std::shared_ptr<SlotRecording>> recordings = {});
+                std::span<const std::shared_ptr<SlotRecording>> recordings = {},
+                std::span<const TrackId> live = {});
 
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
@@ -750,6 +757,8 @@ public:
                    bool before_strip = false) const noexcept EVENFLOW_REALTIME;
     // How late that is where it goes, but for the track's own delay (TRK-30).
     [[nodiscard]] std::size_t output_latency(TrackId track) const noexcept;
+    // What the sound of one that is played live waits for (LAT-8). UI thread.
+    [[nodiscard]] std::vector<HeldBack> held_back(const TrackNode& live) const;
     // One for each CV output, in the order the outputs were given (CV-1).
     [[nodiscard]] std::span<CvLine> cv_lines() noexcept { return cv_lines_; }
     [[nodiscard]] std::span<const CvLine> cv_lines() const noexcept { return cv_lines_; }
@@ -1199,6 +1208,7 @@ private:
     // Works out the latency to compensate, gives every path its delay, and tells
     // the modulation how late the audio is at each Destination (MOD-14).
     void compensate_latency();
+    void start_live_late();
     // Makes the lines dynamic whose CV levels modulation moves (MOD-13).
     void follow_modulated_levels() noexcept EVENFLOW_REALTIME;
     // Tells the modulation where each Destination is used.

@@ -386,6 +386,126 @@ void RenderGraph::find_loops()
     }
 }
 
+// What is played live waits for nothing (LAT-8): the tracks that it goes through on the way
+// to the speakers start as late as they can and still be in time, so that nothing has to wait
+// after their chains. Their clips wait ahead of them, which is what `input_latency` does.
+void RenderGraph::start_live_late()
+{
+    if (latency_ == 0) {
+        return;
+    }
+    // All that a live track goes into, by its output and its Sends. What only listens, a
+    // sidechain or a follower, hears it as it is.
+    std::vector<bool> on_the_way(tracks_.size(), false);
+    const auto place_of = [this](const TrackNode* track) {
+        return static_cast<std::size_t>(track - tracks_.data());
+    };
+    const auto goes_in = [](const SendNode& send) {
+        return !send.closes_loop && send.kind != SendNode::Kind::sidechain;
+    };
+    // The tracks whose notes sound in each other's Instruments, or are heard by the other, start
+    // together, so that one's notes and the other's stay in time.
+    std::vector<std::pair<std::size_t, std::size_t>> together;
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        for (const TrackNode* const other : {tracks_[n].notes_to, tracks_[n].notes_from}) {
+            if (other != nullptr) {
+                together.emplace_back(n, place_of(other));
+            }
+        }
+    }
+    std::vector<std::size_t> next;
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        if (tracks_[n].live) {
+            next.push_back(n);
+        }
+    }
+    while (!next.empty()) {
+        const std::size_t n = next.back();
+        next.pop_back();
+        if (on_the_way[n]) {
+            continue;
+        }
+        on_the_way[n] = true;
+        if (tracks_[n].output_track != nullptr) {
+            next.push_back(place_of(tracks_[n].output_track));
+        }
+        for (const SendNode& send : tracks_[n].sends) {
+            if (goes_in(send) && send.target != nullptr) {
+                next.push_back(place_of(send.target));
+            }
+        }
+        for (const auto& [one, other] : together) {
+            if (one == n || other == n) {
+                next.push_back(one == n ? other : one);
+            }
+        }
+    }
+    // Backwards from Main: nowhere may it come later than the rest does. Nothing here goes
+    // round in a circle, so this ends.
+    constexpr std::size_t open = std::numeric_limits<std::size_t>::max();
+    std::vector<std::size_t> starts(tracks_.size(), open);
+    const auto start_of = [&](const TrackNode& track) {
+        const std::size_t n = place_of(&track);
+        return on_the_way[n] ? starts[n] : track.input_latency;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t n = 0; n < tracks_.size(); ++n) {
+            const TrackNode& track = tracks_[n];
+            if (!on_the_way[n]) {
+                continue;
+            }
+            const auto early = static_cast<std::size_t>(std::max<std::int64_t>(0, -track.own_delay));
+            const auto within = [&](std::size_t there, std::size_t takes) {
+                if (there != open && there - takes < starts[n]) {
+                    starts[n] = there - takes;
+                    changed = true;
+                }
+            };
+            const std::size_t through = track.chain.reported_latency() + early;
+            // Notes for a port, and voltages, leave with Main's sound and not before it. A port
+            // with an offset has them that much earlier.
+            const auto leaves_at = [&](std::int64_t offset) {
+                return static_cast<std::size_t>(std::clamp<std::int64_t>(
+                    static_cast<std::int64_t>(latency_) + offset, static_cast<std::int64_t>(early),
+                    static_cast<std::int64_t>(latency_)));
+            };
+            if (track.midi_destination.port >= 0) {
+                within(leaves_at(midi_outputs_[static_cast<std::size_t>(track.midi_destination.port)]
+                                     .offset),
+                       early);
+            }
+            if (!track.pitch_gates.empty()) {
+                within(latency_, early);
+            }
+            const bool sounds = track.kind != TrackKind::midi || track.chain.plays_notes();
+            switch (sounds ? track.output.to : WayOut::To::nowhere) {
+            case WayOut::To::track: within(start_of(*track.output_track), through); break;
+            case WayOut::To::main: within(main_.input_latency, through); break;
+            case WayOut::To::hardware: within(latency_, through); break;
+            case WayOut::To::nowhere: break;
+            }
+            for (const SendNode& send : track.sends) {
+                if (goes_in(send)) {
+                    within(send.target != nullptr ? start_of(*send.target) : main_.input_latency,
+                           send.reported_tap(track) - track.input_latency + early);
+                }
+            }
+        }
+        for (const auto& [one, other] : together) {
+            if (on_the_way[one] && starts[one] != starts[other]) {
+                starts[one] = starts[other] = std::min(starts[one], starts[other]);
+                changed = true;
+            }
+        }
+    }
+    for (std::size_t n = 0; n < tracks_.size(); ++n) {
+        if (starts[n] != open) {
+            tracks_[n].input_latency = starts[n];
+        }
+    }
+}
+
 void RenderGraph::compensate_latency()
 {
     // What a Group holds comes after it, so from the last track on, all that goes
@@ -467,10 +587,14 @@ void RenderGraph::compensate_latency()
         }
     }
     latency_ = main_.input_latency + on_main;
+    start_live_late();
     for (MidiOutputNode& port : midi_outputs_) {
         port.delay = static_cast<std::size_t>(
             std::max<std::int64_t>(0, static_cast<std::int64_t>(latency_) + port.offset));
     }
+    // Going live and back, a track's delays change by no more than this, and what has gone
+    // through is kept for as long, so that there is no gap (LAT-8).
+    const std::size_t room = latency_;
     // How late each track's sound is where it goes.
     const auto arrives = [this, &early](const TrackNode& track) {
         switch (track.output.to) {
@@ -490,9 +614,9 @@ void RenderGraph::compensate_latency()
         track.output_latency = arrives(track);
         const std::size_t late = moved(track.output_latency, track);
         if (track.kind == TrackKind::audio) {
-            track.clip_delay.prepare(track.input_latency);
+            track.clip_delay.prepare(track.input_latency, room);
         }
-        track.delay.prepare(late - track.input_latency - track.chain.running_latency());
+        track.delay.prepare(late - track.input_latency - track.chain.running_latency(), room);
         // Its strip comes after the delay, and a plugin's parameters act on what
         // goes into it.
         for (const DestinationValues::Index strip : {track.volume, track.pan, track.mute}) {
@@ -516,7 +640,8 @@ void RenderGraph::compensate_latency()
                     there = moved(there, track);
                 }
             }
-            send.delay.prepare(there - tap);
+            // Live sound may come too late for one that only listens (LAT-8).
+            send.delay.prepare(there - std::min(there, tap), room);
             if (send.kind == SendNode::Kind::send) {
                 destinations_.set_lateness(send.level, there);
             }
@@ -527,6 +652,11 @@ void RenderGraph::compensate_latency()
             }
         }
         track.chain.set_lateness(destinations_, track.input_latency);
+        for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
+            for (const PitchGateNode::Rendered& voice : device->rendered) {
+                destinations_.set_lateness(voice.added_pitch, track.input_latency);
+            }
+        }
     }
     main_.delay.prepare(on_main - main_.chain.running_latency());
     main_.chain.set_lateness(destinations_, main_.input_latency);
@@ -539,6 +669,17 @@ void RenderGraph::compensate_latency()
     for (const CvLevelNode& node : cv_levels_) {
         destinations_.set_lateness(node.level, with_delay(node.track_delay));
     }
+    for (const TrackNode& track : tracks_) {
+        if (track.midi_destination.port < 0) {
+            continue;
+        }
+        // Its notes have waited for some of what the port waits.
+        const std::int64_t further = track.own_delay - static_cast<std::int64_t>(track.input_latency);
+        if (further != 0) {
+            midi_source_delays_.push_back(
+                {.source = static_cast<std::uint32_t>(track.id), .frames = further});
+        }
+    }
     // The lines that are dynamic by now are those that devices send to.
     for (CvLine& line : cv_lines_) {
         if (line.dynamic) {
@@ -547,7 +688,9 @@ void RenderGraph::compensate_latency()
     }
     for (TrackNode& track : tracks_) {
         for (TrackNode::CvLane& lane : track.cv_lanes) {
-            lane.delay.prepare(with_delay(track.own_delay));
+            // What of it the notes have waited already.
+            const std::size_t late = with_delay(track.own_delay);
+            lane.delay.prepare(late - (lane.of_notes ? std::min(late, track.input_latency) : 0));
         }
     }
 }
@@ -915,6 +1058,7 @@ void RenderGraph::link_trigger(DestinationValues::SourceIndex source)
     }
     if (trigger.kind == TriggerKind::notes) {
         track->notes_sent.prepare();
+        destinations_.set_source_lateness(source, track->input_latency);
     }
     triggers_.push_back({.source = source, .track = track, .kind = trigger.kind});
 }
@@ -1435,8 +1579,10 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
         const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()
                                                              : live,
                                  heard);
+        track.playing.waiting.set_delay(track.input_latency);
         BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
-                        track.midi_destination, out, track.block.clips_rest);
+                        track.midi_destination, out, track.block.clips_rest,
+                        track.playing.waiting);
         if (track.kind == TrackKind::midi) {
             track.playing.player.render_midi(block, track.all_clips(), sent);
         }
@@ -1456,6 +1602,7 @@ void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
             track.playing.player.forget();
         }
         track.playing.previews = {};
+        track.playing.waiting.clear();
         track.playing.voices.clear();
         for (const TrackVoices& each : track.pitch_gate_voices) {
             each.voices->silence();
@@ -1617,29 +1764,29 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
     }
     for (TrackNode& track : tracks_) {
         // A track with a delay of its own sends to its lanes (TRK-30).
-        const auto scratch = [this, &track](std::ptrdiff_t line) noexcept EVENFLOW_REALTIME
-            -> double* {
+        const auto scratch = [this, &track](std::ptrdiff_t line, bool of_notes) noexcept
+                                 EVENFLOW_REALTIME -> double* {
             if (line == PitchGateNode::no_line) {
                 return nullptr;
             }
             const auto index = static_cast<std::size_t>(line);
             for (TrackNode::CvLane& lane : track.cv_lanes) {
-                if (lane.line == index) {
+                if (lane.line == index && lane.of_notes == of_notes) {
                     return lane.scratch.data();
                 }
             }
             return cv_lines_[index].scratch.data();
         };
         for (ClockNode& clock : track.clocks) {
-            clock.render(transport, first, count, seconds_per_frame, scratch(clock.line),
-                         scratch(clock.reset_line), scratch(clock.run_line));
+            clock.render(transport, first, count, seconds_per_frame, scratch(clock.line, false),
+                         scratch(clock.reset_line, false), scratch(clock.run_line, false));
         }
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
             PitchGateNode& node = *device;
             for (std::size_t v = 0; v < node.rendered.size(); ++v) {
                 const PitchGateNode::VoiceLines& lines = node.lines[v];
                 PitchGateNode::Rendered& voice = node.rendered[v];
-                if (double* const volts = scratch(lines.pitch)) {
+                if (double* const volts = scratch(lines.pitch, true)) {
                     if (destinations_.hears_voices(voice.added_pitch)) {
                         add_voice_pitch(track.playing.voices, voice, node.tables[v], volts,
                                         count);
@@ -1651,12 +1798,12 @@ void RenderGraph::render_cv(const TransportBlock& transport, std::span<float* co
                         }
                     }
                 }
-                if (double* const volts = scratch(lines.gate)) {
+                if (double* const volts = scratch(lines.gate, true)) {
                     for (std::size_t n = 0; n < count; ++n) {
                         volts[n] += voice.gate[n] * node.settings.gate_volts;
                     }
                 }
-                if (double* const volts = scratch(lines.velocity)) {
+                if (double* const volts = scratch(lines.velocity, true)) {
                     for (std::size_t n = 0; n < count; ++n) {
                         volts[n] += voice.velocity[n] * node.settings.velocity_max_volts;
                     }
@@ -1851,7 +1998,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const HardwareOutput> hardware,
                          std::span<const ModulationDestination> by_hand,
                          std::span<const HardwareInput> hardware_inputs,
-                         std::span<const std::shared_ptr<SlotRecording>> recordings)
+                         std::span<const std::shared_ptr<SlotRecording>> recordings,
+                         std::span<const TrackId> live)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
@@ -2181,31 +2329,34 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         if (instrument_position_taken(track.devices)) {
             node.midi_destination = MidiDestination{.instruments = node.id, .source = node.id};
         }
-        // The lines its devices send to, each through a lane of its own if it has a
-        // delay (TRK-30).
-        if (node.own_delay != 0) {
-            const auto add_lane = [&](std::ptrdiff_t line) {
-                if (line == PitchGateNode::no_line
-                    || std::ranges::find(node.cv_lanes, static_cast<std::size_t>(line),
-                                         &TrackNode::CvLane::line)
-                           != node.cv_lanes.end()) {
+        // The lines its devices send to: its clocks through a lane of its own if it has a
+        // delay (TRK-30), and what its notes make always, as those may wait before the device
+        // (LAT-8).
+        {
+            const auto add_lane = [&](std::ptrdiff_t line, bool of_notes) {
+                if (line == PitchGateNode::no_line || (!of_notes && node.own_delay == 0)
+                    || std::ranges::any_of(node.cv_lanes, [&](const TrackNode::CvLane& lane) {
+                           return lane.line == static_cast<std::size_t>(line)
+                                  && lane.of_notes == of_notes;
+                       })) {
                     return;
                 }
                 const auto index = static_cast<std::size_t>(line);
                 node.cv_lanes.push_back({.line = index,
+                                         .of_notes = of_notes,
                                          .channel = cv_lines_[index].channel,
                                          .scratch = {},
                                          .delay = {}});
             };
             for (const ClockNode& clock : node.clocks) {
                 for (const std::ptrdiff_t line : {clock.line, clock.reset_line, clock.run_line}) {
-                    add_lane(line);
+                    add_lane(line, false);
                 }
             }
             for (const std::unique_ptr<PitchGateNode>& device : node.pitch_gates) {
                 for (const PitchGateNode::VoiceLines& lines : device->lines) {
                     for (const std::ptrdiff_t line : {lines.pitch, lines.gate, lines.velocity}) {
-                        add_lane(line);
+                        add_lane(line, true);
                     }
                 }
             }
@@ -2226,10 +2377,6 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                     .port = static_cast<std::int32_t>(port - midi_ports.begin()),
                     .channel = static_cast<std::uint8_t>(track.midi_output->channel - 1),
                     .source = track.id};
-                if (node.own_delay != 0) {
-                    midi_source_delays_.push_back({.source = static_cast<std::uint32_t>(track.id),
-                                                   .frames = node.own_delay});
-                }
                 midi_outputs_[static_cast<std::size_t>(port - midi_ports.begin())].used = true;
             }
         }
@@ -2445,6 +2592,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // An Audio Track can come after what goes into it, so once all are compiled.
     for (TrackNode& node : tracks_) {
         node.output_track = node.output.to == WayOut::To::track ? find(node.output.track) : nullptr;
+        node.live = std::ranges::find(live, node.id) != live.end();
     }
     route_notes(project);
     find_loops();
@@ -2457,6 +2605,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             destinations_.add_modulator(modulator, owner);
         if (project.per_voice(modulator.id)) {
             destinations_.set_voices(source, find(*owner)->playing.voices);
+            destinations_.set_source_lateness(source, find(*owner)->input_latency);
         } else {
             link_trigger(source);
         }
@@ -3007,6 +3156,31 @@ void RenderGraph::add_track(TrackId id, float* left, float* right, std::size_t f
     }
 }
 
+std::vector<HeldBack> RenderGraph::held_back(const TrackNode& live) const
+{
+    std::vector<HeldBack> all;
+    for (const TrackNode* track = &live; track != nullptr; track = track->output_track) {
+        const std::size_t through = track->input_latency + track->chain.reported_latency();
+        // It waits only where a Return that hears it too is late.
+        const SendNode* latest = nullptr;
+        for (const SendNode& send : track->sends) {
+            if (send.kind != SendNode::Kind::sidechain && !send.closes_loop
+                && send.target != nullptr && send.target->kind == TrackKind::return_track
+                && (latest == nullptr
+                    || send.target->input_latency < latest->target->input_latency)) {
+                latest = &send;
+            }
+        }
+        if (latest != nullptr && track->output_latency > through) {
+            all.push_back({.frames = track->output_latency - through, .by = latest->target->id});
+        }
+        if (track->output.to == WayOut::To::main && latency_ > main_.input_latency) {
+            all.push_back({.frames = latency_ - main_.input_latency});
+        }
+    }
+    return all;
+}
+
 std::size_t RenderGraph::output_latency(TrackId id) const noexcept
 {
     const TrackNode* const track = find(id);
@@ -3064,10 +3238,15 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     }
     playing.player.follow(all_clips(), fade_frames);
     take_over_each(clocks, old.clocks);
+    // What now waits before its chain and not after it any more: that plays out first, while
+    // the clips wait, so that nothing is missing (LAT-8).
+    const std::size_t more_before =
+        input_latency - std::min(input_latency, old.input_latency);
     for (CvLane& lane : cv_lanes) {
         for (CvLane& before : old.cv_lanes) {
-            if (before.channel == lane.channel) {
+            if (before.channel == lane.channel && before.of_notes == lane.of_notes) {
                 lane.delay.take_over_from(before.delay);
+                lane.delay.hold(more_before);
             }
         }
     }
@@ -3088,7 +3267,12 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     if (old.leaving) {
         return;
     }
-    delay.take_over_from(old.delay);
+    if (more_before > 0 && delay.delay() < old.delay.delay()) {
+        delay.take_over_from(old.delay);
+        delay.hold(more_before);
+    } else {
+        delay.take_over_from(old.delay);
+    }
     clip_delay.take_over_from(old.clip_delay);
     for (SendNode& send : sends) {
         const auto before =
@@ -3122,6 +3306,7 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
     playing.stop_left.publish(ticks(playing.player.stop_left()));
     playing.back_left.publish(ticks(playing.player.back_left()));
     playing.with_grid.publish(playing.player.with_grid());
+    playing.idle.publish(playing.player.idle());
     playing.next_left.publish(ticks(playing.player.next_left()));
 }
 

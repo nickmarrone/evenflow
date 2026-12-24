@@ -89,6 +89,7 @@ add_executable(evenflow_tests
     app/loop_takes_test.cpp
     app/main_input_test.cpp
     app/record_model_test.cpp
+    app/held_back_text_test.cpp
     app/input_model_test.cpp
     app/kept_model_test.cpp
     app/unused_files_model_test.cpp
@@ -219,6 +220,7 @@ add_executable(evenflow_tests
     engine/midi_delay_test.cpp
     engine/midi_playback_test.cpp
     engine/midi_port_offset_test.cpp
+    engine/live_latency_test.cpp
     engine/track_delay_test.cpp
     engine/kernels/fft_test.cpp
     engine/kernels/median_test.cpp

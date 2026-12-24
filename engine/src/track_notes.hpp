@@ -13,6 +13,8 @@
 
 #include "live_midi.hpp"
 
+#include "waiting_notes.hpp"
+
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/midi_buffer.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -241,10 +243,11 @@ private:
 class BlockNotes {
 public:
     BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
-               const MidiDestination& to, const NoteOutputs& out, bool clips_rest) noexcept
-        EVENFLOW_REALTIME;
+               const MidiDestination& to, const NoteOutputs& out, bool clips_rest,
+               WaitingNotes& waiting) noexcept EVENFLOW_REALTIME;
 
-    // The clips' notes, in the order of their frames. While the clips rest they are dropped.
+    // The clips' notes, in the order of their frames, which leave as late as `waiting` says.
+    // While the clips rest they are dropped.
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame) noexcept
         EVENFLOW_REALTIME;
     void note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
@@ -255,6 +258,11 @@ public:
     void finish(std::uint32_t frames) noexcept EVENFLOW_REALTIME;
 
 private:
+    // What of the clips leaves now, on `frame`.
+    void leave(const MidiMessage& message, std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    // Whether it waits instead.
+    [[nodiscard]] bool waits(const MidiMessage& message, std::uint32_t frame) noexcept
+        EVENFLOW_REALTIME;
     // The other sources' events up to `frame`, that one included.
     void others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
 
@@ -263,6 +271,7 @@ private:
     LiveNotes live_;
     const NoteOutputs& out_;
     bool clips_rest_;
+    WaitingNotes& waiting_;
 };
 
 } // namespace evenflow::engine
