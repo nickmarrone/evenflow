@@ -132,6 +132,7 @@ add_executable(evenflow_tests
     engine/cv_modulation_test.cpp
     engine/cv_output_test.cpp
     engine/pitch_gate_device_test.cpp
+    engine/heard_pitch_test.cpp
     engine/pitch_gate_output_test.cpp
     engine/voice_allocation_test.cpp
     engine/voice_modulation_document_test.cpp

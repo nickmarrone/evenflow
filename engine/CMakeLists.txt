@@ -96,6 +96,7 @@ add_library(evenflow_engine
     src/render_graph.cpp
     src/scene_player.cpp
     src/resample.cpp
+    src/heard_pitch.cpp
     src/round_trip_test.cpp
     src/rubber_band_engine.cpp
     src/plugin_host.cpp
