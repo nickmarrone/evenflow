@@ -681,7 +681,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
         for (TrackNode& track : current->tracks()) {
             // What is on its Timeline makes room for what is recorded there (REC-15).
             track.block.clips_rest =
-                rest && track.block.notes_recorded && !track.playing.player.with_grid();
+                rest && track.playing.notes_recorded && !track.playing.player.with_grid();
         }
         sounds_->listen(*current, part_from_);
     }
@@ -1771,7 +1771,7 @@ void Engine::come_nearer(bool nears) noexcept EVENFLOW_REALTIME
         ahead_from_ = device_frame_ + part_from_;
     }
     for (TrackNode& track : graphs_.playing()->tracks()) {
-        track.block.notes_recorded = false;
+        track.playing.notes_recorded = false;
     }
     for (SoundTake* const take : sounds_->active()) {
         if (nears && take->state == State::waits) {
@@ -1848,7 +1848,7 @@ void Engine::record_sounds(const TransportBlock& block, bool anew) noexcept EVEN
     for (TrackNode& track : graphs_.playing()->tracks()) {
         const bool takes =
             track.kind == TrackKind::midi && track.armed.load(std::memory_order_relaxed);
-        const bool took = std::exchange(track.block.notes_recorded, takes);
+        const bool took = std::exchange(track.playing.notes_recorded, takes);
         any = any || takes;
         if (takes && (anew || !took)) {
             passes = passes || !anew;

@@ -283,6 +283,8 @@ struct TrackPlaying {
     NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
+    // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
+    bool notes_recorded = false;
     // Where its sound went until the last edit that gave it another output, and how
     // much of it has moved since: 0 to 1. Settled at any other time.
     WayOut former_output;
@@ -366,8 +368,6 @@ struct TrackBlock {
     bool clips_rest = false;
     // Whether the notes that come in on a MIDI Track are heard.
     bool hears_notes = false;
-    // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
-    bool notes_recorded = false;
     // Where what other tracks bring it is to go too, before its monitor and by itself, if it
     // is recorded (TRK-39): null otherwise. As long as what is left of the device's block.
     std::array<float*, 2> brought{};

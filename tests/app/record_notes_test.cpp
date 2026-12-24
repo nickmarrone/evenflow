@@ -124,6 +124,24 @@ TEST_CASE("A note played on a beat that is heard is on that beat",
     CHECK(near(notes[2].length, beat / 4));
 }
 
+TEST_CASE("An edit while a key is held leaves its note in one piece", "[app][REC-23]")
+{
+    Notes rig;
+    rig.bench.start();
+    rig.note(1.0, 3.0, 60);
+    for (int n = 1; n <= 8; ++n) {
+        rig.bench.run(beat_frames / 2);
+        (void)rig.bench.session->editor().edit("Volume", [&] {
+            rig.project().set_track_volume(rig.keys, -0.5 * n);
+        });
+    }
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const auto& notes = rig.clips()[0].clip.midi()->notes;
+    REQUIRE(notes.size() == 1);
+    CHECK(std::abs(static_cast<double>(notes[0].length - 2 * beat)) < 0.01 * beat);
+}
+
 TEST_CASE("What is played to the last beat is recorded though it comes in after the end",
           "[app][REC-17][REC-23]")
 {
