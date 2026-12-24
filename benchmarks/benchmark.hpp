@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-8 to PERF-11, PERF-13), each judged against its
-// target. against_milestone.py measures PERF-7 and PERF-12.
+// The benchmarks for the performance targets (PERF-1 to PERF-6, PERF-8 to PERF-11, PERF-13 to
+// PERF-18), each judged against its target. against_milestone.py measures PERF-7, PERF-12 and
+// PERF-19.
 
 #include "job_progress.hpp"
 #include "wav_writer.hpp"
@@ -59,6 +60,17 @@ Result timeline_export(const Options& options, JobProgress& progress);
 Result voice_modulators(const Options& options, JobProgress& progress);
 // One of each effect that has a target (PERF-6).
 Result effects(const Options& options, JobProgress& progress);
+
+// 32 inputs recorded for ten minutes, while half of the tracks of PERF-4 play (PERF-14).
+Result recorded_inputs(const Options& options, JobProgress& progress);
+// 64 tracks with stretched clips of ten minutes from the disk (PERF-15).
+Result from_the_disk(const Options& options, JobProgress& progress);
+// What 40 tracks of ten minutes take of memory, and how long they take to open (PERF-16).
+Result sound_in_memory(const Options& options, JobProgress& progress);
+// The transients and the tempo of ten minutes (PERF-17).
+Result found_transients(const Options& options, JobProgress& progress);
+// 64 tracks in Slices beside the same in Smooth (PERF-18).
+Result slices(const Options& options, JobProgress& progress);
 
 // A parametric EQ with all eight bands at work, and a compressor that is never at rest.
 engine::EffectDevice working_eq();

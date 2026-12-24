@@ -26,9 +26,9 @@ Presets: `debug`, `release` and the sanitizer presets below. Builds go to `build
 
 ```sh
 cmake --build --preset release --target evenflow_benchmarks
-build/release/benchmarks/evenflow-benchmarks                    # all of them, about ten minutes
+build/release/benchmarks/evenflow-benchmarks                    # all of them, about 40 minutes and 20 GB of the disk meanwhile
 build/release/benchmarks/evenflow-benchmarks stretched-tracks   # one by name
-benchmarks/against_milestone.py 1                               # PERF-7: builds milestone 1's engine too, and compares; 2 for PERF-12
+benchmarks/against_milestone.py 1                               # PERF-7: builds milestone 1's engine too, and compares; 2 for PERF-12, 3 for PERF-19
 benchmarks/with_window.py                                      # TEST-12: plays two of them in the app, with its window open
 ```
 
@@ -54,7 +54,7 @@ Each sanitizer is a Debug build of everything, compiled with `-O2`, run with the
 - `app/`: the application. The only place JUCE may be used. `app/jack/` is the JACK client (`evenflow::app_jack`, Linux): it talks to libjack directly ([ADR 0011](docs/adr/0011-jack-through-libjack.md)) and stays JUCE-free so the test runner can link it.
 - `app/crash/`: writes a report when the app crashes (`evenflow::app_crash`, Linux, JUCE-free). In the handler only async-signal-safe calls: [docs/crash-reports.md](docs/crash-reports.md).
 - `tests/`: one Catch2 runner, `evenflow_tests`. Mirror the source tree (`tests/engine/...`) and list each new file in `tests/CMakeLists.txt`.
-- `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-7, PERF-9).
+- `benchmarks/`: `evenflow-benchmarks`, which measures the performance targets (PERF-1 to PERF-19).
 - `tests/test_plugins/`: test-only CLAP and VST3 plugins (recorder instrument, recorder effect, latent effect, instrument with several outputs, crash-on-command), written against the CLAP headers and VST3 SDK and built only with the tests, plus the glue that loads them. A plugin writes what it receives to the file named by `EVENFLOW_TEST_PLUGIN_LOG`; the format is documented in `tests/test_plugins/common/recorder_log.hpp`. Plugin tests carry the tags `[test_plugins]` and `[TEST-5]`.
 - `third_party/`: git submodules, each pinned to an exact commit (a release tag where one exists). Add them with `add_subdirectory(... SYSTEM EXCLUDE_FROM_ALL)`; our warnings never apply to them. Record each one's pinned version and licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (the CTest `third-party.notices` fails if a submodule is missing there); wire it up in `cmake/ThirdParty.cmake`.
 - `cmake/`: our CMake helpers. `docs/adr/`: decisions. `docs/spec/`: the behaviour spec.

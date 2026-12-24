@@ -180,12 +180,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
 | PRJ-52 | `app/unsaved_changes_guard_test.cpp` |
 | PRJ-53 | `engine/from_disk_test.cpp` |
-| PERF-14 | Not built yet: #513 |
-| PERF-15 | Not built yet: #513 |
-| PERF-16 | Not built yet: #513 |
-| PERF-17 | Not built yet: #513 |
-| PERF-18 | Not built yet: #513 |
-| PERF-19 | Not built yet: #513 |
+| PERF-14 | The benchmark `recorded-inputs` |
+| PERF-15 | The benchmark `from-the-disk` |
+| PERF-16 | The benchmark `sound-in-memory` |
+| PERF-17 | The benchmark `found-transients` |
+| PERF-18 | The benchmark `slices` |
+| PERF-19 | `benchmarks/against_milestone.py`, which compares with milestone 3's engine |
 
 ## The window
 

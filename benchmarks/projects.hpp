@@ -25,7 +25,8 @@ std::vector<engine::TrackId> add_loops(engine::Project& project, const WorkFolde
 // The same in 8 Groups, with a parametric EQ and a compressor on each track, and Sends from
 // each to 4 Returns with a reverb or a delay (PERF-4).
 std::vector<engine::TrackId> add_grouped_loops(engine::Project& project, const WorkFolder& folder,
-                                               const Options& options, JobProgress& progress);
+                                               const Options& options, JobProgress& progress,
+                                               std::size_t count = 64);
 // Saves the Projects of PERF-1 and PERF-4 in new folders in `folder`, for with_window.py.
 void write_projects(const std::filesystem::path& folder, const Options& options,
                     JobProgress& progress);

@@ -43,6 +43,11 @@ constexpr Benchmark benchmarks[] = {
     {"timeline-edits", "PERF-10", timeline_edits},
     {"timeline-export", "PERF-11", timeline_export},
     {"open-timeline", "PERF-13", open_timeline},
+    {"recorded-inputs", "PERF-14", recorded_inputs},
+    {"from-the-disk", "PERF-15", from_the_disk},
+    {"sound-in-memory", "PERF-16", sound_in_memory},
+    {"found-transients", "PERF-17", found_transients},
+    {"slices", "PERF-18", slices},
 };
 
 int usage(std::ostream& out)
