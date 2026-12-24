@@ -392,8 +392,10 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
         }
         const engine::Track& column = project_.tracks()[track];
         const engine::TrackPlayback playback = engine_.playback(column.id);
-        const auto records = slots_ != nullptr && !is_group(track) ? slots_->on(column.id)
-                                                                   : std::nullopt;
+        std::optional<SlotRecorder::Now> records;
+        if (slots_ != nullptr) {
+            records = slots_->on(column.id);
+        }
         // What waits by hand goes before what comes by itself (NEXT-8).
         std::optional<engine::Tick> left = playback.stop_left;
         std::string what = "Stop";
