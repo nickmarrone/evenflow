@@ -53,9 +53,11 @@ public:
     static constexpr int keyboard_width = 52;
     static constexpr int toolbar_height = 30;
     static constexpr int ruler_height = 18;
-    static constexpr int lane_height = 44;
 
     explicit NoteEditorView(NoteEditorModel& model);
+    // What is kept free under the notes, and how high the lane of the velocities under that is;
+    // 0 for none.
+    void set_under(int free, int velocities);
     ~NoteEditorView() override;
 
     // Called regularly: follows the model, repainting if what is shown has
@@ -100,6 +102,8 @@ private:
     void update_toolbar();
 
     NoteEditorModel& model_;
+    int free_ = 0;
+    int lane_height_ = 0;
     juce::TextButton grid_button_;
     juce::ToggleButton snap_button_{"Snap"};
     juce::ToggleButton preview_button_{"Preview"};

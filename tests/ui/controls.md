@@ -426,6 +426,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Curve` (`None`), `+ Clip Automation`, `Length` (`Length of the curve`), `Draw` (`Draw in the clip's curve`), `Points: <parameter>` | A clip's Clip Automation is chosen, drawn and given a length under the waveform |
+| `Velocities`, `Controller` and `Curve` (`… below the notes`), `Which controller`, `Points: <controller>` | The velocities, a controller or a curve show below the notes |
 | `Points: <parameter>` under the notes of a MIDI clip | A clip's curve is under its notes, and stays there as they are zoomed |
 | `+ Clip Modulation`, `Points: <Source>` in both tabs | A clip's curve for Clip Modulation is drawn under it, and in the Source tab |
 

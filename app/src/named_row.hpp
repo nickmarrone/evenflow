@@ -24,6 +24,15 @@ public:
     // Takes the control, for one that was made part of the card after this.
     void adopt() { addAndMakeVisible(control_); }
 
+    void set_name(const juce::String& name)
+    {
+        if (name != name_) {
+            name_ = name;
+            resized();
+            repaint();
+        }
+    }
+
     // Room at the right end for something else.
     void keep(int room)
     {

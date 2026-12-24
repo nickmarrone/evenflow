@@ -208,3 +208,54 @@ TEST_CASE("The curve of an audio clip lies under its sound", "[app][UI-129][CLA-
           == ClipAutomation::ticks_per_second);
     CHECK_FALSE(rig.curves.waveform({view.target.project, rig.clip}));
 }
+
+TEST_CASE("Under notes there are the velocities, the controllers or the clip's curves",
+          "[app][UI-150][MID-43]")
+{
+    Rig rig;
+    ClipCurvesModel& curves = rig.curves;
+    using Below = ClipCurvesModel::Below;
+    const ClipCurvesModel::Curve bend = MidiController{};
+    const ClipCurvesModel::Curve wheel =
+        MidiController{.kind = MidiController::Kind::control_change, .number = 1};
+    CHECK(curves.view().below == Below::velocities);
+    curves.choose_below(Below::controller);
+    auto view = curves.view();
+    REQUIRE(view.chosen);
+    CHECK(view.items.size() == 122);
+    CHECK(view.items[*view.chosen].curve == bend);
+    CHECK(view.items[*view.chosen].name == "Pitch bend");
+    CHECK(view.range.min == -8'192.0);
+    CHECK(curves.set_points(view.target, wheel, {{.tick = 0, .value = 64.4}}, "Draw").empty());
+    // One the clip has comes first, and to begin with.
+    curves.choose_below(Below::velocities);
+    CHECK_FALSE(curves.view().chosen);
+    curves.choose_below(Below::controller);
+    view = curves.view();
+    CHECK(view.chosen == 0);
+    CHECK(view.items[0].curve == wheel);
+    CHECK(view.items[0].name == "CC 1: Modulation wheel");
+    CHECK(view.items[0].drawn);
+    CHECK(view.points == AutomationPoints{{.tick = 0, .value = 64.0}});
+    CHECK(curves.text(wheel, 64.0) == "64");
+    CHECK(curves.value(wheel, "127") == 127.0);
+    CHECK(curves.text(bend, -8'192.0) == "-8192");
+
+    // In semitones where the device says how far it bends.
+    (void)rig.session.editor().edit("Device", [&] {
+        (void)rig.session.project().add_device(rig.track, PitchGateDevice{});
+    });
+    CHECK(curves.text(bend, 4'096.0) == "1.00 semitones");
+    CHECK(curves.value(bend, "-2") == -8'192.0);
+    CHECK(curves.value(bend, "2") == 8'191.0);
+
+    // A Source's own tab does not mind; a curve that is chosen shows here.
+    CHECK(curves.add_source().empty());
+    CHECK(curves.view().below == Below::curve);
+    const ModulatorId source = rig.session.project().clip_modulation(rig.track).front();
+    curves.choose_below(Below::velocities);
+    CHECK(curves.view_of(source).chosen);
+    CHECK_FALSE(curves.view().chosen);
+    CHECK(curves.set_points(view.target, wheel, {}, "Clear").empty());
+    CHECK(rig.session.project().find_clip(rig.clip)->midi->controllers.empty());
+}

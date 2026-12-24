@@ -147,13 +147,23 @@ void NoteEditorView::update_toolbar()
 juce::Rectangle<int> NoteEditorView::notes_area() const
 {
     return {keyboard_width, toolbar_height + ruler_height, std::max(0, getWidth() - keyboard_width),
-            std::max(0, getHeight() - toolbar_height - ruler_height - lane_height)};
+            std::max(0, getHeight() - toolbar_height - ruler_height - free_ - lane_height_)};
 }
 
 juce::Rectangle<int> NoteEditorView::lane_area() const
 {
     const auto notes = notes_area();
-    return {notes.getX(), notes.getBottom(), notes.getWidth(), std::min(lane_height, getHeight())};
+    return {notes.getX(), notes.getBottom() + free_, notes.getWidth(),
+            std::min(lane_height_, getHeight())};
+}
+
+void NoteEditorView::set_under(int free, int velocities)
+{
+    if (free != free_ || velocities != lane_height_) {
+        free_ = free;
+        lane_height_ = velocities;
+        resized();
+    }
 }
 
 void NoteEditorView::resized()
@@ -427,7 +437,9 @@ std::vector<PaintedPart> NoteEditorView::painted_parts() const
                      .value = {},
                      .bounds = {notes.getX(), toolbar_height, notes.getWidth(), ruler_height}});
     parts.push_back({.role = "notes", .name = "Notes", .value = {}, .bounds = notes});
-    parts.push_back({.role = "lane", .name = "Velocities", .value = {}, .bounds = lane});
+    if (!lane.isEmpty()) {
+        parts.push_back({.role = "lane", .name = "Velocities", .value = {}, .bounds = lane});
+    }
     const auto beats = [](engine::Tick ticks) {
         return juce::String(static_cast<double>(ticks)
                                 / static_cast<double>(engine::ticks_per_quarter_note),
