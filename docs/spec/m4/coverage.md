@@ -61,12 +61,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
-| REC-26 | Not built yet: #480 |
+| REC-26 | `engine/sound_recorder_test.cpp`. Not built yet: the Project's files, #481 |
 | REC-27 | Not built yet: #481 |
 | REC-28 | Not built yet: #484 |
-| REC-29 | Not built yet: #480 |
-| REC-30 | Not built yet: #480 |
-| REC-31 | Not built yet: #480 |
+| REC-29 | `engine/sound_recorder_test.cpp`; the `rtsan` job |
+| REC-30 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
+| REC-31 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
 | REC-32 | Not built yet: #481 |
 | REC-33 | Not built yet: #481 |
 | REC-34 | Not built yet: #484 |
@@ -269,7 +269,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | TEST-18 | `app/round_trip_test.cpp`. Not built yet: the clicks that are recorded, #481 |
-| TEST-19 | Not built yet: #480 |
+| TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
 | TEST-20 | Not built yet: #484 |
 | TEST-21 | Not built yet: #499 |
 | TEST-22 | Not built yet: #508 |

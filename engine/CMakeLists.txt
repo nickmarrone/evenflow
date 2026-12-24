@@ -22,6 +22,7 @@ add_library(evenflow_engine
     src/consolidate.cpp
     src/compressor_effect.cpp
     src/sidechain_key.cpp
+    src/sound_recorder.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/destination_kinds.cpp
@@ -101,6 +102,7 @@ add_library(evenflow_engine
     src/track_notes.cpp
     src/next_action_node.cpp
     src/reverse.cpp
+    src/recorder_disk.cpp
     src/recording.cpp
     src/audio_file_writer.cpp
     src/flac_writer.cpp
@@ -113,6 +115,7 @@ add_library(evenflow_engine
     src/transport.cpp
     src/utility_effect.cpp
     src/version.cpp
+    src/wav_head.cpp
     src/waveform_overview.cpp
     src/worker_pool.cpp
 )
