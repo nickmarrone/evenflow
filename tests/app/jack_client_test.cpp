@@ -231,6 +231,8 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
 
     const std::string name = unique_name("evenflow-test");
     ConstantCallback callback(0.25f);
+    // PipeWire may change it at any moment, for another program.
+    const std::uint32_t frames_before = jack_get_buffer_size(probe.client());
     {
         const JackClient client(callback, JackClientOptions{.client_name = name,
                                                             .input_names = {"In 1"},
@@ -243,7 +245,9 @@ TEST_CASE("The JACK client appears in the graph with named ports", "[app][jack][
         REQUIRE(callback.prepared);
         CHECK(callback.prepared_format.sample_rate
               == static_cast<double>(jack_get_sample_rate(probe.client())));
-        CHECK(callback.prepared_format.max_block_frames == jack_get_buffer_size(probe.client()));
+        const std::uint32_t frames_now = jack_get_buffer_size(probe.client());
+        CHECK((callback.prepared_format.max_block_frames == frames_before
+               || callback.prepared_format.max_block_frames == frames_now));
         CHECK(callback.prepared_format.input_channels == 1);
         CHECK(callback.prepared_format.output_channels == 2);
         CHECK(client.format().output_channels == 2);
