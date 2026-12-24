@@ -61,6 +61,14 @@ struct SoundRecorder::Parts {
     std::mutex mutex;
     std::condition_variable wake;
     std::vector<std::unique_ptr<RecordedChunk>> chunks;
+    // While there is no sound, for which the audio thread would take some; with the mutex.
+    void take_back()
+    {
+        while (empty.try_pop()) {
+        }
+        empty_count.store(0, std::memory_order_relaxed);
+        chunks.clear();
+    }
     std::vector<std::shared_ptr<RecordedSound>> sounds; // that are not finished
     bool stopping = false;
 
@@ -117,6 +125,7 @@ std::shared_ptr<RecordedSound> SoundRecorder::begin(std::filesystem::path file,
     auto sound = std::make_shared<RecordedSound>(std::move(file), channels);
     const std::scoped_lock lock(parts_->mutex);
     if (parts_->sounds.empty()) {
+        parts_->take_back();
         parts_->no_room.store(false, std::memory_order_release);
     }
     const std::size_t most =
@@ -305,6 +314,8 @@ void SoundRecorder::write_out()
             parts.waiting.pop_front();
             const std::scoped_lock lock(parts.mutex);
             if (chunk->last) {
+                // Whoever sees that can begin another at once, in the room that this leaves.
+                chunk->sound->finished_.store(true, std::memory_order_release);
                 std::erase(parts.open, chunk->sound);
                 std::erase_if(parts.sounds,
                               [&](const auto& each) { return each.get() == chunk->sound; });
@@ -331,8 +342,7 @@ bool SoundRecorder::put(RecordedChunk& chunk)
 {
     RecordedSound& sound = *chunk.sound;
     if (chunk.last && chunk.at + chunk.frames == 0) {
-        sound.finished_.store(true, std::memory_order_release); // there is no file of nothing
-        return true;
+        return true; // there is no file of nothing
     }
     const auto fails = [this](DiskState how) {
         parts_->disk.store(how, std::memory_order_release);
@@ -372,7 +382,6 @@ bool SoundRecorder::put(RecordedChunk& chunk)
             return fails(DiskState::failing);
         }
         sound.open_.reset();
-        sound.finished_.store(true, std::memory_order_release);
     }
     return true;
 }
@@ -421,11 +430,7 @@ void SoundRecorder::keep_room()
         }
         const std::size_t empty = parts.empty_count.load(std::memory_order_relaxed);
         if (parts.sounds.empty()) {
-            // The audio thread has no sound to take chunks for, so they can be taken back.
-            while (parts.empty.try_pop()) {
-            }
-            parts.empty_count.store(0, std::memory_order_relaxed);
-            parts.chunks.clear();
+            parts.take_back();
             parts.behind.store(false, std::memory_order_release);
             more = false;
             continue;
