@@ -46,8 +46,6 @@ private:
         void move(double cycles) noexcept EVENFLOW_REALTIME;
     };
 
-    [[nodiscard]] static Lfo read(const CvStretch& stretch, bool at_end) noexcept
-        EVENFLOW_REALTIME;
     // Cycles in a frame, whether or not the song goes on.
     [[nodiscard]] double pace(const Lfo& lfo, const ModulationTime& time) const noexcept
         EVENFLOW_REALTIME;

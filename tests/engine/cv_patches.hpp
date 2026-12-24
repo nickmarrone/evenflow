@@ -38,6 +38,35 @@ public:
     int runs = 0;
 };
 
+// Rises by `per_frame`, and starts anew every `period` frames.
+class Saw final : public CvModule {
+public:
+    Saw(std::int64_t period, double per_frame, bool every_frame = false)
+        : period_(period), per_frame_(per_frame), every_frame_(every_frame)
+    {}
+    [[nodiscard]] CvPorts ports() const noexcept override
+    {
+        return {.outputs = one_output, .every_frame = every_frame_};
+    }
+    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
+    {
+        at_ = (at_ + stretch.elapsed()) % period_;
+        stretch.cut(every_frame_ ? 1 : period_ - at_);
+        stretch.out(0, static_cast<double>(at_) * per_frame_,
+                    static_cast<double>(at_ + stretch.length()) * per_frame_);
+    }
+    void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override
+    {
+        at_ = static_cast<const Saw&>(previous).at_;
+    }
+
+private:
+    std::int64_t period_;
+    double per_frame_;
+    bool every_frame_;
+    std::int64_t at_ = 0;
+};
+
 // Gates at given frames, `length` long. One that starts while it is on is struck again.
 class Gates final : public CvModule {
 public:

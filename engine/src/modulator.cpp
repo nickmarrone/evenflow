@@ -372,9 +372,16 @@ void check_settings(const Modulator& modulator)
     std::visit([](const auto& kind) { check_settings(kind); }, modulator.kind);
 }
 
-std::span<const EffectSetting> modulator_settings_of_lfo() noexcept EVENFLOW_REALTIME
+template <>
+std::span<const EffectSetting> settings_of_kind<Lfo>() noexcept EVENFLOW_REALTIME
 {
     return lfo_settings;
+}
+
+template <>
+std::span<const EffectSetting> settings_of_kind<Envelope>() noexcept EVENFLOW_REALTIME
+{
+    return envelope_settings;
 }
 
 std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept

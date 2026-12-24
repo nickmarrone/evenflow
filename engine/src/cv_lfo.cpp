@@ -2,9 +2,9 @@
 #include <evenflow/engine/cv_lfo.hpp>
 
 #include <evenflow/engine/cv_level.hpp>
-#include <evenflow/engine/destination_range.hpp>
-#include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/modulator.hpp>
+
+#include "cv_settings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,20 +22,13 @@ constexpr double leave_seconds = 0.005;
 // even in the longest cycle.
 constexpr double ahead = 2.0e-9;
 
-constexpr std::array<CvInputPort, CvLfo::inputs> ports_in = [] {
-    std::array<CvInputPort, CvLfo::inputs> all{};
-    all.fill({.kind = CvInputKind::control});
-    for (const std::size_t choice :
-         {CvLfo::waveform, CvLfo::synced, CvLfo::cycle, CvLfo::steps, CvLfo::hold}) {
-        all[choice].kind = CvInputKind::choice;
-    }
-    all[CvLfo::reset].kind = CvInputKind::gate;
-    return all;
-}();
+constexpr auto ports_in = detail::cv_ports<CvLfo::inputs>(
+    std::array<std::size_t, 5>{CvLfo::waveform, CvLfo::synced, CvLfo::cycle, CvLfo::steps,
+                               CvLfo::hold},
+    std::array<std::size_t, 1>{CvLfo::reset});
 
-// The first input is the LFO's first setting of its own.
-constexpr std::size_t first_setting = LfoSetting::waveform;
-static_assert(CvLfo::hold + first_setting == LfoSetting::hold);
+constexpr std::size_t own_settings = CvLfo::hold + 1;
+static_assert(own_settings + detail::first_own_setting == LfoSetting::count);
 
 } // namespace
 
@@ -46,13 +39,8 @@ CvLfo::CvLfo(std::uint64_t seed, CvRange range, bool fast)
 
 std::vector<double> CvLfo::settings_of(const Lfo& lfo, double level_at, double bias_at)
 {
-    const Modulator modulator{.kind = lfo};
-    const auto settings = modulator_settings(modulator.kind);
     std::vector<double> all(inputs, 0.0);
-    for (std::size_t n = 0; n <= hold; ++n) {
-        const std::size_t setting = n + first_setting;
-        all[n] = settings[setting].range().travel_of(modulator_setting(modulator, setting));
-    }
+    detail::put_settings(lfo, own_settings, all);
     all[level] = level_at;
     all[bias] = 0.5 * (bias_at + 1.0);
     return all;
@@ -75,20 +63,6 @@ void CvLfo::Place::move(double cycles) noexcept EVENFLOW_REALTIME
     const double ended = std::floor(phase);
     phase -= ended;
     cycle += static_cast<std::int64_t>(ended);
-}
-
-Lfo CvLfo::read(const CvStretch& stretch, bool at_end) noexcept EVENFLOW_REALTIME
-{
-    Lfo lfo;
-    const auto settings = modulator_settings_of_lfo();
-    for (std::size_t n = 0; n <= hold; ++n) {
-        const CvReading in = stretch.in(n);
-        const bool moves = at_end && ports_in[n].kind == CvInputKind::control;
-        const std::size_t setting = n + first_setting;
-        set_modulator_setting(lfo, setting,
-                              settings[setting].range().value_at(moves ? in.to : in.from));
-    }
-    return lfo;
 }
 
 double CvLfo::pace(const Lfo& lfo, const ModulationTime& time) const noexcept EVENFLOW_REALTIME
@@ -152,7 +126,7 @@ void CvLfo::put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_RE
 
 void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
 {
-    const Lfo lfo = read(stretch, false);
+    const Lfo lfo = detail::read_settings<Lfo>(stretch, own_settings, false);
     const std::int64_t gone = stretch.elapsed();
     // Where the output is.
     const double now = length_ == 0 ? to_
@@ -234,7 +208,7 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     }
 
     // The waveform at the end, just before what comes there.
-    const Lfo end = read(stretch, true);
+    const Lfo end = detail::read_settings<Lfo>(stretch, own_settings, true);
     pace_ = stands ? 0.0 : lfo.synced ? cycles : 0.5 * (cycles + pace(end, stretch.time()));
     Place there = place_;
     there.move(std::max(0.0, std::min(pace_ * static_cast<double>(stretch.length()),
