@@ -221,6 +221,9 @@ _Avoid_: CV tool
 **Gate**:
 A CV that is either on or off, such as that of a note while it is held. It starts what it is patched to.
 
+**Point**:
+A frame at which CV is worked out: every 16th of the song. Between points it goes in a straight line, but for its jumps.
+
 **Notes cable**:
 A cable that carries notes instead of CV: starts and ends with pitch and velocity, chords too.
 

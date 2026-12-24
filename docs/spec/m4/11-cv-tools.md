@@ -6,7 +6,7 @@ They are not only for a modular. What comes out of a module goes to a hardware o
 
 ## CV
 
-- **TOOL-42** A *CV* signal is a voltage: the number it carries is in volts. **One octave is always 1 V**, wherever pitch is carried, and 0 V is the C at MIDI note 60. Between modules nothing rescales it. Only at ±100 V does it stop, so that a loop cannot grow for ever.
+- **TOOL-42** A *CV* signal is a voltage: the number it carries is in volts. **One octave is always 1 V**, wherever pitch is carried, and 0 V is the C at MIDI note 60. Between modules nothing rescales it. Every input and output stops at a *limit*, so that a loop cannot grow for ever: ±10 V, unless the Project sets another, from ±5 to ±100 V. What is beyond it is cut off, as in a modular.
 - **TOOL-43** Every output says whether it is *unipolar* or *bipolar*, and what its usual range is:
 
   | Output | Range |
@@ -30,7 +30,7 @@ They are not only for a modular. What comes out of a module goes to a hardware o
 - **TOOL-1** A *CV module* has any number of inputs and outputs. The LFO, envelope, follower, step sequencer and random there are become such modules, and all that every Modulator does goes for each of them ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)). A module belongs to a track, a Stack or the Project.
 - **TOOL-2** Any number of cables can go into an input, and add up. Each is a Modulation Amount, with a strength from −100 to +100 %; a new one between two modules has 100 %, which lets the voltage through as it is, and −100 % turns it over. The input's own control is a steady voltage under them, from −10 to +10 V.
 - **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself.
-- **TOOL-5** Modules can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is one block late where it closes ([MOD-15](../m1/09-modulation.md)).
+- **TOOL-5** Modules can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is 16 frames late where it closes, a third of a millisecond, whatever the buffer size. So it sounds the same live and in an export. Only a loop that goes through audio is one block late ([MOD-15](../m1/09-modulation.md)).
 - **TOOL-6** A CV cable carries one voice, a notes cable any number (TOOL-49). The LFOs, envelopes, step sequencers and randoms that are per voice stay so ([VOX-1](../m2/04-modulators.md)); in any other module such a one is heard through the most recent note ([VOX-4](../m2/04-modulators.md)).
 - **TOOL-7** Whatever is random in a module is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
 - **TOOL-47** What starts a module is a gate that comes to it by cable. The notes of a track, the launches on a track and the transport are gates that can be patched anywhere, beside those of modules and of a Hardware CV in. This takes the place of the trigger setting ([MOD-21](../m2/04-modulators.md)). A new module is patched to what is usual for it: an envelope on a MIDI Track to the notes, on another track to the launches, and everything else to the transport. So an LFO, a sequencer or the modular can start an envelope. The gate of notes brings their velocity along, unless something else is patched to the module's *Velocity*.
