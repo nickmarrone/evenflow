@@ -507,6 +507,13 @@ says "None:" and why.
 | Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
+| `Round trip time`, `Correction`, `Measure round trip...` | The latency is corrected, and the round trip measured |
+
+## Measure round trip (`round_trip_window`)
+
+| Control | Test |
+| --- | --- |
+| `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured |
 
 ## Settings: MIDI (`midi_port_settings_page`)
 

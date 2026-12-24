@@ -120,6 +120,12 @@ public:
     {
         return static_cast<std::uint32_t>(std::max(0, device_->getOutputLatencyInSamples()));
     }
+    [[nodiscard]] std::uint32_t input_latency_frames(std::size_t channel) const override
+    {
+        return channel < format_.input_channels
+                   ? static_cast<std::uint32_t>(std::max(0, device_->getInputLatencyInSamples()))
+                   : 0;
+    }
 
 private:
     // Stops the device thread, closes it, then releases the callback.

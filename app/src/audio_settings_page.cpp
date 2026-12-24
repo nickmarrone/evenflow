@@ -383,6 +383,21 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
     latency_.setTooltip("How long after its time a sound is heard: the device's latency, and that "
                         "of the plugins, which every track and output waits for");
     addAndMakeVisible(latency_);
+    round_trip_.setTooltip("From an output, through a cable, to an input: what is recorded is put "
+                           "earlier by the input's part of it");
+    round_trip_.setTitle("Round trip time");
+    correction_.setTooltip("How much later a sound comes back than the device says, for this rate "
+                           "and buffer size: from -100 to 100 ms");
+    correction_.setTitle(correction_caption_.getText());
+    correction_.onReturnKey = [this] { take_correction(); };
+    correction_.onFocusLost = [this] { take_correction(); };
+    measure_.setTooltip("Sends a short sound from an output to an input that you join with a cable");
+    measure_.onClick = [this] { measure_round_trip(); };
+    for (juce::Component* const each : std::initializer_list<juce::Component*>{
+             &round_trip_caption_, &round_trip_, &correction_caption_, &correction_,
+             &correction_unit_, &measure_}) {
+        addAndMakeVisible(*each);
+    }
     add_port_names(midi_outputs_caption_, midi_outputs_, &AudioSettings::midi_outputs,
                    "The MIDI output ports, separated by commas; a MIDI Track sends to one by name "
                    "(under JACK only)");
@@ -470,7 +485,7 @@ AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const Audi
             id <= 1 ? std::nullopt : std::optional(static_cast<std::size_t>(id - 2));
     };
     show_devices();
-    setSize(720, 658);
+    setSize(720, 658 + 2 * (row_height + gap));
     startTimerHz(4);
 }
 
@@ -486,12 +501,59 @@ void AudioSettingsPage::set_note(const juce::String& note)
 
 void AudioSettingsPage::timerCallback()
 {
-    if (!on_ask_latency || !isShowing()) {
+    if (isShowing()) {
+        show_latency();
+    }
+}
+
+void AudioSettingsPage::show_latency()
+{
+    if (!on_ask_latency || !on_ask_round_trip) {
         return;
+    }
+    const auto trip = on_ask_round_trip();
+    round_trip_.setText(trip ? juce::String(round_trip_text(*trip)) : juce::String("No audio"),
+                        juce::dontSendNotification);
+    correction_.setEnabled(trip.has_value());
+    measure_.setEnabled(trip.has_value());
+    if (!correction_.hasKeyboardFocus(true)) {
+        const double ms = trip && trip->correction ? trip->correction->ms : 0.0;
+        correction_.setText(juce::String(ms, 2), juce::dontSendNotification);
     }
     const auto latency = on_ask_latency();
     latency_.setText(latency ? juce::String(latency_text(*latency)) : juce::String("No audio"),
                      juce::dontSendNotification);
+}
+
+void AudioSettingsPage::take_correction()
+{
+    const auto trip = on_ask_round_trip ? on_ask_round_trip() : std::nullopt;
+    const juce::String typed = correction_.getText().trim();
+    if (!trip || !on_corrected || typed.isEmpty()) {
+        return;
+    }
+    // Only what was changed: the box shows two places of what was measured.
+    const double before = trip->correction ? trip->correction->ms : 0.0;
+    if (typed != juce::String(before, 2)) {
+        const double ms = typed.getDoubleValue();
+        const double most = LatencyCorrection::max_ms;
+        on_corrected(juce::jlimit(-most, most, ms));
+    }
+}
+
+void AudioSettingsPage::measure_round_trip()
+{
+    if (!on_measure_round_trip || !on_corrected) {
+        return;
+    }
+    measuring_ = std::make_unique<RoundTripWindow>(
+        "Measure round trip", *getTopLevelComponent(), no_keys_, applied_, on_measure_round_trip(),
+        [this](double ms) {
+            on_corrected(ms);
+            show_latency();
+        });
+    measuring_->on_closed = [this] { measuring_->page().stop(); };
+    measuring_->bring_forward();
 }
 
 void AudioSettingsPage::set_applied(const AudioSettings& applied)
@@ -674,6 +736,16 @@ void AudioSettingsPage::resized()
     row(rate_caption_, rate_);
     row(buffer_caption_, buffer_);
     row(latency_caption_, latency_);
+    auto trip = area.removeFromTop(row_height);
+    round_trip_caption_.setBounds(trip.removeFromLeft(110));
+    round_trip_.setBounds(trip);
+    area.removeFromTop(gap);
+    auto correction = area.removeFromTop(row_height);
+    correction_caption_.setBounds(correction.removeFromLeft(110));
+    correction_.setBounds(correction.removeFromLeft(70));
+    correction_unit_.setBounds(correction.removeFromLeft(40));
+    measure_.setBounds(correction.removeFromLeft(210));
+    area.removeFromTop(gap);
     row(midi_outputs_caption_, midi_outputs_);
     row(midi_inputs_caption_, midi_inputs_);
     row(threads_caption_, threads_);

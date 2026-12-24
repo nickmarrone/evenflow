@@ -61,6 +61,8 @@ void Engine::prepare(const AudioFormat& format)
     midi_clocks_.assign(format.midi_output_ports, MidiClock{});
     rest_outputs_.assign(format.output_channels, nullptr);
     rest_inputs_.assign(format.input_channels, nullptr);
+    heard_inputs_.assign(format.input_channels, nullptr);
+    round_trip_test_.reset();
     rest_midi_in_.assign(format.midi_input_ports, MidiBuffer{});
     rest_midi_out_.assign(format.midi_output_ports, MidiBuffer{});
     rest_midi_inputs_.clear();
@@ -176,7 +178,22 @@ void Engine::process(const AudioBlock& block) noexcept EVENFLOW_REALTIME
                        .midi_outputs = block.midi_outputs,
                        .midi_inputs = {}});
     } else {
-        process_block(block);
+        input_meters_.measure(block.inputs, block.frames);
+        if (const auto tested = round_trip_test_.input()) {
+            round_trip_test_.hear(block);
+            const std::size_t inputs = std::min(heard_inputs_.size(), block.inputs.size());
+            for (std::size_t n = 0; n < inputs; ++n) {
+                heard_inputs_[n] = n != *tested ? block.inputs[n] : nullptr;
+            }
+            process_block({.inputs = std::span(heard_inputs_).first(inputs),
+                           .outputs = block.outputs,
+                           .frames = block.frames,
+                           .midi_outputs = block.midi_outputs,
+                           .midi_inputs = block.midi_inputs});
+            round_trip_test_.play(block, played_);
+        } else {
+            process_block(block);
+        }
     }
     block_renderer_->work_ahead(graphs_);
     performance_.end_block(begin, block.frames);
@@ -217,7 +234,6 @@ const IncomingClock* Engine::follow_clock(const AudioBlock& block,
 void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
 {
     graphs_.take_offered(fade_frames_);
-    input_meters_.measure(block.inputs, block.frames);
     RenderGraph* const current = graphs_.playing();
     const bool silences = silence_requested_.exchange(false, std::memory_order_acq_rel);
     if (silences) {
@@ -232,6 +248,8 @@ void Engine::process_block(const AudioBlock& block) noexcept EVENFLOW_REALTIME
     transport_.set_song(current != nullptr ? &current->song() : nullptr);
     // The transport runs whether or not anything plays (TR-1).
     TransportBlock transport = transport_.process(block.frames, follow_clock(block, current));
+
+    played_ = transport.playing();
 
     if (test_problem_requested_.exchange(false, std::memory_order_acq_rel)) {
         post_problem({ProblemKind::test, 0, 0});
@@ -835,6 +853,17 @@ void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs)
     if (compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
+{
+    const bool is_cv =
+        std::ranges::find(cv_outputs_, output, &CvOutput::channel) != cv_outputs_.end();
+    if (!prepared() || transport_.state().playing || is_cv || output >= rest_outputs_.size()
+        || input >= rest_inputs_.size()) {
+        return false;
+    }
+    return round_trip_test_.begin(output, input, static_cast<double>(device_rate_));
 }
 
 namespace {

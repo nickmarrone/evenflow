@@ -79,6 +79,9 @@ public:
     // it from what the audio outputs are connected to (LAT-3): the longest of
     // them, 0 while none is connected. Not for the audio thread.
     [[nodiscard]] std::uint32_t output_latency_frames() const noexcept;
+    // How old what comes in on the input port is by the time the callback gets it, by the
+    // longest of what is connected to it (LAT-6). 0 for a port there is not.
+    [[nodiscard]] std::uint32_t input_latency_frames(std::size_t port) const noexcept;
 
 private:
     struct Impl;

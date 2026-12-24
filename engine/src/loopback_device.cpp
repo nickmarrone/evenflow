@@ -42,6 +42,13 @@ LoopbackDevice::LoopbackDevice(AudioCallback& callback, const AudioFormat& forma
     midi_arriving_.resize(format_.midi_input_ports);
 }
 
+LoopbackDevice::LoopbackDevice(AudioCallback& callback, const AudioFormat& format,
+                               const Latency& latency)
+    : LoopbackDevice(callback, format, latency.input + latency.output + latency.hidden)
+{
+    told_ = latency;
+}
+
 LoopbackDevice::~LoopbackDevice()
 {
     stop();

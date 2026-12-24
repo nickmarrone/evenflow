@@ -2,6 +2,7 @@
 
 #include <evenflow/app/audio_session.hpp>
 
+#include <algorithm>
 #include <exception>
 #include <thread>
 #include <utility>
@@ -65,6 +66,34 @@ std::optional<OutputLatency> AudioSession::output_latency(std::size_t compensati
     return OutputLatency{.sample_rate = backend_->format().sample_rate,
                          .device_frames = backend_->output_latency_frames(),
                          .compensation_frames = static_cast<std::uint32_t>(compensation_frames)};
+}
+
+std::optional<RoundTrip> AudioSession::round_trip(std::size_t input) const
+{
+    if (backend_ == nullptr) {
+        return std::nullopt;
+    }
+    const engine::AudioFormat& format = backend_->format();
+    return RoundTrip{.sample_rate = format.sample_rate,
+                     .buffer_frames = format.max_block_frames,
+                     .output_frames = backend_->output_latency_frames(),
+                     .input_frames = backend_->input_latency_frames(input),
+                     .correction =
+                         settings_.latency_correction(format.sample_rate, format.max_block_frames)};
+}
+
+std::optional<RoundTrip> AudioSession::round_trip() const
+{
+    std::optional<RoundTrip> latest = round_trip(0);
+    for (std::size_t n = 1; latest && n < backend_->format().input_channels; ++n) {
+        latest->input_frames = std::max(latest->input_frames, backend_->input_latency_frames(n));
+    }
+    return latest;
+}
+
+void AudioSession::set_latency_corrections(std::vector<LatencyCorrection> corrections)
+{
+    settings_.latency_corrections = std::move(corrections);
 }
 
 void AudioSession::close() noexcept

@@ -357,6 +357,57 @@ bool AudioSettings::set_cv_calibration(std::string_view output,
     return true;
 }
 
+std::optional<LatencyCorrection> AudioSettings::latency_correction(double rate,
+                                                                   std::uint32_t frames) const
+{
+    std::optional<LatencyCorrection> nearest;
+    double least = 0.0;
+    for (const LatencyCorrection& each : latency_corrections) {
+        if (each.device != device) {
+            continue;
+        }
+        // The converters' part goes by the rate, so that counts first.
+        const double away =
+            100.0 * std::fabs(std::log2(each.sample_rate / rate))
+            + std::fabs(std::log2(static_cast<double>(each.buffer_frames) / frames));
+        if (!nearest || away < least) {
+            nearest = each;
+            least = away;
+        }
+    }
+    return nearest;
+}
+
+namespace {
+
+bool is_valid(const LatencyCorrection& correction) noexcept
+{
+    // `<=` also refuses NaN.
+    return std::fabs(correction.ms) <= LatencyCorrection::max_ms && correction.buffer_frames > 0
+           && std::isfinite(correction.sample_rate) && correction.sample_rate > 0.0;
+}
+
+bool same_place(const LatencyCorrection& one, const LatencyCorrection& other) noexcept
+{
+    return one.device == other.device && one.sample_rate == other.sample_rate
+           && one.buffer_frames == other.buffer_frames;
+}
+
+} // namespace
+
+bool AudioSettings::set_latency_correction(double rate, std::uint32_t frames, double ms)
+{
+    const LatencyCorrection made{
+        .device = device, .sample_rate = rate, .buffer_frames = frames, .ms = ms};
+    if (!is_valid(made)) {
+        return false;
+    }
+    std::erase_if(latency_corrections,
+                  [&](const LatencyCorrection& each) { return same_place(each, made); });
+    latency_corrections.push_back(made);
+    return true;
+}
+
 std::vector<engine::CvOutput> AudioSettings::cv_outputs() const
 {
     auto outputs_by_name = this->outputs.cv_outputs();
@@ -431,6 +482,17 @@ std::optional<std::string> AudioSettings::problem() const
             }
         }
     }
+    for (std::size_t n = 0; n < latency_corrections.size(); ++n) {
+        const LatencyCorrection& entry = latency_corrections[n];
+        if (!is_valid(entry)) {
+            return "a latency correction is out of range";
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (same_place(entry, latency_corrections[other])) {
+                return "a latency was corrected twice";
+            }
+        }
+    }
     if (!is_supported_sample_rate(sample_rate)) {
         return "the sample rate " + std::to_string(sample_rate) + " Hz is not supported";
     }
@@ -497,6 +559,11 @@ std::string to_text(const AudioSettings& settings)
         << '\n';
     if (settings.metronome_output) {
         out << "metronome_output\t" << *settings.metronome_output << '\n';
+    }
+    for (const LatencyCorrection& entry : settings.latency_corrections) {
+        out << "latency_correction\t" << escape(entry.device) << '\t'
+            << exact_text(entry.sample_rate) << '\t' << entry.buffer_frames << '\t'
+            << exact_text(entry.ms) << '\n';
     }
     for (const auto& entry : settings.cv_calibrations) {
         out << "cv_calibration\t" << escape(entry.device) << '\t' << escape(entry.output) << '\t'
@@ -609,6 +676,19 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
             }
             settings.cv_calibrations.push_back(
                 {unescape(fields[1]), unescape(fields[2]), {offset, gain}});
+        } else if (key == "latency_correction") {
+            std::uint64_t frames = 0;
+            LatencyCorrection made;
+            if (fields.size() != 5 || !parse_double(fields[2], made.sample_rate)
+                || !parse_uint(fields[3], frames)
+                || frames > std::numeric_limits<std::uint32_t>::max()
+                || !parse_double(fields[4], made.ms)) {
+                return fail("a latency correction needs a device, a rate, a buffer size and "
+                            "milliseconds");
+            }
+            made.device = unescape(fields[1]);
+            made.buffer_frames = static_cast<std::uint32_t>(frames);
+            settings.latency_corrections.push_back(std::move(made));
         } else if (key == "input_pair" || key == "output_pair") {
             std::uint64_t left = 0;
             std::uint64_t right = 0;

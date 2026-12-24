@@ -21,6 +21,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/recording.hpp>
+#include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/spsc_queue.hpp>
 #include <evenflow/engine/transport.hpp>
 
@@ -326,6 +327,13 @@ public:
     }
     // The levels of the device's input channels (IO-8), whatever takes them.
     [[nodiscard]] InputMeters& input_meters() noexcept { return input_meters_; }
+
+    // Sends a test sound from an output channel of the device to an input channel joined to
+    // it by a cable, to measure how long it takes (LAT-7): round_trip_test() has what comes
+    // of it. No track hears that input meanwhile. False, doing nothing, while the transport
+    // plays or a test runs, for a CV output, and for a channel the device does not have.
+    bool begin_round_trip_test(std::uint32_t output, std::uint32_t input);
+    [[nodiscard]] RoundTripTest& round_trip_test() noexcept { return round_trip_test_; }
 
     // ---- Arming (TRK-37) ----------------------------------------------------
     // A state of the engine, not of the Project: it is not saved and no undo step
@@ -859,6 +867,9 @@ private:
     std::vector<HardwareInput> hardware_inputs_;
     std::vector<TrackId> armed_; // in the order they were
     InputMeters input_meters_;
+    RoundTripTest round_trip_test_;
+    std::vector<const float*> heard_inputs_; // while that runs
+    bool played_ = false;                    // the transport, in the block before
     std::vector<MidiOutputPort> midi_outputs_;
     std::vector<MidiInputPort> midi_inputs_;
     std::uint32_t device_rate_ = 0; // 0 until prepare()

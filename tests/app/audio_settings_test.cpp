@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -645,6 +646,37 @@ TEST_CASE("MIDI output port names must be usable as port names", "[app][TRK-12][
     const std::string head = "evenflow-audio-settings\t1\n";
     CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\tX\nmidi_output\tX\n"));
     CHECK_FALSE(evenflow::app::audio_settings_from_text(head + "midi_output\n"));
+}
+
+TEST_CASE("A latency correction is kept by device, rate and buffer size", "[app][LAT-6][LAT-7]")
+{
+    AudioSettings settings;
+    settings.device = "hw:\tUltra";
+    CHECK_FALSE(settings.latency_correction(48000.0, 128));
+    REQUIRE(settings.set_latency_correction(48000.0, 128, 0.6875));
+    REQUIRE(settings.set_latency_correction(48000.0, 1024, 0.5));
+    REQUIRE(settings.set_latency_correction(96000.0, 128, -100.0));
+
+    CHECK(settings.latency_correction(48000.0, 128)->ms == 0.6875);
+    // Never measured: the nearest, of the same rate if there is one.
+    CHECK(settings.latency_correction(48000.0, 256)->buffer_frames == 128);
+    CHECK(settings.latency_correction(48000.0, 4096)->buffer_frames == 1024);
+    CHECK(settings.latency_correction(96000.0, 1024)->ms == -100.0);
+    CHECK(settings.latency_correction(44100.0, 128)->ms == 0.6875);
+
+    CHECK_FALSE(settings.set_latency_correction(48000.0, 128, 100.1));
+    CHECK_FALSE(settings.set_latency_correction(48000.0, 128, std::nan("")));
+    REQUIRE(settings.set_latency_correction(48000.0, 128, 0.75));
+    CHECK(settings.latency_corrections.size() == 3);
+
+    const auto loaded = evenflow::app::audio_settings_from_text(to_text(settings));
+    REQUIRE(loaded);
+    CHECK(*loaded == settings);
+
+    settings.device = "another";
+    CHECK_FALSE(settings.latency_correction(48000.0, 128));
+    CHECK_FALSE(evenflow::app::audio_settings_from_text(
+        to_text(settings) + "latency_correction\tanother\t48000\t128\t101\n"));
 }
 
 TEST_CASE("Calibration survives a restart, by device and channel name, and is not a Project's",

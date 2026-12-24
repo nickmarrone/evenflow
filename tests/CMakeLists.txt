@@ -60,6 +60,7 @@ add_executable(evenflow_tests
     app/modulation_model_test.cpp
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
+    app/round_trip_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
     app/parametric_eq_picture_model_test.cpp

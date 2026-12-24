@@ -19,8 +19,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
 | TRK-38 | `engine/hardware_input_test.cpp` |
 | TRK-39 | Not built yet: #481, #482 |
-| LAT-6 | Not built yet: #479 |
-| LAT-7 | Not built yet: #479 |
+| LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
+| LAT-7 | `app/round_trip_test.cpp`, `app/audio_settings_test.cpp`, `ui/settings_window_test.cpp`; by hand: with a cable on a real interface |
 | LAT-8 | Not built yet: #494 |
 | LAT-9 | Not built yet: #495 |
 | LAT-10 | Not built yet: #495 |
@@ -268,7 +268,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TEST-18 | Not built yet: #479 |
+| TEST-18 | `app/round_trip_test.cpp`. Not built yet: the clicks that are recorded, #481 |
 | TEST-19 | Not built yet: #480 |
 | TEST-20 | Not built yet: #484 |
 | TEST-21 | Not built yet: #499 |
