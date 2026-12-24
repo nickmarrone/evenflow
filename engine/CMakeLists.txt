@@ -36,6 +36,7 @@ add_library(evenflow_engine
     src/compressed_decoders.cpp
     src/decode_cache.cpp
     src/cv_graph.cpp
+    src/cv_lfo.cpp
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp

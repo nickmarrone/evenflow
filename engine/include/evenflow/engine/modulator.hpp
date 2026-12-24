@@ -248,6 +248,8 @@ struct RandomSetting {
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).
 [[nodiscard]] std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept;
+// The same of an LFO, for the audio thread.
+[[nodiscard]] std::span<const EffectSetting> modulator_settings_of_lfo() noexcept EVENFLOW_REALTIME;
 // The value of one, as modulation has it.
 [[nodiscard]] double modulator_setting(const Modulator& modulator, std::size_t setting) noexcept;
 // Sets one of an LFO's own settings from such a value: a list or a switch to its

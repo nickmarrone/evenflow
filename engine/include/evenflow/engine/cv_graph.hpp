@@ -64,8 +64,9 @@ public:
     void take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME;
 
     // At most max_frames. `song_frame` is where the block starts in the song: the points lie on
-    // the frames there that cv_point_frames divides.
-    void run(std::size_t frames, std::int64_t song_frame) noexcept EVENFLOW_REALTIME;
+    // the frames there that cv_point_frames divides. `time` is of its first frame.
+    void run(std::size_t frames, std::int64_t song_frame, const ModulationTime& time = {}) noexcept
+        EVENFLOW_REALTIME;
 
     // For the audio thread, between runs. `module` is its place in the patch.
     void set(std::size_t module, std::size_t input, double volts) noexcept EVENFLOW_REALTIME;
@@ -115,7 +116,7 @@ private:
         double base = 0.0;
         double low = -cv_default_limit;
         double high = cv_default_limit;
-        bool gate = false;
+        CvInputPort port{};
         bool on = false;
         std::size_t first_tap = 0;
         std::size_t taps = 0;
@@ -149,6 +150,8 @@ private:
         bool loop = false;
     };
 
+    // The time that is `frames` frames after the block's first.
+    [[nodiscard]] ModulationTime time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] double held(double volts) const noexcept EVENFLOW_REALTIME;
     void connect(const CvPatch& patch);
     void put_in_order();
@@ -180,6 +183,7 @@ private:
     std::int64_t block_end_ = 0;
     std::int64_t to_song_ = 0; // from now_ to the song's frame
     std::int64_t glide_frames_ = 0;
+    ModulationTime time_{}; // at block_start_
     double limit_ = cv_default_limit;
 };
 

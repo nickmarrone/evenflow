@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "cv_patches.hpp"
+
 #include <evenflow/engine/cv_graph.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,29 +18,10 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using namespace evenflow::test;
 using Catch::Matchers::WithinAbs;
 
 namespace {
-
-constexpr std::array<CvRange, 1> one_output{cv_bipolar};
-constexpr std::array<CvInputPort, 1> one_input{};
-constexpr std::array<CvInputPort, 1> one_gate{CvInputPort{.gate = true}};
-
-// Its input, as it is.
-class Through final : public CvModule {
-public:
-    [[nodiscard]] CvPorts ports() const noexcept override
-    {
-        return {.inputs = one_input, .outputs = one_output};
-    }
-    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
-    {
-        ++runs;
-        const CvReading in = stretch.in(0);
-        stretch.out(0, in.from, in.to);
-    }
-    int runs = 0;
-};
 
 // Rises by `per_frame`, and starts anew every `period` frames.
 class Saw final : public CvModule {
@@ -67,46 +50,6 @@ private:
     double per_frame_;
     bool every_frame_;
     std::int64_t at_ = 0;
-};
-
-// Gates at given frames, `length` long. One that starts while it is on is struck again.
-class Gates final : public CvModule {
-public:
-    Gates(std::vector<std::int64_t> starts, std::int64_t length)
-        : starts_(std::move(starts)), length_(length)
-    {}
-    [[nodiscard]] CvPorts ports() const noexcept override { return {.outputs = one_output}; }
-    void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override
-    {
-        if (next_ < starts_.size() && starts_[next_] <= stretch.frame()) {
-            if (on_ && !fallen_) {
-                fallen_ = true;
-                stretch.cut(0);
-                stretch.out(0, 0.0);
-                return;
-            }
-            on_ = true;
-            fallen_ = false;
-            off_at_ = stretch.frame() + length_;
-            ++next_;
-        } else if (on_ && stretch.frame() >= off_at_) {
-            on_ = false;
-        }
-        stretch.out(0, on_ ? cv_gate_volts : 0.0);
-    }
-    [[nodiscard]] std::int64_t wakes_at() const noexcept EVENFLOW_REALTIME override
-    {
-        const std::int64_t start = next_ < starts_.size() ? starts_[next_] : never;
-        return on_ ? std::min(start, off_at_) : start;
-    }
-
-private:
-    std::vector<std::int64_t> starts_;
-    std::int64_t length_;
-    std::size_t next_ = 0;
-    std::int64_t off_at_ = 0;
-    bool on_ = false;
-    bool fallen_ = false;
 };
 
 // Writes down when its gate went on and off.
@@ -141,57 +84,6 @@ private:
     std::size_t ons = 0;
     std::size_t offs = 0;
 };
-
-struct Built {
-    CvPatch patch{};
-
-    template <typename Module, typename... Arguments>
-    Module& add(std::vector<double> settings, Arguments&&... arguments)
-    {
-        auto module = std::make_unique<Module>(std::forward<Arguments>(arguments)...);
-        Module& made = *module;
-        patch.modules.push_back({.id = patch.modules.size() + 1,
-                                 .module = std::move(module),
-                                 .settings = std::move(settings)});
-        return made;
-    }
-    // By their places in the patch.
-    void join(std::size_t from, std::size_t to, double strength = 1.0)
-    {
-        patch.cables.push_back({.id = 100 + patch.cables.size(),
-                                .from = from + 1,
-                                .to = to + 1,
-                                .strength = strength});
-    }
-    [[nodiscard]] std::unique_ptr<CvGraph> graph(std::size_t max_frames = 128,
-                                                 double limit = cv_default_limit)
-    {
-        return std::make_unique<CvGraph>(std::move(patch),
-                                         CvGraph::Format{.sample_rate = 48000.0,
-                                                         .max_frames = max_frames,
-                                                         .limit = limit});
-    }
-};
-
-// What the module puts out, run in blocks of the lengths given, over and over.
-std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t frames,
-                          std::span<const std::size_t> blocks, std::int64_t song = 0)
-{
-    std::vector<double> all(frames);
-    std::size_t at = 0;
-    for (std::size_t n = 0; at < frames; ++n) {
-        const std::size_t block = std::min(blocks[n % blocks.size()], frames - at);
-        graph.run(block, song + static_cast<std::int64_t>(at));
-        graph.read(module, 0, std::span{all}.subspan(at, block));
-        at += block;
-    }
-    return all;
-}
-std::vector<double> heard(CvGraph& graph, std::size_t module, std::size_t frames)
-{
-    constexpr std::array<std::size_t, 1> blocks{128};
-    return heard(graph, module, frames, blocks);
-}
 
 } // namespace
 

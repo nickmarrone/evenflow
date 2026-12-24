@@ -125,10 +125,13 @@ void CvGraph::connect(const CvPatch& patch)
                           .first_signal = signals_.size(),
                           .signals = ports.outputs.size()});
         for (std::size_t n = 0; n < ports.inputs.size(); ++n) {
+            const CvInputPort port = ports.inputs[n];
+            const bool volts =
+                port.kind == CvInputKind::voltage || port.kind == CvInputKind::gate;
             inputs_.push_back({.base = n < module.settings.size() ? module.settings[n] : 0.0,
-                               .low = std::max(ports.inputs[n].low, -limit_),
-                               .high = std::min(ports.inputs[n].high, limit_),
-                               .gate = ports.inputs[n].gate});
+                               .low = volts ? -limit_ : 0.0,
+                               .high = volts ? limit_ : 1.0,
+                               .port = port});
         }
         signals_.resize(signals_.size() + ports.outputs.size());
         most_inputs = std::max(most_inputs, ports.inputs.size());
@@ -142,7 +145,10 @@ void CvGraph::connect(const CvPatch& patch)
     for (const CvPatch::Cable& cable : patch.cables) {
         demand(cables.emplace(cable.id, cables.size()).second,
                "a CV patch has two cables with one id");
-        inputs_.push_back({.base = cable.strength, .low = -1.0, .high = 1.0});
+        inputs_.push_back({.base = cable.strength,
+                           .low = -1.0,
+                           .high = 1.0,
+                           .port = {.kind = CvInputKind::control}});
         cables_by_id_.emplace_back(cable.id, cables_by_id_.size());
     }
     std::ranges::sort(cables_by_id_);
@@ -327,6 +333,7 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
     now_ = previous.now_;
     block_start_ = now_;
     to_song_ = previous.to_song_;
+    time_ = previous.time_after(previous.now_ - previous.block_start_);
     // The modules first, as an input goes by which of them are still there.
     std::size_t old = 0;
     for (const std::size_t n : nodes_by_id_) {
@@ -399,7 +406,7 @@ void CvGraph::carry(Input& input, const Input& was, const CvGraph& before) noexc
     input.glide = was.glide;
     input.changed = was.changed;
     input.before = was.before;
-    if (input.gate) {
+    if (!input.port.glides()) {
         return;
     }
     bool same = limit_ == before.limit_ && input.base == was.base && input.taps == was.taps;
@@ -448,8 +455,37 @@ double CvGraph::value_of(const Input& input, std::int64_t frame) const noexcept 
     return std::clamp(without_glide(input, frame) + input.glide.at(frame), input.low, input.high);
 }
 
-void CvGraph::run(std::size_t frames, std::int64_t song_frame) noexcept EVENFLOW_REALTIME
+ModulationTime CvGraph::time_after(std::int64_t frames) const noexcept EVENFLOW_REALTIME
 {
+    ModulationTime time = time_;
+    if (frames > 0) {
+        time.starts = false;
+        if (time.playing) {
+            const double into = time.into_tick + static_cast<double>(frames) * time.ticks_per_frame;
+            const double whole = std::floor(into);
+            time.tick += static_cast<Tick>(whole);
+            time.into_tick = into - whole;
+        }
+    }
+    return time;
+}
+
+void CvGraph::run(std::size_t frames, std::int64_t song_frame, const ModulationTime& time) noexcept
+    EVENFLOW_REALTIME
+{
+    // Less than a frame apart is only rounding.
+    const ModulationTime expected = time_after(now_ - block_start_);
+    const double apart = static_cast<double>(time.tick - expected.tick)
+                         + (time.into_tick - expected.into_tick);
+    if (time.starts || time.playing != expected.playing
+        || time.ticks_per_frame != expected.ticks_per_frame
+        || time.ticks_per_bar != expected.ticks_per_bar || time.first_bar != expected.first_bar
+        || std::abs(apart) > 0.5 * time.ticks_per_frame) {
+        for (Node& node : nodes_) {
+            node.stale = true;
+        }
+    }
+    time_ = time;
     block_start_ = now_;
     to_song_ = song_frame - now_;
     const std::int64_t end = now_ + static_cast<std::int64_t>(frames);
@@ -542,7 +578,8 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         read.from = value_of(input, frame);
         read.rose = false;
         read.fell = false;
-        if (!input.gate) {
+        if (input.port.kind != CvInputKind::gate) {
+            read.on = false;
             continue;
         }
         const bool was_on = input.on;
@@ -571,6 +608,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
     stretch.frame_ = frame;
     stretch.length_ = length;
     stretch.planned_ = length;
+    stretch.time_ = time_after(frame - block_start_);
     stretch.elapsed_ = node.at == CvModule::never ? 0 : frame - node.at;
     stretch.inputs_ = std::span{read_}.first(node.inputs);
     stretch.outputs_ = std::span{written_}.first(node.signals);
@@ -595,7 +633,7 @@ void CvGraph::set(std::size_t module, std::size_t input, double volts) noexcept 
     if (set.base == volts) {
         return;
     }
-    if (!set.gate) {
+    if (set.port.glides()) {
         set.glide = {.start = now_,
                      .end = now_ + glide_frames_,
                      .from = set.base - volts + set.glide.at(now_),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/modulation_time.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <cstddef>
@@ -37,12 +38,24 @@ struct CvRange {
 inline constexpr CvRange cv_unipolar{.low = 0.0, .high = 10.0};
 inline constexpr CvRange cv_bipolar{.low = -5.0, .high = 5.0};
 
+// What an input is.
+enum class CvInputKind : std::uint8_t {
+    voltage, // up to the Project's limit
+    gate,    // a voltage that is read as on or off
+    // A place on a control's travel, from 0 to 1, which is what a cable moves (TOOL-44): the
+    // module makes its hertz or seconds of it.
+    control,
+    choice, // the same of a switch or a list
+};
+
 struct CvInputPort {
-    // It is read as on or off, and never glides.
-    bool gate = false;
-    // What it is held to, within the Project's limit.
-    double low = -cv_highest_limit;
-    double high = cv_highest_limit;
+    CvInputKind kind = CvInputKind::voltage;
+
+    // What changes there comes in over a few milliseconds, rather than at once.
+    [[nodiscard]] constexpr bool glides() const noexcept
+    {
+        return kind == CvInputKind::voltage || kind == CvInputKind::control;
+    }
 };
 
 struct CvPorts {
@@ -73,6 +86,10 @@ public:
     [[nodiscard]] std::int64_t length() const noexcept EVENFLOW_REALTIME { return length_; }
     // Frames since the last stretch began. 0 in the first one of all.
     [[nodiscard]] std::int64_t elapsed() const noexcept EVENFLOW_REALTIME { return elapsed_; }
+
+    // Where the song is at the first frame: `tick` and `into_tick` are of that frame. When it
+    // goes anywhere else than on, or at another tempo, a new stretch starts.
+    [[nodiscard]] const ModulationTime& time() const noexcept EVENFLOW_REALTIME { return time_; }
 
     [[nodiscard]] CvReading in(std::size_t input) const noexcept EVENFLOW_REALTIME;
     // Where the output has got to: the end of its last line, as far as that came.
@@ -109,6 +126,7 @@ private:
     std::int64_t frame_ = 0;
     std::int64_t length_ = 0;
     std::int64_t elapsed_ = 0;
+    ModulationTime time_{};
     std::int64_t planned_ = 0; // the length that `to` of the inputs is for
     std::span<const Input> inputs_{};
     std::span<Output> outputs_{};
