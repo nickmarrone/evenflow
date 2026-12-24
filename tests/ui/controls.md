@@ -188,6 +188,7 @@ says "None:" and why.
 | A Send's level, and its `Pre` or `Post`; `Hide ` with the kind of row (`Hide sends`), `Hidden rows` (`Sends`); `Show all rows`; the `Strips` scroll bar, and the wheel | The strips' Sends are set, made pre-fader, hidden and scrolled to |
 | A strip's output (`<track> output`); `Hide outputs`, `Outputs` | A strip's output is chosen and hidden |
 | An Audio Track's input (`<track> input`), its tap point and its monitor (`Auto`, `On`, `Off`); `Hide inputs`, `Inputs` | A strip's input, tap point and monitor are chosen and hidden |
+| `Placed as heard` in the menu of a monitor | An Audio Track takes a hardware input, and shows it missing while the device lacks it; What a MIDI Track plays from and sends to is chosen |
 | A hardware input as a track's input, and one the device lacks (`<name> (missing)`) | An Audio Track takes a hardware input, and shows it missing while the device lacks it |
 | A plugin's further output as an input (`<track>: <output>`) | A plugin's further outputs go to tracks of their own, or are chosen as inputs |
 | An input or output that would close a loop (`<name> (closes a loop: ...)`) | A track goes into an Audio Track, and what would close a loop says so |
@@ -377,7 +378,7 @@ says "None:" and why.
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |
 | `CV level` in the menu of `+ Device`: `Output`, `Level`; `Clock`: `Rate`, `Pulse width`, `Pulse width unit` (`%`, `ms`), `Reset output`, `Reset width`, `Run output`; `Remove` in the menu of either | CV level devices and clocks are set up |
-| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto`; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
+| The card of `Notes`: `MIDI in` with `All ports`, `All ch`, `Auto` and `Placed as heard` in its menu; `MIDI out` with `No port`, `Ch 1` | What a MIDI Track plays from and sends to is chosen |
 | The tracks in the menus of `All ports` and `No port` | A MIDI Track takes another's notes, and plays its Instrument |
 | A long chain scrolls | A device just added is in sight |
 | `Effect Stack` in the menu of `+ Device`; a Stack's card with its switch, `Open`, and its menu `...` (`Device menu`: `Unstack`, `Move left`, `Move right`, `Duplicate`, `Remove`) | Effect Stacks are added, opened, layered and left |

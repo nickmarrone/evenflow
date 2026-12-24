@@ -730,19 +730,27 @@ public:
                              "On: always. Off: never",
                    "Monitor");
         monitor_.onClick = [this] {
-            std::vector<std::string> names;
+            juce::PopupMenu menu;
             for (const auto& [monitor, name] : monitors) {
-                names.emplace_back(name);
+                menu.addItem(name, true, monitor == current_.monitor,
+                             [self = juce::Component::SafePointer<MidiInCard>(this),
+                              wanted = monitor] {
+                                 if (self != nullptr) {
+                                     self->done(self->model().set_midi_monitor(self->target_,
+                                                                               wanted));
+                                 }
+                             });
             }
-            show_names(monitor_, names, name_of(current_.monitor), {},
-                       [chain = &model(), target = target_](const std::optional<std::string>& chosen) {
-                           for (const auto& [monitor, name] : monitors) {
-                               if (chosen == name) {
-                                   return chain->set_midi_monitor(target, monitor);
-                               }
-                           }
-                           return std::string{};
-                       });
+            menu.addSeparator();
+            menu.addItem("Placed as heard", true, as_heard_,
+                         [self = juce::Component::SafePointer<MidiInCard>(this),
+                          wanted = !as_heard_] {
+                             if (self != nullptr) {
+                                 self->done(self->model().set_placed_as_heard(self->target_,
+                                                                              wanted));
+                             }
+                         });
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(monitor_));
         };
     }
 
@@ -753,7 +761,11 @@ public:
         const bool missing = !view.midi_input.port_found;
         current_ = view.midi_input.source;
         ports_ = view.midi_input_ports;
-        set_caption("Notes in", missing);
+        as_heard_ = view.midi_input.as_heard;
+        set_caption(view.midi_input.waits.empty()
+                        ? juce::String("Notes in")
+                        : "Notes in, " + utf8(view.midi_input.waits),
+                    missing);
         port_.setButtonText(current_.track   ? utf8(view.midi_input.track)
                             : !current_.port ? juce::String("All ports")
                             : missing        ? juce::String(*current_.port) + " (missing)"
@@ -787,6 +799,7 @@ private:
     juce::TextButton monitor_{"Auto"};
     std::vector<std::string> ports_;
     engine::MidiInputSource current_;
+    bool as_heard_ = false;
 };
 
 // Where a MIDI Track with no Instrument sends its notes (TRK-12).

@@ -151,6 +151,16 @@ public:
     [[nodiscard]] std::vector<std::size_t> users_reached(SourceIndex source) const;
     // Where a follower hears its sound, and how many frames after its musical time
     // that sound is.
+    // How late what a Source makes is by itself: one that goes by notes that have waited is as
+    // late as those (LAT-8).
+    void set_source_lateness(SourceIndex source, std::size_t frames)
+    {
+        for (std::size_t n = source; n < sources_.size(); ++n) {
+            if (n == source || sources_[n].first == source) {
+                sources_[n].tap_lateness = frames;
+            }
+        }
+    }
     void set_tap(SourceIndex source, DestinationUse where, std::size_t lateness);
     // Given the stage of each user: a pass p of a user in stage s is at point 3s + p, and what
     // a follower hears in it is there from the point after. With no stages all are in the

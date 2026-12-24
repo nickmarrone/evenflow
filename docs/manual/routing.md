@@ -62,6 +62,12 @@ An Audio Track can take in the sound of another track, beside its own clips. Cho
 
 **Mon** switches the input off and on. A choice that would make a loop is listed with the tracks it goes through and cannot be chosen.
 
+### Play through a track
+
+Choose an input of your audio interface as the track's input, and set its monitor to **On**, or arm the track with **Auto**. You then hear yourself through the track's effects. Other tracks do not hold you back, however long their plugins take, and the track's own clips stay in time. If something on your way to the speakers takes long, the strip shows by how much beside the monitor, for example `+20 ms`, and the monitor's menu says what it is.
+
+A recording lies where you played it. If you play ahead to make up for hearing yourself late, tick **Placed as heard** in the monitor's menu: the recording is then later by as much as you heard yourself late.
+
 ### Plugins with several outputs
 
 Some Instruments, such as drum machines, have an output for each sound. Click **Outputs...** on the plugin's card, and a part folds out that says which track takes each of them and which are not heard. **Add tracks for outputs** makes an Audio Track for each that has none.

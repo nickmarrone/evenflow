@@ -64,6 +64,11 @@ public:
         std::vector<std::string> hardware;
         // False while the chosen hardware input is not one of them (TRK-32).
         bool found = true;
+        // What holds it back while it is played live (held_back_text()).
+        std::string waits{};
+        std::string waits_in_all{};
+        // Whether its recordings lie where they were heard (REC-13).
+        bool as_heard = false;
     };
     // How one strip looks.
     struct StripView {
@@ -127,6 +132,7 @@ public:
     void set_hardware_input(std::size_t track, const std::string& name);
     void set_main_input(std::size_t track); // TRK-33
     void set_input_monitor(std::size_t track, engine::InputMonitor monitor);
+    void set_placed_as_heard(std::size_t track, bool as_heard);
     // The track's delay (TRK-30), in the unit it has, within delay_limit(). Another
     // unit keeps the time, at the audio device's rate (48 kHz before there is one).
     void set_delay(std::size_t track, double amount);

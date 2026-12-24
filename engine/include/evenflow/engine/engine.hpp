@@ -6,6 +6,7 @@
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
+#include <evenflow/engine/held_back.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
 #include <evenflow/engine/input_meters.hpp>
 #include <evenflow/engine/level_meter.hpp>
@@ -426,7 +427,8 @@ public:
     [[nodiscard]] bool follows_clock() const noexcept;
 
     // The track the user has selected, or none: the one a monitor on Auto is
-    // heard on (TRK-11), from the next block on. UI thread; never allocates.
+    // heard on (TRK-11), from the next block on. UI thread; never allocates. What waits for
+    // other tracks no longer waits there from the next poll_plugins() on (LAT-8).
     void set_selected_track(std::optional<TrackId> track) noexcept;
 
     // The plugins of the Project last handed over by update(): where they are
@@ -673,6 +675,13 @@ public:
     {
         return compensated_latency_ + device_block_frames_ + output_latency;
     }
+    // What a track that is played live waits for on its way to the speakers, beside its own
+    // Devices and those of its Group (LAT-8). Nothing for any other.
+    [[nodiscard]] std::span<const HeldBack> held_back(TrackId track) const;
+    // The same for a track whose recordings are placed as heard (REC-13), and what is played on
+    // it is: how many frames after what it was heard with was rendered it comes in, for sound
+    // and for notes. Nothing for any other track.
+    [[nodiscard]] std::optional<std::uint64_t> heard_late(TrackId track) const;
     // Up to which frame of the device take_recorded() has all there is.
     [[nodiscard]] std::uint64_t told_until() const noexcept
     {
@@ -860,6 +869,12 @@ private:
     // Whether the transport can go where it is to go.
     [[nodiscard]] bool jump_is_ready() noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool any_armed() const noexcept EVENFLOW_REALTIME;
+    // Whether what is played on the track now is heard: its hardware input, or notes from a port.
+    [[nodiscard]] bool plays_live(const Track& track) const;
+    // Those tracks, and those of `live_` on which a clip still plays.
+    [[nodiscard]] std::vector<TrackId> live_now() const;
+    // Compiles again if those have changed and it makes a difference. Returns whether it did.
+    bool follow_live();
     // The range that alone is recorded, if there is one.
     [[nodiscard]] const LoopRange* punch_range() const noexcept EVENFLOW_REALTIME;
     // Where in the block another part of it begins: the song's (Transport::next_change()), or an
@@ -982,6 +997,8 @@ private:
     std::unique_ptr<RecordedQueue> recorded_ = std::make_unique<RecordedQueue>();
     std::vector<TrackOutput> track_outputs_;
     std::map<TrackId, std::size_t> output_latencies_; // of those
+    std::map<TrackId, std::vector<HeldBack>> held_back_; // of those that are played live
+    std::map<TrackId, std::size_t> starts_late_; // how late the clips of each go into its chain
     std::optional<Tick> stop_at_;
     std::atomic<int> count_in_{0};
     std::atomic<bool> punches_{false};
@@ -1059,6 +1076,9 @@ private:
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;
     std::vector<TrackId> armed_; // in the order they were
+    // Those that are played live, or were and have not come to rest since: nothing holds them
+    // back in the graph (LAT-8).
+    std::vector<TrackId> live_;
     InputMeters input_meters_;
     RoundTripTest round_trip_test_;
     OscillatorLink oscillator_link_;

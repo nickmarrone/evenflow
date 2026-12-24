@@ -882,6 +882,9 @@ Value track_value(const Track& track, bool folded, const std::vector<Scene>& sce
             delay.add("samples", Value::number(track.delay.amount));
         }
     }
+    if (track.placed_as_heard) { // REC-13
+        value.add("placed_as_heard", Value::boolean(true));
+    }
     // The track's Modulators (LFO-1), only when it has some.
     add_modulators(value, track.modulators);
     // The Sends that are not as they start (SEND-3, SEND-4), one to a line. A
@@ -2108,6 +2111,14 @@ private:
             }
             track.delay = {.amount = amount,
                            .unit = in_ms ? TrackDelay::Unit::ms : TrackDelay::Unit::samples};
+        }
+        if (value.find("placed_as_heard") != nullptr) {
+            track.placed_as_heard = boolean(value, "placed_as_heard");
+            if (track.placed_as_heard && track.kind != TrackKind::audio
+                && track.kind != TrackKind::midi) {
+                invalid(member(value, "placed_as_heard"),
+                        "only Audio and MIDI Tracks are recorded");
+            }
         }
 
         read_modulators(value, track.modulators, ids);

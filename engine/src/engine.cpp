@@ -1068,12 +1068,93 @@ void Engine::arm(TrackId track, bool armed)
         armed_.push_back(track);
     }
     graphs_.for_each_latest([this](RenderGraph& graph) { graph.set_armed(armed_); });
+    (void)follow_live();
+}
+
+bool Engine::plays_live(const Track& track) const
+{
+    if (track.kind == TrackKind::audio) {
+        const AudioInput& input = track.audio_input;
+        return !input.hardware.empty()
+               && std::ranges::find(hardware_inputs_, input.hardware, &HardwareInput::name)
+                      != hardware_inputs_.end()
+               && (input.monitor == InputMonitor::on
+                   || (input.monitor == InputMonitor::automatic && is_armed(track.id)));
+    }
+    if (track.kind != TrackKind::midi || track.midi_input.track) {
+        return false;
+    }
+    const bool has_port = std::ranges::any_of(midi_inputs_, [&track](const MidiInputPort& port) {
+        return port.track && (!track.midi_input.port || *track.midi_input.port == port.name);
+    });
+    const TrackId selected{selected_track_.load(std::memory_order_relaxed)};
+    return has_port
+           && (track.midi_input.monitor == InputMonitor::on
+               || (track.midi_input.monitor == InputMonitor::automatic
+                   && (track.id == selected || is_armed(track.id))));
+}
+
+std::vector<TrackId> Engine::live_now() const
+{
+    std::vector<TrackId> live;
+    if (!compiled_project_) {
+        return live;
+    }
+    const RenderGraph* const graph = graphs_.seen_playing();
+    const bool runs = transport_.state().playing;
+    for (const Track& track : compiled_project_->tracks()) {
+        // Going back would need sound that is not there yet, so it waits until nothing plays.
+        const auto sounds = [&] {
+            const TrackNode* const node = graph != nullptr ? graph->find(track.id) : nullptr;
+            return runs && node != nullptr && !node->playing.idle.read();
+        };
+        if (plays_live(track)
+            || (std::ranges::find(live_, track.id) != live_.end() && sounds())) {
+            live.push_back(track.id);
+        }
+    }
+    return live;
+}
+
+std::span<const HeldBack> Engine::held_back(TrackId track) const
+{
+    const auto found = held_back_.find(track);
+    return found != held_back_.end() ? std::span<const HeldBack>(found->second)
+                                     : std::span<const HeldBack>{};
+}
+
+std::optional<std::uint64_t> Engine::heard_late(TrackId id) const
+{
+    // Played ahead by all that it takes to be heard; what is left is what the clips wait.
+    const Track* const track = find_track(compiled_project_, id);
+    const auto start = starts_late_.find(id);
+    if (track == nullptr || !track->placed_as_heard || start == starts_late_.end()
+        || !plays_live(*track)) {
+        return std::nullopt;
+    }
+    return start->second;
+}
+
+bool Engine::follow_live()
+{
+    std::vector<TrackId> live = live_now();
+    if (live == live_) {
+        return false;
+    }
+    live_ = std::move(live);
+    // With nothing that is late, nobody waits, live or not.
+    if (compensated_latency_ == 0) {
+        return false;
+    }
+    compile(*compiled_project_);
+    return true;
 }
 
 void Engine::disarm_all()
 {
     armed_.clear();
     graphs_.for_each_latest([](RenderGraph& graph) { graph.set_armed({}); });
+    (void)follow_live();
 }
 
 bool Engine::is_armed(TrackId track) const noexcept
@@ -1210,8 +1291,9 @@ bool Engine::poll_plugins()
     const bool found = std::ranges::any_of(
         awaited_, [](const auto& each) { return each->complete(); });
     if (!compiled_project_ || (!changed && !found)) {
-        return false;
+        return follow_live();
     }
+    live_ = live_now();
     compile(*compiled_project_);
     return true;
 }
@@ -1241,6 +1323,7 @@ void Engine::update(const Project& project)
 {
     compiled_project_ = project;
     let_go_of_gone(project);
+    live_ = live_now();
     compile(project);
     // Only what has changed: until the Project has what a Scene has just set, its old tempo and
     // time signature are not to come back (GRID-46).
@@ -1458,7 +1541,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand, hardware_inputs_, slots_);
+        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_);
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     std::erase_if(armed_, [&](TrackId id) {
@@ -1483,6 +1566,16 @@ void Engine::compile(const Project& project)
     output_latencies_.clear();
     for (const TrackOutput& output : track_outputs_) {
         output_latencies_[output.track] = graph->output_latency(output.track);
+    }
+    starts_late_.clear();
+    held_back_.clear();
+    for (const Track& track : project.tracks()) {
+        if (const TrackNode* const node = graph->find(track.id)) {
+            starts_late_[track.id] = node->input_latency;
+            if (node->live) {
+                held_back_[track.id] = graph->held_back(*node);
+            }
+        }
     }
     graphs_.offer(std::move(graph));
 }
@@ -2246,6 +2339,9 @@ std::unique_ptr<SoundTake> Engine::make_take(TrackId track,
     take->takes_tracks = from.tracks;
     take->takes_main = from.main;
     take->late = compensated_latency_ + (from.hardware ? round_trip : 0);
+    if (from.hardware) {
+        take->late = heard_late(track).value_or(take->late);
+    }
     for (std::vector<float>& side : take->whole) {
         side.assign(device_block_frames_, 0.0F);
     }

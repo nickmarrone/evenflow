@@ -216,6 +216,59 @@ TEST_CASE("A delay line knows when what comes out has gone in", "[engine][delay_
     CHECK(next.filled());
 }
 
+TEST_CASE("A delay line with room gets a longer delay without a silence", "[engine][delay_line][LAT-8]")
+{
+    // A ramp, so that each value says when it went in.
+    double next = 1.0;
+    const auto run = [&next](DelayLine<1>& line, std::size_t frames) {
+        std::vector<double> sound(frames);
+        for (double& value : sound) {
+            value = next++;
+        }
+        line.process({sound.data()}, frames, 10);
+        return sound;
+    };
+    DelayLine<1> before;
+    before.prepare(0, 100);
+    const std::vector<double> through = run(before, 300);
+    CHECK(through.front() == 1.0);
+    CHECK(through.back() == 300.0); // as it is
+    DelayLine<1> after;
+    after.prepare(100, 100);
+    after.take_over_from(before);
+    const std::vector<double> out = run(after, 50);
+    // From 300 frames to 100 later over ten, never below either.
+    for (std::size_t n = 0; n < out.size(); ++n) {
+        const double now = 301.0 + static_cast<double>(n);
+        INFO(n);
+        CHECK(out[n] <= now);
+        CHECK(out[n] >= now - 100.0 - 1e-9);
+    }
+    CHECK(out[10] == 311.0 - 100.0);
+}
+
+TEST_CASE("A delay line can play its old delay out before the new one", "[engine][delay_line][LAT-8]")
+{
+    DelayLine<1> before;
+    before.prepare(100);
+    std::vector<double> sound(300, 1.0);
+    before.process({sound.data()}, 300, 10);
+    DelayLine<1> after;
+    after.prepare(0, 100);
+    after.take_over_from(before);
+    after.hold(100);
+    // What goes in now is heard only once all from before has come out.
+    std::vector<double> later(150, 5.0);
+    after.process({later.data()}, 60, 10);
+    after.process({later.data() + 60}, 90, 10);
+    for (std::size_t n = 0; n < 100; ++n) {
+        INFO(n);
+        CHECK(later[n] == 1.0);
+    }
+    CHECK(later[120] == 5.0);
+    CHECK(later[149] == 5.0);
+}
+
 TEST_CASE("A cleared delay line is silent", "[engine][delay_line][LAT-1]")
 {
     DelayLine<1> line;

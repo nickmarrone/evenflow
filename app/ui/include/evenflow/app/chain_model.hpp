@@ -347,6 +347,10 @@ public:
         bool port_found = true;
         // The name of the track it takes its notes from, if it does (TRK-26).
         std::string track;
+        // What holds it back while it is played live (held_back_text()).
+        std::string waits;
+        // Whether its recordings lie where they were heard (REC-13).
+        bool as_heard = false;
     };
 
     // Where a MIDI Track sends its notes (TRK-12).
@@ -717,6 +721,7 @@ public:
     [[nodiscard]] std::vector<TrackChoice> midi_input_tracks(const Target& target) const;
     // When it is heard: while the track is selected, always or never.
     std::string set_midi_monitor(const Target& target, engine::InputMonitor monitor);
+    std::string set_placed_as_heard(const Target& target, bool as_heard);
 
     // ---- MIDI output (TRK-12) -----------------------------------------------
 

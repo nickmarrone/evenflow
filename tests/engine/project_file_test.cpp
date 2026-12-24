@@ -2011,3 +2011,18 @@ TEST_CASE("A stand-in schema needs a step for each version after 1, one at a tim
     const SchemaForTests schema(2, {step_1_to_2});
     CHECK_THROWS_AS(SchemaForTests(2, {step_1_to_2}), std::logic_error);
 }
+
+TEST_CASE("Whether a track's recordings are placed as heard is saved", "[engine][REC-13][PRJ-1]")
+{
+    TempFolder folder;
+    Project project{folder.path(), 1};
+    const TrackId voice = project.add_audio_track("Voice");
+    const TrackId keys = project.add_midi_track("Keys");
+    const TrackId group = project.add_group("Group");
+    project.set_placed_as_heard(keys, true);
+    CHECK_THROWS_AS(project.set_placed_as_heard(group, true), std::invalid_argument);
+    save_project(project);
+    const Project opened = open_project(folder.path());
+    CHECK_FALSE(opened.track(voice).placed_as_heard);
+    CHECK(opened.track(keys).placed_as_heard);
+}

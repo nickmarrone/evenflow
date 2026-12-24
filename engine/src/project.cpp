@@ -347,6 +347,15 @@ void Project::set_track_delay(TrackId track, TrackDelay delay)
     find_track(tracks_, track).delay = delay;
 }
 
+void Project::set_placed_as_heard(TrackId track, bool as_heard)
+{
+    Track& target = find_track(tracks_, track);
+    if (target.kind != TrackKind::audio && target.kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only Audio and MIDI Tracks are recorded");
+    }
+    target.placed_as_heard = as_heard;
+}
+
 void Project::set_input_monitor(TrackId track, InputMonitor monitor)
 {
     with_input(tracks_, track).audio_input.monitor = monitor;
@@ -835,7 +844,8 @@ TrackId Project::add_track(TrackKind kind, std::string name)
                          .sends = {},
                          .audio_output = {},
                          .audio_input = {},
-                         .delay = {}});
+                         .delay = {},
+                         .placed_as_heard = false});
     make_whole();
     return id;
 }
@@ -5249,7 +5259,7 @@ Track head_of(const Track& track)
 {
     const auto& [id, kind, group, name, colour, slots, timeline, takes, mixer, devices, midi_output,
                  midi_input, modulators, sends, audio_output, audio_input, delay,
-                 perform_controls] = track;
+                 placed_as_heard, perform_controls] = track;
     (void)slots;
     (void)timeline;
     (void)takes;
@@ -5270,6 +5280,7 @@ Track head_of(const Track& track)
                  .audio_output = audio_output,
                  .audio_input = audio_input,
                  .delay = delay,
+                 .placed_as_heard = placed_as_heard,
                  .perform_controls = perform_controls};
 }
 
