@@ -85,6 +85,11 @@ void LevelControls::work(engine::TrackId track, const Uses& uses)
             soloed();
         }
     };
+    arm.onClick = [&inputs = uses.inputs, track, say, changed = uses.soloed] {
+        say(inputs.click(track, juce::ModifierKeys::currentModifiers.isCommandDown()));
+        changed();
+    };
+    input_level.on_clear_clip = [&inputs = uses.inputs, track] { inputs.clear_clip(track); };
     meter.on_clear_clip = [&model, position] {
         if (const auto at = position()) {
             model.reset_clip(*at);
@@ -104,6 +109,8 @@ void LevelControls::add_to(juce::Component& home)
     home.addAndMakeVisible(meter); // over the empty side of the fader or of its number
     home.addAndMakeVisible(mute);
     home.addAndMakeVisible(solo);
+    home.addChildComponent(arm);
+    home.addChildComponent(input_level);
     home.addChildComponent(volume_modulation.tag);
     home.addChildComponent(mute_tag);
     home.addChildComponent(volume_modulation.map);
@@ -124,20 +131,25 @@ void LevelControls::name(const juce::String& track)
     volume.setTitle(track + " volume");
     mute.setTitle(track + " mute");
     solo.setTitle(track + " solo");
+    arm.setTitle(track + " arm");
+    input_level.setTitle(track + " input level");
     volume_modulation.map.setTitle("Map " + track + " volume");
     map_mute.setTitle("Map " + track + " mute");
 }
 
 bool LevelControls::show(const MixerModel::StripView& view, const MeterModel::View& level,
-                         bool mapping)
+                         const InputModel::View& input, bool mapping)
 {
+    arm.setVisible(input.arm != InputModel::Arm::none);
+    arm.show(input.arm);
+    const bool came = input_level.show(input);
     meter.show(level);
     const bool moved = show_volume(view.volume_db, view.volume_modulation, mapping);
     show_solo(view);
     map_mute.offer(mapping);
     const ControlModulation& muting = view.mute_modulation;
     const bool tagged = show_mute(muting, muting.now ? *muting.now >= 0.5 : view.mute);
-    return moved || tagged;
+    return moved || tagged || came;
 }
 
 bool LevelControls::show_volume(double volume_db, const ControlModulation& modulation,
@@ -196,8 +208,16 @@ void LevelControls::place_level(juce::Rectangle<int> area)
     }
 }
 
-void LevelControls::place_buttons(juce::Rectangle<int> mute_area, juce::Rectangle<int> solo_area)
+void LevelControls::place_buttons(juce::Rectangle<int> mute_area, juce::Rectangle<int> solo_area,
+                                  juce::Rectangle<int> arm_area, juce::Rectangle<int> input_area)
 {
+    arm.setBounds(arm_area);
+    input_level.setBounds(!input_area.isEmpty()
+                              ? input_area
+                              : meter.getBounds()
+                                    .translated(-InputLevel::width - 4, 0)
+                                    .withWidth(InputLevel::width)
+                                    .withTrimmedTop(14));
     map_mute.setBounds(mute_area);
     if (mute_tag.isVisible()) {
         mute_tag.setBounds(mute_area.removeFromRight(mute_tag.wanted_width()));

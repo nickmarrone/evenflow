@@ -59,6 +59,7 @@ says "None:" and why.
 | `Clips and Time` in the menu *Edit*; `Crop`, `Ctrl+Shift+X`; `Insert Time`, `Ctrl+I`; `Remove Time`, `Ctrl+Shift+I` | Clips are cropped, and time inserted and removed, from the Edit menu |
 | `Crossfade` in *Edit > Clips and Time* | Fades are dragged at a clip's corners or typed, and clips that touch crossfaded |
 | `Reverse` in *Edit > Clips and Time* | A clip is reversed from the menu, and in its tab |
+| `Dismiss Dropout Marks` in *Edit > Clips and Time* | The mark of a dropout says how long it was, and is dismissed |
 | `Consolidate` in *Edit > Clips and Time*, `Ctrl+M` | Pieces of a clip become one with Ctrl+M, and are there again after Undo |
 | `Take the Tempo from This Clip` in *Edit > Clips and Time* | The tempo is taken from a clip, by the menu |
 | `Cut`, `Ctrl+X`; `Split`, `Ctrl+K` | Clips are cut, copied, pasted, duplicated, split and deleted |
@@ -98,7 +99,8 @@ says "None:" and why.
 
 | Control | Test |
 | --- | --- |
-| `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards |
+| `Record`; `All back to Timeline` in the status bar | What is launched while Record is on is on the Timeline afterwards; Inputs are armed and recorded, and their clips grow in the Timeline |
+| `Record settings`, the arrow beside it | Inputs are armed and recorded, and their clips grow in the Timeline |
 | `Play`, `Stop`, `Position` | Play and Stop move the position |
 | `Stop all sound` | Stop all sound stops everything and switches Freeze off |
 | `Tempo`: typed, stepped, dragged | The tempo is typed, stepped and dragged |
@@ -112,6 +114,12 @@ says "None:" and why.
 | `Lock` | Lock holds back edits, says so, and lets playing go on |
 | `Patch view`, `Cables of the selected Source`, `Cables of all Sources` (`All`), `Cable opacity` | Patch view shows the cables of one Source or of all |
 | `Position`, typed after a double-click or with Return | A click on the ruler and a typed position go there |
+
+## The menu of Record (`record_panel`)
+
+| Control | Test |
+| --- | --- |
+| `Record settings`, the panel: `Add notes`, `Disarm all`; Esc, or a click elsewhere | Inputs are armed and recorded, and their clips grow in the Timeline |
 
 ## The Grid (`grid_view`)
 
@@ -190,6 +198,13 @@ says "None:" and why.
 | `S`, `M` and the volume in a strip | Mute and Solo work from the strips; A strip's volume and pan are typed, dragged and reset |
 | The same in a row of the Timeline | The switch and Ctrl+T show the Timeline or the Grid, and nothing else changes; Rows select, rename, fold and mix, and are made higher |
 | `Map volume`, `Map mute` (`Map <track> volume`) | An LFO is mapped to the mixer, and the mappings are set |
+
+## Arm, and what comes in (`arm_button`)
+
+| Control | Test |
+| --- | --- |
+| `Arm` (`<track> arm`) in a strip and in a row; with Ctrl | Inputs are armed and recorded, and their clips grow in the Timeline; Record says when the performance is all it takes, and Ctrl-click arms one track alone |
+| The level of the input (`<track> input level`) | Inputs are armed and recorded, and their clips grow in the Timeline |
 
 ## The Timeline (`timeline_view`)
 
@@ -479,6 +494,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Problems`, `Worst problem` | The list of problems opens when asked, and each is dismissed |
+| `Disk` | The room on the disk is told while a track is armed |
 | `Clock out`, `Dropouts`, `CPU load` (`CPU`), `Saved`, `Audio`, `Settings...` | The status bar says how the app does |
 | `Message` | Missing files are searched for in a folder |
 

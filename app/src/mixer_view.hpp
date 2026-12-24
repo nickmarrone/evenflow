@@ -10,6 +10,7 @@
 #include <evenflow/app/window_frame.hpp>
 #include <evenflow/app/grid_columns.hpp>
 #include <evenflow/app/grid_model.hpp>
+#include <evenflow/app/input_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/strip_layout.hpp>
@@ -69,7 +70,7 @@ public:
     // The least height of the strips: level, Mute and Solo.
     static constexpr int min_height = strip_least_height;
 
-    MixerView(MixerModel& model, GridModel& grid, ModulationModel& modulation,
+    MixerView(MixerModel& model, InputModel& inputs, GridModel& grid, ModulationModel& modulation,
               SharedScroll& scroll);
     ~MixerView() override;
 
@@ -136,6 +137,7 @@ private:
         bool shows_inputs = false;
         bool is_return = false;
         bool is_group = false;
+        [[nodiscard]] bool can_arm() const { return !is_group && !is_return; }
         ValueSlider pan;
         // The pan as modulation moves it, and the button that covers it while a
         // modulation Source is picked.
@@ -203,6 +205,7 @@ private:
     void say(const std::string& refusal) const;
 
     MixerModel& model_;
+    InputModel& inputs_;
     GridModel& grid_;
     ModulationModel& modulation_;
     SharedScroll& shared_;

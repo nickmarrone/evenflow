@@ -16,6 +16,7 @@ struct TimelineClipPicture {
     const TimelineModel::ClipView& clip;
     engine::Colour colour{};     // its own, or its track's
     std::vector<float> rounds{}; // where its loop comes round
+    std::vector<float> gaps{};   // where the device lost some of its sound
     bool large = false;          // in Perform
     double per_tick = 0.0;       // so many points, for its fades
 };
@@ -27,5 +28,8 @@ struct TimelineClipPicture {
 void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
                          juce::Rectangle<float> seen, const TimelineClipPicture& picture,
                          const std::function<void(juce::Rectangle<float>)>& contents);
+
+// The mark of what the device lost (UI-146), which stands on `foot`.
+void paint_gap(juce::Graphics& g, juce::Point<float> foot);
 
 } // namespace evenflow::app::parts

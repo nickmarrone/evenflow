@@ -28,6 +28,7 @@
 #include "settings_pages.hpp"
 #include "shared_scroll.hpp"
 #include "problem_list.hpp"
+#include "record_panel.hpp"
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
@@ -138,11 +139,12 @@ public:
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
           detail_(open.grid, chain_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
-          mixer_(open.mixer, open.grid, open.modulation, scroll_),
-          timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.modulation,
+          mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
+          timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
+                    open.recorder, open.modulation,
                     open.lanes, open.tempo, [&audio] { return audio.settings().cv_outputs(); }),
           status_(models.engine, session_, status),
-          problems_(status),
+          problems_(status), record_panel_(session_),
           media_(models.relink, [this](const std::string& message) { grid_.show_message(message); },
                  [this] { repaint(); })
     {
@@ -174,6 +176,17 @@ public:
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
         addChildComponent(find_);
+        addChildComponent(record_panel_); // under Record
+        transport_bar_.on_record_menu = [this] {
+            if (record_panel_.isVisible()) {
+                record_panel_.close();
+                return;
+            }
+            place_record_panel();
+            record_panel_.open();
+            transport_bar_.show_record_menu(true);
+        };
+        record_panel_.on_closed = [this] { transport_bar_.show_record_menu(false); };
         status_.on_settings = show_settings;
         status_.show_audio(audio_.runs_on());
         audio.on_status_changed = [this] { status_.show_audio(audio_.runs_on()); };
@@ -728,6 +741,8 @@ public:
             status_.show_message(result.message);
         }
     }
+    [[nodiscard]] bool has_dropout_marks() const { return timeline_editor_.can_dismiss_gaps(); }
+    void dismiss_dropout_marks() { grid_.show_message(timeline_editor_.dismiss_gaps()); }
     void take_tempo() { grid_.show_message(timeline_editor_.take_tempo()); }
 
     [[nodiscard]] bool can_copy()
@@ -887,6 +902,13 @@ public:
         }
     }
 
+    void place_record_panel()
+    {
+        const auto under = getLocalArea(&transport_bar_, transport_bar_.record_bounds());
+        record_panel_.setBounds(under.getX(), under.getBottom() + 4, RecordPanel::width,
+                                RecordPanel::height);
+    }
+
     // Under the transport bar, in the middle.
     void place_find()
     {
@@ -1033,6 +1055,7 @@ private:
     TimelineView timeline_;
     StatusBar status_;
     ProblemList problems_;
+    RecordPanel record_panel_;
     FindPanel find_;
     MediaLinkActions media_;
 };
@@ -1067,6 +1090,7 @@ enum CommandId : juce::CommandID {
     split_command,
     crossfade_command,
     reverse_command,
+    dismiss_gaps_command,
     consolidate_command,
     take_tempo_command,
     crop_command,
@@ -1138,6 +1162,7 @@ public:
             timeline.addCommandItem(&commands_, split_command);
             timeline.addCommandItem(&commands_, crossfade_command);
             timeline.addCommandItem(&commands_, reverse_command);
+            timeline.addCommandItem(&commands_, dismiss_gaps_command);
             timeline.addCommandItem(&commands_, consolidate_command);
             timeline.addCommandItem(&commands_, take_tempo_command);
             timeline.addCommandItem(&commands_, crop_command);
@@ -1513,6 +1538,7 @@ public:
                            nudge_back_command, nudge_forward_command,
                            cut_command, copy_command, paste_command, duplicate_command,
                            split_command, crossfade_command, reverse_command,
+                           dismiss_gaps_command,
                            consolidate_command, take_tempo_command, crop_command, insert_time_command,
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
@@ -1795,6 +1821,13 @@ public:
                          "Edit", 0);
             info.setActive(main_view() != nullptr && main_view()->clips_selected());
             break;
+        case dismiss_gaps_command:
+            info.setInfo("Dismiss Dropout Marks",
+                         "Takes the marks from the selected clips that say where the audio device "
+                         "lost some of a recording",
+                         "Edit", 0);
+            info.setActive(main_view() != nullptr && main_view()->has_dropout_marks());
+            break;
         case consolidate_command:
             info.setInfo("Consolidate",
                          "Makes one clip that sounds the same of the selected clips of each "
@@ -2022,6 +2055,11 @@ public:
         case reverse_command:
             if (main_view() != nullptr) {
                 main_view()->reverse_clips();
+            }
+            return true;
+        case dismiss_gaps_command:
+            if (main_view() != nullptr) {
+                main_view()->dismiss_dropout_marks();
             }
             return true;
         case consolidate_command:

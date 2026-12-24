@@ -358,7 +358,7 @@ public:
             }
             Head& head = *heads.emplace_back(std::make_unique<Head>(row.track));
             head.level.work(row.track,
-                            {owner_.mixer_, owner_.modulation_,
+                            {owner_.mixer_, owner_.inputs_, owner_.modulation_,
                              [this](const std::string& message) {
                                  if (owner_.on_message) {
                                      owner_.on_message(message);
@@ -404,7 +404,7 @@ public:
                 repaint(bounds_of(n));
             }
             tagged |= head.level.show(owner_.mixer_.strip(*at), owner_.mixer_.track_meter(*at),
-                                      mapping);
+                                      owner_.inputs_.view(head.track), mapping);
             auto volts = owner_.model_.voltages(*at, outputs);
             if (volts != head.volts) {
                 tagged |= volts.empty() != head.volts.empty();
@@ -436,9 +436,12 @@ public:
             const juce::Rectangle<int> mute(x + fader + 8, row.getCentreY() - tall / 2, button,
                                             tall);
             const auto solo = mute.translated(button + 4, 0);
-            level.place_buttons(mute, solo);
-            all_[n]->back.setBounds(solo.getRight() + 6, solo.getY(),
-                                    getWidth() - solo.getRight() - 10, tall);
+            const auto arm = solo.translated(button + 4, 0).withWidth(tall);
+            const juce::Rectangle<int> input(arm.getRight() + 4, arm.getCentreY() - 9,
+                                             InputLevel::width, 18);
+            level.place_buttons(mute, solo, arm, input);
+            const int back = input.getRight() + 6;
+            all_[n]->back.setBounds(back, solo.getY(), getWidth() - back - 4, tall);
             all_[n]->lanes.setVisible(!large); // Perform has none (UI-131)
             place_lanes_button(n);
         }
@@ -672,6 +675,7 @@ public:
     void repaint_changed()
     {
         auto now = in_sight();
+        repaint_growing();
         const std::size_t edits = owner_.model_.edits();
         auto selected = std::pair{owner_.edits_.clips(), owner_.edits_.time()};
         if (selected != selected_) {
@@ -735,6 +739,9 @@ public:
                 paint_member(g, row, n);
             }
         }
+        for (const RecordModel::Growing& one : growing_) {
+            paint_growing(g, one);
+        }
         for (const TimelineEditor::Ghost& ghost : ghosts) {
             paint_ghost(g, ghost);
         }
@@ -784,6 +791,9 @@ public:
                 if (clip.with_grid) {
                     says.add("waits, as its track is with the Grid");
                 }
+                for (const TimelineModel::ClipView::Gap& lost : clip.gaps) {
+                    says.add(gap_text(lost));
+                }
                 says.add("at " + text_of(clip.start, owner_.now_.song));
                 const auto lasts = [&](double ticks) {
                     return utf8(clip_region::format_length(static_cast<Tick>(std::llround(ticks)),
@@ -815,6 +825,21 @@ public:
                                  .colour = parts::to_juce(clip.colour.value_or(row.colour)),
                                  .selected = owner_.edits_.is_selected(clip.id),
                                  .on = clip.plays});
+            }
+        }
+        for (const RecordModel::Growing& one : growing_) {
+            if (const auto row = row_of(one.track)) {
+                juce::StringArray says{one.midi ? "notes" : "audio", "records", length_of(one)};
+                for (const Tick lost : one.gaps) {
+                    says.add("a dropout at " + text_of(lost, owner_.now_.song));
+                }
+                parts.push_back({.role = "clip",
+                                 .name = owner_.rows_[*row].name + ", recording",
+                                 .value = says.joinIntoString(", "),
+                                 .bounds = bounds_of(one, *row)
+                                               .getSmallestIntegerContainer()
+                                               .getIntersection(getLocalBounds()),
+                                 .on = true});
             }
         }
         if (const auto time = time_bounds()) {
@@ -1615,9 +1640,137 @@ private:
                 last = x;
             }
         }
+        for (const TimelineModel::ClipView::Gap& lost : clip.gaps) {
+            picture.gaps.push_back(static_cast<float>(sight.x_of(static_cast<double>(lost.at))));
+        }
         parts::paint_timeline_clip(
             g, area, getLocalBounds().toFloat(), picture,
             [&](juce::Rectangle<float> inside) { paint_contents(g, inside, clip, slid); });
+    }
+
+    // ---- What is recorded (UI-144) -------------------------------------------------------
+
+    void repaint_growing()
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (now - growing_at_ < 60.0) {
+            return;
+        }
+        growing_at_ = now;
+        std::vector<RecordModel::Growing> grown = owner_.recorder_.growing();
+        if (grown.empty() && growing_.empty()) {
+            return;
+        }
+        const auto tell = [this](const std::vector<RecordModel::Growing>& all) {
+            for (const RecordModel::Growing& one : all) {
+                if (const auto row = row_of(one.track)) {
+                    repaint(bounds_of(one, *row).getSmallestIntegerContainer().expanded(2));
+                }
+            }
+        };
+        tell(growing_);
+        growing_ = std::move(grown);
+        tell(growing_);
+    }
+
+    [[nodiscard]] juce::Rectangle<float> bounds_of(const RecordModel::Growing& one,
+                                                   std::size_t row) const
+    {
+        return span_of(one.from, one.until, bounds_of_row(row).reduced(0, 2));
+    }
+
+    [[nodiscard]] juce::String length_of(const RecordModel::Growing& one) const
+    {
+        const Tick bars = (one.until - one.from) / owner_.now_.signature.ticks_per_bar();
+        return bars == 1 ? juce::String("1 bar") : juce::String(bars) + " bars";
+    }
+
+    void paint_growing(juce::Graphics& g, const RecordModel::Growing& one) const
+    {
+        const auto row = row_of(one.track);
+        if (!row) {
+            return;
+        }
+        const auto area = bounds_of(one, *row);
+        const auto shown = area.getIntersection(g.getClipBounds().toFloat());
+        if (shown.isEmpty()) {
+            return;
+        }
+        const layout::Sight& sight = owner_.look_.sight;
+        if (!one.adds) { // else the clip it goes into can be seen under it
+            g.setColour(parts::to_juce(look::ground));
+            g.fillRect(area);
+        }
+        const float band = std::min(owner_.large() ? 28.0F : 17.0F, area.getHeight());
+        g.setColour(parts::to_juce(owner_.rows_[*row].colour));
+        const auto inside = area.withTrimmedTop(band).reduced(1.0F, 3.0F);
+        if (inside.getHeight() >= 6.0F) {
+            juce::RectangleList<float> marks;
+            if (one.midi) {
+                const auto range = std::ranges::minmax_element(one.notes, {},
+                                                               &engine::MidiNote::pitch);
+                const float thick = std::min(3.0F, inside.getHeight() / 6.0F);
+                for (const engine::MidiNote& note : one.notes) {
+                    const int span = range.max->pitch - range.min->pitch;
+                    const float high =
+                        span == 0 ? 0.5F
+                                  : static_cast<float>(note.pitch - range.min->pitch)
+                                        / static_cast<float>(span);
+                    const auto x = static_cast<float>(
+                        sight.x_of(static_cast<double>(one.from + note.start)));
+                    const auto end = static_cast<float>(
+                        sight.x_of(static_cast<double>(one.from + note.start + note.length)));
+                    marks.addWithoutMerging(
+                        {x + 1.0F, inside.getY() + (1.0F - high) * (inside.getHeight() - thick),
+                         std::max(end - x - 1.0F, 1.0F), thick});
+                }
+            } else {
+                const auto wide = shown.getSmallestIntegerContainer();
+                const auto peaks = one.peaks(sight.tick_at(wide.getX()), sight.ticks_in(1.0),
+                                             static_cast<std::size_t>(wide.getWidth()));
+                const float half = inside.getHeight() / 2.0F;
+                for (std::size_t n = 0; n < peaks.size(); ++n) {
+                    const float up = std::max(std::clamp(peaks[n].max, 0.0F, 1.0F) * half, 0.5F);
+                    const float down = std::max(std::clamp(-peaks[n].min, 0.0F, 1.0F) * half, 0.5F);
+                    marks.addWithoutMerging({static_cast<float>(wide.getX()) + static_cast<float>(n),
+                                             inside.getCentreY() - up, 1.0F, up + down});
+                }
+            }
+            const juce::Graphics::ScopedSaveState saved(g);
+            g.reduceClipRegion(inside.getSmallestIntegerContainer());
+            g.fillRectList(marks);
+        }
+        const auto head = area.withHeight(band);
+        g.setColour(parts::to_juce(look::stop_all));
+        g.fillRect(head);
+        g.setColour(parts::to_juce(look::ink));
+        g.drawRect(area, 1.5F);
+        for (const Tick lost : one.gaps) {
+            parts::paint_gap(g, {static_cast<float>(sight.x_of(static_cast<double>(lost))),
+                                 area.getBottom()});
+        }
+        const float size = band > 20.0F ? 13.0F : 9.0F;
+        // In the part that is in sight.
+        const float left = std::max(area.getX(), 0.0F) + 6.0F;
+        if (area.getRight() - left < size + 4.0F) {
+            return;
+        }
+        g.setColour(parts::to_juce(look::ink));
+        g.fillEllipse(left, head.getCentreY() - size / 2.0F, size, size);
+        g.setFont(parts::font(band > 20.0F ? 20.0F : look::usual_text, parts::Weight::bold));
+        const auto words = head.withLeft(left + size + 4.0F);
+        const juce::String length = length_of(one);
+        if (juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), length)
+            <= words.getWidth()) {
+            g.drawText(length, words, juce::Justification::centredLeft, false);
+        }
+    }
+
+    [[nodiscard]] juce::String gap_text(const TimelineModel::ClipView::Gap& lost) const
+    {
+        return "a dropout at " + text_of(lost.at, owner_.now_.song)
+               + (lost.milliseconds >= 0.1 ? ", " + juce::String(lost.milliseconds, 1) + " ms"
+                                          : juce::String());
     }
 
     // `slid` later than the clip has them now.
@@ -1683,6 +1836,8 @@ private:
 
     TimelineView& owner_;
     std::vector<SeenRow> seen_;
+    std::vector<RecordModel::Growing> growing_;
+    double growing_at_ = 0.0; // when that was, in milliseconds
     std::size_t edits_ = 0;
     std::pair<std::vector<engine::ClipId>, std::optional<TimelineEditor::TimeSelection>> selected_;
     Hold hold_ = Hold::none;
@@ -1714,9 +1869,9 @@ public:
 // ---- The view ----------------------------------------------------------------------------
 
 TimelineView::TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                           ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
+                           InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
                            std::function<std::vector<engine::CvOutput>()> cv_outputs)
-    : model_(model), edits_(edits), grid_(grid), mixer_(mixer), modulation_(modulation),
+    : model_(model), edits_(edits), grid_(grid), mixer_(mixer), inputs_(inputs), recorder_(recorder), modulation_(modulation),
       lanes_model_(lanes), cv_outputs_(std::move(cv_outputs)), now_(model.now()), selections_(grid.selections()),
       ruler_(std::make_unique<Ruler>(*this)), heads_(std::make_unique<Heads>(*this)),
       clips_(std::make_unique<Clips>(*this)), line_(std::make_unique<PositionLine>()),

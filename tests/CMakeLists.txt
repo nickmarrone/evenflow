@@ -386,6 +386,7 @@ if(EVENFLOW_WITH_JACK)
         ui/timeline_keys_test.cpp
         ui/lanes_test.cpp
     ui/record_test.cpp
+    ui/recording_test.cpp
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp

@@ -11,7 +11,9 @@
 
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/lanes_model.hpp>
+#include <evenflow/app/input_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
+#include <evenflow/app/record_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/timeline_editor.hpp>
 #include <evenflow/app/timeline_layout.hpp>
@@ -72,7 +74,7 @@ class TimelineView final : public juce::Component,
                            private juce::ScrollBar::Listener {
 public:
     TimelineView(TimelineModel& model, TimelineEditor& edits, GridModel& grid, MixerModel& mixer,
-                 ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
+                 InputModel& inputs, RecordModel& recorder, ModulationModel& modulation, LanesModel& lanes, TempoModel& tempo,
                  std::function<std::vector<engine::CvOutput>()> cv_outputs);
     ~TimelineView() override;
 
@@ -176,6 +178,8 @@ private:
     TimelineEditor& edits_;
     GridModel& grid_;
     MixerModel& mixer_;
+    InputModel& inputs_;
+    RecordModel& recorder_;
     ModulationModel& modulation_;
     LanesModel& lanes_model_;
     std::function<std::vector<engine::CvOutput>()> cv_outputs_;

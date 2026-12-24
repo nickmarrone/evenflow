@@ -79,6 +79,17 @@ void paint_fades(juce::Graphics& g, juce::Rectangle<float> area, const TimelineC
 
 } // namespace
 
+void paint_gap(juce::Graphics& g, juce::Point<float> foot)
+{
+    juce::Path sign;
+    sign.addTriangle(foot.translated(-5.5F, -1.0F), foot.translated(5.5F, -1.0F),
+                     foot.translated(0.0F, -11.0F));
+    g.setColour(to_juce(look::ground));
+    g.strokePath(sign, juce::PathStrokeType(2.0F));
+    g.setColour(to_juce(look::warning));
+    g.fillPath(sign);
+}
+
 void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
                          juce::Rectangle<float> seen, const TimelineClipPicture& picture,
                          const std::function<void(juce::Rectangle<float>)>& contents)
@@ -122,6 +133,10 @@ void paint_timeline_clip(juce::Graphics& g, juce::Rectangle<float> area,
         const float foot = area.getBottom() - 1.0F;
         sign.addTriangle(x - 4.0F, foot, x + 4.0F, foot, x, foot - 6.0F);
         g.fillPath(sign);
+    }
+
+    for (const float x : picture.gaps) {
+        paint_gap(g, {x, area.getBottom()});
     }
 
     // The name, and before it what the clip does.

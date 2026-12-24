@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "arm_button.hpp"
 #include "meter_bar.hpp"
 #include "modulated_control.hpp"
 #include "value_slider.hpp"
@@ -36,12 +37,15 @@ struct LevelControls {
     WithControlMenu<juce::TextButton> mute{"M"};
     SoloButton solo;
     MeterBar meter;
+    ArmButton arm;          // of a track that can be armed (UI-140)
+    InputLevel input_level; // what comes in there (UI-141)
     ModulatedControl volume_modulation{"Map volume"};
     MapButton map_mute{"Map mute"};
     SourceTag mute_tag;
 
     struct Uses {
         MixerModel& model;
+        InputModel& inputs;
         ModulationModel& modulation;
         std::function<void(const std::string&)> told; // why nothing happened, or nothing
         std::function<void()> soloed;                 // the others' buttons change too
@@ -56,12 +60,15 @@ struct LevelControls {
     void name(const juce::String& track);
     // Shows the track's state. True when a tag came, went or has another width, so that
     // these have to be laid out again.
-    bool show(const MixerModel::StripView& view, const MeterModel::View& level, bool mapping);
+    bool show(const MixerModel::StripView& view, const MeterModel::View& level,
+              const InputModel::View& input, bool mapping);
     // The same of its volume alone, as Main's.
     bool show_volume(double volume_db, const ControlModulation& modulation, bool mapping);
     // The number over the fader and the meter that `area` has room for beside them.
     void place_level(juce::Rectangle<int> area);
-    void place_buttons(juce::Rectangle<int> mute_area, juce::Rectangle<int> solo_area);
+    // With the level of the input at `input_area`, or in a strip beside the meter.
+    void place_buttons(juce::Rectangle<int> mute_area, juce::Rectangle<int> solo_area,
+                       juce::Rectangle<int> arm_area, juce::Rectangle<int> input_area = {});
 
 private:
     bool show_mute(const ControlModulation& modulation, bool muted);

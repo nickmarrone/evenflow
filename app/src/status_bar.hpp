@@ -79,6 +79,7 @@ private:
     juce::Label message_;
     juce::TextButton action_;
     std::function<bool()> action_offered_;
+    Figure disk_{"Disk", "Disk", "How long there is room for what the armed tracks take in"};
     Figure clock_{"Clock out", "Clock out", "The MIDI clock sent to the outputs with Sync on"};
     Figure dropouts_{"Dropouts", "Dropouts", "Buffers that missed their deadline"};
     Figure cpu_{"CPU", "CPU load", "CPU load: time used over time available per buffer"};

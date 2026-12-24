@@ -12,11 +12,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | Not built yet: #496 |
 | IO-7 | `engine/hardware_input_test.cpp` |
-| IO-8 | `engine/input_meters_test.cpp`. Not built yet in the window: #483, #498 |
+| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-35 | `engine/live_midi_input_test.cpp` |
 | TRK-36 | `engine/hardware_input_test.cpp` |
-| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`. Not built yet in the window: #483 |
+| TRK-37 | `engine/hardware_input_test.cpp`; `engine/live_midi_input_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | TRK-38 | `engine/hardware_input_test.cpp` |
 | TRK-39 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | LAT-6 | `app/round_trip_test.cpp`, `app/audio_session_test.cpp`, `app/audio_settings_test.cpp`, `app/jack_client_test.cpp`, `ui/settings_window_test.cpp` |
@@ -57,7 +57,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | GRID-79 | Not built yet: #489 |
 | REC-23 | `app/record_notes_test.cpp` |
 | REC-24 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
-| REC-25 | `app/record_notes_test.cpp`. Not built yet: its switch, #483, and the passes of a loop, #487 |
+| REC-25 | `app/record_notes_test.cpp`. Not built yet: the passes of a loop, #487 |
 | MID-43 | Not built yet: #492 |
 | MID-44 | Not built yet: #492 |
 | MID-45 | Not built yet: #492 |
@@ -65,9 +65,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-27 | `app/record_sound_test.cpp` |
 | REC-28 | Not built yet: #484 |
 | REC-29 | `engine/sound_recorder_test.cpp`; the `rtsan` job |
-| REC-30 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
-| REC-31 | `engine/sound_recorder_test.cpp`. Not built yet in the window: #483 |
-| REC-32 | `app/record_sound_test.cpp`. Not built yet: the mark as it is drawn, #483 |
+| REC-30 | `engine/sound_recorder_test.cpp`; what the status bar says by UI-146 |
+| REC-31 | `engine/sound_recorder_test.cpp`; `app/input_model_test.cpp` |
+| REC-32 | `app/record_sound_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | REC-33 | `app/record_sound_test.cpp` |
 | REC-34 | Not built yet: #484 |
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
@@ -191,13 +191,13 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| UI-140 | Not built yet: #483 |
-| UI-141 | Not built yet: #483 |
-| UI-142 | Not built yet: #483 |
-| UI-143 | Not built yet: #483 |
-| UI-144 | Not built yet: #483 |
+| UI-140 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
+| UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
+| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
+| UI-143 | `ui/recording_test.cpp`. Not built yet: Count-in and Punch, #485 |
+| UI-144 | `app/input_model_test.cpp`; `ui/recording_test.cpp`. Not built yet: the Slot, #489 |
 | UI-145 | Not built yet: #493 |
-| UI-146 | Not built yet: #483 |
+| UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-147 | Not built yet: #488 |
 | UI-148 | Not built yet: #488 |
 | UI-149 | Not built yet: #501 |

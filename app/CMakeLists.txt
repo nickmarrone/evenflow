@@ -218,6 +218,7 @@ if(EVENFLOW_WITH_JACK)
         src/modulation_view.cpp
         src/problem_list.cpp
         src/status_bar.cpp
+        src/record_panel.cpp
         src/transport_bar.cpp
         src/typing.cpp
         src/value_slider.cpp
