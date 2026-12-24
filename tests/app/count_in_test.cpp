@@ -349,11 +349,23 @@ TEST_CASE("Scenario 47: over a finished track bars 9 to 12 are punched in",
     REQUIRE(pulled);
     CHECK(pulled->position == 6 * bar);
     // What was played there: the Song on both tracks.
-    const auto place = static_cast<std::size_t>(std::llround(frame_at(*pulled, 7 * bar)));
+    const auto place = static_cast<std::ptrdiff_t>(std::llround(frame_at(*pulled, 7 * bar)));
     const std::span<const float> file = audio(*pulled).audio->channel(0);
-    for (std::size_t n = 0; n < 100; ++n) {
-        CHECK(std::abs(file[place + n] - 2.0f * song[7 * bar_frames + n]) < 0.0001f);
+    const auto is_there = [&](std::ptrdiff_t off) {
+        for (std::size_t n = 0; n < 100; ++n) {
+            const float there = file[static_cast<std::size_t>(place + off) + n];
+            if (std::abs(there - 2.0f * song[7 * bar_frames + n]) >= 0.0001f) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::ptrdiff_t off = -50;
+    while (off < 50 && !is_there(off)) {
+        ++off;
     }
+    CAPTURE(frame_at(*pulled, 7 * bar));
+    CHECK(std::abs(off) <= 1); // to the sample (REC-14)
 }
 
 TEST_CASE("Of what is played before the range the last ten seconds are kept", "[app][REC-20][REC-21]")

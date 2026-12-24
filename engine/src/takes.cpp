@@ -123,15 +123,34 @@ std::vector<TickSpan> same_sound_in(const TimelineClip& a, const TimelineClip& b
     const double near = same_sound * rate_of_file(of_a);
     std::vector<TickSpan> same;
     for (std::size_t n = 0; n + 1 < bends.size(); ++n) {
-        // Both are straight from one to the next, so two places say it.
+        // Both are straight from one to the next, and so is how far they are apart, which two
+        // places within say. At another speed they are together for a part of it at most.
         const auto from = static_cast<double>(bends[n]);
         const double lasts = static_cast<double>(bends[n + 1]) - from;
-        if (std::ranges::all_of(std::initializer_list<double>{0.25, 0.75}, [&](double at) {
-                const double tick = from + at * lasts;
-                return std::abs(in_a.frame_at(tick) - in_b.frame_at(tick)) <= near;
-            })) {
-            append(same, {.from = bends[n], .to = bends[n + 1]});
+        const auto apart = [&](double at) {
+            const double tick = from + at * lasts;
+            return in_a.frame_at(tick) - in_b.frame_at(tick);
+        };
+        const double early = apart(0.25);
+        const double drifts = 2.0 * (apart(0.75) - early); // over all of it
+        const double first = early - 0.25 * drifts;
+        double begins = 0.0;
+        double ends = 1.0;
+        if (std::abs(drifts) < 1.0e-3) {
+            if (std::abs(early) > near) {
+                continue;
+            }
+        } else {
+            const auto [one, other] =
+                std::minmax({(-near - first) / drifts, (near - first) / drifts});
+            begins = std::max(begins, one);
+            ends = std::min(ends, other);
+            if (begins >= ends) {
+                continue;
+            }
         }
+        append(same, {.from = bends[n] + static_cast<Tick>(std::ceil(begins * lasts)),
+                      .to = bends[n] + static_cast<Tick>(std::ceil(ends * lasts))});
     }
     return same;
 }

@@ -301,7 +301,34 @@ TEST_CASE("What the track uses is worked out from what it plays", "[engine][TAKE
     const Spans first = rig.used(take);
     REQUIRE(first.size() == 1);
     CHECK(first.front().from == 0);
-    CHECK(first.front().to == 2 * quarter);
+    // A few milliseconds on, they are one apart.
+    CHECK(first.front().to >= 2 * quarter);
+    CHECK(first.front().to < 2 * quarter + quarter / 100);
+}
+
+TEST_CASE("At another speed the same sound is in use only where it is at the same place",
+          "[engine][TAKE-9]")
+{
+    Takes rig;
+    const ClipId plain = rig.take("A", 0, 2 * bar);
+    // Half as slow again, and with the other a bar in.
+    TimelineClip slower = *rig.project.find_take(plain)->take;
+    AudioClip& audio = *slower.clip.audio();
+    REQUIRE(audio.anchors.size() == 2);
+    audio.anchors[1].tick = audio.anchors[1].tick * 3 / 2;
+    audio.start_tick = bar / 2;
+    audio.end_tick = audio.start_tick + 2 * bar;
+    const ClipId slow = rig.project.add_takes(rig.track, {slower}).front();
+    REQUIRE(rig.project.use_take(slow, 0, 2 * bar));
+    CHECK(rig.used(slow) == Spans{{0, 2 * bar}});
+    const Spans used = rig.used(plain);
+    REQUIRE(used.size() == 1);
+    CHECK(used[0].from < bar);
+    CHECK(used[0].to > bar);
+    // A millisecond apart is three milliseconds from there: they drift by a third.
+    const auto off = static_cast<double>(bar - used[0].from);
+    CHECK(std::abs(off - 0.003 * 2.0 * static_cast<double>(quarter)) < 5.0);
+    CHECK(std::abs(static_cast<double>(used[0].to - bar) - off) <= 2.0);
 }
 
 TEST_CASE("Of notes, those are in use that the track plays at the same time", "[engine][TAKE-9]")
