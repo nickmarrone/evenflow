@@ -27,6 +27,8 @@ env:
   CMAKE_C_COMPILER_LAUNCHER: ccache
   CMAKE_CXX_COMPILER_LAUNCHER: ccache
   CCACHE_COMPILERCHECK: content
+  # Which tests: those of the window at night, and all others for a change.
+  WHICH: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-L' || '-LE' }}
 
 jobs:
   build:
@@ -110,7 +112,9 @@ jobs:
 
       # This part's share: every second, third and so on test.
       - name: Test
-        run: ctest --preset ${{ inputs.preset }} -I ${{ matrix.part }},,${{ strategy.job-total }}
+        run: >
+          ctest --preset ${{ inputs.preset }} "$WHICH" '^ui$'
+          -I ${{ matrix.part }},,${{ strategy.job-total }}
 
       # What the window showed and the app's log, for each test of the window that
       # failed (docs/testing-the-window.md).

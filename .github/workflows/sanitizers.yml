@@ -17,6 +17,11 @@ on:
       - 'tests/ui/controls.md'
   pull_request:
     paths: *code
+  # Every night the tests of the window, which are slow under a sanitizer and then go by
+  # the clock of a busy runner: they hold no pull request up.
+  schedule:
+    - cron: '47 9 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,6 +38,9 @@ env:
   CMAKE_C_COMPILER_LAUNCHER: ccache
   CMAKE_CXX_COMPILER_LAUNCHER: ccache
   CCACHE_COMPILERCHECK: content
+
+  # Which tests: those of the window at night, and all others for a change.
+  WHICH: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-L' || '-LE' }}
 
 jobs:
   # Each builds once and shares the tests out (sanitizer.yml); the slower they are
@@ -97,7 +105,10 @@ jobs:
           clang++ --version
 
       - name: Configure, build and test
-        run: cmake --workflow --preset rtsan
+        run: |
+          cmake --preset rtsan
+          cmake --build --preset rtsan
+          ctest --preset rtsan "$WHICH" '^ui$'
 
       # What the window showed and the app's log, for each test of the window that
       # failed (docs/testing-the-window.md).
