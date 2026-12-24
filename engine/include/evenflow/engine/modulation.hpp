@@ -55,9 +55,23 @@ struct NoteValueSource {
     friend bool operator==(const NoteValueSource&, const NoteValueSource&) = default;
 };
 
-// A Modulation Source: a Modulator, by its id, what a voice puts out, a Macro of a
+// An output of a module (TOOL-4), by its place among them; its first, unless it says another.
+struct ModuleOutput {
+    // Not explicit: a module with one output is known by its id alone.
+    constexpr ModuleOutput(ModulatorId of = {}, std::size_t which = 0) noexcept // NOLINT
+        : module(of), output(which)
+    {
+    }
+
+    ModulatorId module{};
+    std::size_t output = 0; // from 0
+
+    friend bool operator==(const ModuleOutput&, const ModuleOutput&) = default;
+};
+
+// A Modulation Source: an output of a Modulator, what a voice puts out, a Macro of a
 // Stack (MAC-1), whose output is its value, or what every note of a track has.
-using ModulationSource = std::variant<ModulatorId, VoiceSource, MacroId, NoteValueSource>;
+using ModulationSource = std::variant<ModuleOutput, VoiceSource, MacroId, NoteValueSource>;
 
 // Whether the Source puts out 0 to 1, rather than -1 to +1 as every Modulator does.
 [[nodiscard]] constexpr bool is_unipolar(const ModulationSource& source) noexcept

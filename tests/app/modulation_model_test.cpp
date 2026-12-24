@@ -1417,7 +1417,7 @@ TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
     VoiceRig rig;
     const auto target = rig.target(rig.lead);
     REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto lfo = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    const auto lfo = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     CHECK(rig.modulation.view().can_be_per_voice);
     CHECK_FALSE(rig.modulation.view().per_voice);
     rig.modulation.start_mapping(lfo);
@@ -1436,7 +1436,7 @@ TEST_CASE("A Modulator of a MIDI Track is switched to a copy for each voice",
     rig.session.grid().select_track(rig.first);
     const auto drums = rig.target(rig.first);
     REQUIRE(rig.modulation.add_lfo(drums).empty());
-    const auto other = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    const auto other = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     CHECK_FALSE(rig.modulation.view().can_be_per_voice);
     CHECK_FALSE(rig.modulation.set_per_voice(drums, other, true).empty());
 }
@@ -1447,7 +1447,7 @@ TEST_CASE("A per-voice Source says it is per voice on the setting of another per
     VoiceRig rig;
     const auto target = rig.target(rig.lead);
     REQUIRE(rig.modulation.add_lfo(target).empty());
-    const auto lfo = std::get<evenflow::engine::ModulatorId>(*rig.modulation.view().selected);
+    const auto lfo = std::get<evenflow::engine::ModuleOutput>(*rig.modulation.view().selected).module;
     const ModulationSource velocity = rig.modulation.view().notes.at(0).source;
     rig.modulation.start_mapping(velocity);
     REQUIRE(

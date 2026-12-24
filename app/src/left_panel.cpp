@@ -570,9 +570,9 @@ void LeftPanel::show_source_menu(const ModulationModel::SourceItem& source, juce
             self->model_.start_mapping(which);
         }
     });
-    const auto* const id = std::get_if<engine::ModulatorId>(&source.source);
+    const auto* const id = std::get_if<engine::ModuleOutput>(&source.source);
     if (id != nullptr && source.target) {
-        menu.addItem("Remove", [self, target = *source.target, which = *id] {
+        menu.addItem("Remove", [self, target = *source.target, which = id->module] {
             if (self != nullptr) {
                 const std::string said = self->model_.remove_modulator(target, which);
                 if (self != nullptr && self->on_message) {

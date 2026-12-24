@@ -213,6 +213,11 @@ private:
     {
         add(static_cast<std::uint64_t>(id));
     }
+    void add_fields(const ModuleOutput& of)
+    {
+        add_fields(of.module);
+        add(of.output);
+    }
     void add_fields(const VoiceSource& of)
     {
         add(static_cast<std::uint64_t>(of.device)).add(of.voice).add(

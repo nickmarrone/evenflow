@@ -1168,8 +1168,8 @@ void Project::give_tags()
 
 std::string Project::tag_of(const ModulationSource& source) const
 {
-    if (const auto* const id = std::get_if<ModulatorId>(&source)) {
-        const Modulator* const modulator = find_modulator(*id);
+    if (const auto* const id = std::get_if<ModuleOutput>(&source)) {
+        const Modulator* const modulator = find_modulator(id->module);
         return modulator == nullptr
                    ? std::string()
                    : modulator_letter(modulator->kind) + std::to_string(modulator->tag);
@@ -1417,8 +1417,8 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
         return id;
     }
     const auto from_it = [modulator](const ModulationAmount& amount) {
-        const auto* const source = std::get_if<ModulatorId>(&amount.source);
-        return source != nullptr && *source == modulator;
+        const auto* const source = std::get_if<ModuleOutput>(&amount.source);
+        return source != nullptr && source->module == modulator;
     };
     // An Amount is copied with the one whose strength it moves, which may come
     // after it: so until no more are found.
@@ -1531,8 +1531,10 @@ bool Project::has(const ModulationSource& source) const noexcept
         const auto found = std::ranges::find(tracks_, note->track, &Track::id);
         return found != tracks_.end() && found->kind == TrackKind::midi;
     }
-    const auto* const modulator = std::get_if<ModulatorId>(&source);
-    return modulator != nullptr && find_modulator(*modulator) != nullptr;
+    const auto* const output = std::get_if<ModuleOutput>(&source);
+    const Modulator* const modulator =
+        output != nullptr ? find_modulator(output->module) : nullptr;
+    return modulator != nullptr && output->output < output_count(modulator->kind);
 }
 
 bool Project::has(const ModulationDestination& destination) const noexcept
@@ -1790,8 +1792,8 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     // What it does to itself is a setting too.
     const std::vector<std::pair<ModulatorId, ModulatorId>> itself{{modulator, modulator}};
     std::erase_if(amounts_, [&](const ModulationAmount& amount) {
-        const auto* const of = std::get_if<ModulatorId>(&amount.source);
-        return of != nullptr && *of == modulator
+        const auto* const of = std::get_if<ModuleOutput>(&amount.source);
+        return of != nullptr && of->module == modulator
                && copied_destination(amount.destination, {.modulators = itself}).has_value();
     });
     Modulator changed = settings;
@@ -2789,8 +2791,8 @@ void Project::copy_amounts(const RenewedIds& renewed,
         if (const std::optional<AmountId> own = copy_among(copied, original.id)) {
             ModulationAmount amount = original;
             amount.id = *own;
-            if (auto* const modulator = std::get_if<ModulatorId>(&amount.source)) {
-                *modulator = copy_among(renewed.modulators, *modulator).value_or(*modulator);
+            if (auto* const of = std::get_if<ModuleOutput>(&amount.source)) {
+                of->module = copy_among(renewed.modulators, of->module).value_or(of->module);
             } else if (auto* const voice = std::get_if<VoiceSource>(&amount.source)) {
                 voice->device = copy_among(renewed.devices, voice->device).value_or(voice->device);
             } else if (auto* const note = std::get_if<NoteValueSource>(&amount.source)) {

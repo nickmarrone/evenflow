@@ -402,6 +402,11 @@ std::span<const EffectSetting> settings_of_kind<Follower>() noexcept EVENFLOW_RE
     return follower_settings;
 }
 
+std::size_t output_count(const ModulatorKind& /*kind*/) noexcept
+{
+    return 1;
+}
+
 std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noexcept
 {
     if (std::holds_alternative<Envelope>(kind)) {

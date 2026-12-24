@@ -942,8 +942,8 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
       ],)"));
     CHECK_THAT(document,
                ContainsSubstring(R"(  "modulation": [
-    {"id": 3, "source": 2, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": 0.25},
-    {"id": 4, "source": 2, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": -0.125}
+    {"id": 3, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": 0.25},
+    {"id": 4, "source": {"module": 2, "output": 0}, "destination": {"kind": "track_volume", "track": 1}, "mode": "offset", "strength": -0.125}
   ]
 })"));
 
@@ -1100,7 +1100,8 @@ TEST_CASE("A document with a broken LFO or Amount is refused", "[engine][LFO-1][
     refused(R"("waveform": "sine")", R"("waveform": "wobble")");
     refused(R"("kind": "lfo")", R"("kind": "dice")");
     refused(R"({"id": 3, "kind": "lfo")", R"({"id": 1, "kind": "lfo")");
-    refused(R"("source": 3)", R"("source": 99)");
+    refused(R"("module": 3)", R"("module": 99)");
+    refused(R"("module": 3, "output": 0)", R"("module": 3, "output": 1)"); // it has one
     refused(R"("track": 1})", R"("track": 99})");
     refused(R"("kind": "track_volume")", R"("kind": "pitch")");
     refused(R"("mode": "offset")", R"("mode": "sideways")");

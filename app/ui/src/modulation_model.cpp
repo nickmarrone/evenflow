@@ -315,9 +315,9 @@ std::optional<engine::TrackId> track_of_voices(const engine::Project& project,
     if (const auto* const note = std::get_if<engine::NoteValueSource>(&source)) {
         return note->track;
     }
-    const auto* const modulator = std::get_if<engine::ModulatorId>(&source);
-    return modulator != nullptr && project.per_voice(*modulator)
-               ? project.modulator_owner(*modulator).track
+    const auto* const output = std::get_if<engine::ModuleOutput>(&source);
+    return output != nullptr && project.per_voice(output->module)
+               ? project.modulator_owner(output->module).track
                : std::nullopt;
 }
 
@@ -408,7 +408,7 @@ std::string full_name(const engine::Project& project, const engine::ModulationSo
         return project.has(source) ? project.track(note->track).name + ": " + note_name(note->value)
                                    : "?";
     }
-    const auto id = std::get<engine::ModulatorId>(source);
+    const engine::ModulatorId id = std::get<engine::ModuleOutput>(source).module;
     const engine::Modulator* const modulator = project.find_modulator(id);
     if (modulator == nullptr) {
         return {};
@@ -1061,8 +1061,8 @@ std::optional<engine::TrackId>
 ModulationModel::track_owning(const engine::ModulationSource& source) const
 {
     const engine::Project& project = session_.project();
-    if (const auto* const modulator = std::get_if<engine::ModulatorId>(&source)) {
-        return project.modulator_owner(*modulator).track;
+    if (const auto* const output = std::get_if<engine::ModuleOutput>(&source)) {
+        return project.modulator_owner(output->module).track;
     }
     if (const auto* const note = std::get_if<engine::NoteValueSource>(&source)) {
         return note->track;
@@ -1221,9 +1221,9 @@ ModulationModel::View ModulationModel::view() const
     if (!view.selected) {
         return view;
     }
-    if (const auto* const modulator = std::get_if<engine::ModulatorId>(&*view.selected)) {
-        view.can_be_per_voice = project.can_be_per_voice(*modulator);
-        view.per_voice = project.per_voice(*modulator);
+    if (const auto* const modulator = std::get_if<engine::ModuleOutput>(&*view.selected)) {
+        view.can_be_per_voice = project.can_be_per_voice(modulator->module);
+        view.per_voice = project.per_voice(modulator->module);
     }
     for (const engine::ModulationAmount& amount : project.amounts()) {
         if (amount.source != *view.selected) {
@@ -2714,7 +2714,7 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
     const Picked picked = *mapping_;
     mapping_.reset();
     if (!has(picked)) {
-        return std::holds_alternative<engine::ModulatorId>(picked.source) ? lfo_gone
+        return std::holds_alternative<engine::ModuleOutput>(picked.source) ? lfo_gone
                : std::holds_alternative<engine::MacroId>(picked.source)   ? macro_gone
                                                                           : voice_gone;
     }

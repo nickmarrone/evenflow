@@ -171,7 +171,7 @@
     {"id": 13, "kind": "lfo", "waveform": "sine", "rate_hz": 1.5, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0, "level": 1, "bias": 0}
   ],
   "modulation": [
-    {"id": 14, "source": 13, "destination": {"kind": "track_volume", "track": 4}, "mode": "offset", "strength": 0.2},
-    {"id": 15, "source": 13, "destination": {"kind": "track_volume", "track": 7}, "curve": 0.4, "mode": "range", "minimum": -20, "maximum": -3}
+    {"id": 14, "source": {"module": 13, "output": 0}, "destination": {"kind": "track_volume", "track": 4}, "mode": "offset", "strength": 0.2},
+    {"id": 15, "source": {"module": 13, "output": 0}, "destination": {"kind": "track_volume", "track": 7}, "curve": 0.4, "mode": "range", "minimum": -20, "maximum": -3}
   ]
 }

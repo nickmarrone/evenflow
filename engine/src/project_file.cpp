@@ -730,11 +730,12 @@ void add_curve(Value& entry, const Project& project, const AutomationLane& lane)
 // (CV-17), or what every note of a track has (VOX-2).
 void add_source(Value& amount, const ModulationSource& source)
 {
-    if (const auto* const modulator = std::get_if<ModulatorId>(&source)) {
-        amount.add("source", id_value(*modulator));
+    Value& value = amount.add("source", Value::object(true));
+    if (const auto* const output = std::get_if<ModuleOutput>(&source)) {
+        value.add("module", id_value(output->module));
+        value.add("output", Value::number(static_cast<double>(output->output)));
         return;
     }
-    Value& value = amount.add("source", Value::object(true));
     if (const auto* const macro = std::get_if<MacroId>(&source)) {
         value.add("kind", Value::string("macro"));
         value.add("macro", id_value(*macro));
@@ -2649,8 +2650,9 @@ private:
     static ModulationSource read_source(const Value& value)
     {
         const Value& source = member(value, "source");
-        if (source.kind() != Value::Kind::object) {
-            return ModulatorId{whole_number(value, "source")};
+        if (source.find("module") != nullptr) {
+            return ModuleOutput{ModulatorId{whole_number(source, "module")},
+                                static_cast<std::size_t>(whole_number(source, "output"))};
         }
         const std::string kind = text(source, "kind");
         if (kind == "macro") {

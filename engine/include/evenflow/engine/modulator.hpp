@@ -158,6 +158,8 @@ struct Modulator {
 // Modulation".
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
+// How many outputs one of this kind has (TOOL-4).
+[[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 // What its tag starts with (MOD-23): L, E, Q, F, R or C.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
