@@ -85,7 +85,7 @@ What they settle, where the spec leaves it open:
 
 ## Recording, takes and hardware (#477)
 
-For [milestone 4](../spec/m4/09-window.md). The user has not approved these yet. `recording.figcraft` holds them.
+For [milestone 4](../spec/m4/09-window.md). Approved on 2026-12-23. `recording.figcraft` holds them.
 
 | Picture | Shows |
 | --- | --- |
