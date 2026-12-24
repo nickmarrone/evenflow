@@ -44,7 +44,9 @@ constexpr int transient_height = 9;
 constexpr int transient_grab_height = 14;
 // "Transients" in the bar over the waveform, and its Sensitivity beside it.
 constexpr int transients_width = 74;
-constexpr int sensitivity_width = 180;
+constexpr int sensitivity_width = 156;
+// How near to a transient a place that is chosen snaps to it (AUD-59).
+constexpr int snap_reach = 8;
 
 int settings_width(bool midi)
 {
@@ -293,6 +295,15 @@ std::vector<PaintedPart> ClipView::Waveform::painted_parts() const
     return parts;
 }
 
+double ClipView::Waveform::snapped(const juce::MouseEvent& event) const
+{
+    const double position = position_of(event.x);
+    return event.mods.isAltDown() || getWidth() <= 0
+               ? position
+               : owner_.model_.transient_near(owner_.view_.target, position,
+                                              static_cast<double>(snap_reach) / getWidth());
+}
+
 double ClipView::Waveform::position_of(int x) const
 {
     return getWidth() > 0 ? std::clamp(static_cast<double>(x) / getWidth(), 0.0, 1.0) : 0.0;
@@ -352,7 +363,7 @@ void ClipView::Waveform::mouseDown(const juce::MouseEvent& event)
     }
     if (!at) {
         selects_from_ = position_of(event.x);
-        owner_.choose_place(position_of(event.x));
+        owner_.choose_place(snapped(event));
         return;
     }
     owner_.choose_anchor(*at);
@@ -409,7 +420,7 @@ void ClipView::Waveform::mouseDrag(const juce::MouseEvent& event)
         }
         message = owner_.model_.move_anchor(drag_->target, drag_->index, tick, drag_->gesture);
     } else {
-        const double position = position_of(event.x);
+        const double position = snapped(event);
         message = owner_.model_.slide_anchor(
             drag_->target, drag_->index,
             static_cast<std::size_t>(std::llround(position * static_cast<double>(drag_->frames))),
@@ -707,6 +718,44 @@ ClipView::ClipView(ClipModel& model, NoteEditorModel& notes, ClipCurvesModel& cu
                  return model_.set_transient_sensitivity(target, value / 100.0, gesture);
              });
     sensitivity_.set_in_a_row(true);
+    add_button(anchors_on_all_, "Sets an Anchor on each transient, in the part selected or the whole "
+                                "clip; nothing is heard to change");
+    anchors_on_all_.onClick = [this] {
+        done(model_.set_anchors_on_transients(view_.target, part_or_all()));
+    };
+    add_button(quantize_, "Moves the transients to the grid, in the part selected or the whole clip");
+    quantize_.onClick = [this] {
+        done(model_.quantize(view_.target,
+                             static_cast<std::size_t>(quantize_step_.getSelectedId() - 1), strength_,
+                             part_or_all()));
+    };
+    quantize_step_.setTitle("Quantize to");
+    quantize_step_.setTooltip("The steps of the grid that the transients move to");
+    juce::StringArray steps;
+    for (const ClipModel::QuantizeStep& step : ClipModel::quantize_steps()) {
+        steps.add(step.name);
+    }
+    (void)quantize_step_.offer(steps, 1);
+    quantize_step_.setSelectedId(static_cast<int>(ClipModel::usual_quantize_step) + 1,
+                                 juce::dontSendNotification);
+    addChildComponent(quantize_step_);
+    quantize_strength_.setTitle("Quantize strength");
+    quantize_strength_.setTooltip("How far the transients move towards the grid, in percent");
+    quantize_strength_.setEditable(true, true, false);
+    quantize_strength_.setColour(juce::Label::backgroundColourId, parts::to_juce(look::well));
+    const auto show_strength = [this] {
+        quantize_strength_.setText(juce::String(juce::roundToInt(100.0 * strength_)) + " %",
+                                   juce::dontSendNotification);
+    };
+    quantize_strength_.onTextChange = [this, show_strength] {
+        const juce::String typed = quantize_strength_.getText().trim();
+        if (typed.isNotEmpty() && juce::CharacterFunctions::isDigit(typed[0])) {
+            strength_ = std::clamp(typed.getDoubleValue() / 100.0, 0.0, 1.0);
+        }
+        show_strength();
+    };
+    show_strength();
+    addChildComponent(quantize_strength_);
     addChildComponent(waveform_);
     add_button(link_file_, "Choose the file for this clip's missing file; every clip that names it follows");
     link_file_.onClick = [this] {
@@ -875,7 +924,8 @@ void ClipView::refresh()
     }
     for (juce::Component* component :
          std::initializer_list<juce::Component*>{&add_anchor_, &downbeat_, &delete_anchor_,
-                                                 &sensitivity_}) {
+                                                 &sensitivity_, &anchors_on_all_, &quantize_,
+                                                 &quantize_step_, &quantize_strength_}) {
         component->setVisible(audio && !offline);
     }
     editor_.setVisible(shown && view_.midi);
@@ -957,7 +1007,7 @@ void ClipView::refresh()
         waveform_.show(view_);
         show_text(tempo_, view_.source_tempo);
         for (juce::Component* component : std::initializer_list<juce::Component*>{
-                 &tempo_.text, &halve_, &double_, &fit_}) {
+                 &tempo_.text, &halve_, &double_, &fit_, &anchors_on_all_, &quantize_}) {
             component->setEnabled(!view_.anchors.empty());
         }
     }
@@ -1203,7 +1253,14 @@ void ClipView::resized()
     }
     if (!midi) {
         bar = right.removeFromTop(button_height + 4).withTrimmedBottom(4);
-        sensitivity_.setBounds(bar.withTrimmedLeft(transients_width).withWidth(sensitivity_width));
+        bar.removeFromLeft(transients_width);
+        sensitivity_.setBounds(bar.removeFromLeft(sensitivity_width));
+        for (const auto& [control, width] : std::initializer_list<std::pair<juce::Component*, int>>{
+                 {&anchors_on_all_, 94}, {&quantize_, 64}, {&quantize_step_, 68},
+                 {&quantize_strength_, 46}}) {
+            bar.removeFromLeft(gap);
+            control->setBounds(bar.removeFromLeft(width));
+        }
     }
     waveform_.setBounds(right);
 }
@@ -1244,7 +1301,13 @@ void ClipView::paint(juce::Graphics& g)
                        juce::Justification::centredLeft, true);
             g.setFont(parts::font(look::usual_text));
             g.setColour(parts::to_juce(look::muted));
-            g.drawText(juce::String(view_.tempo_from), tempo_from_area(),
+            // Where there is less room, without what it is about: the tempo is what is said.
+            juce::String from(view_.tempo_from);
+            if (parts::width_of(from, g.getCurrentFont())
+                > static_cast<float>(tempo_from_area().getWidth())) {
+                from = from.fromFirstOccurrenceOf(": ", false, false);
+            }
+            g.drawText(from, tempo_from_area(),
                        juce::Justification::centredRight, true);
         }
     }
@@ -1258,7 +1321,7 @@ void ClipView::paint(juce::Graphics& g)
 juce::Rectangle<int> ClipView::tempo_from_area() const
 {
     return sensitivity_.getBounds()
-        .withLeft(sensitivity_.getRight() + gap)
+        .withLeft(quantize_strength_.getRight() + gap)
         .withRight(waveform_.getRight());
 }
 
@@ -1330,6 +1393,13 @@ void ClipView::show_colours()
         menu.addItem(item);
     }
     show_menu(menu, colour_);
+}
+
+ClipModel::Part ClipView::part_or_all() const
+{
+    return part_ && part_of_ == view_.target
+               ? ClipModel::Part{.from = part_->from, .to = part_->to}
+               : ClipModel::Part{};
 }
 
 void ClipView::add_tempo_items(juce::PopupMenu& menu)

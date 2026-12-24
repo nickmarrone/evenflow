@@ -121,6 +121,8 @@ private:
         std::optional<Drag> drag_;
         std::optional<double> selects_from_; // while the mouse selects
         std::vector<ClipModel::View::Transient> transients_;
+        // Where a click is: at a transient near it, unless Alt is held (AUD-59).
+        [[nodiscard]] double snapped(const juce::MouseEvent& event) const;
         template <class Marks>
         [[nodiscard]] std::optional<std::size_t> mark_at(const Marks& marks, int x) const;
         // The one whose mark is within a few pixels of `x`, if any.
@@ -207,6 +209,8 @@ private:
     // Anchor `at` under the pointer, if any.
     // `anchor` and `transient`: those that are there.
     // The commands that find its tempo (AUD-57, AUD-58).
+    // The part selected, or the whole clip.
+    [[nodiscard]] ClipModel::Part part_or_all() const;
     void add_tempo_items(juce::PopupMenu& menu);
     [[nodiscard]] juce::Rectangle<int> tempo_from_area() const;
     void show_wave_menu(double position, std::optional<std::size_t> anchor,
@@ -272,6 +276,12 @@ private:
     juce::TextButton add_anchor_{"Add Anchor here"};
     juce::TextButton downbeat_{"Set downbeat here"};
     juce::TextButton delete_anchor_{"Delete Anchor"};
+    juce::TextButton anchors_on_all_{"Anchors on all"};
+    // How Quantize is set stays so from clip to clip.
+    juce::TextButton quantize_{"Quantize"};
+    ChoiceBox quantize_step_;
+    TypingLabel quantize_strength_;
+    double strength_ = 1.0;
     ControlCell sensitivity_{"Sensitivity", ClipModel::sensitivity_control()};
     Waveform waveform_;
     // For a clip that is offline (AUD-50); in place of the waveform.

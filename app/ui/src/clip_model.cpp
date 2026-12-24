@@ -1373,6 +1373,84 @@ std::string ClipModel::double_source_tempo(const Target& target)
     });
 }
 
+namespace {
+
+engine::Project::Frames frames_of(const engine::AudioClip& clip, ClipModel::Part part)
+{
+    const auto [from, to] = std::minmax(part.from, part.to);
+    const std::size_t frames = clip.audio->frames();
+    return {.first = frame_at(clip, from),
+            .last = to >= 1.0 ? frames : frame_at(clip, to)};
+}
+
+constexpr const char* no_transients = "There are no transients there.";
+
+} // namespace
+
+std::string ClipModel::set_anchors_on_transients(const Target& target, Part part)
+{
+    return edit_anchors(target, "Set Anchors at Transients",
+                        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+                            const auto frames = frames_of(clip, part);
+                            const auto all = engine::transients_of(clip);
+                            if (std::ranges::none_of(all, [&](std::size_t frame) {
+                                    return frame >= frames.first && frame < frames.last;
+                                })) {
+                                return no_transients;
+                            }
+                            (void)session_.project().set_anchors_on_transients(place.id(), frames);
+                            return {};
+                        });
+}
+
+std::span<const ClipModel::QuantizeStep> ClipModel::quantize_steps()
+{
+    constexpr Tick quarter = engine::ticks_per_quarter_note;
+    static constexpr std::array<QuantizeStep, 8> steps{{{"1/4", quarter},
+                                                        {"1/4 triplet", quarter * 2 / 3},
+                                                        {"1/8", quarter / 2},
+                                                        {"1/8 triplet", quarter / 3},
+                                                        {"1/16", quarter / 4},
+                                                        {"1/16 triplet", quarter / 6},
+                                                        {"1/32", quarter / 8},
+                                                        {"1/32 triplet", quarter / 12}}};
+    return steps;
+}
+
+std::string ClipModel::quantize(const Target& target, std::size_t step, double strength, Part part)
+{
+    return edit_anchors(
+        target, "Quantize Clip",
+        [&](const Place& place, const engine::AudioClip& clip) -> std::string {
+            if (step >= quantize_steps().size() || std::isnan(strength)) {
+                return could_not;
+            }
+            strength = std::clamp(strength, 0.0, 1.0);
+            const std::size_t moved = session_.project().quantize_transients(
+                place.id(), quantize_steps()[step].ticks, strength, frames_of(clip, part));
+            return moved == 0 && strength > 0.0 ? no_transients : "";
+        });
+}
+
+double ClipModel::transient_near(const Target& target, double position, double reach) const
+{
+    const std::optional<Place> place = find(target);
+    if (!place || place->audio == nullptr || place->audio->offline()
+        || place->audio->audio->frames() == 0) {
+        return position;
+    }
+    const auto frames = static_cast<double>(place->audio->audio->frames());
+    double near = position;
+    for (const std::size_t frame : engine::transients_of(*place->audio)) {
+        const double at = static_cast<double>(frame) / frames;
+        if (const double off = std::abs(at - position); off <= reach) {
+            reach = off;
+            near = at;
+        }
+    }
+    return near;
+}
+
 std::string ClipModel::find_tempo_again(const Target& target)
 {
     return edit_anchors(target, "Find Tempo Again",

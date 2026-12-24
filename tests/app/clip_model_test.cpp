@@ -1272,3 +1272,31 @@ TEST_CASE("The Clip tab says where a clip's tempo comes from, and finds it again
     CHECK(rig.clips.view().tempo_from == "Tempo: as set");
     CHECK_FALSE(rig.clips.follow_beats(rig.select_midi(), ClipModel::Follow::bars).empty());
 }
+
+TEST_CASE("Hits are pinned and quantized from the Clip tab", "[app][AUD-59][AUD-60][PRJ-30]")
+{
+    Rig rig;
+    const ClipModel::Target target = rig.select_audio();
+    CHECK(rig.clips.set_transient_sensitivity(target, 0.0).empty());
+    CHECK_FALSE(rig.clips.set_anchors_on_transients(target, {}).empty());
+    CHECK_FALSE(rig.clips.quantize(target, 0, 1.0, {}).empty());
+    CHECK(rig.clips.add_transient(target, 0.26).empty()); // a little after the bar's third beat
+    CHECK(rig.clips.transient_near(target, 0.265, 0.01) == Approx(0.26));
+    CHECK(rig.clips.transient_near(target, 0.28, 0.01) == 0.28);
+    // It is not in the other half.
+    CHECK_FALSE(rig.clips.quantize(target, 0, 1.0, {.from = 1.0, .to = 0.5}).empty());
+
+    CHECK(rig.clips.set_anchors_on_transients(target, {}).empty());
+    REQUIRE(rig.audio().anchors.size() == 3);
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+    CHECK(rig.clips.quantize(target, 0, 0.0, {}).empty());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+    CHECK(rig.clips.quantize(target, 0, 0.5, {}).empty());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.51 * bar).margin(400));
+    CHECK(rig.session.undo());
+    CHECK(rig.clips.quantize(target, 0, 1.0, {}).empty());
+    REQUIRE(rig.audio().anchors.size() == 3);
+    CHECK(rig.audio().anchors[1].tick == bar / 2);
+    CHECK(rig.session.undo());
+    CHECK(rig.audio().anchors[1].tick == Approx(0.52 * bar).margin(400));
+}

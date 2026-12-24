@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -284,6 +285,24 @@ public:
     std::string move_transient(const Target& target, std::size_t index, double position,
                                Gesture gesture = {});
     std::string delete_transient(const Target& target, std::size_t index);
+    // Of a clip, or of the part between two places on its waveform, from 0 to 1.
+    struct Part {
+        double from = 0.0;
+        double to = 1.0;
+    };
+    // Sets an Anchor on each transient there, without changing the sound (AUD-59).
+    std::string set_anchors_on_transients(const Target& target, Part part);
+    // Moves the transients there towards the grid (AUD-60): by one of quantize_steps(), and a
+    // strength from 0 to 1.
+    struct QuantizeStep {
+        const char* name;
+        engine::Tick ticks;
+    };
+    [[nodiscard]] static std::span<const QuantizeStep> quantize_steps();
+    static constexpr std::size_t usual_quantize_step = 4; // 1/16
+    std::string quantize(const Target& target, std::size_t step, double strength, Part part);
+    // The transient near `position`, within `reach` of the waveform, or else `position`.
+    [[nodiscard]] double transient_near(const Target& target, double position, double reach) const;
     // A clip keeps at least one Anchor.
     std::string delete_anchor(const Target& target, std::size_t index);
     // Re-stretches the clip to a source tempo, in BPM from 20 to 999: the

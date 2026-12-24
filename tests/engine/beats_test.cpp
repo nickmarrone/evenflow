@@ -9,6 +9,7 @@
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -17,8 +18,10 @@
 #include <filesystem>
 #include <memory>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace evenflow::engine;
@@ -271,4 +274,127 @@ TEST_CASE("A clip follows a drummer, with an Anchor on every bar or beat", "[eng
     const std::vector<Anchor> before = rig.clip().anchors;
     CHECK_FALSE(rig.project.follow_beats(other, Project::Follow::bars));
     CHECK(rig.clip().anchors == before);
+}
+
+namespace {
+
+// How far each transient of the clip is from the nearest step, in ms at 120 BPM.
+std::vector<double> off_the_grid(const AudioClip& clip, Tick step)
+{
+    const AnchorMap map(clip.anchors, 1.0,
+                        frames_per_tick(clip.audio->sample_rate(), clip.source_tempo));
+    std::vector<double> all;
+    for (const std::size_t frame : transients_of(clip)) {
+        const double at = map.tick_at(static_cast<double>(frame)) / static_cast<double>(step);
+        all.push_back(std::abs(at - std::round(at)) * static_cast<double>(step)
+                      / static_cast<double>(ticks_per_quarter_note) * 500.0);
+    }
+    return all;
+}
+
+} // namespace
+
+TEST_CASE("Anchors are set on the transients without changing what is heard", "[engine][AUD-59]")
+{
+    Imports rig;
+    const DrumLoop loop = drum_loops()[1];
+    rig.project.set_tempo(Tempo::from_bpm(loop.bpm));
+    const ClipId id = rig.import(loop).id;
+    const AudioClip before = rig.clip();
+    const auto place = [&](const AudioClip& clip, double tick) {
+        std::size_t hint = 0;
+        return AnchorMap(clip.anchors, 1.0,
+                         frames_per_tick(clip.audio->sample_rate(), clip.source_tempo))
+            .frame_at(tick, hint);
+    };
+    const std::size_t hits = transients_of(before).size();
+    const std::size_t half = before.audio->frames() / 2;
+    const std::size_t came = rig.project.set_anchors_on_transients(id, {.first = 0, .last = half});
+    CHECK(came > 4);
+    CHECK(came < hits);
+    CHECK(std::ranges::count_if(rig.clip().anchors, [half](const Anchor& anchor) {
+              return anchor.sample >= half;
+          }) == 1); // the one at the end
+    // The first is on the Anchor at the start already.
+    CHECK(rig.project.set_anchors_on_transients(id, {}) + came == hits - 1);
+    CHECK(rig.project.set_anchors_on_transients(id, {}) == 0);
+    CHECK(rig.clip().tempo_from == before.tempo_from);
+    const auto end = static_cast<double>(before.region_end_tick());
+    for (double tick = 0.0; tick < end; tick += 10'001.0) {
+        CHECK(std::abs(place(rig.clip(), tick) - place(before, tick)) < 1.0);
+    }
+}
+
+TEST_CASE("Quantize moves the hits to the grid by its strength", "[engine][AUD-60]")
+{
+    Imports rig;
+    const DrumLoop drums = drummer(118.0, 124.0, 16, 30.0);
+    const ClipId id = rig.import(drums).id;
+    REQUIRE(rig.project.follow_beats(id, Project::Follow::bars));
+    constexpr Tick sixteenth = ticks_per_quarter_note / 4;
+    const auto most = [&] { return std::ranges::max(off_the_grid(rig.clip(), sixteenth)); };
+    const double before = most();
+    REQUIRE(before > 15.0);
+    const std::vector<Anchor> anchors = rig.clip().anchors;
+    CHECK(rig.project.quantize_transients(id, sixteenth, 0.0, {}) == 0);
+    CHECK(rig.clip().anchors == anchors);
+
+    const std::size_t hits = transients_of(rig.clip()).size();
+    SECTION("All the way")
+    {
+        CHECK(rig.project.quantize_transients(id, sixteenth, 1.0, {}) + 2 >= hits);
+        CHECK(most() < 5.0);
+        const std::vector<Anchor> there = rig.clip().anchors;
+        CHECK(rig.project.quantize_transients(id, sixteenth, 1.0, {}) + 2 >= hits);
+        CHECK(rig.clip().anchors.size() == there.size()); // nothing is left to do
+    }
+    SECTION("Half of it")
+    {
+        CHECK(rig.project.quantize_transients(id, sixteenth, 0.5, {}) + 2 >= hits);
+        CHECK(most() < 0.55 * before);
+        CHECK(most() > 0.3 * before);
+    }
+    SECTION("Only a part")
+    {
+        const std::size_t frames = rig.clip().audio->frames();
+        const std::vector<double> off = off_the_grid(rig.clip(), sixteenth);
+        CHECK(rig.project.quantize_transients(id, sixteenth, 1.0, {.first = 0, .last = frames / 2})
+              < hits * 6 / 10);
+        const std::vector<double> now = off_the_grid(rig.clip(), sixteenth);
+        CHECK(std::ranges::max(std::span(now).first(now.size() / 3)) < 5.0);
+        CHECK(std::ranges::max(std::span(now).last(now.size() / 3))
+              == Catch::Approx(std::ranges::max(std::span(off).last(off.size() / 3))).margin(1.0));
+    }
+    CHECK_THROWS_AS(rig.project.quantize_transients(id, 0, 1.0, {}), std::invalid_argument);
+    CHECK_THROWS_AS(rig.project.quantize_transients(id, sixteenth, 1.5, {}), std::invalid_argument);
+}
+
+TEST_CASE("Quantize keeps a loop as long as it is, and the nearest of two hits on a step",
+          "[engine][AUD-60]")
+{
+    Imports rig;
+    rig.project.set_tempo(Tempo::from_bpm(120.0));
+    // A bar at 120 BPM with a hit a little late on each beat, and one in front of the third.
+    DrumLoop bar{.name = "bar", .sample_rate = 48'000, .channels = {std::vector<float>(96'000)},
+                 .hits = {}};
+    for (const std::size_t at : {0U, 24'800U, 46'500U, 48'300U, 72'600U, 94'500U}) {
+        for (std::size_t i = 0; i < 1'400; ++i) {
+            bar.channels[0][at + i] +=
+                static_cast<float>(0.7 * std::sin(0.13 * static_cast<double>(i))
+                                   * std::exp(-static_cast<double>(i) / 300.0));
+        }
+    }
+    const ClipId id = rig.import(bar).id;
+    rig.project.set_clip_anchors(id, {{.sample = 0, .tick = 0},
+                                      {.sample = 96'000, .tick = 4 * ticks_per_quarter_note}});
+    REQUIRE(transients_of(rig.clip()).size() == 6);
+    // The last is nearest to the next bar, where it would not be heard: it stays.
+    CHECK(rig.project.quantize_transients(id, ticks_per_quarter_note, 1.0, {}) == 4);
+    const std::vector<Anchor>& anchors = rig.clip().anchors;
+    REQUIRE(anchors.size() == 5);
+    CHECK(rig.clip().region_end_tick() == 4 * ticks_per_quarter_note);
+    for (const auto& [n, at] : {std::pair{1U, 24'800U}, {2U, 48'300U}, {3U, 72'600U}}) {
+        CHECK(std::abs(static_cast<double>(anchors[n].sample) - at) < 100.0);
+        CHECK(anchors[n].tick == static_cast<Tick>(n) * ticks_per_quarter_note);
+    }
 }

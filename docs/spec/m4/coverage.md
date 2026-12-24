@@ -119,8 +119,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | AUD-56 | `engine/beats_test.cpp` |
 | AUD-57 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
 | AUD-58 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
-| AUD-59 | Not built yet: #501 |
-| AUD-60 | Not built yet: #501 |
+| AUD-59 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
+| AUD-60 | `engine/beats_test.cpp`; `app/clip_model_test.cpp`; `ui/clip_view_test.cpp` |
 | AUD-61 | Not built yet: #502 |
 | AUD-62 | Not built yet: #502 |
 | AUD-63 | Not built yet: #502 |
@@ -200,7 +200,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-146 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-147 | `app/takes_model_test.cpp`, `ui/take_rows_test.cpp` |
 | UI-148 | `ui/take_rows_test.cpp` |
-| UI-149 | Not built yet: #501 |
+| UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
 | UI-151 | Not built yet: #505 |
 | UI-152 | Not built yet: #498 |

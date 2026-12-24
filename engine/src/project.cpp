@@ -4424,6 +4424,129 @@ bool Project::find_tempo_again(ClipId id)
     return true;
 }
 
+namespace {
+
+// Two Anchors nearer to each other than that, in seconds, would tell a speed of rounding.
+constexpr double least_between_anchors = 0.01;
+
+// A transient of a clip, with the time at which it is heard.
+struct TimedTransient {
+    std::size_t frame = 0;
+    double tick = 0.0;
+};
+std::vector<TimedTransient> timed_transients(const AudioClip& clip, Project::Frames part)
+{
+    if (!clip.stretch || clip.offline()) {
+        throw std::invalid_argument("Project: only a stretched clip with its file has Anchors");
+    }
+    const AnchorMap map(clip.anchors, 1.0,
+                        frames_per_tick(clip.audio->sample_rate(), clip.source_tempo));
+    std::vector<TimedTransient> all;
+    for (const std::size_t frame : transients_of(clip)) {
+        if (frame >= part.first && frame < part.last) {
+            all.push_back({.frame = frame, .tick = map.tick_at(static_cast<double>(frame))});
+        }
+    }
+    return all;
+}
+
+} // namespace
+
+std::size_t Project::set_anchors_on_transients(ClipId id, Frames part)
+{
+    const AudioClip& clip = clip_in(id);
+    std::vector<Anchor> anchors = clip.anchors;
+    const auto beside = static_cast<std::size_t>(least_between_anchors
+                                                 * (clip.audio ? clip.audio->sample_rate() : 0));
+    std::size_t came = 0;
+    for (const TimedTransient& each : timed_transients(clip, part)) {
+        const Tick tick = static_cast<Tick>(std::llround(each.tick));
+        const auto next = std::ranges::lower_bound(anchors, each.frame, {}, &Anchor::sample);
+        const bool taken =
+            tick < 0 || (next != anchors.end() && next->sample - each.frame <= beside)
+            || (next != anchors.begin() && each.frame - std::prev(next)->sample <= beside);
+        if (!taken) {
+            anchors.insert(next, {.sample = each.frame, .tick = tick});
+            ++came;
+        }
+    }
+    if (came > 0) {
+        const TempoFrom from = clip.tempo_from;
+        const bool sure = clip.tempo_sure;
+        set_clip_anchors(id, std::move(anchors));
+        AudioClip& changed = clip_in(id); // the tempo is what it was
+        changed.tempo_from = from;
+        changed.tempo_sure = sure;
+    }
+    return came;
+}
+
+std::size_t Project::quantize_transients(ClipId id, Tick step, double strength, Frames part)
+{
+    if (step <= 0 || !(strength >= 0.0 && strength <= 1.0)) {
+        throw std::invalid_argument("Project: Quantize needs a step, and a strength from 0 to 1");
+    }
+    const AudioClip& clip = clip_in(id);
+    const std::vector<TimedTransient> all = timed_transients(clip, part);
+    if (strength == 0.0) {
+        return 0;
+    }
+    const auto start = static_cast<double>(clip.start_tick);
+    const auto end = static_cast<double>(clip.region_end_tick());
+    struct Moved {
+        std::size_t frame = 0;
+        Tick step = 0;
+        double from = 0.0;
+    };
+    std::vector<Moved> moved;
+    for (const TimedTransient& each : all) {
+        const Tick to = static_cast<Tick>(std::llround(each.tick / static_cast<double>(step))) * step;
+        const double off = std::abs(each.tick - static_cast<double>(to));
+        if (each.tick < start - static_cast<double>(step) / 2.0 || to < clip.start_tick
+            || static_cast<double>(to) >= end || off * 2.0 >= static_cast<double>(step)) {
+            continue;
+        }
+        if (!moved.empty() && moved.back().step == to) {
+            if (off < std::abs(moved.back().from - static_cast<double>(to))) {
+                moved.back() = {.frame = each.frame, .step = to, .from = each.tick};
+            }
+            continue;
+        }
+        moved.push_back({.frame = each.frame, .step = to, .from = each.tick});
+    }
+    if (moved.empty()) {
+        return 0;
+    }
+    std::vector<Anchor> anchors;
+    for (const Moved& each : moved) {
+        const double tick = each.from + strength * (static_cast<double>(each.step) - each.from);
+        anchors.push_back({.sample = each.frame, .tick = static_cast<Tick>(std::llround(tick))});
+    }
+    // Of the Anchors there were, the ends stay where they can, and the others where no hit is
+    // near: they hold the tempo of what has none.
+    std::vector<Anchor> whole = anchors;
+    for (std::size_t n = 0; n < clip.anchors.size(); ++n) {
+        const Anchor& before = clip.anchors[n];
+        const bool is_end = n == 0 || n + 1 == clip.anchors.size();
+        const bool in_the_way = std::ranges::any_of(anchors, [&](const Anchor& hit) {
+            return hit.sample == before.sample || hit.tick == before.tick
+                   || (hit.sample < before.sample) != (hit.tick < before.tick)
+                   || (!is_end && std::abs(hit.tick - before.tick) < step);
+        });
+        if (!in_the_way) {
+            whole.push_back(before);
+        }
+    }
+    std::ranges::sort(whole, {}, &Anchor::sample);
+    if (!valid_anchors(whole, clip.audio->frames())) {
+        return 0;
+    }
+    if (whole.size() >= 2) {
+        set_clip_anchors(id, std::move(whole));
+    }
+    return moved.size();
+}
+
 bool Project::follow_beats(ClipId id, Follow follow)
 {
     AudioClip& clip = clip_in(id);

@@ -36,7 +36,8 @@ struct DrumLoop {
 [[nodiscard]] std::vector<DrumLoop> pieces();
 
 // A drummer without a click, for that many bars of 4/4, whose tempo goes evenly from the one
-// to the other.
-[[nodiscard]] DrumLoop drummer(double from_bpm, double to_bpm, int bars);
+// to the other. What is struck together strays together by up to `stray_ms`.
+[[nodiscard]] DrumLoop drummer(double from_bpm, double to_bpm, int bars,
+                               double stray_ms = 4.0);
 
 } // namespace evenflow::test

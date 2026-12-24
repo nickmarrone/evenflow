@@ -107,6 +107,7 @@ struct Pattern {
     std::vector<Part> parts;
     double swing = 0.0;    // of a sixteenth
     double by_hand_ms = 0; // how far hits stray
+    double behind_ms = 0;  // how far all that is struck together strays
     double room = 0.0;
     double under = 0.0; // the level of a bass and a pad
     int steps_a_beat = 4;
@@ -146,6 +147,8 @@ DrumLoop play(const Pattern& pattern, std::uint32_t rate, int bars, std::uint32_
             continue;
         }
         const double late = at % 2 == 1 ? pattern.swing * step : 0.0;
+        const double together =
+            pattern.behind_ms > 0.0 ? pattern.behind_ms * 0.001 * rate * chance.next() : 0.0;
         for (std::size_t part = 0; part < pattern.parts.size(); ++part) {
             const char loud = pattern.parts[part].steps[static_cast<std::size_t>(at % pattern.steps_a_bar)];
             if (loud == '.') {
@@ -154,7 +157,7 @@ DrumLoop play(const Pattern& pattern, std::uint32_t rate, int bars, std::uint32_
             const double db = -4.0 * ('9' - loud) + chance.next();
             const double stray = pattern.by_hand_ms * 0.001 * rate * chance.next();
             const auto frame = static_cast<std::size_t>(
-                std::max(0.0, std::round(start + late + stray)));
+                std::max(0.0, std::round(start + late + together + stray)));
             const double level = 0.5 * std::pow(10.0, db / 20.0);
             // From the middle outwards, one part after the other.
             const double pan = 0.15 * static_cast<double>(part) * (part % 2 == 0 ? 1.0 : -1.0);
@@ -321,14 +324,15 @@ std::vector<DrumLoop> pieces()
     return all;
 }
 
-DrumLoop drummer(double from_bpm, double to_bpm, int bars)
+DrumLoop drummer(double from_bpm, double to_bpm, int bars, double stray_ms)
 {
     using enum Drum;
     return play({.name = "drummer",
                  .bpm = from_bpm,
                  .parts = {{kick, "9.....7.9......."}, {snare, "....9..3....9..."},
                            {closed_hat, "7.5.7.5.7.5.7.5."}},
-                 .by_hand_ms = 4.0,
+                 .by_hand_ms = stray_ms > 4.0 ? 2.0 : stray_ms,
+                 .behind_ms = stray_ms > 4.0 ? stray_ms - 2.0 : 0.0,
                  .to_bpm = to_bpm},
                 48'000, bars, 77);
 }

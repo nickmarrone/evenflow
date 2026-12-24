@@ -599,3 +599,35 @@ TEST_CASE("The tempo of a clip is found again, and its beats followed", "[ui][AU
     app.wait_value(in_clip("editor:Source tempo"), "120.00");
 }
 
+TEST_CASE("Anchors are set on the transients, and the hits quantized, from the bar over the "
+          "waveform", "[ui][AUD-59][AUD-60][UI-149]")
+{
+    AppWindow app;
+    write_struck(app.home() / "struck.wav");
+    import_file(app, app.home() / "struck.wav", "Audio 1, 1");
+    app.wait_for(anchor(2));
+    // A place near a transient is at it, unless Alt is held.
+    const Part wave = app.part(waveform);
+    const int beside = wave.width / 2 + 5;
+    const Path place = in_clip("Place chosen");
+    app.click_at(waveform, {beside, 120});
+    app.wait_value(place, "No Anchor at 1.3.1");
+    app.click(in_clip("Anchors on all"));
+    app.wait_for(anchor(5));
+    app.press("ctrl+z");
+    app.wait_gone(anchor(5));
+
+    // One in between moves to the nearest sixteenth.
+    app.right_click_at(waveform, {static_cast<int>(std::lround(0.58 * wave.width)), 100});
+    app.pick({"Add transient here"});
+    app.choose(in_clip("choice:Quantize to"), "1/8");
+    app.enter(in_clip("editor:Quantize strength"), "100");
+    app.wait_value(in_clip("editor:Quantize strength"), "100 %");
+    app.click(in_clip("button:Quantize"));
+    app.wait_for(anchor(6));
+    app.save_picture("clip-quantized");
+    app.click_at(waveform, {static_cast<int>(std::lround(0.58 * wave.width)), 120});
+    app.wait_until(place, "is on the step", [](const Part& part) {
+        return part.value == "Anchor 4 of 6, at 1.3.3";
+    });
+}

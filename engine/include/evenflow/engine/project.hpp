@@ -1114,6 +1114,20 @@ public:
     // False, changing nothing, if they do not tell two.
     enum class Follow : std::uint8_t { bars, beats };
     bool follow_beats(ClipId id, Follow follow);
+    // Frames of a clip, from `first` and up to `last`.
+    struct Frames {
+        std::size_t first = 0;
+        std::size_t last = std::numeric_limits<std::size_t>::max();
+    };
+    // Sets an Anchor on each transient of a stretched clip in `part` where it is now, so that
+    // nothing is heard to change (AUD-59); none right beside one that is there. How many came.
+    std::size_t set_anchors_on_transients(ClipId id, Frames part);
+    // Moves each transient of a stretched clip in `part` towards the step of the grid nearest
+    // to it, `strength` (0 to 1) of the way (AUD-60). Of several that are nearest to the same
+    // step the nearest moves. What is between is stretched evenly. One that would come out at
+    // the clip's end or before its start stays. How many are on their way now, those that were
+    // there already included; with a strength of 0 nothing changes.
+    std::size_t quantize_transients(ClipId id, Tick step, double strength, Frames part);
     void set_clip_stretch_mode(ClipId id, StretchMode mode);
     // Transposes by `semitones` (AUD-43), within AudioClip::max_transpose
     // either way. Throws std::invalid_argument outside that, or if the clip is
