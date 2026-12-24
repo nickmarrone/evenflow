@@ -1,6 +1,6 @@
 # Tickets for milestone 4
 
-A split into pull requests, in the order to do them. No issue has been made of any yet; then the numbers become issue numbers. The user settled the [open points](open-points.md) on 2026-12-23, except how the CV tools work ([Q13](open-points.md#q13)), which T35 to T44 build.
+A split into pull requests, in the order to do them. No issue has been made of any yet; then the numbers become issue numbers. The user settled the [open points](open-points.md) on 2026-12-23, except two points on control signals ([Q16](open-points.md#q16), [Q17](open-points.md#q17)), which touch T35 and T41.
 
 Useful early: after T8 sound and notes can be recorded in the window, after T10 with a count-in, after T13 in takes, and after T15 looped in Slots. After T20 the modular is in time, after T22 long songs play, after T27 drums can be stretched as Slices, after T31 songs with hardware can be exported, and after T34 oscillators are in tune. After T41 the CV tools are there. T16 and T17, T18, T21, T24 to T28, T32 to T34 and T35 to T44 can be moved.
 
@@ -25,7 +25,7 @@ A refactoring that was put off to this milestone. The words for a mode, and the 
 - *Requirements:* none of its own
 - *Blocked by:* nothing
 
-Drawings in the design's file and with its scripts, as for the Timeline: *Arm* and input levels in rows and strips, *Record* with its menu and every state, a Slot that records, take rows, the Clip tab with transients and Slices, the cards of the Hardware Devices, the tuner, and the settings, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
+Drawings in the design's file and with its scripts, as for the Timeline: *Arm* and input levels in rows and strips, *Record* with its menu and every state, a Slot that records, take rows, the Clip tab with transients and Slices, the cards of the Hardware Devices, the tuner, the *CV* tab with tools, jacks and cables, and the settings, in both layouts and at 1280 × 720. The user approves them before anything of them is built.
 
 - [ ] Every control of [the window's file](09-window.md) has a place
 - [ ] The check of contrast and sizes passes, and all states differ in grey
@@ -413,10 +413,10 @@ The export runs on the device rather than off it, through the recorder of T5.
 
 **Modulators with inputs and several outputs**
 
-- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9
+- *Requirements:* TOOL-1, TOOL-2, TOOL-3, TOOL-4, TOOL-5, TOOL-6, TOOL-7, TOOL-8, TOOL-9, TOOL-38, TOOL-39, TOOL-40
 - *Blocked by:* nothing
 
-What all tools share, with the *Attenuverter* as the first of them. How a Modulator gets inputs and more than one output touches the render graph and the Project file, so its design comes first.
+What all tools share, with the *Attenuverter* as the first of them. How a Modulator gets inputs and more than one output, and how control signals run at a lower rate beside the audio, touches the render graph and the Project file, so its design comes first, with an ADR.
 
 - [ ] A chain of three tools reaches a CV output on the same sample as its Source
 - [ ] A loop of tools is one block late, and nothing else is
@@ -471,7 +471,7 @@ What all tools share, with the *Attenuverter* as the first of them. How a Modula
 
 **CV tools in the window**
 
-- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35
+- *Requirements:* TOOL-32, TOOL-33, TOOL-34, TOOL-35, TOOL-41
 - *Blocked by:* T2, T36, T37, T38, T39, T40
 
 The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and can come first.
@@ -482,10 +482,10 @@ The strength and *Invert* on the CV level card (TOOL-34) depend on nothing and c
 
 **CV inputs as Sources**
 
-- *Requirements:* CV-36, CV-37, CV-38, CV-39
+- *Requirements:* CV-36, CV-37, CV-38, CV-39, CV-40
 - *Blocked by:* T3, T35
 
-First of all, *Test* on the UltraLite mk3, whose inputs may not hold a voltage.
+The line inputs of the UltraLite mk3 pass changes only, so gates and triggers can be tried on it, and steady voltages with VCV Rack.
 
 - [ ] Through the loopback, a voltage comes back within 0.1 % of the span
 - [ ] The user has tried *Test* on their interface

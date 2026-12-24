@@ -221,6 +221,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-5 | Not built yet: T35 |
 | TOOL-6 | Not built yet: T35 |
 | TOOL-7 | Not built yet: T35 |
+| TOOL-38 | Not built yet: T35 |
+| TOOL-39 | Not built yet: T35 |
+| TOOL-40 | Not built yet: T35 |
 | TOOL-8 | Not built yet: T35 |
 | TOOL-9 | Not built yet: T35 |
 | TOOL-37 | Not built yet: T36 |
@@ -248,12 +251,14 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-30 | Not built yet: T40 |
 | TOOL-31 | Not built yet: T40 |
 | TOOL-32 | Not built yet: T41 |
+| TOOL-41 | Not built yet: T41 |
 | TOOL-33 | Not built yet: T41 |
 | TOOL-34 | Not built yet: T41 |
 | TOOL-35 | Not built yet: T41 |
 | CV-36 | Not built yet: T42 |
 | CV-37 | Not built yet: T42 |
 | CV-38 | Not built yet: T42 |
+| CV-40 | Not built yet: T42 |
 | CV-39 | Not built yet: T42 |
 | SYNC-17 | Not built yet: T43 |
 | SYNC-18 | Not built yet: T43 |

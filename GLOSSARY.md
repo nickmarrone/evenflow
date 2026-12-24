@@ -213,6 +213,10 @@ A Modulation Source that generates its own signal: LFO, envelope, follower, step
 **CV tool**:
 A Modulator with inputs, such as an Attenuverter or Logic: Sources go in, and a new Source comes out.
 
+**Control signal**:
+A value that moves a Destination over time, as a voltage does in a modular. It is not audio, and is worked out less often.
+_Avoid_: CV (for one that does not leave by a CV output)
+
 **Gate input**:
 An input of a CV tool that is either on or off, whatever arrives.
 

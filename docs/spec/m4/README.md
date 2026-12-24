@@ -1,6 +1,6 @@
 # Milestone 4: recording
 
-Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). How the [CV tools](11-cv-tools.md) work is still a proposal ([Q13](open-points.md#q13)). Values marked *(proposed)* are starting points and may still change once they can be used.
+Agreed with the user on 2026-12-23, who settled the [open points](open-points.md). Two points on control signals are open ([Q16](open-points.md#q16), [Q17](open-points.md#q17)). Values marked *(proposed)* are starting points and may still change once they can be used.
 
 It adds to [milestone 1](../m1/README.md), [milestone 2](../m2/README.md), [the new look](../look/README.md) and [milestone 3](../m3/README.md), whose rules stay as they are except where a file here says otherwise.
 

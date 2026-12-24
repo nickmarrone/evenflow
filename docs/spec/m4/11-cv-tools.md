@@ -1,18 +1,24 @@
 # CV tools
 
-The small helpers of a modular, in Evenflow: turning a voltage down or over, joining gates, holding, choosing by chance, moving between keyframes, and curves of any number of segments. The user asked for them on 2026-12-23; how they work here is *(proposed)*, all of it.
+The small helpers of a modular, in Evenflow: turning a voltage down or over, joining gates, holding, choosing by chance, moving between keyframes, and curves of any number of segments. The user asked for them on 2026-12-23, and agreed that they are Modulators with inputs, that they are signals of another kind than audio, and that CV inputs and a clock from the modular come with them. The rest of how they work here is *(proposed)*.
 
 They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources go in, and what comes out is a Source again, for a CV output, a filter, a fader or the next tool. So a patch of them works the same whether the modular is plugged in or not.
 
 ## What all of them share
 
-- **TOOL-1** A *CV tool* is a Modulator that works out its output from inputs. It belongs to a track, a Stack or the Project, and everything that every Modulator does goes for it too ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)). It runs sample by sample, and what it sends to a CV output is on the sample ([MOD-13](../m1/09-modulation.md), [CV-5](../m1/07-cv-and-sync.md)).
+- **TOOL-1** A *CV tool* is a Modulator that works out its output from inputs. It belongs to a track, a Stack or the Project, and everything that every Modulator does goes for it too ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)).
 - **TOOL-2** Each input is a Destination from −1 to +1. Any number of Sources can be mapped to it and add up; it stops at the ends. An Amount of 100 % lets a Source through as it is, one of −100 % turns it over. The input's own control is a steady value under them, so an input with no Source is a constant.
 - **TOOL-3** A *gate input* is on or off. It goes on when what arrives rises above +50 %, and off when it falls below +40 %, so that a slow or noisy curve does not make it chatter. Instead of a Source it can take any trigger of [MOD-21](../m2/04-modulators.md): notes, launches, the transport, or a button. A gate that a tool puts out is 0 or +1.
 - **TOOL-4** A tool can have several outputs. Each is a Source with a name and a tag of its own, and is mapped, shown and found by itself.
 - **TOOL-5** Tools can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is one block late where it closes ([MOD-15](../m1/09-modulation.md)).
 - **TOOL-6** A tool has one value for all notes. A per-voice Source is heard in it through the most recent note ([VOX-4](../m2/04-modulators.md)).
 - **TOOL-7** Whatever is random in a tool is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
+
+## Control signals and audio
+
+- **TOOL-38** What goes into a tool and comes out of it is a *control signal*, not audio. It is worked out once every 16 frames, 3000 times a second at 48 kHz, and goes in a straight line in between. Where the audio or a CV output takes it over, the line is followed on every frame, so that nothing steps.
+- **TOOL-39** What is sudden keeps its own frame: a gate that goes on or off, a value that Hold takes, a step, a jump. So a gate of a tool reaches a CV output on the sample, though the tool is worked out only every 16 frames. The points lie on the same frames of the song whatever the buffer size.
+- **TOOL-40** Audio does not go through a tool, and a control signal is not heard as sound. To move from one to the other there are the Follower, which makes a control signal of audio, and every Destination, on which a control signal moves audio.
 
 ## Level and shape
 
@@ -67,8 +73,9 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
 
 ## In the window
 
-- **TOOL-32** The tools stand under *CV tools* in the list from which Modulators are added. Each has a card with its inputs at the left, its outputs at the right and a moving picture of what it does: the curve and the place in it, the output that was chosen, the gates that are on.
-- **TOOL-33** In Patch view each input and output is a jack, so tools are patched by dragging cables ([UI-94](../look/04-modulation.md)).
+- **TOOL-32** The lower area has one more tab, *CV*, beside *Chain*. The Chain is the path of the audio; the CV tab is that of the control signals of the selected track, or of the Project: its Sources at the left, the tools in the middle, and at the right what they drive, the CV outputs among them. So the Chain stays free of them. A tool is added there with *+ CV tool*, and stands in the list of Sources too.
+- **TOOL-41** A tool is a card with its inputs at the left, its outputs at the right and a moving picture of what it does: the curve and the place in it, the output that was chosen, the gates that are on. In the tab the user places the cards freely, and cables join them; what is driven outside the tab ends in a label with its name.
+- **TOOL-33** Jacks and cables show what kind of signal they carry: a round jack for a control signal, a square one for a gate. Either fits the other (TOOL-3). In Patch view ([UI-94](../look/04-modulation.md)) the inputs and outputs of the tools have the same jacks.
 - **TOOL-34** The card of a CV level shows each mapping on it with its Source, a strength from −100 to +100 % and *Invert*, so a voltage is turned down or over where it leaves. It is the same Amount as in the Source's list.
 - **TOOL-35** Keyframes and Segments are drawn and changed with the mouse and from the keyboard, and scroll sideways when they do not fit. One stroke is one undo step.
 
@@ -76,14 +83,17 @@ They are not only for voltages. A CV tool is a Modulator with *inputs*: Sources 
 
 - **CV-36** The user marks an input channel of the audio device as a *CV input* in the settings. It has a *span*, the voltage that the interface reads as digital full scale, and a calibration of two points as an output has ([CV-2](../m1/07-cv-and-sync.md), [CV-3](../m1/07-cv-and-sync.md)); both stay on the computer.
 - **CV-37** Each CV input is a Source of the Project, sample by sample. +5 V gives +1 and −5 V gives −1 unless another range is set, and beyond it stops there. It has *Smooth*, 0 to 1 s, off by default. As a gate it goes by TOOL-3, so 0 and 5 V are off and on.
-- **CV-38** *Test* shows whether an input holds a steady voltage: the user plugs in a constant one, and Evenflow says how much of it is left after 10 s. An input that loses it can still be used for gates and clocks, and Evenflow says so.
+- **CV-38** An input has a choice *Passes*: *Steady voltages* (default) or *Changes only*, for one that does not hold a voltage. *Test* finds out which: the user plugs in a constant one, and Evenflow says how much of it is left after 5 s, and sets it.
+- **CV-40** With *Changes only*, a gate goes on at a sudden rise and off at a sudden fall, instead of by its level, so that a long gate holds although its voltage has leaked away. Clocks, resets and triggers work the same way. As a curve, such an input says that it only follows what moves faster than about 10 Hz.
 - **CV-39** A missing CV input reads 0 V, is named as missing, and is found again by its name.
 - **SYNC-17** The clock that Evenflow follows ([SYNC-10](../m1/07-cv-and-sync.md)) may be a CV input: a pulse each 1, 2, 4, 8, 12, 24 or 48 to the quarter note. The tempo is smoothed, lost and found as with MIDI clock ([SYNC-11](../m1/07-cv-and-sync.md), [SYNC-13](../m1/07-cv-and-sync.md)).
 - **SYNC-18** A second CV input can be its *reset*: the next pulse is then the start of the song, or of the loop range if that is on. A third can be *run*, which starts and stops the transport. Without one, the first pulse starts it if the user allows that.
 
+The line inputs of the UltraLite mk3 are of the second kind: a step falls to a third in 65 ms and is gone after about a second, while its line outputs and S/PDIF hold a voltage (measured in the user's own driver for it). So with it, clocks, gates and triggers from the modular work, and steady voltages and slow LFOs do not. Those need another interface, or come from VCV Rack.
+
 ## Performance
 
-- **PERF-20** 64 CV tools of four channels or segments each, all mapped, use at most 10 % of one core at 48 kHz and 128 frames.
+- **PERF-20** 64 CV tools of four channels or segments each, all mapped, use at most 2 % of one core at 48 kHz and 128 frames.
 
 ## Not in milestone 4
 
