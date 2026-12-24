@@ -87,7 +87,7 @@ class ClipPlayer {
 public:
     // ---- What is decided for a block --------------------------------------------
 
-    // A clip starting or stopping in the block begun, also for what it triggers (MOD-21):
+    // A clip starting or stopping in the block begun, also for what it starts (TOOL-47):
     // on which frame of the block.
     struct Change {
         std::uint32_t frame = 0;

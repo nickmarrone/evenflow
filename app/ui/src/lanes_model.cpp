@@ -374,7 +374,9 @@ std::vector<LanesModel::Destination> LanesModel::all_of(TrackId id) const
         add_settings(project.modulators());
     }
     for (const engine::ModulationAmount& amount : project.amounts()) {
-        if (const engine::AmountDestination strength{amount.id}; track_of(strength) == id) {
+        // A gate has no strength to speak of (TOOL-47).
+        if (const engine::AmountDestination strength{amount.id};
+            track_of(strength) == id && !project.is_gate(amount.destination)) {
             add(strength);
         }
     }

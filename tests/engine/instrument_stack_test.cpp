@@ -5,6 +5,7 @@
 // tests/plugins/instrument_stack_playback_test.cpp.
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/devices.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -24,6 +25,7 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -124,7 +126,7 @@ TEST_CASE("An Instrument Stack stands in the Instrument position", "[engine][STK
         (void)project.add_offset(project.add_lfo(), PluginParameterDestination{held, 1}, 0.25);
         const DeviceId plain = project.add_device(song.track, synth());
         CHECK(ids_of(song.chain()) == std::vector{plain, effect});
-        CHECK(project.amounts().empty());
+        CHECK(mappings_of(project).empty());
     }
 }
 

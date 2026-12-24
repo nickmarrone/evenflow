@@ -16,6 +16,7 @@
 #include "plugin_test_support.hpp"
 
 #include "../engine/wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -29,6 +30,7 @@
 using namespace evenflow::app;
 namespace engine = evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -64,7 +66,7 @@ struct Rig {
     ChainModel::Target target() const { return chain.view().target; }
     ModulationModel::Target sources() { return {session.generation(), track()}; }
     engine::ModulatorId lfo() const { return modulation.view().lfos.at(0).id; }
-    engine::AmountId amount() { return project().amounts().front().id; }
+    engine::AmountId amount() { return mappings_of(project()).front().id; }
     engine::DeviceId effect() { return engine::id_of(project().tracks().front().devices.at(0)); }
     engine::DeviceId stack() { return engine::id_of(project().tracks().front().devices.at(1)); }
     engine::LayerId layer() const { return chain.view().stack->layers.front().id; }

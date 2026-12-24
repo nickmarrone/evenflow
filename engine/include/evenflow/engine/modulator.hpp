@@ -53,29 +53,6 @@ inline void check_settings(const ClipModulation&) noexcept {}
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter>;
 
-// MOD-21: what starts a Modulator, and holds it until it lets go. An LFO that is
-// synced or held, which nothing starts, has one all the same.
-enum class TriggerKind : std::uint8_t {
-    notes,     // of a MIDI Track: each note, held until it ends
-    launches,  // on a track: each start of a clip, held until it stops
-    transport, // the transport starting, held while it runs
-    hand,      // only the Retrigger control, held while it is
-};
-inline constexpr std::array<SettingWord<TriggerKind>, 4> trigger_kind_words{
-    {{TriggerKind::notes, "notes"},
-     {TriggerKind::launches, "launches"},
-     {TriggerKind::transport, "transport"},
-     {TriggerKind::hand, "hand"}}};
-
-struct ModulatorTrigger {
-    TriggerKind kind = TriggerKind::transport;
-    // Whose notes or launches: the track the Modulator is on, unless another is
-    // picked. A Modulator of the Project's own has none of its own.
-    std::optional<TrackId> track{};
-
-    friend bool operator==(const ModulatorTrigger&, const ModulatorTrigger&) = default;
-};
-
 struct Modulator {
     ModulatorId id{};
     // Never empty once it is in a Project, which names a new one "LFO 1", "LFO 2",
@@ -94,8 +71,7 @@ struct Modulator {
     double level = 1.0;
     double bias = 0.0;
     ModulatorKind kind{};
-    ModulatorTrigger trigger{};
-    // VOX-1: a copy for each voice, which starts with its note, whatever `trigger` says.
+    // VOX-1: a copy for each voice, which the gate of its note starts, if that is patched to it.
     // Only where there are notes: anywhere but on a MIDI Track or a Stack inside one, and
     // for a follower, it does nothing (Project::per_voice()).
     bool per_voice = false;
@@ -226,7 +202,8 @@ struct LfoSetting {
     static constexpr std::size_t jitter = 9;
     static constexpr std::size_t smooth = 10;
     static constexpr std::size_t hold = 11;
-    static constexpr std::size_t count = 12;
+    static constexpr std::size_t gate = 12;
+    static constexpr std::size_t count = 13;
 };
 struct EnvelopeSetting {
     static constexpr std::size_t delay = 2;
@@ -242,7 +219,9 @@ struct EnvelopeSetting {
     static constexpr std::size_t from_zero = 12;
     static constexpr std::size_t velocity = 13;
     static constexpr std::size_t legato = 14;
-    static constexpr std::size_t count = 15;
+    static constexpr std::size_t gate = 15;
+    static constexpr std::size_t gate_velocity = 16;
+    static constexpr std::size_t count = 17;
 };
 // A step sequencer's steps are not Destinations; its other settings are.
 struct StepSequencerSetting {
@@ -252,7 +231,8 @@ struct StepSequencerSetting {
     static constexpr std::size_t direction = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t randomness = 7;
-    static constexpr std::size_t count = 8;
+    static constexpr std::size_t gate = 8;
+    static constexpr std::size_t count = 9;
 };
 // What a follower listens to is not a Destination; its other settings are.
 struct FollowerSetting {
@@ -280,8 +260,16 @@ struct RandomSetting {
     static constexpr std::size_t length = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t step_size = 7;
-    static constexpr std::size_t count = 8;
+    static constexpr std::size_t gate = 8;
+    static constexpr std::size_t count = 9;
 };
+
+// The place of the setting that is the gate which starts one of this kind (TOOL-47), and of the
+// one that says how hard, in volts. They are inputs only: a cable or automation goes into them,
+// and the Modulator keeps no value of its own there. With nothing in the latter it is as hard as
+// the notes whose gate it is, or as can be. Nothing for a kind without one.
+[[nodiscard]] std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept;
+[[nodiscard]] std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noexcept;
 
 // Those of a Modulator of this kind, in their order; their values are numbers, as
 // an effect's are (EffectSetting).

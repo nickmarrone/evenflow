@@ -5,6 +5,7 @@
 // without widgets.
 
 #include "../engine/wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/modulation_model.hpp>
@@ -26,12 +27,14 @@ using Catch::Approx;
 using evenflow::engine::AudioFormat;
 using evenflow::engine::Engine;
 using evenflow::engine::EnvelopeMode;
+using evenflow::engine::LaunchSource;
 using evenflow::engine::ModulationSource;
-using evenflow::engine::ModulatorTrigger;
+using evenflow::engine::NoteValueSource;
+using evenflow::engine::TransportSource;
 using evenflow::engine::OfflineRenderer;
-using evenflow::engine::TriggerKind;
 using evenflow::test::TempFolder;
 using EnvelopeSetting = ModulationModel::EnvelopeSetting;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -68,17 +71,22 @@ private:
 };
 
 bool offers(const ModulationModel::EnvelopeView& envelope, const std::string& name,
-            const ModulatorTrigger& trigger)
+            const std::optional<ModulationSource>& trigger)
 {
     return std::ranges::any_of(envelope.triggers, [&](const ModulationModel::TriggerView& choice) {
         return choice.name == name && choice.trigger == trigger;
     });
 }
 
+ModulationSource notes_of(evenflow::engine::TrackId track)
+{
+    return NoteValueSource{.track = track, .value = evenflow::engine::NoteValue::gate};
+}
+
 } // namespace
 
 TEST_CASE("Envelopes are added to a track and to the Project, and removed",
-          "[app][ENV-1][MOD-21][UI-5]")
+          "[app][ENV-1][MOD-21][TOOL-47][UI-5]")
 {
     Rig rig;
     REQUIRE(rig.modulation.add_envelope(rig.target(rig.audio)).empty());
@@ -91,7 +99,7 @@ TEST_CASE("Envelopes are added to a track and to the Project, and removed",
     CHECK(added.target == rig.target(rig.audio));
     CHECK(added.settings().attack_s == Approx(0.005));
     // MOD-21: an audio track's starts with its launches.
-    CHECK(added.modulator.trigger.kind == TriggerKind::launches);
+    CHECK(added.trigger == ModulationSource{LaunchSource{rig.id(rig.audio)}});
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{added.id});
     CHECK(view.selected_name == "ENV 1");
@@ -101,13 +109,13 @@ TEST_CASE("Envelopes are added to a track and to the Project, and removed",
     REQUIRE(view.envelopes.size() == 2);
     // The Project's first, as its LFOs are.
     CHECK(view.envelopes[0].name == "Project ENV 2");
-    CHECK(view.envelopes[0].modulator.trigger.kind == TriggerKind::transport);
+    CHECK(view.envelopes[0].trigger == ModulationSource{TransportSource{}});
 
     rig.session.grid().select_track(rig.midi);
     REQUIRE(rig.modulation.add_envelope(rig.target(rig.midi)).empty());
     view = rig.modulation.view();
     REQUIRE(view.envelopes.size() == 2);
-    CHECK(view.envelopes[1].modulator.trigger.kind == TriggerKind::notes);
+    CHECK(view.envelopes[1].trigger == notes_of(rig.id(rig.midi)));
 
     const auto id = view.envelopes[1].id;
     REQUIRE(rig.modulation.remove_modulator(rig.target(rig.midi), id).empty());
@@ -177,7 +185,7 @@ TEST_CASE("An envelope's settings are changed through their controls",
     CHECK_FALSE(rig.modulation.change_setting(target, id, EnvelopeSetting::attack, 1.0).empty());
 }
 
-TEST_CASE("An envelope's trigger is picked from what can start it", "[app][MOD-21][UI-5]")
+TEST_CASE("An envelope's trigger is picked from what can start it", "[app][MOD-21][TOOL-47][UI-5]")
 {
     Rig rig;
     REQUIRE(rig.modulation.add_envelope(rig.target(rig.audio)).empty());
@@ -187,46 +195,68 @@ TEST_CASE("An envelope's trigger is picked from what can start it", "[app][MOD-2
     CHECK(on_audio.trigger_name == "Launches");
     // Its own track's launches; another's notes or launches, the notes of a MIDI
     // Track only; the transport; or the hand.
-    CHECK(offers(on_audio, "Launches", {.kind = TriggerKind::launches}));
+    CHECK(offers(on_audio, "Launches", LaunchSource{rig.id(rig.audio)}));
     CHECK(offers(on_audio, "Notes of Keys",
-                 {.kind = TriggerKind::notes, .track = rig.id(rig.midi)}));
+                 notes_of(rig.id(rig.midi))));
     CHECK(offers(on_audio, "Launches on Keys",
-                 {.kind = TriggerKind::launches, .track = rig.id(rig.midi)}));
-    CHECK(offers(on_audio, "Transport", {.kind = TriggerKind::transport}));
-    CHECK(offers(on_audio, "By hand", {.kind = TriggerKind::hand}));
-    CHECK_FALSE(offers(on_audio, "Notes", {.kind = TriggerKind::notes}));
+                 LaunchSource{rig.id(rig.midi)}));
+    CHECK(offers(on_audio, "Transport", TransportSource{}));
+    CHECK(offers(on_audio, "By hand", std::nullopt));
+    CHECK_FALSE(offers(on_audio, "Notes", notes_of(rig.id(rig.audio))));
     CHECK_FALSE(offers(on_audio, "Notes of Drums",
-                       {.kind = TriggerKind::notes, .track = rig.id(rig.audio)}));
+                       notes_of(rig.id(rig.audio))));
 
     REQUIRE(rig.modulation
-                .set_trigger(target, id, {.kind = TriggerKind::notes, .track = rig.id(rig.midi)})
+                .set_trigger(target, id, notes_of(rig.id(rig.midi)))
                 .empty());
     CHECK(rig.session.history().undo_name() == "Change Envelope Trigger");
-    CHECK(rig.envelope().modulator.trigger.track == rig.id(rig.midi));
+    CHECK(rig.envelope().trigger == notes_of(rig.id(rig.midi)));
     CHECK(rig.envelope().trigger_name == "Notes of Keys");
     // Not the notes of a track that has none.
     CHECK_FALSE(rig.modulation
                     .set_trigger(target, id,
-                                 {.kind = TriggerKind::notes, .track = rig.id(rig.audio)})
+                                 notes_of(rig.id(rig.audio)))
                     .empty());
     // Nor of a track that is gone.
     CHECK_FALSE(
         rig.modulation
             .set_trigger(target, id,
-                         {.kind = TriggerKind::launches, .track = evenflow::engine::TrackId{999}})
+                         LaunchSource{evenflow::engine::TrackId{999}})
             .empty());
 
     // The Project's has no track of its own.
     REQUIRE(rig.modulation.add_envelope(rig.the_project()).empty());
     const auto& on_project = rig.envelope(0);
     CHECK(on_project.trigger_name == "Transport");
-    CHECK_FALSE(offers(on_project, "Launches", {.kind = TriggerKind::launches}));
+    CHECK_FALSE(offers(on_project, "Launches", LaunchSource{rig.id(rig.audio)}));
     CHECK(offers(on_project, "Launches on Drums",
-                 {.kind = TriggerKind::launches, .track = rig.id(rig.audio)}));
+                 LaunchSource{rig.id(rig.audio)}));
+}
+
+TEST_CASE("Another module is picked to start an envelope", "[app][TOOL-47]")
+{
+    Rig rig;
+    const auto target = rig.target(rig.audio);
+    REQUIRE(rig.modulation.add_envelope(target).empty());
+    const auto id = rig.envelope().id;
+    REQUIRE(rig.modulation.add_lfo(target).empty());
+    const ModulationSource lfo = rig.modulation.view().lfos.front().id;
+    const auto& envelope = rig.envelope();
+    const auto shown =
+        std::ranges::find(envelope.triggers, std::optional(lfo), &ModulationModel::TriggerView::trigger);
+    REQUIRE(shown != envelope.triggers.end());
+    CHECK(shown->name.find("LFO 1") != std::string::npos);
+    // It is not offered itself.
+    CHECK(std::ranges::find(envelope.triggers, std::optional<ModulationSource>(id),
+                            &ModulationModel::TriggerView::trigger)
+          == envelope.triggers.end());
+    REQUIRE(rig.modulation.set_trigger(target, id, lfo).empty());
+    CHECK(rig.envelope().trigger == lfo);
+    CHECK(rig.envelope().trigger_name.find("LFO 1") != std::string::npos);
 }
 
 TEST_CASE("The Retrigger control holds an envelope while it is pressed",
-          "[app][MOD-21][ENV-1][UI-5]")
+          "[app][MOD-21][TOOL-47][ENV-1][UI-5]")
 {
     Rig rig;
     const AudioFormat stereo{.sample_rate = 48000.0, .max_block_frames = 64, .output_channels = 2};
@@ -237,7 +267,7 @@ TEST_CASE("The Retrigger control holds an envelope while it is pressed",
     const auto id = rig.envelope().id;
     rig.modulation.start_mapping(ModulationSource{id});
     REQUIRE(rig.modulation.click_track_volume(rig.id(rig.audio)).empty());
-    REQUIRE(rig.modulation.set_trigger(target, id, {.kind = TriggerKind::hand}).empty());
+    REQUIRE(rig.modulation.set_trigger(target, id, std::nullopt).empty());
 
     (void)renderer.render(4800);
     const double resting = mixer.strip(rig.audio).volume_modulation.now.value();
@@ -272,7 +302,7 @@ TEST_CASE("An envelope's settings are Destinations of other Sources", "[app][MOD
 
     rig.modulation.start_mapping(ModulationSource{lfo});
     REQUIRE(rig.modulation.click_setting(envelope, EnvelopeSetting::decay).empty());
-    const auto& amount = rig.session.project().amounts().back();
+    const auto amount = mappings_of(rig.session.project()).back();
     CHECK(amount.destination
           == evenflow::engine::ModulationDestination{evenflow::engine::ModulatorSettingDestination{
               envelope, evenflow::engine::EnvelopeSetting::decay}});

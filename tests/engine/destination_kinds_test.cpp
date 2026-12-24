@@ -6,6 +6,8 @@
 // the engine. A kind added to ModulationDestination fails the static_assert below
 // until it has an example here.
 
+#include "../support/mappings.hpp"
+
 #include <evenflow/engine/automation.hpp>
 #include <evenflow/engine/destination_kinds.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -33,6 +35,7 @@
 #include <vector>
 
 using namespace evenflow::engine;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -152,9 +155,9 @@ TEST_CASE("Every kind of Destination does what each must",
 
     SECTION("a copied track's Destinations are the copy's")
     {
-        const std::size_t before = every.project.amounts().size();
+        const std::size_t before = mappings_of(every.project).size();
         const TrackId copy = every.project.duplicate_track(every.audio);
-        const auto& amounts = every.project.amounts();
+        const std::vector<ModulationAmount> amounts = mappings_of(every.project);
         REQUIRE(amounts.size() > before);
         for (std::size_t n = before; n < amounts.size(); ++n) {
             INFO(destination_key(amounts[n].destination));

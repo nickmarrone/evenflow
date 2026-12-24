@@ -17,7 +17,7 @@ constexpr auto ports_in = detail::cv_ports<CvStepSequencer::inputs>(
     std::array<std::size_t, 1>{CvStepSequencer::reset});
 
 constexpr std::size_t own_settings = CvStepSequencer::randomness + 1;
-static_assert(own_settings + detail::first_own_setting == StepSequencerSetting::count);
+static_assert(own_settings + detail::first_own_setting == StepSequencerSetting::gate);
 
 } // namespace
 

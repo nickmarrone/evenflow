@@ -3,6 +3,7 @@
 // Pasting what was copied from the Project as it was (PRJ-42).
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/project.hpp>
@@ -19,6 +20,7 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -83,7 +85,7 @@ TEST_CASE("Tracks are pasted as they were when they were copied", "[engine][PRJ-
     const ModulationAmount* const pan = amount_to(project, TrackPanDestination{inner.id});
     REQUIRE(pan != nullptr);
     CHECK(pan->source == ModulationSource{inner.modulators[0].id});
-    CHECK(project.amounts().size() == 1);
+    CHECK(mappings_of(project).size() == 1);
     check_document(project);
 
     // Into the Group of the one it goes after; and with none, before the Returns.

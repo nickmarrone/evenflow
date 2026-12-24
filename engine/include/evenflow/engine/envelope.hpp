@@ -2,7 +2,7 @@
 #pragma once
 
 // The envelope (ENV-1 to ENV-7): a kind of Modulator (modulator.hpp), unipolar,
-// that something starts (MOD-21). Its settings, as the document holds them; it
+// that something starts (TOOL-47). Its settings, as the document holds them; it
 // runs as a CvEnvelope.
 
 #include <evenflow/engine/settings.hpp>

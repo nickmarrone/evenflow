@@ -5,6 +5,7 @@
 
 #include "reopened.hpp"
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/project.hpp>
@@ -21,6 +22,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using evenflow::test::reopened;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -106,7 +108,7 @@ TEST_CASE("Main holds Modulators of its own", "[engine][MIX-7][MOD-17]")
     CHECK(opened.amounts() == project.amounts());
     project.remove_modulator(lfo);
     CHECK(project.main().modulators.size() == 1);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 }
 
 TEST_CASE("A Modulator can move a parameter of an effect on Main until it is removed",
@@ -116,13 +118,13 @@ TEST_CASE("A Modulator can move a parameter of an effect on Main until it is rem
     const ModulatorId lfo = project.add_lfo();
     const DeviceId comp = project.add_plugin_effect(main_track, plugin("org.example.comp", "Comp"));
     (void)project.add_offset(lfo, PluginParameterDestination{comp, 3}, 0.5);
-    REQUIRE(project.amounts().size() == 1);
+    REQUIRE(mappings_of(project).size() == 1);
 
     const Project opened = reopened(project);
     CHECK(opened.amounts() == project.amounts());
 
     project.remove_device(main_track, comp);
-    CHECK(project.amounts().empty());
+    CHECK(mappings_of(project).empty());
 }
 
 TEST_CASE("Main's effects are saved with the Project", "[engine][MIX-7][PRJ-3][PRJ-13]")

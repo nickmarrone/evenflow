@@ -475,14 +475,9 @@ void Project::drop_loose_routes()
             }
         });
     };
-    // A trigger whose track is gone is the Modulator's own track's again.
-    const auto drop_triggers = [&gone](std::vector<Modulator>& modulators) {
+    // What a follower listens to: its own track or Main again (FOL-1).
+    const auto drop_followed = [&gone](std::vector<Modulator>& modulators) {
         for (Modulator& modulator : modulators) {
-            const std::optional<TrackId> track = modulator.trigger.track;
-            if (track && *track != main_track && gone(*track)) {
-                modulator.trigger.track.reset();
-            }
-            // A follower's, its own track or Main again (FOL-1).
             Follower* const follower = modulator.follower();
             if (follower != nullptr && follower->source && *follower->source != main_track
                 && gone(*follower->source)) {
@@ -490,16 +485,16 @@ void Project::drop_loose_routes()
             }
         }
     };
-    const auto drop_all_triggers = [&drop_triggers](Track& track) {
-        for_each_modulators(track, [&drop_triggers](std::vector<Modulator>& modulators,
-                                                    const auto&) { drop_triggers(modulators); });
+    const auto drop_all_followed = [&drop_followed](Track& track) {
+        for_each_modulators(track, [&drop_followed](std::vector<Modulator>& modulators,
+                                                    const auto&) { drop_followed(modulators); });
     };
     drop_sidechains(main_.devices);
-    drop_triggers(modulators_);
-    drop_all_triggers(main_);
+    drop_followed(modulators_);
+    drop_all_followed(main_);
     for (Track& track : tracks_) {
         drop_sidechains(track.devices);
-        drop_all_triggers(track);
+        drop_all_followed(track);
         AudioInput& input = track.audio_input;
         if (input.track
             && (gone(*input.track)
@@ -1022,6 +1017,7 @@ std::vector<TrackId> Project::paste_tracks(const Project& from, const std::vecto
         }
     }
     make_whole();
+    settle_gates(renewed, from);
     return ids;
 }
 
@@ -1123,7 +1119,93 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     modulators.push_back(std::move(modulator));
     const ModulatorId id = modulators.back().id;
     make_whole();
+    set_gate(id, usual_gate(id));
     return id;
+}
+
+ModulationSource Project::usual_gate(ModulatorId modulator) const
+{
+    const std::optional<TrackId> on = modulator_track(modulator);
+    if (on && this->modulator(modulator).envelope() != nullptr) {
+        const NoteValueSource notes{.track = *on, .value = NoteValue::gate};
+        if (has(notes)) {
+            return notes;
+        }
+        if (has(LaunchSource{*on})) {
+            return LaunchSource{*on};
+        }
+    }
+    return TransportSource{};
+}
+
+void Project::settle_gates(const RenewedIds& renewed, const Project& from)
+{
+    for (const auto& [was, copy] : renewed.modulators) {
+        if (find_modulator(copy) != nullptr && gates_into(copy).empty()
+            && !from.gates_into(was).empty()) {
+            set_gate(copy, usual_gate(copy));
+        }
+    }
+}
+
+std::optional<ModulationDestination> Project::gate_of(ModulatorId modulator) const
+{
+    const auto setting = gate_setting(this->modulator(modulator).kind);
+    return setting ? std::optional<ModulationDestination>(
+                         ModulatorSettingDestination{modulator, *setting})
+                   : std::nullopt;
+}
+
+bool Project::is_gate(const ModulationDestination& destination) const noexcept
+{
+    const auto* const to = std::get_if<ModulatorSettingDestination>(&destination);
+    const Modulator* const modulator = to != nullptr ? find_modulator(to->modulator) : nullptr;
+    return modulator != nullptr && gate_setting(modulator->kind) == to->setting;
+}
+
+std::vector<ModulationSource> Project::gates_into(ModulatorId modulator) const
+{
+    std::vector<ModulationSource> all;
+    const auto gate = gate_of(modulator);
+    for (const ModulationAmount& amount : amounts_) {
+        if (gate && amount.destination == *gate) {
+            all.push_back(amount.source);
+        }
+    }
+    return all;
+}
+
+void Project::set_gate(ModulatorId modulator, const std::optional<ModulationSource>& source)
+{
+    const auto gate = gate_of(modulator);
+    if (!gate) {
+        return;
+    }
+    if (source && !has(*source)) {
+        throw std::out_of_range("Project: no such Modulation Source");
+    }
+    std::erase_if(amounts_,
+                  [&gate](const ModulationAmount& amount) { return amount.destination == *gate; });
+    if (source) {
+        add_offset(*source, *gate, 1.0);
+    }
+    drop_loose_amounts(); // those to the strengths of what was there
+}
+
+void Project::set_per_voice(ModulatorId modulator, bool per_voice)
+{
+    if (per_voice && !can_be_per_voice(modulator)) {
+        throw std::invalid_argument("Project: only a Modulator of a MIDI Track is per voice");
+    }
+    modulator_in(modulator).per_voice = per_voice;
+    const std::vector<ModulationSource> gates = gates_into(modulator);
+    const bool plain =
+        gates.empty()
+        || (gates.size() == 1 && std::holds_alternative<TransportSource>(gates.front()));
+    if (per_voice && plain) {
+        set_gate(modulator, NoteValueSource{.track = *modulator_track(modulator),
+                                            .value = NoteValue::gate});
+    }
 }
 
 void Project::give_tags()
@@ -1191,6 +1273,12 @@ std::string Project::tag_of(const ModulationSource& source) const
     if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
         return "N" + std::to_string(static_cast<int>(note->value) + 1);
     }
+    if (std::holds_alternative<LaunchSource>(source)) {
+        return "LA";
+    }
+    if (std::holds_alternative<TransportSource>(source)) {
+        return "TR";
+    }
     return "V" + std::to_string(std::get<VoiceSource>(source).voice + 1);
 }
 
@@ -1205,16 +1293,9 @@ ModulatorId Project::add_envelope(ModulatorOwner owner)
     const Track* const track = owner.stack                                  ? track_with(*owner.stack)
                                : owner.track && *owner.track != main_track ? &this->track(*owner.track)
                                                                             : nullptr;
-    TriggerKind trigger = TriggerKind::transport;
-    if (owner.stack || owner.track) {
-        trigger = track != nullptr && track != &main_ && track->kind == TrackKind::midi
-                      ? TriggerKind::notes
-                      : TriggerKind::launches;
-    }
     // On a MIDI Track, one for each voice (VOX-1).
     return add_modulator(owner, {.kind = Envelope{},
-                                 .trigger = {.kind = trigger},
-                                 .per_voice = trigger == TriggerKind::notes});
+                                 .per_voice = track != nullptr && track->kind == TrackKind::midi});
 }
 
 ModulatorId Project::add_follower(ModulatorOwner owner)
@@ -1322,7 +1403,11 @@ bool Project::per_voice(ModulatorId modulator) const noexcept
 void Project::hear_notes_of(TrackId to, TrackId from, RenewedIds& renewed) const
 {
     const auto found = std::ranges::find(tracks_, to, &Track::id);
-    if (found != tracks_.end() && found->kind == TrackKind::midi) {
+    if (found == tracks_.end() || sums_tracks(found->kind)) {
+        return;
+    }
+    renewed.launches.emplace_back(from, to);
+    if (found->kind == TrackKind::midi) {
         renewed.notes.emplace_back(from, to);
     }
 }
@@ -1365,9 +1450,6 @@ void Project::set_modulator(const Modulator& modulator)
     check_settings(modulator);
     if (target.of_clips() != modulator.of_clips()) {
         throw std::invalid_argument("Project: Clip Modulation stays what it is");
-    }
-    if (modulator.trigger.track && *modulator.trigger.track != main_track) {
-        (void)find_track(tracks_, *modulator.trigger.track); // throws if it is not there
     }
     if (const Follower* const follower = modulator.follower();
         follower != nullptr && follower->source && *follower->source != main_track) {
@@ -1437,6 +1519,20 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     };
     if (!with_amounts) {
         copy_lanes(lanes_, redirected);
+        // What starts it is one of its settings.
+        const Modulator& made = this->modulator(id);
+        const std::array starts{gate_setting(made.kind), gate_velocity_setting(made.kind)};
+        const std::vector<ModulationAmount> all = amounts_;
+        set_gate(id, std::nullopt);
+        for (const ModulationAmount& amount : all) {
+            const auto* const to = std::get_if<ModulatorSettingDestination>(&amount.destination);
+            if (to != nullptr && to->modulator == modulator
+                && std::ranges::count(starts, std::optional(to->setting)) > 0) {
+                amounts_.push_back(amount);
+                amounts_.back().id = AmountId{new_id()};
+                amounts_.back().destination = ModulatorSettingDestination{id, to->setting};
+            }
+        }
         return id;
     }
     const auto from_it = [modulator](const ModulationAmount& amount) {
@@ -1497,6 +1593,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     const ModulatorId id = copy.front().id;
     modulators.push_back(std::move(copy.front()));
     make_whole();
+    settle_gates(renewed, from);
     return id;
 }
 
@@ -1512,9 +1609,25 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
         throw std::invalid_argument(
             "Project: Clip Modulation stays on its track, whose clips have its curves");
     }
+    const std::optional<TrackId> was_on = modulator_track(modulator);
     to.push_back(std::move(*moved));
     from.erase(moved);
     make_whole();
+    // What its track started, the one that it is on now starts.
+    const std::vector<ModulationSource> gates = gates_into(modulator);
+    if (gates.size() == 1 && was_on && was_on != modulator_track(modulator)
+        && (gates.front()
+                == ModulationSource{NoteValueSource{.track = *was_on, .value = NoteValue::gate}}
+            || gates.front() == ModulationSource{LaunchSource{*was_on}})) {
+        const std::optional<TrackId> on = modulator_track(modulator);
+        const std::optional<ModulationSource> same =
+            !on ? std::nullopt
+            : std::holds_alternative<LaunchSource>(gates.front())
+                ? std::optional<ModulationSource>(LaunchSource{*on})
+                : std::optional<ModulationSource>(
+                      NoteValueSource{.track = *on, .value = NoteValue::gate});
+        set_gate(modulator, same && has(*same) ? *same : usual_gate(modulator));
+    }
 }
 
 namespace {
@@ -1553,6 +1666,13 @@ bool Project::has(const ModulationSource& source) const noexcept
     if (const auto* const note = std::get_if<NoteValueSource>(&source)) {
         const auto found = std::ranges::find(tracks_, note->track, &Track::id);
         return found != tracks_.end() && found->kind == TrackKind::midi;
+    }
+    if (const auto* const launches = std::get_if<LaunchSource>(&source)) {
+        const auto found = std::ranges::find(tracks_, launches->track, &Track::id);
+        return found != tracks_.end() && !sums_tracks(found->kind);
+    }
+    if (std::holds_alternative<TransportSource>(source)) {
+        return true;
     }
     const auto* const output = std::get_if<ModuleOutput>(&source);
     const Modulator* const modulator =
@@ -1751,6 +1871,7 @@ std::vector<DeviceId> Project::paste_devices(const Project& from,
     chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place),
                  std::make_move_iterator(first), std::make_move_iterator(copies.end()));
     make_whole();
+    settle_gates(renewed, from);
     return ids;
 }
 
@@ -1803,6 +1924,7 @@ void Project::replace_settings(DeviceId device, const Project& from, DeviceId so
     chain[place_of(chain, device)] = std::move(copy);
     copy_amounts(renewed, from);
     make_whole();
+    settle_gates(renewed, from);
 }
 
 void Project::replace_settings(ModulatorId modulator, const Project& from, ModulatorId source)
@@ -1819,13 +1941,20 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
         return of != nullptr && of->module == modulator
                && copied_destination(amount.destination, {.modulators = itself}).has_value();
     });
+    // And what starts it.
+    set_gate(modulator, std::nullopt);
+    std::erase_if(amounts_, [&](const ModulationAmount& amount) {
+        const auto velocity = gate_velocity_setting(kept.kind);
+        return velocity
+               && amount.destination
+                      == ModulationDestination{ModulatorSettingDestination{modulator, *velocity}};
+    });
     Modulator changed = settings;
     changed.id = kept.id;
     changed.name = kept.name;
     changed.tag = kept.tag;
     changed.colour = kept.colour;
     changed.on = kept.on;
-    changed.trigger.track = kept.trigger.track;
     if (Follower* const follower = changed.follower()) {
         follower->source = kept.follower()->source;
     }
@@ -1838,6 +1967,7 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
     }
     copy_amounts(renewed, from);
     make_whole();
+    settle_gates(renewed, from);
 }
 
 void Project::skip_ids_of(const Project& other) noexcept
@@ -1918,6 +2048,7 @@ LayerId Project::paste_layer(const Project& from, LayerId layer, DeviceId stack,
     into->layers.insert(into->layers.begin() + static_cast<std::ptrdiff_t>(place),
                         std::move(copy));
     make_whole();
+    settle_gates(renewed, from);
     return id;
 }
 
@@ -2845,6 +2976,10 @@ void Project::copy_amounts(const RenewedIds& renewed,
                 note->track = copy_among(renewed.tracks, note->track)
                                   .value_or(copy_among(renewed.notes, note->track)
                                                 .value_or(note->track));
+            } else if (auto* const launches = std::get_if<LaunchSource>(&amount.source)) {
+                launches->track = copy_among(renewed.tracks, launches->track)
+                                      .value_or(copy_among(renewed.launches, launches->track)
+                                                    .value_or(launches->track));
             } else if (auto* const macro = std::get_if<MacroId>(&amount.source)) {
                 *macro = copy_among(renewed.macros, *macro).value_or(*macro);
             }

@@ -357,9 +357,7 @@ struct FourVoices {
         device = project.add_device(keys, four);
         lfo = project.add_lfo(keys);
         project.set_lfo_rate(lfo, 5.0);
-        Modulator changed = project.modulator(lfo);
-        changed.per_voice = true;
-        project.set_modulator(changed);
+        project.set_per_voice(lfo, true);
         project.set_launch_quantization(LaunchQuantization::none());
         engine.set_cv_outputs(outputs);
     }

@@ -50,10 +50,11 @@ static_assert(static_cast<std::size_t>(QuantizationGrid::thirty_second_note) + 1
               grid_names.size());
 
 // What a voice puts out, as a Source (CV-17).
-constexpr std::array<std::pair<std::string_view, NoteValue>, 3> note_value_kinds = {{
+constexpr std::array<std::pair<std::string_view, NoteValue>, 4> note_value_kinds = {{
     {"note_velocity", NoteValue::velocity},
     {"note_pitch", NoteValue::pitch},
     {"note_random", NoteValue::random},
+    {"note_gate", NoteValue::gate},
 }};
 
 constexpr std::array<std::pair<std::string_view, VoiceOutput>, 3> voice_source_kinds = {{
@@ -601,16 +602,6 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
             Attenuverter::describe(*attenuverter, writer);
         }
-        // An envelope's trigger depends on its owner, so it is always written; an
-        // LFO's or a step sequencer's when it is not the transport, as an LFO's was in
-        // milestone 1 (MOD-21).
-        if (modulator.envelope() != nullptr
-            || modulator.trigger.kind != TriggerKind::transport) {
-            writer.word("trigger", modulator.trigger.kind, trigger_kind_words);
-        }
-        if (modulator.trigger.track) {
-            entry.add("trigger_track", id_value(*modulator.trigger.track));
-        }
     }
 }
 
@@ -754,6 +745,15 @@ void add_source(Value& amount, const ModulationSource& source)
             }
         }
         value.add("track", id_value(note->track));
+        return;
+    }
+    if (const auto* const launches = std::get_if<LaunchSource>(&source)) {
+        value.add("kind", Value::string("launches"));
+        value.add("track", id_value(launches->track));
+        return;
+    }
+    if (std::holds_alternative<TransportSource>(source)) {
+        value.add("kind", Value::string("transport"));
         return;
     }
     const VoiceSource& voice = std::get<VoiceSource>(source);
@@ -1894,9 +1894,9 @@ private:
                 }
             }
         }
-        // The tracks the Modulators' triggers name (MOD-21), and followers listen to. And
-        // Clip Modulation is where it can be (CLM-1).
-        const auto check_triggers = [&](const Value& owner,
+        // The tracks that followers listen to (FOL-1), and that Clip Modulation is where it can
+        // be (CLM-1).
+        const auto check_modulators = [&](const Value& owner,
                                         const std::vector<Modulator>& modulators) {
             const auto on = std::ranges::find_if(project.tracks_, [&](const Track& track) {
                 return &track.modulators == &modulators && !sums_tracks(track.kind);
@@ -1908,11 +1908,6 @@ private:
                         "at most 8 of an Audio or MIDI Track's Modulators are Clip Modulation");
             }
             for (std::size_t n = 0; n < modulators.size(); ++n) {
-                const std::optional<TrackId> track = modulators[n].trigger.track;
-                if (track && *track != main_track) {
-                    (void)known(member(array(owner, "modulators")[n], "trigger_track"), *track);
-                }
-                // And the track a follower listens to (FOL-1).
                 const Follower* const follower = modulators[n].follower();
                 if (follower != nullptr && follower->source && *follower->source != main_track) {
                     (void)known(member(array(owner, "modulators")[n], "source"),
@@ -1934,7 +1929,7 @@ private:
                                 *sidechain->source);
                 }
                 if (const auto* const stack = std::get_if<StackDevice>(&devices[n])) {
-                    check_triggers(entry(n), stack->modulators);
+                    check_modulators(entry(n), stack->modulators);
                     for (std::size_t l = 0; l < stack->layers.size(); ++l) {
                         self(self, array(entry(n), "layers")[l], stack->layers[l].devices);
                     }
@@ -1948,10 +1943,10 @@ private:
         for (std::size_t n = 0; n < values.size(); ++n) {
             check_sidechains(values[n], project.tracks_[n].devices);
         }
-        check_triggers(root, project.modulators_);
-        check_triggers(member(root, "main"), project.main_.modulators);
+        check_modulators(root, project.modulators_);
+        check_modulators(member(root, "main"), project.main_.modulators);
         for (std::size_t n = 0; n < values.size(); ++n) {
-            check_triggers(values[n], project.tracks_[n].modulators);
+            check_modulators(values[n], project.tracks_[n].modulators);
         }
         // Once every track there is to take notes from is known.
         for (std::size_t n = 0; n < values.size(); ++n) {
@@ -2482,10 +2477,6 @@ private:
         if (value.find("outputs") != nullptr) {
             reader.each("outputs", modulator.outputs, output_count(modulator.kind));
         }
-        reader.word("trigger", modulator.trigger.kind, trigger_kind_words);
-        if (value.find("trigger_track") != nullptr) {
-            modulator.trigger.track = TrackId{whole_number(value, "trigger_track")};
-        }
         return modulator;
     }
 
@@ -2693,9 +2684,16 @@ private:
                                        .value = of_note};
             }
         }
+        if (kind == "launches") {
+            return LaunchSource{TrackId{whole_number(source, "track")}};
+        }
+        if (kind == "transport") {
+            return TransportSource{};
+        }
         invalid(member(source, "kind"),
-                "a Source's kind is \"macro\", \"voice_pitch\", \"voice_gate\", "
-                "\"voice_velocity\", \"note_velocity\", \"note_pitch\" or \"note_random\"");
+                "a Source's kind is \"transport\", \"launches\", \"macro\", \"voice_pitch\", \"voice_gate\", "
+                "\"voice_velocity\", \"note_velocity\", \"note_pitch\", \"note_random\" or "
+                "\"note_gate\"");
     }
 
     // A control shown in Perform (PRJ-43).

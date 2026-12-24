@@ -6,6 +6,7 @@
 // effect_playback_test.cpp.
 
 #include "reopened.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/effects.hpp>
@@ -32,6 +33,7 @@ using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
 using Catch::Approx;
 using evenflow::test::reopened;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -272,7 +274,7 @@ TEST_CASE("Every setting of an effect is a Destination", "[engine][FX-2][MOD-3][
                         std::invalid_argument);
     }
     // Between two values of a list is as good as any (MOD-8).
-    const AmountId sides = project.amounts()[1].id;
+    const AmountId sides = mappings_of(project)[1].id;
     project.set_amount_range(sides, 0.5, 3.25);
     CHECK_THROWS_AS(project.add_offset(fixture.lfo, fixture.to(UtilitySetting::count), 0.5),
                     std::out_of_range);
@@ -284,14 +286,14 @@ TEST_CASE("Every setting of an effect is a Destination", "[engine][FX-2][MOD-3][
     SECTION("a copy of the track has its own")
     {
         const TrackId copy = project.duplicate_track(fixture.track);
-        CHECK(project.amounts().size() == 4 * UtilitySetting::count);
+        CHECK(mappings_of(project).size() == 4 * UtilitySetting::count);
         const DeviceId copied = id_of(project.track(copy).devices.front());
         CHECK(project.amounts_to(EffectSettingDestination{copied, UtilitySetting::width}).range);
     }
     SECTION("they go with the effect")
     {
         project.remove_device(fixture.track, fixture.effect);
-        CHECK(project.amounts().empty());
+        CHECK(mappings_of(project).empty());
     }
 }
 
@@ -547,7 +549,7 @@ TEST_CASE("Every setting of the delay is a Destination", "[engine][FX-2][DLY-1][
                         std::invalid_argument);
         (void)offset;
     }
-    CHECK(project.amounts().size() == 2 * DelaySetting::count);
+    CHECK(mappings_of(project).size() == 2 * DelaySetting::count);
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring("\"setting\": \"left_time\""));
     CHECK_THAT(document, ContainsSubstring("\"setting\": \"mix\""));

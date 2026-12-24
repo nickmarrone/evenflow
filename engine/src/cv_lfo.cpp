@@ -21,7 +21,7 @@ constexpr auto ports_in = detail::cv_ports<CvLfo::inputs>(
     std::array<std::size_t, 1>{CvLfo::reset});
 
 constexpr std::size_t own_settings = CvLfo::hold + 1;
-static_assert(own_settings + detail::first_own_setting == LfoSetting::count);
+static_assert(own_settings + detail::first_own_setting == LfoSetting::gate);
 
 } // namespace
 

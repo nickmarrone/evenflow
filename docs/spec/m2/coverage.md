@@ -144,7 +144,7 @@ The CTest `spec.coverage.m2` fails if a requirement or scenario has no row, if a
 | MOD-18 | `engine/modulation_document_test.cpp`, `engine/paste_test.cpp`, `ui/modulation_view_test.cpp` |
 | MOD-19 | `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp` |
 | MOD-20 | `engine/destination_values_test.cpp` |
-| MOD-21 | `engine/modulator_trigger_test.cpp`, `engine/envelope_playback_test.cpp`, `ui/modulation_view_test.cpp` |
+| MOD-21 | Now a gate that is patched in (TOOL-47): `app/envelope_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | MOD-22 | `engine/envelope_playback_test.cpp`, `engine/modulator_trigger_test.cpp` |
 | ENV-1 | `engine/envelope_document_test.cpp`, `engine/cv_envelope_test.cpp`, `ui/modulation_view_test.cpp` |
 | ENV-2 | `engine/cv_envelope_test.cpp`, `engine/envelope_document_test.cpp`, `ui/modulation_view_test.cpp` |

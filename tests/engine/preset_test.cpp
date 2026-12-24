@@ -3,6 +3,7 @@
 // Presets in files, for this Project or another (DEV-3 to DEV-5, DEV-8).
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/preset.hpp>
@@ -22,6 +23,7 @@
 using namespace evenflow::engine;
 using Catch::Matchers::ContainsSubstring;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 namespace fs = std::filesystem;
 
 namespace {
@@ -108,10 +110,10 @@ TEST_CASE("A Stack comes back from its preset in another Project, with all that 
     REQUIRE(stack.modulators.size() == 1);
 
     // Its own two mappings, and neither the one from outside nor the one to it.
-    REQUIRE(other.amounts().size() == 2);
-    CHECK(other.amounts()[0].source == ModulationSource{stack.macros.front().id});
-    CHECK(other.amounts()[0].strength == 0.5);
-    CHECK(other.amounts()[1].source == ModulationSource{stack.modulators.front().id});
+    REQUIRE(mappings_of(other).size() == 2);
+    CHECK(mappings_of(other)[0].source == ModulationSource{stack.macros.front().id});
+    CHECK(mappings_of(other)[0].strength == 0.5);
+    CHECK(mappings_of(other)[1].source == ModulationSource{stack.modulators.front().id});
 
     // The plugin's state is that of the one saved.
     REQUIRE(read.states.size() == 1);
@@ -145,12 +147,12 @@ TEST_CASE("Loading a preset keeps the device, and the mappings to it", "[engine]
     const LayerId gone = project.add_layer(song.track, second);
     const AmountId lost = project.add_offset(
         song.outside, LayerSettingDestination{gone, LayerSetting::volume}, 0.3);
-    const std::size_t before = project.amounts().size();
+    const std::size_t before = mappings_of(project).size();
     project.replace_settings(second, wide.content, std::get<DeviceId>(wide.what));
     CHECK(song.in(second).layers.size() == 1);
     CHECK(song.in(second).layers[0].devices.size() == 2);
     CHECK(std::ranges::count(project.amounts(), lost, &ModulationAmount::id) == 0);
-    CHECK(project.amounts().size() == before - 1 + 2);
+    CHECK(mappings_of(project).size() == before - 1 + 2);
 
     CHECK_THROWS_AS(project.replace_settings(kept, wide.content, std::get<DeviceId>(wide.what)),
                     std::invalid_argument);
@@ -163,13 +165,13 @@ TEST_CASE("A Modulator's preset has its settings and what it does to itself",
     Project& project = song.project;
     const Preset preset = make_preset(project, song.lfo);
     REQUIRE(preset.modulator() != nullptr);
-    CHECK(preset.content.amounts().empty());
+    CHECK(mappings_of(preset.content).empty());
     const std::string name = project.modulator(song.outside).name;
     REQUIRE(name != project.modulator(song.lfo).name + " copy");
-    const std::size_t amounts = project.amounts().size();
+    const std::size_t amounts = mappings_of(project).size();
     project.replace_settings(song.outside, preset.content, std::get<ModulatorId>(preset.what));
     CHECK(project.modulator(song.outside).name == name);
-    CHECK(project.amounts().size() == amounts);
+    CHECK(mappings_of(project).size() == amounts);
     const ModulatorId envelope = project.add_envelope(song.track);
     CHECK_THROWS_AS(project.replace_settings(envelope, preset.content,
                                              std::get<ModulatorId>(preset.what)),

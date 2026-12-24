@@ -9,6 +9,7 @@
 #include "device_helpers.hpp"
 #include "output_tap.hpp"
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/destination_values.hpp>
@@ -33,6 +34,7 @@
 
 using namespace evenflow::engine;
 using Catch::Approx;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -65,7 +67,15 @@ struct Rig {
     explicit Rig(const Modulator& modulator, const ModulationAmount& amount = offset)
     {
         source = values.add_modulator(modulator);
-        finish(modulator.id, amount);
+        // The gate of its note starts each (TOOL-47).
+        const NoteValueSource gate{.track = TrackId{1}, .value = NoteValue::gate};
+        values.set_voices(values.add_note_value(gate), voices);
+        finish(modulator.id, amount,
+               {{.id = AmountId{8},
+                 .source = gate,
+                 .destination =
+                     ModulatorSettingDestination{modulator.id, *gate_setting(modulator.kind)},
+                 .strength = 1.0}});
     }
     explicit Rig(NoteValue value)
     {
@@ -74,13 +84,15 @@ struct Rig {
         finish(of, offset);
     }
 
-    void finish(const ModulationSource& from, ModulationAmount amount)
+    void finish(const ModulationSource& from, ModulationAmount amount,
+                std::vector<ModulationAmount> amounts = {})
     {
         values.set_voices(source, voices);
         index = values.add(volume, {.min = -1.0, .max = 1.0, .smoothed = false});
         amount.id = AmountId{9};
         amount.source = from;
-        values.connect({amount});
+        amounts.push_back(amount);
+        values.connect(amounts);
         values.reserve_block(block);
         values.set_base(index, 0.0);
     }
@@ -456,17 +468,17 @@ TEST_CASE("A copy hears the notes of the track it is on", "[engine][document][VO
     project.add_offset(NoteValueSource{.track = keys, .value = NoteValue::pitch}, mix, 0.5);
 
     const auto source_of_last = [&] {
-        return std::get<NoteValueSource>(project.amounts().back().source);
+        return std::get<NoteValueSource>(mappings_of(project).back().source);
     };
     project.paste_devices(project, {device}, other, std::nullopt, std::nullopt);
-    REQUIRE(project.amounts().size() == 2);
+    REQUIRE(mappings_of(project).size() == 2);
     CHECK(source_of_last() == NoteValueSource{.track = other, .value = NoteValue::pitch});
     const TrackId twin = project.duplicate_track(keys);
-    REQUIRE(project.amounts().size() == 3);
+    REQUIRE(mappings_of(project).size() == 3);
     CHECK(source_of_last().track == twin);
     // With its track goes what its notes move.
     project.remove_track(twin);
-    CHECK(project.amounts().size() == 2);
+    CHECK(mappings_of(project).size() == 2);
 }
 
 TEST_CASE("Per voice and the Sources of notes are saved and opened again",

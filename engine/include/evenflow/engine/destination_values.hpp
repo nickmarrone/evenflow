@@ -10,8 +10,9 @@
 //
 //  - A Source is a module, or one for each voice of its track (VOX-1); one that the graph
 //    makes, such as a voice's gate (CV-17), is handed over block by block.
-//  - What starts a Modulator (MOD-21) is a gate, which press() and let_go() make; the
-//    transport's starts and stops are known here.
+//  - What starts a Modulator is a gate that is patched to it (TOOL-47). The notes of a track,
+//    its launches and the transport are such gates: press() and let_go() make the first two,
+//    and the transport's starts and stops are known here.
 //  - A Destination that anything moves is a CvControl. A Modulator's settings (MOD-19) and an
 //    Offset's strength (MOD-7) are Destinations too, whose controls go on into the patch. One
 //    that nothing moves is no module: it has exactly its Base Value, and costs nothing while
@@ -90,15 +91,7 @@ public:
     // Destinations first, then all the Amounts at once: one is left out if either
     // end of it is not here. The Offsets' strengths join the Destinations, as a
     // Modulator's settings do when it is added.
-    // `owner` is the track it is on, if it is not the Project's own: the track
-    // of its trigger unless the trigger names another.
-    SourceIndex add_modulator(const Modulator& modulator,
-                              std::optional<TrackId> owner = std::nullopt);
-    // Its trigger, with the track it takes its notes or launches from, if any.
-    [[nodiscard]] const ModulatorTrigger& trigger(SourceIndex source) const noexcept
-    {
-        return sources_[source].trigger;
-    }
+    SourceIndex add_modulator(const Modulator& modulator);
     // A Source whose output set_output() hands over.
     SourceIndex add_source(const ModulationSource& source);
     [[nodiscard]] bool has(const ModulationSource& source) const noexcept;
@@ -225,14 +218,16 @@ public:
     // Works out the values up to the point; each once in a run.
     void reach(std::size_t point) noexcept EVENFLOW_REALTIME;
     void reach_all() noexcept EVENFLOW_REALTIME;
-    // What triggers a Modulator presses it, at `velocity` from 0 to 1, or lets it
-    // go, on a frame of the next run(): a note, a clip, the Retrigger control
-    // (MOD-21). An envelope starts when pressed and is let go once nothing holds it; an LFO
+    // A note or a clip presses its gate, at `velocity` from 0 to 1, or lets it go, on a frame
+    // of the next run(); the Retrigger control does so to a Modulator itself. An envelope starts when pressed and is let go once nothing holds it; an LFO
     // that runs freely starts its cycle again (LFO-8).
     void press(SourceIndex source, std::size_t frame, double velocity = 1.0) noexcept
         EVENFLOW_REALTIME;
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
-    // The same by hand, at the first frame of the next run(), if it is here.
+    // At the first frame of the next run(), however many hold it.
+    void let_go_all(SourceIndex source) noexcept EVENFLOW_REALTIME;
+    // The same as press() and let_go() by hand, at the first frame of the next run(), if it is
+    // here.
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
     // A hand takes the Destination over from what drives it, its Range mapping (MOD-24) or its
     // Lane (MOD-26), or moves it on: its Base Value goes to `setting`, in the Destination's own
@@ -308,7 +303,6 @@ private:
         // Its settings, if it is a Modulator, and where each is among the Destinations.
         std::optional<Modulator> modulator{};
         std::vector<Index> settings{};
-        ModulatorTrigger trigger{};
         bool switched_on = true;
         const NoteVoices* notes = nullptr; // of one that is per voice
         std::vector<CurveOfClip> clips{};
@@ -327,10 +321,17 @@ private:
         std::size_t node = none;
         std::size_t heard = none;
         std::size_t output = 0;
+        // The one of `heard`, which puts out only that where it is not its module itself.
+        [[nodiscard]] std::size_t heard_output() const noexcept EVENFLOW_REALTIME
+        {
+            return heard == node ? output : 0;
+        }
         // Of a module's further outputs: the Source that is its first, whose module it is.
         std::optional<SourceIndex> first{};
         CvRange range{};
+        // What presses it: a gate itself, or what stands before its module's gate.
         CvTrigger* starts = nullptr;
+        std::size_t starts_node = none; // that of the module
         CvFollower* follower = nullptr;
         CvClipModulation* plays = nullptr;
         CvGiven* given = nullptr;
@@ -457,6 +458,10 @@ private:
     void connect_to(Index destination, const ModulationAmount& amount);
     // Makes each strength as late as what its Amount moves.
     void spread_lateness();
+    // What a gate starts is as late as the gate.
+    void spread_gate_lateness();
+    // Whether it is the gate that starts a Modulator, or how hard.
+    [[nodiscard]] bool is_gate(Index destination) const noexcept;
     void find_voices();
     // Which Destinations need a Source whose output it makes itself, through whatever is in
     // between.
@@ -470,6 +475,8 @@ private:
     // `of` or its one copy, into its input at `place` (TOOL-2).
     void patch_input(Building& building, const Destination& input, const Source& of,
                      std::size_t voice, std::size_t node, std::size_t place);
+    void patch_velocity(Building& building, const Source& of, std::size_t voice,
+                        std::size_t node);
     [[nodiscard]] CvControl* build_control(Building& building, Index destination,
                                            const NoteVoices* notes, std::size_t voice);
     // The module that a strength or a setting comes from, for a voice.

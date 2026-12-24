@@ -23,7 +23,6 @@ using evenflow::engine::Engine;
 using evenflow::engine::LfoCycle;
 using evenflow::engine::ModulationSource;
 using evenflow::engine::StepDirection;
-using evenflow::engine::TriggerKind;
 using evenflow::test::TempFolder;
 using SequencerSetting = ModulationModel::SequencerSetting;
 
@@ -82,7 +81,7 @@ TEST_CASE("Step sequencers are added to a track and to the Project, and removed"
     REQUIRE(view.sequencers.size() == 1);
     CHECK(view.sequencers[0].name == "SEQ 1");
     CHECK(view.sequencers[0].settings().count == 8);
-    CHECK(view.sequencers[0].modulator.trigger.kind == TriggerKind::transport);
+    CHECK(view.sequencers[0].trigger_name == "Transport");
     REQUIRE(view.selected);
     CHECK(*view.selected == ModulationSource{view.sequencers[0].id});
 

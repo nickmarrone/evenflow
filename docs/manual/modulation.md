@@ -113,7 +113,7 @@ It waits for **Delay**, rises in **Attack**, stays at the top for **Hold**, fall
 
 - **Mode**: *Held* is what the last lines say. *Once* goes through without waiting for the note to end. *Loop* goes round while the note is held.
 - **Velocity** makes softer notes give less.
-- **Trigger** chooses another start: the notes or launches of a track, the transport, or only the button **Retrigger**.
+- **Trigger** chooses another start: the notes or launches of a track, the transport, another Source such as an LFO or a step sequencer, or only the button **Retrigger**. A Source starts it each time it rises above 2 V, and holds it until it falls below 1 V. An LFO swings from −5 to +5 V.
 - **Legato** lets notes that overlap start it once. **From zero** makes it begin at 0 each time.
 
 ## Follower

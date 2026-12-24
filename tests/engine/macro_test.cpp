@@ -4,6 +4,7 @@
 // the playing graph.
 
 #include "wav_writer.hpp"
+#include "../support/mappings.hpp"
 
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/devices.hpp>
@@ -31,6 +32,7 @@ using Catch::Approx;
 using namespace evenflow::engine;
 using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
+using evenflow::test::mappings_of;
 
 namespace {
 
@@ -135,9 +137,9 @@ TEST_CASE("A new Stack has 8 Macros, and can have up to 16", "[engine][MAC-1][MA
     // Its mappings go with it.
     song.project.remove_macro(named.id);
     CHECK(song.project.macro(named.id) == nullptr);
-    CHECK(song.project.amounts().size() == 1);
+    CHECK(mappings_of(song.project).size() == 1);
     song.project.remove_macro(all[1].id);
-    CHECK(song.project.amounts().empty());
+    CHECK(mappings_of(song.project).empty());
     CHECK_THROWS_AS(song.project.remove_macro(all[1].id), std::out_of_range);
 
     // The engine's own copy keeps up with a Macro that is moved.
@@ -159,7 +161,7 @@ TEST_CASE("A copy's Macros drive the copy", "[engine][MAC-1][MOD-11]")
     const auto copied = [&](const std::vector<Device>& devices, LayerId of) {
         const auto& layer = *find_layer(devices, of);
         const auto& stack = std::get<StackDevice>(layer.devices.front());
-        const ModulationAmount& amount = song.project.amounts().back();
+        const ModulationAmount amount = mappings_of(song.project).back();
         CHECK(stack.macros[0].id != from);
         CHECK(amount.source == ModulationSource{stack.macros[0].id});
         CHECK(amount.destination
@@ -177,7 +179,7 @@ TEST_CASE("A copy's Macros drive the copy", "[engine][MAC-1][MOD-11]")
         const LayerId copy = song.project.duplicate_layer(song.layer);
         copied(song.project.track(song.track).devices, copy);
     }
-    CHECK(song.project.amounts().size() == 2);
+    CHECK(mappings_of(song.project).size() == 2);
 }
 
 TEST_CASE("A Macro moves what it drives in the same block, without steps",

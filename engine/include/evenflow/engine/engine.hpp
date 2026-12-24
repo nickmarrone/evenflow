@@ -746,7 +746,7 @@ public:
     // are already waiting.
     bool set_pitch_bend(TrackId track, double bend) noexcept;
 
-    // The Retrigger control (LFO-8, MOD-21), at the first frame of the next block:
+    // The Retrigger control (LFO-8, TOOL-47), at the first frame of the next block:
     // pressed, with `held`, it starts the Modulator, which a free-running LFO does
     // from its Phase; let go, it lets go of an envelope that nothing else holds.
     // Ignored, on the audio thread, for an LFO that is synced or held, or a
