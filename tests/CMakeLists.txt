@@ -149,6 +149,7 @@ add_executable(evenflow_tests
     engine/reverb_renders_test.cpp
     engine/delay_line_test.cpp
     engine/destination_kinds_test.cpp
+    engine/cv_graph_test.cpp
     engine/destination_values_test.cpp
     engine/devices_test.cpp
     engine/effect_document_test.cpp

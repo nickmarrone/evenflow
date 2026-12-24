@@ -35,6 +35,7 @@ add_library(evenflow_engine
     src/sound_source.cpp
     src/compressed_decoders.cpp
     src/decode_cache.cpp
+    src/cv_graph.cpp
     src/destination_kinds.cpp
     src/destination_values.cpp
     src/delay_effect.cpp

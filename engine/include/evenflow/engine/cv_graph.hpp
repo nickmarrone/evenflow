@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/realtime.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace evenflow::engine {
+
+// What a CvGraph is made of. Ids say what is the same after an edit.
+struct CvPatch {
+    struct Module {
+        std::uint64_t id = 0;
+        std::unique_ptr<CvModule> module{};
+        // The steady voltage under each input's cables. What is not given is 0.
+        std::vector<double> settings{};
+    };
+    struct Cable {
+        std::uint64_t id = 0;
+        std::uint64_t from = 0; // a module
+        std::size_t output = 0;
+        // A module and its input; or another cable, whose strength it moves.
+        std::uint64_t to = 0;
+        std::size_t input = 0;
+        bool to_strength = false;
+        // From -1 to +1. 1 lets the voltage through as it is.
+        double strength = 1.0;
+        // What a volt counts for there: other than 1 only where it goes to no voltage.
+        double per_volt = 1.0;
+    };
+    std::vector<Module> modules{};
+    std::vector<Cable> cables{};
+};
+
+// Runs CV modules and carries CV between them (ADR 0024, TOOL-2, TOOL-5, TOOL-38, TOOL-39).
+//
+// - A module runs after all that it hears, so a chain adds no delay. Where a loop closes, the
+//   cable is cv_point_frames late, whatever the buffer.
+// - What comes out does not depend on how the time is cut into blocks.
+// - What an edit changes at an input glides there; at a gate it jumps.
+class CvGraph {
+public:
+    struct Format {
+        double sample_rate = 48000.0;
+        std::size_t max_frames = 0;
+        // Every input and output stops there, in volts either way.
+        double limit = cv_default_limit;
+    };
+
+    // Throws std::invalid_argument if a cable goes nowhere, an id comes twice, or the limit is
+    // none that a Project can have.
+    CvGraph(CvPatch patch, const Format& format);
+    ~CvGraph();
+    CvGraph(const CvGraph&) = delete;
+    CvGraph& operator=(const CvGraph&) = delete;
+
+    // Before the first run(): goes on where `previous` was.
+    void take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME;
+
+    // At most max_frames. `song_frame` is where the block starts in the song: the points lie on
+    // the frames there that cv_point_frames divides.
+    void run(std::size_t frames, std::int64_t song_frame) noexcept EVENFLOW_REALTIME;
+
+    // For the audio thread, between runs. `module` is its place in the patch.
+    void set(std::size_t module, std::size_t input, double volts) noexcept EVENFLOW_REALTIME;
+
+    // The output on each frame of the block last run, from its first.
+    void read(std::size_t module, std::size_t output, std::span<double> values) const noexcept
+        EVENFLOW_REALTIME;
+
+    // The frame of the clock that modules see at which the next run() starts.
+    [[nodiscard]] std::int64_t now() const noexcept EVENFLOW_REALTIME { return now_; }
+
+private:
+    // A piece of a signal: a straight line, or a value for no time at all.
+    struct Line {
+        std::int64_t start = 0;
+        std::int64_t end = 0;
+        double from = 0.0;
+        double to = 0.0;
+
+        [[nodiscard]] double at(std::int64_t frame) const noexcept EVENFLOW_REALTIME;
+    };
+    // What an output puts out: its newest lines, in a ring.
+    struct Signal {
+        std::vector<Line> lines{}; // a power of two of them
+        std::int64_t count = 0;    // ever
+
+        [[nodiscard]] const Line& line(std::int64_t number) const noexcept EVENFLOW_REALTIME;
+        void add(const Line& line) noexcept EVENFLOW_REALTIME;
+    };
+    // A cable where it goes in.
+    struct Tap {
+        std::uint64_t cable = 0;
+        std::uint64_t from = 0; // the module's id, and its output
+        std::size_t output = 0;
+        std::size_t node = 0;
+        std::size_t signal = 0;
+        std::size_t strength = 0; // an input
+        double per_volt = 1.0;
+        std::int64_t delay = 0;
+        std::int64_t line = -1; // the one that counts now
+
+        // Where the one after it starts.
+        [[nodiscard]] std::int64_t next_start(const Signal& from_signal) const noexcept
+            EVENFLOW_REALTIME;
+    };
+    struct Input {
+        double base = 0.0;
+        double low = -cv_default_limit;
+        double high = cv_default_limit;
+        bool gate = false;
+        bool on = false;
+        std::size_t first_tap = 0;
+        std::size_t taps = 0;
+        // What is left of a change: on its way to 0.
+        Line glide{};
+        // An edit changed it: it glides from there, once what it hears has run.
+        bool changed = false;
+        double before = 0.0;
+    };
+    struct Node {
+        std::uint64_t id = 0;
+        std::unique_ptr<CvModule> module{};
+        std::size_t first_input = 0;
+        std::size_t inputs = 0;
+        std::size_t first_signal = 0;
+        std::size_t signals = 0;
+        // Its inputs, each before the strengths of what goes into it; and all their taps.
+        std::vector<std::size_t> all_inputs{};
+        std::vector<std::size_t> all_taps{};
+        std::int64_t at = CvModule::never;    // where its last stretch began
+        std::int64_t until = CvModule::never; // and ends
+        bool stale = true;                    // it has to run whatever comes in
+        bool carried = false;                 // it goes on from a graph before
+        std::int64_t most_lines = 0;          // in a block
+        std::int64_t room = 0;                // for lines, in what is left of this one
+    };
+    // Nodes that run one after the other, or in turns if they are a loop.
+    struct Group {
+        std::size_t first = 0; // in order_
+        std::size_t count = 0;
+        bool loop = false;
+    };
+
+    [[nodiscard]] double held(double volts) const noexcept EVENFLOW_REALTIME;
+    void connect(const CvPatch& patch);
+    void put_in_order();
+    void make_room(std::size_t max_frames);
+    void run_node(Node& node, std::int64_t begin, std::int64_t end) noexcept EVENFLOW_REALTIME;
+    void work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] double value_of(const Input& input, std::int64_t frame) const noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] double without_glide(const Input& input, std::int64_t frame) const noexcept
+        EVENFLOW_REALTIME;
+    [[nodiscard]] std::int64_t next_point(std::int64_t frame) const noexcept EVENFLOW_REALTIME;
+    // Goes on where `was` was, `before` being its graph.
+    void carry(Input& input, const Input& was, const CvGraph& before) noexcept EVENFLOW_REALTIME;
+
+    std::vector<Node> nodes_;     // as in the patch
+    std::vector<Signal> signals_; // each node's outputs, one after the other
+    std::vector<Input> inputs_;   // each node's, and then the strength of each cable
+    std::vector<Tap> taps_;       // by the input they go to
+    std::size_t first_strength_ = 0;
+    // Places in the patch, by id.
+    std::vector<std::size_t> nodes_by_id_;
+    std::vector<std::pair<std::uint64_t, std::size_t>> cables_by_id_;
+    std::vector<Group> groups_; // in the order to run them
+    std::vector<std::size_t> order_;
+    std::vector<CvStretch::Input> read_; // for the module that runs
+    std::vector<CvStretch::Output> written_;
+    std::int64_t now_ = 0;
+    std::int64_t block_start_ = 0;
+    std::int64_t block_end_ = 0;
+    std::int64_t to_song_ = 0; // from now_ to the song's frame
+    std::int64_t glide_frames_ = 0;
+    double limit_ = cv_default_limit;
+};
+
+} // namespace evenflow::engine

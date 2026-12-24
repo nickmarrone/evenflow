@@ -455,7 +455,7 @@ Modules with ports, cables, volts, points every 16 frames with jumps between, th
 
 - [ ] An octave is 1 V at the end of any chain, within a tenth of a cent
 - [ ] The points and jumps lie on the same frames of the song at every buffer size
-- [ ] A chain of modules adds no delay; a loop is one block late where it closes, and nothing else is
+- [ ] A chain of modules adds no delay; a loop is one point late where it closes, and nothing else is
 - [ ] An edit while it runs is heard without a jump
 - [ ] A new module needs no change to the graph
 
@@ -471,6 +471,7 @@ LFO, envelope, follower, step sequencer, random, Clip Modulation, Macros and aut
 
 - [ ] Nothing of the old way is left
 - [ ] Every requirement of modulation in the spec has a test that passes; where the spec of CV says something new, the test does too
+- [ ] The Project keeps its limit of CV
 - [ ] A mapping with *1 V/oct* moves a cutoff by an octave for each volt
 - [ ] A Project with much automation takes less of a processor than before, measured
 
@@ -617,6 +618,7 @@ Strength and *Invert* on the card of a CV level; and the window says *CV*, *Hard
 
 - [ ] No text of the window says *Source* or *CV output* any more, by a test over its texts
 - [ ] An output patched to a Hardware CV out has its voltage exactly
+- [ ] The limit of CV ([TOOL-42](11-cv-tools.md)) is set with the Project's settings
 
 ### T41
 

@@ -214,19 +214,19 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TOOL-42 | Not built yet: #526 |
-| TOOL-43 | Not built yet: #526 |
+| TOOL-42 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527, and the control for the limit: #539 |
+| TOOL-43 | Not built yet: #527 |
 | TOOL-44 | Not built yet: #527 |
 | TOOL-45 | Not built yet: #527 |
-| TOOL-3 | Not built yet: #529 |
-| TOOL-38 | Not built yet: #526 |
-| TOOL-39 | Not built yet: #526 |
+| TOOL-3 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
+| TOOL-38 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
+| TOOL-39 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
 | TOOL-40 | Not built yet: #527 |
 | TOOL-46 | Not built yet: #539 |
 | TOOL-1 | Not built yet: #527 |
-| TOOL-2 | Not built yet: #526 |
-| TOOL-4 | Not built yet: #526 |
-| TOOL-5 | Not built yet: #526 |
+| TOOL-2 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
+| TOOL-4 | Not built yet: #527 |
+| TOOL-5 | `engine/cv_graph_test.cpp`. Not built yet in a Project: #527 |
 | TOOL-6 | Not built yet: #527 |
 | TOOL-7 | Not built yet: #527 |
 | TOOL-47 | Not built yet: #529 |
