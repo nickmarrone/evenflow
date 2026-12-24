@@ -204,6 +204,16 @@ std::filesystem::path RecordModel::unused_file(const std::string& track) const
     }
 }
 
+std::uint64_t RecordModel::behind_disk() const noexcept
+{
+    std::uint64_t most = 0;
+    for (const Take& take : takes_) {
+        const std::uint64_t written = take.sound->written(); // first: it only grows up to frames()
+        most = std::max(most, take.sound->frames() - written);
+    }
+    return most;
+}
+
 void RecordModel::begin_take(engine::TrackId track)
 {
     Take take{.track = track,

@@ -132,6 +132,8 @@ public:
     }
     // How many have been written into the Project.
     [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+    // How many frames of the sound that is furthest behind have yet to reach the disk.
+    [[nodiscard]] std::uint64_t behind_disk() const noexcept;
     // The files of what is recorded, and of what was since forget_files(), with their places.
     [[nodiscard]] std::vector<engine::ListedRecording> files() const;
     void forget_files() { written_files_.clear(); }
