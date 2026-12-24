@@ -2,6 +2,7 @@
 
 #include "general_settings_page.hpp"
 
+#include <evenflow/app/clip_model.hpp>
 #include <evenflow/app/grid_model.hpp>
 
 #include <array>
@@ -72,8 +73,7 @@ GeneralSettingsPage::GeneralSettingsPage(const AppPreferences& current, ChangeHa
     offer(stretch_, std::array{engine::StretchMode::high_quality, engine::StretchMode::repitch},
           preferences_.default_stretch_mode,
           [](engine::StretchMode mode) {
-              return juce::String(mode == engine::StretchMode::repitch ? "Repitch"
-                                                                       : "High quality");
+              return juce::String(stretch_mode_name(mode));
           },
           [this](engine::StretchMode mode) {
               preferences_.default_stretch_mode = mode;

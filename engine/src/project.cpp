@@ -3965,7 +3965,7 @@ void Project::set_clip_transpose(ClipId id, int semitones)
     if (semitones < -AudioClip::max_transpose || semitones > AudioClip::max_transpose) {
         throw std::invalid_argument("Project: a clip is transposed by at most 48 semitones");
     }
-    if (semitones != 0 && !(clip.stretch && clip.stretch_mode == StretchMode::high_quality)) {
+    if (semitones != 0 && !clip.can_transpose()) {
         throw std::invalid_argument("Project: only a stretched clip in High quality can be "
                                     "transposed");
     }
@@ -3979,7 +3979,7 @@ void Project::set_clip_detune_cents(ClipId id, double cents)
     if (!(cents >= -AudioClip::max_detune_cents && cents <= AudioClip::max_detune_cents)) {
         throw std::invalid_argument("Project: a clip is detuned by at most 50 cents");
     }
-    if (cents != 0.0 && !(clip.stretch && clip.stretch_mode == StretchMode::high_quality)) {
+    if (cents != 0.0 && !clip.can_transpose()) {
         throw std::invalid_argument("Project: only a stretched clip in High quality can be "
                                     "detuned");
     }

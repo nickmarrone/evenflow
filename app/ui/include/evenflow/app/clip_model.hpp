@@ -25,6 +25,9 @@ namespace evenflow::app {
 // systems' choosers tell them apart.
 [[nodiscard]] std::string audio_file_patterns();
 
+// "High quality", for a Stretch mode as it is shown.
+[[nodiscard]] std::string stretch_mode_name(engine::StretchMode mode);
+
 // The time signatures offered for a clip (AUD-47), in menu order.
 [[nodiscard]] const std::vector<engine::TimeSignature>& time_signature_choices();
 // "4/4".

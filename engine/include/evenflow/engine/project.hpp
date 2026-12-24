@@ -187,14 +187,18 @@ struct AudioClip : ClipBasics {
     // file. This is where all was before, for when it is turned round again.
     std::optional<ClipPositions> reversed{};
 
+    // Whether `transpose` and `detune_cents` sound, and may be set (AUD-30, AUD-43).
+    [[nodiscard]] bool can_transpose() const noexcept
+    {
+        return stretch && moves_pitch_alone(stretch_mode);
+    }
     // The factor the clip's frequencies are multiplied by: exactly 1 without a
     // transposition or detune.
     [[nodiscard]] double pitch_scale() const;
-    // The pitch scale that sounds: 1 unless the clip is stretched in High
-    // quality.
+    // The pitch scale that sounds: 1 unless the clip can be transposed.
     [[nodiscard]] double sounding_pitch_scale() const
     {
-        return stretch && stretch_mode == StretchMode::high_quality ? pitch_scale() : 1.0;
+        return can_transpose() ? pitch_scale() : 1.0;
     }
 
     // Whether the clip's media is not loaded (AUD-50).
