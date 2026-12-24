@@ -569,6 +569,10 @@ struct Track {
     // Its clips on the Timeline, in order of position, no two at the same one (TLN-1). Only an
     // Audio Track and a MIDI Track have some, of their own kind.
     std::vector<TimelineClip> timeline{};
+    // Its takes (TAKE-1), each at the time where it was played: rows of clips that are never
+    // heard, the lowest row first, so that the newest take is in the last one (TAKE-4). Each is
+    // in order as the Timeline is, and none is empty.
+    std::vector<std::vector<TimelineClip>> takes{};
     // The track's mixer strip: volume, pan, mute and solo (MIX-1..4).
     MixerStrip mixer;
     // The track's Devices in chain order (TRK-1, TRK-2), as Project keeps them:
@@ -644,8 +648,8 @@ struct Track {
     friend bool operator==(const Track&, const Track&) = default;
 };
 
-// Calls `visit` with each audio clip of the tracks, in Slots and on the Timeline: track by
-// track, its Slots first.
+// Calls `visit` with each audio clip of the tracks, in Slots, on the Timeline and in takes:
+// track by track, its Slots first.
 template <typename Tracks, typename Visit>
 void for_each_audio_clip(Tracks& tracks, Visit&& visit)
 {
@@ -655,11 +659,15 @@ void for_each_audio_clip(Tracks& tracks, Visit&& visit)
                 visit(*slot.clip.audio());
             }
         }
-        for (auto& placed : track.timeline) {
-            if (placed.clip.audio()) {
-                visit(*placed.clip.audio());
+        const auto of_row = [&visit](auto& row) {
+            for (auto& placed : row) {
+                if (placed.clip.audio()) {
+                    visit(*placed.clip.audio());
+                }
             }
-        }
+        };
+        of_row(track.timeline);
+        std::ranges::for_each(track.takes, of_row);
     }
 }
 
@@ -731,6 +739,13 @@ struct ClipPlace {
     [[nodiscard]] ClipId id() const noexcept { return basics().id; }
 };
 
+// Where a take is, for find_take().
+struct TakePlace {
+    TrackId track{};
+    std::size_t row = 0; // counted from the lowest
+    const TimelineClip* take = nullptr;
+};
+
 class Project;
 
 // The document of a Project at one moment, kept for undo (PRJ-30): its tracks,
@@ -766,11 +781,13 @@ public:
 private:
     friend class Project;
 
-    // A track without its Slots and its Timeline, and those, each clip shared.
+    // A track without its Slots, its Timeline and its takes, and those, each clip shared.
     struct TrackPart {
         Track head;
         std::vector<std::shared_ptr<const Slot>> slots;
         std::vector<std::shared_ptr<const TimelineClip>> timeline;
+        std::vector<std::shared_ptr<const TimelineClip>> takes; // row after row
+        std::vector<std::size_t> take_rows;                     // how many each row has
     };
 
     std::vector<Scene> scenes_;
@@ -964,6 +981,26 @@ public:
     void set_crossfade(ClipId clip, const std::optional<Crossfade>& crossfade);
     // Moves what a clip plays under its edges, `by` ticks later.
     void slip_clip(ClipId clip, Tick by);
+
+    // ---- Takes (TAKE-1 to TAKE-12) ------------------------------------------
+    //
+    // A take is no clip to the edits that go by a ClipId, and find_clip() does not find it.
+
+    // Empty if there is no take with that id. Good until the next edit.
+    [[nodiscard]] std::optional<TakePlace> find_take(ClipId take) const;
+    // Adds takes that belong together, none over another, each at its position and with an id of
+    // its own. They go into the uppermost row, or above it if one of them would be over a take
+    // there (TAKE-4). Throws std::out_of_range and IncompatibleSlot.
+    std::vector<ClipId> add_takes(TrackId track, std::vector<TimelineClip> takes);
+    // Makes takes of what the track has from `from` up to `to`, before that gives way to a
+    // recording. What a take there has already, and a clip without a note, makes none.
+    void keep_as_takes(TrackId track, Tick from, Tick to);
+    // *Use* (TAKE-5): puts the part of the take from `from` up to `to` on its track, which makes
+    // room for it, with a crossfade where it meets other audio (TAKE-6). None if the take has
+    // nothing there. Throws std::out_of_range if there is no such take.
+    std::optional<ClipId> use_take(ClipId take, Tick from, Tick to);
+    // How long those crossfades are, in seconds.
+    static constexpr double use_crossfade = 0.01;
 
     // Takes the clip away, from a Slot or the Timeline. Throws std::out_of_range if there is
     // none with that id.
@@ -1822,6 +1859,9 @@ private:
     MidiClip copy_of(const MidiClip& clip);
     TimelineClip copy_of(const TimelineClip& placed);
     void put_on_timeline(Track& track, TimelineClip clip);
+    [[nodiscard]] TimelineClip* take_in(ClipId id) noexcept;
+    // Between a clip of the track's Timeline and the one after it, as *Use* does.
+    void crossfade_after(Track& track, std::size_t n);
     // Crossfades go once their clips no longer touch (TED-14).
     void drop_loose_crossfades(Track& track);
     // Where a clip of the Timeline ends, before an edit of what it plays; and after it: one

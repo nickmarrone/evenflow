@@ -109,6 +109,7 @@ add_library(evenflow_engine
     src/audio_file_writer.cpp
     src/flac_writer.cpp
     src/timeline_export.cpp
+    src/takes.cpp
     src/timeline_edit.cpp
     src/timeline_follower.cpp
     src/recent_transport.cpp

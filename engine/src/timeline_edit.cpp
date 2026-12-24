@@ -414,6 +414,59 @@ void clear_span(std::vector<TimelineClip>& timeline, Tick from, Tick to, const T
     timeline = std::move(left);
 }
 
+std::optional<std::pair<TimelineClip, TimelineClip>>
+cut_in_two(const TimelineClip& clip, Tick at, const TempoMap& song)
+{
+    const Tick end = clip.end(song);
+    if (at <= clip.position || at >= end) {
+        return std::nullopt;
+    }
+    auto first = with_edges(clip, clip.position, at, song);
+    auto second = with_edges(clip, at, end, song);
+    if (!first || !second) {
+        return std::nullopt;
+    }
+    cut_end(*first);
+    cut_start(*second);
+    return std::pair(std::move(*first), std::move(*second));
+}
+
+void open_span(std::vector<TimelineClip>& timeline, Tick at, Tick length, const TempoMap& song,
+               const std::function<ClipId()>& new_id)
+{
+    // The last one that begins before is the only one that can be heard across it.
+    const auto next = std::ranges::lower_bound(timeline, at, {}, &TimelineClip::position);
+    if (next != timeline.begin()) {
+        TimelineClip& across = *std::prev(next);
+        if (next != timeline.end() && next->position == at) {
+            if (across.end(song) > at) { // it runs into the next one
+                if (auto heard = with_edges(across, across.position, at, song)) {
+                    cut_end(*heard);
+                    across = std::move(*heard);
+                }
+            }
+        } else if (auto parts = cut_in_two(across, at, song)) {
+            across = std::move(parts->first);
+            parts->second.clip->id = new_id();
+            timeline.insert(next, std::move(parts->second));
+        }
+    }
+    for (TimelineClip& clip : timeline) {
+        if (clip.position >= at) {
+            clip.position += length;
+        }
+    }
+}
+
+void close_span(std::vector<TimelineClip>& timeline, Tick from, Tick to)
+{
+    for (TimelineClip& clip : timeline) {
+        if (clip.position >= to) {
+            clip.position -= to - from;
+        }
+    }
+}
+
 namespace {
 
 // A tempo that an audio clip has from one of its ticks on.

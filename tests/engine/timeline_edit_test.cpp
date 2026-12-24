@@ -7,6 +7,7 @@
 #include "timeline_rig.hpp"
 
 #include <evenflow/engine/project_file.hpp>
+#include <evenflow/engine/takes.hpp>
 #include <evenflow/engine/timeline_edit.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -708,5 +709,155 @@ TEST_CASE("A clip gives the song its tempo over its length, from Anchor to Ancho
         audio.audio = nullptr;
         placed.clip = audio;
         CHECK_FALSE(tempo_taken_from(placed, song).refusal.empty());
+    }
+}
+
+TEST_CASE("Random edits with takes keep them as they are, and right about what is in use",
+          "[engine][TEST-14][TAKE-2][TAKE-4][TAKE-9][TAKE-11]")
+{
+    const unsigned seed = GENERATE(1U, 2U, 3U, 4U, 5U, 6U);
+    CAPTURE(seed);
+    std::minstd_rand random(seed);
+    const auto pick = [&random](Tick least, Tick most) {
+        return least + static_cast<Tick>(random() % static_cast<std::uint64_t>(most - least + 1));
+    };
+    Sound sound;
+    Project& project = sound.project;
+    project.set_tempo(Tempo::from_bpm(seed % 2 == 0 ? 120.0 : 133.7));
+    const Tempo tempo = project.tempo();
+    const TrackId keys = project.add_midi_track("Keys");
+    const ClipId phrase = project.create_midi_clip(keys, 0).id;
+    project.set_midi_clip_length(phrase, 2 * bar);
+    for (int n = 0; n < 16; ++n) {
+        project.add_midi_note(phrase, {.pitch = static_cast<std::uint8_t>(40 + n),
+                                        .start = n * quarter / 2,
+                                        .length = quarter / 3});
+    }
+    for (int n = 0; n < 5; ++n) {
+        const ClipId audio = copy_to_timeline(project, sound.source, sound.track, n * 3 * bar);
+        if (n % 3 == 0) {
+            project.set_clip_stretch(audio, false);
+            project.set_clip_region(audio, 1'000, 80'000);
+        } else if (n % 3 == 1) {
+            project.set_clip_loop(audio, true, quarter, bar + quarter);
+        }
+        const ClipId notes = copy_to_timeline(project, phrase, keys, n * 3 * bar);
+        project.set_midi_clip_loop(notes, n % 2 == 0, quarter, 3 * quarter);
+    }
+    // The frame of the noise that is heard there.
+    const auto frame_heard = [&](const Track& track, Tick tick) -> std::optional<double> {
+        const Heard heard = heard_at(track, tick, tempo);
+        if (!heard) {
+            return std::nullopt;
+        }
+        const auto next = std::ranges::upper_bound(track.timeline, tick, {}, &TimelineClip::position);
+        const bool by_ticks = std::prev(next)->by_ticks();
+        const auto place = static_cast<double>(heard->second);
+        return by_ticks ? place * static_cast<double>(sound.noise.size()) / (2.0 * bar) : place;
+    };
+    const auto takes_of = [&project](TrackId track) { return project.track(track).takes; };
+    for (int step = 0; step < 100; ++step) {
+        const TrackId track = random() % 3 == 0 ? keys : sound.track;
+        const auto& clips = project.track(track).timeline;
+        std::vector<ClipId> takes;
+        for (const auto& row : project.track(track).takes) {
+            for (const TimelineClip& take : row) {
+                takes.push_back(take.id());
+            }
+        }
+        const auto takes_before = takes_of(track);
+        const ProjectSnapshot before = project.snapshot();
+        const auto what = pick(0, 9);
+        CAPTURE(step, what);
+        const std::optional<ClipId> clip =
+            clips.empty() ? std::nullopt
+                          : std::optional(clips[static_cast<std::size_t>(random() % clips.size())].id());
+        bool moves_takes = false;
+        if (what >= 6 && what <= 7 && !takes.empty()) {
+            const ClipId take = takes[static_cast<std::size_t>(random() % takes.size())];
+            const TimelineClip whole = *project.find_take(take)->take;
+            const Tick from = pick(whole.position, whole.end(tempo));
+            const Tick to = pick(from, whole.end(tempo));
+            const auto used = project.use_take(take, from, to);
+            if (used) {
+                // At each tick it plays there what the take has.
+                Track alone;
+                alone.timeline = {whole};
+                for (Tick tick = from + 3; tick + 3 < to; tick += 997) {
+                    const Heard now = heard_at(project.track(track), tick, tempo);
+                    REQUIRE(now.has_value());
+                    REQUIRE(std::abs(now->second - heard_at(alone, tick, tempo)->second) <= 1);
+                }
+            }
+        } else if (what >= 4 && what <= 7) {
+            const Tick from = pick(0, 14 * bar);
+            project.keep_as_takes(track, from, from + pick(quarter, 4 * bar));
+            moves_takes = true;
+        } else if (what == 8) {
+            project.insert_time(pick(0, 14 * bar), pick(1, bar));
+            moves_takes = true;
+        } else if (what == 9) {
+            const Tick from = pick(0, 14 * bar);
+            project.remove_time(from, from + pick(1, bar));
+            moves_takes = true;
+        } else if (clip) {
+            const TimelineClip was = *project.find_clip(*clip)->timeline;
+            const Tick end = was.end(tempo);
+            switch (what) {
+            case 0: (void)project.move_clips({{*clip, track, pick(0, 14 * bar)}}, random() % 2 == 0); break;
+            case 1: (void)project.split_clip(*clip, pick(was.position, end)); break;
+            case 2: project.trim_clip(*clip, pick(was.position, end - 1), end); break;
+            default: project.slip_clip(*clip, pick(-bar, bar)); break;
+            }
+        }
+        check_order(project);
+        if (!moves_takes) {
+            CHECK(takes_of(track) == takes_before);
+        }
+        for (const Track& each : project.tracks()) {
+            for (const auto& row : each.takes) {
+                REQUIRE_FALSE(row.empty());
+                for (std::size_t n = 0; n + 1 < row.size(); ++n) {
+                    // One without Stretch ends on a sample, which can be just after a tick.
+                    REQUIRE(row[n].end(tempo) <= row[n + 1].position + 4);
+                }
+            }
+        }
+        const Track& audio = project.track(sound.track);
+        for (const auto& row : audio.takes) {
+            for (const TimelineClip& take : row) {
+                Track alone;
+                alone.timeline = {take};
+                const std::vector<TickSpan> used = parts_in_use(audio, take, project.tempo_map());
+                const auto near_an_edge = [&](Tick tick) {
+                    const auto near = [&](const TimelineClip& each) {
+                        return std::abs(each.position - tick) < 4 || std::abs(each.end(tempo) - tick) < 4;
+                    };
+                    return near(take) || std::ranges::any_of(audio.timeline, near);
+                };
+                for (Tick tick = take.position; tick < take.end(tempo); tick += 4'999) {
+                    const auto on_track = frame_heard(audio, tick);
+                    const double apart =
+                        on_track ? std::abs(*on_track - *frame_heard(alone, tick)) : 1.0e9;
+                    if (near_an_edge(tick) || std::abs(apart - same_sound * rate) < 10.0) {
+                        continue;
+                    }
+                    INFO("at tick " << tick << ", " << apart << " frames apart");
+                    REQUIRE(std::ranges::any_of(used, [tick](const TickSpan& span) {
+                                return tick >= span.from && tick < span.to;
+                            })
+                            == (apart < same_sound * rate));
+                }
+            }
+        }
+        const ProjectSnapshot after = project.snapshot(&before);
+        project.restore(before);
+        CHECK(project.snapshot() == before);
+        project.restore(after);
+        CHECK(project.snapshot() == after);
+        if (step % 20 == 19) {
+            save_project(project);
+            REQUIRE(project_document(open_project(project.folder())) == project_document(project));
+        }
     }
 }

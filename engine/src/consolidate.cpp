@@ -2,6 +2,7 @@
 
 #include <evenflow/engine/consolidate.hpp>
 
+#include "clip_passes.hpp"
 #include "timeline_runs.hpp"
 
 #include <evenflow/engine/automation_edit.hpp>
@@ -23,23 +24,6 @@ Tick heard_until(const std::vector<TimelineClip>& clips, std::size_t n, const Te
 {
     const Tick end = clips[n].end(song);
     return n + 1 < clips.size() ? std::min(end, clips[n + 1].position) : end;
-}
-
-// Calls `pass(place, at, length)` for each time round that a clip plays in `lasts` of its own
-// ticks: from `place` in it, `at` ticks after its start.
-template <class Pass>
-void for_each_pass(Tick start, bool loops, Tick loop_begin, Tick loop_end, Tick lasts, Pass&& pass)
-{
-    Tick place = start;
-    for (Tick at = 0; at < lasts;) {
-        const Tick length = loops ? std::min(loop_end - place, lasts - at) : lasts - at;
-        if (length <= 0) {
-            return;
-        }
-        pass(place, at, length);
-        at += length;
-        place = loop_begin;
-    }
 }
 
 // What the clips of the part have for each Clip Modulation Source (CLM-1), one after the other;
@@ -204,30 +188,17 @@ TimelineClip consolidated_notes(const Project& project, const TrackSpan& span)
         joined_clips(project.track(span.track).timeline, song);
     for (std::size_t n = 0; n < clips.size(); ++n) {
         const TimelineClip& clip = clips[n];
-        const ClipPath path = path_of(clip, song);
-        const Tick length = std::min(path.lasts, heard_until(clips, n, song) - clip.position);
-        for_each_pass(
-            path.start, path.loops, path.loop_begin, path.loop_end, length,
-            [&](Tick place, Tick at, Tick pass) {
-                const Tick starts = clip.position + at;
-                if (starts >= span.to || starts + pass <= span.from) {
-                    return;
-                }
-                for (const MidiNote& note : clip.clip.midi()->notes) {
-                    if (note.start < place || note.start >= place + pass) {
-                        continue;
-                    }
-                    const Tick start = starts + note.start - place;
-                    const Tick end = std::min({start + note.length, starts + pass, span.to});
-                    const Tick heard = std::max(start, span.from);
-                    if (heard < end) {
-                        made.notes.push_back({.pitch = note.pitch,
-                                              .start = heard - span.from,
-                                              .length = end - heard,
-                                              .velocity = note.velocity});
-                    }
-                }
-            });
+        const Tick length = heard_until(clips, n, song) - clip.position;
+        for_each_note(clip, song, length, [&](const MidiNote& note, Tick from, Tick to) {
+            const Tick start = std::max(from, span.from);
+            const Tick end = std::min(to, span.to);
+            if (start < end) {
+                made.notes.push_back({.pitch = note.pitch,
+                                      .start = start - span.from,
+                                      .length = end - start,
+                                      .velocity = note.velocity});
+            }
+        });
     }
     std::ranges::sort(made.notes, note_order);
     take_looks(made, project, span);
