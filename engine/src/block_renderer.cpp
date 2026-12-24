@@ -160,8 +160,9 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     // The routes first: where the tracks render decides when modulation made from
     // their sound is there (RenderGraph::check_stages()).
     route_mix(graphs);
-    const DeviceId listened{listened_.load(std::memory_order_relaxed)};
-    const DeviceId band_device{band_device_.load(std::memory_order_relaxed)};
+    const DeviceId listened{listening_rests_ ? 0 : listened_.load(std::memory_order_relaxed)};
+    const DeviceId band_device{listening_rests_ ? 0
+                                                : band_device_.load(std::memory_order_relaxed)};
     const std::optional<std::size_t> band_listened =
         band_device != DeviceId{}
             ? std::optional(band_listened_.load(std::memory_order_relaxed))

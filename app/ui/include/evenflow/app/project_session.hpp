@@ -79,6 +79,10 @@ public:
     [[nodiscard]] const SlotRecorder& slots() const noexcept { return *slots_; }
     // What is played into the clips of Slots.
     [[nodiscard]] SlotNotes& slot_notes() noexcept { return *slot_notes_; }
+    // Whether anything is being recorded, or written to the media folder.
+    [[nodiscard]] bool records() const;
+    // Those that were found when it was opened and that the user has not settled.
+    [[nodiscard]] std::vector<engine::ListedRecording> recordings_to_settle() const;
     // Keep what was played (REC-38), and how far back that reaches in every Project.
     [[nodiscard]] KeptModel& kept() noexcept { return *kept_; }
     [[nodiscard]] const KeptModel& kept() const noexcept { return *kept_; }
@@ -297,6 +301,7 @@ private:
     std::unique_ptr<RecordModel> recorder_;
     std::unique_ptr<SlotRecorder> slots_; // which that hears for
     std::unique_ptr<SlotNotes> slot_notes_; // and this
+    bool main_recorded_ = false;
     std::unique_ptr<KeptModel> kept_;       // the same
     int kept_minutes_ = KeptModel::default_minutes;
     std::unique_ptr<GridModel> grid_;

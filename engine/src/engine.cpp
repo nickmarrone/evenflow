@@ -97,6 +97,7 @@ void Engine::prepare(const AudioFormat& format)
         std::clamp<std::uint32_t>(format.max_block_frames, 1, Sandbox::max_block_frames);
     const bool capacity_changed = capacity != left_.size();
     device_block_frames_ = std::max<std::size_t>(format.max_block_frames, 1);
+    sounds_->prepare(device_block_frames_);
     left_.assign(capacity, 0.0);
     right_.assign(capacity, 0.0);
     click_.assign(capacity, 0.0);
@@ -694,6 +695,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                 rest && track.playing.notes_recorded && !track.playing.player.with_grid();
         }
         sounds_->listen(*current, part_from_);
+        block_renderer_->rest_listening(sounds_->records_main());
     }
     apply_hands(transport); // which that tells of
     if (current != nullptr) {
@@ -755,16 +757,20 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             if (current != nullptr) {
                 current->delay_click(click_.data(), count, fade_frames_);
             }
-            if (click_channel < 0) {
+            // Main's volume (MIX-7) scales what Main carries, the metronome
+            // included when it goes there.
+            const bool clicks = click_channel < 0;
+            if (current != nullptr) {
+                current->apply_main_volume(left_.data(), right_.data(),
+                                           clicks ? click_.data() : nullptr, count);
+            }
+            // A track that records Main has it without the metronome (TRK-33).
+            sounds_->take_main(left_.data(), right_.data(), part_from_ + done, count);
+            if (clicks) {
                 for (std::size_t n = 0; n < count; ++n) {
                     left_[n] += click_[n];
                     right_[n] += click_[n];
                 }
-            }
-            // Main's volume (MIX-7) scales what Main carries, the metronome
-            // included when it goes there.
-            if (current != nullptr) {
-                current->apply_main_volume(left_.data(), right_.data(), count);
             }
             // What modulation waited for Main's sound, and the CV levels, below.
             graphs_.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
@@ -2093,7 +2099,7 @@ std::unique_ptr<SoundTake> Engine::make_take(TrackId track,
                                              std::uint64_t round_trip)
 {
     const TakenIn from = taken_in(track);
-    if (!from.hardware && !from.tracks) {
+    if (!from.hardware && !from.tracks && !from.main) {
         return nullptr;
     }
     auto take = std::make_unique<SoundTake>();
@@ -2103,6 +2109,7 @@ std::unique_ptr<SoundTake> Engine::make_take(TrackId track,
     take->sound = std::move(sound);
     take->input = from.hardware;
     take->takes_tracks = from.tracks;
+    take->takes_main = from.main;
     take->late = compensated_latency_ + (from.hardware ? round_trip : 0);
     for (std::vector<float>& side : take->whole) {
         side.assign(device_block_frames_, 0.0F);
@@ -2199,6 +2206,11 @@ void Engine::stop_sound(std::uint32_t take) noexcept
     sounds_->reclaim();
 }
 
+bool Engine::records_main() const noexcept
+{
+    return sounds_->has_main();
+}
+
 bool Engine::records_sound(TrackId track) const noexcept
 {
     if (sounds_->has(track)) {
@@ -2223,7 +2235,7 @@ TakenIn Engine::taken_in(TrackId track) const noexcept
 std::uint32_t Engine::taken_channels(TrackId track) const noexcept
 {
     const TakenIn from = taken_in(track);
-    return from.tracks || (from.hardware && from.hardware->right) ? 2U
+    return from.tracks || from.main || (from.hardware && from.hardware->right) ? 2U
            : from.hardware                                        ? 1U
                                                                   : 0U;
 }
@@ -2359,7 +2371,7 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
     while (const auto command = previews_.try_pop()) {
         RenderGraph* const graph = graphs_.playing();
         TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
-        if (track != nullptr && track->kind == TrackKind::midi) {
+        if (track != nullptr && track->kind == TrackKind::midi && !sounds_->records_main()) {
             track->playing.previews.play(command->pitch, command->velocity, preview_frames_);
         }
     }

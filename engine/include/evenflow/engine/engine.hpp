@@ -668,6 +668,9 @@ public:
     {
         return told_until_.load(std::memory_order_acquire);
     }
+    // Whether a track that takes Main is recorded, or about to be (TRK-33). Note previews and
+    // what is listened to of a Device's sidechain rest meanwhile.
+    [[nodiscard]] bool records_main() const noexcept;
     // Whether a sound is recorded, or about to be, on the track, or its notes are.
     [[nodiscard]] bool records_sound(TrackId track) const noexcept;
     // How many channels what the track takes in needs: 0 if it takes in nothing.

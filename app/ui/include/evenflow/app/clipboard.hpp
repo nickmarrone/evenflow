@@ -14,6 +14,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <filesystem>
+#include <functional>
 #include <variant>
 #include <vector>
 
@@ -44,6 +46,9 @@ public:
     void copy_clips(CopiedClips clips); // from Slots or the Timeline
     // Those, if they were copied last, for the Timeline to paste; paste() puts them into Slots.
     [[nodiscard]] const CopiedClips* clips() const noexcept;
+
+    // Calls `visit` with each audio file that Paste may need.
+    void for_each_media_file(const std::function<void(const std::filesystem::path&)>& visit) const;
 
     // What Paste would paste, such as "Tracks" or "LFO"; empty if there is nothing.
     [[nodiscard]] std::string holds() const;

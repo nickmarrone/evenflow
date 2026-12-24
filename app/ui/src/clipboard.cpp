@@ -161,4 +161,23 @@ std::string Clipboard::paste_modulator(engine::ModulatorId modulator)
     });
 }
 
+void Clipboard::for_each_media_file(
+    const std::function<void(const std::filesystem::path&)>& visit) const
+{
+    if (held_ == nullptr) {
+        return;
+    }
+    if (const auto* const clips = std::get_if<CopiedClips>(&held_->what)) {
+        for (const CopiedClips::Row& row : clips->rows) {
+            for (const engine::TimelineClip& clip : row.clips) {
+                if (clip.clip.audio()) {
+                    visit(clip.clip.audio()->file);
+                }
+            }
+        }
+    }
+    engine::for_each_audio_clip(held_->from.tracks(),
+                                [&visit](const engine::AudioClip& clip) { visit(clip.file); });
+}
+
 } // namespace evenflow::app

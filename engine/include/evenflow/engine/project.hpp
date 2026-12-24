@@ -499,9 +499,15 @@ struct AudioInput {
     // In place of a track: the input of the device with this name (IO-4), kept while the
     // device has none (TRK-32). Empty for none.
     std::string hardware{};
+    // In place of either: Main, after its volume and without the metronome (TRK-33). It is
+    // recorded, and never heard through the track.
+    bool main = false;
 
     // Whether it is anything at all.
-    [[nodiscard]] bool is_chosen() const noexcept { return track.has_value() || !hardware.empty(); }
+    [[nodiscard]] bool is_chosen() const noexcept
+    {
+        return track.has_value() || !hardware.empty() || main;
+    }
 
     friend bool operator==(const AudioInput&, const AudioInput&) = default;
 };
@@ -777,6 +783,24 @@ public:
     [[nodiscard]] TimeSignature time_signature() const noexcept
     {
         return tempo_map_.signatures().front().signature;
+    }
+    // Calls `visit` with the file of each audio clip, takes too.
+    template <typename Visit> void for_each_media_file(Visit&& visit) const
+    {
+        for (const std::shared_ptr<const TrackPart>& track : tracks_) {
+            for (const std::shared_ptr<const Slot>& slot : track->slots) {
+                if (slot != nullptr && slot->clip.audio()) {
+                    visit(slot->clip.audio()->file);
+                }
+            }
+            for (const auto* const clips : {&track->timeline, &track->takes}) {
+                for (const std::shared_ptr<const TimelineClip>& clip : *clips) {
+                    if (clip->clip.audio()) {
+                        visit(clip->clip.audio()->file);
+                    }
+                }
+            }
+        }
     }
     // The same document but for these, which a Scene that starts sets without an edit
     // (GRID-46).
@@ -1132,6 +1156,8 @@ public:
     // it. Its monitor starts at *Auto*, and at *On* again where another kind of input takes its
     // place (TRK-34). Throws std::invalid_argument for an empty name too.
     void set_hardware_input(TrackId track, std::string name);
+    // The same, of Main (TRK-33).
+    void set_main_input(TrackId track);
     // A track's delay (TRK-30), clamped to its limits; in samples, rounded to a
     // whole number. Throws std::invalid_argument for NaN and std::out_of_range
     // if there is no such track.

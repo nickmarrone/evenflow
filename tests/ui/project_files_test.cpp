@@ -326,3 +326,50 @@ TEST_CASE("Files referenced in place are collected into the Project", "[ui][PRJ-
         return contents(folder / "project.json").find("media/tone.wav") != std::string::npos;
     });
 }
+
+TEST_CASE("Unused files are listed, ticked and moved to the trash", "[ui][PRJ-51]")
+{
+    AppWindow app;
+    app.pick_from_menu({"File", "Remove Unused Files..."});
+    const auto there = [](const std::string& part) {
+        return Path{"window:Remove unused files", part};
+    };
+    app.wait_value(there("label:About the files"), "Everything in the Project's media folder is used.");
+    CHECK_FALSE(app.part(there("button:Move to trash")).enabled);
+    app.click(there("button:Close"));
+    app.wait_until("the window is gone", [&] { return app.window_titles().size() == 1; });
+
+    // Two that nothing uses, in a Project of its own.
+    save_as(app, app.home() / "Song");
+    const std::filesystem::path media = app.home() / "Song" / "media";
+    std::filesystem::create_directories(media);
+    std::ofstream(media / "old take.wav") << std::string(1'500'000, 'x');
+    std::ofstream(media / "older take.wav") << std::string(2'000, 'x');
+    app.pick_from_menu({"File", "Remove Unused Files..."});
+    app.wait_value(there("label:About the files"), "Tick what is to go.");
+    const auto pictures = std::filesystem::path(EVENFLOW_UI_FAILURES).parent_path() / "ui-pictures";
+    app.click(there("media/old take.wav, 1.5 MB"));
+    app.wait_value(there("label:About the files"), "1 file, 1.5 MB");
+    app.wait_for(there("media/old take.wav, 1.5 MB, ticked"));
+    app.save_picture(pictures / "unused-files.png");
+    app.click(there("button:Tick all"));
+    app.wait_value(there("label:About the files"), "2 files, 1.5 MB");
+    app.click(there("button:Tick none"));
+    app.wait_value(there("label:About the files"), "Tick what is to go.");
+    app.click(there("media/old take.wav, 1.5 MB"));
+    app.click(there("button:Move to trash"));
+    // Where the system has no trash for the test's folder it asks first.
+    app.wait_until("it is gone, or asked about", [&] {
+        return !std::filesystem::exists(media / "old take.wav")
+               || app.shows(there("button:Delete for good"));
+    });
+    if (std::filesystem::exists(media / "old take.wav")) {
+        app.click(there("button:Keep them"));
+        app.wait_value(there("label:About the files"), "1 file, 1.5 MB");
+        app.click(there("button:Move to trash"));
+        app.click(there("button:Delete for good"));
+    }
+    app.wait_until("it is gone", [&] { return !std::filesystem::exists(media / "old take.wav"); });
+    CHECK(std::filesystem::exists(media / "older take.wav"));
+    app.wait_gone(there("media/old take.wav, 1.5 MB, ticked"));
+}

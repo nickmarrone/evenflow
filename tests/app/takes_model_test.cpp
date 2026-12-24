@@ -264,6 +264,29 @@ TEST_CASE("A row that is listened to plays in place of the clips, and is not kep
     CHECK(near(rig.level_at(beat), 0.3F));
 }
 
+TEST_CASE("Listen rests while Main is recorded", "[app][TAKE-8][TRK-33]")
+{
+    Rig rig;
+    CHECK(rig.takes.use_row(rig.track, 0).empty());
+    TrackId whole{};
+    (void)rig.bench.session->editor().edit("Take Main", [&] {
+        whole = rig.project().add_audio_track("Whole");
+        rig.project().set_main_input(whole);
+    });
+    rig.bench.run(256);
+    rig.bench.engine.arm(whole, true);
+    rig.takes.switch_listening(rig.track, 2);
+    CHECK(near(rig.level_at(beat), 0.3F));
+    rig.bench.record().toggle();
+    rig.bench.run(256);
+    CHECK(rig.bench.engine.records_main());
+    CHECK(near(rig.level_at(beat), 0.1F));
+    CHECK(rig.takes.listens(rig.track, 2));
+    // Stopping the transport ended the recording.
+    rig.bench.run_until([&] { return !rig.bench.engine.records_main(); });
+    CHECK(near(rig.level_at(beat), 0.3F));
+}
+
 TEST_CASE("Takes are deleted, and copied to a track and a Slot", "[app][TAKE-10]")
 {
     Rig rig;

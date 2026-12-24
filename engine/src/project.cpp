@@ -286,6 +286,7 @@ void Project::set_track_input(TrackId track, std::optional<TrackId> from, TapPoi
         target.audio_input.hardware.clear();
         target.audio_input.monitor = InputMonitor::on;
     }
+    target.audio_input.main = false;
     target.audio_input.track = from;
     target.audio_input.tap = tap;
     target.audio_input.output.reset();
@@ -314,6 +315,14 @@ void Project::set_hardware_input(TrackId track, std::string name)
              .monitor = input.hardware.empty() ? InputMonitor::automatic : input.monitor,
              .output = std::nullopt,
              .hardware = std::move(name)};
+}
+
+void Project::set_main_input(TrackId track)
+{
+    AudioInput& input = with_input(tracks_, track).audio_input;
+    input = {.tap = input.tap,
+             .monitor = input.hardware.empty() ? input.monitor : InputMonitor::on,
+             .main = true};
 }
 
 std::int64_t TrackDelay::frames(double sample_rate) const noexcept

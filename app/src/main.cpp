@@ -32,6 +32,7 @@
 #include "status_bar.hpp"
 #include "timeline_view.hpp"
 #include "transport_bar.hpp"
+#include "unused_files_window.hpp"
 #include "typing.hpp"
 #include "look_and_feel.hpp"
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
@@ -1127,6 +1128,7 @@ enum CommandId : juce::CommandID {
     save_as_command,
     export_command,
     collect_command,
+    remove_unused_command,
     play_stop_command,
     record_command,
     punch_command,
@@ -1289,6 +1291,7 @@ public:
         menu.addCommandItem(&commands_, save_command);
         menu.addCommandItem(&commands_, save_as_command);
         menu.addCommandItem(&commands_, collect_command);
+        menu.addCommandItem(&commands_, remove_unused_command);
         menu.addSeparator();
         menu.addCommandItem(&commands_, export_command);
         menu.addSeparator();
@@ -1556,6 +1559,7 @@ public:
         report_window_.reset();
         export_window_.reset();
         export_.reset();
+        unused_files_window_.reset();
         history_window_.reset();
         history_model_.reset();
         settings_window_.reset();
@@ -1618,7 +1622,7 @@ public:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override
     {
         JUCEApplication::getAllCommands(commands);
-        commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command,
+        commands.addArray({new_command, open_command, save_command, save_as_command, export_command, collect_command, remove_unused_command,
                            play_stop_command, record_command, punch_command, to_start_command, to_end_command,
                            loop_command, loop_selection_command, back_command, release_command,
                            lanes_command, takes_command, next_take_command,
@@ -1674,6 +1678,13 @@ public:
         case collect_command:
             info.setInfo("Collect Files Into Project", "Copies the files referenced in place into "
                          "the Project folder", "File", 0);
+            break;
+        case remove_unused_command:
+            info.setInfo("Remove Unused Files...",
+                         "Lists the files in the Project's media folder that nothing uses, and "
+                         "moves those you tick to the trash",
+                         "File", 0);
+            info.setActive(session_ != nullptr);
             break;
         case play_stop_command:
             info.setInfo("Play / Stop", "Starts the Transport, or halts it", "Edit", 0);
@@ -2070,6 +2081,7 @@ public:
         case save_as_command:
         case export_command:
         case collect_command:
+        case remove_unused_command:
             finish_typing();
             break;
         default:
@@ -2093,6 +2105,9 @@ public:
             return true;
         case collect_command:
             collect_media();
+            return true;
+        case remove_unused_command:
+            show_unused_files();
             return true;
         case play_stop_command:
             if (const engine::TransportState state = engine_.transport().state();
@@ -2581,6 +2596,21 @@ private:
         } catch (const std::exception& problem) {
             juce::Logger::writeToLog(juce::String("History: ") + problem.what());
         }
+    }
+
+    // Remove unused files (PRJ-51).
+    void show_unused_files()
+    {
+        if (unused_files_window_ == nullptr) {
+            unused_files_window_ = std::make_unique<UnusedFilesWindow>(
+                "Remove unused files", *window_, *commands_.getKeyMappings(),
+                UnusedFilesModel(
+                    *models_,
+                    [](const std::filesystem::path& file) { return file_of(file).moveToTrash(); }));
+        } else {
+            unused_files_window_->page().look();
+        }
+        unused_files_window_->bring_forward();
     }
 
     // Undo and Redo (PRJ-30). While a text field is being typed in they are
@@ -3079,6 +3109,7 @@ private:
     std::unique_ptr<SettingsWindow> settings_window_;
     std::unique_ptr<HistoryModel> history_model_;
     std::unique_ptr<HistoryWindow> history_window_;
+    std::unique_ptr<UnusedFilesWindow> unused_files_window_;
     const CrashReports reports_{path_of(settings_folder()) / "reports"};
     const std::string system_ = system_text();
     // How many steps there were and where in them it stood, when last looked at.

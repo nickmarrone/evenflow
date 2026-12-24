@@ -10,7 +10,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | TRK-31 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
-| TRK-33 | Not built yet: #496 |
+| TRK-33 | `app/main_input_test.cpp`; `app/mixer_model_test.cpp`; `app/takes_model_test.cpp`; `ui/mixer_view_test.cpp` |
 | IO-7 | `engine/hardware_input_test.cpp` |
 | IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
@@ -177,7 +177,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
 | PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
-| PRJ-51 | Not built yet: #496 |
+| PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
 | PRJ-52 | Not built yet: #497 |
 | PRJ-53 | Not built yet: #497 |
 | PERF-14 | Not built yet: #513 |

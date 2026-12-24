@@ -139,7 +139,8 @@ MixerModel::StripView MixerModel::strip(std::size_t track) const
     if (column.kind == engine::TrackKind::audio) {
         const engine::AudioInput& input = column.audio_input;
         view.input = InputView{.chosen = input,
-                               .from = input.track ? project_.track(*input.track).name
+                               .from = input.main    ? std::string("Main")
+                                       : input.track ? project_.track(*input.track).name
                                                    : input.hardware,
                                .hardware = {},
                                .found = input.hardware.empty()};
@@ -226,6 +227,11 @@ void MixerModel::set_input(std::size_t track, engine::TrackId from, engine::Plug
 void MixerModel::set_hardware_input(std::size_t track, const std::string& name)
 {
     editor_.edit("Change Input", [&] { project_.set_hardware_input(id(track), name); });
+}
+
+void MixerModel::set_main_input(std::size_t track)
+{
+    editor_.edit("Change Input", [&] { project_.set_main_input(id(track)); });
 }
 
 void MixerModel::set_input_monitor(std::size_t track, engine::InputMonitor monitor)

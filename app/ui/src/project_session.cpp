@@ -226,10 +226,21 @@ double ProjectSession::unsaved_recordings() const
     return seconds;
 }
 
-std::vector<engine::ListedRecording> ProjectSession::unsaved_files() const
+bool ProjectSession::records() const
+{
+    return recorder_->busy() || slots_->busy() || slot_notes_->busy() || kept_->busy();
+}
+
+std::vector<engine::ListedRecording> ProjectSession::recordings_to_settle() const
 {
     std::vector<engine::ListedRecording> all = found_;
     all.insert(all.end(), restored_.begin(), restored_.end());
+    return all;
+}
+
+std::vector<engine::ListedRecording> ProjectSession::unsaved_files() const
+{
+    std::vector<engine::ListedRecording> all = recordings_to_settle();
     std::vector<engine::ListedRecording> made = recorder_->files();
     slots_->add_files(made);
     all.insert(all.end(), made.begin(), made.end());
@@ -242,6 +253,9 @@ void ProjectSession::poll_recordings()
     slots_->poll();
     slot_notes_->poll();
     kept_->poll();
+    if (std::exchange(main_recorded_, engine_.records_main()) != engine_.records_main()) {
+        editor_->hand_over(); // Listen rests meanwhile (TRK-33)
+    }
 }
 
 void ProjectSession::finish_recordings()
@@ -455,7 +469,7 @@ void ProjectSession::watch_for_autosave()
 void ProjectSession::poll_autosave()
 {
     const engine::Autosaver::Time now = clock_();
-    const bool busy = recorder_->busy() || slots_->busy() || slot_notes_->busy() || kept_->busy();
+    const bool busy = records();
     // Also one that was over before anyone looked.
     const std::uint64_t written = recorder_->written() + slots_->written() + slot_notes_->written()
                                   + kept_->written();

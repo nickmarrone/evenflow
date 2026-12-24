@@ -41,6 +41,7 @@ says "None:" and why.
 | `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
 | `Collect Files Into Project` | Files referenced in place are collected into the Project |
+| `Remove Unused Files...` | Unused files are listed, ticked and moved to the trash |
 | Quit, `Ctrl+Q`, and the window's close button | Quitting asks about unsaved changes |
 | Saving, quitting or closing while a number is typed | A number still being typed counts when the user saves or quits |
 | `Save changes?`: `Save`, `Don't save`, `Cancel` | Quitting asks about unsaved changes; A new Project replaces the open one |
@@ -561,6 +562,12 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Out of`, `Into`, `Send the sound` (`Listening`, `Try again`, `Use this`), `Cancel`, `Round trip`, `About the measurement` | The latency is corrected, and the round trip measured |
+
+## Remove unused files (`unused_files_window`)
+
+| Control | Test |
+| --- | --- |
+| `Unused files`, a row, `Tick all` (`Tick none`), `Move to trash` (`Delete for good`), `Close` (`Keep them`), `About the files` | Unused files are listed, ticked and moved to the trash |
 
 ## Settings: MIDI (`midi_port_settings_page`)
 

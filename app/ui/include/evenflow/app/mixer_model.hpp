@@ -125,6 +125,7 @@ public:
     // that is heard (TRK-25), and the tracks it could take.
     void set_input(std::size_t track, std::optional<engine::TrackId> from, engine::TapPoint tap);
     void set_hardware_input(std::size_t track, const std::string& name);
+    void set_main_input(std::size_t track); // TRK-33
     void set_input_monitor(std::size_t track, engine::InputMonitor monitor);
     // The track's delay (TRK-30), in the unit it has, within delay_limit(). Another
     // unit keeps the time, at the audio device's rate (48 kHz before there is one).

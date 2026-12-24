@@ -366,7 +366,7 @@ TEST_CASE("A strip shows its output missing while the device lacks it",
 }
 
 TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
-          "[ui][TRK-23][TRK-24][TRK-25][UI-31]")
+          "[ui][TRK-23][TRK-24][TRK-25][TRK-33][UI-31]")
 {
     AppWindow app;
     heighten(app);
@@ -397,9 +397,12 @@ TEST_CASE("A strip's input, tap point and monitor are chosen and hidden",
     app.wait_gone(tap);
     show_rows(app, "Inputs");
     app.wait_for(input);
+    app.choose(input, "Main"); // recorded alone, so there is no monitor (TRK-33)
+    app.wait_value(input, "Main");
+    app.wait_gone(tap);
+    app.wait_gone(monitor);
     app.choose(input, "No input");
     app.wait_value(input, "No input");
-    app.wait_gone(tap);
 }
 
 TEST_CASE("A track goes into an Audio Track, and what would close a loop says so",
