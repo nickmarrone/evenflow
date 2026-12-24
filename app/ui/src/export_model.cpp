@@ -385,9 +385,7 @@ std::string ExportModel::start()
     if (!settings_file_.empty()) {
         (void)save_settings_text(settings_file_, to_text(choices_), nullptr);
     }
-    if (session_.recorder().state() != RecordModel::State::off) {
-        session_.recorder().finish(); // what it wrote is to be in the files
-    }
+    session_.recorder().finish(); // what it wrote is to be in the files
     writing_ = files();
     const auto part = *range();
     engine::ExportSettings settings{

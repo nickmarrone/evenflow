@@ -1354,6 +1354,9 @@ public:
         session_ = std::make_unique<ProjectSession>(
             engine_, path_of(scratch_folder_), engine::MediaServices{}, ProjectSession::Clock{},
             preferences_.default_launch_quantization);
+        session_->set_round_trip([this](const std::vector<std::uint32_t>& inputs) {
+            return audio_.round_trip_frames(inputs);
+        });
         use_preferences();
         choices_ = load_frame_choices(path_of(settings_folder()));
         timeline_views_ = TimelineViews::load(path_of(settings_folder()));
@@ -1396,9 +1399,13 @@ public:
         edits_timer_.start(edits_milliseconds, [this] {
             session_->editor().poll();
             session_->recorder().poll();
-            if (const auto result = session_->recorder().take_result();
-                result && main_view() != nullptr) {
-                main_view()->show_recorded(*result);
+            if (const auto result = session_->recorder().take_result()) {
+                if (result->by_itself) {
+                    status_.report({engine::ProblemKind::recording, 0, 0}, result->message);
+                }
+                if (main_view() != nullptr) {
+                    main_view()->show_recorded(*result);
+                }
             }
             if (main_view() != nullptr) {
                 main_view()->poll_consolidating();

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// What armed Audio Tracks take in while it is recorded (REC-10): each take is one sound on its
+// way from the device, or from other tracks, to a SoundRecorder.
+
+#include "device_input.hpp"
+
+#include <evenflow/engine/project.hpp>
+#include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/sound_recorder.hpp>
+#include <evenflow/engine/spsc_queue.hpp>
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace evenflow::engine {
+
+class RenderGraph;
+
+struct SoundTake {
+    // As the UI thread makes it.
+    std::uint32_t number = 0;
+    TrackId track{};
+    std::shared_ptr<SoundRecorder> recorder;
+    std::shared_ptr<RecordedSound> sound;
+    std::optional<InputChannels> input; // of the device
+    bool takes_tracks = false;          // what other tracks bring, as well or alone
+    // How many frames after a place of the song was rendered what was played to it comes in:
+    // the file goes on for as long after the end (REC-17).
+    std::uint64_t late = 0;
+
+    // From the UI thread, and back to it.
+    std::atomic<bool> stop{false};
+    std::atomic<bool> done{false};
+
+    // ---- The audio thread's --------------------------------------------------------
+    enum class State : std::uint8_t { waits, records, leaves };
+    State state = State::waits;
+    bool over = false;
+    std::uint64_t ends_at = 0; // while it leaves: the device's frame
+    // What other tracks brought in this block, and in those before: it goes into the file as
+    // much later as what comes from the device does, so that one place of the file is one
+    // place of the song for both.
+    std::array<std::vector<float>, 2> brought;
+    std::array<std::vector<float>, 2> held; // a ring, or empty
+    std::size_t held_at = 0;
+    std::array<std::vector<float>, 2> whole; // the block that is written
+    // Where the device lost some, what comes after begins where it broke off (REC-32).
+    std::array<float, 2> last{};
+    std::array<float, 2> step{};
+    std::size_t step_left = 0;
+};
+
+class SoundTakes {
+public:
+    static constexpr std::size_t capacity = 256;
+
+    SoundTakes() { active_.reserve(capacity); }
+
+    // ---- UI thread -----------------------------------------------------------------
+    // False if there are too many.
+    bool add(std::unique_ptr<SoundTake> take);
+    // It is recorded up to the next block, and leaves.
+    void stop(std::uint32_t number) noexcept;
+    // Frees those that are done.
+    void reclaim();
+    [[nodiscard]] bool has(TrackId track) const noexcept;
+
+    // ---- Audio thread, or another while no block runs --------------------------------
+    // First in a block of the device.
+    void begin_block(std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // Before a part of the block, which begins `from` frames into it.
+    void listen(RenderGraph& graph, std::size_t from) noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] std::span<SoundTake* const> active() const noexcept EVENFLOW_REALTIME
+    {
+        return active_;
+    }
+    // Last in the block, whose first frame is the device's `frame`. `gap`: the device lost
+    // some before it.
+    void write(std::span<const float* const> inputs, std::uint64_t frame, std::size_t frames,
+               bool gap, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // After it: the graph may be on its way out by the next.
+    void stop_listening(RenderGraph& graph) noexcept EVENFLOW_REALTIME;
+    // Nothing more comes in, for any.
+    void end_all() noexcept EVENFLOW_REALTIME;
+
+private:
+    void end(SoundTake& take) noexcept EVENFLOW_REALTIME;
+    void drop_ended() noexcept EVENFLOW_REALTIME;
+
+    std::vector<std::unique_ptr<SoundTake>> takes_;
+    SpscQueue<SoundTake*, capacity> added_;
+    std::vector<SoundTake*> active_; // the audio thread's; never more than its capacity
+    bool listened_ = false;
+};
+
+} // namespace evenflow::engine

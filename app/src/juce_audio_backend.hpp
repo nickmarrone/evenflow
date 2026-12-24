@@ -2,6 +2,7 @@
 #pragma once
 
 #include <evenflow/app/audio_session.hpp>
+#include <evenflow/engine/performance_monitor.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,7 @@ struct DeviceInfo {
 // Opens the settings' device (the system default when none is named) at its
 // rate and buffer size, with as many of the named channels as the device has.
 // Throws, with the reason, if nothing can be opened. Linux only.
-[[nodiscard]] BackendCandidate alsa_candidate();
+[[nodiscard]] BackendCandidate alsa_candidate(engine::PerformanceMonitor* monitor = nullptr);
 
 // The ALSA devices, for the settings page. Opens each briefly to ask what it
 // offers, so call it when the page opens, not while painting.

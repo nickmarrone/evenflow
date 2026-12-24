@@ -72,7 +72,9 @@ void ProjectSession::save()
     }
     // The plugins' state first, with the document; a recovered Project's state
     // that the plugins could not give is carried from its recovery copy.
-    engine::save_project(*project_, {}, plugin_states_to_save());
+    // With what is being recorded, which goes on (REC-36).
+    const std::optional<engine::Project> so_far = recorder_->project_so_far();
+    engine::save_project(so_far ? *so_far : *project_, {}, plugin_states_to_save());
     recovered_ = false;
     engine_.plugins().set_state_folders(state_folders());
     migrated_from_.reset();
@@ -84,6 +86,7 @@ void ProjectSession::save()
 
 void ProjectSession::save_as(const std::filesystem::path& folder)
 {
+    recorder_->finish(); // its files are to move too
     engine::save_project_as(*project_, folder, {}, plugin_states_to_save());
     recovered_ = false;
     engine_.plugins().set_state_folders(state_folders());
@@ -267,7 +270,14 @@ void ProjectSession::poll_autosave()
 void ProjectSession::set_default_stretch_mode(engine::StretchMode mode)
 {
     default_stretch_mode_ = mode;
+    recorder_->set_default_stretch_mode(mode);
     grid_->set_default_stretch_mode(mode);
+}
+
+void ProjectSession::set_round_trip(RecordModel::RoundTripSource source)
+{
+    round_trip_ = std::move(source);
+    recorder_->set_round_trip(round_trip_);
 }
 
 void ProjectSession::set_reference_media_in_place(bool reference)
@@ -308,6 +318,8 @@ void ProjectSession::show(std::unique_ptr<engine::Project> project)
     }
     editor_ = std::make_unique<ProjectEditor>(*project_, engine_, clock_, &edit_lock_);
     recorder_ = std::make_unique<RecordModel>(*editor_, engine_);
+    recorder_->set_round_trip(round_trip_);
+    recorder_->set_default_stretch_mode(default_stretch_mode_);
     grid_ = std::make_unique<GridModel>(*editor_, engine_);
     grid_->set_default_stretch_mode(default_stretch_mode_);
     grid_->set_reference_media_in_place(reference_media_in_place_);

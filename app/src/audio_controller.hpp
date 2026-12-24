@@ -49,6 +49,9 @@ public:
     // track's chain can send to.
     [[nodiscard]] const AudioSettings& settings() const noexcept { return settings_; }
 
+    // How late what comes in on these of the device's channels is after the outputs (LAT-6).
+    [[nodiscard]] std::uint64_t round_trip_frames(const std::vector<std::uint32_t>& inputs) const;
+
     // One line on what the audio is running on, or why it is not.
     [[nodiscard]] juce::String status_line() const;
     // The same in a few words, for the status bar: why there is none is a problem of its own.

@@ -295,6 +295,10 @@ void SoundRecorder::write_out()
 bool SoundRecorder::put(RecordedChunk& chunk)
 {
     RecordedSound& sound = *chunk.sound;
+    if (chunk.last && chunk.at + chunk.frames == 0) {
+        sound.finished_.store(true, std::memory_order_release); // there is no file of nothing
+        return true;
+    }
     const auto fails = [this](DiskState how) {
         parts_->disk.store(how, std::memory_order_release);
         return false;
@@ -347,6 +351,8 @@ bool SoundRecorder::put_head(RecordedSound& sound)
         return false;
     }
     sound.head_is_old_ = false;
+    sound.readable_.store(sound.written_.load(std::memory_order_relaxed),
+                          std::memory_order_release);
     return true;
 }
 

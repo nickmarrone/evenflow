@@ -11,6 +11,7 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 
 #include <cstddef>
@@ -37,6 +38,10 @@ struct RecordedEvent {
         lets_go,   // and here it is released
         tempo,     // here on it is `tempo`, set by a Scene or the user; without one the song's
         signature, // the same for the time signature
+        passes,    // the song is there on that frame: once a beat, and where the tempo changes
+        sound_begins, // the sound `take` of the track, whose file begins on `file_frame`
+        sound_ends,   // and what is played to it from here on is not in it any more
+        gap,          // the device lost some of what came in before this
     };
     Kind kind = Kind::begins;
     Tick tick = 0;
@@ -49,6 +54,22 @@ struct RecordedEvent {
     double value = 0.0;
     std::optional<Tempo> tempo{};
     std::optional<TimeSignature> signature{};
+    // The frame of the device on which `tick` is rendered, counted from when the engine was
+    // made. Not of what a track plays or a hand does.
+    std::uint64_t frame = 0;
+    std::uint32_t take = 0;
+    std::uint64_t file_frame = 0;
+    bool device_gone = false; // `ends`: for want of the device, or since it was opened anew
+};
+
+// What was recorded of one track in one go, as a clip of the file it went into (REC-14).
+struct RecordedPart {
+    TrackId track{};
+    Tick from = 0;
+    Tick until = 0;
+    std::vector<Anchor> anchors{}; // from its start, at tick 0, to its end
+    Tempo tempo{};                 // at its start
+    std::vector<std::size_t> gaps{}; // in the file: where the device lost some (REC-32)
 };
 
 // The clip as it is on a Timeline when it plays from `at` up to `until` and is at `place`, in the
@@ -82,6 +103,19 @@ public:
         bool tempo = false;            // or the time signature
         [[nodiscard]] bool anything() const noexcept { return tempo || !tracks.empty(); }
     };
+    // The clips that the sound `take` makes, in the order they were recorded. What it was played
+    // to came in `late` frames after that was rendered, and its file has so many frames so far.
+    // What was recorded while the track was with the Grid is in none.
+    [[nodiscard]] std::vector<RecordedPart> parts_of(std::uint32_t take, std::uint64_t late,
+                                                     std::uint32_t sample_rate,
+                                                     std::uint64_t frames, Tick now) const;
+    // How long the transport ran, in the song as it is.
+    [[nodiscard]] double seconds(const TempoMap& song, Tick now) const;
+    // Whether it ended since the audio device went, or was opened anew (REC-33).
+    [[nodiscard]] bool lost_device() const noexcept { return lost_device_; }
+    // The first place where the device lost some of what came in.
+    [[nodiscard]] std::optional<Tick> first_gap() const noexcept;
+
     // Puts what is recorded up to `now` into the Timelines, and into the Lanes there, which
     // rested, the values that counted: those of the controls, of the clips and of the hand
     // (REC-2 to REC-5). What is gone is left out.
@@ -122,7 +156,36 @@ private:
         // How it was at the start, and what came after.
         Set<Tempo> tempos{};
         Set<TimeSignature> signatures{};
+        // Where the song was on which frame of the device, and how fast it went on: at least
+        // one. And where the device lost some.
+        struct Mark {
+            Tick tick = 0;
+            std::uint64_t frame = 0;
+            Tempo tempo{};
+        };
+        std::vector<Mark> marks{};
+        std::vector<Mark> gaps{};
     };
+    // A sound that is recorded.
+    struct Sound {
+        std::uint32_t take = 0;
+        TrackId track{};
+        std::uint64_t file_frame = 0; // of the device, on which its file begins
+        bool ended = false;
+    };
+    // A stretch of the time in which it is, or was, to come onto the track.
+    struct SoundSpan {
+        std::size_t stretch = 0;
+        std::uint32_t take = 0;
+        Tick from = 0;
+        std::optional<Tick> until{};
+    };
+    void open_sounds(TrackId track, Tick at);
+    void close_sounds(TrackId track, Tick at);
+    static void mark(Stretch& stretch, const RecordedEvent& event);
+    // The device's frame on which it was there.
+    [[nodiscard]] static double frame_at(const Stretch& stretch, Tick tick,
+                                         std::uint32_t sample_rate);
 
     [[nodiscard]] Hand* hand_on(const ModulationDestination& destination);
     void close_all(Tick at);
@@ -139,8 +202,11 @@ private:
     std::vector<Stretch> stretches_;
     std::vector<Span> spans_; // in the order they were played
     std::vector<Hand> hands_; // the same
+    std::vector<Sound> sounds_;
+    std::vector<SoundSpan> sound_spans_;
     bool begun_ = false;
     bool ended_ = false;
+    bool lost_device_ = false;
 };
 
 } // namespace evenflow::engine

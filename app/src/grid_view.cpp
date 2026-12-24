@@ -1969,7 +1969,11 @@ void GridView::populate_menu(juce::PopupMenu& menu)
                          if (view.model_.held_back()) {
                              return;
                          }
-                         view.model_.remove_track(track);
+                         const std::string refused = view.model_.remove_track(track);
+                         if (!refused.empty()) {
+                             view.show_message(refused);
+                             return;
+                         }
                          view.model_.clear_selection();
                      }));
         break;
@@ -2141,6 +2145,13 @@ void GridView::delete_selected()
 {
     finish_rename(false);
     end_drag();
+    if (model_.selection().kind == GridModel::Selection::Kind::track) {
+        if (const std::string why = model_.why_tracks_stay(model_.selected_track_ids());
+            !why.empty()) {
+            show_message(why);
+            return;
+        }
+    }
     (void)model_.delete_selection();
     edited();
 }

@@ -362,6 +362,18 @@ struct TrackBlock {
     bool clip_open = true;
     // Whether its monitor lets what it takes in be heard (RenderGraph::follow_monitors()).
     bool input_heard = true;
+    // Whether its Timeline's clips rest since it is recorded there (REC-15).
+    bool clips_rest = false;
+    // Where what other tracks bring it is to go too, before its monitor and by itself, if it
+    // is recorded (TRK-39): null otherwise. As long as what is left of the device's block.
+    std::array<float*, 2> brought{};
+};
+
+// What an Audio Track takes in, for a recording.
+struct TakenIn {
+    std::optional<InputChannels> hardware; // if the device has it
+    bool tracks = false;
+    std::size_t tracks_late = 0; // how late what they bring is
 };
 
 struct TrackNode {
@@ -811,6 +823,8 @@ public:
     // The tracks that are armed (TRK-37): no others are. UI thread, any time, as
     // set_mixer().
     void set_armed(std::span<const TrackId> armed) noexcept;
+    // UI thread.
+    [[nodiscard]] TakenIn taken_in(TrackId track) const noexcept;
     // Whether it holds every Send of `project` that is turned up (SEND-7). UI thread.
     [[nodiscard]] bool has_sends_of(const Project& project) const noexcept;
     // Audio thread, first of these: finds out which tracks hear what they take in (TRK-34).
