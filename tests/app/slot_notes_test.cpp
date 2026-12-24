@@ -208,6 +208,9 @@ TEST_CASE("What is played goes where the clip is after a nudge, a launch and at 
     const std::uint64_t now = loop.bench.device->frames_run() + 4'800;
     loop.bench.device->send_midi(0, now, MidiMessage::note_on(0, 60, 90));
     loop.bench.device->send_midi(0, now + 4'800, MidiMessage::note_off(0, 60));
+    loop.bench.run(second / 2);
+    // The clip has it a tenth of a second later, by the clock on the wall.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     loop.bench.run(9 * second);
     const std::vector<double> own = loop.heard(36);
     const std::vector<double> added = loop.heard(60);

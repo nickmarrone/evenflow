@@ -30,8 +30,11 @@ constexpr Tick bar = 4 * beat;
 struct Slots {
     explicit Slots(Bench& of) : bench(of) {}
     Bench& bench;
-    FileSystemDisk disk;
-    std::shared_ptr<SoundRecorder> recorder = std::make_shared<SoundRecorder>(disk, 48'000);
+    // The engine may have the recorder for longer than this lasts, and it goes on writing.
+    std::shared_ptr<FileSystemDisk> disk = std::make_shared<FileSystemDisk>();
+    std::shared_ptr<SoundRecorder> recorder{
+        new SoundRecorder(*disk, 48'000),
+        [disk = disk](SoundRecorder* gone) { delete gone; }};
 
     std::shared_ptr<SlotRecording> record(TrackId track, Tick length = 0,
                                           std::uint64_t round_trip = 0)
