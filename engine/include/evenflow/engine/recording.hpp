@@ -15,6 +15,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -86,6 +87,7 @@ struct RecordedPart {
     std::size_t frame = 0;         // on which it starts
     Tempo tempo{};                 // at its start
     std::vector<RecordingGap> gaps{}; // where the device lost some (REC-32)
+    bool beside = false; // the track was with the Grid: a take, and not put on the track (REC-11)
 };
 
 // What was recorded of the notes of a MIDI Track in one go up to now, in ticks from `from`.
@@ -94,6 +96,7 @@ struct RecordedNotes {
     Tick from = 0;
     Tick until = 0;
     std::vector<MidiNote> notes{};
+    bool beside = false; // as RecordedPart has it
 };
 
 // The clip as it is on a Timeline when it plays from `at` up to `until` and is at `place`, in the
@@ -151,7 +154,6 @@ public:
     };
     // The clips that the sound `take` makes, in the order they were recorded. What it was played
     // to came in `late` frames after that was rendered, and its file has so many frames so far.
-    // What was recorded while the track was with the Grid is in none.
     [[nodiscard]] std::vector<RecordedPart> parts_of(std::uint32_t take, std::uint64_t late,
                                                      std::uint32_t sample_rate,
                                                      std::uint64_t frames, Tick now) const;
@@ -164,7 +166,8 @@ public:
 
     // Puts what is recorded up to `now` into the Timelines, and into the Lanes there, which
     // rested, the values that counted: those of the controls, of the clips and of the hand
-    // (REC-2 to REC-5). What is gone is left out.
+    // (REC-2 to REC-5). What is gone is left out. Of the notes there are takes too, and of what
+    // gives way to them (TAKE-1).
     // The device's rate, for the notes.
     void set_sample_rate(std::uint32_t rate) noexcept { sample_rate_ = rate; }
     Written write(Project& project, const DestinationSurroundings& around,
@@ -225,12 +228,13 @@ private:
         bool ahead = false;           // before it is recorded
         bool ended = false;
     };
-    // A stretch of the time in which it is, or was, to come onto the track.
+    // A stretch of the time in which it is, or was, to come onto the track, or beside it.
     struct SoundSpan {
         std::size_t stretch = 0;
         std::uint32_t take = 0;
         Tick from = 0;
         std::optional<Tick> until{};
+        bool beside = false; // the track is with the Grid
     };
     // What an armed MIDI Track took, on the frame of the device on which that was in the song.
     struct Played {
@@ -245,8 +249,9 @@ private:
         Tick from = 0;
         std::optional<Tick> until{};
         bool first = false; // not after a jump: a key may be held since before it
+        bool beside = false; // the track is with the Grid
     };
-    void open_notes(TrackId track, Tick at, bool first);
+    void open_notes(TrackId track, Tick at, bool first, bool beside);
     void close_notes(TrackId track, Tick at);
     [[nodiscard]] static double tick_at(const Stretch& stretch, double frame,
                                         std::uint32_t sample_rate);
@@ -255,14 +260,21 @@ private:
     struct SpanNotes {
         std::vector<MidiNote> notes{};
         Tick before = 0;
+        // Whether any is heard from the start of the span on.
+        [[nodiscard]] bool any_heard() const noexcept
+        {
+            return std::ranges::any_of(notes, [this](const MidiNote& note) {
+                return note.start + note.length > before;
+            });
+        }
     };
     [[nodiscard]] SpanNotes notes_of(const NoteSpan& span, Tick until) const;
     void write_notes(Project& project, const NoteSpan& span, Tick until, Written& written) const;
 
     // Which of the spans is the first of the sound.
     [[nodiscard]] std::size_t first_of(const Sound& sound) const;
-    void open_sounds(TrackId track, Tick at);
-    void close_sounds(TrackId track, Tick at);
+    // The track is with the Grid from there on, or with its Timeline again.
+    void change_side(TrackId track, Tick at, bool beside);
     static void mark(std::vector<Stretch::Mark>& marks, const RecordedEvent& event);
     // The device's frame on which it was there.
     [[nodiscard]] static double frame_at(const Stretch& stretch, Tick tick,

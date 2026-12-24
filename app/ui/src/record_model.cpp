@@ -406,6 +406,9 @@ std::vector<RecordModel::Growing> RecordModel::growing() const
         for (const Take& take : takes) {
             for (const engine::RecordedPart& part : recording.parts_of(
                      take.number, take.late, take.sample_rate, take.sound->frames(), now)) {
+                if (part.beside) {
+                    continue; // the track shows what it plays
+                }
                 Growing one{.track = part.track,
                             .from = part.from,
                             .until = part.until,
@@ -423,6 +426,9 @@ std::vector<RecordModel::Growing> RecordModel::growing() const
             }
         }
         for (engine::RecordedNotes& notes : recording.notes_so_far(now)) {
+            if (notes.beside) {
+                continue;
+            }
             all.push_back({.track = notes.track,
                            .from = notes.from,
                            .until = notes.until,
@@ -651,6 +657,7 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
                               const std::vector<Take>& takes, engine::Tick until,
                               engine::Recording::Written& written) const
 {
+    std::vector<std::pair<const Take*, engine::RecordedPart>> parts;
     for (const Take& take : takes) {
         if (std::ranges::none_of(project.tracks(), [&](const engine::Track& track) {
                 return track.id == take.track;
@@ -661,20 +668,32 @@ void RecordModel::write_takes(engine::Project& project, const engine::Recording&
             take.audio ? take.audio->frames() : take.sound->readable();
         for (engine::RecordedPart& part :
              recording.parts_of(take.number, take.late, take.sample_rate, frames, until)) {
-            engine::TimelineClip placed = project.recorded_clip(take.stored, take.audio);
-            engine::AudioClip& clip = *placed.clip.audio();
-            clip.stretch = true;
-            clip.stretch_mode = stretch_mode_;
-            clip.anchors = std::move(part.anchors);
-            clip.source_tempo = part.tempo;
-            clip.start_tick = part.before;
-            clip.end_tick = part.before + part.until - part.from;
-            clip.gaps = std::move(part.gaps);
-            project.clear_timeline(part.track, part.from, part.until);
+            parts.emplace_back(&take, std::move(part));
+        }
+    }
+    // All that gives way first, so that what is recorded lies above it in one row.
+    for (const auto& [take, part] : parts) {
+        if (!part.beside) {
+            project.keep_as_takes(part.track, part.from, part.until);
+        }
+    }
+    for (auto& [take, part] : parts) {
+        engine::TimelineClip placed = project.recorded_clip(take->stored, take->audio);
+        engine::AudioClip& clip = *placed.clip.audio();
+        clip.stretch = true;
+        clip.stretch_mode = stretch_mode_;
+        clip.anchors = std::move(part.anchors);
+        clip.source_tempo = part.tempo;
+        clip.start_tick = part.before;
+        clip.end_tick = part.before + part.until - part.from;
+        clip.gaps = std::move(part.gaps);
+        placed.position = part.from;
+        (void)project.add_takes(part.track, {placed});
+        if (!part.beside) { // else the track has the clips that it played there (REC-11)
             (void)project.place_clip(part.track, std::move(placed), part.from);
-            if (std::ranges::find(written.tracks, part.track) == written.tracks.end()) {
-                written.tracks.push_back(part.track);
-            }
+        }
+        if (std::ranges::find(written.tracks, part.track) == written.tracks.end()) {
+            written.tracks.push_back(part.track);
         }
     }
 }

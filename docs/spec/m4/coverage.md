@@ -35,7 +35,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | REC-10 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
-| REC-11 | Not built yet: #486 |
+| REC-11 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-12 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
 | REC-13 | Not built yet: #494 |
 | REC-14 | `app/record_sound_test.cpp`, `engine/stretch_test.cpp` |
@@ -80,18 +80,18 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TAKE-1 | Not built yet: #486 |
-| TAKE-2 | Not built yet: #486 |
+| TAKE-1 | `engine/takes_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
+| TAKE-2 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
 | TAKE-3 | Not built yet: #487 |
-| TAKE-4 | Not built yet: #486 |
-| TAKE-5 | Not built yet: #486 |
-| TAKE-6 | Not built yet: #486 |
+| TAKE-4 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp`, `app/record_sound_test.cpp` |
+| TAKE-5 | `engine/takes_test.cpp`. Not built yet: its tool, #488 |
+| TAKE-6 | `engine/takes_test.cpp` |
 | TAKE-7 | Not built yet: #488 |
 | TAKE-8 | Not built yet: #488 |
-| TAKE-9 | Not built yet: #486 |
+| TAKE-9 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
 | TAKE-10 | Not built yet: #488 |
-| TAKE-11 | Not built yet: #486 |
-| TAKE-12 | Not built yet: #486 |
+| TAKE-11 | `engine/takes_test.cpp`, `engine/timeline_edit_test.cpp` |
+| TAKE-12 | `engine/takes_test.cpp` |
 
 ## Playing from the disk
 
@@ -175,7 +175,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
-| PRJ-49 | Not built yet: #486 |
+| PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | Not built yet: #496 |
 | PRJ-52 | Not built yet: #497 |
