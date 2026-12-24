@@ -162,13 +162,13 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TUN-5 | Not built yet: #508 |
 | TUN-6 | Not built yet: #508 |
 | TUN-7 | Not built yet: #509 |
-| TUN-8 | Not built yet: #507 |
+| TUN-8 | `engine/pitch_gate_output_test.cpp` |
 | TUN-9 | Not built yet: #508 |
-| TUN-10 | Not built yet: #507 |
+| TUN-10 | `engine/pitch_gate_output_test.cpp`; `engine/project_file_test.cpp`; `app/audio_settings_test.cpp`; `app/chain_devices_test.cpp`; `ui/chain_view_test.cpp` |
 | TUN-11 | Not built yet: #509 |
 | TUN-12 | Not built yet: #508 |
 | TUN-13 | Not built yet: #508 |
-| CV-35 | Not built yet: #507 |
+| CV-35 | `engine/pitch_gate_output_test.cpp`; `ui/settings_window_test.cpp`. The tuner says it too with #509 |
 
 ## Project and performance
 

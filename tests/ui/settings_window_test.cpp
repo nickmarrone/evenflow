@@ -225,6 +225,29 @@ TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-
     CHECK(app.value(in_settings("Out 3 calibration")) == "Calibrated");
 }
 
+TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {
+        evenflow::app::AudioSettings settings;
+        settings.outputs.set_count(3, "Out");
+        REQUIRE(settings.outputs.mark_cv(2));
+        REQUIRE(settings.set_pitch_table(
+            "Out 3", {.name = "Oscillator", .points = {{0.0, 0.0}, {1.0, 0.01}}}));
+        REQUIRE(evenflow::app::save_audio_settings(window.settings() / "audio.conf", settings));
+    }}};
+    const std::string wrong = "The pitch tables of this output will be wrong afterwards: "
+                              "tune its oscillators again";
+    open_settings(app, "Audio");
+    wait_status(app, "JACK");
+    app.click(in_settings("Calibrate Out 3"));
+    app.wait_value(note, wrong);
+    app.enter(in_settings("editor:Meter reading"), "0.1");
+    app.wait_for(in_settings("button:Finish"));
+    CHECK(app.value(note) == wrong);
+    app.enter(in_settings("editor:Meter reading"), "4.5");
+    app.wait_value(note, "\"Out 3\" is calibrated");
+}
+
 TEST_CASE("A MIDI port's switches and offset are set", "[ui][SYNC-1][SYNC-4][UI-21][serial]")
 {
     AppWindow app{{.sound = true}};
