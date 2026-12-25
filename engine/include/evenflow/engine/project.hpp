@@ -958,8 +958,8 @@ public:
     }
 
     // What the Scope is set to (TOOL-65), which is saved, and which an undo leaves as it is.
-    [[nodiscard]] const ScopeSettings& scope() const noexcept { return scope_; }
-    void set_scope(ScopeSettings settings) noexcept { scope_ = std::move(settings); }
+    [[nodiscard]] const ScopeGroups& scope() const noexcept { return scope_; }
+    void set_scope(ScopeGroups groups) noexcept { scope_ = std::move(groups); }
     // Whether the Project has such a signal. A Hardware CV out is of the computer.
     [[nodiscard]] bool has_signal(const ScopeSignal& signal) const noexcept;
 
@@ -2153,7 +2153,7 @@ private:
     std::vector<TrackId> folded_;
     bool loops_ = false;
     RecordSettings record_settings_;
-    ScopeSettings scope_;
+    ScopeGroups scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

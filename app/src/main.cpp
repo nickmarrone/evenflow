@@ -39,7 +39,7 @@
 #ifdef EVENFLOW_HAS_WINDOW_PROBE
 #include "window_probe.hpp"
 #include "parts_sheet.hpp"
-#include "scope_panel.hpp"
+#include "scope_window.hpp"
 #include "track_text.hpp"
 #endif
 
@@ -144,13 +144,6 @@ public:
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
           modulation_(open.modulation, models.presets, open.curves),
           cv_(models.session, open.modulation),
-          scope_(models.session, models.engine, open.modulation, [&audio] {
-              std::vector<std::string> names;
-              for (const engine::CvOutput& output : audio.settings().cv_outputs()) {
-                  names.push_back(output.name);
-              }
-              return names;
-          }),
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
           detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
@@ -174,12 +167,19 @@ public:
         cv_.setTitle("CV modules");
         cv_.on_message = [this](const std::string& message) { grid_.show_message(message); };
         cv_.is_over_scope = [this](juce::Point<int> at) {
-            return scope_.isVisible() && scope_.getBounds().contains(getLocalPoint(&cv_, at));
+            return scope_shows()
+                   && scope_window_->getScreenBounds().contains(cv_.localPointToGlobal(at));
         };
-        cv_.on_offer_scope = [this](bool offered) { scope_.offer(offered); };
-        cv_.on_scope = [this](const engine::ScopeSignal& signal) { scope_.show(signal); };
-        cv_.on_open_scope = [this](bool on) { scope_.open(on); };
-        scope_.on_open = [this](bool on) { cv_.show_scope(on); };
+        cv_.on_offer_scope = [this](bool offered) {
+            if (scope_window_ != nullptr) {
+                scope_window_->page().offer(offered);
+            }
+        };
+        cv_.on_scope = [this](const engine::ScopeSignal& signal) {
+            open_scope(true);
+            scope_window_->page().show(signal);
+        };
+        cv_.on_open_scope = [this](bool on) { open_scope(on); };
         cv_.on_details = [this](engine::ModulatorId module) {
             go_to(engine::ModulationSource{module});
         };
@@ -202,7 +202,6 @@ public:
         addAndMakeVisible(status_);
         addChildComponent(patch_); // under the lists, over all the rest
         addChildComponent(problems_);
-        addChildComponent(scope_); // over all but these
         addChildComponent(find_);
         addChildComponent(record_panel_); // under Record
         transport_bar_.on_record_menu = [this] {
@@ -347,6 +346,38 @@ public:
         };
         chain_.on_tune_voices = [this](const ChainModel::Target& target) { tune_voices(target); };
         juce::Desktop::getInstance().addFocusChangeListener(this);
+    }
+
+    // The Scope (TOOL-61), in a window of its own, which keeps its place while it is closed.
+    [[nodiscard]] bool scope_shows() const
+    {
+        return scope_window_ != nullptr && scope_window_->isVisible();
+    }
+    void open_scope(bool on)
+    {
+        if (on && scope_window_ == nullptr) {
+            scope_window_ = std::make_unique<ScopeWindow>(
+                "Scope", *this, keys_, session_, models_.engine, modulation_model_, [this] {
+                    std::vector<std::string> names;
+                    for (const engine::CvOutput& output : audio_.settings().cv_outputs()) {
+                        names.push_back(output.name);
+                    }
+                    return names;
+                });
+            scope_window_->setResizeLimits(ScopePage::least_width, ScopePage::least_height, 4096,
+                                           4096);
+            scope_window_->on_closed = [this] {
+                scope_window_->page().open(false);
+                cv_.show_scope(false);
+            };
+        }
+        if (on) {
+            scope_window_->page().open(true);
+            scope_window_->bring_forward();
+        } else if (scope_shows()) {
+            scope_window_->closeButtonPressed();
+        }
+        cv_.show_scope(on);
     }
 
     // The tuner (TUN-1), of this chain's pitch and gate device: a new one each time, since the
@@ -715,6 +746,7 @@ public:
     ~MainView() override
     {
         tuner_window_.reset(); // the first: it plays through the engine and asks the chain
+        scope_window_.reset();
         stop_listening();
         session_.edit_lock().on_held_back = nullptr;
         juce::Desktop::getInstance().removeFocusChangeListener(this);
@@ -1026,7 +1058,6 @@ public:
         patch_.show(choices_.patch_view, choices_.all_cables, choices_.cable_opacity);
         place_problems();
         place_find();
-        scope_.keep_in_sight();
     }
 
     // Finds something by its name (UI-77).
@@ -1201,6 +1232,7 @@ private:
     ProjectModels& models_;
     juce::KeyListener& keys_;
     std::unique_ptr<TunerWindow> tuner_window_;
+    std::unique_ptr<ScopeWindow> scope_window_;
     ProjectSession& session_;
     Clipboard& clipboard_;
     AudioController& audio_;
@@ -1218,7 +1250,6 @@ private:
     ChainView chain_;
     ModulationView modulation_;
     CvView cv_;
-    ScopePanel scope_;
     ClipView clip_;
     SceneView scene_;
     PerformView perform_;
@@ -1291,6 +1322,7 @@ enum CommandId : juce::CommandID {
     history_command,
     plugin_windows_command,
     fill_command,
+    scope_command,
     perform_command,
     build_command,
     patch_view_command,
@@ -1391,6 +1423,7 @@ public:
         }
         if (index == 2) {
             menu.addCommandItem(&commands_, fill_command);
+            menu.addCommandItem(&commands_, scope_command);
             menu.addSeparator();
             menu.addCommandItem(&commands_, perform_command);
             menu.addCommandItem(&commands_, build_command);
@@ -1782,7 +1815,7 @@ public:
                            remove_time_command, automation_follows_command, delete_command,
                            group_command, ungroup_command,
                            settings_command, undo_command, redo_command,
-                           history_command, plugin_windows_command, fill_command,
+                           history_command, plugin_windows_command, fill_command, scope_command,
                            perform_command, build_command,
                            patch_view_command, lock_command,
                            report_command, find_command, timeline_command,
@@ -1886,6 +1919,11 @@ public:
                          "Makes the lower area fill the window, or brings the Grid back", "View", 0);
             info.addDefaultKeypress('l', command);
             info.setTicked(choices_.lower_fills);
+            break;
+        case scope_command:
+            info.setInfo("Scope", "Shows CV over time, in a window of its own", "View", 0);
+            info.addDefaultKeypress('o', command | juce::ModifierKeys::shiftModifier);
+            info.setTicked(main_view() != nullptr && main_view()->scope_shows());
             break;
         case perform_command:
         case build_command: {
@@ -2297,6 +2335,12 @@ public:
         case fill_command:
             if (main_view() != nullptr) {
                 main_view()->fill_or_restore();
+                commands_.commandStatusChanged();
+            }
+            return true;
+        case scope_command:
+            if (main_view() != nullptr) {
+                main_view()->open_scope(!main_view()->scope_shows());
                 commands_.commandStatusChanged();
             }
             return true;

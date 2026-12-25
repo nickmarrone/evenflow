@@ -52,4 +52,4 @@ click button:Scope
 drag CV modules > button:Project LFO 1 Out to Scope picture
 choose Scope time = 2 s
 pause 2500
-picture scope.png of component:Scope
+picture scope.png of window:Scope
