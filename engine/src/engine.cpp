@@ -865,8 +865,12 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             for (const TrackOutput& output : track_outputs_) {
                 if (output.left < block.outputs.size() && output.right < block.outputs.size()) {
                     if (output.track == main_track) {
-                        std::copy_n(left_.data(), count, block.outputs[output.left] + done);
-                        std::copy_n(right_.data(), count, block.outputs[output.right] + done);
+                        float* const left = block.outputs[output.left] + done;
+                        float* const right = block.outputs[output.right] + done;
+                        for (std::size_t n = 0; n < count; ++n) {
+                            left[n] = static_cast<float>(left_[n]);
+                            right[n] = static_cast<float>(right_[n]);
+                        }
                         continue;
                     }
                     current->add_track(output.track, block.outputs[output.left] + done,
