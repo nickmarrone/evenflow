@@ -27,7 +27,7 @@ THEME = {
     'stop all': '#d0392e', 'white': '#ffffff', 'nickel': '#c6d1ca', 'nickel dark': '#5d7268',
 }
 TRACK = {'Amber': '#e9b949', 'Clay': '#d9a587', 'Blue': '#9db8f2', 'Violet': '#d7a4e0', 'Green': '#9fd0a4', 'Neutral': '#a9c6b8'}
-SOURCE = {'LFO': '#ff7a5c', 'Envelope': '#5cc8ff', 'Sequencer': '#ff8fd6', 'Follower': '#b6f06a', 'Random': '#c9a2ff', 'Macro': '#ffd27a', 'Note': '#c6d1ca'}
+SOURCE = {'LFO': '#ff7a5c', 'Envelope': '#5cc8ff', 'Sequencer': '#ff8fd6', 'Follower': '#b6f06a', 'Random': '#c9a2ff', 'Macro': '#ffd27a', 'Note': '#c6d1ca', 'Shape': '#6fe0cc'}
 
 
 def rgb(h):
