@@ -370,6 +370,11 @@ public:
                 scope_window_->page().open(false);
                 cv_.show_scope(false);
             };
+            // Over the Grid, and not over the jacks that are dragged into it.
+            const auto over = getScreenBounds();
+            const auto place = scope_window_->getBounds().withCentre(over.getCentre());
+            const int above = detail_.getScreenBounds().getY() - place.getHeight() - 8;
+            scope_window_->setTopLeftPosition(place.getX(), std::max(over.getY() + 40, above));
         }
         if (on) {
             scope_window_->page().open(true);

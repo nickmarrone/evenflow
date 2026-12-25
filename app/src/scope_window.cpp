@@ -546,6 +546,10 @@ ScopePage::Label ScopePage::label_of(const engine::ScopeSignal& signal) const
                 label.track = !on                        ? "Project"
                               : *on == engine::main_track ? "Main"
                                                           : project.track(*on).name;
+                // Its name need not say so again.
+                if (label.name.starts_with(label.track + ": ")) {
+                    label.name.erase(0, label.track.size() + 2);
+                }
             }
             label.pitch =
                 module != nullptr && CvPatchModel::is_pitch(module->kind, output->output);
@@ -723,8 +727,8 @@ juce::PopupMenu ScopePage::signals_menu(std::size_t trace)
             for (const engine::Modulator& module : modules) {
                 for (std::size_t n = 0; n < engine::output_count(module.kind); ++n) {
                     const engine::ModulationSource source = engine::ModuleOutput{module.id, n};
-                    of_owner.addItem(utf8(modulation_.tag_of(source) + "  "
-                                          + modulation_.name_of(source)),
+                    const Label label = label_of(source);
+                    of_owner.addItem(utf8(label.tag + "  " + label.name),
                                      [self, trace, source] {
                                          if (self != nullptr) {
                                              self->put(trace, source);
@@ -751,7 +755,7 @@ juce::PopupMenu ScopePage::signals_menu(std::size_t trace)
     }
     add("Main", of_track(project.main()));
     if (menu.getNumItems() == 0) {
-        menu.addItem("There is no CV module yet", false, false, [] {});
+        menu.addSectionHeader("There is no CV module yet");
     }
     return menu;
 }
