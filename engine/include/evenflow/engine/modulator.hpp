@@ -6,11 +6,11 @@
 // Destinations.
 
 #include <evenflow/engine/attenuverter.hpp>
-#include <evenflow/engine/chance.hpp>
+#include <evenflow/engine/bernoulli_gate.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
 #include <evenflow/engine/cv_tool.hpp>
-#include <evenflow/engine/divider.hpp>
+#include <evenflow/engine/div_mult.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/lfo.hpp>
@@ -69,8 +69,8 @@ inline void check_settings(const ClipModulation&) noexcept {}
 // What a Modulator is.
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
-                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
+                 NotesToCv, Vca, Rectifier, Logic, Compare, DivMult,
+                 BernoulliGate, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
                  HardwareCvIn, HardwareCvOut>;
 
 struct Modulator {
@@ -194,9 +194,9 @@ struct Modulator {
             std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
             || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
             || std::visit(
-                [output]<typename Kind>(const Kind&) {
+                [output]<typename Kind>(const Kind& tool) {
                     if constexpr (CvTool<Kind>) {
-                        return Kind::one_way(output);
+                        return tool.one_way(output);
                     } else {
                         return false;
                     }
@@ -397,12 +397,5 @@ void set_modulator_setting(Follower& follower, std::size_t setting, double value
 void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 // The CV tools do that by themselves (cv_tool.hpp).
-// An Attenuverter's are the input, the level and the offset of each channel in turn.
-struct AttenuverterSetting {
-    static constexpr std::size_t input = 0;
-    static constexpr std::size_t level = 1;
-    static constexpr std::size_t offset = 2;
-    static constexpr std::size_t count = 3; // of a channel
-};
 
 } // namespace evenflow::engine

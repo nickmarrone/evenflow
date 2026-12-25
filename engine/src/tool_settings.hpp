@@ -176,7 +176,7 @@ public:
 
 protected:
     template <CvTool Kind>
-    explicit CvToolModule(const Kind& tool, GateInputs gates = {})
+    explicit CvToolModule(const Kind& tool, GateInputs gates = {}, std::size_t further = 0)
     {
         for (const EffectSetting& setting : tool.settings()) {
             ranges_.push_back(setting.range());
@@ -187,8 +187,10 @@ protected:
                                                               : CvInputKind::control});
         }
         known_.resize(ranges_.size());
+        // Those from 0 to 1 that are no settings. value() does not know them.
+        in_.resize(in_.size() + further, {.kind = CvInputKind::control});
         for (std::size_t n = 0; n < tool.output_count(); ++n) {
-            out_.push_back(Kind::one_way(n) ? cv_unipolar : cv_bipolar);
+            out_.push_back(tool.one_way(n) ? cv_unipolar : cv_bipolar);
         }
     }
 

@@ -44,8 +44,8 @@ add_library(evenflow_engine
     src/cv_random.cpp
     src/cv_step_sequencer.cpp
     src/attenuverter.cpp
-    src/chance.cpp
-    src/divider.cpp
+    src/bernoulli_gate.cpp
+    src/div_mult.cpp
     src/gate_sequencer.cpp
     src/hardware_cv_in.cpp
     src/hardware_cv_out.cpp

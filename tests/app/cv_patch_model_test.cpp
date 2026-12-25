@@ -125,32 +125,32 @@ TEST_CASE("What comes in from outside is there once, and cables that do not fit 
 {
     Rig rig;
     const ModulatorId hold = rig.add(Hold{});
-    const ModulatorId divider = rig.add(Divider{});
+    const ModulatorId div_mult = rig.add(DivMult{});
     const ModulatorId lfo = rig.add(Lfo{});
     const CvPatchModel::From gate =
         ModulationSource{NoteValueSource{.track = rig.id(), .value = NoteValue::gate}};
     CvPatchModel::View view = rig.view();
     const auto& at_hold = *view.card(hold);
-    const auto& at_divider = *view.card(divider);
-    CHECK(at_divider.inputs.front().signal == Signal::gate);
-    CHECK(at_divider.outputs.front().signal == Signal::gate);
-    CHECK(at_divider.outputs.front().range == "0\u201310 V");
+    const auto& at_div_mult = *view.card(div_mult);
+    CHECK(at_div_mult.inputs.front().signal == Signal::gate);
+    CHECK(at_div_mult.outputs.front().signal == Signal::gate);
+    CHECK(at_div_mult.outputs.front().range == "0\u201310 V");
     CHECK(view.card(lfo)->outputs.front().range == "\u22125\u20135 V");
     // Of an LFO only its gate, until something is patched to more.
     CHECK(view.card(lfo)->inputs.size() == 1);
 
-    CHECK(rig.patch.patch(gate, at_divider.inputs.front().to).empty());
+    CHECK(rig.patch.patch(gate, at_div_mult.inputs.front().to).empty());
     CHECK(rig.patch.patch(gate, at_hold.inputs.at(input(at_hold, "Input")).to).empty());
-    CHECK_FALSE(rig.patch.patch(gate, at_divider.inputs.front().to).empty()); // is there
+    CHECK_FALSE(rig.patch.patch(gate, at_div_mult.inputs.front().to).empty()); // is there
     CHECK_FALSE(rig.patch.patch(gate, NotesInput{rig.id()}).empty());
-    CHECK_FALSE(rig.patch.patch(NotesSource{rig.id()}, at_divider.inputs.front().to).empty());
+    CHECK_FALSE(rig.patch.patch(NotesSource{rig.id()}, at_div_mult.inputs.front().to).empty());
     CHECK(rig.patch
-              .patch(at_divider.outputs.front().from,
+              .patch(at_div_mult.outputs.front().from,
                      ModulationDestination{
                          ModulatorSettingDestination{lfo, ModulatorSetting::level}})
               .empty());
     view = rig.view();
-    // The transport starts the LFO and resets the Divider, as in every new one.
+    // The transport starts the LFO and resets Div / Mult, as in every new one.
     REQUIRE(view.comes_in.size() == 2);
     CHECK(view.comes_in[0].name != view.comes_in[1].name);
     CHECK(view.comes_in[0].signal == Signal::gate);

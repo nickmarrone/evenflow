@@ -1547,7 +1547,7 @@ TEST_CASE("Mapped into a module an output is at 100 %, and one of several is tol
     const auto module =
         rig.session.project().add_attenuverter(target.owner());
     const evenflow::engine::ModulatorSettingDestination input{
-        module, evenflow::engine::AttenuverterSetting::input};
+        module, evenflow::engine::Attenuverter::channel};
     REQUIRE(rig.modulation.map(lfo, input).empty());
     REQUIRE(rig.modulation.map(module, input).empty()); // it may feed itself
     REQUIRE(mappings_of(rig.session.project()).size() == 2);

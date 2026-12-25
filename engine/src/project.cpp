@@ -1337,7 +1337,8 @@ ModulatorId Project::add_step_sequencer(ModulatorOwner owner)
 ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
 {
     return add_modulator(owner,
-                         {.kind = Attenuverter{.channels = {{.level = inverts ? -1.0 : 1.0}}}});
+                         {.kind = inverts ? Attenuverter{.channels = {{.level = -1.0, .turns_over = true}}}
+                                          : Attenuverter{}});
 }
 
 ModulatorId Project::add_notes_to_cv(ModulatorOwner owner)

@@ -63,7 +63,7 @@ struct Rig {
         for (std::size_t n = 0; n < made.size(); ++n) {
             made[n] = project.add_attenuverter();
             Modulator changed = project.modulator(made[n]);
-            std::get<Attenuverter>(changed.kind).channels.front().offset =
+            std::get<Attenuverter>(changed.kind).offset =
                 static_cast<double>(n) + 1.0;
             project.set_modulator(changed);
         }

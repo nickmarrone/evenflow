@@ -412,6 +412,7 @@ private:
         }
         // Of a module's further outputs: the Source that is its first, whose module it is.
         std::optional<SourceIndex> first{};
+        std::vector<std::size_t> patched{}; // of a first: the outputs that go anywhere
         CvRange range{};
         // What presses it: a gate itself, or what stands before its module's gate.
         CvTrigger* starts = nullptr;

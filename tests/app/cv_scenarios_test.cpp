@@ -8,7 +8,7 @@
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/attenuverter.hpp>
-#include <evenflow/engine/chance.hpp>
+#include <evenflow/engine/bernoulli_gate.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -98,11 +98,11 @@ TEST_CASE("Acceptance scenario 61: a patch of modules is on its samples, and the
     const ModulatorId lfo = project.add_lfo();
     project.set_lfo_rate(lfo, 0.7);
     Attenuverter over;
-    over.channels[0].level = -1.0;
+    over.channels[0] = {.level = -1.0, .turns_over = true};
     const ModulatorId attenuverter = project.add_tool(over);
     const ModulatorId rectifier = project.add_tool(Rectifier{});
     const ModulatorId quantizer = project.add_tool(Quantizer{});
-    patch(lfo, attenuverter, 0);
+    patch(lfo, attenuverter, Attenuverter::channel);
     patch(ModuleOutput(attenuverter, Attenuverter::output(0)), rectifier, Rectifier::signal);
     patch(ModuleOutput(rectifier, Rectifier::positive), quantizer, Quantizer::signal);
     send(ModuleOutput(quantizer, Quantizer::pitch), "Pitch");
@@ -112,11 +112,11 @@ TEST_CASE("Acceptance scenario 61: a patch of modules is on its samples, and the
     patch(gate, hold, Hold::gates);
     send(hold, "Held");
 
-    const ModulatorId chance = project.add_tool(Chance{});
-    patch(gate, chance, Chance::gates);
+    const ModulatorId bernoulli = project.add_tool(BernoulliGate{});
+    patch(gate, bernoulli, BernoulliGate::gates);
     for (const std::size_t side : {0U, 1U}) {
         const ModulatorId envelope = project.add_tool(Segments::usual());
-        project.set_gate(envelope, ModuleOutput(chance, side));
+        project.set_gate(envelope, ModuleOutput(bernoulli, side));
         send(ModuleOutput(envelope, Segments::curve), side == 0 ? "A" : "B");
     }
 

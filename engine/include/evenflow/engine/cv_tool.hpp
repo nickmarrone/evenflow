@@ -36,7 +36,7 @@ concept CvTool = requires(const Kind& tool, std::size_t output) {
     // Empty where there is only one.
     { tool.output_name(output) } -> std::same_as<std::string>;
     // Whether the usual range of an output is 0 to 10 V instead of -5 to +5 V (TOOL-43).
-    { Kind::one_way(output) } -> std::same_as<bool>;
+    { tool.one_way(output) } -> std::same_as<bool>;
 };
 
 // One that is a module by itself, and hears nothing but its inputs.
@@ -50,6 +50,16 @@ concept MadeCvTool = CvTool<Kind> && requires(const Kind& tool, std::uint64_t se
 template <typename Kind>
 concept StartedCvTool = CvTool<Kind> && requires {
     { Kind::started_by() } -> std::same_as<std::size_t>;
+};
+
+// One with channels that go into its output Mix, but for those whose own output is patched
+// (TOOL-9). After its settings its module has an input more for each channel, from 0 to 1: how far
+// that is left out. Being an input, it moves over without a click when a cable comes or goes.
+template <typename Kind>
+concept MixingCvTool = CvTool<Kind> && requires(const Kind& tool, std::size_t channel) {
+    tool.channels.size();
+    { Kind::output(channel) } -> std::same_as<std::size_t>;
+    { Kind::mix } -> std::convertible_to<std::size_t>;
 };
 
 namespace detail {

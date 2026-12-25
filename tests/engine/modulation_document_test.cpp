@@ -1277,7 +1277,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(project.tag_of(ModuleOutput(id)) == "A2");
 
     Modulator changed = project.modulator(id);
-    changed.kind = Attenuverter{.channels = {{}, {.input = 3.0, .level = 0.5, .offset = -2.0}}};
+    changed.kind = Attenuverter{
+        .offset = -2.0, .channels = {{}, {.input = 3.0, .level = -0.5, .turns_over = true}}};
     project.set_modulator(changed);
     REQUIRE(output_count(changed.kind) == 3);
     CHECK(module_output_name(changed.kind, 0) == "Mix");
@@ -1285,7 +1286,8 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(project.has(ModuleOutput(id, 2)));
     CHECK_FALSE(project.has(ModuleOutput(id, 3)));
 
-    const ModulatorSettingDestination second{id, AttenuverterSetting::count};
+    const ModulatorSettingDestination second{
+        id, Attenuverter::channel + Attenuverter::Channel::count};
     (void)project.add_offset(lfo, second, 1.0);
     (void)project.add_offset(ModuleOutput(id, 2), MainVolumeDestination{}, 0.5);
     const AmountId mix = project.add_offset(ModuleOutput(id, 0), MainVolumeDestination{}, 0.5);
@@ -1302,7 +1304,7 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK(read.modulator(id) == project.modulator(id));
 
     // Without the second channel what was mapped to and from it is gone.
-    changed.kind = Attenuverter{};
+    changed.kind = Attenuverter{.channels = {{}}};
     project.set_modulator(changed);
     REQUIRE(mappings_of(project).size() == 1);
     CHECK(mappings_of(project).front().id == mix);

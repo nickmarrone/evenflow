@@ -356,12 +356,11 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"attenuverter", "Attenuverter", "ATT", 'A'},
     {"notes_to_cv", "Notes to CV", "NCV", 'K'}, // for keys
     {"vca", "VCA", "VCA", 'V'},
-    {"mixer", "Mixer", "MIX", 'X'},
     {"rectifier", "Rectifier", "REC", 'W'}, // for wave
     {"logic", "Logic", "LOG", 'G'},
     {"compare", "Compare", "CMP", 'P'},
-    {"divider", "Divider", "DIV", 'D'},
-    {"chance", "Chance", "CHN", 'B'}, // for branch
+    {"div_mult", "Div / Mult", "DIV", 'D'},
+    {"bernoulli_gate", "Bernoulli Gate", "BRN", 'B'},
     {"noise", "Noise", "NOI", 'Z'},   // for the hiss
     {"hold", "Hold", "HLD", 'H'},
     {"slew", "Slew", "SLW", 'S'},
@@ -570,10 +569,10 @@ bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept
             } else if constexpr (std::is_same_v<Kind, Keyframes>) {
                 return output == settings.gate();
             } else if constexpr (std::is_same_v<Kind, Logic>) {
-                return output != Logic::higher && output != Logic::lower;
+                return settings.puts_out == LogicOutput::gates;
             } else {
-                return std::is_same_v<Kind, Compare> || std::is_same_v<Kind, Divider>
-                       || std::is_same_v<Kind, Chance>;
+                return std::is_same_v<Kind, Compare> || std::is_same_v<Kind, DivMult>
+                       || std::is_same_v<Kind, BernoulliGate>;
             }
         },
         kind);

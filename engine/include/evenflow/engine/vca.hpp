@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
-// The VCA (TOOL-37) and the Mixer (TOOL-36), which is up to eight of them: kinds of module
-// (modulator.hpp).
+// The VCA (TOOL-37): a kind of module (modulator.hpp).
+// Each channel puts out as much of its input as its level says. The first output is Mix, the sum
+// of the channels whose own output is not patched (TOOL-9).
 
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/settings.hpp>
@@ -29,54 +30,30 @@ inline constexpr std::array<SettingWord<VcaResponse>, 3> vca_response_words{
      {VcaResponse::logarithmic, "logarithmic"}}};
 
 struct Vca {
-    static constexpr double max_volts = 10.0; // of the own controls of its inputs
+    static constexpr std::size_t max_channels = 8;
+    static constexpr double max_volts = 10.0; // of an input's own control
     static constexpr double range_db = 60.0;  // that Exponential goes through before silence
 
-    enum Setting : std::size_t { signal, opened, cv, by, curve, count };
-
-    double input = 0.0; // in volts
-    // From 0 to 1. A new one is closed, and opens as far as what is patched to it says.
-    double level = 0.0;
-    double level_cv = 0.0; // in volts: what goes into the level's input
-    double amount = 1.0;   // from -1 to +1: at 1, 10 V there open it all the way
-    VcaResponse response = VcaResponse::linear;
-
-    template <typename Self, typename Settings>
-    static void describe(Self& vca, Settings& settings)
+    static constexpr std::size_t mix = 0;
+    [[nodiscard]] static constexpr std::size_t output(std::size_t channel) noexcept
     {
-        settings.number("input", vca.input, -max_volts, max_volts);
-        settings.number("open", vca.level, 0.0, 1.0); // "level" is that of every module (MOD-20)
-        settings.number("level_cv", vca.level_cv, -max_volts, max_volts);
-        settings.number("amount", vca.amount, -1.0, 1.0);
-        settings.word("response", vca.response, vca_response_words);
+        return channel + 1;
     }
 
-    [[nodiscard]] std::span<const EffectSetting> settings() const noexcept;
-    [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
-    [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
-    [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
-
-    friend bool operator==(const Vca&, const Vca&) = default;
-};
-void check_settings(const Vca& vca);
-
-struct Mixer {
-    static constexpr std::size_t max_channels = 8;
-
     struct Channel {
-        enum Setting : std::size_t { add = Vca::count, count };
+        enum Setting : std::size_t { signal, opened, curve, count };
 
-        Vca vca{.level = 1.0};
-        // What it puts out goes on into the next channel's output too, which so has the mix of
-        // both. Nothing for the last one.
-        bool add_to_next = true;
+        double input = 0.0; // in volts
+        // From 0 to 1. A new one is closed, and opens as far as what is patched to it says.
+        double level = 0.0;
+        VcaResponse response = VcaResponse::linear;
 
         template <typename Self, typename Settings>
         static void describe(Self& channel, Settings& settings)
         {
-            Vca::describe(channel.vca, settings);
-            settings.flag("add_to_next", channel.add_to_next, true);
+            settings.number("input", channel.input, -max_volts, max_volts);
+            settings.number("level", channel.level, 0.0, 1.0);
+            settings.word("response", channel.response, vca_response_words);
         }
 
         friend bool operator==(const Channel&, const Channel&) = default;
@@ -85,19 +62,19 @@ struct Mixer {
     std::vector<Channel> channels = std::vector<Channel>(4); // 1 to max_channels
 
     template <typename Self, typename Settings>
-    static void describe(Self& mixer, Settings& settings)
+    static void describe(Self& vca, Settings& settings)
     {
-        settings.each("channels", mixer.channels, max_channels);
+        settings.each("channels", vca.channels, max_channels);
     }
 
     [[nodiscard]] std::span<const EffectSetting> settings() const noexcept;
-    [[nodiscard]] std::size_t output_count() const noexcept { return channels.size(); }
+    [[nodiscard]] std::size_t output_count() const noexcept { return 1 + channels.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
     [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
-    friend bool operator==(const Mixer&, const Mixer&) = default;
+    friend bool operator==(const Vca&, const Vca&) = default;
 };
-void check_settings(const Mixer& mixer);
+void check_settings(const Vca& vca);
 
 } // namespace evenflow::engine

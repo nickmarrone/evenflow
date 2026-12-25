@@ -536,6 +536,7 @@ void DestinationValues::connect_to(Index place, const ModulationAmount& amount)
         return;
     }
     Connection connection{.amount = amount, .source = source, .destination = place};
+    sources_[sources_[source].first.value_or(source)].patched.push_back(sources_[source].output);
     if (amount.mode == ModulationMode::offset) {
         const std::uint64_t reading = destinations_[place].reading;
         const ModulationDestination id{AmountDestination{amount.id}};
@@ -1052,7 +1053,14 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                         source.device_channel = input->channel;
                     }
                 }
-                node = building.put(id, cv_inputs_of(kind), std::move(module));
+                std::vector<double> inputs = cv_inputs_of(kind);
+                if constexpr (MixingCvTool<Kind>) {
+                    for (std::size_t n = 0; n < kind.channels.size(); ++n) {
+                        const auto patched = std::ranges::find(source.patched, Kind::output(n));
+                        inputs.push_back(patched != source.patched.end() ? 1.0 : 0.0);
+                    }
+                }
+                node = building.put(id, std::move(inputs), std::move(module));
                 if constexpr (StartedCvTool<Kind>) {
                     gate = Kind::started_by();
                 }
