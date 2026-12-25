@@ -46,6 +46,7 @@ add_library(evenflow_engine
     src/attenuverter.cpp
     src/chance.cpp
     src/divider.cpp
+    src/gate_sequencer.cpp
     src/hold.cpp
     src/keyframes.cpp
     src/logic.cpp

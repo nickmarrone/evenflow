@@ -174,6 +174,19 @@ constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_
      .choices = direction_choices},
     {.key = "glide", .name = "Glide", .max = 1.0, .decimals = 2},
     {.key = "randomness", .name = "Randomness", .max = 1.0, .decimals = 2},
+    {.key = "gate_length",
+     .name = "Gate Length",
+     .max = StepSequencer::max_gate_length,
+     .initial = 1.0,
+     .decimals = 2},
+    {.key = "trigger_s",
+     .name = "Trigger",
+     .min = StepSequencer::min_trigger,
+     .max = StepSequencer::max_trigger,
+     .initial = 0.005,
+     .unit = "s",
+     .decimals = 3},
+    {.key = "semitones", .name = "Semitones", .type = EffectSetting::Type::flag},
     gate_input,
 }};
 
@@ -354,6 +367,7 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"quantizer", "Quantizer", "QNT", 'U'}, // for tune
     {"keyframes", "Keyframes", "KEY", 'Y'},
     {"segments", "Segments", "SEG", 'I'}, // for its pieces
+    {"gate_sequencer", "Gate Sequencer", "GSQ", 'T'}, // for triggers
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept
@@ -475,7 +489,9 @@ template <typename Value, typename Of>
 
 std::size_t output_count(const ModulatorKind& kind) noexcept
 {
-    return of_tool<std::size_t>(kind, 1, [](const auto& tool) { return tool.output_count(); });
+    const std::size_t own =
+        std::holds_alternative<StepSequencer>(kind) ? StepSequencer::outputs : 1;
+    return of_tool<std::size_t>(kind, own, [](const auto& tool) { return tool.output_count(); });
 }
 
 std::optional<std::size_t> moved_setting(const ModulatorKind& from, const ModulatorKind& to,
@@ -498,7 +514,10 @@ std::optional<std::size_t> moved_output(const ModulatorKind& from, const Modulat
 
 std::string module_output_name(const ModulatorKind& kind, std::size_t output)
 {
-    return of_tool<std::string>(kind, {},
+    // A sequencer is itself its values.
+    const bool gates =
+        std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output;
+    return of_tool<std::string>(kind, gates ? "Gate" : "",
                                 [output](const auto& tool) { return tool.output_name(output); });
 }
 
@@ -629,6 +648,9 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
             return place_of(step_direction_words, sequencer->direction);
         case StepSequencerSetting::glide: return sequencer->glide;
         case StepSequencerSetting::randomness: return sequencer->randomness;
+        case StepSequencerSetting::gate_length: return sequencer->gate_length;
+        case StepSequencerSetting::trigger: return sequencer->trigger_s;
+        case StepSequencerSetting::semitones: return sequencer->semitones ? 1.0 : 0.0;
         default: return 0.0;
         }
     }
@@ -735,6 +757,14 @@ void set_modulator_setting(StepSequencer& sequencer, std::size_t setting,
         break;
     case StepSequencerSetting::glide: sequencer.glide = within(value, 0.0, 1.0); break;
     case StepSequencerSetting::randomness: sequencer.randomness = within(value, 0.0, 1.0); break;
+    case StepSequencerSetting::gate_length:
+        sequencer.gate_length = within(value, 0.0, StepSequencer::max_gate_length);
+        break;
+    case StepSequencerSetting::trigger:
+        sequencer.trigger_s =
+            within(value, StepSequencer::min_trigger, StepSequencer::max_trigger);
+        break;
+    case StepSequencerSetting::semitones: sequencer.semitones = nearest(value, 2) == 1; break;
     default: break;
     }
 }

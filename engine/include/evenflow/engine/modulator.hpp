@@ -17,6 +17,7 @@
 #include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/follower.hpp>
+#include <evenflow/engine/gate_sequencer.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/noise.hpp>
 #include <evenflow/engine/notes_to_cv.hpp>
@@ -67,7 +68,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
                  NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments>;
+                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer>;
 
 struct Modulator {
     ModulatorId id{};
@@ -171,6 +172,7 @@ struct Modulator {
     {
         const bool one_way =
             std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
+            || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
             || std::visit(
                 [output]<typename Kind>(const Kind&) {
                     if constexpr (CvTool<Kind>) {
@@ -225,7 +227,7 @@ struct Modulator {
 }
 [[nodiscard]] constexpr bool sends_notes(const ModulatorKind& kind) noexcept
 {
-    return std::holds_alternative<Quantizer>(kind);
+    return std::holds_alternative<Quantizer>(kind) || std::holds_alternative<GateSequencer>(kind);
 }
 [[nodiscard]] constexpr bool can_run_per_voice(const ModulatorKind& kind) noexcept
 {
@@ -292,8 +294,11 @@ struct StepSequencerSetting {
     static constexpr std::size_t direction = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t randomness = 7;
-    static constexpr std::size_t gate = 8;
-    static constexpr std::size_t count = 9;
+    static constexpr std::size_t gate_length = 8;
+    static constexpr std::size_t trigger = 9;
+    static constexpr std::size_t semitones = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
 };
 // What a follower listens to is not a Destination; its other settings are.
 struct FollowerSetting {

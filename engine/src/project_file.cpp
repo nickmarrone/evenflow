@@ -1378,7 +1378,6 @@ public:
         }
         const std::vector<Value>& list = array(object_, key);
         limits().count(key, list.size(), Size);
-        values = {};
         for (std::size_t n = 0; n < list.size(); ++n) {
             double read = 0.0;
             if (list[n].kind() != Value::Kind::number || !json::to_double(list[n].text(), read)) {

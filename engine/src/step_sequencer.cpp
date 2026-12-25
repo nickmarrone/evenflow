@@ -21,10 +21,12 @@ double value_of(const StepSequencer& sequencer, std::uint64_t played,
 {
     const double own =
         sequencer.steps[static_cast<std::size_t>(step_played(sequencer, played, seed))];
-    if (sequencer.randomness <= 0.0) {
-        return own;
-    }
-    return own + sequencer.randomness * (random_value(seed, played) - own);
+    const double value =
+        sequencer.randomness > 0.0
+            ? own + sequencer.randomness * (random_value(seed, played) - own)
+            : own;
+    constexpr double semitones = StepSequencer::semitones_each_way;
+    return sequencer.semitones ? std::round(value * semitones) / semitones : value;
 }
 
 } // namespace

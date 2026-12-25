@@ -1741,8 +1741,12 @@ std::string ModulationModel::shift_steps(const Target& target, engine::Modulator
                             [&](engine::StepSequencer& sequencer) -> std::string {
                                 const int count = sequencer.count;
                                 const int places = ((by % count) + count) % count;
-                                const auto first = sequencer.steps.begin();
-                                std::rotate(first, first + (count - places), first + count);
+                                const auto shift = [&](auto& of_each) {
+                                    const auto first = of_each.begin();
+                                    std::rotate(first, first + (count - places), first + count);
+                                };
+                                shift(sequencer.steps);
+                                shift(sequencer.gates);
                                 return {};
                             });
 }

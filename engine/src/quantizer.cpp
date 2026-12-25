@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <utility>
 
 namespace evenflow::engine {
 namespace {
@@ -150,35 +149,15 @@ private:
         quiet(note, frame);
     }
 
-    // The note that is sent for `of` starts, or ends. Two on one step are one note, which ends
-    // with the last of them.
+    // The note that is sent for `of` starts, or ends.
     void sound(std::size_t of, std::int64_t frame, double volts, std::uint8_t velocity) noexcept
         EVENFLOW_REALTIME
     {
-        quiet(of, frame);
-        if (!sounds(volts)) {
-            const auto sounding = static_cast<std::size_t>(
-                std::ranges::count_if(sent_, [](const Sent& each) noexcept EVENFLOW_REALTIME {
-                    return each.on;
-                }));
-            if (!made().has_room(sounding + 2)) {
-                return;
-            }
-            made().add({.frame = frame, .pitch = note_of(volts), .velocity = velocity});
-        }
-        sent_[of] = {.on = true, .volts = volts};
+        sent_.start(made(), of, frame, note_of(volts), velocity, false);
     }
     void quiet(std::size_t of, std::int64_t frame) noexcept EVENFLOW_REALTIME
     {
-        if (std::exchange(sent_[of].on, false) && !sounds(sent_[of].volts)) {
-            made().add({.frame = frame, .pitch = note_of(sent_[of].volts), .velocity = 0});
-        }
-    }
-    [[nodiscard]] bool sounds(double volts) const noexcept EVENFLOW_REALTIME
-    {
-        return std::ranges::any_of(sent_, [volts](const Sent& each) noexcept EVENFLOW_REALTIME {
-            return each.on && each.volts == volts;
-        });
+        sent_.end(made(), of, frame);
     }
     [[nodiscard]] static double note_of(double volts) noexcept EVENFLOW_REALTIME
     {
@@ -269,11 +248,7 @@ private:
     std::array<double, Quantizer::max_steps> scale_{}; // from the root up, in volts
     std::size_t count_ = 0;
     double root_ = 0.0; // in volts
-    struct Sent {
-        bool on = false;
-        double volts = 0.0;
-    };
-    std::array<Sent, notes + 1> sent_{};
+    CvSentNotes<notes + 1> sent_;
     bool known_ = false;
     Step step_{};
     detail::CvPulse pulse_; // at a new step, without a gate

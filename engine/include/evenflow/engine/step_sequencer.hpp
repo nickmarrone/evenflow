@@ -29,6 +29,9 @@ inline constexpr std::array<SettingWord<StepDirection>, 4> step_direction_words{
      {StepDirection::random_order, "random"}}};
 
 struct StepSequencer {
+    // Its outputs: the values and, beside them, the gates.
+    static constexpr std::size_t gate_output = 1;
+    static constexpr std::size_t outputs = 2;
     // SEQ-1.
     static constexpr int max_steps = 64;
     static constexpr int default_steps = 8;
@@ -38,7 +41,7 @@ struct StepSequencer {
     static constexpr double default_rate_hz = 4.0;
 
     // SEQ-1: from -1 to +1. Only the first `count` are played and kept in the
-    // document; the others are 0.
+    // document; the others are 0 there.
     std::array<double, max_steps> steps{};
     int count = default_steps;
     // SEQ-2, SEQ-3: the length of a step, in step with the transport, or a rate of
@@ -51,6 +54,22 @@ struct StepSequencer {
     double glide = 0.0;
     // SEQ-6, from 0 to 1: how much of each step's value is a random one instead.
     double randomness = 0.0;
+    // TOOL-59, of each step that is played: how much of it its gate is on for, from 0, which is
+    // not at all, to 1. All together are made longer or shorter; of none there is left this long.
+    static constexpr double usual_gate = 0.5;
+    static constexpr double max_gate_length = 2.0;
+    static constexpr double min_trigger = 0.001;
+    static constexpr double max_trigger = 0.1;
+    std::array<double, max_steps> gates = [] {
+        std::array<double, max_steps> all{};
+        all.fill(usual_gate);
+        return all;
+    }();
+    double gate_length = 1.0;
+    double trigger_s = 0.005;
+    // Its values, the random ones too, are whole semitones: 60 of them each way.
+    static constexpr double semitones_each_way = 60.0;
+    bool semitones = false;
 
     template <typename Self, typename Settings>
     static void describe(Self& sequencer, Settings& settings)
@@ -62,6 +81,10 @@ struct StepSequencer {
         settings.word("direction", sequencer.direction, step_direction_words);
         settings.number("glide", sequencer.glide, 0.0, 1.0);
         settings.number("randomness", sequencer.randomness, 0.0, 1.0);
+        settings.numbers("gates", sequencer.gates, sequencer.count, 0.0, 1.0);
+        settings.number("gate_length", sequencer.gate_length, 0.0, max_gate_length);
+        settings.number("trigger_s", sequencer.trigger_s, min_trigger, max_trigger);
+        settings.flag("semitones", sequencer.semitones, false);
     }
 
     friend bool operator==(const StepSequencer&, const StepSequencer&) = default;

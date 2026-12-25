@@ -8,6 +8,7 @@
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/divider.hpp>
+#include <evenflow/engine/gate_sequencer.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/logic.hpp>
@@ -432,6 +433,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Hold{}, "H1", "Project HLD 1");
     check(Slew{}, "S1", "Project SLW 1");
     check(Quantizer{}, "U1", "Project QNT 1");
+    check(GateSequencer{}, "T1", "Project GSQ 1");
     check(Segments{}, "I1", "Project SEG 1");
     check(Keyframes{.channels = std::vector<Keyframes::Channel>(Keyframes::max_channels)}, "Y1",
           "Project KEY 1");

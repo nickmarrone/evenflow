@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace evenflow::engine {
 
@@ -91,6 +92,55 @@ protected:
 
 private:
     CvNoteLog made_;
+};
+
+// Notes of up to `Count` voices of a module, of which some may be at one pitch. That is one note
+// then, which ends with the last of them.
+template <std::size_t Count>
+class CvSentNotes {
+public:
+    // Ends the one that the voice has. Where another has the pitch already, it is struck again
+    // if `again`.
+    void start(CvNoteLog& log, std::size_t voice, std::int64_t frame, double pitch,
+               std::uint8_t velocity, bool again) noexcept EVENFLOW_REALTIME
+    {
+        end(log, voice, frame);
+        if (const bool sounding = sounds(pitch); !sounding || again) {
+            const auto held = static_cast<std::size_t>(
+                std::ranges::count_if(sent_, [](const Sent& each) noexcept EVENFLOW_REALTIME {
+                    return each.on;
+                }));
+            if (!log.has_room(held + 3)) {
+                return;
+            }
+            if (sounding) {
+                log.add({.frame = frame, .pitch = pitch, .velocity = 0});
+            }
+            log.add({.frame = frame, .pitch = pitch, .velocity = velocity});
+        }
+        sent_[voice] = {.on = true, .pitch = pitch};
+    }
+    void end(CvNoteLog& log, std::size_t voice, std::int64_t frame) noexcept EVENFLOW_REALTIME
+    {
+        Sent& sent = sent_[voice];
+        if (std::exchange(sent.on, false) && !sounds(sent.pitch)) {
+            log.add({.frame = frame, .pitch = sent.pitch, .velocity = 0});
+        }
+    }
+
+private:
+    struct Sent {
+        bool on = false;
+        double pitch = 0.0;
+    };
+    [[nodiscard]] bool sounds(double pitch) const noexcept EVENFLOW_REALTIME
+    {
+        return std::ranges::any_of(sent_, [pitch](const Sent& each) noexcept EVENFLOW_REALTIME {
+            return each.on && each.pitch == pitch;
+        });
+    }
+
+    std::array<Sent, Count> sent_{};
 };
 
 // The notes that a module is told of, and which of them it puts out as CV: its gate is on while

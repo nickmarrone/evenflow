@@ -250,11 +250,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
 | TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540 |
-| TOOL-55 | Not built yet: #536 |
-| TOOL-56 | Not built yet: #536 |
-| TOOL-57 | Not built yet: #536 |
-| TOOL-58 | Not built yet: #536 |
-| TOOL-59 | Not built yet: #536 |
+| TOOL-55 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-56 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-57 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-58 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
+| TOOL-59 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |

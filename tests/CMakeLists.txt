@@ -159,6 +159,7 @@ add_executable(evenflow_tests
     engine/cv_graph_test.cpp
     engine/cv_lfo_test.cpp
     engine/cv_random_test.cpp
+    engine/gate_sequencer_test.cpp
     engine/cv_segments_test.cpp
     engine/cv_step_sequencer_test.cpp
     engine/attenuverter_test.cpp
