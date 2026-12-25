@@ -59,6 +59,13 @@ std::optional<EffectSound> RenderGraph::effect_sound(DeviceId device, EffectSign
     return node != nullptr ? node->sound(where, into) : std::nullopt;
 }
 
+void RenderGraph::follow_modular(const CvClockInputs& inputs, std::uint64_t number)
+{
+    cv_clock_ = inputs;
+    clock_source_ = {.modular = number};
+    clock_offset_ = std::llround(inputs.source.offset_ms * sample_rate_ / 1000.0);
+}
+
 void RenderGraph::listen_to_band(DeviceId device, std::optional<std::size_t> band) noexcept
     EVENFLOW_REALTIME
 {
@@ -2460,7 +2467,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     }
     for (const MidiInputPort& port : midi_inputs) {
         if (port.sync) {
-            clock_source_ = midi_input_delays_.size();
+            clock_source_.midi_input = midi_input_delays_.size();
             clock_offset_ = frames_of(port.offset_ms);
         }
         midi_inputs_early_.push_back(std::max<std::int64_t>(0, -frames_of(port.offset_ms)));
@@ -3522,7 +3529,7 @@ void RenderGraph::come(const SceneNode* scene, Tick tick) noexcept EVENFLOW_REAL
         TrackNode& track = tracks_[entry.track];
         track.playing.player.come(
             entry.clip == SceneEntry::stop ? nullptr : &track.clips[entry.clip], tick,
-            clock_source_ ? std::nullopt : scene->tempo);
+            clock_source_.exists() ? std::nullopt : scene->tempo);
     }
 }
 
@@ -3549,7 +3556,7 @@ void RenderGraph::launch_row(SceneId scene, std::optional<TrackId> group,
             } else if (entry.clip != SceneEntry::play_on) {
                 track.playing.player.launch(track.clips[entry.clip], asked,
                                             project_quantization_,
-                                            group || clock_source_ ? std::nullopt : node.tempo);
+                                            group || clock_source_.exists() ? std::nullopt : node.tempo);
             }
         }
         return;

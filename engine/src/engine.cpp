@@ -90,7 +90,7 @@ void Engine::prepare(const AudioFormat& format)
     for (MidiBuffer& port : rest_midi_out_) {
         rest_midi_outputs_.push_back(&port);
     }
-    incoming_clock_.prepare(rate);
+    clock_source_ = {}; // it is prepared for when it is there
     clock_delay_ = MidiDelay{};
     released_.store(false, std::memory_order_release);
     const auto new_rate = static_cast<std::uint32_t>(rate);
@@ -250,21 +250,30 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
 const IncomingClock* Engine::follow_clock(const AudioBlock& block,
                                           const RenderGraph* graph) noexcept EVENFLOW_REALTIME
 {
-    const std::optional<std::size_t> source =
-        graph != nullptr ? graph->clock_source() : std::nullopt;
+    const ClockSource source = graph != nullptr ? graph->clock_source() : ClockSource{};
+    const CvClockInputs* const modular = source.is_modular() ? graph->cv_clock() : nullptr;
     clock_messages_.clear();
     if (source != clock_source_) {
         clock_source_ = source;
-        incoming_clock_.prepare(device_rate_);
+        cv_clock_gates_.prepare(device_rate_);
+        incoming_clock_.prepare(
+            device_rate_,
+            modular != nullptr
+                ? std::optional(IncomingClock::Modular{.pulses = modular->source.pulses,
+                                                       .has_run = modular->run.has_value(),
+                                                       .starts = modular->source.starts})
+                : std::nullopt);
         // What waits of the other source's is not for this one.
         clock_delay_.finish(clock_messages_);
         clock_messages_.clear();
     }
-    if (!source) {
+    if (!source.exists()) {
         return nullptr;
     }
-    if (*source < block.midi_inputs.size()) {
-        for (const MidiEvent& event : block.midi_inputs[*source]->events()) {
+    if (modular != nullptr) {
+        cv_clock_gates_.hear(*modular, block.inputs, block.frames, clock_messages_);
+    } else if (*source.midi_input < block.midi_inputs.size()) {
+        for (const MidiEvent& event : block.midi_inputs[*source.midi_input]->events()) {
             if (event.frame < block.frames && event.message.is_clock_message()) {
                 clock_messages_.push(event.frame, event.message);
             }
@@ -1004,14 +1013,38 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     }
 }
 
-void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv)
+void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv,
+                                 std::optional<CvClockSource> clock)
 {
+    if (clock
+        && (std::ranges::count(CvClockSource::pulse_choices, clock->pulses) == 0
+            || !(std::abs(clock->offset_ms) <= max_midi_offset_ms))) {
+        throw std::invalid_argument(
+            "Engine::set_hardware_inputs: a clock has some of the numbers of pulses, and an "
+            "offset within limits");
+    }
     require_cv(cv, "Engine::set_hardware_inputs");
     require_channels(inputs, cv, "Engine::set_hardware_inputs");
-    if (inputs == hardware_inputs_ && cv == cv_inputs_) {
+    if (inputs == hardware_inputs_ && cv == cv_inputs_ && clock == cv_clock_) {
         return;
     }
     cv_inputs_ = std::move(cv);
+    cv_clock_ = std::move(clock);
+    const auto named = [this](const std::string& name) {
+        const auto found = std::ranges::find(cv_inputs_, name, &CvInput::name);
+        return found != cv_inputs_.end() ? std::optional(*found) : std::nullopt;
+    };
+    std::optional<CvClockInputs> followed;
+    if (const auto pulses = cv_clock_ ? named(cv_clock_->clock) : std::nullopt) {
+        followed = CvClockInputs{.clock = *pulses,
+                                 .reset = named(cv_clock_->reset),
+                                 .run = named(cv_clock_->run),
+                                 .source = *cv_clock_};
+    }
+    if (followed != cv_clock_inputs_) {
+        cv_clock_inputs_ = std::move(followed);
+        ++cv_clocks_;
+    }
     hardware_inputs_ = std::move(inputs);
     if (compiled_project_) {
         compile(*compiled_project_);
@@ -1247,7 +1280,7 @@ void Engine::set_midi_inputs(std::vector<MidiInputPort> ports)
 
 bool Engine::follows_clock() const noexcept
 {
-    return std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
+    return cv_clock_inputs_ || std::ranges::any_of(midi_inputs_, &MidiInputPort::sync);
 }
 
 bool Engine::sends_clock() const noexcept
@@ -1555,6 +1588,9 @@ void Engine::compile(const Project& project)
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
         hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_);
+    if (cv_clock_inputs_) {
+        graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
+    }
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     std::erase_if(armed_, [&](TrackId id) {

@@ -5,6 +5,7 @@
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/cv_clock.hpp>
 #include <evenflow/engine/graphs_in_play.hpp>
 #include <evenflow/engine/held_back.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -335,7 +336,11 @@ public:
     // With them the Hardware CV ins (CV-36), which are for the modules of the Project that name
     // them. They have channels of their own; their spans and calibrations are as with
     // set_cv_outputs().
-    void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {});
+    // The transport follows `clock`, whatever the MIDI ports say, if the input it names is there
+    // (SYNC-17). Throws likewise if its pulses are not among the choices or its offset is beyond
+    // max_midi_offset_ms.
+    void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {},
+                             std::optional<CvClockSource> clock = {});
     [[nodiscard]] const std::vector<CvInput>& cv_inputs() const noexcept { return cv_inputs_; }
     [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
     {
@@ -426,7 +431,7 @@ public:
     // more than max_midi_inputs ports.
     static constexpr std::size_t max_midi_inputs = 64;
     void set_midi_inputs(std::vector<MidiInputPort> ports);
-    // Whether one of them is the clock source: Transport::state() then has the
+    // Whether one of them, or the modular, is the clock source: Transport::state() then has the
     // tempo being played, and the Project's has no effect. UI thread.
     [[nodiscard]] bool follows_clock() const noexcept;
 
@@ -1080,6 +1085,10 @@ private:
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;
     std::vector<CvInput> cv_inputs_;
+    std::optional<CvClockSource> cv_clock_;
+    // With the inputs it names, if it can be followed; and how many there have been.
+    std::optional<CvClockInputs> cv_clock_inputs_;
+    std::uint64_t cv_clocks_ = 0;
     std::vector<TrackId> armed_; // in the order they were
     // Those that are played live, or were and have not come to rest since: nothing holds them
     // back in the graph (LAT-8).
@@ -1157,10 +1166,11 @@ private:
     // send, held back until the audio of the same time leaves (LAT-1).
     std::vector<MidiDelay> midi_delays_;
     std::vector<MidiClock> midi_clocks_;
-    // Audio thread only once prepared: the clock source (SYNC-10). Its index, if
-    // there is one; the tempo of its clock; and the frames since prepare().
-    std::optional<std::size_t> clock_source_;
+    // Audio thread only once prepared: the clock source (SYNC-10, SYNC-17), and what
+    // hears it.
+    ClockSource clock_source_;
     IncomingClock incoming_clock_;
+    CvClockGates cv_clock_gates_;
     // Its messages in the block, as late as the port's offset makes them (SYNC-3).
     MidiBuffer clock_messages_;
     MidiDelay clock_delay_;

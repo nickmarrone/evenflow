@@ -9,7 +9,6 @@ namespace evenflow::engine {
 
 namespace {
 
-constexpr double clocks_per_quarter = 24.0;
 // A clock this close to the line, in seconds, never tells of a change.
 constexpr double tolerance_seconds = 0.001;
 // How much further off than the jitter so far clocks have to be to do so.
@@ -26,10 +25,21 @@ constexpr double rounding = 0.29;
 
 } // namespace
 
-void ClockTempo::prepare(double sample_rate) noexcept EVENFLOW_REALTIME
+void ClockTempo::prepare(double sample_rate, int clocks_per_quarter) noexcept EVENFLOW_REALTIME
 {
     sample_rate_ = sample_rate;
+    clocks_per_quarter_ = clocks_per_quarter;
+    const double fewer = clocks_per_quarter_ / midi_clocks;
+    // How far off the period may be goes by the number of clocks to the power of 1.5, and by
+    // the time between them.
+    most_ = static_cast<std::size_t>(
+        std::clamp(std::round(48.0 * std::cbrt(fewer * fewer)), 8.0,
+                   static_cast<double>(longest)));
+    least_ = clocks_per_quarter < 12 ? 2 : 4;
+    recent_ = clocks_per_quarter < 12 ? 2 : 4;
     count_ = 0;
+    clocked_ = false;
+    gap_ = slowest();
     latest_ = 0.0;
     jitter_ = 0.0;
     period_ = 0.0;
@@ -39,36 +49,41 @@ void ClockTempo::prepare(double sample_rate) noexcept EVENFLOW_REALTIME
 
 void ClockTempo::clock(std::int64_t frame) noexcept EVENFLOW_REALTIME
 {
-    if (count_ > 0 && static_cast<double>(frame - arrivals_[count_ - 1]) > sample_rate_) {
+    if (count_ > 0 && static_cast<double>(frame - arrivals_[count_ - 1]) > patience()) {
         count_ = 0;
     }
-    if (count_ == most) {
+    gap_ = clocked_ ? std::min(static_cast<double>(frame - last_), slowest()) : slowest();
+    last_ = frame;
+    clocked_ = true;
+    if (count_ == most_) {
         std::shift_left(arrivals_.begin(), arrivals_.end(), 1);
         --count_;
     }
     arrivals_[count_++] = frame;
     latest_ = static_cast<double>(frame);
-    if (count_ < least) {
+    if (count_ < least_) {
         return;
     }
 
-    if (count_ >= least + recent) {
+    if (count_ >= least_ + recent_) {
         // The latest clocks are measured by the line of those before them.
-        const std::size_t before = count_ - recent;
+        const std::size_t before = count_ - recent_;
         const Line line = fit(before);
-        jitter_ = std::max(jitter_ * jitter_kept, unevenness(before - 2));
+        if (before >= 3) {
+            jitter_ = std::max(jitter_ * jitter_kept, unevenness(before - 2));
+        }
         if (changed(line, before)) {
             // Clocks that come in bursts look like a change now and then. The
             // step counts as jitter, so that the next one does not.
             jitter_ = std::max({jitter_, unevenness(before - 1), unevenness(before)});
             std::shift_left(arrivals_.begin(), arrivals_.begin() + static_cast<std::ptrdiff_t>(count_),
                             static_cast<std::ptrdiff_t>(before));
-            count_ = recent;
+            count_ = recent_;
         }
     }
     // They do not count for the tempo yet, unless there are too few others: a
     // change would first be taken for a small one.
-    const std::size_t points = count_ >= 2 * least + recent ? count_ - recent : count_;
+    const std::size_t points = count_ >= 2 * least_ + recent_ ? count_ - recent_ : count_;
     const Line line = fit(points);
     latest_ = static_cast<double>(arrivals_[0]) + line.middle
               + (static_cast<double>(count_ - 1) - line.centre) * line.period;
@@ -78,8 +93,20 @@ void ClockTempo::clock(std::int64_t frame) noexcept EVENFLOW_REALTIME
         && (std::abs(line.period - period_) > sure * error || error < better * error_)) {
         period_ = line.period;
         error_ = error;
-        tempo_ = Tempo::from_bpm(60.0 * sample_rate_ / (clocks_per_quarter * period_));
+        tempo_ = Tempo::from_bpm(60.0 * sample_rate_ / (clocks_per_quarter_ * period_));
     }
+}
+
+double ClockTempo::slowest() const noexcept EVENFLOW_REALTIME
+{
+    constexpr double bpm = Tempo::min_hundredths_of_bpm / 100.0;
+    return 60.0 * sample_rate_ / (bpm * clocks_per_quarter_);
+}
+
+double ClockTempo::patience() const noexcept EVENFLOW_REALTIME
+{
+    // Also the last of them, or a clock that got much slower would never be one again.
+    return std::max({sample_rate_, 2.0 * period_, 1.5 * gap_});
 }
 
 double ClockTempo::unevenness(std::size_t n) const noexcept EVENFLOW_REALTIME

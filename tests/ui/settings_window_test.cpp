@@ -261,6 +261,36 @@ TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and teste
     CHECK(app.value(in_settings("choice:In 2 passes")) == "Changes only");
 }
 
+TEST_CASE("A clock of the modular is chosen among the Hardware CV ins",
+          "[ui][SYNC-17][SYNC-18][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    CHECK_FALSE(exists(app, in_settings("choice:CV clock")));
+    app.click(in_settings("In 1 CV"));
+    app.wait_for(in_settings("choice:CV clock"));
+    app.click(in_settings("In 2 CV"));
+    app.choose(in_settings("choice:CV clock"), "In 1");
+    app.choose(in_settings("choice:CV clock pulses"), "24 pulses a beat");
+    app.enter(in_settings("CV clock offset"), "1000000");
+    app.wait_value(note, "The offset is from -100 to 100 ms");
+    app.enter(in_settings("CV clock offset"), "-2.5");
+    app.click(in_settings("CV clock starts"));
+    app.choose(in_settings("choice:CV clock reset"), "In 2");
+    app.choose(in_settings("choice:CV clock run"), "In 2");
+    app.wait_gone(in_settings("CV clock starts"));
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "JACK");
+
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("choice:CV clock")) == "In 1");
+    CHECK(app.value(in_settings("choice:CV clock pulses")) == "24 pulses a beat");
+    CHECK(app.value(in_settings("CV clock offset")) == "-2.5");
+    CHECK(app.value(in_settings("choice:CV clock reset")) == "In 2");
+    CHECK(app.value(in_settings("choice:CV clock run")) == "In 2");
+}
+
 TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][serial]")
 {
     AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {

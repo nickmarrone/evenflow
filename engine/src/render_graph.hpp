@@ -78,6 +78,7 @@
 #include <evenflow/engine/audio_data.hpp>
 #include <evenflow/engine/clearing.hpp>
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/cv_clock.hpp>
 #include <evenflow/engine/delay_line.hpp>
 #include <evenflow/engine/destination_values.hpp>
 #include <evenflow/engine/hardware_outputs.hpp>
@@ -870,10 +871,17 @@ public:
     {
         return port < midi_inputs_early_.size() ? midi_inputs_early_[port] : 0;
     }
-    // The index of the MIDI input port that is the clock source, if one is (SYNC-10).
-    [[nodiscard]] std::optional<std::size_t> clock_source() const noexcept EVENFLOW_REALTIME
+    // Before it plays: the transport follows the modular (SYNC-17), whatever the ports say.
+    // Another number tells of another clock.
+    void follow_modular(const CvClockInputs& inputs, std::uint64_t number);
+    [[nodiscard]] const ClockSource& clock_source() const noexcept EVENFLOW_REALTIME
     {
         return clock_source_;
+    }
+    // The modular's, if that is the source.
+    [[nodiscard]] const CvClockInputs* cv_clock() const noexcept EVENFLOW_REALTIME
+    {
+        return cv_clock_ ? &*cv_clock_ : nullptr;
     }
     // How many frames later than they arrive its messages count, or with a minus
     // earlier (SYNC-3).
@@ -1337,7 +1345,8 @@ private:
     std::vector<MidiSourceDelay> midi_source_delays_;
     std::vector<std::size_t> midi_input_delays_; // in frames, for each MIDI input port
     std::vector<std::int64_t> midi_inputs_early_; // how much earlier they count, the same
-    std::optional<std::size_t> clock_source_;
+    ClockSource clock_source_;
+    std::optional<CvClockInputs> cv_clock_;
     std::int64_t clock_offset_ = 0;
     // The modulation, and the value of every Destination there is.
     DestinationValues destinations_;

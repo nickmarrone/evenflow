@@ -211,6 +211,19 @@ struct AudioSettings {
     // Main. It goes there while that is an audio output: see
     // metronome_channel().
     std::optional<std::size_t> metronome_output;
+    // The clock of the modular that the transport follows (SYNC-17, SYNC-18), by input channels.
+    // What is no Hardware CV in (any more) is as though it were not chosen.
+    struct CvClock {
+        std::size_t clock = 0;
+        int pulses = 4;
+        std::optional<std::size_t> reset;
+        std::optional<std::size_t> run;
+        bool starts = false;
+        double offset_ms = 0.0;
+
+        friend bool operator==(const CvClock&, const CvClock&) = default;
+    };
+    std::optional<CvClock> cv_clock;
 
     AudioSettings();
 
@@ -249,8 +262,9 @@ struct AudioSettings {
     // The CV outputs by name with their spans, this device's calibrations and pitch tables,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
-    // The Hardware CV ins, likewise (Engine::set_hardware_inputs()).
+    // The Hardware CV ins, likewise (Engine::set_hardware_inputs()), and the clock among them.
     [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
+    [[nodiscard]] std::optional<engine::CvClockSource> clock_source() const;
     // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_channels().
     [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
 

@@ -72,6 +72,8 @@ class HeardGate {
 public:
     bool hear(double volts, CvInputPasses passes, double keeps) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] bool on() const noexcept EVENFLOW_REALTIME { return on_; }
+    // The last argument of it, at that sample rate.
+    [[nodiscard]] static double keeps(double sample_rate) noexcept EVENFLOW_REALTIME;
 
 private:
     bool on_ = false;

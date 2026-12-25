@@ -72,6 +72,9 @@ public:
         owned_.clear();
         int y = 0;
         y = section("Inputs", draft_.inputs, "In", 0, y);
+        if (!draft_.inputs.cv_marks().empty()) {
+            y = clock_rows(y);
+        }
         y += gap * 2;
         y = section("Outputs", draft_.outputs, "Out", 1, y);
         setSize(editor_width, y + gap);
@@ -377,6 +380,108 @@ private:
             voltage_row(y);
         }
         return y;
+    }
+
+    // The clock of the modular that the transport follows (SYNC-17, SYNC-18). Where they end.
+    int clock_rows(int y)
+    {
+        // An item's id is its channel plus two.
+        const auto choice = [this](int x, int at, int width, const juce::String& title,
+                                   const juce::String& tooltip, const char* none,
+                                   const std::optional<std::size_t>& chosen) -> juce::ComboBox& {
+            auto& box = make<juce::ComboBox>(x, at, width);
+            box.setTitle(title);
+            box.setTooltip(tooltip);
+            box.addItem(none, 1);
+            for (const CvMark& mark : draft_.inputs.cv_marks()) {
+                box.addItem(utf8(draft_.inputs.names()[mark.channel]),
+                            static_cast<int>(mark.channel) + 2);
+            }
+            const bool there = chosen && draft_.inputs.is_cv(*chosen);
+            box.setSelectedId(there ? static_cast<int>(*chosen) + 2 : 1,
+                              juce::dontSendNotification);
+            return box;
+        };
+        const auto channel_of = [](const juce::ComboBox& box) {
+            const int id = box.getSelectedId();
+            return id >= 2 ? std::optional(static_cast<std::size_t>(id - 2)) : std::nullopt;
+        };
+        const auto& clock = draft_.cv_clock;
+        const bool follows = draft_.clock_source().has_value();
+        make<juce::Label>(0, y, 90, juce::String(), "CV clock");
+        auto& source = choice(90, y, 120, "CV clock",
+                              "A clock of the modular that the transport follows, whatever the MIDI "
+                              "ports say",
+                              "None", clock ? std::optional(clock->clock) : std::nullopt);
+        source.onChange = [this, &source, channel_of] {
+            if (const auto channel = channel_of(source)) {
+                draft_.cv_clock = draft_.cv_clock.value_or(AudioSettings::CvClock{});
+                draft_.cv_clock->clock = *channel;
+            } else {
+                draft_.cv_clock.reset();
+            }
+            rebuild_soon();
+        };
+        y += row_height + gap;
+        if (!follows) {
+            return y;
+        }
+        auto& pulses = make<juce::ComboBox>(220, y - row_height - gap, 130);
+        pulses.setTitle("CV clock pulses");
+        pulses.setTooltip("How many pulses the clock has to the quarter note");
+        for (const int each : engine::CvClockSource::pulse_choices) {
+            pulses.addItem(juce::String(each) + (each == 1 ? " pulse a beat" : " pulses a beat"),
+                           each);
+        }
+        pulses.setSelectedId(clock->pulses, juce::dontSendNotification);
+        pulses.onChange = [this, &pulses] { draft_.cv_clock->pulses = pulses.getSelectedId(); };
+        make<juce::Label>(360, y - row_height - gap, 50, juce::String(), "Offset");
+        auto& offset = make<juce::TextEditor>(410, y - row_height - gap, 60);
+        offset.setTitle("CV clock offset");
+        offset.setTooltip("The pulses count as this much later than they come, or with a minus "
+                          "earlier");
+        offset.setText(juce::String(clock->offset_ms), false);
+        make<juce::Label>(470, y - row_height - gap, 40, juce::String(), "ms");
+        const auto commit = [this, &offset] {
+            const auto typed = number_in(offset);
+            if (typed && std::abs(*typed) <= engine::max_midi_offset_ms) {
+                draft_.cv_clock->offset_ms = *typed;
+                say_({});
+            } else {
+                say_("The offset is from -"
+                     + juce::String(engine::max_midi_offset_ms) + " to "
+                     + juce::String(engine::max_midi_offset_ms) + " ms");
+            }
+            offset.setText(juce::String(draft_.cv_clock->offset_ms), false);
+        };
+        offset.onReturnKey = commit;
+        offset.onFocusLost = commit;
+
+        make<juce::Label>(20, y, 60, juce::String(), "Reset");
+        auto& reset = choice(90, y, 120, "CV clock reset",
+                             "The next pulse after it is the start of the song, or of the loop",
+                             "None", clock->reset);
+        reset.onChange = [this, &reset, channel_of] {
+            draft_.cv_clock->reset = channel_of(reset);
+        };
+        make<juce::Label>(220, y, 40, juce::String(), "Run");
+        auto& run = choice(260, y, 120, "CV clock run",
+                           "Playing starts with the next pulse as it goes on, and stops as it goes "
+                           "off",
+                           "None", clock->run);
+        run.onChange = [this, &run, channel_of] {
+            draft_.cv_clock->run = channel_of(run);
+            rebuild_soon();
+        };
+        if (!draft_.clock_source()->run.empty()) {
+            return y + row_height + gap;
+        }
+        auto& starts = make<juce::ToggleButton>(390, y, 230, "Starts with the first pulse");
+        starts.setTitle("CV clock starts");
+        starts.setTooltip("The first pulse after a silence starts the transport");
+        starts.setToggleState(clock->starts, juce::dontSendNotification);
+        starts.onClick = [this, &starts] { draft_.cv_clock->starts = starts.getToggleState(); };
+        return y + row_height + gap;
     }
 
     // Reads the input as the running audio has it, in volts of its span. Nothing, saying so,

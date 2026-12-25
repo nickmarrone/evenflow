@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <evenflow/engine/pitch_table.hpp>
 
 #include <cmath>
@@ -123,6 +124,23 @@ struct CvInput {
     }
 
     friend bool operator==(const CvInput&, const CvInput&) = default;
+};
+
+// The clock of a modular as what the transport follows (SYNC-17, SYNC-18), by the names of
+// Hardware CV ins. A device setting too.
+struct CvClockSource {
+    static constexpr std::array<int, 7> pulse_choices{1, 2, 4, 8, 12, 24, 48};
+
+    std::string clock;
+    int pulses = 4;    // to the quarter note, one of those
+    std::string reset{}; // empty for none, like the next
+    std::string run{};
+    // Without a `run`: whether the first pulse after a silence starts the transport.
+    bool starts = false;
+    // As much later than they come do its pulses count, or with a minus earlier (SYNC-3).
+    double offset_ms = 0.0;
+
+    friend bool operator==(const CvClockSource&, const CvClockSource&) = default;
 };
 
 } // namespace evenflow::engine

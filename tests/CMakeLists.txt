@@ -127,6 +127,7 @@ add_executable(evenflow_tests
     engine/effect_sidechain_test.cpp
     engine/file_tempo_test.cpp
     engine/clock_output_test.cpp
+    engine/cv_clock_test.cpp
     engine/cv_level_device_test.cpp
     engine/automation_edit_test.cpp
     engine/automation_playback_test.cpp

@@ -27,7 +27,7 @@ public:
     void prepare(double sample_rate, std::size_t /*max_frames*/) override
     {
         sample_rate_ = sample_rate;
-        keeps_ = std::exp(-1.0 / (sudden_seconds * sample_rate));
+        keeps_ = HeardGate::keeps(sample_rate);
     }
     void give(const float* samples, std::size_t frames, std::int64_t now) noexcept
         EVENFLOW_REALTIME override
@@ -88,6 +88,11 @@ private:
 };
 
 } // namespace
+
+double HeardGate::keeps(double sample_rate) noexcept EVENFLOW_REALTIME
+{
+    return std::exp(-1.0 / (sudden_seconds * sample_rate));
+}
 
 bool HeardGate::hear(double volts, CvInputPasses passes, double keeps) noexcept EVENFLOW_REALTIME
 {

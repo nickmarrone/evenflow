@@ -113,6 +113,27 @@ It takes a beat or two until a new tempo is followed exactly.
 
 **Offset** moves a port by up to 100 ms either way, if a device sounds too early or too late. A negative offset on an output makes everything else wait for it. One on an input cannot play notes before they arrive.
 
+## Follow the clock of a modular
+
+Evenflow can follow a clock that comes in as a voltage, from the modular or from VCV Rack.
+
+1. Open **Settings... > Audio**. Under *Inputs*, tick **CV** beside the input that the clock comes to, and beside others for a reset and a run gate if you have them.
+2. Set **Span**: the voltage that the input reads as full level. 10 V suits VCV Rack.
+3. Many inputs are made for sound and lose a steady voltage within a second. Set **Passes** to **Changes only** for those: clocks and gates then work all the same. If you do not know, click **Apply**, then **Test...**, and plug in a steady voltage of a few volts. Evenflow finds out in 5 seconds.
+4. In the row **CV clock**, choose the input, and how many **pulses** the clock has to the beat.
+5. Click **Apply**.
+
+| Setting | |
+| --- | --- |
+| **Offset** | The pulses count as this many milliseconds later than they come, or with a minus earlier |
+| **Reset** | After a gate at this input, the next pulse is the start of the song, or of the loop |
+| **Run** | Playing starts with the next pulse when this gate goes on, and stops when it goes off |
+| **Starts with the first pulse** | Without *Run*: the first pulse after a silence starts playing |
+
+Evenflow starts from where it stands. Play, and launches from standing, wait for the next pulse. While Evenflow follows the modular, the *Sync* switches of the MIDI inputs do nothing.
+
+**Calibrate...** makes an input exact: plug in two voltages, one after the other, and type what a meter reads of each. A clock does not need it.
+
 ## With VCV Rack
 
 1. Start Rack under PipeWire with `pw-jack` as well, or choose JACK as the driver in its audio module.

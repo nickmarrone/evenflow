@@ -66,7 +66,7 @@ TEST_CASE("The test tells an input that holds a voltage from one that does not",
 
 TEST_CASE("Hardware CV ins are kept in the settings, with their span, what they pass and their "
           "calibration",
-          "[app][CV-36][CV-38][PRJ-5]")
+          "[app][CV-36][CV-38][SYNC-17][PRJ-5]")
 {
     AudioSettings settings;
     settings.device = "Interface";
@@ -92,6 +92,19 @@ TEST_CASE("Hardware CV ins are kept in the settings, with their span, what they 
     CHECK(inputs[1].calibration.gain == 0.9);
     CHECK(settings.cv_outputs()[0].calibration.gain == 1.1);
     CHECK(settings.hardware_inputs().size() == 2); // the others
+
+    CHECK_FALSE(settings.clock_source());
+    settings.cv_clock = AudioSettings::CvClock{
+        .clock = 1, .pulses = 24, .reset = 3, .run = 0, .starts = true, .offset_ms = -1.5};
+    const auto clock = settings.clock_source();
+    REQUIRE(clock);
+    CHECK(clock->clock == settings.inputs.names()[1]);
+    CHECK(clock->reset == name);
+    CHECK(clock->run.empty()); // which is an input for sound
+    CHECK(clock->offset_ms == -1.5);
+    settings.cv_clock->pulses = 5;
+    CHECK(settings.problem());
+    settings.cv_clock->pulses = 24;
 
     std::string error;
     const auto read = audio_settings_from_text(to_text(settings), &error);

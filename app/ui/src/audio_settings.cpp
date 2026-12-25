@@ -502,6 +502,22 @@ std::vector<engine::CvInput> AudioSettings::cv_inputs() const
     return marked;
 }
 
+std::optional<engine::CvClockSource> AudioSettings::clock_source() const
+{
+    if (!cv_clock || !inputs.is_cv(cv_clock->clock)) {
+        return std::nullopt;
+    }
+    const auto named = [this](const std::optional<std::size_t>& channel) {
+        return channel && inputs.is_cv(*channel) ? inputs.names()[*channel] : std::string();
+    };
+    return engine::CvClockSource{.clock = named(cv_clock->clock),
+                                 .pulses = cv_clock->pulses,
+                                 .reset = named(cv_clock->reset),
+                                 .run = named(cv_clock->run),
+                                 .starts = cv_clock->starts,
+                                 .offset_ms = cv_clock->offset_ms};
+}
+
 std::vector<engine::HardwareInput> AudioSettings::hardware_inputs() const
 {
     return inputs.hardware_channels();
@@ -555,6 +571,11 @@ std::int32_t AudioSettings::metronome_channel() const
 
 std::optional<std::string> AudioSettings::problem() const
 {
+    if (cv_clock
+        && (std::ranges::count(engine::CvClockSource::pulse_choices, cv_clock->pulses) == 0
+            || !(std::abs(cv_clock->offset_ms) <= engine::max_midi_offset_ms))) {
+        return "the clock from the modular has pulses or an offset that cannot be";
+    }
     for (std::size_t n = 0; n < cv_calibrations.size(); ++n) {
         const auto& entry = cv_calibrations[n];
         if (!engine::is_valid(entry.calibration)) {
@@ -659,6 +680,15 @@ std::string to_text(const AudioSettings& settings)
         << '\n';
     if (settings.metronome_output) {
         out << "metronome_output\t" << *settings.metronome_output << '\n';
+    }
+    if (const auto& clock = settings.cv_clock) {
+        const auto channel = [](const std::optional<std::size_t>& given) {
+            return given ? std::to_string(*given) : std::string("none");
+        };
+        out << "cv_clock\t" << clock->clock << '\t' << clock->pulses << '\t'
+            << channel(clock->reset) << '\t' << channel(clock->run) << '\t'
+            << (clock->starts ? "starts" : "waits") << '\t' << exact_text(clock->offset_ms)
+            << '\n';
     }
     for (const LatencyCorrection& entry : settings.latency_corrections) {
         out << "latency_correction\t" << escape(entry.device) << '\t'
@@ -805,6 +835,31 @@ std::optional<AudioSettings> audio_settings_from_text(std::string_view text, std
                 }
             }
             settings.pitch_tables.push_back(std::move(made));
+        } else if (key == "cv_clock") {
+            AudioSettings::CvClock made;
+            std::uint64_t channel = 0;
+            std::uint64_t pulses = 0;
+            const auto other = [&](std::size_t field, std::optional<std::size_t>& into) {
+                std::uint64_t given = 0;
+                if (fields[field] == "none") {
+                    return true;
+                }
+                if (!parse_uint(fields[field], given)) {
+                    return false;
+                }
+                into = static_cast<std::size_t>(given);
+                return true;
+            };
+            if (fields.size() != 7 || !parse_uint(fields[1], channel)
+                || !parse_uint(fields[2], pulses) || pulses > 1000 || !other(3, made.reset)
+                || !other(4, made.run) || !parse_double(fields[6], made.offset_ms)) {
+                return fail("a clock from the modular needs an input, its pulses, a reset, a run, "
+                            "whether it starts and an offset");
+            }
+            made.clock = static_cast<std::size_t>(channel);
+            made.pulses = static_cast<int>(pulses);
+            made.starts = fields[5] == "starts";
+            settings.cv_clock = made;
         } else if (key == "latency_correction") {
             std::uint64_t frames = 0;
             LatencyCorrection made;

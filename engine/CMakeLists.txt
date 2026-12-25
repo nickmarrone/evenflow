@@ -86,6 +86,7 @@ add_library(evenflow_engine
     src/media.cpp
     src/media_search.cpp
     src/clock_tempo.cpp
+    src/cv_clock.cpp
     src/incoming_clock.cpp
     src/midi_clock.cpp
     src/midi_delay.cpp
