@@ -1120,7 +1120,21 @@ ModulatorId Project::add_modulator(const ModulatorOwner& owner, Modulator modula
     const ModulatorId id = modulators.back().id;
     make_whole();
     set_gate(id, usual_gate(id));
+    hear_usual_notes(id);
     return id;
+}
+
+void Project::hear_usual_notes(ModulatorId modulator)
+{
+    const std::optional<TrackId> on = modulator_track(modulator);
+    if (takes_notes(modulator) && on && has(NoteValueSource{.track = *on})) {
+        (void)add_notes_cable(*on, modulator);
+    }
+}
+
+bool Project::hears_notes(ModulatorId modulator) const noexcept
+{
+    return std::ranges::count(notes_cables_, NotesInput{modulator}, &NotesCable::to) > 0;
 }
 
 ModulationSource Project::usual_gate(ModulatorId modulator) const
@@ -1144,6 +1158,9 @@ void Project::settle_gates(const RenewedIds& renewed, const Project& from)
         if (find_modulator(copy) != nullptr && gates_into(copy).empty()
             && !from.gates_into(was).empty()) {
             set_gate(copy, usual_gate(copy));
+        }
+        if (find_modulator(copy) != nullptr && !hears_notes(copy) && from.hears_notes(was)) {
+            hear_usual_notes(copy);
         }
     }
 }
@@ -1314,6 +1331,11 @@ ModulatorId Project::add_attenuverter(ModulatorOwner owner, bool inverts)
                          {.kind = Attenuverter{.channels = {{.level = inverts ? -1.0 : 1.0}}}});
 }
 
+ModulatorId Project::add_notes_to_cv(ModulatorOwner owner)
+{
+    return add_modulator(owner, {.kind = NotesToCv{}});
+}
+
 ModulatorId Project::add_random(ModulatorOwner owner)
 {
     return add_modulator(owner, {.kind = RandomModulator{}});
@@ -1384,7 +1406,7 @@ bool Project::can_be_per_voice(ModulatorId modulator) const noexcept
         bool found = false;
         for_each_modulators(track, [&](const std::vector<Modulator>& modulators, const auto&) {
             found = found || std::ranges::any_of(modulators, [modulator](const Modulator& each) {
-                return each.id == modulator && each.follower() == nullptr && !each.of_clips();
+                return each.id == modulator && can_run_per_voice(each.kind);
             });
         });
         return found;
@@ -1517,6 +1539,8 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     const auto redirected = [&](const ModulationDestination& destination) {
         return copied_destination(destination, {.amounts = copied, .modulators = copies});
     };
+    // The notes that it takes are one of its settings, as what starts it is.
+    copy_notes_cables(notes_cables_, {.modulators = copies}, {});
     if (!with_amounts) {
         copy_lanes(lanes_, redirected);
         // What starts it is one of its settings.
@@ -1627,6 +1651,17 @@ void Project::move_modulator(ModulatorId modulator, ModulatorOwner owner)
                 : std::optional<ModulationSource>(
                       NoteValueSource{.track = *on, .value = NoteValue::gate});
         set_gate(modulator, same && has(*same) ? *same : usual_gate(modulator));
+    }
+    // So with the notes that it takes.
+    if (was_on && was_on != modulator_track(modulator)
+        && std::erase_if(notes_cables_, [&](const NotesCable& cable) {
+               return cable.to == NotesInput{modulator} && cable.from == *was_on;
+           }) > 0
+        && !hears_notes(modulator)) {
+        hear_usual_notes(modulator);
+        if (!hears_notes(modulator)) {
+            (void)add_notes_cable(*was_on, modulator); // where there are none, those it had
+        }
     }
 }
 
@@ -1941,8 +1976,11 @@ void Project::replace_settings(ModulatorId modulator, const Project& from, Modul
         return of != nullptr && of->module == modulator
                && copied_destination(amount.destination, {.modulators = itself}).has_value();
     });
-    // And what starts it.
+    // And what starts it, or plays it.
     set_gate(modulator, std::nullopt);
+    std::erase_if(notes_cables_, [modulator](const NotesCable& cable) {
+        return cable.to == NotesInput{modulator};
+    });
     std::erase_if(amounts_, [&](const ModulationAmount& amount) {
         const auto velocity = gate_velocity_setting(kept.kind);
         return velocity
@@ -2180,8 +2218,60 @@ void Project::set_macro(const Macro& macro)
     *find_macro(devices_on(track->id), macro.id) = macro;
 }
 
+bool Project::takes_notes(const NotesInput& input) const noexcept
+{
+    if (const auto* const module = std::get_if<ModulatorId>(&input)) {
+        const Modulator* const found = find_modulator(*module);
+        return found != nullptr && engine::takes_notes(found->kind);
+    }
+    const auto* const layer = std::get_if<LayerId>(&input);
+    const auto found =
+        layer != nullptr ? tracks_.end()
+                         : std::ranges::find(tracks_, std::get<TrackId>(input), &Track::id);
+    const Track* const track = layer != nullptr         ? track_with(*layer)
+                               : found != tracks_.end() ? &*found
+                                                        : nullptr;
+    return track != nullptr && track->kind == TrackKind::midi;
+}
+
+void Project::check_notes_cable(TrackId from, const NotesInput& to) const
+{
+    if (find_track(tracks_, from).kind != TrackKind::midi) {
+        throw std::invalid_argument("Project: only a MIDI Track sends notes");
+    }
+    if (std::holds_alternative<TrackId>(to)) {
+        throw std::invalid_argument("Project: a track takes another's notes as its MIDI input");
+    }
+    if (!takes_notes(to)) {
+        throw std::invalid_argument("Project: that takes no notes");
+    }
+    if (std::ranges::any_of(notes_cables_, [&](const NotesCable& cable) {
+            return cable.from == from && cable.to == to;
+        })) {
+        throw std::invalid_argument("Project: those are joined already");
+    }
+}
+
+NotesCableId Project::add_notes_cable(TrackId from, const NotesInput& to)
+{
+    check_notes_cable(from, to);
+    notes_cables_.push_back({.id = NotesCableId{new_id()}, .from = from, .to = to});
+    return notes_cables_.back().id;
+}
+
+void Project::remove_notes_cable(NotesCableId cable)
+{
+    if (std::erase_if(notes_cables_, [cable](const NotesCable& each) { return each.id == cable; })
+        == 0) {
+        throw std::out_of_range("Project: no such cable");
+    }
+}
+
 void Project::drop_loose_amounts()
 {
+    std::erase_if(notes_cables_, [this](const NotesCable& cable) {
+        return !has(NoteValueSource{.track = cable.from}) || !takes_notes(cable.to);
+    });
     const auto loose = [this](const ModulationAmount& amount) {
         return !has(amount.source) || !has(amount.destination);
     };
@@ -2532,6 +2622,12 @@ Project::track_of(const ModulationDestination& destination) const noexcept
                 return id_of_track(track_with(to.macro));
             } else if constexpr (requires { to.modulator; }) {
                 return modulator_track(to.modulator);
+            } else if constexpr (std::is_same_v<To, NotesJackDestination>) {
+                const auto* const layer = std::get_if<LayerId>(&to.to);
+                const auto* const module = std::get_if<ModulatorId>(&to.to);
+                return layer != nullptr    ? id_of_track(track_with(*layer))
+                       : module != nullptr ? modulator_track(*module)
+                                           : std::optional(std::get<TrackId>(to.to));
             } else {
                 return std::nullopt; // strengths that go round
             }
@@ -2937,6 +3033,26 @@ void Project::renew_ids(std::vector<Modulator>& modulators, RenewedIds& renewed)
     }
 }
 
+void Project::copy_notes_cables(const std::vector<NotesCable>& originals,
+                                const DestinationCopies& copies,
+                                std::span<const std::pair<TrackId, TrackId>> notes)
+{
+    const auto among = [](std::span<const std::pair<TrackId, TrackId>> pairs, TrackId track) {
+        const auto found = std::ranges::find(pairs, track, &std::pair<TrackId, TrackId>::first);
+        return found == pairs.end() ? std::nullopt : std::optional(found->second);
+    };
+    std::vector<NotesCable> made;
+    for (const NotesCable& cable : originals) {
+        if (const auto to = copied_notes_input(cable.to, copies)) {
+            made.push_back({.id = NotesCableId{new_id()},
+                            .from = among(copies.tracks, cable.from)
+                                        .value_or(among(notes, cable.from).value_or(cable.from)),
+                            .to = *to});
+        }
+    }
+    notes_cables_.insert(notes_cables_.end(), made.begin(), made.end());
+}
+
 void Project::copy_amounts(const RenewedIds& renewed,
                            const Project& from, std::span<Track> copies)
 {
@@ -2988,6 +3104,11 @@ void Project::copy_amounts(const RenewedIds& renewed,
         }
     }
     amounts_.insert(amounts_.end(), amounts.begin(), amounts.end());
+    copy_notes_cables(from.notes_cables_,
+                      {.tracks = renewed.tracks,
+                       .layers = renewed.layers,
+                       .modulators = renewed.modulators},
+                      renewed.notes);
     copy_lanes(from.lanes_, redirected);
     for (Track& copy : copies) {
         for_each_clip(copy, [&renewed](auto& clip) {
@@ -5461,6 +5582,7 @@ ProjectSnapshot Project::snapshot(const ProjectSnapshot* previous) const
     shot.main_ = main_;
     shot.modulators_ = modulators_;
     shot.amounts_ = amounts_;
+    shot.notes_cables_ = notes_cables_;
     shot.lanes_ = lanes_;
     shot.next_id_ = next_id_;
 
@@ -5582,6 +5704,7 @@ void Project::restore(const ProjectSnapshot& snapshot)
     main_ = snapshot.main_;
     modulators_ = snapshot.modulators_;
     amounts_ = snapshot.amounts_;
+    notes_cables_ = snapshot.notes_cables_;
     lanes_ = snapshot.lanes_;
     unmade_id_ = std::max(unmade_id_, next_id_);
     next_id_ = snapshot.next_id_;
@@ -5594,7 +5717,7 @@ bool operator==(const ProjectSnapshot& a, const ProjectSnapshot& b)
         || a.launch_quantization_ != b.launch_quantization_ || a.cv_limit_ != b.cv_limit_
         || a.next_actions_ != b.next_actions_
         || a.main_ != b.main_ || a.modulators_ != b.modulators_
-        || a.amounts_ != b.amounts_ || a.lanes_ != b.lanes_
+        || a.amounts_ != b.amounts_ || a.notes_cables_ != b.notes_cables_ || a.lanes_ != b.lanes_
         || a.next_id_ != b.next_id_ || a.tracks_.size() != b.tracks_.size()) {
         return false;
     }
@@ -5709,6 +5832,7 @@ std::size_t ProjectSnapshot::bytes_beyond(const ProjectSnapshot& other) const
                         + tracks_.capacity() * sizeof(tracks_.front())
                         + modulators_.capacity() * sizeof(Modulator)
                         + amounts_.capacity() * sizeof(ModulationAmount)
+                        + notes_cables_.capacity() * sizeof(NotesCable)
                         + lanes_.capacity() * sizeof(AutomationLane) + bytes_of(main_)
                         - sizeof(Track); // in the snapshot itself
     for (const Scene& scene : scenes_) {

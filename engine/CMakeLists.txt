@@ -45,6 +45,7 @@ add_library(evenflow_engine
     src/cv_step_sequencer.cpp
     src/cv_attenuverter.cpp
     src/cv_notes.cpp
+    src/cv_notes_to_cv.cpp
     src/cv_trigger.cpp
     src/cv_voices.cpp
     src/destination_kinds.cpp

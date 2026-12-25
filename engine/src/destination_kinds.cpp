@@ -105,17 +105,16 @@ struct Entry<NotesJackDestination> {
 
     static bool exists(const Project& project, const NotesJackDestination& jack) noexcept
     {
-        const Track* const track = track_of(project, jack.track);
-        return track != nullptr && track->kind == TrackKind::midi;
+        return project.takes_notes(jack.to);
     }
 
     static std::optional<NotesJackDestination> copied(const NotesJackDestination& jack,
                                                       const DestinationCopies& copies)
     {
-        const auto track = copy_of(copies.tracks, jack.track);
-        return track ? std::optional<NotesJackDestination>(
-                           NotesJackDestination{.track = *track, .jack = jack.jack})
-                     : std::nullopt;
+        const auto to = copied_notes_input(jack.to, copies);
+        return to ? std::optional<NotesJackDestination>(
+                        NotesJackDestination{.to = *to, .jack = jack.jack})
+                  : std::nullopt;
     }
 
     static bool in_decibels(const Project&, const NotesJackDestination&) noexcept { return false; }
@@ -770,6 +769,20 @@ std::optional<DestinationReach> destination_reach(const Project& project,
             return EntryOf<decltype(kind)>::reach(project, surroundings, kind);
         },
         destination);
+}
+
+std::optional<NotesInput> copied_notes_input(const NotesInput& input,
+                                             const DestinationCopies& copies)
+{
+    std::optional<NotesInput> copy;
+    if (const auto* const track = std::get_if<TrackId>(&input)) {
+        copy = copy_of(copies.tracks, *track);
+    } else if (const auto* const layer = std::get_if<LayerId>(&input)) {
+        copy = copy_of(copies.layers, *layer);
+    } else {
+        copy = copy_of(copies.modulators, std::get<ModulatorId>(input));
+    }
+    return copy;
 }
 
 } // namespace evenflow::engine

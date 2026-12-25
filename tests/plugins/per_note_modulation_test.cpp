@@ -386,12 +386,12 @@ TEST_CASE("A pitch between two semitones goes to the plugin with its note, and s
     Macro set = *project.macro(macro);
     set.value = 0.03;
     project.set_macro(set);
-    (void)project.add_offset(macro, NotesJackDestination{.track = from, .jack = NotesJack::pitch},
+    (void)project.add_offset(macro, NotesJackDestination{.to = from, .jack = NotesJack::pitch},
                              1.0);
     for (const auto& [value, jack] : {std::pair(NoteValue::pitch, NotesJack::pitch),
                                       std::pair(NoteValue::gate, NotesJack::gate)}) {
         (void)project.add_offset(NoteValueSource{.track = from, .value = value},
-                                 NotesJackDestination{.track = session.keys, .jack = jack}, 1.0);
+                                 NotesJackDestination{.to = session.keys, .jack = jack}, 1.0);
     }
     session.engine.update(project);
     (void)session.renderer.render(4 * block);

@@ -112,12 +112,14 @@ public:
     // in the block before.
     SourceIndex add_source(const ModulationSource& source, std::span<const Index> needs,
                            SourceFeed& feed);
-    // The notes that CV makes for a track (TOOL-51), out of the values at its jacks, each a
+    // The same of one that it has, all its outputs: it is told of what `feed` knows.
+    void set_feed(SourceIndex source, std::span<const Index> needs, SourceFeed& feed);
+    // The notes that CV makes for what takes them (TOOL-51), out of the values at its jacks, each a
     // Destination added before: pitch, gate and velocity. Before connect(). A SourceFeed that
     // needs those hears of them with take_notes(), and gives them to what follows the track's
     // notes with hear_voices(), press() and let_go().
     using NotesIndex = std::size_t;
-    NotesIndex add_notes(TrackId track, const std::array<Index, CvNotes::inputs>& jacks);
+    NotesIndex add_notes(const NotesInput& input, const std::array<Index, CvNotes::inputs>& jacks);
     // In feed(): calls `visit(frame, event)` for each start and end, in order, that no call has
     // had yet. `frame` counts from the start of the device block.
     template <typename Visit>
@@ -255,6 +257,12 @@ public:
     void let_go(SourceIndex source, std::size_t frame) noexcept EVENFLOW_REALTIME;
     // At the first frame of the next run(), however many hold it.
     void let_go_all(SourceIndex source) noexcept EVENFLOW_REALTIME;
+    // Notes for a Notes to CV module, on a frame of the next run(), and the end of all.
+    void note_on(SourceIndex module, std::size_t frame, std::uint8_t pitch, std::uint8_t velocity,
+                 double tune) noexcept EVENFLOW_REALTIME;
+    void note_off(SourceIndex module, std::size_t frame, std::uint8_t pitch) noexcept
+        EVENFLOW_REALTIME;
+    void end_notes(SourceIndex module) noexcept EVENFLOW_REALTIME;
     // The same as press() and let_go() by hand, at the first frame of the next run(), if it is
     // here.
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME;
@@ -365,6 +373,7 @@ private:
         CvClipModulation* plays = nullptr;
         CvGiven* given = nullptr;
         CvFollowedVoice* followed = nullptr;
+        CvNotesToCv* hears = nullptr;
         std::vector<const CvEnvelope*> envelopes{};
         // The stage from which a feed can hand it over.
         std::size_t stage = 0;
@@ -483,7 +492,7 @@ private:
 
     // add_notes()
     struct Made {
-        TrackId track{};
+        NotesInput input{};
         std::array<Index, CvNotes::inputs> jacks{};
         CvNotes* module = nullptr; // none while nothing is patched there
     };

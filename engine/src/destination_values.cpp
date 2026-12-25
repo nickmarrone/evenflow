@@ -286,7 +286,8 @@ private:
     void add_fields(const MainVolumeDestination&) {}
     void add_fields(const NotesJackDestination& of)
     {
-        add_fields(of.track);
+        add(of.to.index());
+        std::visit([this](const auto& to) { add_fields(to); }, of.to);
         add_fields(of.jack);
     }
 
@@ -360,9 +361,9 @@ DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValue
 }
 
 DestinationValues::NotesIndex
-DestinationValues::add_notes(TrackId track, const std::array<Index, CvNotes::inputs>& jacks)
+DestinationValues::add_notes(const NotesInput& input, const std::array<Index, CvNotes::inputs>& jacks)
 {
-    made_.push_back({.track = track, .jacks = jacks});
+    made_.push_back({.input = input, .jacks = jacks});
     return made_.size() - 1;
 }
 
@@ -384,6 +385,17 @@ DestinationValues::SourceIndex DestinationValues::add_source(const ModulationSou
     sources_[added].needs.assign(needs.begin(), needs.end());
     sources_[added].feed = &feed;
     return added;
+}
+
+void DestinationValues::set_feed(SourceIndex source, std::span<const Index> needs,
+                                 SourceFeed& feed)
+{
+    for (SourceIndex n = source; n < sources_.size(); ++n) {
+        if (n == source || sources_[n].first == source) {
+            sources_[n].needs.assign(needs.begin(), needs.end());
+            sources_[n].feed = &feed;
+        }
+    }
 }
 
 DestinationValues::Index DestinationValues::add_macro(MacroId macro, double value)
@@ -961,6 +973,9 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                            .add<CvAttenuverter>(id, CvAttenuverter::settings_of(kind),
                                                 kind.channels.size(), range)
                            .first;
+            } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
+                std::tie(node, source.hears) = building.add<CvNotesToCv>(
+                    id, std::vector<double>{CvNotesToCv::setting_of(kind)}, seed);
             } else if constexpr (std::is_same_v<Kind, RandomModulator>) {
                 node = building
                            .add<CvRandom>(id, CvRandom::settings_of(kind, level_at, bias_at),
@@ -1297,7 +1312,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         source.starts = nullptr;
         source.envelopes.clear();
         build_source(building, n);
-        if (source.feed != nullptr || source.follower != nullptr) {
+        if ((source.feed != nullptr && !source.first) || source.follower != nullptr) {
             feeds_.emplace_back(source.stage, n);
         }
     }
@@ -1338,7 +1353,9 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
             continue;
         }
         const auto [node, module] = building.add<CvNotes>(
-            Id(Part::made).add(static_cast<std::uint64_t>(made.track)),
+            std::visit(
+                [](const auto id) { return Id(Part::made).add(static_cast<std::uint64_t>(id)); },
+                made.input),
             std::vector<double>(CvNotes::inputs, 0.0), patched(CvNotes::gate),
             patched(CvNotes::velocity));
         made.module = module;
@@ -1655,6 +1672,32 @@ void DestinationValues::let_go_all(SourceIndex source) noexcept EVENFLOW_REALTIM
     settle();
     if (sources_[source].starts != nullptr) {
         sources_[source].starts->let_go_all();
+    }
+}
+
+void DestinationValues::note_on(SourceIndex module, std::size_t frame, std::uint8_t pitch,
+                                std::uint8_t velocity, double tune) noexcept EVENFLOW_REALTIME
+{
+    settle();
+    if (CvNotesToCv* const hears = sources_[module].hears) {
+        hears->note_on(graph_->now() + static_cast<std::int64_t>(frame), pitch, velocity, tune);
+    }
+}
+
+void DestinationValues::note_off(SourceIndex module, std::size_t frame,
+                                 std::uint8_t pitch) noexcept EVENFLOW_REALTIME
+{
+    settle();
+    if (CvNotesToCv* const hears = sources_[module].hears) {
+        hears->note_off(graph_->now() + static_cast<std::int64_t>(frame), pitch);
+    }
+}
+
+void DestinationValues::end_notes(SourceIndex module) noexcept EVENFLOW_REALTIME
+{
+    settle();
+    if (CvNotesToCv* const hears = sources_[module].hears) {
+        hears->end_all();
     }
 }
 

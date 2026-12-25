@@ -69,7 +69,7 @@ struct Rig {
 
     AmountId patch(const ModulationSource& from, TrackId to, NotesJack jack)
     {
-        return project.add_offset(from, NotesJackDestination{.track = to, .jack = jack}, 1.0);
+        return project.add_offset(from, NotesJackDestination{.to = to, .jack = jack}, 1.0);
     }
     // The pitch, the gate and the velocity of a track's notes into another's jacks.
     void patch_notes(TrackId from, TrackId to)
@@ -281,7 +281,7 @@ TEST_CASE("Cables to a track's jacks are saved, opened and copied with it",
     REQUIRE(rig.project.amounts().size() == 6);
     CHECK(rig.project.amounts().back().destination
           == ModulationDestination{
-              NotesJackDestination{.track = copy, .jack = NotesJack::velocity}});
+              NotesJackDestination{.to = copy, .jack = NotesJack::velocity}});
     CHECK_FALSE(rig.project.has(
-        NotesJackDestination{.track = rig.project.add_audio_track("D"), .jack = NotesJack::gate}));
+        NotesJackDestination{.to = rig.project.add_audio_track("D"), .jack = NotesJack::gate}));
 }

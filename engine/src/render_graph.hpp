@@ -111,6 +111,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -173,6 +174,38 @@ struct LateNotes final : SourceFeed {
     void feed() noexcept EVENFLOW_REALTIME override;
 };
 
+// What plays a Layer beside the notes of its track, or a module (TOOL-51): the notes cables that
+// go there, and the notes that CV makes. Those are dealt once a device block; as those of
+// LateNotes are where they need a value of the modulation, and else before it.
+struct HeardNotes final : SourceFeed {
+    HeardNotes(RenderGraph& in, const NotesInput& at) : graph(in), input(at) {}
+
+    // Who plays the notes, as an Instrument tells players apart: by the id of the cable, or of
+    // the input for those that CV makes.
+    struct From {
+        TrackId player{};
+        TrackNode* track = nullptr; // null: CV
+        std::bitset<MidiNote::max_pitch + 1U> held{};
+    };
+
+    RenderGraph& graph;
+    NotesInput input;
+    std::vector<From> from;
+    // As those of LateNotes.
+    std::vector<DestinationValues::Index> needs;
+    std::array<DestinationValues::Index, CvNotes::inputs> jacks{};
+    std::optional<DestinationValues::NotesIndex> made;
+    // Where they go: to a module, or to what is in the Layer, with the zones from that Layer in.
+    std::optional<DestinationValues::SourceIndex> module;
+    std::vector<TrackInstrument> instruments;
+    std::vector<TrackVoices> voices;
+    // What the voices still have to end, of a cable that was taken out.
+    std::bitset<MidiNote::max_pitch + 1U> ended{};
+    bool dealt = false; // in this device block
+
+    void feed() noexcept EVENFLOW_REALTIME override;
+};
+
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
 // CV lines each voice's outputs go to, its voices and what they put out.
 struct PitchGateNode final : SourceFeed {
@@ -220,9 +253,9 @@ struct PitchGateNode final : SourceFeed {
     PitchGateVoices voices;
 
     // Of the Layers it is in, those that a Layer Selector may keep from playing (STK-22),
-    // the outermost first. With any, its notes wait here until the selectors have their
-    // values for the frames being rendered, which feed() is called for: then those let in
-    // go to the voices.
+    // the outermost first. In a Layer its notes wait here until the frames are rendered that
+    // they are in, and the selectors have their values for those, which feed() is called for:
+    // then those let in go to the voices.
     std::vector<LayerChoice> choices;
     NoteTape waiting;
     struct Part {
@@ -233,8 +266,8 @@ struct PitchGateNode final : SourceFeed {
     };
     // What there is to render, until it is.
     std::optional<Part> due;
-    // Of a track whose notes come only then: these go first.
-    LateNotes* late = nullptr;
+    // What brings notes only then, for its track or a Layer it is in: these go first.
+    std::vector<SourceFeed*> late;
 
     void render(const Part& part) noexcept EVENFLOW_REALTIME;
     void feed() noexcept EVENFLOW_REALTIME override;
@@ -1174,6 +1207,9 @@ public:
     // For LateNotes::feed(): deals them, and tells the modulation.
     void deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME;
 
+    // For HeardNotes::feed().
+    void deal_heard(HeardNotes& notes) noexcept EVENFLOW_REALTIME;
+
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
     void silence_midi(std::span<MidiBuffer* const> ports,
@@ -1320,6 +1356,18 @@ private:
     void add_note_value(const NoteValueSource& value);
     // Finds the tracks whose notes come late, and makes the Destinations that CV is patched to.
     void link_late_notes(const Project& project);
+    // The same for Layers and modules, and then where their notes go.
+    void link_heard_notes(const Project& project);
+    void link_layers(HeardNotes& notes);
+    std::vector<std::unique_ptr<HeardNotes>> heard_notes_;
+    void play_heard(HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
+                    std::uint8_t pitch, std::uint8_t velocity, double tune) noexcept
+        EVENFLOW_REALTIME;
+    void end_heard(const HeardNotes& notes, HeardNotes::From& from, std::uint32_t frame,
+                   std::uint8_t pitch, std::span<const TrackInstrument> instruments) noexcept
+        EVENFLOW_REALTIME;
+    void end_all_heard(HeardNotes& notes, std::span<const TrackInstrument> instruments) noexcept
+        EVENFLOW_REALTIME;
     // What render_midi() was last given, until the block's end.
     struct Dealing {
         const TransportBlock* block = nullptr;

@@ -7,11 +7,13 @@
 
 #include <evenflow/engine/attenuverter.hpp>
 #include <evenflow/engine/colour.hpp>
+#include <evenflow/engine/cv_notes_to_cv.hpp>
 #include <evenflow/engine/cv_range.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 #include <evenflow/engine/follower.hpp>
+#include <evenflow/engine/notes_to_cv.hpp>
 #include <evenflow/engine/random_modulator.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
 
@@ -51,7 +53,8 @@ inline void check_settings(const ClipModulation&) noexcept {}
 
 // What a Modulator is.
 using ModulatorKind =
-    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter>;
+    std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
+                 NotesToCv>;
 
 struct Modulator {
     ModulatorId id{};
@@ -138,17 +141,25 @@ struct Modulator {
         return std::get_if<Attenuverter>(&kind);
     }
 
+    [[nodiscard]] const NotesToCv* notes_to_cv() const noexcept
+    {
+        return std::get_if<NotesToCv>(&kind);
+    }
+    [[nodiscard]] NotesToCv* notes_to_cv() noexcept { return std::get_if<NotesToCv>(&kind); }
+
     [[nodiscard]] bool of_clips() const noexcept
     {
         return std::holds_alternative<ClipModulation>(kind);
     }
 
-    // Of one of its outputs: 0 to 10 V for an envelope and a follower, unless the user has
-    // chosen another, and -5 to +5 V for all others.
+    // Of one of its outputs: 0 to 10 V for an envelope, a follower and a gate or velocity that
+    // is made of notes, unless the user has chosen another, and -5 to +5 V for all others.
     [[nodiscard]] constexpr CvRange range(std::size_t output = 0) const noexcept
     {
         const bool one_way =
-            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind);
+            std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
+            || (std::holds_alternative<NotesToCv>(kind)
+                && (output == CvNotesToCv::gate || output == CvNotesToCv::velocity));
         return range_for(output < outputs.size() ? outputs[output].range : OutputRange::usual,
                          one_way ? cv_unipolar : cv_bipolar);
     }
@@ -163,16 +174,30 @@ struct Modulator {
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
 // How many outputs one of this kind has, and the name of each, empty where there is only one
-// (TOOL-4). An Attenuverter's are Mix and then one for each channel.
+// (TOOL-4). An Attenuverter's are Mix and then one for each channel; those of Notes to CV are
+// the outputs of a CvNotesToCv.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
 // Whether it has the Level and Bias of its one output (MOD-20). An Attenuverter has a level and
-// an offset for each channel instead.
+// an offset for each channel instead, and Notes to CV puts out pitches and gates.
 [[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept
 {
-    return !std::holds_alternative<Attenuverter>(kind);
+    return !std::holds_alternative<Attenuverter>(kind)
+           && !std::holds_alternative<NotesToCv>(kind);
 }
-// What its tag starts with (MOD-23): L, E, Q, F, R, C or A.
+// Whether it takes notes (TOOL-51), and whether there can be a copy of it for each voice
+// (TOOL-6).
+[[nodiscard]] constexpr bool takes_notes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<NotesToCv>(kind);
+}
+[[nodiscard]] constexpr bool can_run_per_voice(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind)
+           || std::holds_alternative<StepSequencer>(kind)
+           || std::holds_alternative<RandomModulator>(kind);
+}
+// What its tag starts with (MOD-23): L, E, Q, F, R, C, A or K.
 [[nodiscard]] char modulator_letter(const ModulatorKind& kind) noexcept;
 // What a new one's name starts with, before its number: "LFO ", or for the
 // Project's own "Project LFO "; likewise for an envelope.
@@ -289,6 +314,9 @@ template <>
 [[nodiscard]] std::span<const EffectSetting> settings_of_kind<RandomModulator>() noexcept
     EVENFLOW_REALTIME;
 template <>
+[[nodiscard]] std::span<const EffectSetting> settings_of_kind<NotesToCv>() noexcept
+    EVENFLOW_REALTIME;
+template <>
 [[nodiscard]] std::span<const EffectSetting> settings_of_kind<Follower>() noexcept
     EVENFLOW_REALTIME;
 // The value of one, as modulation has it.
@@ -316,6 +344,9 @@ struct AttenuverterSetting {
 void set_modulator_setting(Attenuverter& attenuverter, std::size_t setting,
                            double value) noexcept EVENFLOW_REALTIME;
 void set_modulator_setting(RandomModulator& random, std::size_t setting, double value) noexcept
+    EVENFLOW_REALTIME;
+// And for Notes to CV, which has one: which note.
+void set_modulator_setting(NotesToCv& notes, std::size_t setting, double value) noexcept
     EVENFLOW_REALTIME;
 
 } // namespace evenflow::engine

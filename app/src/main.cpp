@@ -463,9 +463,30 @@ public:
                 chain_.go_to(id);
             }
         };
+        const auto layer = [this, &project](engine::LayerId id) {
+            const engine::Track* const on = project.track_with(id);
+            const engine::StackDevice* const stack = project.stack_of(id);
+            if (on != nullptr && stack != nullptr) {
+                grid_.go_to(on->id);
+                detail_.show_chain();
+                chain_.go_to(id, stack->id);
+            }
+        };
         std::visit(
             [&]<class To>(const To& to) {
-                if constexpr (requires { to.track; }) {
+                if constexpr (std::is_same_v<To, engine::NotesJackDestination>) {
+                    std::visit(
+                        [&]<class Id>(Id id) {
+                            if constexpr (std::is_same_v<Id, engine::TrackId>) {
+                                track(id);
+                            } else if constexpr (std::is_same_v<Id, engine::LayerId>) {
+                                layer(id);
+                            } else {
+                                go_to(engine::ModulationSource{id});
+                            }
+                        },
+                        to.to);
+                } else if constexpr (requires { to.track; }) {
                     track(to.track);
                 } else if constexpr (requires { to.device; }) {
                     device(to.device);
@@ -476,13 +497,7 @@ public:
                 } else if constexpr (requires { to.macro; }) {
                     go_to(engine::ModulationSource{to.macro});
                 } else if constexpr (requires { to.layer; }) {
-                    const engine::Track* const on = project.track_with(to.layer);
-                    const engine::StackDevice* const stack = project.stack_of(to.layer);
-                    if (on != nullptr && stack != nullptr) {
-                        grid_.go_to(on->id);
-                        detail_.show_chain();
-                        chain_.go_to(to.layer, stack->id);
-                    }
+                    layer(to.layer);
                 } else if constexpr (std::is_same_v<To, engine::MainVolumeDestination>) {
                     if (choices_.lower_fills) {
                         fill_or_restore(); // its fader is always there otherwise

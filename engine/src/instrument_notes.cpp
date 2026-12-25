@@ -92,7 +92,8 @@ void InstrumentNotes::owe_control(const MidiMessage& message) noexcept EVENFLOW_
 
 bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                               std::uint8_t velocity, std::uint32_t frame,
-                              std::optional<NoteVoices::Place> voice) noexcept EVENFLOW_REALTIME
+                              std::optional<NoteVoices::Place> voice,
+                              double tune) noexcept EVENFLOW_REALTIME
 {
     // With this start, every note held has room to end.
     if (held_ == max_held || size_ + held_ + 2 > capacity) {
@@ -101,6 +102,7 @@ bool InstrumentNotes::note_on(TrackId from, std::uint8_t channel, std::uint8_t p
     const Held note{.from = from, .key = static_cast<Key>(channel * pitches + pitch)};
     held_notes_[held_++] = note;
     push(frame, note, velocity, voice);
+    events_[size_ - 1].tune = tune;
     return true;
 }
 
@@ -217,7 +219,7 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
             playing_[event->key] = next_id_;
             next_id_ = next_id_ == std::numeric_limits<std::int32_t>::max() ? 0 : next_id_ + 1;
             tell(PluginEvent::Kind::note_on, event->key, offset, velocity,
-                 event->voice ? event->voice->tune : 0.0);
+                 event->tune);
             add_sounding(*event, offset);
         } else if (take_kept_out(*event)) {
             continue;

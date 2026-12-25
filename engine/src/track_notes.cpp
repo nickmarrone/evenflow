@@ -20,24 +20,36 @@ constexpr std::uint8_t bit_of(NoteSource source) noexcept
 
 // ---- NoteTape -----------------------------------------------------------------
 
+void NoteTape::add(const LiveMidiEvent& event, NoteVoices::Place voice) noexcept EVENFLOW_REALTIME
+{
+    // Nearly always at the end: only what several play is not in order.
+    std::size_t place = size_++;
+    for (; place > 0 && events_[place - 1].frame > event.frame; --place) {
+        events_[place] = events_[place - 1];
+        voices_[place] = voices_[place - 1];
+    }
+    events_[place] = event;
+    voices_[place] = voice;
+}
+
 void NoteTape::note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
                        NoteVoices::Place voice) noexcept EVENFLOW_REALTIME
 {
     // With this start, every note that sounds has room to end.
     constexpr std::size_t pitches = MidiNote::max_pitch + 1U;
     if (size_ + 1 + pitches <= events_.size()) {
-        voices_[size_] = voice;
-        events_[size_++] = {.frame = frame,
-                            .port = 0,
-                            .message = MidiMessage::note_on(0, pitch, velocity),
-                            .tune = voice.tune};
+        add({.frame = frame,
+             .port = 0,
+             .message = MidiMessage::note_on(0, pitch, velocity),
+             .tune = voice.tune},
+            voice);
     }
 }
 
 void NoteTape::note_off(std::uint8_t pitch, std::uint32_t frame) noexcept EVENFLOW_REALTIME
 {
     if (size_ < events_.size()) {
-        events_[size_++] = {.frame = frame, .port = 0, .message = MidiMessage::note_off(0, pitch)};
+        add({.frame = frame, .port = 0, .message = MidiMessage::note_off(0, pitch)}, {});
     }
 }
 
@@ -45,8 +57,7 @@ void NoteTape::control(const MidiMessage& message, std::uint32_t frame) noexcept
 {
     constexpr std::size_t pitches = MidiNote::max_pitch + 1U; // as for a note's start
     if (size_ + 1 + pitches <= events_.size()) {
-        voices_[size_] = {};
-        events_[size_++] = {.frame = frame, .port = 0, .message = message.on_channel(0)};
+        add({.frame = frame, .port = 0, .message = message.on_channel(0)}, {});
     }
 }
 
@@ -225,7 +236,8 @@ bool TrackNotes::send_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_
             }
             if (const std::uint8_t passed = velocity_past(each.through, pitch, velocity)) {
                 const bool took = each.notes->note_on(sent_to_.source, sent_to_.channel, pitch,
-                                                      passed, frame, voice);
+                                                      passed, frame, voice,
+                                                      voice ? voice->tune : 0.0);
                 taken = taken || took;
                 refused = refused || !took;
             }

@@ -162,6 +162,8 @@ add_executable(evenflow_tests
     engine/cv_step_sequencer_test.cpp
     engine/cv_attenuverter_test.cpp
     engine/cv_notes_test.cpp
+    engine/cv_notes_to_cv_test.cpp
+    engine/notes_cable_test.cpp
     engine/notes_from_cv_test.cpp
     engine/cv_trigger_test.cpp
     engine/cv_voices_test.cpp

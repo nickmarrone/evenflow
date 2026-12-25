@@ -602,6 +602,9 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (const Attenuverter* const attenuverter = modulator.attenuverter()) {
             Attenuverter::describe(*attenuverter, writer);
         }
+        if (const NotesToCv* const notes = modulator.notes_to_cv()) {
+            NotesToCv::describe(*notes, writer);
+        }
     }
 }
 
@@ -695,9 +698,16 @@ constexpr std::pair<NotesJack, std::string_view> notes_jack_words[] = {
     {NotesJack::velocity, "velocity"},
 };
 
+// What takes notes, by its id: a track, a Layer or a module.
+void add_notes_input(Value& value, const NotesInput& input)
+{
+    constexpr std::array<const char*, 3> keys{"track", "layer", "module"};
+    std::visit([&](const auto id) { value.add(keys.at(input.index()), id_value(id)); }, input);
+}
+
 void add_fields(Value& value, const Project&, const NotesJackDestination& of)
 {
-    value.add("track", id_value(of.track));
+    add_notes_input(value, of.to);
     for (const auto& [jack, word] : notes_jack_words) {
         if (jack == of.jack) {
             value.add("jack", Value::string(std::string(word)));
@@ -1773,6 +1783,20 @@ struct ProjectFileAccess {
                 }
             }
         }
+        if (root.find("notes_cables") != nullptr) {
+            for (const Value& cable : array(root, "notes_cables")) {
+                const NotesCable read{.id = NotesCableId{ids.take(cable)},
+                                      .from = TrackId{whole_number(cable, "from")},
+                                      .to = read_notes_input(member(cable, "to"))};
+                try {
+                    project.check_notes_cable(read.from, read.to);
+                } catch (const std::logic_error&) {
+                    invalid(cable, "a notes cable goes once from a MIDI Track to a Layer or a "
+                                   "module that takes notes");
+                }
+                project.notes_cables_.push_back(read);
+            }
+        }
         if (root.find("automation") != nullptr) {
             for (const Value& lane : array(root, "automation")) {
                 read_lane(lane, project);
@@ -2469,12 +2493,14 @@ private:
             modulator.kind = RandomModulator{};
         } else if (kind == modulator_kind_word(Attenuverter{})) {
             modulator.kind = Attenuverter{};
+        } else if (kind == modulator_kind_word(NotesToCv{})) {
+            modulator.kind = NotesToCv{};
         } else if (kind == modulator_kind_word(ClipModulation{})) {
             modulator.kind = ClipModulation{};
         } else if (kind != modulator_kind_word(Lfo{})) {
             invalid(member(value, "kind"), "a Modulator's kind is \"lfo\", \"envelope\", "
                                            "\"step_sequencer\", \"follower\", \"random\", "
-                                           "\"clip_modulation\" or \"attenuverter\"");
+                                           "\"clip_modulation\", \"attenuverter\" or \"notes_to_cv\"");
         }
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
@@ -2619,14 +2645,24 @@ private:
         }
         invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
     }
-    // What makes the notes of a MIDI Track (TOOL-51).
+    static NotesInput read_notes_input(const Value& value)
+    {
+        if (value.find("layer") != nullptr) {
+            return LayerId{whole_number(value, "layer")};
+        }
+        if (value.find("module") != nullptr) {
+            return ModulatorId{whole_number(value, "module")};
+        }
+        return TrackId{whole_number(value, "track")};
+    }
+    // What makes the notes there (TOOL-51).
     static NotesJackDestination read_fields(const Value& value, const Project&,
                                             std::type_identity<NotesJackDestination>)
     {
         const std::string& word = text(value, "jack");
         for (const auto& [jack, name] : notes_jack_words) {
             if (name == word) {
-                return {.track = TrackId{whole_number(value, "track")}, .jack = jack};
+                return {.to = read_notes_input(value), .jack = jack};
             }
         }
         invalid(member(value, "jack"), "a jack is \"pitch\", \"gate\" or \"velocity\"");
@@ -3309,6 +3345,16 @@ std::string project_document(const Project& project)
             entry.add("mode", Value::string("range"));
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
+        }
+    }
+    // The cables that carry notes (TOOL-49), one to a line.
+    if (!project.notes_cables().empty()) {
+        Value& cables = root.add("notes_cables", Value::array());
+        for (const NotesCable& cable : project.notes_cables()) {
+            Value& entry = cables.push(Value::object(true));
+            entry.add("id", id_value(cable.id));
+            entry.add("from", id_value(cable.from));
+            add_notes_input(entry.add("to", Value::object(true)), cable.to);
         }
     }
     // The Lanes (AUT-1), only when there are some.

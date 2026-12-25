@@ -71,7 +71,7 @@ struct EveryKind {
         LayerSelectorDestination{stack},
         MacroDestination{macro},
         MainVolumeDestination{},
-        NotesJackDestination{.track = midi, .jack = NotesJack::gate},
+        NotesJackDestination{.to = midi, .jack = NotesJack::gate},
     };
 
     EveryKind()

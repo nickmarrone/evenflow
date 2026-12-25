@@ -62,7 +62,7 @@ struct EveryKind {
         LayerSelectorDestination{stack},
         MacroDestination{macro},
         evenflow::engine::MainVolumeDestination{},
-        evenflow::engine::NotesJackDestination{.track = midi,
+        evenflow::engine::NotesJackDestination{.to = midi,
                                                .jack = evenflow::engine::NotesJack::velocity},
     };
     std::vector<AmountId> amounts;
@@ -78,7 +78,7 @@ struct EveryKind {
 } // namespace
 
 TEST_CASE("Every control a mapping reaches shows its modulation, and is taken over while driven",
-          "[app][MOD-5][MOD-6][MOD-12][MOD-24][MOD-25][UI-92]")
+          "[app][MOD-5][MOD-6][MOD-12][MOD-24][MOD-25][UI-92][TOOL-51]")
 {
     static_assert(std::variant_size_v<ModulationDestination> == 15,
                   "a new kind of Destination needs an example in EveryKind");

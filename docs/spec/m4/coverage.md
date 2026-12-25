@@ -230,13 +230,13 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp` |
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
-| TOOL-48 | Not built yet: #530 |
-| TOOL-49 | Not built yet: #530 |
-| TOOL-50 | Not built yet: #530 |
-| TOOL-51 | Not built yet: #530 |
-| TOOL-52 | Not built yet: #530 |
-| TOOL-53 | Not built yet: #530 |
-| TOOL-54 | Not built yet: #530 |
+| TOOL-48 | `engine/notes_cable_test.cpp`. Not built yet, joining them in the window: #539; an output that can send both: #531 |
+| TOOL-49 | `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp` |
+| TOOL-50 | `engine/notes_cable_test.cpp`. Not built yet, its look and the switch: #539 |
+| TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`. The jacks in the window: #539 |
+| TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
+| TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |
+| TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
 | TOOL-8 | `engine/cv_attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
 | TOOL-9 | `engine/cv_attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
 | TOOL-37 | Not built yet: #531 |

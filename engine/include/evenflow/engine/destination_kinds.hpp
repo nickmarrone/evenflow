@@ -64,6 +64,9 @@ struct DestinationCopies {
 // belongs to was copied. A Send goes to the same Return.
 [[nodiscard]] std::optional<ModulationDestination>
 copied_destination(const ModulationDestination& destination, const DestinationCopies& copies);
+// The same of what takes notes.
+[[nodiscard]] std::optional<NotesInput> copied_notes_input(const NotesInput& input,
+                                                           const DestinationCopies& copies);
 
 // Whether its values are decibels, -infinity for silence, which the file writes
 // as such.

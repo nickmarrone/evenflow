@@ -46,7 +46,18 @@ void each_number(To& to, const Each& each)
     if constexpr (requires { to.track; }) {
         each(to.track);
     }
-    if constexpr (requires { to.to; }) {
+    if constexpr (requires { to.to.index(); }) { // which kind of input takes notes, and its id
+        std::size_t kind = to.to.index();
+        each(kind);
+        if constexpr (!std::is_const_v<To>) {
+            if (kind == 1) {
+                to.to = engine::LayerId{};
+            } else if (kind == 2) {
+                to.to = engine::ModulatorId{};
+            }
+        }
+        std::visit(each, to.to);
+    } else if constexpr (requires { to.to; }) {
         each(to.to);
     }
     if constexpr (requires { to.device; }) {
@@ -127,6 +138,7 @@ std::string LanesModel::text_of(const Destination& destination)
 
 std::optional<LanesModel::Destination> LanesModel::destination_from(std::string_view text)
 {
+    const std::string_view whole = text;
     const auto word = [&text] {
         const std::size_t end = std::min(text.find(' '), text.size());
         const std::string_view first = text.substr(0, end);
@@ -151,7 +163,7 @@ std::optional<LanesModel::Destination> LanesModel::destination_from(std::string_
             });
         },
         *destination);
-    return good && text.empty() ? destination : std::nullopt;
+    return good && text.empty() && text_of(*destination) == whole ? destination : std::nullopt;
 }
 
 std::vector<TimelineLook::Lane> LanesModel::remembered()

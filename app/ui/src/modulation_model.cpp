@@ -555,14 +555,30 @@ struct Shown<engine::TrackMuteDestination> {
     }
 };
 
-// "Bass: Notes Pitch" (TOOL-51), in volts.
+// "Bass: Layer 1"; "?" for what is gone.
+std::string layer_name(const engine::Project& project, engine::LayerId id)
+{
+    const engine::Layer* const layer = project.layer(id);
+    const engine::Track* const track = project.track_with(id);
+    return (track != nullptr ? track->name : std::string("?")) + ": "
+           + (layer != nullptr ? layer->name : std::string("?"));
+}
+
+// "Bass: Notes Pitch" (TOOL-51), in volts; of a Layer or a module, its name first.
 template <>
 struct Shown<engine::NotesJackDestination> : AsItIs {
     static std::string name(const Seen& seen, const engine::NotesJackDestination& to)
     {
         static constexpr std::array<const char*, 3> words{"Notes Pitch", "Notes Gate",
                                                           "Notes Velocity"};
-        return of_track(seen.project, to.track, words.at(static_cast<std::size_t>(to.jack)));
+        const std::string word = words.at(static_cast<std::size_t>(to.jack));
+        if (const auto* const module = std::get_if<engine::ModulatorId>(&to.to)) {
+            return full_name(seen.project, *module) + ": " + word;
+        }
+        if (const auto* const layer = std::get_if<engine::LayerId>(&to.to)) {
+            return layer_name(seen.project, *layer) + " " + word;
+        }
+        return of_track(seen.project, std::get<engine::TrackId>(to.to), word.c_str());
     }
     static ControlSpec control(const Seen&, const engine::DestinationReach& reach,
                                const engine::NotesJackDestination&)
@@ -580,11 +596,8 @@ template <>
 struct Shown<engine::LayerSettingDestination> {
     static std::string name(const Seen& seen, const engine::LayerSettingDestination& setting)
     {
-        const engine::Layer* const layer = seen.project.layer(setting.layer);
-        const engine::Track* const track = seen.project.track_with(setting.layer);
         static constexpr std::array<const char*, 3> words{"Volume", "Pan", "Mute"};
-        return (track != nullptr ? track->name : std::string("?")) + ": "
-               + (layer != nullptr ? layer->name : std::string("?")) + " "
+        return layer_name(seen.project, setting.layer) + " "
                + words.at(static_cast<std::size_t>(setting.setting));
     }
     static ControlSpec control(const Seen&, const engine::DestinationReach&,

@@ -154,10 +154,11 @@ public:
     [[nodiscard]] bool has_instrument() const noexcept;
     // Calls `visit` with the notes on their way to each plugin Instrument that is loaded,
     // its own or those in its Layers at any depth (STK-1), and with the zones of those
-    // Layers, the outermost first (STK-20). Those of one that is switched
+    // Layers, the outermost first (STK-20), and which they are. Those of one that is switched
     // off are dropped, and the ends owed to it wait.
     template <typename Visit>
-    void for_each_notes(const Visit& visit, const std::vector<NoteZones>& through = {});
+    void for_each_notes(const Visit& visit, const std::vector<NoteZones>& through = {},
+                        const std::vector<LayerId>& layers = {});
     // The rate its Devices' levels are measured at, in its Layers too.
     void measure_at(double sample_rate) noexcept;
     // Makes room for blocks of up to `frames` frames. Allocates.
@@ -489,17 +490,20 @@ struct LayerNode {
 };
 
 template <typename Visit>
-void Chain::for_each_notes(const Visit& visit, const std::vector<NoteZones>& through)
+void Chain::for_each_notes(const Visit& visit, const std::vector<NoteZones>& through,
+                           const std::vector<LayerId>& layers)
 {
     if (notes_ != nullptr) {
-        visit(*notes_, through);
+        visit(*notes_, through, layers);
     }
     for (Entry& entry : entries_) {
         if (auto* const stack = std::get_if<StackNode>(&entry)) {
             for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
                 std::vector<NoteZones> inside = through;
                 inside.push_back(layer->zones);
-                layer->chain.for_each_notes(visit, inside);
+                std::vector<LayerId> within = layers;
+                within.push_back(layer->id);
+                layer->chain.for_each_notes(visit, inside, within);
             }
         }
     }

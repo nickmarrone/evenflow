@@ -41,6 +41,8 @@
 
 namespace evenflow::engine {
 
+struct DestinationCopies;
+
 // Stable identities for tracks and clips. They never change while the
 // Project is open, whatever moves, so the engine can follow a playing clip
 // through edits.
@@ -853,6 +855,7 @@ private:
     std::vector<std::shared_ptr<const TrackPart>> tracks_;
     std::vector<Modulator> modulators_;
     std::vector<ModulationAmount> amounts_;
+    std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;
@@ -1732,6 +1735,8 @@ public:
     ModulatorId add_random(ModulatorOwner owner = {});
     // With one channel at 100 % (TOOL-9), or as an Inverter, at -100 %.
     ModulatorId add_attenuverter(ModulatorOwner owner = {}, bool inverts = false);
+    // Notes to CV (TOOL-54), which on a MIDI Track takes its notes from the start.
+    ModulatorId add_notes_to_cv(ModulatorOwner owner = {});
     // The Project's own Modulators, in their order; a track's are in
     // Track::modulators, and a Stack's in StackDevice::modulators.
     [[nodiscard]] const std::vector<Modulator>& modulators() const noexcept
@@ -1828,6 +1833,20 @@ public:
         const ModulationDestination& destination) const noexcept;
     // Removes the Amount and those that move its strength (MOD-12).
     void remove_amount(AmountId amount);
+
+    // Whether it is in the Project and takes notes (TOOL-51): a MIDI Track, a Layer on one, or
+    // a module that says so.
+    [[nodiscard]] bool takes_notes(const NotesInput& input) const noexcept;
+    // Every cable that carries notes (TOOL-49), in the order they were made. Each goes with
+    // either end, and is copied with what it goes to.
+    [[nodiscard]] const std::vector<NotesCable>& notes_cables() const noexcept
+    {
+        return notes_cables_;
+    }
+    // From a MIDI Track to a Layer or a module. Throws std::invalid_argument, saying why, if
+    // those cannot be joined: between two tracks it is set_track_midi_input() that does so.
+    NotesCableId add_notes_cable(TrackId from, const NotesInput& to);
+    void remove_notes_cable(NotesCableId cable);
 
     // ---- Automation (AUT-1) -------------------------------------------------
 
@@ -1975,7 +1994,17 @@ private:
     // What the `copies` show in Perform goes to their own controls.
     void copy_amounts(const RenewedIds& renewed, const Project& from,
                       std::span<Track> copies = {});
-    // After that: a copy whose gate could not come along gets the usual one.
+    // For it and for duplicate_modulator(): those that go to what was copied. `notes` says
+    // which track's notes are heard in place of another's.
+    void copy_notes_cables(const std::vector<NotesCable>& originals,
+                           const DestinationCopies& copies,
+                           std::span<const std::pair<TrackId, TrackId>> notes);
+    // Throws as add_notes_cable() does.
+    void check_notes_cable(TrackId from, const NotesInput& to) const;
+    // A new module that takes notes hears those of the MIDI Track it is on.
+    void hear_usual_notes(ModulatorId modulator);
+    [[nodiscard]] bool hears_notes(ModulatorId modulator) const noexcept;
+    // After that: a copy whose gate could not come along gets the usual one, and so with notes.
     void settle_gates(const RenewedIds& renewed, const Project& from);
     // What starts a new Modulator where this one is.
     [[nodiscard]] ModulationSource usual_gate(ModulatorId modulator) const;
@@ -2079,6 +2108,7 @@ private:
     std::vector<Track> tracks_;
     std::vector<Modulator> modulators_; // the Project's own
     std::vector<ModulationAmount> amounts_;
+    std::vector<NotesCable> notes_cables_;
     std::vector<AutomationLane> lanes_;
     TempoMap tempo_map_;
     LoopRange loop_range_;

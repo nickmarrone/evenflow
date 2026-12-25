@@ -133,7 +133,7 @@ TEST_CASE("Notes that CV makes are recorded where they are in the song", "[app][
                                     .synced = true,
                                     .cycle = {.bars = 0, .note = 4}});
         (void)rig.project().add_offset(
-            lfo, NotesJackDestination{.track = rig.keys, .jack = NotesJack::gate}, 1.0);
+            lfo, NotesJackDestination{.to = rig.keys, .jack = NotesJack::gate}, 1.0);
     });
     rig.bench.start();
     rig.bench.run(4 * beat_frames);

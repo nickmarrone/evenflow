@@ -84,6 +84,9 @@ public:
 private:
     static constexpr std::size_t capacity = 2048;
 
+    // Puts it after those of its frame. There is room.
+    void add(const LiveMidiEvent& event, NoteVoices::Place voice) noexcept EVENFLOW_REALTIME;
+
     std::vector<LiveMidiEvent> events_;
     std::vector<NoteVoices::Place> voices_;
     std::size_t size_ = 0;
@@ -95,6 +98,7 @@ struct TrackInstrument {
     TrackId track{};
     InstrumentNotes* notes = nullptr;
     std::vector<NoteZones> through{};
+    std::vector<LayerId> layers{}; // those Layers, in the same order
 };
 
 // The voices of a pitch and gate device, and the zones of the Layers it is in. With
@@ -104,6 +108,7 @@ struct TrackVoices {
     PitchGateVoices* voices = nullptr;
     std::vector<NoteZones> through{};
     NoteTape* waiting = nullptr;
+    std::vector<LayerId> layers{}; // those Layers, in the same order
 
     void begin_block() const noexcept EVENFLOW_REALTIME;
     void note_on(std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,

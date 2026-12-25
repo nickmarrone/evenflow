@@ -208,11 +208,13 @@ struct MacroDestination {
 struct MainVolumeDestination {
     friend bool operator==(const MainVolumeDestination&, const MainVolumeDestination&) = default;
 };
-// What a MIDI Track takes as CV (TOOL-51): the notes that these make are as if they had been
-// played (TOOL-52). In volts, patched straight in.
+// What takes notes (TOOL-51): a MIDI Track, a Layer that is on one, or a module.
+using NotesInput = std::variant<TrackId, LayerId, ModulatorId>;
+// What it takes as CV, in volts, patched straight in. On a track the notes that these make are
+// as if they had been played (TOOL-52).
 enum class NotesJack : std::uint8_t { pitch, gate, velocity };
 struct NotesJackDestination {
-    TrackId track{};
+    NotesInput to{};
     NotesJack jack = NotesJack::pitch;
 
     friend bool operator==(const NotesJackDestination&, const NotesJackDestination&) = default;
@@ -224,6 +226,17 @@ using ModulationDestination =
                  ModulatorSettingDestination, LayerSettingDestination,
                  LayerSelectorDestination, MacroDestination, MainVolumeDestination,
                  NotesJackDestination>;
+
+// A cable that carries notes, any number at once (TOOL-49), from those that a MIDI Track sends.
+// One that carries CV is a ModulationAmount: so a cable stays what it is (TOOL-50).
+enum class NotesCableId : std::uint64_t {};
+struct NotesCable {
+    NotesCableId id{};
+    TrackId from{};
+    NotesInput to{};
+
+    friend bool operator==(const NotesCable&, const NotesCable&) = default;
+};
 
 // How an Amount moves its Destination (ADR 0010): an Offset adds to the Base
 // Value, and a Range mapping sets it (MOD-3), in place of the control. By octaves

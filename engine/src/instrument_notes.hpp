@@ -71,8 +71,8 @@ public:
     // that was left out, or never came, does nothing.
     [[nodiscard]] bool note_on(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                                std::uint8_t velocity, std::uint32_t frame,
-                               std::optional<NoteVoices::Place> voice = std::nullopt) noexcept
-        EVENFLOW_REALTIME;
+                               std::optional<NoteVoices::Place> voice = std::nullopt,
+                               double tune = 0.0) noexcept EVENFLOW_REALTIME;
     void note_off(TrackId from, std::uint8_t channel, std::uint8_t pitch,
                   std::uint32_t frame) noexcept EVENFLOW_REALTIME;
     // What a controller sends, with the channel it is to come on. Left out if there is no room.
@@ -163,6 +163,7 @@ private:
         std::uint8_t velocity = 0; // 0: it ends
         TrackId from{};
         std::optional<NoteVoices::Place> voice{}; // of one that starts
+        double tune = 0.0; // of that, in semitones above its pitch (TOOL-53)
         MidiMessage control{}; // with a status, this and no note
     };
 
