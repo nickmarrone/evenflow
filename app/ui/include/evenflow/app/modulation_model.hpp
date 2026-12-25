@@ -690,6 +690,9 @@ public:
     std::string change_module(engine::ModulatorId module, const std::string& name,
                               const std::function<std::string(engine::ModulatorKind&)>& change,
                               Gesture gesture = {});
+    // The range of one of its outputs (TOOL-43).
+    std::string set_output_range(engine::ModulatorId module, std::size_t output,
+                                 engine::OutputRange range);
     // How long a note value is now, in seconds.
     [[nodiscard]] double seconds_of(const engine::LfoCycle& length) const;
     // The module as it is; null where it is gone.

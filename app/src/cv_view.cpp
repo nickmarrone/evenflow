@@ -1011,6 +1011,19 @@ void CvView::show_jack_menu(CvJack& jack)
                          return std::string();
                      }));
     }
+    if (output != nullptr && output->chosen) {
+        const auto& of =
+            std::get<engine::ModuleOutput>(std::get<engine::ModulationSource>(output->from));
+        juce::PopupMenu ranges;
+        for (const auto& [range, name] : CvPatchModel::ranges()) {
+            ranges.addItem(utf8(name), true, range == *output->chosen,
+                           act([of, chosen = range](CvView& view) {
+                               return view.modulation_.set_output_range(of.module, of.output,
+                                                                        chosen);
+                           }));
+        }
+        menu.addSubMenu("Range", ranges);
+    }
     if (to.getNumItems() > 0) {
         if (menu.getNumItems() > 0) {
             menu.addSeparator();

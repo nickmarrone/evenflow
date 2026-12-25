@@ -82,6 +82,7 @@ public:
         std::string name; // empty where there is only one
         Signal signal = Signal::cv;
         std::string range{}; // "0–10 V"; none for notes
+        std::optional<engine::OutputRange> chosen{}; // none where it cannot be chosen, as a pitch
         std::vector<From> also{};
         std::string group{}; // as that of an input
     };
@@ -137,6 +138,10 @@ public:
     [[nodiscard]] std::string now(const Output& output) const;
 
     [[nodiscard]] Signal signal_of(const engine::ModulationSource& source) const;
+    // Whether it is a pitch, one volt for each octave.
+    [[nodiscard]] static bool is_pitch(const engine::ModulatorKind& kind, std::size_t output);
+    // What the user can choose for an output (TOOL-43): "Usual", "0–5 V".
+    [[nodiscard]] static std::vector<std::pair<engine::OutputRange, std::string>> ranges();
     // What a cable between these jacks joins: notes if both have them, and CV if not.
     [[nodiscard]] static std::pair<From, To> joined(const Output& output, const Input& input,
                                                                 Carries carries = Carries::either);

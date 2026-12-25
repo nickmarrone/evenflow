@@ -1448,6 +1448,22 @@ std::string ModulationModel::change_module(
                             [&](engine::Modulator& module) { return change(module.kind); });
 }
 
+std::string ModulationModel::set_output_range(engine::ModulatorId id, std::size_t output,
+                                              engine::OutputRange range)
+{
+    if (session_.project().find_modulator(id) == nullptr) {
+        return lfo_gone;
+    }
+    return change_modulator(target_of(id), id, "Change Output Range", {},
+                            [&](engine::Modulator& module) {
+                                if (module.outputs.size() <= output) {
+                                    module.outputs.resize(output + 1);
+                                }
+                                module.outputs[output].range = range;
+                                return std::string();
+                            });
+}
+
 double ModulationModel::seconds_of(const engine::LfoCycle& length) const
 {
     const engine::Project& project = session_.project();

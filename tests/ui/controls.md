@@ -321,6 +321,7 @@ says "None:" and why.
 | `+ CV module` with every kind | Random notes are patched with cables, from Noise to the track |
 | The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
 | The jacks with the keys: `Patch To` and `Patch From` with the modules, `To <jack>` and `From <jack>` with `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Invert`, `Carry Notes`, `Carry CV`, `Show in Scope`, `Go to <module>`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
+| `Range` in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
 | `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
 | `Open <module>`, `Fold <module>`, `Go to <module>` beside the tabs, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `CV of the track`, `CV of the Project` | The CV of the Project is patched into that of a track |

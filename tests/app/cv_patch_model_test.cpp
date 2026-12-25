@@ -458,3 +458,20 @@ TEST_CASE("A cable between two that can do both is switched from notes to CV and
     CHECK(rig.session.undo());
     CHECK(rig.view().cables.front().signal == Signal::cv);
 }
+
+TEST_CASE("The range of an output is chosen, but not that of a pitch", "[app][cv][TOOL-43]")
+{
+    Rig rig;
+    const ModulatorId noise = rig.add(Noise{});
+    const ModulatorId quantizer = rig.add(Quantizer{});
+    const auto output = [&](ModulatorId id) { return rig.view().card(id)->outputs.front(); };
+    CHECK(output(noise).range == "\u00b15 V");
+    CHECK(output(noise).chosen == OutputRange::usual);
+    CHECK_FALSE(output(quantizer).chosen);
+    CHECK(rig.modulation.set_output_range(noise, 0, OutputRange::up_8).empty());
+    CHECK(output(noise).range == "0\u20138 V");
+    CHECK(rig.session.undo());
+    CHECK(output(noise).chosen == OutputRange::usual);
+    CHECK(CvPatchModel::ranges().size() == 6);
+    CHECK(CvPatchModel::ranges().back().second == "\u00b110 V");
+}

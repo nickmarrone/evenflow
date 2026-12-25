@@ -569,7 +569,11 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                 {.from = source,
                  .name = engine::module_output_name(module.kind, n),
                  .signal = app::signal_of(project, source),
-                 .range = range_text(range)});
+                 .range = range_text(range),
+                 .chosen = is_pitch(module.kind, n) ? std::nullopt
+                           : std::optional(n < module.outputs.size()
+                                               ? module.outputs[n].range
+                                               : engine::OutputRange::usual)});
         }
         if (one_input) {
             card.outputs.front().also.push_back(engine::NotesSource{module.id});
@@ -817,6 +821,24 @@ std::string CvPatchModel::refusal(const From& from, const To& to) const
         return "Those are joined already.";
     }
     return {};
+}
+
+bool CvPatchModel::is_pitch(const engine::ModulatorKind& kind, std::size_t output)
+{
+    return (std::holds_alternative<engine::Quantizer>(kind) && output == engine::Quantizer::pitch)
+           || (std::holds_alternative<engine::NotesToCv>(kind)
+               && output == engine::NotesToCv::pitch);
+}
+
+std::vector<std::pair<engine::OutputRange, std::string>> CvPatchModel::ranges()
+{
+    std::vector<std::pair<engine::OutputRange, std::string>> all;
+    for (const auto& word : engine::output_range_words) {
+        all.emplace_back(word.value, word.value == engine::OutputRange::usual
+                                         ? "Usual"
+                                         : range_text(engine::range_for(word.value, {})));
+    }
+    return all;
 }
 
 CvPatchModel::Signal CvPatchModel::signal_of(const engine::ModulationSource& source) const

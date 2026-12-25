@@ -10,8 +10,6 @@
 #include "track_text.hpp"
 
 #include <evenflow/app/look.hpp>
-#include <evenflow/engine/notes_to_cv.hpp>
-#include <evenflow/engine/quantizer.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -519,11 +517,7 @@ ScopePanel::Label ScopePanel::label_of(const engine::ScopeSignal& signal) const
         if (const auto* const output = std::get_if<engine::ModuleOutput>(&source)) {
             const engine::Modulator* const module = project.find_modulator(output->module);
             label.pitch =
-                module != nullptr
-                && ((std::holds_alternative<engine::Quantizer>(module->kind)
-                     && output->output == engine::Quantizer::pitch)
-                    || (std::holds_alternative<engine::NotesToCv>(module->kind)
-                        && output->output == engine::NotesToCv::pitch));
+                module != nullptr && CvPatchModel::is_pitch(module->kind, output->output);
         }
         return label;
     };
