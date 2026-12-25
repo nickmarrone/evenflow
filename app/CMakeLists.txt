@@ -83,6 +83,7 @@ add_library(evenflow_app_ui
     ui/src/timeline_model.cpp
     ui/src/timeline_views.cpp
     ui/src/chain_layout.cpp
+    ui/src/cv_layout.cpp
     ui/src/effect_picture.cpp
     ui/src/undo_history.cpp
     ui/src/unsaved_changes_guard.cpp
