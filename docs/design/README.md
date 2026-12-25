@@ -120,7 +120,7 @@ What they settle, where the spec leaves it open:
 
 ## CV (#538)
 
-For [CV](../spec/m4/11-cv-tools.md). **Waiting for the user's approval.** `cv.figcraft` holds them.
+For [CV](../spec/m4/11-cv-tools.md). Approved on 2026-12-25. `cv.figcraft` holds them.
 
 | Picture | Shows |
 | --- | --- |

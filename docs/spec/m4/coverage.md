@@ -237,19 +237,19 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
 | TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |
 | TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
-| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
 | TOOL-10 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
 | TOOL-11 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
-| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
-| TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-13 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-14 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-15 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-16 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-17 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
+| TOOL-18 | `engine/cv_chance_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
 | TOOL-55 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-56 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-57 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
@@ -257,7 +257,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-59 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
-| TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #557 |
 | TOOL-21 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-22 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-23 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
@@ -279,12 +279,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-63 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-64 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
-| TOOL-66 | Not built yet: #538 |
-| TOOL-67 | Not built yet: #538 |
+| TOOL-66 | Not built yet: #558 |
+| TOOL-67 | Not built yet: #558 |
 | TOOL-68 | Not built yet: #540 |
 | TOOL-69 | Not built yet: #540 |
 | TOOL-70 | Not built yet: #540 |
-| TOOL-71 | Not built yet: #538 |
+| TOOL-71 | Not built yet: #558 |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
 | CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |

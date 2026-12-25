@@ -604,7 +604,7 @@ And a gate output for the step sequencer there is.
 
 The tab beside the Chain with its modules and cables, a card for each module, how CV, gates and notes look apart, and the names. On the 13" MacBook too.
 
-- [ ] The user has approved the drawings
+- [x] The user has approved the drawings (2026-12-25)
 
 ### T56
 
