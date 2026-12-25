@@ -202,7 +202,7 @@ As for [the new look](../look/coverage.md): each requirement and each [scenario]
 | UI-136 | `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 | UI-137 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
 | UI-138 | `ui/timeline_keys_test.cpp` |
-| UI-139 | `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
+| UI-139 | `app/timeline_model_test.cpp`, `ui/timeline_keys_test.cpp`, `ui/lanes_test.cpp` |
 
 ## Acceptance
 

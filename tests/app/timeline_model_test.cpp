@@ -110,6 +110,32 @@ TEST_CASE("The Timeline shows the clips that are in sight, and what they are", "
     CHECK(rig.timeline.clips(row, 0, 20 * bar)[0].with_grid);
 }
 
+TEST_CASE("Each press of a key moves the position on, however quickly they come",
+          "[app][UI-139]")
+{
+    Rig rig;
+    rig.hand_over();
+    rig.run(480);
+    // Three before the engine has a turn.
+    rig.timeline.step_position(bar, bar);
+    rig.timeline.step_position(bar, bar);
+    rig.timeline.step_position(bar, bar);
+    rig.run(480);
+    CHECK(rig.timeline.now().position == 3 * bar);
+    rig.timeline.step_position(-bar, bar);
+    rig.run(480);
+    CHECK(rig.timeline.now().position == 2 * bar);
+
+    // From between two lines to the one beside it.
+    rig.timeline.locate(2 * bar + quarter);
+    rig.timeline.step_position(-bar, bar);
+    rig.run(480);
+    CHECK(rig.timeline.now().position == 2 * bar);
+    rig.timeline.step_position(-5 * bar, bar);
+    rig.run(480);
+    CHECK(rig.timeline.now().position == 0);
+}
+
 TEST_CASE("A clip on the Timeline shows its notes, round its loop too", "[app][UI-122]")
 {
     Rig rig;

@@ -351,7 +351,24 @@ TimelineModel::Now TimelineModel::now() const
 
 void TimelineModel::locate(Tick tick)
 {
-    (void)engine_.transport().locate(std::max<Tick>(tick, 0));
+    tick = std::max<Tick>(tick, 0);
+    if (engine_.transport().locate(tick)) {
+        asked_ = Asked{.to = tick,
+                       .from = engine_.transport().state().tick,
+                       .at = std::chrono::steady_clock::now()};
+    }
+}
+
+void TimelineModel::step_position(Tick by, Tick step)
+{
+    // The engine may never go there, as while it records.
+    constexpr auto patience = std::chrono::seconds(1);
+    Tick now = engine_.transport().state().tick;
+    if (asked_ && asked_->from == now && std::chrono::steady_clock::now() - asked_->at < patience) {
+        now = asked_->to;
+    }
+    const Tick line = now / step * step;
+    locate(by < 0 && line != now ? line : line + by);
 }
 
 std::string TimelineModel::set_loop_range(engine::LoopRange range, Gesture gesture)
