@@ -22,6 +22,8 @@ public:
     static constexpr std::uint32_t clip_samples = 3;
     // The largest value of a 16-bit converter is a little below 1.
     static constexpr float full_scale = 0.9999f;
+    // Over about so many samples it is worked out what is steady.
+    static constexpr double steady_samples = 1024.0;
 
     // Audio thread, once for each block of the device.
     void measure(std::span<const float* const> channels, std::size_t frames) noexcept
@@ -30,6 +32,13 @@ public:
     // One UI thread. The largest absolute sample since the last call, linear: whoever
     // shows one input in several places reads it once for all of them.
     [[nodiscard]] double take_peak(std::uint32_t channel) noexcept;
+    // The voltage that stands there, as a part of full scale: what comes in without what in it
+    // moves fast.
+    [[nodiscard]] double steady(std::uint32_t channel) const noexcept
+    {
+        return channel < max_channels ? channels_[channel].steady.load(std::memory_order_relaxed)
+                                      : 0.0;
+    }
     // Whether it has clipped since the user last cleared that.
     [[nodiscard]] bool clipped(std::uint32_t channel) const noexcept;
     void clear_clip(std::uint32_t channel) noexcept;
@@ -38,6 +47,7 @@ private:
     struct Channel {
         std::atomic<float> peak{0.0f};
         std::atomic<bool> clipped{false};
+        std::atomic<double> steady{0.0};
         std::uint32_t run = 0; // samples at full scale up to now; the audio thread's
     };
     std::array<Channel, max_channels> channels_{};

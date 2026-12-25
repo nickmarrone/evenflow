@@ -19,12 +19,24 @@ void InputMeters::measure(std::span<const float* const> channels, std::size_t fr
         }
         Channel& channel = channels_[n];
         float peak = 0.0f;
+        double sum = 0.0;
         for (std::size_t frame = 0; frame < frames; ++frame) {
             const float magnitude = std::fabs(in[frame]);
+            sum += magnitude <= std::numeric_limits<float>::max()
+                       ? static_cast<double>(in[frame])
+                       : 0.0;
             // What is not a number, or infinite, is silence (SIG-5).
             const bool counts =
                 magnitude > peak && magnitude <= std::numeric_limits<float>::max();
             peak = counts ? magnitude : peak;
+        }
+        if (frames > 0) {
+            const auto over = static_cast<double>(frames);
+            const double before = channel.steady.load(std::memory_order_relaxed);
+            channel.steady.store(before
+                                     + (sum / over - before)
+                                           * (1.0 - std::exp(-over / steady_samples)),
+                                 std::memory_order_relaxed);
         }
         if (peak > channel.peak.load(std::memory_order_relaxed)) {
             channel.peak.store(peak, std::memory_order_relaxed);

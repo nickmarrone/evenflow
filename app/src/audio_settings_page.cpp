@@ -8,11 +8,16 @@
 #include <evenflow/app/look.hpp>
 
 #include <evenflow/app/cv_calibration_flow.hpp>
+#include <evenflow/app/cv_input_flows.hpp>
 #include <evenflow/engine/worker_pool.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
 
 namespace evenflow::app {
 
@@ -41,9 +46,9 @@ std::optional<double> number_in(const juce::TextEditor& editor)
 
 } // namespace
 
-// The channel names and pairs of both directions and the CV outputs, edited in
+// The channel names and pairs of both directions, the CV outputs and the Hardware CV ins, edited in
 // place in the page's draft settings.
-class AudioSettingsPage::ChannelEditor final : public juce::Component {
+class AudioSettingsPage::ChannelEditor final : public juce::Component, private juce::Timer {
 public:
     using Say = std::function<void(const juce::String&)>;
 
@@ -55,8 +60,8 @@ public:
 
     void stop_calibrating()
     {
-        if (flow_ != nullptr) {
-            flow_.reset();
+        if (flow_ != nullptr || input_flow_ != nullptr || test_ != nullptr) {
+            end_flows();
             rebuild_soon();
         }
     }
@@ -110,7 +115,7 @@ private:
             layout.set_count(static_cast<std::size_t>(count.getSelectedId() - 1),
                              prefix.toStdString());
             say_({});
-            flow_.reset();
+            end_flows();
             rebuild_soon();
         };
         y += row_height + gap;
@@ -139,6 +144,9 @@ private:
 
             if (i % 2 == 0 && i + 1 < layout.count() && !layout.is_cv(i) && !layout.is_cv(i + 1)) {
                 pair_row(layout, prefix, i, y);
+            }
+            if (&layout == &draft_.inputs && !layout.is_paired(i)) {
+                y = cv_input_rows(layout, i, y);
             }
             // Main's outputs carry audio (TRK-13).
             if (&layout == &draft_.outputs && !layout.is_paired(i)
@@ -180,7 +188,7 @@ private:
                 }
             }
             say_({});
-            flow_.reset();
+            end_flows();
             rebuild_soon();
         };
         if (!paired) {
@@ -209,14 +217,13 @@ private:
         name.onFocusLost = commit;
     }
 
-    // Whether the output is a CV output, and if so its span and the button
-    // that calibrates it (CV-1 to CV-3).
-    void cv_row(ChannelLayout& layout, std::size_t channel, int y)
+    // Whether the channel is one for CV (CV-1, CV-36).
+    void cv_toggle(ChannelLayout& layout, std::size_t channel, const juce::String& title,
+                   const juce::String& tooltip, int y)
     {
-        const auto output_title = "Out " + juce::String(channel + 1);
         auto& toggle = make<juce::ToggleButton>(620, y, 60, "CV");
-        toggle.setTitle(output_title + " CV");
-        toggle.setTooltip("Sends control voltage instead of audio");
+        toggle.setTitle(title + " CV");
+        toggle.setTooltip(tooltip);
         toggle.setToggleState(layout.is_cv(channel), juce::dontSendNotification);
         toggle.onClick = [this, &layout, &toggle, channel] {
             if (toggle.getToggleState()) {
@@ -225,20 +232,23 @@ private:
                 layout.clear_cv(channel);
             }
             say_({});
-            flow_.reset();
+            end_flows();
             rebuild_soon();
         };
-        if (!layout.is_cv(channel)) {
-            return;
-        }
+    }
+
+    // The voltage at its full scale (CV-2, CV-36).
+    void span_field(ChannelLayout& layout, std::size_t channel, const juce::String& title,
+                    const juce::String& tooltip, int y)
+    {
         const auto span_of = [&layout, channel] {
             return layout.cv_span(channel).value_or(engine::default_cv_span_volts);
         };
         make<juce::Label>(220, y, 50, juce::String(), "Span");
         auto& span = make<juce::TextEditor>(270, y, 60);
-        span.setTitle(output_title + " span");
+        span.setTitle(title + " span");
         span.setText(juce::String(span_of()), false);
-        span.setTooltip("The voltage the output gives at digital full scale");
+        span.setTooltip(tooltip);
         const auto commit = [this, &layout, &span, span_of, channel] {
             const double old = span_of();
             const auto typed = number_in(span);
@@ -249,43 +259,228 @@ private:
             }
             span.setText(juce::String(span_of()), false);
             if (span_of() != old) {
-                flow_.reset(); // the test levels were for the old span
+                end_flows(); // the test levels were for the old span
                 rebuild_soon();
             }
         };
         span.onReturnKey = commit;
         span.onFocusLost = commit;
         make<juce::Label>(330, y, 25, juce::String(), "V");
+    }
+
+    void calibration_state(const juce::String& title, const engine::CvCalibration& calibration,
+                           int y)
+    {
+        const bool calibrated = calibration != engine::CvCalibration{};
+        auto& state = make<juce::Label>(475, y, 140, juce::String(),
+                                        calibrated ? "Calibrated" : "Not calibrated");
+        state.setTitle(title + " calibration");
+        if (calibrated) {
+            state.setTooltip("Offset " + juce::String(calibration.offset_volts, 4) + " V, gain "
+                             + juce::String(calibration.gain, 4));
+        }
+    }
+
+    // Whether the output is a CV output, and if so its span and the button
+    // that calibrates it (CV-1 to CV-3).
+    void cv_row(ChannelLayout& layout, std::size_t channel, int y)
+    {
+        const auto output_title = "Out " + juce::String(channel + 1);
+        cv_toggle(layout, channel, output_title, "Sends control voltage instead of audio", y);
+        if (!layout.is_cv(channel)) {
+            return;
+        }
+        span_field(layout, channel, output_title,
+                   "The voltage the output gives at digital full scale", y);
 
         const std::string output = layout.names()[channel];
         auto& calibrate = make<juce::TextButton>(360, y, 110, "Calibrate...");
         calibrate.setTitle("Calibrate " + output_title);
         calibrate.setTooltip("Measure the output with a voltmeter and correct it; apply first");
-        calibrate.onClick = [this, output, span_of] {
+        calibrate.onClick = [this, &layout, channel, output] {
             if (!is_applied(output)) {
                 say_("Apply the settings first, then calibrate");
                 return;
             }
             say_(told_of_tables(output));
-            flow_.reset(); // ends the other output's hold before this one's begins
+            end_flows(); // ends the other output's hold before this one's begins
             calibrating_ = output;
             flow_ = std::make_unique<CvCalibrationFlow>(
-                span_of(), [this, output](std::optional<double> volts) {
+                layout.cv_span(channel).value_or(engine::default_cv_span_volts),
+                [this, output](std::optional<double> volts) {
                     if (page_.on_hold_cv) {
                         page_.on_hold_cv(output, volts);
                     }
                 });
             rebuild_soon();
         };
-        const auto calibration = draft_.cv_calibration(output);
-        const bool calibrated = calibration != engine::CvCalibration{};
-        auto& state = make<juce::Label>(475, y, 140, juce::String(),
-                                        calibrated ? "Calibrated" : "Not calibrated");
-        state.setTitle(output_title + " calibration");
-        if (calibrated) {
-            state.setTooltip("Offset " + juce::String(calibration.offset_volts, 4) + " V, gain "
-                             + juce::String(calibration.gain, 4));
+        calibration_state(output_title, draft_.cv_calibration(output), y);
+    }
+
+    // Whether the input is a Hardware CV in, and if so its span, its calibration, and under them
+    // what it passes and the test of that (CV-36, CV-38). Where the last row of it is.
+    int cv_input_rows(ChannelLayout& layout, std::size_t channel, int y)
+    {
+        const auto title = "In " + juce::String(channel + 1);
+        cv_toggle(layout, channel, title, "Takes in control voltage instead of audio", y);
+        if (!layout.is_cv(channel)) {
+            return y;
         }
+        span_field(layout, channel, title,
+                   "The voltage the input reads as digital full scale", y);
+        const std::string input = layout.names()[channel];
+        auto& calibrate = make<juce::TextButton>(360, y, 110, "Calibrate...");
+        calibrate.setTitle("Calibrate " + title);
+        calibrate.setTooltip("Plug in two voltages that you have measured; apply first");
+        calibrate.onClick = [this, input] {
+            if (const auto read = reader_of(input)) {
+                say_({});
+                end_flows();
+                calibrating_ = input;
+                input_flow_ = std::make_unique<CvInputCalibrationFlow>(*read);
+                rebuild_soon();
+            }
+        };
+        calibration_state(title, draft_.cv_input_calibration(input), y);
+        y += row_height + gap;
+
+        make<juce::Label>(220, y, 60, juce::String(), "Passes");
+        auto& passes = make<juce::ComboBox>(280, y, 150);
+        passes.setTitle(title + " passes");
+        passes.setTooltip("Many inputs are made for sound and lose a steady voltage in a moment: "
+                          "gates and clocks work with them, slow curves do not");
+        passes.addItem("Steady voltages", 1);
+        passes.addItem("Changes only", 2);
+        passes.setSelectedId(
+            layout.cv_passes(channel) == engine::CvInputPasses::changes_only ? 2 : 1,
+            juce::dontSendNotification);
+        passes.onChange = [&layout, &passes, channel] {
+            layout.set_cv_passes(channel, passes.getSelectedId() == 2
+                                              ? engine::CvInputPasses::changes_only
+                                              : engine::CvInputPasses::steady_voltages);
+        };
+        auto& test = make<juce::TextButton>(436, y, 80, "Test...");
+        test.setTitle("Test " + title);
+        test.setTooltip("Finds out which, with a steady voltage that you plug in; apply first");
+        test.onClick = [this, input, channel] {
+            if (const auto read = reader_of(input)) {
+                end_flows();
+                testing_ = channel;
+                read_ = *read;
+                test_ = std::make_unique<CvPassesTest>();
+                say_test();
+                startTimer(50);
+            }
+        };
+        if (input_flow_ != nullptr && calibrating_ == input) {
+            y += row_height + gap;
+            voltage_row(y);
+        }
+        return y;
+    }
+
+    // Reads the input as the running audio has it, in volts of its span. Nothing, saying so,
+    // unless it has it as the draft does.
+    std::optional<std::function<double()>> reader_of(const std::string& input)
+    {
+        const auto find = [&input](const AudioSettings& settings) {
+            const std::vector<engine::CvInput> all = settings.inputs.cv_inputs();
+            const auto found = std::ranges::find(all, input, &engine::CvInput::name);
+            return found != all.end() ? std::optional(*found) : std::nullopt;
+        };
+        const auto here = find(draft_);
+        const auto there = find(page_.applied_);
+        if (!page_.on_read_input || page_.applied_.device != draft_.device || !here || !there
+            || here->channel != there->channel || here->span_volts != there->span_volts) {
+            say_("Apply the settings first");
+            return std::nullopt;
+        }
+        return [this, channel = here->channel, span = here->span_volts] {
+            return page_.on_read_input(channel) * span;
+        };
+    }
+
+    // Under the input being calibrated: the voltage that the user has plugged in.
+    void voltage_row(int y)
+    {
+        const bool first = input_flow_->step() == CvInputCalibrationFlow::Step::first;
+        make<juce::Label>(20, y, 290, juce::String(),
+                          first ? "Plug in a low voltage, such as 0 V. It is"
+                                : "Plug in a higher one, such as 5 V. It is");
+        auto& volts = make<juce::TextEditor>(310, y, 70);
+        volts.setTitle("Voltage plugged in");
+        make<juce::Label>(380, y, 25, juce::String(), "V");
+        auto& next = make<juce::TextButton>(410, y, 80, first ? "Next" : "Finish");
+        auto& cancel = make<juce::TextButton>(496, y, 80, "Cancel");
+        const auto enter = [this, &volts] {
+            const auto typed = number_in(volts);
+            if (input_flow_ == nullptr) {
+                return;
+            }
+            if (!typed) {
+                say_("Type the voltage that is plugged in");
+            } else if (!input_flow_->enter_voltage(*typed)) {
+                say_("The input must read more at the higher voltage than at the low one");
+            } else {
+                say_({});
+                if (const auto& found = input_flow_->result()) {
+                    draft_.set_cv_input_calibration(calibrating_, *found);
+                    if (page_.on_input_calibrated) {
+                        page_.on_input_calibrated(calibrating_, *found);
+                    }
+                    say_("\"" + juce::String(calibrating_) + "\" is calibrated");
+                    end_flows();
+                }
+                rebuild_soon();
+            }
+        };
+        volts.onReturnKey = enter;
+        next.onClick = enter;
+        cancel.onClick = [this] { stop_calibrating(); };
+        focus_soon(volts);
+    }
+
+    void timerCallback() override
+    {
+        if (test_ == nullptr) {
+            stopTimer();
+            return;
+        }
+        test_->hear(read_(), seconds_now());
+        say_test();
+        if (const auto passes = test_->result()) {
+            draft_.inputs.set_cv_passes(testing_, *passes);
+            end_flows();
+            rebuild_soon();
+        }
+    }
+    [[nodiscard]] static double seconds_now()
+    {
+        return juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    }
+    void say_test()
+    {
+        const juce::String input = "\"" + juce::String(draft_.inputs.names()[testing_]) + "\"";
+        if (const auto left = test_->left()) {
+            const bool steady = test_->result() == engine::CvInputPasses::steady_voltages;
+            say_(juce::String(std::lround(*left * 100.0)) + " % of the voltage is left at " + input
+                 + ": it passes " + (steady ? "steady voltages" : "changes only")
+                 + ". Apply to use that");
+        } else if (test_->has_come()) {
+            say_("It has come. What is left of it is seen in "
+                 + juce::String(static_cast<int>(std::ceil(test_->seconds_left(seconds_now()))))
+                 + " s");
+        } else {
+            say_("Plug a steady voltage into " + input + ", such as 5 V");
+        }
+    }
+
+    void end_flows()
+    {
+        flow_.reset();
+        input_flow_.reset();
+        test_.reset();
+        stopTimer();
     }
 
     // Under the output being calibrated: what it is held at, and where the
@@ -319,12 +514,17 @@ private:
         reading.onReturnKey = enter;
         next.onClick = enter;
         cancel.onClick = [this] { stop_calibrating(); };
-        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<juce::Component>(
-                                             &reading)] {
-            if (safe != nullptr && safe->isShowing()) {
-                safe->grabKeyboardFocus();
-            }
-        });
+        focus_soon(reading);
+    }
+
+    static void focus_soon(juce::Component& field)
+    {
+        juce::MessageManager::callAsync(
+            [safe = juce::Component::SafePointer<juce::Component>(&field)] {
+                if (safe != nullptr && safe->isShowing()) {
+                    safe->grabKeyboardFocus();
+                }
+            });
     }
 
     // CV-35: a new calibration changes what the pitch tables were measured through, which is
@@ -372,8 +572,12 @@ private:
     AudioSettings& draft_;
     Say say_;
     juce::OwnedArray<juce::Component> owned_;
-    std::string calibrating_; // the output of flow_
+    std::string calibrating_; // the output of flow_, or the input of input_flow_
     std::unique_ptr<CvCalibrationFlow> flow_;
+    std::unique_ptr<CvInputCalibrationFlow> input_flow_;
+    std::unique_ptr<CvPassesTest> test_; // of the input channel testing_, which read_ reads
+    std::size_t testing_ = 0;
+    std::function<double()> read_;
 };
 
 AudioSettingsPage::AudioSettingsPage(std::vector<DeviceInfo> devices, const AudioSettings& current,

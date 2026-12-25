@@ -225,6 +225,42 @@ TEST_CASE("A CV output is marked, spanned and calibrated", "[ui][CV-1][CV-2][CV-
     CHECK(app.value(in_settings("Out 3 calibration")) == "Calibrated");
 }
 
+TEST_CASE("An input is marked as a Hardware CV in, spanned, calibrated and tested",
+          "[ui][CV-36][CV-38][serial]")
+{
+    AppWindow app{{.sound = true}};
+    open_settings(app, "Audio");
+    app.click(in_settings("In 2 CV"));
+    app.wait_value(in_settings("In 2 span"), "10");
+    app.click(in_settings("Test In 2"));
+    app.wait_value(note, "Apply the settings first");
+    app.enter(in_settings("In 2 span"), "5");
+    app.choose(in_settings("choice:In 2 passes"), "Changes only");
+    app.click(in_settings("button:Apply"));
+    wait_status(app, "JACK");
+
+    // Nothing is plugged in here, so no voltage reads higher than another.
+    app.click(in_settings("Calibrate In 2"));
+    const Path volts = in_settings("editor:Voltage plugged in");
+    app.wait_until(volts, "has the keyboard", [](const Part& part) { return part.focused; });
+    app.click(in_settings("button:Next"));
+    app.wait_value(note, "Type the voltage that is plugged in");
+    app.enter(volts, "0");
+    app.wait_for(in_settings("button:Finish"));
+    app.enter(volts, "5");
+    app.wait_value(note, "The input must read more at the higher voltage than at the low one");
+    app.click(in_settings("button:Cancel"));
+    app.wait_gone(volts);
+    CHECK(app.value(in_settings("In 2 calibration")) == "Not calibrated");
+    app.click(in_settings("Test In 2"));
+    app.wait_value(note, "Plug a steady voltage into \"In 2\", such as 5 V");
+
+    quit_and_start_again(app);
+    open_settings(app, "Audio");
+    CHECK(app.value(in_settings("In 2 span")) == "5");
+    CHECK(app.value(in_settings("choice:In 2 passes")) == "Changes only");
+}
+
 TEST_CASE("Calibrating an output says that its pitch tables will be wrong", "[ui][CV-35][serial]")
 {
     AppWindow app{{.sound = true, .prepare = [](const AppWindow& window) {

@@ -44,11 +44,12 @@ struct StereoPair {
     friend bool operator==(const StereoPair&, const StereoPair&) = default;
 };
 
-// An output channel the user marked as a CV output, with its span (CV-1,
-// CV-2).
+// A channel the user marked as a CV output, with its span (CV-1, CV-2), or as a Hardware CV
+// in, with what it passes too (CV-36, CV-38).
 struct CvMark {
     std::size_t channel = 0;
     double span_volts = engine::default_cv_span_volts;
+    engine::CvInputPasses passes = engine::CvInputPasses::steady_voltages;
 
     friend bool operator==(const CvMark&, const CvMark&) = default;
 };
@@ -60,6 +61,7 @@ struct CvCalibrationEntry {
     std::string device;
     std::string output;
     engine::CvCalibration calibration;
+    bool is_input = false; // of a Hardware CV in, whose name `output` is then (CV-36)
 
     friend bool operator==(const CvCalibrationEntry&, const CvCalibrationEntry&) = default;
 };
@@ -128,10 +130,15 @@ public:
     void clear_cv(std::size_t channel);
     [[nodiscard]] bool is_cv(std::size_t channel) const noexcept;
     [[nodiscard]] std::optional<double> cv_span(std::size_t channel) const noexcept;
+    // What one that is marked passes, for an input (CV-38). Nothing for another.
+    void set_cv_passes(std::size_t channel, engine::CvInputPasses passes);
+    [[nodiscard]] engine::CvInputPasses cv_passes(std::size_t channel) const noexcept;
     // In channel order.
     [[nodiscard]] const std::vector<CvMark>& cv_marks() const noexcept { return cv_marks_; }
-    // The marks by name, as the engine takes them (Engine::set_cv_outputs()).
+    // The marks by name, as the engine takes them (Engine::set_cv_outputs()), or for the
+    // inputs (Engine::set_hardware_inputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
+    [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
     // The selectable names with their channels, as the engine takes the outputs
     // a track may go to (TRK-20, Engine::set_outputs()), and the inputs it may take
     // (TRK-31, Engine::set_hardware_inputs()).
@@ -224,6 +231,10 @@ struct AudioSettings {
     // Stores the calibration of `output` on this device, replacing an earlier
     // one. False, changing nothing, if it has no positive finite gain.
     bool set_cv_calibration(std::string_view output, const engine::CvCalibration& calibration);
+    // The same for a Hardware CV in (CV-36).
+    [[nodiscard]] engine::CvCalibration cv_input_calibration(std::string_view input) const;
+    bool set_cv_input_calibration(std::string_view input,
+                                  const engine::CvCalibration& calibration);
     // The pitch tables of `output` on this device (TUN-10), in the order they were made.
     [[nodiscard]] std::vector<engine::PitchTable> pitch_tables_of(std::string_view output) const;
     // Stores one, replacing the one of its name. False, changing nothing, if it cannot be used.
@@ -238,6 +249,8 @@ struct AudioSettings {
     // The CV outputs by name with their spans, this device's calibrations and pitch tables,
     // as the engine takes them (Engine::set_cv_outputs()).
     [[nodiscard]] std::vector<engine::CvOutput> cv_outputs() const;
+    // The Hardware CV ins, likewise (Engine::set_hardware_inputs()).
+    [[nodiscard]] std::vector<engine::CvInput> cv_inputs() const;
     // The outputs a track may go to (TRK-20): see ChannelLayout::hardware_channels().
     [[nodiscard]] std::vector<engine::HardwareOutput> hardware_outputs() const;
 
@@ -248,6 +261,11 @@ struct AudioSettings {
     [[nodiscard]] std::optional<std::string> problem() const;
 
     friend bool operator==(const AudioSettings&, const AudioSettings&) = default;
+
+private:
+    [[nodiscard]] engine::CvCalibration calibration_of(std::string_view name, bool is_input) const;
+    bool keep_calibration(std::string_view name, bool is_input,
+                          const engine::CvCalibration& calibration);
 };
 
 // The settings file's text, and the settings it holds. Unknown lines are

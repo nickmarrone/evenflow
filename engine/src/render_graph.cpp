@@ -1125,7 +1125,8 @@ void RenderGraph::set_bases() noexcept EVENFLOW_REALTIME
 
 void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t first,
                                  std::size_t frames, double seconds_per_frame,
-                                 std::size_t ramp_frames) noexcept EVENFLOW_REALTIME
+                                 std::size_t ramp_frames, const DeviceInputs& inputs) noexcept
+    EVENFLOW_REALTIME
 {
     // The graph that replaced this one plays the voices on; here they stay where
     // they were, for what fades out.
@@ -1169,6 +1170,7 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
         press_gates(first, frames);
     }
     block_frames_ = frames;
+    destinations_.hear_device(inputs.channels, inputs.first);
     destinations_.run(frames, modulation_time_, ramp_frames, first);
     if (!in_time_) {
         // The tracks render in other stages than the wait points were worked out for,
@@ -2429,13 +2431,14 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                          std::span<const ModulationDestination> by_hand,
                          std::span<const HardwareInput> hardware_inputs,
                          std::span<const std::shared_ptr<SlotRecording>> recordings,
-                         std::span<const TrackId> live)
+                         std::span<const TrackId> live, std::span<const CvInput> cv_inputs)
     : tracks_(project.tracks().size()),
       cv_lines_(cv_outputs.size()),
       hardware_(hardware.size()),
       sample_rate_(sample_rate > 0.0 ? sample_rate : 48000.0),
       project_quantization_(project.launch_quantization())
 {
+    destinations_.set_cv_inputs(cv_inputs);
     song_ = project.tempo_map();
     range_ = project.loop_range();
     if (project.loops()) {

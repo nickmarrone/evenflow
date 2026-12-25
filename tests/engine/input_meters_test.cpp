@@ -8,6 +8,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <vector>
 
@@ -40,6 +43,22 @@ TEST_CASE("An input's meter shows its largest sample since it was last read", "[
     CHECK(meters.take_peak(InputMeters::max_channels) == 0.0);
     CHECK_FALSE(meters.clipped(InputMeters::max_channels));
     meters.clear_clip(InputMeters::max_channels);
+}
+
+TEST_CASE("An input's steady voltage is told without what moves fast in it", "[engine][CV-38]")
+{
+    InputMeters meters;
+    std::vector<float> in(64);
+    for (std::size_t n = 0; n < in.size(); ++n) {
+        in[n] = n % 2 == 0 ? 0.1f : -0.5f;
+    }
+    const std::array<const float*, 2> channels{nullptr, in.data()};
+    for (int block = 0; block < 400; ++block) {
+        meters.measure(channels, in.size());
+    }
+    CHECK(std::abs(meters.steady(1) + 0.2) < 1e-6);
+    CHECK(meters.steady(0) == 0.0);
+    CHECK(meters.steady(1000) == 0.0);
 }
 
 TEST_CASE("Three samples in a row at full scale light an input's clip light until it is cleared",

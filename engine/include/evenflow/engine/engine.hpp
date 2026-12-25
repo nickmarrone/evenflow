@@ -332,7 +332,11 @@ public:
     // over by update() is compiled again for them. A track whose input is not among them
     // hears nothing of it (TRK-32). Throws std::invalid_argument, changing nothing, for one
     // without a name, and for a name or a channel two of them use.
-    void set_hardware_inputs(std::vector<HardwareInput> inputs);
+    // With them the Hardware CV ins (CV-36), which are for the modules of the Project that name
+    // them. They have channels of their own; their spans and calibrations are as with
+    // set_cv_outputs().
+    void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {});
+    [[nodiscard]] const std::vector<CvInput>& cv_inputs() const noexcept { return cv_inputs_; }
     [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
     {
         return hardware_inputs_;
@@ -1075,6 +1079,7 @@ private:
     std::vector<CvOutput> cv_outputs_;
     std::vector<HardwareOutput> hardware_outputs_;
     std::vector<HardwareInput> hardware_inputs_;
+    std::vector<CvInput> cv_inputs_;
     std::vector<TrackId> armed_; // in the order they were
     // Those that are played live, or were and have not come to rest since: nothing holds them
     // back in the graph (LAT-8).

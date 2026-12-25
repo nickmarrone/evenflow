@@ -2011,6 +2011,7 @@ private:
     // Throws as add_notes_cable() does.
     void check_notes_cable(const NotesSource& from, const NotesInput& to) const;
     // Moves what is patched to a module with the pieces of it, before it is changed to `now`.
+    // Whether there are pieces that move: loose amounts are then dropped once it is changed.
     bool move_with(const Modulator& was, const ModulatorKind& now);
     // Whether the notes that go in there get to `to`, by any number of cables.
     [[nodiscard]] bool notes_lead(const NotesInput& from, const NotesSource& to) const;

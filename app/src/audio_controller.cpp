@@ -65,7 +65,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     if (!settings.problem()) {
         engine_.set_outputs(settings.main_outputs(), settings.cv_outputs(),
                              settings.hardware_outputs());
-        engine_.set_hardware_inputs(settings.hardware_inputs());
+        engine_.set_hardware_inputs(settings.hardware_inputs(), settings.cv_inputs());
         engine_.metronome().set_output(settings.metronome_channel());
         engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
         engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
@@ -216,6 +216,16 @@ std::unique_ptr<AudioSettingsPage> AudioController::make_settings_page()
     page->on_calibrated = [this](const std::string& output,
                                  const engine::CvCalibration& calibration) {
         calibrated(output, calibration);
+    };
+    page->on_read_input = [this](std::uint32_t channel) {
+        return engine_.input_meters().steady(channel);
+    };
+    page->on_input_calibrated = [this](const std::string& input,
+                                       const engine::CvCalibration& calibration) {
+        if (settings_.set_cv_input_calibration(input, calibration)) {
+            apply_engine_settings(settings_);
+            save_settings();
+        }
     };
     page_ = page.get();
     return page;

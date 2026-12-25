@@ -31,6 +31,7 @@ add_executable(evenflow_tests
     app/compressor_model_test.cpp
     app/control_model_test.cpp
     app/cv_calibration_flow_test.cpp
+    app/cv_input_flows_test.cpp
     app/engine_hand_over_test.cpp
     app/grid_columns_test.cpp
     app/grid_layout_test.cpp
@@ -291,6 +292,7 @@ add_executable(evenflow_tests
     engine/track_launch_test.cpp
     engine/track_output_playback_test.cpp
     engine/track_output_test.cpp
+    engine/hardware_cv_in_test.cpp
     engine/hardware_input_test.cpp
     engine/recording_list_test.cpp
     engine/sound_recorder_test.cpp

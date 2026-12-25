@@ -787,7 +787,8 @@ public:
     // with Tape). A track whose output is a hardware output goes to the one of
     // `hardware` of that name, and is silent if there is none (TRK-22). A hand may take over
     // those of `by_hand` though nothing drives them. A hardware input is likewise one of
-    // `hardware_inputs`, or silent (TRK-32).
+    // `hardware_inputs`, or silent (TRK-32), and a Hardware CV in one of `cv_inputs`, or at 0 V
+    // (CV-39).
     // UI thread; allocates.
     RenderGraph(const Project& project, const AudioSelector& select,
                 std::span<const CvOutput> cv_outputs = {},
@@ -798,7 +799,7 @@ public:
                 std::span<const ModulationDestination> by_hand = {},
                 std::span<const HardwareInput> hardware_inputs = {},
                 std::span<const std::shared_ptr<SlotRecording>> recordings = {},
-                std::span<const TrackId> live = {});
+                std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {});
 
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
@@ -1008,10 +1009,11 @@ public:
     // `first` on, after render_midi(): every pitch and gate device's voices are
     // rendered for them, whether or not their outputs go anywhere.
     // `seconds_per_frame` turns the retrigger gap into frames, too. The synced LFOs
-    // are where `transport`, which is for the whole device block, is (LFO-7).
+    // are where `transport`, which is for the whole device block, is (LFO-7). `inputs` is what
+    // came with those frames.
     void run_modulation(const TransportBlock& transport, std::size_t first, std::size_t frames,
-                        double seconds_per_frame, std::size_t ramp_frames) noexcept
-        EVENFLOW_REALTIME;
+                        double seconds_per_frame, std::size_t ramp_frames,
+                        const DeviceInputs& inputs = {}) noexcept EVENFLOW_REALTIME;
     // Audio thread: what the plugins are told of the transport in the frames rendered next,
     // the first of which is `ago` before the end of it.
     void tell_transport(const RecentTransport& transport, std::int64_t ago) noexcept

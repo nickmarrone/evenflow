@@ -170,7 +170,8 @@ std::size_t BlockRenderer::render(GraphsInPlay<RenderGraph>& graphs,
     graphs.for_each([&](RenderGraph& graph) noexcept EVENFLOW_REALTIME {
         graph.listen_to(listened);
         graph.listen_to_band(band_device, band_listened);
-        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_);
+        graph.run_modulation(transport, first, frames, seconds_per_frame_, ramp_frames_,
+                             bus.inputs);
         graph.tell_transport(recent_transport_, ago);
         graph.follow_monitors();
         const bool soloed = graph.read_solo();

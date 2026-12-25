@@ -919,7 +919,8 @@ namespace {
 
 // Refuses hardware inputs or outputs without a name, or with a name or a channel that is
 // another's or a CV output's.
-void require_channels(std::span<const HardwareOutput> hardware, std::span<const CvOutput> cv,
+template <typename Cv>
+void require_channels(const std::vector<HardwareOutput>& hardware, const std::vector<Cv>& cv,
                       const std::string& where)
 {
     std::vector<std::uint32_t> taken;
@@ -928,7 +929,7 @@ void require_channels(std::span<const HardwareOutput> hardware, std::span<const 
         if (each.name.empty()) {
             throw std::invalid_argument(where + ": a hardware input or output has a name");
         }
-        if (std::ranges::count(hardware.first(n), each.name, &HardwareOutput::name) != 0) {
+        if (std::ranges::count(std::span(hardware).first(n), each.name, &HardwareOutput::name) != 0) {
             throw std::invalid_argument(where + ": a name is used twice");
         }
         const std::optional<std::uint32_t> left = each.left;
@@ -937,10 +938,34 @@ void require_channels(std::span<const HardwareOutput> hardware, std::span<const 
                 continue;
             }
             if (std::ranges::find(taken, *channel) != taken.end()
-                || std::ranges::find(cv, *channel, &CvOutput::channel) != cv.end()) {
+                || std::ranges::find(cv, *channel, &Cv::channel) != cv.end()) {
                 throw std::invalid_argument(where + ": a channel is another's or CV");
             }
             taken.push_back(*channel);
+        }
+    }
+}
+
+// The same of CV outputs or inputs that cannot be, by themselves.
+template <typename Cv>
+void require_cv(const std::vector<Cv>& all, const std::string& where)
+{
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        const Cv& each = all[n];
+        // `!(a && b)` also refuses NaN.
+        if (!(each.span_volts > 0.0 && std::isfinite(each.span_volts))) {
+            throw std::invalid_argument(where + ": a span is a positive voltage");
+        }
+        if (!is_valid(each.calibration)) {
+            throw std::invalid_argument(where + ": a calibration has a positive gain");
+        }
+        if (each.name.empty()) {
+            throw std::invalid_argument(where + ": a CV output or input has a name");
+        }
+        for (std::size_t other = 0; other < n; ++other) {
+            if (all[other].name == each.name || all[other].channel == each.channel) {
+                throw std::invalid_argument(where + ": a name or a channel is used twice");
+            }
         }
     }
 }
@@ -953,18 +978,9 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     if (main.left == main.right) {
         throw std::invalid_argument("Engine::set_outputs: Main needs two different outputs");
     }
-    for (std::size_t n = 0; n < outputs.size(); ++n) {
-        const CvOutput& output = outputs[n];
+    for (const CvOutput& output : outputs) {
         if (main.contains(output.channel)) {
             throw std::invalid_argument("Engine::set_outputs: a CV output is one of Main's");
-        }
-        // `!(a && b)` also refuses NaN.
-        if (!(output.span_volts > 0.0 && std::isfinite(output.span_volts))) {
-            throw std::invalid_argument("Engine::set_outputs: a span is a positive voltage");
-        }
-        if (!is_valid(output.calibration)) {
-            throw std::invalid_argument(
-                "Engine::set_outputs: a calibration has a positive gain");
         }
         if (output.test_volts && !std::isfinite(*output.test_volts)) {
             throw std::invalid_argument("Engine::set_outputs: a test level is a voltage");
@@ -974,16 +990,8 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
             throw std::invalid_argument(
                 "Engine::set_outputs: a pitch table has a name and points that rise");
         }
-        if (output.name.empty()) {
-            throw std::invalid_argument("Engine::set_outputs: a CV output has a name");
-        }
-        for (std::size_t other = 0; other < n; ++other) {
-            if (outputs[other].name == output.name || outputs[other].channel == output.channel) {
-                throw std::invalid_argument(
-                    "Engine::set_outputs: a name or a channel is used twice");
-            }
-        }
     }
+    require_cv(outputs, "Engine::set_outputs");
     require_channels(hardware, outputs, "Engine::set_outputs");
     oscillator_link_.end(); // which may hold one that goes
     // Main first: until the graph compiled here plays, what is written to a CV
@@ -996,12 +1004,14 @@ void Engine::set_outputs(const MainOutputs& main, std::vector<CvOutput> outputs,
     }
 }
 
-void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs)
+void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv)
 {
-    require_channels(inputs, {}, "Engine::set_hardware_inputs");
-    if (inputs == hardware_inputs_) {
+    require_cv(cv, "Engine::set_hardware_inputs");
+    require_channels(inputs, cv, "Engine::set_hardware_inputs");
+    if (inputs == hardware_inputs_ && cv == cv_inputs_) {
         return;
     }
+    cv_inputs_ = std::move(cv);
     hardware_inputs_ = std::move(inputs);
     if (compiled_project_) {
         compile(*compiled_project_);
@@ -1544,7 +1554,7 @@ void Engine::compile(const Project& project)
         cv_outputs_, midi_outputs_, midi_inputs_, device_rate_,
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
-        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_);
+        hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_);
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);
     std::erase_if(armed_, [&](TrackId id) {

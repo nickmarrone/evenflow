@@ -1041,6 +1041,16 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                 source.hears = dynamic_cast<CvHeldNotes*>(module.get());
                 auto* const makes = dynamic_cast<CvMakesNotes*>(module.get());
                 source.sends = makes != nullptr ? &makes->made() : nullptr;
+                source.from_device = nullptr;
+                source.device_channel.reset();
+                if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
+                    source.from_device = dynamic_cast<CvFromDevice*>(module.get());
+                    const auto input = std::ranges::find(cv_inputs_, kind.input, &CvInput::name);
+                    if (input != cv_inputs_.end()) {
+                        source.from_device->connect(*input);
+                        source.device_channel = input->channel;
+                    }
+                }
                 node = building.put(id, cv_inputs_of(kind), std::move(module));
                 if constexpr (StartedCvTool<Kind>) {
                     gate = Kind::started_by();
@@ -1857,7 +1867,15 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
         if (source.given != nullptr && source.feed == nullptr) {
             source.given->give(std::exchange(source.next_output, nullptr), frames, graph_->now());
         }
+        if (source.from_device != nullptr) {
+            const std::size_t channel = source.device_channel.value_or(device_channels_.size());
+            const float* const samples =
+                channel < device_channels_.size() ? device_channels_[channel] : nullptr;
+            source.from_device->give(samples != nullptr ? samples + device_first_ : nullptr,
+                                     frames, graph_->now());
+        }
     }
+    device_channels_ = {};
     send_bases();
     graph_->start(frames, song_frame_, time);
     song_frame_ += static_cast<std::int64_t>(frames);

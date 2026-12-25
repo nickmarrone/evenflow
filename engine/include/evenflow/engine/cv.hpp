@@ -103,4 +103,26 @@ struct CvOutput {
     friend bool operator==(const CvOutput&, const CvOutput&) = default;
 };
 
+// What an input channel lets through (CV-38): one that is coupled for sound loses a steady
+// voltage in a moment.
+enum class CvInputPasses : std::uint8_t { steady_voltages, changes_only };
+
+// An input channel that the user marked as a Hardware CV in (CV-36), likewise. Its calibration
+// says what is read of a voltage: `offset_volts + gain * volts`, in volts of the span.
+struct CvInput {
+    std::string name;
+    std::uint32_t channel = 0;
+    double span_volts = default_cv_span_volts;
+    CvCalibration calibration{};
+    CvInputPasses passes = CvInputPasses::steady_voltages;
+
+    // The voltage that a sample stands for.
+    [[nodiscard]] double volts(double sample) const noexcept
+    {
+        return (sample * span_volts - calibration.offset_volts) / calibration.gain;
+    }
+
+    friend bool operator==(const CvInput&, const CvInput&) = default;
+};
+
 } // namespace evenflow::engine

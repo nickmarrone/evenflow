@@ -106,6 +106,9 @@ public:
             std::remove_cvref_t<decltype(item)>::describe(item, *this);
         }
     }
+    template <typename Text>
+    constexpr void text(std::string_view, Text&) noexcept
+    {}
     template <typename Whole>
     constexpr void id(std::string_view, Whole&) noexcept
     {}

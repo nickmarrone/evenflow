@@ -9,6 +9,7 @@
 #include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/gate_sequencer.hpp>
+#include <evenflow/engine/hardware_cv_in.hpp>
 #include <evenflow/engine/hold.hpp>
 #include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/logic.hpp>
@@ -106,6 +107,9 @@ public:
     {
         all.emplace_back(key);
     }
+    template <typename Text>
+    void text(std::string_view, Text&)
+    {}
     template <typename Whole>
     void id(std::string_view, Whole&)
     {}
@@ -433,6 +437,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Hold{}, "H1", "Project HLD 1");
     check(Slew{}, "S1", "Project SLW 1");
     check(Quantizer{}, "U1", "Project QNT 1");
+    check(HardwareCvIn{}, "J1", "Project CVI 1");
     check(GateSequencer{}, "T1", "Project GSQ 1");
     check(Segments{}, "I1", "Project SEG 1");
     check(Keyframes{.channels = std::vector<Keyframes::Channel>(Keyframes::max_channels)}, "Y1",

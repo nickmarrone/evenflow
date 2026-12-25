@@ -225,6 +225,12 @@ public:
     void reserve_block(std::size_t frames, double sample_rate = 48000.0);
     // Where all CV stops (TOOL-42), in volts either way. Before reserve_block().
     void set_limit(double volts) noexcept { limit_ = volts; }
+    // The Hardware CV ins there are, for the modules that name them (CV-36). Before
+    // reserve_block() too.
+    void set_cv_inputs(std::span<const CvInput> inputs)
+    {
+        cv_inputs_.assign(inputs.begin(), inputs.end());
+    }
 
     // Audio thread.
 
@@ -252,6 +258,14 @@ public:
     // it was.
     void set_clip_parts(Index destination, std::span<const ClipPart> parts) noexcept
         EVENFLOW_REALTIME;
+    // For the next run(): what comes in at the channels of the audio device, null for one that is
+    // not there. Read during the run, from frame `first` on.
+    void hear_device(std::span<const float* const> channels, std::size_t first) noexcept
+        EVENFLOW_REALTIME
+    {
+        device_channels_ = channels;
+        device_first_ = first;
+    }
     // Starts the next `frames` frames, and works out every value that is at point 0. A Base
     // Value that nothing else moves gets to where it is going in `ramp_frames` frames; what
     // moves in the patch, in 5 ms. The events of the voices count from `first` frames before
@@ -395,6 +409,9 @@ private:
         CvFollower* follower = nullptr;
         CvClipModulation* plays = nullptr;
         CvGiven* given = nullptr;
+        // Of a Hardware CV in, and the channel it hears, if it is there.
+        CvFromDevice* from_device = nullptr;
+        std::optional<std::uint32_t> device_channel{};
         CvFollowedVoice* followed = nullptr;
         CvHeldNotes* hears = nullptr; // of a module that takes notes
         CvNoteLog* sends = nullptr;   // of one that sends them
@@ -615,6 +632,9 @@ private:
     std::vector<std::size_t> stops_; // the stages at which there is anything to do
 
     bool running_ = false;
+    std::vector<CvInput> cv_inputs_;
+    std::span<const float* const> device_channels_;
+    std::size_t device_first_ = 0;
     bool feeding_ = false; // in a SourceFeed's feed()
     std::size_t next_read_ = 0;
     std::size_t next_feed_ = 0;

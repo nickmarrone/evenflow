@@ -279,11 +279,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-63 | Not built yet: #547 |
 | TOOL-64 | Not built yet: #547 |
 | TOOL-65 | Not built yet: #547 |
-| CV-36 | Not built yet: #542 |
-| CV-37 | Not built yet: #542 |
-| CV-38 | Not built yet: #542 |
-| CV-40 | Not built yet: #542 |
-| CV-39 | Not built yet: #542 |
+| CV-36 | `engine/hardware_cv_in_test.cpp`, `app/cv_input_flows_test.cpp`, `ui/settings_window_test.cpp` |
+| CV-37 | `engine/hardware_cv_in_test.cpp` |
+| CV-38 | `app/cv_input_flows_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |
+| CV-40 | `engine/hardware_cv_in_test.cpp` |
+| CV-39 | `engine/hardware_cv_in_test.cpp`. Its name as missing in the window, not built yet: #540 |
 | SYNC-17 | Not built yet: #543 |
 | SYNC-18 | Not built yet: #543 |
 | PERF-20 | The benchmark `cv-modules` |

@@ -21,7 +21,7 @@ namespace evenflow::app {
 // The audio page of the settings window (UI-10): the device, sample rate and
 // buffer size, the names and stereo pairs of the input and output channels
 // (IO-3, IO-4), the outputs Main and the metronome go to (TRK-13, TR-7), the CV
-// outputs and their calibration (CV-1 to CV-3), and the
+// outputs and their calibration (CV-1 to CV-3), the Hardware CV ins (CV-36, CV-38), and the
 // names of the MIDI output ports (TRK-12), and how many threads render (RT-3).
 // It shows how late the sound is heard (LAT-3). It edits a copy of the settings
 // and hands it to `on_apply` when the user presses Apply; it never opens a
@@ -54,6 +54,11 @@ public:
     // The user calibrated a CV output of the applied settings' device. It
     // needs no Apply.
     std::function<void(const std::string& output, const engine::CvCalibration&)> on_calibrated;
+    // The same of a Hardware CV in (CV-36), and what stands at an input channel now, as a part of
+    // full scale.
+    std::function<void(const std::string& input, const engine::CvCalibration&)>
+        on_input_calibrated;
+    std::function<double(std::uint32_t channel)> on_read_input;
 
     // Tells how late the sound is heard, or nothing while no audio is open
     // (LAT-3). Asked regularly while the page is showing: plugins and JACK
