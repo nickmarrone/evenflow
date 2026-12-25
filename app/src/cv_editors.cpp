@@ -774,17 +774,17 @@ public:
              .tip = "Adds a row of gates",
              .on = {},
              .press = [this] { editor_.done(editor_.patch.add_part(editor_.module)); }}};
-        for (const auto& [draws, name, tip] :
-             {std::tuple{Draws::gates, "Gates", "A stroke puts steps on or off"},
-              std::tuple{Draws::ties, "Ties", "A stroke lets the gates stay on over the next step"},
-              std::tuple{Draws::length, "Length", "Draws how much of its step a gate is on"},
-              std::tuple{Draws::velocity, "Velocity", "Draws the velocity of the gates"},
-              std::tuple{Draws::chance, "Chance", "Draws how often a gate comes"},
-              std::tuple{Draws::repeats, "Repeats", "Draws how many gates there are in a step"}}) {
+        for (const auto& [draws, name, title, tip] :
+             {std::tuple{Draws::gates, "Gates", "Draw gates", "A stroke puts steps on or off"},
+              std::tuple{Draws::ties, "Ties", "Draw ties", "A stroke lets the gates stay on over the next step"},
+              std::tuple{Draws::length, "Length", "Draw length", "Draws how much of its step a gate is on"},
+              std::tuple{Draws::velocity, "Velocity", "Draw velocity", "Draws the velocity of the gates"},
+              std::tuple{Draws::chance, "Chance", "Draw chance", "Draws how often a gate comes"},
+              std::tuple{Draws::repeats, "Repeats", "Draw repeats", "Draws how many gates there are in a step"}}) {
             all.push_back({.name = name, .tip = tip, .on = draws_ == draws, .press = [this, draws] {
                                draws_ = draws;
                                repaint();
-                           }});
+                           }, .title = title});
         }
         return all;
     }

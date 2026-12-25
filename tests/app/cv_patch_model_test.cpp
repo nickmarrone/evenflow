@@ -140,7 +140,7 @@ TEST_CASE("What comes in from outside is there once, and cables that do not fit 
     CHECK(at_div_mult.inputs.front().signal == Signal::gate);
     CHECK(at_div_mult.outputs.front().signal == Signal::gate);
     CHECK(at_div_mult.outputs.front().range == "0\u201310 V");
-    CHECK(view.card(lfo)->outputs.front().range == "\u22125\u20135 V");
+    CHECK(view.card(lfo)->outputs.front().range == "\u00b15 V");
     // Of an LFO only its gate, until something is patched to more.
     CHECK(view.card(lfo)->inputs.size() == 1);
 

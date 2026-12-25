@@ -69,7 +69,7 @@ inline void add_source(AppWindow& app, const std::string& kind, const std::strin
     const bool among_all = app.shows({"component:CV modules"});
     app.click({"+ CV module"});
     app.pick({kind});
-    if (among_all) {
+    if (among_all && kind != "Clip Modulation") { // which is no strip, and shows at once
         app.click({"button:" + name + " menu"});
         app.pick({"All Settings and Mappings"});
     }

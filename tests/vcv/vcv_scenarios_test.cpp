@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Acceptance scenarios 5 and 6 (docs/spec/m1/11-acceptance.md), played into VCV
-// Rack: a calibrated chord, and ten minutes of a clocked sequencer. They are VCV
+// Acceptance scenarios 5 and 6 (docs/spec/m1/11-acceptance.md) and 61
+// (docs/spec/m4/10-acceptance.md), played into VCV Rack: a calibrated chord, ten minutes of a
+// clocked sequencer, and a patch of CV modules. They are VCV
 // Rack tests (TEST-3) and skip where those do. See vcv_harness.hpp.
 
+#include "../engine/output_tap.hpp"
 #include "../engine/wav_writer.hpp"
+#include "../support/patch_of_modules.hpp"
 #include "vcv_rig.hpp"
 
 #include <evenflow/app/voice_tuner.hpp>
 #include <evenflow/engine/cv.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
+#include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/musical_time.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -358,6 +362,78 @@ TEST_CASE("Clock and reset drive Rack's sequencer for ten minutes without losing
         CHECK(late == 0);
 
         REQUIRE(engine.transport().stop());
+        CHECK(rig.rack.stop());
+    } catch (const Unavailable& reason) {
+        SKIP(reason.what());
+    }
+}
+
+// The patch, tests/vcv/four_loopbacks.json, sends four of the app's outputs straight back.
+TEST_CASE("A patch of CV modules plays in Rack as it does in the loopback",
+          "[vcv][modules][TEST-3][TOOL-8][TOOL-10][TOOL-12][TOOL-19][acceptance][scenario-61]")
+{
+    constexpr std::uint32_t first = 2;
+    constexpr std::uint32_t signals = 4;
+    constexpr std::size_t frames = evenflow::test::patch_notes * beat_frames;
+    const std::vector<engine::CvOutput> outputs{{"Pitch", 2}, {"Held", 3}, {"A", 4}, {"B", 5}};
+    const TempFolder folder("project");
+    engine::Project project(folder.path(), 1);
+    evenflow::test::patch_of_modules(project);
+    std::array<std::vector<float>, signals> expected;
+    {
+        engine::Engine alone;
+        alone.set_cv_outputs(outputs);
+        evenflow::test::Tap tap{alone};
+        engine::LoopbackDevice device{tap, {.sample_rate = static_cast<double>(second_frames),
+                                            .max_block_frames = 64,
+                                            .input_channels = 6,
+                                            .output_channels = 6}};
+        device.start();
+        alone.update(project);
+        REQUIRE(alone.transport().play());
+        device.step(frames + 64);
+        device.stop();
+        for (std::uint32_t c = 0; c < signals; ++c) {
+            for (std::size_t n = 0; n < frames; ++n) {
+                expected[c].push_back(static_cast<float>(tap.output(first + c, n)));
+            }
+        }
+    }
+    try {
+        Rig rig("four_loopbacks.json", 8);
+        REQUIRE(rig.app.sample_rate() == static_cast<double>(second_frames));
+        engine::Engine& engine = rig.app.engine();
+        engine.set_cv_outputs(outputs);
+        engine.update(project);
+        rig.app.record(frames + 2 * second_frames);
+        REQUIRE(engine.transport().play());
+        REQUIRE(rig.app.wait_recorded(seconds(30)));
+        INFO(rig.rack.log_tail());
+
+        // How much later it all comes: where the first envelope starts, which one it is.
+        const std::uint32_t started = first_above(expected[2], 0.05, 0).value_or(frames)
+                                              < first_above(expected[3], 0.05, 0).value_or(frames)
+                                          ? 2
+                                          : 3;
+        const auto sent = first_above(expected[started], 0.05);
+        const auto came = first_above(rig.app.recorded(first + started), 0.05);
+        REQUIRE(sent.has_value());
+        REQUIRE(came.has_value());
+        REQUIRE(*came >= *sent);
+        const std::size_t later = *came - *sent;
+        INFO("it came back " << later << " frames later");
+        REQUIRE(later < second_frames);
+        // The LFO goes on from where it is when the song starts, so it is on its sample too.
+        for (std::uint32_t c = 0; c < signals; ++c) {
+            INFO("output " << outputs[c].name);
+            const std::vector<float>& heard = rig.app.recorded(first + c);
+            REQUIRE(heard.size() >= frames + later);
+            float farthest = 0.0f;
+            for (std::size_t n = 0; n < frames; ++n) {
+                farthest = std::max(farthest, std::fabs(heard[n + later] - expected[c][n]));
+            }
+            CHECK(static_cast<double>(farthest) * engine::default_cv_span_volts < 0.002);
+        }
         CHECK(rig.rack.stop());
     } catch (const Unavailable& reason) {
         SKIP(reason.what());

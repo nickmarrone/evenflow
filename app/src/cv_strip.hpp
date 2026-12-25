@@ -81,6 +81,7 @@ public:
             const char* tip;
             std::optional<bool> on;
             std::function<void()> press;
+            const char* title = nullptr; // where a setting has that name too
         };
         [[nodiscard]] virtual std::vector<Button> buttons() { return {}; }
         [[nodiscard]] virtual int least_width() const { return 0; }

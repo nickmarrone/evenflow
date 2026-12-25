@@ -448,7 +448,8 @@ void CvStrip::show_head()
     for (std::size_t n = 0; n < buttons.size(); ++n) {
         if (n == head_.size()) {
             auto& made = *head_.emplace_back(std::make_unique<juce::TextButton>(buttons[n].name));
-            made.setTitle(getTitle() + " " + buttons[n].name);
+            made.setTitle(getTitle() + " "
+                          + (buttons[n].title != nullptr ? buttons[n].title : buttons[n].name));
             made.setTooltip(buttons[n].tip);
             keep_focus_away(made);
             addAndMakeVisible(made);

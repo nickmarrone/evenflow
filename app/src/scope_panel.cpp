@@ -502,7 +502,11 @@ void ScopePanel::offer(bool on)
 void ScopePanel::keep_in_sight()
 {
     if (const juce::Component* const over = getParentComponent()) {
-        setBounds(getBounds().constrainedWithin(over->getLocalBounds()));
+        if (!over->getLocalBounds().isEmpty()) {
+            setBounds(juce::Rectangle<int>(width, height)
+                          .withPosition(getPosition())
+                          .constrainedWithin(over->getLocalBounds()));
+        }
     }
 }
 

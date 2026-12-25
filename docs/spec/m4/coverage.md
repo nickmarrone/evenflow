@@ -323,6 +323,6 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | 58 | `engine/pitch_gate_output_test.cpp` |
 | 59 | `app/milestone_4_scenarios_test.cpp` |
 | 60 | A person: [An evening with the modular](../../hardware/recording-a-modular.md) |
-| 61 | `app/cv_scenarios_test.cpp`. Not built yet, in VCV Rack: #540 |
+| 61 | `app/cv_scenarios_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
 | 62 | `app/cv_scenarios_test.cpp` |
 | 63 | `engine/cv_clock_test.cpp` |

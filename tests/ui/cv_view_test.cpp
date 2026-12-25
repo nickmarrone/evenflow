@@ -144,6 +144,7 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
     app.click({"button:Go to LOG 1"});
     app.wait_for({"button:Fold LOG 1"});
     add_module(app, "LFO", "LFO 1");
+    app.click({"button:Go to LFO 1"}); // it may be in the row that is out of sight
     app.click({"button:LFO 1 menu"});
     app.pick({"All Settings and Mappings"});
     app.wait_value({"Module name"}, "LFO 1");
@@ -179,8 +180,8 @@ TEST_CASE("A control of the window is picked for an output", "[ui][TOOL-41]")
     app.click({"Grid", "track:Audio 1"});
     add_module(app, "Noise", "NOI 1");
     app.drag_to(jack("NOI 1 Out"), jack("A control"));
-    app.click({"Mixer", "Map Audio 1 pan"});
-    app.wait_for(jack("Goes to: Audio 1: Pan"));
+    app.click({"Mixer", "Map Audio 1 mute"});
+    app.wait_for(jack("Goes to: Audio 1: Mute"));
 }
 
 TEST_CASE("A module is set on its strip", "[ui][TOOL-41]")
@@ -247,7 +248,7 @@ TEST_CASE("Keyframes are made, dragged, copied and turned in their lanes",
     AppWindow app;
     app.click({"Grid", "track:Audio 1"});
     add_module(app, "Keyframes", "KEY 1");
-    app.set({"KEY 1 Level 1"}, "80");
+    app.set({"slider:KEY 1 Level 1"}, "80");
     app.click({"KEY 1 Add keyframe"});
     app.wait_value({"keyframe:Keyframe 1"}, "0%");
     app.wait_value({"level:Keyframe 1 of channel 1"}, "80%");
@@ -302,12 +303,12 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
     app.click(step(2, 3));
     app.wait_value(step(2, 3), "on");
 
-    app.click({"GSQ 1 Ties"});
+    app.click({"GSQ 1 Draw ties"});
     app.click(step(1, 3));
     app.wait_value(step(1, 3), "tied");
     for (const auto& [mode, before] :
-         {std::pair{"GSQ 1 Length", "50%"}, std::pair{"GSQ 1 Velocity", "100"},
-          std::pair{"GSQ 1 Chance", "100%"}, std::pair{"GSQ 1 Repeats", "1"}}) {
+         {std::pair{"GSQ 1 Draw length", "50%"}, std::pair{"GSQ 1 Draw velocity", "100"},
+          std::pair{"GSQ 1 Draw chance", "100%"}, std::pair{"GSQ 1 Draw repeats", "1"}}) {
         app.click({mode});
         app.wait_value(step(1, 1), before);
         const bool low = std::string(before) == "1" || std::string(before) == "50%";
@@ -315,7 +316,7 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
         app.wait_until(step(1, 1), "has changed",
                        [before](const Part& part) { return part.value != before; });
     }
-    app.click({"GSQ 1 Gates"});
+    app.click({"GSQ 1 Draw gates"});
     app.choose({"GSQ 1 row 2 steps"}, "12");
     app.wait_gone(step(2, 13));
     app.choose({"GSQ 1 row 2 note"}, "D2");
@@ -456,16 +457,16 @@ TEST_CASE("Where a module goes folds out of its strip", "[ui][TOOL-41][TOOL-45]"
     add_module(app, "Slew", "SLW 1");
     app.drag_to(jack("NOI 1 Out"), jack("SLW 1 Input"));
     app.drag_to(jack("NOI 1 Out"), jack("A control"));
-    app.click({"Mixer", "Map Audio 1 pan"});
+    app.click({"Mixer", "Map Audio 1 mute"});
     app.click({"button:NOI 1 menu"});
     app.pick({"Goes To"});
-    app.set({"Audio 1: Pan strength"}, "40");
-    app.wait_value({"Audio 1: Pan strength"}, "40%");
-    app.click({"Invert Audio 1: Pan"});
-    app.wait_value({"Audio 1: Pan strength"}, "-40%");
+    app.set({"Audio 1: Mute strength"}, "40");
+    app.wait_value({"Audio 1: Mute strength"}, "40%");
+    app.click({"Invert Audio 1: Mute"});
+    app.wait_value({"Audio 1: Mute strength"}, "-40%");
     app.keep_picture("cv-goes-to");
-    app.click({"Remove Audio 1: Pan"});
-    app.wait_gone({"Audio 1: Pan strength"});
+    app.click({"Remove Audio 1: Mute"});
+    app.wait_gone({"Audio 1: Mute strength"});
     app.click({"button:NOI 1 menu"});
     app.pick({"Goes To"});
 }
