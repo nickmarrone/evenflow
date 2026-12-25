@@ -75,7 +75,6 @@ public:
     // format.max_block_frames, starting the device first if needed. Output
     // samples are set to NaN before each block so samples the callback fails to
     // write show up in the loopback.
-    // TODO(#88): mark with EVENFLOW_REALTIME once realtime.hpp is on main.
     void step(std::size_t frames) noexcept;
 
     // Calls callback.release(). Does nothing if not started. The destructor
