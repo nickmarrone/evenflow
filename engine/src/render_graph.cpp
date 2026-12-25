@@ -320,6 +320,53 @@ bool RenderGraph::leads_to(TrackId from, TrackId to) const
     return false;
 }
 
+void RenderGraph::link_late_notes(const Project& project)
+{
+    const std::vector<Track>& tracks = project.tracks();
+    const auto place_of = [&tracks](TrackId id) {
+        return static_cast<std::size_t>(std::ranges::find(tracks, id, &Track::id)
+                                        - tracks.begin());
+    };
+    for (const ModulationAmount& amount : project.amounts()) {
+        const auto* const jack = std::get_if<NotesJackDestination>(&amount.destination);
+        if (jack == nullptr) {
+            continue;
+        }
+        TrackNode& node = tracks_[place_of(jack->track)];
+        if (node.late_notes) {
+            continue;
+        }
+        node.late_notes = std::make_unique<LateNotes>(*this, node);
+        LateNotes& late = *node.late_notes;
+        for (const NotesJack each : {NotesJack::pitch, NotesJack::gate, NotesJack::velocity}) {
+            late.jacks[static_cast<std::size_t>(each)] =
+                destinations_.add(NotesJackDestination{.track = jack->track, .jack = each},
+                                  DestinationRange::notes_jack(each));
+        }
+        late.made = destinations_.add_notes(jack->track, late.jacks);
+        late.tape.prepare();
+    }
+    // So come those of the tracks that take their notes.
+    std::vector<std::vector<DestinationValues::Index>> needs(tracks.size());
+    for (std::size_t n = 0; n < tracks.size(); ++n) {
+        for (std::optional<TrackId> at = tracks[n].id; at;
+             at = tracks[place_of(*at)].midi_input.track) {
+            if (const LateNotes* const late = tracks_[place_of(*at)].late_notes.get()) {
+                needs[n].insert(needs[n].end(), late->jacks.begin(), late->jacks.end());
+            }
+        }
+    }
+    for (std::size_t n = 0; n < tracks.size(); ++n) {
+        if (needs[n].empty()) {
+            continue;
+        }
+        if (!tracks_[n].late_notes) {
+            tracks_[n].late_notes = std::make_unique<LateNotes>(*this, tracks_[n]);
+        }
+        tracks_[n].late_notes->needs = std::move(needs[n]);
+    }
+}
+
 void RenderGraph::route_notes(const Project& project)
 {
     for (TrackNode& node : tracks_) {
@@ -652,6 +699,11 @@ void RenderGraph::compensate_latency()
             }
         }
         track.chain.set_lateness(destinations_, track.input_latency);
+        if (track.late_notes && track.late_notes->made) { // with those of its clips (LAT-8)
+            for (const DestinationValues::Index jack : track.late_notes->jacks) {
+                destinations_.set_lateness(jack, track.input_latency);
+            }
+        }
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
             for (const PitchGateNode::Rendered& voice : device->rendered) {
                 destinations_.set_lateness(voice.added_pitch, track.input_latency);
@@ -853,8 +905,16 @@ void PitchGateNode::render(const Part& part) noexcept EVENFLOW_REALTIME
     }
 }
 
+void LateNotes::feed() noexcept EVENFLOW_REALTIME
+{
+    graph.deal_late(*this);
+}
+
 void PitchGateNode::feed() noexcept EVENFLOW_REALTIME
 {
+    if (late != nullptr) {
+        late->feed();
+    }
     // For the first of its Sources; the others have theirs with it.
     const std::optional<Part> part = std::exchange(due, std::nullopt);
     if (!part) {
@@ -888,7 +948,7 @@ void RenderGraph::render_voices(std::size_t first, std::size_t frames,
                                    .seconds_per_frame = seconds_per_frame};
     for (TrackNode& track : tracks_) {
         for (const std::unique_ptr<PitchGateNode>& device : track.pitch_gates) {
-            if (device->choices.empty()) {
+            if (device->choices.empty() && device->late == nullptr) {
                 device->render(part);
             } else {
                 device->due = part;
@@ -924,7 +984,13 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
 {
     // The graph that replaced this one plays the voices on; here they stay where
     // they were, for what fades out.
+    run_from_ = first;
     if (!replaced_) {
+        for (TrackNode& track : tracks_) {
+            if (track.late_notes) {
+                track.late_notes->due = true;
+            }
+        }
         render_voices(first, frames, seconds_per_frame);
     }
     set_bases();
@@ -1052,7 +1118,10 @@ void RenderGraph::add_note_value(const NoteValueSource& value)
     if (track == nullptr) {
         return;
     }
-    const DestinationValues::SourceIndex source = destinations_.add_note_value(value);
+    LateNotes* const late = track->late_notes.get();
+    const DestinationValues::SourceIndex source =
+        late != nullptr ? destinations_.add_note_value(value, late->needs, late)
+                        : destinations_.add_note_value(value);
     destinations_.set_voices(source, track->playing.voices);
     destinations_.set_source_lateness(source, track->input_latency);
     if (value.value == NoteValue::gate) {
@@ -1072,33 +1141,41 @@ void RenderGraph::add_launches(const LaunchSource& launches)
 void RenderGraph::press_gates(std::size_t first, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
-    const std::size_t end = first + frames;
     for (const GateLink& link : gates_) {
-        if (link.of_notes) {
-            for (const LiveMidiEvent& event : link.track->notes_sent.events()) {
-                if (event.frame < first || event.frame >= end) {
-                    continue;
-                }
-                const std::size_t at = event.frame - first;
-                if (event.message.is_note_on() && event.message.data2 != 0) {
-                    destinations_.press(link.source, at,
-                                        static_cast<double>(event.message.data2) / 127.0);
-                } else if (event.message.is_note_on() || event.message.is_note_off()) {
-                    destinations_.let_go(link.source, at);
-                }
-            }
-            continue;
+        if (!link.of_notes || !link.track->late_notes) {
+            press_gate(link, first, frames);
         }
-        // A clip that starts lets go of the one before; one that stops, of itself.
-        for (const ClipPlayer::Change& change : link.track->playing.player.changes()) {
-            if (change.frame < first || change.frame >= end) {
+    }
+}
+
+void RenderGraph::press_gate(const GateLink& link, std::size_t first,
+                             std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    const std::size_t end = first + frames;
+    if (link.of_notes) {
+        for (const LiveMidiEvent& event : link.track->notes_sent.events()) {
+            if (event.frame < first || event.frame >= end) {
                 continue;
             }
-            const std::size_t at = change.frame - first;
-            destinations_.let_go(link.source, at);
-            if (change.starts) {
-                destinations_.press(link.source, at);
+            const std::size_t at = event.frame - first;
+            if (event.message.is_note_on() && event.message.data2 != 0) {
+                destinations_.press(link.source, at,
+                                    static_cast<double>(event.message.data2) / 127.0);
+            } else if (event.message.is_note_on() || event.message.is_note_off()) {
+                destinations_.let_go(link.source, at);
             }
+        }
+        return;
+    }
+    // A clip that starts lets go of the one before; one that stops, of itself.
+    for (const ClipPlayer::Change& change : link.track->playing.player.changes()) {
+        if (change.frame < first || change.frame >= end) {
+            continue;
+        }
+        const std::size_t at = change.frame - first;
+        destinations_.let_go(link.source, at);
+        if (change.starts) {
+            destinations_.press(link.source, at);
         }
     }
 }
@@ -1540,60 +1617,122 @@ void RenderGraph::render_midi(const TransportBlock& block, std::span<const LiveM
                               std::span<const TrackInstrument> instruments) noexcept
     EVENFLOW_REALTIME
 {
+    dealing_ = {.block = &block,
+                .live = live,
+                .selected = selected,
+                .ports = ports,
+                .instruments = instruments};
     for (TrackNode* const node : note_order_) {
-        TrackNode& track = *node;
-        for (const TrackVoices& each : track.pitch_gate_voices) {
-            each.begin_block();
-        }
-        track.notes_sent.begin_block();
-        if (track.kind == TrackKind::midi) {
-            // What sounded in the block before keeps its voices (VOX-7).
-            NoteVoices& voices = track.playing.voices;
-            std::bitset<NoteVoices::count> known;
-            std::bitset<NoteVoices::count> plays;
-            for (const TrackInstrument& each : instruments) {
-                each.notes->follow(track.id, voices, known, plays);
+        if (node->late_notes) {
+            node->late_notes->dealt = false;
+            node->late_notes->tape.begin_block();
+            node->notes_sent.begin_block();
+            if (!replaced_) {
+                continue;
             }
-            voices.end_block(static_cast<double>(block.frames())
-                                 * modulation_time_.seconds_per_frame,
-                             (destinations_.sounding(voices) & ~known) | plays);
-            track.playing.voices.begin_block();
         }
-        const NoteOutputs out{.ports = ports,
-                              .instruments = instruments,
-                              .pitch_gates = track.pitch_gate_voices,
-                              .tape = &track.notes_sent,
-                              .voices = replaced_ ? nullptr : &track.playing.voices};
-        if (replaced_) {
-            // The notes of a track the edit removed end where they were sent.
-            track.playing.notes.end_all(out);
-            continue;
-        }
-        // Another track's notes are heard whichever track is selected.
-        const bool monitored = track.midi_monitor == InputMonitor::on
-                               || (track.midi_monitor == InputMonitor::automatic
-                                   && (track.notes_from != nullptr || track.id == selected
-                                       || track.armed.load(std::memory_order_relaxed)));
-        track.block.hears_notes = monitored;
-        const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
-        if (!(heard == track.playing.hearing)) {
-            // The end of a note it has started hearing may not come any more.
-            track.playing.notes.end_all_of(NoteSource::input, out);
-            track.playing.notes.rest_controllers_of(NoteSource::input, out);
-            track.playing.hearing = heard;
-        }
-        const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()
-                                                             : live,
-                                 heard);
-        track.playing.waiting.set_delay(track.input_latency);
-        BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
-                        track.midi_destination, out, track.block.clips_rest,
-                        track.playing.waiting);
-        if (track.kind == TrackKind::midi) {
-            track.playing.player.render_midi(block, track.all_clips(), sent);
-        }
-        sent.finish(block.frames());
+        deal_notes(*node);
     }
+}
+
+void RenderGraph::deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME
+{
+    TrackNode& track = notes.track;
+    if (!std::exchange(notes.due, false)) {
+        return;
+    }
+    if (track.notes_from != nullptr && track.notes_from->late_notes) {
+        track.notes_from->late_notes->feed();
+    }
+    if (!std::exchange(notes.dealt, true)) {
+        if (notes.made) {
+            // What comes after the block is cut waits for the next one.
+            const std::uint32_t last = dealing_.block->frames() - 1;
+            destinations_.take_notes(
+                *notes.made,
+                [&notes, last](std::uint32_t frame, const CvNotes::Event& event) noexcept
+                EVENFLOW_REALTIME {
+                    const auto pitch = static_cast<std::uint8_t>(std::lround(event.pitch));
+                    // Nothing hears a hundredth of a cent: that is rounding.
+                    const double off = event.pitch - pitch;
+                    const double tune = std::abs(off) > 1.0e-4 ? off : 0.0;
+                    if (event.starts()) {
+                        notes.tape.note_on(pitch, event.velocity, std::min(frame, last),
+                                           {.tune = tune});
+                    } else {
+                        notes.tape.note_off(pitch, std::min(frame, last));
+                    }
+                });
+        }
+        deal_notes(track);
+    }
+    destinations_.hear_voices(track.playing.voices);
+    for (const GateLink& link : gates_) {
+        if (link.of_notes && link.track == &track) {
+            press_gate(link, run_from_, block_frames_);
+        }
+    }
+}
+
+void RenderGraph::deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME
+{
+    const TransportBlock& block = *dealing_.block;
+    const std::span<const TrackInstrument> instruments = dealing_.instruments;
+    for (const TrackVoices& each : track.pitch_gate_voices) {
+        each.begin_block();
+    }
+    track.notes_sent.begin_block();
+    if (track.kind == TrackKind::midi) {
+        // What sounded in the block before keeps its voices (VOX-7).
+        NoteVoices& voices = track.playing.voices;
+        std::bitset<NoteVoices::count> known;
+        std::bitset<NoteVoices::count> plays;
+        for (const TrackInstrument& each : instruments) {
+            each.notes->follow(track.id, voices, known, plays);
+        }
+        voices.end_block(static_cast<double>(block.frames())
+                             * modulation_time_.seconds_per_frame,
+                         (destinations_.sounding(voices) & ~known) | plays);
+        track.playing.voices.begin_block();
+    }
+    const NoteOutputs out{.ports = dealing_.ports,
+                          .instruments = instruments,
+                          .pitch_gates = track.pitch_gate_voices,
+                          .tape = &track.notes_sent,
+                          .voices = replaced_ ? nullptr : &track.playing.voices};
+    if (replaced_) {
+        // The notes of a track the edit removed end where they were sent.
+        track.playing.notes.end_all(out);
+        return;
+    }
+    // Another track's notes are heard whichever track is selected.
+    const bool monitored = track.midi_monitor == InputMonitor::on
+                           || (track.midi_monitor == InputMonitor::automatic
+                               && (track.notes_from != nullptr || track.id == dealing_.selected
+                                   || track.armed.load(std::memory_order_relaxed)));
+    track.block.hears_notes = monitored;
+    const HeardMidi heard = monitored ? track.midi_input : HeardMidi{};
+    if (!(heard == track.playing.hearing)) {
+        // The end of a note it has started hearing may not come any more.
+        track.playing.notes.end_all_of(NoteSource::input, out);
+        track.playing.notes.rest_controllers_of(NoteSource::input, out);
+        track.playing.hearing = heard;
+    }
+    const bool made = track.late_notes && track.late_notes->made;
+    if (std::exchange(track.playing.has_made_notes, made) && !made) {
+        track.playing.notes.end_all_of(NoteSource::made, out); // nor of one that CV made
+    }
+    const LiveNotes notes_in(track.notes_from != nullptr ? track.notes_from->notes_sent.events()
+                                                         : dealing_.live,
+                             heard);
+    track.playing.waiting.set_delay(track.input_latency);
+    BlockNotes sent(track.playing.notes, track.playing.previews, notes_in,
+                    made ? track.late_notes->tape.events() : std::span<const LiveMidiEvent>{},
+                    track.midi_destination, out, track.block.clips_rest, track.playing.waiting);
+    if (track.kind == TrackKind::midi) {
+        track.playing.player.render_midi(block, track.all_clips(), sent);
+    }
+    sent.finish(block.frames());
 }
 
 void RenderGraph::silence_midi(std::span<MidiBuffer* const> ports,
@@ -2112,6 +2251,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     for (const ModulationDestination& destination : by_hand) {
         curves.emplace_back(destination, AutomationPoints{{}});
     }
+    link_late_notes(project);
     for (const Track& track : project.tracks()) {
         TrackNode& node = tracks_[next++];
         node.id = track.id;
@@ -2250,6 +2390,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             std::vector<DestinationValues::Index> selectors;
             for (const LayerChoice& choice : choices) {
                 selectors.push_back(choice.selector);
+            }
+            if (node.late_notes) {
+                pitch_gate.late = node.late_notes.get();
+                selectors.insert(selectors.end(), node.late_notes->needs.begin(),
+                                 node.late_notes->needs.end());
             }
             for (const PitchGateVoiceOutputs& voice : device.voices) {
                 pitch_gate.lines.push_back({.pitch = dynamic_line_of(voice.pitch),
@@ -2661,6 +2806,11 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // each track.
     for (TrackNode& node : tracks_) {
         node.playing.voices = NoteVoices(static_cast<std::uint64_t>(node.id));
+    }
+    for (TrackNode& node : tracks_) {
+        if (node.late_notes) { // so that they are dealt, whoever hears them
+            add_note_value({.track = node.id, .value = NoteValue::gate});
+        }
     }
     for (const ModulationAmount& amount : project.amounts()) {
         if (destinations_.has(amount.source)) {

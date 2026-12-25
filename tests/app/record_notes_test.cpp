@@ -124,6 +124,32 @@ TEST_CASE("A note played on a beat that is heard is on that beat",
     CHECK(near(notes[2].length, beat / 4));
 }
 
+TEST_CASE("Notes that CV makes are recorded where they are in the song", "[app][TOOL-52][REC-23]")
+{
+    Notes rig(GENERATE(16u, 128u, 441u), {.input = 2'000, .output = 5'000});
+    (void)rig.bench.session->editor().edit("Patch", [&] {
+        const ModulatorId lfo = rig.project().add_lfo();
+        rig.project().set_lfo(lfo, {.waveform = LfoWaveform::square,
+                                    .synced = true,
+                                    .cycle = {.bars = 0, .note = 4}});
+        (void)rig.project().add_offset(
+            lfo, NotesJackDestination{.track = rig.keys, .jack = NotesJack::gate}, 1.0);
+    });
+    rig.bench.start();
+    rig.bench.run(4 * beat_frames);
+    CHECK(rig.bench.stop().written);
+    REQUIRE(rig.clips().size() == 1);
+    const std::vector<MidiNote> notes = in_song(rig.clips().front());
+    REQUIRE(notes.size() >= 4);
+    for (std::size_t n = 0; n < 4; ++n) {
+        CAPTURE(n);
+        CHECK(near(notes[n].start, static_cast<Tick>(n) * beat));
+        CHECK(near(notes[n].length, beat / 2));
+        CHECK(notes[n].pitch == 60);
+        CHECK(notes[n].velocity == 100);
+    }
+}
+
 TEST_CASE("Notes placed as heard lie later by as much as they were heard later", "[app][REC-13]")
 {
     const bool heard = GENERATE(true, false);

@@ -366,8 +366,10 @@ public:
             static_cast<ClapPlugin*>(host->host_data)
                 ->callback_requested_.store(true, std::memory_order_release);
         };
-        events_.resize(Sandbox::event_capacity + Sandbox::transport_capacity);
-        order_.resize(Sandbox::event_capacity + Sandbox::transport_capacity);
+        // A note that is tuned is two events.
+        events_.resize(2 * Sandbox::event_capacity + Sandbox::transport_capacity);
+        order_.resize(events_.size());
+        given_order_.resize(Sandbox::event_capacity);
     }
 
     ~ClapPlugin() override
@@ -616,9 +618,9 @@ public:
         ended_count_ = 0;
         event_count_ = 0;
         const std::uint32_t given = std::min(event_count, Sandbox::event_capacity);
-        order_by_time(events, given, frames, order_.data());
+        order_by_time(events, given, frames, given_order_.data());
         for (std::uint32_t n = 0; n < given; ++n) {
-            const PluginEvent& event = events[order_[n]];
+            const PluginEvent& event = events[given_order_[n]];
             if (event.kind == PluginEvent::Kind::midi && !takes_midi_) {
                 continue;
             }
@@ -626,6 +628,16 @@ public:
                                             std::min(event.offset, frames - 1));
             order_[event_count_] = event_count_;
             ++event_count_;
+            // The note's own tuning comes right after its start. In MIDI there is none.
+            if (event.kind == PluginEvent::Kind::note_on && event.tune != 0.0 && !midi_notes_) {
+                PluginEvent tuning = event;
+                tuning.kind = PluginEvent::Kind::note_expression;
+                tuning.id = CLAP_NOTE_EXPRESSION_TUNING;
+                tuning.value = event.tune;
+                events_[event_count_] = to_clap(tuning, std::min(event.offset, frames - 1));
+                order_[event_count_] = event_count_;
+                ++event_count_;
+            }
         }
         clap_event_transport_t begins{};
         if (!transport.empty()) {
@@ -969,6 +981,7 @@ private:
     bool takes_midi_ = false;
     std::vector<ClapEvent> events_;
     std::vector<std::uint32_t> order_;
+    std::vector<std::uint32_t> given_order_; // of what process() is given
     std::uint32_t event_count_ = 0;
     std::array<engine::EndedNote, Sandbox::ended_capacity> ended_{};
     std::size_t ended_count_ = 0;

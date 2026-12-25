@@ -6,7 +6,8 @@
 // all there are in its Instrument Stack (STK-1), pitch and gate devices among them.
 //
 // More than one source plays them at once: the track's clips, the notes the user
-// plays from the note editor, and those that come in on the track's MIDI input.
+// plays from the note editor, those that come in on the track's MIDI input, and those
+// that CV makes for it (TOOL-52).
 // Each source only says when its notes start and end. What they share is here: their events reach the destination in the
 // order of their frames, a pitch that two sources play sounds once, and a note
 // that started where the track no longer sends is ended there (MID-11).
@@ -124,7 +125,7 @@ struct NoteOutputs {
     NoteVoices* voices = nullptr;
 };
 
-enum class NoteSource : std::uint8_t { clips, preview, input };
+enum class NoteSource : std::uint8_t { clips, preview, input, made };
 
 // What sounds on a track. Trivially copyable, so it is carried from one graph
 // to the next without allocating. Audio thread only.
@@ -139,8 +140,9 @@ public:
     // all sources. A pitch that sounds is ended before it starts again, and
     // ends when the last source that plays it ends it. The end of a note that
     // `source` does not play does nothing.
+    // `tune` is how far above the pitch it is, in semitones, for what can play that.
     void note_on(NoteSource source, std::uint8_t pitch, std::uint8_t velocity, std::uint32_t frame,
-                 const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
+                 const NoteOutputs& out, double tune = 0.0) noexcept EVENFLOW_REALTIME;
     void note_off(NoteSource source, std::uint8_t pitch, std::uint32_t frame,
                   const NoteOutputs& out) noexcept EVENFLOW_REALTIME;
 
@@ -242,8 +244,9 @@ private:
 // frames.
 class BlockNotes {
 public:
+    // `made` are those that CV makes.
     BlockNotes(TrackNotes& notes, NotePreviews& previews, const LiveNotes& live,
-               const MidiDestination& to, const NoteOutputs& out, bool clips_rest,
+               std::span<const LiveMidiEvent> made, const MidiDestination& to, const NoteOutputs& out, bool clips_rest,
                WaitingNotes& waiting) noexcept EVENFLOW_REALTIME;
 
     // The clips' notes, in the order of their frames, which leave as late as `waiting` says.
@@ -265,10 +268,13 @@ private:
         EVENFLOW_REALTIME;
     // The other sources' events up to `frame`, that one included.
     void others_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void made_up_to(std::uint32_t frame) noexcept EVENFLOW_REALTIME;
+    void play(NoteSource source, const LiveMidiEvent& event) noexcept EVENFLOW_REALTIME;
 
     TrackNotes& notes_;
     NotePreviews& previews_;
     LiveNotes live_;
+    std::span<const LiveMidiEvent> made_; // those not played yet
     const NoteOutputs& out_;
     bool clips_rest_;
     WaitingNotes& waiting_;

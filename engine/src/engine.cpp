@@ -758,16 +758,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
                           instruments);
     });
     if (current != nullptr) {
-        tell_places(*current, transport); // first: what is played goes by that
-        tell_notes(*current);
-    }
-    // They leave with the audio of the same time (LAT-1), give or take what the
-    // user set for the port (SYNC-3).
-    for (std::size_t port = 0; port < ports; ++port) {
-        midi_delays_[port].process(
-            *block.midi_outputs[port], block.frames,
-            current != nullptr ? current->midi_output_delay(port) : 0,
-            current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
+        tell_places(*current, transport); // before tell_notes(): what is played goes by that
     }
 
     const std::size_t capacity = left_.size();
@@ -857,6 +848,18 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             }
         }
         done += count;
+    }
+    // The modulation has run, and with it every note of the block is known.
+    if (current != nullptr) {
+        tell_notes(*current);
+    }
+    // They leave with the audio of the same time (LAT-1), give or take what the
+    // user set for the port (SYNC-3).
+    for (std::size_t port = 0; port < ports; ++port) {
+        midi_delays_[port].process(
+            *block.midi_outputs[port], block.frames,
+            current != nullptr ? current->midi_output_delay(port) : 0,
+            current != nullptr ? current->midi_source_delays() : std::span<const MidiSourceDelay>{});
     }
     if (current != nullptr) {
         for (CvLine& line : current->cv_lines()) {
@@ -2226,6 +2229,18 @@ void Engine::tell_notes(RenderGraph& graph) noexcept EVENFLOW_REALTIME
     using Kind = RecordedEvent::Kind;
     const std::uint64_t here = device_frame_ + part_from_;
     for (const TrackNode& track : graph.tracks()) {
+        if (track.late_notes && track.late_notes->made
+            && (track.armed.load(std::memory_order_relaxed)
+                || track.playing.player.records_into_slot())) {
+            // What CV makes is as if it had been played (TOOL-52), at the time it was made for.
+            for (const LiveMidiEvent& event : track.late_notes->tape.events()) {
+                const std::uint64_t at = here + event.frame;
+                tell({.kind = Kind::midi,
+                      .track = track.id,
+                      .frame = at - std::min<std::uint64_t>(at, track.input_latency),
+                      .message = event.message});
+            }
+        }
         if (track.kind != TrackKind::midi
             || !(track.block.hears_notes || track.armed.load(std::memory_order_relaxed)
                  || track.playing.player.records_into_slot())) {

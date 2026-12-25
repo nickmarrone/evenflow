@@ -274,6 +274,7 @@ TEST_CASE("Every kind of parameter is a word for the computer to remember", "[ap
         LayerSelectorDestination{DeviceId{15}},
         MacroDestination{MacroId{16}},
         MainVolumeDestination{},
+        NotesJackDestination{TrackId{17}, NotesJack::gate},
     };
     REQUIRE(all.size() == std::variant_size_v<ModulationDestination>);
     for (const ModulationDestination& one : all) {

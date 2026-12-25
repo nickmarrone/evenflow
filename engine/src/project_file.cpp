@@ -689,6 +689,22 @@ void add_fields(Value& value, const Project&, const MacroDestination& set)
     value.add("macro", id_value(set.macro));
 }
 
+constexpr std::pair<NotesJack, std::string_view> notes_jack_words[] = {
+    {NotesJack::pitch, "pitch"},
+    {NotesJack::gate, "gate"},
+    {NotesJack::velocity, "velocity"},
+};
+
+void add_fields(Value& value, const Project&, const NotesJackDestination& of)
+{
+    value.add("track", id_value(of.track));
+    for (const auto& [jack, word] : notes_jack_words) {
+        if (jack == of.jack) {
+            value.add("jack", Value::string(std::string(word)));
+        }
+    }
+}
+
 // Adds an Amount's Destination: its kind, and which one of that kind it is.
 void add_destination(Value& amount, const Project& project,
                      const ModulationDestination& destination)
@@ -2602,6 +2618,18 @@ private:
             }
         }
         invalid(member(value, "setting"), "a Layer's setting is \"volume\", \"pan\" or \"mute\"");
+    }
+    // What makes the notes of a MIDI Track (TOOL-51).
+    static NotesJackDestination read_fields(const Value& value, const Project&,
+                                            std::type_identity<NotesJackDestination>)
+    {
+        const std::string& word = text(value, "jack");
+        for (const auto& [jack, name] : notes_jack_words) {
+            if (name == word) {
+                return {.track = TrackId{whole_number(value, "track")}, .jack = jack};
+            }
+        }
+        invalid(member(value, "jack"), "a jack is \"pitch\", \"gate\" or \"velocity\"");
     }
     static LayerSelectorDestination read_fields(const Value& value, const Project&,
                                                 std::type_identity<LayerSelectorDestination>)

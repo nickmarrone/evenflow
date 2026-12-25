@@ -903,7 +903,7 @@ void CvGraph::work_out(Node& node, std::int64_t frame) noexcept EVENFLOW_REALTIM
         follow.said = false;
     }
     node.module->run(stretch);
-    node.follows = node.patched.size() == 1 && node.all_taps.size() == 1
+    node.follows = node.signals > 0 && node.patched.size() == 1 && node.all_taps.size() == 1
                    && std::ranges::all_of(
                        stretch.follows_, [&](const CvStretch::Follow& follow) noexcept
                        EVENFLOW_REALTIME { return follow.said && follow.input == node.patched[0]; });

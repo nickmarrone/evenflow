@@ -174,10 +174,12 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
     // again while it sounds ends once more than it is told to, and that uses the room of
     // an end that will tell the plugin nothing.
     const auto tell = [&](PluginEvent::Kind kind, std::size_t key, std::uint32_t offset,
-                          std::uint8_t velocity) noexcept EVENFLOW_REALTIME {
-        (void)sandbox.add_event(slot, note_event(kind, static_cast<std::uint8_t>(key / pitches),
-                                                 static_cast<std::uint8_t>(key % pitches),
-                                                 playing_[key], offset, velocity));
+                          std::uint8_t velocity, double tune = 0.0) noexcept EVENFLOW_REALTIME {
+        PluginEvent event = note_event(kind, static_cast<std::uint8_t>(key / pitches),
+                                       static_cast<std::uint8_t>(key % pitches), playing_[key],
+                                       offset, velocity);
+        event.tune = tune;
+        (void)sandbox.add_event(slot, event);
     };
     const auto end = [&](std::size_t key, std::uint32_t offset) noexcept EVENFLOW_REALTIME {
         if (playing_[key] != no_note) {
@@ -214,7 +216,8 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
             ++players;
             playing_[event->key] = next_id_;
             next_id_ = next_id_ == std::numeric_limits<std::int32_t>::max() ? 0 : next_id_ + 1;
-            tell(PluginEvent::Kind::note_on, event->key, offset, velocity);
+            tell(PluginEvent::Kind::note_on, event->key, offset, velocity,
+                 event->voice ? event->voice->tune : 0.0);
             add_sounding(*event, offset);
         } else if (take_kept_out(*event)) {
             continue;

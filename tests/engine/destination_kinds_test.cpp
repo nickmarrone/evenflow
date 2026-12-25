@@ -71,6 +71,7 @@ struct EveryKind {
         LayerSelectorDestination{stack},
         MacroDestination{macro},
         MainVolumeDestination{},
+        NotesJackDestination{.track = midi, .jack = NotesJack::gate},
     };
 
     EveryKind()
@@ -88,7 +89,7 @@ struct EveryKind {
 TEST_CASE("Every kind of Destination does what each must",
           "[engine][MOD-12][MOD-3][PRJ-2]")
 {
-    static_assert(std::variant_size_v<ModulationDestination> == 14,
+    static_assert(std::variant_size_v<ModulationDestination> == 15,
                   "a new kind of Destination needs an example in EveryKind");
     EveryKind every;
     REQUIRE(every.destinations.size() == std::variant_size_v<ModulationDestination>);

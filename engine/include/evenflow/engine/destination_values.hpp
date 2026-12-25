@@ -33,6 +33,7 @@
 #include <evenflow/engine/cv_follower.hpp>
 #include <evenflow/engine/cv_given.hpp>
 #include <evenflow/engine/cv_graph.hpp>
+#include <evenflow/engine/cv_notes.hpp>
 #include <evenflow/engine/cv_trigger.hpp>
 #include <evenflow/engine/cv_voices.hpp>
 #include <evenflow/engine/destination_block.hpp>
@@ -46,6 +47,7 @@
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstddef>
@@ -98,7 +100,9 @@ public:
     // Of one that it has.
     [[nodiscard]] SourceIndex source_of(const ModulationSource& source) const noexcept;
     // One that every note has a value of (VOX-2). It needs set_voices().
-    SourceIndex add_note_value(const NoteValueSource& source);
+    // With a feed, the notes come only in the run, as with add_source() below.
+    SourceIndex add_note_value(const NoteValueSource& source, std::span<const Index> needs = {},
+                               SourceFeed* feed = nullptr);
     // Makes the Source per voice (VOX-1): a copy for each of `voices`, which must outlive
     // this. What has one value for all notes hears the voice they follow (VOX-4). Before
     // reserve_block(); not for a follower.
@@ -108,6 +112,31 @@ public:
     // in the block before.
     SourceIndex add_source(const ModulationSource& source, std::span<const Index> needs,
                            SourceFeed& feed);
+    // The notes that CV makes for a track (TOOL-51), out of the values at its jacks, each a
+    // Destination added before: pitch, gate and velocity. Before connect(). A SourceFeed that
+    // needs those hears of them with take_notes(), and gives them to what follows the track's
+    // notes with hear_voices(), press() and let_go().
+    using NotesIndex = std::size_t;
+    NotesIndex add_notes(TrackId track, const std::array<Index, CvNotes::inputs>& jacks);
+    // In feed(): calls `visit(frame, event)` for each start and end, in order, that no call has
+    // had yet. `frame` counts from the start of the device block.
+    template <typename Visit>
+    void take_notes(NotesIndex index, const Visit& visit) noexcept EVENFLOW_REALTIME
+    {
+        CvNotes* const made = made_[index].module;
+        if (made == nullptr) {
+            return;
+        }
+        const std::int64_t block = graph_->now() - static_cast<std::int64_t>(first_);
+        for (const CvNotes::Event& event : made->events()) {
+            visit(static_cast<std::uint32_t>(std::max<std::int64_t>(event.frame - block, 0)),
+                  event);
+        }
+        made->clear();
+    }
+    // In feed(): the events of these voices in the frames being run are known now. Of those
+    // that no feed hands over they are as run() is called.
+    void hear_voices(const NoteVoices& voices) noexcept EVENFLOW_REALTIME;
     // A Macro (MAC-1), set to `value`: a Source that puts out what its own Destination,
     // the one returned, is at.
     Index add_macro(MacroId macro, double value);
@@ -449,6 +478,14 @@ private:
         // All modules there are for a voice.
         std::vector<std::vector<std::size_t>> nodes{};
         std::bitset<NoteVoices::count> awake{};
+        bool fed = false; // their events come in the run (hear_voices())
+    };
+
+    // add_notes()
+    struct Made {
+        TrackId track{};
+        std::array<Index, CvNotes::inputs> jacks{};
+        CvNotes* module = nullptr; // none while nothing is patched there
     };
 
     struct Building; // the patch being put together
@@ -488,7 +525,7 @@ private:
     // Audio thread. What was left of the run before is done first.
     void settle() noexcept EVENFLOW_REALTIME
     {
-        if (running_) {
+        if (running_ && !feeding_) {
             reach_all();
         }
     }
@@ -516,6 +553,7 @@ private:
     std::vector<Connection> connections_;
     std::vector<std::size_t> stages_; // of the users
     std::vector<Notes> notes_;
+    std::vector<Made> made_;
     double sample_rate_ = 48000.0;
     double limit_ = cv_default_limit;
 
@@ -529,6 +567,7 @@ private:
     std::vector<std::size_t> stops_; // the stages at which there is anything to do
 
     bool running_ = false;
+    bool feeding_ = false; // in a SourceFeed's feed()
     std::size_t next_read_ = 0;
     std::size_t next_feed_ = 0;
     std::size_t next_stop_ = 0;

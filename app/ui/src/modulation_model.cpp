@@ -60,6 +60,7 @@ const char* gone_text(const engine::ModulationDestination& destination)
         const char* operator()(const engine::MainVolumeDestination&) const { return could_not; }
         const char* operator()(const engine::TrackVolumeDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackPanDestination&) const { return track_gone; }
+        const char* operator()(const engine::NotesJackDestination&) const { return track_gone; }
         const char* operator()(const engine::TrackMuteDestination&) const { return track_gone; }
         const char* operator()(const engine::SendLevelDestination&) const { return track_gone; }
         const char* operator()(const engine::LayerSettingDestination&) const
@@ -551,6 +552,26 @@ struct Shown<engine::TrackMuteDestination> {
                                double value)
     {
         return std::round(value);
+    }
+};
+
+// "Bass: Notes Pitch" (TOOL-51), in volts.
+template <>
+struct Shown<engine::NotesJackDestination> : AsItIs {
+    static std::string name(const Seen& seen, const engine::NotesJackDestination& to)
+    {
+        static constexpr std::array<const char*, 3> words{"Notes Pitch", "Notes Gate",
+                                                          "Notes Velocity"};
+        return of_track(seen.project, to.track, words.at(static_cast<std::size_t>(to.jack)));
+    }
+    static ControlSpec control(const Seen&, const engine::DestinationReach& reach,
+                               const engine::NotesJackDestination&)
+    {
+        return {.min = reach.range.min,
+                .max = reach.range.max,
+                .default_value = 0.0,
+                .unit = "V",
+                .decimals = 2};
     }
 };
 

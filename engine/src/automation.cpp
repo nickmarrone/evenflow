@@ -13,7 +13,8 @@ namespace evenflow::engine {
 
 bool can_be_automated(const ModulationDestination& destination) noexcept
 {
-    return !std::holds_alternative<VoicePitchDestination>(destination);
+    return !std::holds_alternative<VoicePitchDestination>(destination)
+           && !std::holds_alternative<NotesJackDestination>(destination);
 }
 
 bool holds_after(const AutomationPoint& point, const DestinationRange& range) noexcept

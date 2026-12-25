@@ -99,6 +99,42 @@ struct Entry<MainVolumeDestination> {
     }
 };
 
+template <>
+struct Entry<NotesJackDestination> {
+    static constexpr std::string_view key = "notes_jack";
+
+    static bool exists(const Project& project, const NotesJackDestination& jack) noexcept
+    {
+        const Track* const track = track_of(project, jack.track);
+        return track != nullptr && track->kind == TrackKind::midi;
+    }
+
+    static std::optional<NotesJackDestination> copied(const NotesJackDestination& jack,
+                                                      const DestinationCopies& copies)
+    {
+        const auto track = copy_of(copies.tracks, jack.track);
+        return track ? std::optional<NotesJackDestination>(
+                           NotesJackDestination{.track = *track, .jack = jack.jack})
+                     : std::nullopt;
+    }
+
+    static bool in_decibels(const Project&, const NotesJackDestination&) noexcept { return false; }
+
+    static std::optional<std::string> refusal(const Project&, const NotesJackDestination& jack,
+                                              double end)
+    {
+        const DestinationRange range = DestinationRange::notes_jack(jack.jack);
+        return unless(end >= range.min && end <= range.max, "a jack takes from -10 to +10 V");
+    }
+
+    // It has no control of its own: nothing patched is 0 V.
+    static std::optional<DestinationReach> reach(const Project&, const DestinationSurroundings&,
+                                                 const NotesJackDestination& jack)
+    {
+        return DestinationReach{DestinationRange::notes_jack(jack.jack), 0.0};
+    }
+};
+
 // The kinds that are a value of a track: its volume, pan and mute.
 template <typename Kind>
 struct OfTrack {

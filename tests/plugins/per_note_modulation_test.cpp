@@ -23,6 +23,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -33,6 +34,7 @@
 #include <map>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 using Catch::Approx;
@@ -362,4 +364,54 @@ TEST_CASE("A plugin that never says so has its voices end with their notes",
     CHECK(session.engine.voice_outputs(lfo).size() == 1);
     (void)session.renderer.render(6 * block);
     CHECK(session.engine.voice_outputs(lfo).empty());
+}
+
+TEST_CASE("A pitch between two semitones goes to the plugin with its note, and stays in CV",
+          "[plugins][TOOL-53][TOOL-51][test_plugins][TEST-5]")
+{
+    const tp::Format format = GENERATE(tp::Format::clap, tp::Format::vst3);
+    CAPTURE(format == tp::Format::vst3);
+    Session session;
+    Project& project = session.project;
+    project.set_instrument(session.keys, found_plugin(tp::Kind::recorder_instrument, format));
+    session.engine.plugins().set_hosting(
+        PluginHosting{.sandbox = EVENFLOW_SANDBOX,
+                      .plugins = {found_plugin(tp::Kind::recorder_instrument, format)},
+                      .wait = 10s,
+                      .loading = PluginLoading::blocking});
+    // A Macro at 3 % is 0.3 V: 3.6 semitones above note 60. Its notes in turn are played on.
+    const TrackId from = project.add_midi_track("From");
+    const DeviceId stack = project.add_device(project.add_audio_track("Audio"), StackDevice{});
+    const MacroId macro = project.add_macro(project.tracks().back().id, stack);
+    Macro set = *project.macro(macro);
+    set.value = 0.03;
+    project.set_macro(set);
+    (void)project.add_offset(macro, NotesJackDestination{.track = from, .jack = NotesJack::pitch},
+                             1.0);
+    for (const auto& [value, jack] : {std::pair(NoteValue::pitch, NotesJack::pitch),
+                                      std::pair(NoteValue::gate, NotesJack::gate)}) {
+        (void)project.add_offset(NoteValueSource{.track = from, .value = value},
+                                 NotesJackDestination{.track = session.keys, .jack = jack}, 1.0);
+    }
+    session.engine.update(project);
+    (void)session.renderer.render(4 * block);
+
+    std::vector<tp::LoggedEvent> events = tp::read_recorder_log(session.log.path());
+    std::erase_if(events, [](const tp::LoggedEvent& event) {
+        return event.kind != "note_on" && event.kind != "note_expr"
+               && event.kind != "note_tuning";
+    });
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].kind == "note_on");
+    CHECK(events[0].integer("key") == 64);
+    CHECK(events[1].integer("note_id") == events[0].integer("note_id"));
+    CHECK(events[1].integer("offset") == events[0].integer("offset"));
+    if (format == tp::Format::vst3) {
+        CHECK(events[1].kind == "note_tuning");
+        CHECK(events[1].real("cents") == Approx(-40.0));
+    } else {
+        CHECK(events[1].kind == "note_expr");
+        CHECK(events[1].integer("expr") == 2); // CLAP's tuning, in semitones
+        CHECK(events[1].real("value") == Approx(-0.4));
+    }
 }

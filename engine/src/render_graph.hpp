@@ -150,6 +150,29 @@ struct MixBus {
     DeviceInputs inputs{};
 };
 
+class RenderGraph;
+struct TrackNode;
+
+// The notes of a MIDI Track that something else than its clips makes in the block: CV (TOOL-51),
+// or another track whose notes are such (TRK-26). They are dealt as soon as what makes them is
+// known, in the middle of the modulation's run.
+struct LateNotes final : SourceFeed {
+    LateNotes(RenderGraph& in, TrackNode& of) : graph(in), track(of) {}
+
+    RenderGraph& graph;
+    TrackNode& track;
+    // The Destinations that have to be known: its jacks and those of the tracks before it.
+    std::vector<DestinationValues::Index> needs;
+    // What CV makes, if anything is patched to its jacks, and those notes of the block.
+    std::array<DestinationValues::Index, CvNotes::inputs> jacks{};
+    std::optional<DestinationValues::NotesIndex> made;
+    NoteTape tape;
+    bool dealt = false; // in this device block
+    bool due = false;   // in the frames being rendered
+
+    void feed() noexcept EVENFLOW_REALTIME override;
+};
+
 // A MIDI Track's pitch and gate device as compiled (CV-10): its settings, the
 // CV lines each voice's outputs go to, its voices and what they put out.
 struct PitchGateNode final : SourceFeed {
@@ -210,6 +233,8 @@ struct PitchGateNode final : SourceFeed {
     };
     // What there is to render, until it is.
     std::optional<Part> due;
+    // Of a track whose notes come only then: these go first.
+    LateNotes* late = nullptr;
 
     void render(const Part& part) noexcept EVENFLOW_REALTIME;
     void feed() noexcept EVENFLOW_REALTIME override;
@@ -287,6 +312,7 @@ struct TrackPlaying {
     NoteVoices voices;
     // What it heard of the MIDI input ports in the last block.
     HeardMidi hearing;
+    bool has_made_notes = false; // whether CV made notes for it then (TOOL-51)
     // Whether the notes a MIDI Track takes are recorded, as the recording was last told.
     bool notes_recorded = false;
     // Where the clip it plays from the Grid is, as was last told (GRID-76).
@@ -426,6 +452,8 @@ struct TrackNode {
     InputMonitor midi_monitor = InputMonitor::automatic;
     // The notes it sends in a block, if any track takes them.
     NoteTape notes_sent;
+    // Null where the notes are known as the block begins.
+    std::unique_ptr<LateNotes> late_notes;
     // A MIDI Track's Instrument, or its Instrument Stack, then the effects (TRK-1). A
     // MIDI Track without either has none.
     Chain chain;
@@ -1136,10 +1164,15 @@ public:
     // Audio thread, once a device block: plays the MIDI Tracks' notes of the
     // ticks of `block` into `ports` (SYNC-6), or to one of `instruments` (PLG-24),
     // with those of `live`, what came in, that each track hears while `selected` is
-    // the selected track (MID-40). A stopped transport ends the clips' notes.
+    // the selected track (MID-40). A stopped transport ends the clips' notes. Those of a track
+    // with TrackNode::late_notes come in the first run_modulation() after it. What this is given
+    // stays until the block is rendered.
     void render_midi(const TransportBlock& block, std::span<const LiveMidiEvent> live,
                      TrackId selected, std::span<MidiBuffer* const> ports,
                      std::span<const TrackInstrument> instruments) noexcept EVENFLOW_REALTIME;
+
+    // For LateNotes::feed(): deals them, and tells the modulation.
+    void deal_late(LateNotes& notes) noexcept EVENFLOW_REALTIME;
 
     // Audio thread: ends every sounding MIDI note at the block's first frame,
     // and drops the gates of the pitch and gate devices (CV-7).
@@ -1281,7 +1314,23 @@ private:
     // Presses each of gates_ on the frames of its track's notes or launches that fall in the
     // `frames` from `first` on.
     void press_gates(std::size_t first, std::size_t frames) noexcept EVENFLOW_REALTIME;
+    // The same of one.
+    void press_gate(const GateLink& link, std::size_t first, std::size_t frames) noexcept
+        EVENFLOW_REALTIME;
     void add_note_value(const NoteValueSource& value);
+    // Finds the tracks whose notes come late, and makes the Destinations that CV is patched to.
+    void link_late_notes(const Project& project);
+    // What render_midi() was last given, until the block's end.
+    struct Dealing {
+        const TransportBlock* block = nullptr;
+        std::span<const LiveMidiEvent> live;
+        TrackId selected{};
+        std::span<MidiBuffer* const> ports;
+        std::span<const TrackInstrument> instruments;
+    };
+    Dealing dealing_;
+    std::size_t run_from_ = 0; // the first of the frames that run_modulation() is for
+    void deal_notes(TrackNode& track) noexcept EVENFLOW_REALTIME;
     void add_launches(const LaunchSource& launches);
     // A Lane that rests while its track is with the Grid (AUT-9): where it is played.
     struct LaneLink {

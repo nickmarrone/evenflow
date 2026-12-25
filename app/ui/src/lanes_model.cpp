@@ -73,6 +73,9 @@ void each_number(To& to, const Each& each)
     if constexpr (requires { to.setting; }) {
         each(to.setting);
     }
+    if constexpr (requires { to.jack; }) {
+        each(to.jack);
+    }
 }
 
 // The kind of that key, as it is at first.

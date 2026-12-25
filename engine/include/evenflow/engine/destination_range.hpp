@@ -67,6 +67,16 @@ struct DestinationRange {
         return {.min = -span_volts, .max = span_volts, .smoothed = false};
     }
 
+    // What makes the notes of a MIDI Track (TOOL-51), in volts.
+    [[nodiscard]] static constexpr DestinationRange notes_jack(NotesJack jack) noexcept
+    {
+        return {.min = jack == NotesJack::pitch ? -most_jack_volts : 0.0,
+                .max = most_jack_volts,
+                .smoothed = false,
+                .volts = true};
+    }
+    static constexpr double most_jack_volts = 10.0;
+
     // What is added to a voice's pitch, in semitones (CV-17). It is CV too.
     [[nodiscard]] static constexpr DestinationRange voice_pitch() noexcept
     {

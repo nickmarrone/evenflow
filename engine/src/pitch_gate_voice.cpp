@@ -6,10 +6,10 @@
 
 namespace evenflow::engine {
 
-double PitchGateVoice::pitch_volts(int note, const PitchGateDevice& settings,
+double PitchGateVoice::pitch_volts(double note, const PitchGateDevice& settings,
                                    double bend) noexcept EVENFLOW_REALTIME
 {
-    const double semitones = static_cast<double>(note - settings.reference_note)
+    const double semitones = note - static_cast<double>(settings.reference_note)
                              + static_cast<double>(settings.transpose)
                              + settings.fine_tune_cents / 100.0 + bend * settings.bend_range;
     return semitones / 12.0;
@@ -172,7 +172,9 @@ void PitchGateVoice::render(std::uint32_t first, std::size_t count,
         }
         // Before the first note, the pitch is that of the reference note.
         pitch[n] =
-            pitch_volts(out_has_note_ ? out_note_ : settings.reference_note, settings, bend_);
+            pitch_volts(out_has_note_ ? out_note_ + out_voice_.tune
+                                      : static_cast<double>(settings.reference_note),
+                        settings, bend_);
         gate[n] = high ? 1.0 : 0.0;
         velocity[n] = velocity_level(out_velocity_);
         played[n] = out_voice_;

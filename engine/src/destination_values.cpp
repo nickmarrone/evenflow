@@ -197,7 +197,7 @@ bool was_marked(std::vector<bool>& all, std::size_t at)
 
 // What a module of the patch is, for its id, so that it is the same one after an edit.
 enum class Part : std::uint64_t {
-    source, starts, followed, note, control, lane, clips, shape, plain_shape, // modules
+    source, starts, followed, note, control, lane, clips, shape, plain_shape, made, // modules
     gate, velocity, draw, setting, into_voice, travel, counts,   // cables
     offset, range, strength, signal, plain_signal,
 };
@@ -284,6 +284,11 @@ private:
     void add_fields(const LayerSelectorDestination& of) { add_fields(of.stack); }
     void add_fields(const MacroDestination& of) { add_fields(of.macro); }
     void add_fields(const MainVolumeDestination&) {}
+    void add_fields(const NotesJackDestination& of)
+    {
+        add_fields(of.track);
+        add_fields(of.jack);
+    }
 
     std::uint64_t hash_ = 0xcbf29ce484222325U;
 };
@@ -347,9 +352,18 @@ bool DestinationValues::has(const ModulationSource& source) const noexcept
     return find_from(sources_, source, 0) < sources_.size();
 }
 
-DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source)
+DestinationValues::SourceIndex DestinationValues::add_note_value(const NoteValueSource& source,
+                                                                 std::span<const Index> needs,
+                                                                 SourceFeed* feed)
 {
-    return add_source(source);
+    return feed != nullptr ? add_source(source, needs, *feed) : add_source(source);
+}
+
+DestinationValues::NotesIndex
+DestinationValues::add_notes(TrackId track, const std::array<Index, CvNotes::inputs>& jacks)
+{
+    made_.push_back({.track = track, .jacks = jacks});
+    return made_.size() - 1;
 }
 
 void DestinationValues::set_voices(SourceIndex index, const NoteVoices& voices)
@@ -1011,6 +1025,7 @@ void DestinationValues::build_source(Building& building, SourceIndex index)
         std::tie(source.heard, source.starts) =
             building.add<CvTrigger>(Id(Part::source).add(source.id), {});
         source.node = source.heard;
+        building.patch.modules[source.node].stage = source.stage;
         if (source.notes != nullptr) { // each voice has one of its own
             source.node = notes_of(source.notes).first;
             source.output = CvVoiceNote::gate;
@@ -1147,6 +1162,11 @@ void DestinationValues::patch_input(Building& building, const Destination& input
         const bool own = of.notes != nullptr && source.notes == of.notes;
         std::size_t from = own ? source.node + voice : source.heard;
         std::size_t output = own ? source.output : source.heard_output();
+        // What a note brings is there with the note, wherever something may play by it.
+        if (!own && source.followed != nullptr && input.range.volts
+            && std::holds_alternative<NoteValueSource>(source.id)) {
+            output = CvFollowedVoice::at_once;
+        }
         // A Macro is on its travel, which counts as 0 to 10 V.
         double per_volt = source.macro ? cv_unipolar.high : 1.0;
         const std::size_t delay = input.lateness > source.tap_lateness
@@ -1252,7 +1272,8 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     // The modules, each with what it is set to; then the cables between them.
     for (const Source& source : sources_) {
         if (source.notes != nullptr) {
-            (void)notes_of(source.notes);
+            Notes& notes = notes_of(source.notes);
+            notes.fed = notes.fed || source.feed != nullptr;
         }
     }
     for (Notes& notes : notes_) {
@@ -1263,6 +1284,11 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                 Id(Part::note).add(notes.voices->track()).add(voice), {}, voice);
             notes.notes.push_back(note);
             notes.nodes[voice].push_back(node);
+            for (const Source& source : sources_) {
+                if (source.notes == notes.voices && source.feed != nullptr) {
+                    building.patch.modules[node].stage = source.stage;
+                }
+            }
         }
     }
     for (SourceIndex n = 0; n < sources_.size(); ++n) {
@@ -1284,6 +1310,45 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         }
     }
 
+    // The control's value, and what is patched there, into a module's input.
+    const auto patch_setting = [&](Index index, const Source& of, std::size_t voice,
+                                   std::size_t node, std::size_t input) {
+        const Destination& setting = destinations_[index];
+        // An input in volts gets its control's, and not the place on its travel.
+        const double least = setting.range.volts ? setting.range.min : 0.0;
+        const double span = setting.range.volts ? setting.range.max - setting.range.min : 1.0;
+        building.patch.modules[node].settings[input] = least;
+        CvPatch::Cable& cable = building.join(Id(Part::setting).add(setting.id).add(voice),
+                                              control_node(setting, of.notes, voice),
+                                              CvControl::value, node, input);
+        cable.per_volt = span;
+        cable.before = span * travel_of_base(index);
+        if (setting.range.volts) {
+            patch_input(building, setting, of, voice, node, input);
+        }
+    };
+    std::vector<std::size_t> makes_notes;
+    for (Made& made : made_) {
+        made.module = nullptr;
+        const auto patched = [&](CvNotes::Input input) {
+            return destinations_[made.jacks[input]].active();
+        };
+        // Velocity alone makes none.
+        if (!patched(CvNotes::pitch) && !patched(CvNotes::gate)) {
+            continue;
+        }
+        const auto [node, module] = building.add<CvNotes>(
+            Id(Part::made).add(static_cast<std::uint64_t>(made.track)),
+            std::vector<double>(CvNotes::inputs, 0.0), patched(CvNotes::gate),
+            patched(CvNotes::velocity));
+        made.module = module;
+        makes_notes.push_back(node);
+        for (std::size_t input = 0; input < CvNotes::inputs; ++input) {
+            if (destinations_[made.jacks[input]].active()) {
+                patch_setting(made.jacks[input], Source{}, no_voice, node, input);
+            }
+        }
+    }
     for (const Source& source : sources_) {
         // What moves its settings, for each of its voices.
         for (std::size_t n = 0; !source.first && n < source.settings.size(); ++n) {
@@ -1303,20 +1368,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
                     node = source.starts_node;
                     input = is_gate ? CvTrigger::patched : CvTrigger::hard;
                 }
-                CvPatch::Module& module = building.patch.modules[node];
-                // An input in volts gets its control's, and not the place on its travel.
-                const double least = setting.range.volts ? setting.range.min : 0.0;
-                const double span =
-                    setting.range.volts ? setting.range.max - setting.range.min : 1.0;
-                module.settings[input] = least;
-                CvPatch::Cable& cable = building.join(
-                    Id(Part::setting).add(setting.id).add(voice),
-                    control_node(setting, source.notes, voice), CvControl::value, node, input);
-                cable.per_volt = span;
-                cable.before = span * travel_of_base(source.settings[n]);
-                if (setting.range.volts) {
-                    patch_input(building, setting, source, voice, node, input);
-                }
+                patch_setting(source.settings[n], source, voice, node, input);
                 if (is_gate) {
                     patch_velocity(building, source, voice, node);
                 }
@@ -1525,6 +1577,9 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
     for (const auto& [stage, index] : feeds_) {
         stops_.push_back(stage);
     }
+    for (const std::size_t node : makes_notes) { // before the feed that asks for them
+        stops_.push_back(graph_->stage_of(node));
+    }
     std::ranges::sort(stops_);
     stops_.erase(std::ranges::unique(stops_).begin(), stops_.end());
 }
@@ -1670,7 +1725,9 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
                                    / time.ticks_per_frame);
     }
     for (Notes& notes : notes_) {
-        start_voices(notes);
+        if (!notes.fed) {
+            start_voices(notes);
+        }
     }
     for (Source& source : sources_) {
         if (source.given != nullptr && source.feed == nullptr) {
@@ -1692,6 +1749,15 @@ void DestinationValues::run(std::size_t frames, const ModulationTime& time,
         }
     }
     reach(0);
+}
+
+void DestinationValues::hear_voices(const NoteVoices& voices) noexcept EVENFLOW_REALTIME
+{
+    for (Notes& notes : notes_) {
+        if (notes.voices == &voices) {
+            start_voices(notes);
+        }
+    }
 }
 
 void DestinationValues::start_voices(Notes& notes) noexcept EVENFLOW_REALTIME
@@ -1795,9 +1861,13 @@ void DestinationValues::reach_stage(std::size_t stage) noexcept EVENFLOW_REALTIM
             source.follower->hear(std::exchange(source.sound_left, nullptr),
                                   std::exchange(source.sound_right, nullptr), frames_);
         } else {
+            feeding_ = true;
             source.feed->feed();
-            source.given->give(std::exchange(source.next_output, nullptr), frames_,
-                               graph_->now());
+            feeding_ = false;
+            if (source.given != nullptr) {
+                source.given->give(std::exchange(source.next_output, nullptr), frames_,
+                                   graph_->now());
+            }
         }
     }
     graph_->reach(stage);

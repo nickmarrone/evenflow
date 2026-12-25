@@ -1101,7 +1101,7 @@ private:
             switch (event.kind) {
             case PluginEvent::Kind::note_on:
                 add_note(true, offset, event.note_id, event.channel, event.key,
-                         static_cast<float>(event.value), event.port);
+                         static_cast<float>(event.value), event.port, event.tune);
                 break;
             case PluginEvent::Kind::note_off:
             case PluginEvent::Kind::note_choke:
@@ -1132,7 +1132,8 @@ private:
     }
 
     void add_note(bool on, int32 offset, std::int32_t note_id, std::int16_t channel,
-                  std::int16_t key, float velocity, std::int16_t port) noexcept
+                  std::int16_t key, float velocity, std::int16_t port,
+                  double tune = 0.0) noexcept
     {
         if (key < 0 || key > 127) {
             return;
@@ -1151,6 +1152,7 @@ private:
             event.noteOn.pitch = pitch;
             event.noteOn.velocity = velocity;
             event.noteOn.noteId = note_id;
+            event.noteOn.tuning = static_cast<float>(100.0 * tune); // in cents
         } else {
             event.type = vst::Event::kNoteOffEvent;
             event.noteOff = {};
