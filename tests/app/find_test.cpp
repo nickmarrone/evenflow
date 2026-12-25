@@ -160,3 +160,44 @@ TEST_CASE("Modulators are found by their name or their tag, wherever they are", 
     project.set_modulator(named);
     CHECK(find_in(project, "envel").empty());
 }
+
+TEST_CASE("Takes are found, and Outboards by the tracks that hear them", "[app][UI-155]")
+{
+    const evenflow::test::TempFolder folder;
+    engine::Project project{folder.path()};
+    const auto voice = project.add_audio_track("Voice");
+    const auto synth = project.add_audio_track("Synth");
+    const auto bass = project.add_midi_track("Bass");
+    const auto file = folder.write(
+        "Verse.wav", evenflow::test::float_wav_file(48'000, {std::vector<float>(48'000, 0.1F)}));
+    engine::TimelineClip take = project.read_audio_clip(file, false, engine::MediaStorage::copy);
+    take.clip->name = "Verse again";
+    take.position = 8 * engine::ticks_per_quarter_note;
+    const engine::ClipId id = project.add_takes(voice, {take}).front();
+    const auto takes = find_in(project, "again");
+    REQUIRE(takes.size() == 1);
+    CHECK(takes[0].kind == Found::Kind::take);
+    CHECK(takes[0].what == "Take");
+    CHECK(takes[0].where == "Voice, bar 3");
+    CHECK(takes[0].clip == id);
+    CHECK(takes[0].position == take.position);
+
+    project.set_hardware_input(synth, "Rack left");
+    engine::EffectDevice gear = engine::EffectDevice::of(engine::EffectKind::hardware_effect);
+    gear.cables.output = "To rack";
+    project.add_device(engine::main_track, gear);
+    const std::vector<engine::Outboard> outboards{{.name = "Desk", .inputs = {0}},
+                                                  {.name = "Rack", .outputs = {4}, .inputs = {2}}};
+    const std::vector<engine::HardwareInput> inputs{{.name = "Rack left", .left = 2, .right = {}}};
+    const std::vector<engine::HardwareOutput> outputs{{.name = "To rack", .left = 4, .right = {}}};
+    const auto racks = find_in(project, "rack",
+                               {.outboards = outboards, .inputs = inputs, .outputs = outputs});
+    REQUIRE(racks.size() == 2);
+    CHECK(racks[0].kind == Found::Kind::outboard);
+    CHECK(racks[0].what == "Outboard");
+    CHECK(racks[0].where == "Synth");
+    CHECK(racks[0].track == synth);
+    CHECK(racks[1].where == "Main");
+    CHECK(find_in(project, "desk", {.outboards = outboards, .inputs = inputs}).empty());
+    CHECK(project.track(bass).audio_input.hardware.empty());
+}

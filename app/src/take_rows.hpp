@@ -68,6 +68,7 @@ public:
     void repaint_strips();
     // Whether the keys are in one of the rows.
     [[nodiscard]] bool has_focus() const;
+    void focus_on(engine::TrackId track, std::size_t row);
 
 private:
     class Head;
@@ -76,7 +77,6 @@ private:
 
     [[nodiscard]] int height() const;
     [[nodiscard]] std::vector<std::pair<engine::TrackId, std::size_t>> open_rows() const;
-    void focus_on(engine::TrackId track, std::size_t row);
     void open_menu(engine::TrackId track, std::size_t row, juce::Component& at,
                    std::optional<juce::Rectangle<int>> beside);
 

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/hardware_outputs.hpp>
+#include <evenflow/engine/outboard.hpp>
 #include <evenflow/engine/project.hpp>
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,7 +17,7 @@ namespace evenflow::app {
 
 // Something in the Project whose name holds what was typed (UI-77).
 struct Found {
-    enum class Kind { track, scene, clip, device, source };
+    enum class Kind { track, scene, clip, take, device, source, outboard };
     Kind kind = Kind::track;
     std::string name;
     std::string what;  // "Audio Track", "Clip", "Device", "Source L1"...
@@ -24,17 +28,27 @@ struct Found {
     engine::SceneId scene{};
     engine::DeviceId device{};
     engine::ModulatorId modulator{};
-    // Of a clip on the Timeline: where it starts.
+    // Of a clip on the Timeline, or a take: where it starts.
     std::optional<engine::Tick> position{};
     friend bool operator==(const Found&, const Found&) = default;
+};
+
+// What the device has, of which a Project knows the names only: for the Outboards.
+struct FindHardware {
+    std::span<const engine::Outboard> outboards{};
+    std::span<const engine::HardwareInput> inputs{};
+    std::span<const engine::HardwareOutput> outputs{};
+    std::span<const engine::CvOutput> cv_outputs{};
 };
 
 // Tracks, Groups, Returns and Main, Scenes, clips, and Devices and Modulators, those in
 // Stacks too, whose name holds `text`, without regard to case. A Modulator is also found by
 // its tag, such as L1, and one with an automatic name by its kind, such as "envelope". Those whose name begins with it come first,
 // then those with a word that does; otherwise in the order of the kinds above, each as it
-// stands in the Project. Nothing for no text.
-[[nodiscard]] std::vector<Found> find_in(const engine::Project& project, std::string_view text);
+// stands in the Project. An Outboard is found once for each track that hears it, by its input or
+// by a Device (UI-155). Nothing for no text.
+[[nodiscard]] std::vector<Found> find_in(const engine::Project& project, std::string_view text,
+                                         const FindHardware& hardware = {});
 
 // What a Device is called: by its kind, or as its plugin or its Stack is.
 [[nodiscard]] std::string device_name(const engine::Device& device);

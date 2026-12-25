@@ -126,6 +126,9 @@ void RecordModel::set_punches(bool on)
 
 void RecordModel::set_adds_notes(bool adds)
 {
+    if (editor_.holds_back()) {
+        return;
+    }
     engine::RecordSettings settings = editor_.project().record_settings();
     settings.adds_notes = adds;
     change(settings);

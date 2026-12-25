@@ -121,6 +121,10 @@ std::string InputModel::click(engine::TrackId id, bool only)
                    + track->name + " takes.";
         }
     }
+    // What was armed before stays so, and can be let go (UI-154).
+    if (!armed && editor_.holds_back()) {
+        return {};
+    }
     if (only) {
         disarm_all();
     }

@@ -204,9 +204,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
 | UI-151 | `ui/tuner_window_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-152 | `ui/settings_window_test.cpp` |
-| UI-153 | Not built yet: #511 |
-| UI-154 | Not built yet: #511 |
-| UI-155 | Not built yet: #511 |
+| UI-153 | `ui/take_rows_test.cpp`; `app/slot_recording_test.cpp` |
+| UI-154 | `app/takes_model_test.cpp`; `app/kept_model_test.cpp`; `app/slot_recording_test.cpp` |
+| UI-155 | `app/find_test.cpp`; `ui/take_rows_test.cpp`; `ui/patch_view_test.cpp` |
 | UI-156 | Not built yet: #512 |
 | UI-157 | Not built yet: #512 |
 

@@ -105,6 +105,8 @@ public:
     void reveal(std::size_t track);
     // Selects the clip, brings its start into sight and the keys to it.
     void go_to(engine::ClipId clip);
+    // Opens the take rows of its track and selects it there (UI-155).
+    void go_to_take(engine::TrackId track, engine::ClipId take, engine::Tick position);
     // The same for an open Lane, which the keys go to.
     void reveal_lane(const engine::ModulationDestination& destination);
     // The positions of the tracks whose rows are in sight, the first and the last.

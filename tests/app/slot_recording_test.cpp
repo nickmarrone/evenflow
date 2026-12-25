@@ -469,7 +469,7 @@ TEST_CASE("Notes recorded into a Slot are heard in its next pass, and are its cl
     CHECK(std::ranges::count_if(heard, [](double at) { return std::abs(at - 5.0) < 0.02; }) == 1);
 }
 
-TEST_CASE("The Grid says what a Slot records, and keeps its place", "[app][GRID-72][GRID-78][UI-144]")
+TEST_CASE("The Grid says what a Slot records, and keeps its place", "[app][GRID-72][GRID-78][UI-144][UI-153]")
 {
     using Record = GridModel::SlotView::Record;
     Bench bench;
@@ -495,6 +495,9 @@ TEST_CASE("The Grid says what a Slot records, and keeps its place", "[app][GRID-
     REQUIRE(grid.next_change().has_value());
     CHECK(grid.next_change()->what == "records");
     CHECK(grid.next_change()->track == track);
+    REQUIRE(grid.waiting_action(track).has_value());
+    CHECK(grid.waiting_action(track)->coming == "records");
+    CHECK(grid.waiting_action(track)->left == "0.2.0");
     bench.run(6 * second);
     const GridModel::SlotView now = grid.slot(track, 0);
     CHECK(now.record == Record::records);
@@ -505,6 +508,9 @@ TEST_CASE("The Grid says what a Slot records, and keeps its place", "[app][GRID-
     REQUIRE(grid.next_change().has_value());
     CHECK(grid.next_change()->what == "plays");
     CHECK(grid.next_change()->left == "5.2.0");
+    REQUIRE(grid.waiting_action(track).has_value());
+    CHECK(grid.waiting_action(track)->coming == "plays");
+    CHECK(grid.waiting_action(track)->left == "5.2.0");
     CHECK(bench.session->inputs().view(voice).arm == InputModel::Arm::records);
 
     // Nothing takes its place, and it cannot go.
@@ -531,7 +537,7 @@ TEST_CASE("The Grid says what a Slot records, and keeps its place", "[app][GRID-
     CHECK(audio_in(bench, voice, 0).region_end_tick() == 3 * bar);
 }
 
-TEST_CASE("With Lock on, an armed track still records into its empty Slots", "[app][GRID-72]")
+TEST_CASE("With Lock on, an armed track still records into its empty Slots", "[app][GRID-72][UI-154]")
 {
     Bench bench;
     const TrackId voice = bench.armed("Voice", "Mic");

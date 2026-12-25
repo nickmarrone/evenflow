@@ -194,3 +194,16 @@ TEST_CASE("Cables reach the heads of rows and lanes in the Timeline", "[ui][UI-1
     app.wait_value({"jack:Bass: Mute"}, "C1");
     app.wait_for({"cable:C1 to Bass: Mute"});
 }
+
+TEST_CASE("Patch view has jacks at the settings of Hardware Devices", "[ui][UI-155]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Hardware Effect"});
+    app.wait_for({"Chain", "component:Effect 1"});
+    app.click({"Transport", "Patch view"});
+    for (const char* const setting : {"Send", "Return", "Mix"}) {
+        app.wait_for({"jack:Audio 1: " + std::string(setting) + " (Hardware Effect)"});
+    }
+}

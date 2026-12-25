@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/find.hpp>
 #include <evenflow/app/grid_model.hpp>
 #include <evenflow/app/mixer_model.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -27,6 +28,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace evenflow::app {
@@ -66,6 +68,15 @@ public:
     ProjectSession& operator=(ProjectSession&&) = delete;
 
     [[nodiscard]] engine::Project& project() noexcept { return *project_; }
+    // What has that text in its name, the Outboards of the device too (UI-77, UI-155).
+    [[nodiscard]] std::vector<Found> find(std::string_view text) const
+    {
+        return find_in(*project_, text,
+                       {.outboards = engine_.outboards(),
+                        .inputs = engine_.hardware_inputs(),
+                        .outputs = engine_.hardware_outputs(),
+                        .cv_outputs = engine_.cv_outputs()});
+    }
     [[nodiscard]] GridModel& grid() noexcept { return *grid_; }
     [[nodiscard]] MixerModel& mixer() noexcept { return *mixer_; }
     // The Project's undo history. Replaced, as the models are, with the Project.

@@ -349,6 +349,32 @@ struct Start {
 
 } // namespace
 
+namespace {
+
+// What comes of a recording into a Slot, and when: it begins, or it has the length that was set
+// (UI-101, UI-153).
+std::optional<std::pair<engine::Tick, std::string>>
+change_of(const std::optional<SlotRecorder::Now>& records)
+{
+    if (!records) {
+        return std::nullopt;
+    }
+    if (records->state == SlotRecorder::State::waits) {
+        return records->left ? std::optional(std::pair(*records->left, std::string("records")))
+                             : std::nullopt;
+    }
+    const std::string then = records->then_stops ? "Stop" : "plays";
+    if (records->left) {
+        return std::pair(*records->left, then);
+    }
+    if (records->wanted > 0) {
+        return std::pair(records->wanted - records->length, then);
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 std::optional<GridModel::WaitingAction> GridModel::waiting_action(std::size_t track) const
 {
     if (track >= project_.tracks().size()) {
@@ -356,6 +382,13 @@ std::optional<GridModel::WaitingAction> GridModel::waiting_action(std::size_t tr
     }
     const engine::Track& column = project_.tracks()[track];
     const engine::TrackPlayback playback = engine_.playback(column.id);
+    if (slots_ != nullptr) {
+        if (const auto change = change_of(slots_->on(column.id))) {
+            return WaitingAction{
+                time_left(change->first, engine_.transport().state().meter.signature),
+                change->second};
+        }
+    }
     const auto scene = position_of(column, playback.clip);
     const auto outcome = scene ? engine::next_outcome(project_, column, *scene) : std::nullopt;
     if (!outcome || !playback.next_left) {
@@ -410,16 +443,9 @@ std::optional<GridModel::NextChange> GridModel::next_change() const
             left = playback.next_left;
             what = "Next Action";
         }
-        if (records && records->state == SlotRecorder::State::waits && records->left) {
-            what = "records";
-        } else if (records && records->state == SlotRecorder::State::records) {
-            if (records->wanted > 0 && (!left || *left > records->wanted - records->length)) {
-                left = records->wanted - records->length;
-                what.clear();
-            }
-            if (left && (what.empty() || records->left)) {
-                what = records->then_stops ? "Stop" : "plays";
-            }
+        if (const auto change = change_of(records); change && (!left || *left >= change->first)) {
+            left = change->first;
+            what = change->second;
         }
         if (playback.back_left) {
             left = playback.back_left;

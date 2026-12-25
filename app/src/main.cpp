@@ -278,7 +278,7 @@ public:
             }
         };
         find_.on_search = [this](const std::string& text) {
-            return find_in(session_.project(), text);
+            return session_.find(text);
         };
         find_.on_go = [this](const Found& to) { go_to(to); };
         find_.on_resize = [this] { place_find(); };
@@ -989,7 +989,15 @@ public:
             fill_or_restore(); // the Grid is out of sight
         }
         switch (to.kind) {
-        case Found::Kind::track: grid_.go_to(to.track); break;
+        case Found::Kind::track:
+        case Found::Kind::outboard: grid_.go_to(to.track); break;
+        case Found::Kind::take:
+            if (!choices_.timeline) {
+                show_timeline(true);
+            }
+            grid_.go_to(to.track);
+            timeline_.go_to_take(to.track, to.clip, to.position.value_or(0));
+            break;
         case Found::Kind::scene: grid_.go_to(to.scene); break;
         case Found::Kind::clip:
             if (to.position) {
