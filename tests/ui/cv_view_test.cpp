@@ -342,6 +342,9 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
     app.click({"button:GSQ 1 menu"});
     app.pick({"Remove Last Row"});
     app.wait_gone(step(2, 1));
+    app.click({"button:GSQ 1 menu"});
+    app.pick({"Add Row"});
+    app.wait_for(step(2, 1));
 }
 
 TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds",

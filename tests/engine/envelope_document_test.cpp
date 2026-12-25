@@ -230,6 +230,6 @@ TEST_CASE("A document with a broken envelope is refused", "[engine][ENV-2][PRJ-2
     refused(R"("attack_s": 0.005)", R"("attack_s": -1)");
     refused(R"("sustain": 0.7)", R"("sustain": 1.5)");
     refused(R"("decay_curve": 0.5)", R"("decay_curve": 2)");
-    refused(R"("mode": "held")", R"("mode": "sometimes")");
+    refused(R"("mode": "adsr")", R"("mode": "sometimes")");
     refused(R"("kind": "note_gate")", R"("kind": "moon")");
 }

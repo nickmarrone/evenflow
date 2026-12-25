@@ -818,7 +818,7 @@ void CvStrip::paint(juce::Graphics& g)
         g.fillRect(list.x, list.y, 1, list.height);
         g.setFont(parts::font());
         g.setColour(parts::to_juce(look::muted));
-        g.drawText(goes_to_.rows() > 0 ? "Goes to" : "Goes to no control and no CV input yet",
+        g.drawText(goes_to_.rows() > 0 ? "Goes to" : "Goes to no control and no module yet",
                    list.x + 10, list.y, list.width - 10, 18, juce::Justification::centredLeft,
                    true);
     }

@@ -16,7 +16,7 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Transport`, `Left panel`, `Grid`, `Mixer`, `Lower area`, `Status bar`, `Problem list` | The window has its parts where the spec says |
-| `Chain`, `CV`, `Clip`, `Scene` | The lower area shows what is selected |
+| `Chain`, `CV` (`CV modules`), `Clip`, `Scene` | The lower area shows what is selected |
 | `Automation`, in the list of what moves a control; `Show Automation` | The list of what moves a control leads to its lane; Show Automation opens the lane of a control, whose sign leads there |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
@@ -314,19 +314,27 @@ says "None:" and why.
 | In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
 
-## The CV modules (`cv_view`, `cv_strip`, `cv_jack`)
+## The CV tab: its strips and jacks (`cv_view`)
 
 | Control | Test |
 | --- | --- |
-| `+ CV module` with every kind | Random notes are patched with cables, from Noise to the track |
+| `+ CV module` with every kind; `Clip Modulation` is greyed out there, as it is added in a clip | Random notes are patched with cables, from Noise to the track |
 | The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
 | The jacks with the keys: `Patch To` and `Patch From` with the modules, `To <jack>` and `From <jack>` with `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Invert`, `Carry Notes`, `Carry CV`, `Show in Scope`, `Go to <module>`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
 | `Goes To` in the menu of a strip, with `<destination> strength`, `<destination> by octaves`, `Invert <destination>` and `Remove <destination>` | Where a module goes folds out of its strip |
-| `Range` in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
+| `Range` (`Range <range>`) in the menu of an output, with `Usual` and the others | Every kind of module has a strip with its jacks, and a range for its outputs |
 | `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
 | `Open <module>`, `Fold <module>`, `Go to <module>` beside the tabs, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
-| `CV of the track`, `CV of the Project` | The CV of the Project is patched into that of a track |
+| `CV of the track`, `CV of the Project` (`Project`) | The CV of the Project is patched into that of a track |
 | `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
+| `Scope` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Add <part>`, `Remove Last <part>` in the menu of a module | Rows of gates are drawn |
+
+## Where a module goes (`mapping_list`)
+
+| Control | Test |
+| --- | --- |
+| `<destination> strength`, `<destination> by octaves` (`1 V/oct`), `Invert <destination>` (`Invert`), `Remove <destination>` | Where a module goes folds out of its strip |
 
 ## The CV modules that are drawn on (`cv_editors`)
 
@@ -342,7 +350,7 @@ says "None:" and why.
 | --- | --- |
 | `Scope` in the CV tab, `Close the Scope`; a jack dragged into it, and `Show in Scope` in the menu of a jack or a cable | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Scope time`, `Scope volts`, `Scope starts`, and the mark of the start voltage | The Scope shows an LFO and a gate, and reads a voltage while it holds |
-| `Hold the Scope`, and the pointer over the picture | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Hold the Scope` (`Hold`), and the pointer over the `Scope picture`, which gives the `Scope reading` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Trace <number>` with `Follow What Is Selected`, `Hardware CV Out`, `Read as Notes`, `Remove Trace` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 
 ## The lower area in Perform (`perform_view`)
@@ -540,7 +548,7 @@ says "None:" and why.
 | `Waveform` (`Sine`, `Triangle` and the others) | An LFO's settings are set from its row and its panel |
 | `Steps` (a stroke draws, a click picks), `Step <number>` | Step sequencers are added, drawn and set from their panel |
 | `Output` | A Modulator is named, coloured, switched off, duplicated and moved |
-| `Envelope` | None: only a picture |
+| `Envelope`, `LFO` | None: only a picture |
 
 ## The tags of the modules (`source_tags`)
 

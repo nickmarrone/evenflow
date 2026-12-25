@@ -47,7 +47,11 @@ inline void show_source(AppWindow& app)
         app.click({"Show the CV"});
     }
     app.wait_until("the CV tab shows", [&app] {
-        return app.shows({"component:CV"}) || app.shows({"component:CV modules"});
+        if (app.shows({"component:CV"}) || app.shows({"component:CV modules"})) {
+            return true;
+        }
+        app.click({"Show the CV"}); // the tab went to a track that was clicked just before
+        return false;
     });
 }
 inline void show_modules(AppWindow& app)
