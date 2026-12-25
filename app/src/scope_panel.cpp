@@ -606,12 +606,21 @@ void ScopePanel::refresh()
         rows_[trace]->show(labels_[trace], now ? utf8(value_of(trace, *now)) : juce::String("..."),
                            settings.follows == trace,
                            offered_ && trace == free.value_or(engine::scope_traces - 1));
-        starts.add("Starts: "
-                   + (labels_[trace] ? utf8(labels_[trace]->tag)
-                                     : "trace " + juce::String(trace + 1)));
         if (!labels_[trace]) {
             barred.push_back(static_cast<int>(trace) + 2);
         }
+    }
+    for (std::size_t trace = 0; trace < engine::scope_traces; ++trace) {
+        const juce::String number = "trace " + juce::String(trace + 1);
+        const auto& label = labels_[trace];
+        const auto has_its_tag = [&label](const auto& other) {
+            return other && other->tag == label->tag;
+        };
+        starts.add("Starts: "
+                   + (!label ? number
+                      : std::ranges::count_if(labels_, has_its_tag) > 1
+                          ? utf8(label->tag) + ", " + number
+                          : utf8(label->tag)));
     }
     (void)starts_.offer(starts, settings.trigger ? static_cast<int>(settings.trigger->trace) + 2 : 1,
                         barred);

@@ -373,7 +373,7 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
 
     app.choose({"Scope time"}, "2 s");
     app.wait_value({"Scope time"}, "2 s");
-    app.choose({"Scope starts"}, "Starts: L1");
+    app.choose({"Scope starts"}, "Starts: L1, trace 1");
     app.wait_value({"start:Start voltage"}, "1.0 V");
     app.drag({"start:Start voltage"}, 0, -30);
     app.wait_until({"start:Start voltage"}, "is higher",
@@ -492,9 +492,9 @@ TEST_CASE("Where a module goes folds out of its strip", "[ui][TOOL-41][TOOL-45]"
     app.click({"button:NOI 1 menu"});
     app.pick({"Goes To"});
     app.set({"Audio 1: Mute strength"}, "40");
-    app.wait_value({"Audio 1: Mute strength"}, "40%");
+    app.wait_value({"Audio 1: Mute strength"}, "40.0%");
     app.click({"Invert Audio 1: Mute"});
-    app.wait_value({"Audio 1: Mute strength"}, "-40%");
+    app.wait_value({"Audio 1: Mute strength"}, "-40.0%");
     app.keep_picture("cv-goes-to");
     app.click({"Remove Audio 1: Mute"});
     app.wait_gone({"Audio 1: Mute strength"});

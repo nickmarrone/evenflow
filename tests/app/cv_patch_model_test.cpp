@@ -104,14 +104,14 @@ TEST_CASE("Random notes are patched from module to module, and out to the track"
 
     view = rig.view();
     REQUIRE(view.cables.size() == 4);
-    REQUIRE(view.driven.size() == 2);
+    REQUIRE(view.driven.size() == 5); // with Pitch in, Gate in and Velocity in
     CHECK(view.cables[0].from == CvPatchModel::End{noise, 0});
     CHECK(view.cables[0].to.card == hold);
     CHECK(view.driven[0].name == "Notes in");
     CHECK(view.driven[0].group == "Keys");
     CHECK(view.driven[0].signal == Signal::notes);
     CHECK(view.driven[0].tags == std::vector{view.card(quantizer)->tag});
-    CHECK(view.driven[1].name == "Volume");
+    CHECK(view.driven[4].name == "Volume");
     CHECK_FALSE(view.cables[3].to.card);
     CHECK(view.cables[3].to.jack == 0);
 

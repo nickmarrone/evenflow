@@ -46,6 +46,8 @@ public:
     void show_voltages();
     [[nodiscard]] ModuleContent content() const;
     void lay_out(const ModulePlan& plan);
+    // Not while it has parts that have no place yet.
+    [[nodiscard]] bool laid_out() const noexcept { return laid_out_; }
     [[nodiscard]] const std::vector<std::unique_ptr<CvJack>>& jacks() const noexcept
     {
         return jacks_;
@@ -127,6 +129,7 @@ private:
     std::vector<Cell> cells_;
     std::vector<ChoiceRow> choices_;
     std::vector<juce::String> now_; // under each output
+    bool laid_out_ = false;
     std::vector<std::unique_ptr<NameField>> names_; // of the channels of Keyframes
     std::vector<std::unique_ptr<juce::TextButton>> head_; // of the picture
     std::size_t fixed_jacks_ = 0; // those before the jacks of the settings

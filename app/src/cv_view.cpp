@@ -522,8 +522,7 @@ void CvView::lay_out_rack()
             CvStrip& shown = *strips_[place++];
             const juce::Rectangle<int> area(strip.area.x, strip.area.y, strip.area.width,
                                             strip.area.height);
-            if (shown.getBounds() != area || shown.getProperties()["laid"].isVoid()) {
-                shown.getProperties().set("laid", true);
+            if (shown.getBounds() != area || !shown.laid_out()) {
                 shown.setBounds(area);
                 shown.lay_out(strip.plan);
             }

@@ -71,6 +71,7 @@ public:
             keys_[key]->setToggleState(quantizer->chosen[note_of(key)],
                                        juce::dontSendNotification);
             keys_[key]->setEnabled(!quantizer->equal_steps);
+            keys_[key]->light_as(card.on ? look::source_colour(card.kind) : look::muted);
         }
     }
     void show_voltages() override
@@ -120,6 +121,13 @@ private:
                 repaint();
             }
         }
+        void light_as(look::Colour lit)
+        {
+            if (lit != lit_) {
+                lit_ = lit;
+                repaint();
+            }
+        }
         void paintButton(juce::Graphics& g, bool over, bool) override
         {
             const auto area = getLocalBounds().toFloat();
@@ -127,7 +135,7 @@ private:
             g.fillRect(area);
             const auto key = area.reduced(1.0F);
             g.setColour(parts::to_juce(sounding_          ? look::live
-                                       : getToggleState() ? look::source_colour(look::Source::lfo)
+                                       : getToggleState() ? lit_
                                        : black_           ? look::well
                                                           : look::field));
             g.fillRoundedRectangle(key, 2.0F);
@@ -143,6 +151,7 @@ private:
     private:
         bool black_ = false;
         bool sounding_ = false;
+        look::Colour lit_ = look::muted;
     };
     static bool is_black(std::size_t key)
     {
@@ -331,8 +340,13 @@ CvStrip::CvStrip(ModulationModel& modulation, CvPatchModel& patch, ModulationMod
         }
     }
     for (const CvPatchModel::Output& output : card.outputs) {
+        // One with the name of an input is told from it, for who hears the names.
+        const bool twice =
+            std::ranges::find(card.inputs, output.name, &CvPatchModel::Input::name)
+            != card.inputs.end();
         outputs_.push_back(&add_jack(
             output, output.name.empty() ? (mixer ? std::string("Mix") : std::string("Out"))
+                    : twice             ? output.name + " out"
                                         : output.name));
     }
     now_.resize(card.outputs.size());
@@ -484,6 +498,7 @@ void CvStrip::show_names()
     const auto* const keyframes =
         module != nullptr && !folded_ ? std::get_if<engine::Keyframes>(&module->kind) : nullptr;
     const std::size_t count = keyframes != nullptr ? keyframes->channels.size() : 0;
+    laid_out_ = laid_out_ && names_.size() == count;
     names_.resize(count);
     for (std::size_t n = 0; n < count; ++n) {
         auto& name = names_[n];
@@ -566,6 +581,7 @@ void CvStrip::show(const CvPatchModel::Card& card, bool selected)
         cells_.clear();
         jacks_.resize(fixed_jacks_);
         make_settings();
+        laid_out_ = false;
         for (std::size_t n = fixed_jacks_; n < jacks_.size() && on_new_jack; ++n) {
             on_new_jack(*jacks_[n]);
         }
@@ -687,6 +703,7 @@ ModuleContent CvStrip::content() const
 
 void CvStrip::lay_out(const ModulePlan& plan)
 {
+    laid_out_ = true;
     plan_ = plan;
     const auto put = [](CvJack& jack, const JackPoint& at) {
         jack.setBounds(juce::Rectangle<int>(CvJack::size, CvJack::size).withCentre({at.x, at.y}));
