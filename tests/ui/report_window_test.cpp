@@ -5,6 +5,7 @@
 
 #include "app_window.hpp"
 #include "steps.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/app/crash_report.hpp>
 
@@ -23,6 +24,7 @@
 namespace {
 
 using namespace evenflow::test::ui;
+using evenflow::test::read_text;
 namespace fs = std::filesystem;
 using Catch::Matchers::ContainsSubstring;
 
@@ -32,12 +34,6 @@ const Path names = {"window:Report", "toggle:Include the names of folders, files
 const Path doing = {"window:Report", "editor:What were you doing?"};
 const Path broken = {"window:Report", "editor:What is broken?"};
 const Path save = {"window:Report", "button:Save report..."};
-
-std::string contents(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), {}};
-}
 
 // A signal no thread asked for, on the thread that has the window.
 void crash_and_restart(AppWindow& app)
@@ -84,7 +80,7 @@ TEST_CASE("The report of a crash is offered at the next start and saved", "[ui][
     app.click(save);
     app.answer_chooser("Save the report", file);
     app.wait_gone(window);
-    CHECK(contents(file) == evenflow::app::with_answers("Moving a clip\nto Bass", "No sound", shown));
+    CHECK(read_text(file) == evenflow::app::with_answers("Moving a clip\nto Bass", "No sound", shown));
 
     // Dealt with: not offered again.
     app.crash_and_restart();
@@ -127,5 +123,5 @@ TEST_CASE("A report is exported without a crash", "[ui][UI-40]")
     app.click(save);
     app.answer_chooser("Save the report", file);
     app.wait_gone(window);
-    CHECK(contents(file) == evenflow::app::with_answers("", "", with_names));
+    CHECK(read_text(file) == evenflow::app::with_answers("", "", with_names));
 }

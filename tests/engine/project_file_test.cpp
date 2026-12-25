@@ -7,6 +7,7 @@
 #include "../../engine/src/json.hpp" // a test migration edits the parsed document
 #include "finish_tasks.hpp"
 #include "wav_writer.hpp"
+#include "../support/text_file.hpp"
 
 #include <evenflow/engine/launch_quantization.hpp>
 #include <evenflow/engine/midi_note.hpp>
@@ -76,18 +77,13 @@ using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::read_file;
 using evenflow::test::TempFolder;
+using evenflow::test::read_text;
 using Catch::Matchers::ContainsSubstring;
 namespace fs = std::filesystem;
 
 namespace {
 
 constexpr double minus_infinity = -std::numeric_limits<double>::infinity();
-
-std::string text_of(const fs::path& file)
-{
-    const Bytes bytes = read_file(file);
-    return {bytes.begin(), bytes.end()};
-}
 
 fs::path document_in(const fs::path& folder)
 {
@@ -1088,7 +1084,7 @@ TEST_CASE("Saving makes the Project folder: the document, media, state and autos
     CHECK(fs::is_directory(folder / "media"));
     CHECK(fs::is_directory(folder / "state"));
     CHECK(fs::is_directory(folder / "autosave"));
-    CHECK(text_of(document_in(folder)) == project_document(project));
+    CHECK(read_text(document_in(folder)) == project_document(project));
     // Nothing is left under a temporary name.
     std::size_t entries = 0;
     for ([[maybe_unused]] const auto& entry : fs::directory_iterator(folder)) {
@@ -1117,7 +1113,7 @@ TEST_CASE("The document uses \\n line endings and ends with one", "[engine][PRJ-
 {
     FullProject full;
     save_project(full.project);
-    const std::string text = text_of(document_in(full.folder.path()));
+    const std::string text = read_text(document_in(full.folder.path()));
     CHECK(text.find('\r') == std::string::npos);
     REQUIRE_FALSE(text.empty());
     CHECK(text.back() == '\n');
@@ -1209,7 +1205,7 @@ TEST_CASE("Names keep quotes, control characters and any Unicode", "[engine][PRJ
     project.set_clip_name(project.clip_at(track, 1), name);
     save_project(project);
 
-    const std::string text = text_of(document_in(folder.path()));
+    const std::string text = read_text(document_in(folder.path()));
     // Every line holds one value: escaped newlines never split one.
     CHECK(text.find("\\n") != std::string::npos);
     CHECK(text.find("\\u0001") != std::string::npos);
@@ -1475,7 +1471,7 @@ TEST_CASE("Save As makes a new Project folder holding the document and its media
     save_project_as(full.project, target);
 
     CHECK(full.project.folder() == target);
-    CHECK(text_of(document_in(target)) == before);
+    CHECK(read_text(document_in(target)) == before);
     CHECK(fs::is_regular_file(target / "media" / "kick.wav"));
     CHECK(fs::is_regular_file(target / "media" / "pad.wav"));
     CHECK(read_file(target / "media" / "kick.wav") ==
@@ -1589,7 +1585,7 @@ TEST_CASE("A MIDI clip is saved and reopened without any .mid file in the Projec
         CHECK(entry.path().extension() != ".mid");
         CHECK(entry.path().extension() != ".midi");
     }
-    CHECK_THAT(text_of(document_in(folder.path())), !ContainsSubstring(".mid"));
+    CHECK_THAT(read_text(document_in(folder.path())), !ContainsSubstring(".mid"));
 }
 
 TEST_CASE("A document with a broken MIDI clip or MIDI output is refused, saying where",
@@ -1701,7 +1697,7 @@ TEST_CASE("A save killed at any point leaves a Project that opens",
     FullProject full;
     save_project(full.project);
     const fs::path folder = full.folder.path();
-    const std::string old_document = text_of(document_in(folder));
+    const std::string old_document = read_text(document_in(folder));
     full.project.rename_scene(0, "Verse, renamed so the document changes length");
     (void)full.project.add_audio_track("One more");
     const std::string new_document = project_document(full.project);
@@ -1715,7 +1711,7 @@ TEST_CASE("A save killed at any point leaves a Project that opens",
         const std::string found = project_document(opened);
         CHECK((found == old_document || found == new_document));
     });
-    CHECK(text_of(document_in(folder)) == new_document);
+    CHECK(read_text(document_in(folder)) == new_document);
     // The new document reached the disk before it replaced the old one, and
     // the folder after.
     CHECK(steps == std::vector<DurableStep>{DurableStep::temporary_written,
@@ -1736,10 +1732,10 @@ TEST_CASE("A first save killed at any point leaves no document or a whole one",
     save_project(project, [&](DurableStep step, const fs::path& path) {
         steps.emplace_back(step, path);
         if (fs::exists(document_in(folder))) {
-            CHECK(text_of(document_in(folder)) == document);
+            CHECK(read_text(document_in(folder)) == document);
         }
     });
-    CHECK(text_of(document_in(folder)) == document);
+    CHECK(read_text(document_in(folder)) == document);
     // The new folder is flushed into its parent before anything goes in it.
     REQUIRE(steps.size() >= 2);
     CHECK(steps[0] == std::pair{DurableStep::folder_made, folder});
@@ -1761,7 +1757,7 @@ TEST_CASE("A temporary document left by a crash is ignored by Open and replaced 
 
     full.project.rename_scene(0, "Changed");
     save_project(full.project);
-    CHECK(text_of(document_in(folder)) == project_document(full.project));
+    CHECK(read_text(document_in(folder)) == project_document(full.project));
     CHECK_FALSE(fs::exists(leftover));
 }
 
@@ -1772,7 +1768,7 @@ TEST_CASE("Save As killed at any point leaves the old Project, and the new one w
     FullProject full;
     save_project(full.project);
     const fs::path old_folder = full.folder.path();
-    const std::string old_document = text_of(document_in(old_folder));
+    const std::string old_document = read_text(document_in(old_folder));
     TempFolder parent;
     const fs::path target = parent.path() / "Copy";
     const Project expected = open_project(old_folder, services_in(full.cache));
@@ -1780,7 +1776,7 @@ TEST_CASE("Save As killed at any point leaves the old Project, and the new one w
     std::vector<std::pair<DurableStep, fs::path>> steps;
     save_project_as(full.project, target, [&](DurableStep step, const fs::path& path) {
         steps.emplace_back(step, path);
-        CHECK(text_of(document_in(old_folder)) == old_document);
+        CHECK(read_text(document_in(old_folder)) == old_document);
         if (fs::exists(document_in(target))) {
             TempFolder cache;
             const Project opened = open_project(target, services_in(cache));
@@ -1896,7 +1892,7 @@ struct OlderProject {
         std::filesystem::copy_file(fixtures / "tone.flac", folder.path() / "media" / "tone.flac");
         std::filesystem::copy_file(fixtures / "project_v1.json",
                                    folder.path() / "project.json");
-        document = text_of(folder.path() / "project.json");
+        document = read_text(folder.path() / "project.json");
     }
 };
 
@@ -1946,7 +1942,7 @@ TEST_CASE("An older document is migrated in memory, step by step, and says from 
         CHECK(opened.project.tracks()[0].slots[0].clip->name == "tone");
         // It would now be written as the current version; nothing was written.
         CHECK_THAT(project_document(opened.project), ContainsSubstring("\"schema_version\": 3,"));
-        CHECK(text_of(older.folder.path() / "project.json") == older.document);
+        CHECK(read_text(older.folder.path() / "project.json") == older.document);
     }
     SECTION("from version 2, only the steps after it run")
     {

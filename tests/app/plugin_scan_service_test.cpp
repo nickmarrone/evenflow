@@ -8,6 +8,7 @@
 #include <evenflow/app/plugin_scan_service.hpp>
 
 #include "host/scoped_log.hpp"
+#include "../support/text_file.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -24,6 +25,7 @@ using evenflow::engine::ScanCache;
 using evenflow::test::PluginFolder;
 using evenflow::test::TempFolder;
 using evenflow::test::wait_until;
+using evenflow::test::read_text;
 using evenflow::test_plugins::clear_environment;
 using evenflow::test_plugins::set_environment;
 namespace fs = std::filesystem;
@@ -63,12 +65,6 @@ std::optional<PluginScanResult> wait_for_result(PluginScanService& service)
         return result.has_value();
     });
     return arrived ? result : std::nullopt;
-}
-
-std::string text_of(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 } // namespace
@@ -197,7 +193,7 @@ TEST_CASE("Destroying the service during a scan ends it at once, though a plugin
 
     REQUIRE(hung);
     // What the scan had is saved, and nothing is held against the plugin.
-    const ScanCache cache = ScanCache::from_text(text_of(plugin_scan_cache_file(settings.path())));
+    const ScanCache cache = ScanCache::from_text(read_text(plugin_scan_cache_file(settings.path())));
     CHECK_FALSE(cache.is_disabled(hanging));
     CHECK(cache.empty());
 }

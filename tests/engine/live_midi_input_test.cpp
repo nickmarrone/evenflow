@@ -5,6 +5,7 @@
 // exact device frame and records what the tracks send (TEST-2).
 
 #include "wav_writer.hpp"
+#include "note_event.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -40,26 +41,13 @@ using evenflow::engine::Project;
 using evenflow::engine::ticks_per_quarter_note;
 using evenflow::engine::TrackId;
 using evenflow::test::TempFolder;
+using evenflow::test::NoteEvent;
 
 namespace {
 
 constexpr std::uint32_t block_frames = 64;
 // A message arriving on frame n is played on n + delay (SYNC-6).
 constexpr std::uint64_t delay = block_frames;
-
-// A note that starts (velocity above 0) or ends.
-struct Ev {
-    std::uint64_t frame = 0;
-    std::uint8_t pitch = 0;
-    std::uint8_t velocity = 0;
-
-    friend bool operator==(const Ev&, const Ev&) = default;
-};
-std::ostream& operator<<(std::ostream& out, const Ev& ev)
-{
-    return out << "{frame " << ev.frame << " pitch " << int{ev.pitch} << " vel "
-               << int{ev.velocity} << "}";
-}
 
 // Two MIDI Tracks, "one" sending to port "Out 1" and "two" to "Out 2", and two
 // MIDI input ports, "Keys" and "Pads".
@@ -101,14 +89,14 @@ struct Rig {
         device.send_midi(port, frame, MidiMessage::note_on(0, pitch, 100));
     }
 
-    [[nodiscard]] std::vector<Ev> heard(std::uint32_t output) const
+    [[nodiscard]] std::vector<NoteEvent> heard(std::uint32_t output) const
     {
-        std::vector<Ev> events;
+        std::vector<NoteEvent> events;
         for (const auto& event : device.midi_events(output)) {
             const MidiMessage& m = event.message;
             REQUIRE((m.is_note_on() || m.is_note_off()));
             events.push_back(
-                Ev{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
+                NoteEvent{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
         }
         return events;
     }
@@ -165,7 +153,7 @@ TEST_CASE("Notes that come in play one buffer after the sample they arrived on",
         rig.device.step(step);
     }
     CHECK(rig.heard(0)
-          == std::vector<Ev>{{0 + delay, 60, 100}, {63 + delay, 60, 0}, {64 + delay, 62, 100},
+          == std::vector<NoteEvent>{{0 + delay, 60, 100}, {63 + delay, 60, 0}, {64 + delay, 62, 100},
                              {65 + delay, 62, 0}, {200 + delay, 64, 100}, {1'000 + delay, 64, 0}});
 }
 
@@ -176,7 +164,7 @@ TEST_CASE("A note on without velocity ends a note that came in", "[engine][MID-4
     rig.press(0, 10, 60);
     rig.device.send_midi(0, 20, MidiMessage::note_on(0, 60, 0));
     rig.device.step(256);
-    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
 }
 
 TEST_CASE("A track hears the port and channel it listens to", "[engine][TRK-10]")
@@ -211,7 +199,7 @@ TEST_CASE("A track hears the port and channel it listens to", "[engine][TRK-10]"
     rig.listen(rig.one, InputMonitor::on, port, channel);
     rig.device.step(256);
 
-    std::vector<Ev> expected;
+    std::vector<NoteEvent> expected;
     for (const std::uint8_t pitch : pitches) {
         expected.push_back({10 + 2 * (pitch - std::uint64_t{60}) + delay, pitch, 100});
     }
@@ -230,7 +218,7 @@ TEST_CASE("No track hears a port whose Track switch is off", "[engine][TRK-10][S
     rig.play(0, 10, 20, 60);
     rig.play(1, 10, 20, 61);
     rig.device.step(256);
-    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 61, 100}, {20 + delay, 61, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{10 + delay, 61, 100}, {20 + delay, 61, 0}});
     CHECK(rig.heard(1).empty());
 }
 
@@ -249,7 +237,7 @@ TEST_CASE("Auto monitoring follows the selected track", "[engine][TRK-11]")
     rig.press(0, 150, 62);
     rig.device.step(128);
     CHECK(rig.heard(0)
-          == std::vector<Ev>{{128 + delay, 61, 100}, {140 + delay, 61, 0}, {150 + delay, 62, 100}});
+          == std::vector<NoteEvent>{{128 + delay, 61, 100}, {140 + delay, 61, 0}, {150 + delay, 62, 100}});
     CHECK(rig.heard(1).empty());
 
     // The note still held ends on the track that is no longer selected, and the
@@ -258,8 +246,8 @@ TEST_CASE("Auto monitoring follows the selected track", "[engine][TRK-11]")
     rig.engine.set_selected_track(rig.two);
     rig.play(0, 256, 270, 63);
     rig.device.step(128);
-    CHECK(rig.heard(0) == std::vector<Ev>{{256, 62, 0}});
-    CHECK(rig.heard(1) == std::vector<Ev>{{256 + delay, 63, 100}, {270 + delay, 63, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{256, 62, 0}});
+    CHECK(rig.heard(1) == std::vector<NoteEvent>{{256 + delay, 63, 100}, {270 + delay, 63, 0}});
 
     rig.device.clear_midi_events();
     rig.engine.set_selected_track(std::nullopt);
@@ -277,7 +265,7 @@ TEST_CASE("On is heard whatever is selected, and Off never", "[engine][TRK-11]")
     rig.engine.set_selected_track(rig.two);
     rig.play(0, 10, 20, 60);
     rig.device.step(256);
-    CHECK(rig.heard(0) == std::vector<Ev>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{10 + delay, 60, 100}, {20 + delay, 60, 0}});
     CHECK(rig.heard(1).empty());
 }
 
@@ -299,7 +287,7 @@ TEST_CASE("Notes that come in play along with the track's clip", "[engine][MID-4
     rig.play(0, 2'000 - delay, 4'000 - delay, 60);
     rig.device.step(5'000);
     CHECK(rig.heard(0)
-          == std::vector<Ev>{{990, 64, 100}, {1'000, 60, 90}, {1'010, 64, 0}, {2'000, 60, 0},
+          == std::vector<NoteEvent>{{990, 64, 100}, {1'000, 60, 90}, {1'010, 64, 0}, {2'000, 60, 0},
                              {2'000, 60, 100}, {4'000, 60, 0}});
 }
 
@@ -313,7 +301,7 @@ TEST_CASE("An edit leaves a held note alone unless it changes what the track hea
     rig.project.rename_track(rig.one, "Lead");
     rig.engine.update(rig.project);
     rig.device.step(128);
-    REQUIRE(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}});
+    REQUIRE(rig.heard(0) == std::vector<NoteEvent>{{delay, 60, 100}});
 
     SECTION("its monitor") { rig.listen(rig.one, InputMonitor::off); }
     SECTION("its port") { rig.listen(rig.one, InputMonitor::on, "Keys"); }
@@ -333,7 +321,7 @@ TEST_CASE("An edit leaves a held note alone unless it changes what the track hea
         rig.engine.update(rig.project);
     }
     rig.device.step(128);
-    CHECK(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}, {256, 60, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{delay, 60, 100}, {256, 60, 0}});
 }
 
 TEST_CASE("A held note that came in ends when the engine is released", "[engine][MID-40][MID-11]")
@@ -344,7 +332,7 @@ TEST_CASE("A held note that came in ends when the engine is released", "[engine]
     rig.device.step(128);
     rig.engine.release();
     rig.device.step(64);
-    CHECK(rig.heard(0) == std::vector<Ev>{{delay, 60, 100}, {128, 60, 0}});
+    CHECK(rig.heard(0) == std::vector<NoteEvent>{{delay, 60, 100}, {128, 60, 0}});
 }
 
 TEST_CASE("MIDI inputs and what a track listens to are checked", "[engine][TRK-10]")

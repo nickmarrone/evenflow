@@ -5,6 +5,7 @@
 // (AUD-1, AUD-2).
 
 #include "wav_writer.hpp"
+#include "../support/wait.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/background_worker.hpp>
@@ -46,6 +47,7 @@ using evenflow::test::Bytes;
 using evenflow::test::float_wav_file;
 using evenflow::test::read_file;
 using evenflow::test::TempFolder;
+using evenflow::test::wait_until;
 
 namespace {
 
@@ -106,18 +108,6 @@ private:
     std::shared_future<void> open_;
     bool opened_ = false;
 };
-
-template <typename Condition>
-bool eventually(Condition condition)
-{
-    for (int i = 0; i < 1000; ++i) { // up to 10 s
-        if (condition()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    return condition();
-}
 
 } // namespace
 
@@ -226,13 +216,13 @@ TEST_CASE("Evenflow never writes beside a file it imports", "[engine][AUD-3]")
         (void)project.import_audio_clip(track, scene++, sources.path() / name);
     }
     // The overviews are made in the background and cached too: wait for all.
-    REQUIRE(eventually([&] {
+    REQUIRE(wait_until([&] {
         return std::all_of(project.tracks()[0].slots.begin(), project.tracks()[0].slots.begin() + 3,
                            [](const auto& slot) { return slot.clip.audio()->overview->complete(); });
     }));
     // Wait for the cache entries of the overviews as well, which are written
     // right after the overview completes.
-    REQUIRE(eventually([&] { return files_under(cache_folder.path() / "overview").size() == 3; }));
+    REQUIRE(wait_until([&] { return files_under(cache_folder.path() / "overview").size() == 3; }));
 
     CHECK(snapshot(sources.path()) == before);
     // The decoded audio and the overviews are under the cache folder.
@@ -377,7 +367,7 @@ TEST_CASE("A clip can launch before its overview is finished", "[engine][AUD-4]"
 
     // Then it fills in.
     gate.open();
-    REQUIRE(eventually([&] { return overview->complete(); }));
+    REQUIRE(wait_until([&] { return overview->complete(); }));
     WaveformOverview expected(clip.audio->channel_count(), clip.audio->frames());
     expected.compute(*clip.audio);
     CHECK(overview->peak_count() == expected.peak_count());
@@ -398,8 +388,8 @@ TEST_CASE("The overview of a file seen before comes from the cache", "[engine][A
         Project first(project_folder.path(), 8, MediaServices{.cache = cache});
         const auto track = first.add_audio_track("Audio 1");
         const auto overview = first.import_audio_clip(track, 0, file).overview;
-        REQUIRE(eventually([&] { return overview->complete(); }));
-        REQUIRE(eventually([&] { return files_under(cache_folder.path() / "overview").size() == 1; }));
+        REQUIRE(wait_until([&] { return overview->complete(); }));
+        REQUIRE(wait_until([&] { return files_under(cache_folder.path() / "overview").size() == 1; }));
     }
 
     // Put a recognisable overview in the entry: the second Project's overview
@@ -413,6 +403,6 @@ TEST_CASE("The overview of a file seen before comes from the cache", "[engine][A
     Project second(project_folder.path(), 8, MediaServices{.cache = cache});
     const auto track = second.add_audio_track("Audio 1");
     const auto overview = second.import_audio_clip(track, 0, file).overview;
-    REQUIRE(eventually([&] { return overview->complete(); }));
+    REQUIRE(wait_until([&] { return overview->complete(); }));
     CHECK(overview->peak(0, 0) == Peak{0.9f, 0.9f});
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "../support/wait.hpp"
+
 #include <evenflow/app/audio_session.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/loopback_device.hpp>
@@ -16,6 +18,7 @@
 #include <vector>
 
 using namespace std::chrono_literals;
+using evenflow::test::wait_until;
 using evenflow::app::AudioBackend;
 using evenflow::app::AudioSession;
 using evenflow::app::AudioSettings;
@@ -114,19 +117,6 @@ BackendCandidate fake(std::string name)
             }};
 }
 
-template <class Predicate>
-bool wait_for(Predicate done)
-{
-    const auto deadline = std::chrono::steady_clock::now() + 5s;
-    while (!done()) {
-        if (std::chrono::steady_clock::now() > deadline) {
-            return false;
-        }
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
-
 std::vector<BackendCandidate> candidates(BackendCandidate first, BackendCandidate second)
 {
     std::vector<BackendCandidate> list;
@@ -190,7 +180,7 @@ TEST_CASE("The session plays through the fallback and prepares the engine", "[ap
     CHECK(callback.prepares == 1);
 
     engine.transport().play();
-    CHECK(wait_for([&] { return engine.transport().state().tick > 0; }));
+    CHECK(wait_until([&] { return engine.transport().state().tick > 0; }));
 }
 
 TEST_CASE("The session tells the latency of the device and the engine together", "[app][LAT-3]")
@@ -253,7 +243,7 @@ TEST_CASE("Changing the buffer size while playing stops the transport and keeps 
     REQUIRE(session.start(settings).open);
 
     engine.transport().play();
-    REQUIRE(wait_for([&] { return engine.transport().state().tick > 100; }));
+    REQUIRE(wait_until([&] { return engine.transport().state().tick > 100; }));
 
     settings.buffer_frames = 64;
     settings.sample_rate = 44100.0;
@@ -277,7 +267,7 @@ TEST_CASE("Changing the buffer size while playing stops the transport and keeps 
 
     // It plays on from there.
     engine.transport().play();
-    CHECK(wait_for([&] { return engine.transport().state().tick > after.tick; }));
+    CHECK(wait_until([&] { return engine.transport().state().tick > after.tick; }));
     CHECK(session.settings().buffer_frames == 64);
 }
 
@@ -287,9 +277,9 @@ TEST_CASE("Reconfiguring while stopped does not move the position", "[app][IO-5]
     AudioSession session(engine, engine.transport(), candidates(fake("JACK"), fake("ALSA")));
     REQUIRE(session.start(AudioSettings{}).open);
     engine.transport().play();
-    REQUIRE(wait_for([&] { return engine.transport().state().tick > 100; }));
+    REQUIRE(wait_until([&] { return engine.transport().state().tick > 100; }));
     engine.transport().stop();
-    REQUIRE(wait_for([&] { return !engine.transport().state().playing; }));
+    REQUIRE(wait_until([&] { return !engine.transport().state().playing; }));
     const auto before = engine.transport().state().tick;
     REQUIRE(before > 100);
 
@@ -328,7 +318,7 @@ TEST_CASE("Settings that do not open leave the previous audio running", "[app][I
 
     // The engine still plays.
     engine.transport().play();
-    CHECK(wait_for([&] { return engine.transport().state().tick > 0; }));
+    CHECK(wait_until([&] { return engine.transport().state().tick > 0; }));
 }
 
 TEST_CASE("Invalid settings are refused before the audio is touched", "[app][IO-3][IO-5]")

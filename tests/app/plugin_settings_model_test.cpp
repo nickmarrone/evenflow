@@ -10,6 +10,7 @@
 #include <evenflow/engine/engine.hpp>
 
 #include "host/scoped_log.hpp"
+#include "../support/text_file.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -31,6 +32,7 @@ using evenflow::engine::ScanFolder;
 using evenflow::test::PluginFolder;
 using evenflow::test::TempFolder;
 using evenflow::test::wait_until;
+using evenflow::test::read_text;
 using evenflow::test_plugins::clear_environment;
 using evenflow::test_plugins::set_environment;
 namespace fs = std::filesystem;
@@ -45,12 +47,6 @@ struct ScanBehaviour {
     ScanBehaviour(const ScanBehaviour&) = delete;
     ScanBehaviour& operator=(const ScanBehaviour&) = delete;
 };
-
-std::string text_of(const fs::path& file)
-{
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
 
 // The app's side of the page: a manager over the standard folders the test
 // names, and a model over it, saved in a settings folder of the test's own.
@@ -255,9 +251,9 @@ TEST_CASE("Old or missing settings load: missing means the defaults, a bad file 
     CHECK(rig.model->folders().size() == 1);
     CHECK(rig.model->folders()[0].enabled);
     // The bad file stays until the user changes something.
-    CHECK(text_of(rig.settings_file()) == "not settings at all");
+    CHECK(read_text(rig.settings_file()) == "not settings at all");
     CHECK(rig.model->add_folder(rig.own.path()).empty());
-    CHECK(text_of(rig.settings_file()) != "not settings at all");
+    CHECK(read_text(rig.settings_file()) != "not settings at all");
 }
 
 TEST_CASE("An edit that cannot be saved still applies and says so", "[app][plugins][PLG-1][UI-10]")
@@ -359,7 +355,7 @@ TEST_CASE("Enabling a disabled plugin lasts, and it is scanned again on the next
 
     CHECK(rig.model->disabled().empty());
     CHECK(rig.model->needs_rescan());
-    CHECK_FALSE(ScanCache::from_text(text_of(rig.cache_file())).is_disabled(crashing));
+    CHECK_FALSE(ScanCache::from_text(read_text(rig.cache_file())).is_disabled(crashing));
     CHECK_FALSE(rig.model->enable(0).empty()); // no such row any more
 
     // After a restart the plugin is scanned (the plugin does not crash now).
@@ -427,7 +423,7 @@ TEST_CASE("The page offers the Sandbox modes, Shared first, and keeps the choice
     // The same choice again changes nothing and says nothing.
     CHECK(rig.model->set_sandbox_mode(SandboxMode::each_alone).empty());
     // It is in the settings file, and not in a Project.
-    CHECK(text_of(rig.settings_file()).find("sandbox_mode\teach_alone") != std::string::npos);
+    CHECK(read_text(rig.settings_file()).find("sandbox_mode\teach_alone") != std::string::npos);
 
     rig.restart();
     CHECK(rig.model->sandbox_mode() == SandboxMode::each_alone);
@@ -459,7 +455,7 @@ TEST_CASE("The page lists the plugins found with a switch to run each alone, and
     CHECK(rig.model->set_run_alone(at, true).empty());
     CHECK(rig.model->sandbox_rows()[at].alone);
     CHECK(rig.model->sandbox_rows()[1 - at].alone == false);
-    CHECK(text_of(rig.settings_file()).find("run_alone\tclap\t" + effect_id) != std::string::npos);
+    CHECK(read_text(rig.settings_file()).find("run_alone\tclap\t" + effect_id) != std::string::npos);
     CHECK_FALSE(rig.model->set_run_alone(99, true).empty());
 
     // After a restart the choice is still there, for the plugin in its format.

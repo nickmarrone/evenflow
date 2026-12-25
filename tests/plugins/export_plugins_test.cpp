@@ -17,6 +17,7 @@
 #include "common/plugin_spec.hpp"
 #include "host/recorder_log_reader.hpp"
 #include "host/scoped_log.hpp"
+#include "../engine/finished_export.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -37,6 +38,7 @@ using evenflow::test::float_wav_file;
 using evenflow::test::TempFolder;
 using evenflow::test::test_clip;
 using evenflow::test::plugin_state::gain_of;
+using evenflow::test::wait_for;
 using namespace std::chrono_literals;
 
 namespace {
@@ -74,13 +76,6 @@ struct Rig {
         return tp::events_of_kind(tp::read_recorder_log(log.path()), kind).size();
     }
 };
-
-void wait_for(const TimelineExport& made)
-{
-    while (made.running()) {
-        std::this_thread::sleep_for(1ms);
-    }
-}
 
 } // namespace
 

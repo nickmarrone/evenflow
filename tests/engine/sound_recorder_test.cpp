@@ -4,6 +4,7 @@
 // REC-31): a disk of the test's own is slow, stands still, fills up and fails (TEST-19).
 
 #include "wav_writer.hpp"
+#include "../support/wait.hpp"
 
 #include <evenflow/engine/audio_file.hpp>
 #include <evenflow/engine/recorder_disk.hpp>
@@ -154,18 +155,6 @@ void feed(SoundRecorder& recorder, Take& take, std::size_t frames, std::size_t b
     }
 }
 
-bool wait_for(const std::function<bool()>& what)
-{
-    const auto deadline = std::chrono::steady_clock::now() + 20s;
-    while (!what()) {
-        if (std::chrono::steady_clock::now() > deadline) {
-            return false;
-        }
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
-
 // The first frame of the file that is not what was fed, or nothing amiss: its length.
 std::size_t right_up_to(const std::filesystem::path& file, std::size_t input,
                         std::uint32_t channels)
@@ -203,7 +192,7 @@ TEST_CASE("Sound is recorded into WAV files of 32-bit floats", "[engine][REC-26]
         feed(recorder, take, 1000); // too late
         CHECK(take.sound->ended());
         CHECK(take.sound->frames() == 50'000);
-        REQUIRE(wait_for([&] { return take.sound->finished(); }));
+        REQUIRE(wait_until([&] { return take.sound->finished(); }));
         CHECK(take.sound->written() == 50'000);
         CHECK_FALSE(take.sound->cut_short());
         CHECK(recorder.disk_state() == DiskState::keeps_up);
@@ -223,7 +212,7 @@ TEST_CASE("What is no number is recorded as silence, and levels above 0 dBFS as 
                                   -std::numeric_limits<float>::infinity()};
     recorder.write(*sound, left.data(), nullptr, left.size());
     recorder.end(*sound);
-    REQUIRE(wait_for([&] { return sound->finished(); }));
+    REQUIRE(wait_until([&] { return sound->finished(); }));
     const AudioData audio = read_audio_file(sound->file());
     REQUIRE(audio.frames() == 3);
     CHECK(audio.channel(0)[0] == 0.0F);
@@ -248,19 +237,19 @@ TEST_CASE("A file can be read while it is recorded, and goes on as RF64 where it
     };
     // Nothing that is there is wrong, though it was never finished.
     feed(recorder, take, 20'000);
-    REQUIRE(wait_for([&] { return take.sound->written() > 15'000; }));
-    REQUIRE(wait_for([&] {
+    REQUIRE(wait_until([&] { return take.sound->written() > 15'000; }));
+    REQUIRE(wait_until([&] {
         return right_up_to(take.sound->file(), 0, 2) == take.sound->written();
     }));
     CHECK(tag() == "RIFF");
     feed(recorder, take, 60'000);
-    REQUIRE(wait_for([&] { return take.sound->written() > 75'000; }));
-    REQUIRE(wait_for([&] {
+    REQUIRE(wait_until([&] { return take.sound->written() > 75'000; }));
+    REQUIRE(wait_until([&] {
         return right_up_to(take.sound->file(), 0, 2) == take.sound->written();
     }));
     CHECK(tag() == "RF64");
     recorder.end(*take.sound);
-    REQUIRE(wait_for([&] { return take.sound->finished(); }));
+    REQUIRE(wait_until([&] { return take.sound->finished(); }));
     CHECK(right_up_to(take.sound->file(), 0, 2) == 80'000);
 }
 
@@ -289,15 +278,15 @@ TEST_CASE("A disk that stands still for 10 s costs 32 inputs nothing",
             feed(recorder, take, 48'000);
         }
     }
-    CHECK(wait_for([&] { return recorder.disk_state() == DiskState::behind; }));
+    CHECK(wait_until([&] { return recorder.disk_state() == DiskState::behind; }));
     disk.go_on();
-    CHECK(wait_for([&] { return recorder.disk_state() == DiskState::keeps_up; }));
+    CHECK(wait_until([&] { return recorder.disk_state() == DiskState::keeps_up; }));
     for (Take& take : takes) {
         feed(recorder, take, 1000);
         recorder.end(*take.sound);
     }
     for (const Take& take : takes) {
-        REQUIRE(wait_for([&] { return take.sound->finished(); }));
+        REQUIRE(wait_until([&] { return take.sound->finished(); }));
         CHECK_FALSE(take.sound->cut_short());
         CHECK(right_up_to(take.sound->file(), take.input, take.sound->channels()) == 481'000);
     }
@@ -337,7 +326,7 @@ TEST_CASE("The store grows while the disk stands still, and only where it is ful
     // All up to then is kept, and after that there is room again.
     disk.go_on();
     for (const Take* const take : {&one, &two}) {
-        REQUIRE(wait_for([&] { return take->sound->finished(); }));
+        REQUIRE(wait_until([&] { return take->sound->finished(); }));
         CHECK(right_up_to(take->sound->file(), take->input, 2) == take->sound->frames());
     }
     Take three{.sound = recorder.begin(folder.path() / "3.wav", 1), .input = 3};
@@ -345,7 +334,7 @@ TEST_CASE("The store grows while the disk stands still, and only where it is ful
     feed(recorder, three, 10'000);
     CHECK_FALSE(three.sound->ended());
     recorder.end(*three.sound);
-    REQUIRE(wait_for([&] { return three.sound->finished(); }));
+    REQUIRE(wait_until([&] { return three.sound->finished(); }));
     CHECK(right_up_to(three.sound->file(), 3, 1) == 10'000);
 }
 
@@ -386,19 +375,19 @@ TEST_CASE("Of a full or failing disk that takes sound again, nothing is missing"
     Take take{.sound = recorder.begin(folder.path() / "a.wav", 2)};
     feed(recorder, take, 30'000);
     if (!from_the_start) {
-        REQUIRE(wait_for([&] { return take.sound->written() > 0; }));
+        REQUIRE(wait_until([&] { return take.sound->written() > 0; }));
         breaks(true);
     }
     feed(recorder, take, 60'000);
-    CHECK(wait_for([&] {
+    CHECK(wait_until([&] {
         return recorder.disk_state() == (full ? DiskState::full : DiskState::failing);
     }));
     CHECK_FALSE(take.sound->ended());
     breaks(false);
     feed(recorder, take, 5000);
-    CHECK(wait_for([&] { return recorder.disk_state() == DiskState::keeps_up; }));
+    CHECK(wait_until([&] { return recorder.disk_state() == DiskState::keeps_up; }));
     recorder.end(*take.sound);
-    REQUIRE(wait_for([&] { return take.sound->finished(); }));
+    REQUIRE(wait_until([&] { return take.sound->finished(); }));
     CHECK(right_up_to(take.sound->file(), 0, 2) == 95'000);
 }
 
@@ -435,7 +424,7 @@ TEST_CASE("A recorder that goes away writes what it has, and never over another 
         Take take{.sound = recorder.begin(file, 1), .input = 5};
         feed(recorder, take, 1000);
         recorder.end(*take.sound);
-        CHECK(wait_for([&] { return recorder.disk_state() == DiskState::failing; }));
+        CHECK(wait_until([&] { return recorder.disk_state() == DiskState::failing; }));
     }
     CHECK(disk.made == 1);
     CHECK(right_up_to(file, 0, 1) == 100'000);

@@ -4,6 +4,7 @@
 // (TOOL-52). The loopback device records what each track sends (TEST-2).
 
 #include "wav_writer.hpp"
+#include "note_event.hpp"
 
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/launch_quantization.hpp>
@@ -24,24 +25,12 @@
 
 using namespace evenflow::engine;
 using evenflow::test::TempFolder;
+using evenflow::test::NoteEvent;
 
 namespace {
 
 constexpr std::uint32_t block_frames = 64;
 constexpr std::uint64_t delay = block_frames; // of notes that come in (SYNC-6)
-
-struct Ev {
-    std::uint64_t frame = 0;
-    std::uint8_t pitch = 0;
-    std::uint8_t velocity = 0; // 0 as it ends
-
-    friend bool operator==(const Ev&, const Ev&) = default;
-};
-std::ostream& operator<<(std::ostream& out, const Ev& ev)
-{
-    return out << "{frame " << ev.frame << " pitch " << int{ev.pitch} << " vel "
-               << int{ev.velocity} << "}";
-}
 
 // MIDI Tracks "A", "B" and "C", each sending to a port of its own. "A" plays what comes in.
 struct Rig {
@@ -93,14 +82,14 @@ struct Rig {
             device.step(step);
         }
     }
-    [[nodiscard]] std::vector<Ev> heard(std::uint32_t output) const
+    [[nodiscard]] std::vector<NoteEvent> heard(std::uint32_t output) const
     {
-        std::vector<Ev> events;
+        std::vector<NoteEvent> events;
         for (const auto& event : device.midi_events(output)) {
             const MidiMessage& m = event.message;
             REQUIRE((m.is_note_on() || m.is_note_off()));
             events.push_back(
-                Ev{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
+                NoteEvent{event.frame, m.data1, m.is_note_on() ? m.data2 : std::uint8_t{0}});
         }
         return events;
     }
@@ -131,7 +120,7 @@ TEST_CASE("Pitch, gate and velocity patched to a track are its notes, on the sam
     rig.press(500, 35, 127);
     rig.release(630, 35);
     rig.run(960, GENERATE(as<std::size_t>{}, 64, 48, 7));
-    const std::vector<Ev> expected{{3 + delay, 60, 100},  {64 + delay, 60, 0},
+    const std::vector<NoteEvent> expected{{3 + delay, 60, 100},  {64 + delay, 60, 0},
                                    {127 + delay, 72, 1},  {500 + delay, 72, 0},
                                    {500 + delay, 35, 127}, {630 + delay, 35, 0}};
     CHECK(rig.heard(2) == expected);
@@ -148,11 +137,11 @@ TEST_CASE("Of a chord the CV has the most recent note", "[engine][TOOL-51][TOOL-
     rig.release(200, 64);
     rig.release(300, 60);
     rig.run(640);
-    const std::vector<Ev> notes = rig.heard(1);
+    const std::vector<NoteEvent> notes = rig.heard(1);
     REQUIRE(notes.size() >= 4);
-    CHECK(notes[0] == Ev{delay, 60, 100});
-    CHECK(notes[1] == Ev{100 + delay, 60, 0});
-    CHECK(notes[2] == Ev{100 + delay, 64, 100});
+    CHECK(notes[0] == NoteEvent{delay, 60, 100});
+    CHECK(notes[1] == NoteEvent{100 + delay, 60, 0});
+    CHECK(notes[2] == NoteEvent{100 + delay, 64, 100});
     CHECK(notes.back().velocity == 0);
 }
 
@@ -166,7 +155,7 @@ TEST_CASE("A track that takes another's notes has those that CV makes there",
     rig.press(10, 60);
     rig.release(200, 60);
     rig.run(640);
-    CHECK(rig.heard(2) == std::vector<Ev>{{10 + delay, 60, 100}, {200 + delay, 60, 0}});
+    CHECK(rig.heard(2) == std::vector<NoteEvent>{{10 + delay, 60, 100}, {200 + delay, 60, 0}});
 }
 
 TEST_CASE("Notes that CV makes sound beside those of the clip", "[engine][TOOL-52][MID-11]")
@@ -187,7 +176,7 @@ TEST_CASE("Notes that CV makes sound beside those of the clip", "[engine][TOOL-5
     rig.run(32'000);
     // The pitch that both play sounds once, till the last of them ends.
     CHECK(rig.heard(1)
-          == std::vector<Ev>{{0, 48, 80},
+          == std::vector<NoteEvent>{{0, 48, 80},
                              {1'000 + delay, 60, 100},
                              {1'500 + delay, 60, 0},
                              {1'500 + delay, 48, 0},
@@ -202,7 +191,7 @@ TEST_CASE("A held note ends when the cable that made it goes, and once", "[engin
     rig.engine.update(rig.project);
     rig.press(0, 60);
     rig.run(640);
-    REQUIRE(rig.heard(1) == std::vector<Ev>{{delay, 60, 100}});
+    REQUIRE(rig.heard(1) == std::vector<NoteEvent>{{delay, 60, 100}});
 
     SECTION("an edit elsewhere leaves it")
     {
@@ -213,7 +202,7 @@ TEST_CASE("A held note ends when the cable that made it goes, and once", "[engin
         CHECK(rig.heard(1).size() == 1);
         rig.release(1'280, 60);
         rig.run(640);
-        CHECK(rig.heard(1) == std::vector<Ev>{{delay, 60, 100}, {1'280 + delay, 60, 0}});
+        CHECK(rig.heard(1) == std::vector<NoteEvent>{{delay, 60, 100}, {1'280 + delay, 60, 0}});
     }
     SECTION("the cables taken away")
     {
@@ -224,7 +213,7 @@ TEST_CASE("A held note ends when the cable that made it goes, and once", "[engin
         rig.run(640);
         rig.release(1'280, 60);
         rig.run(640);
-        CHECK(rig.heard(1) == std::vector<Ev>{{delay, 60, 100}, {640, 60, 0}});
+        CHECK(rig.heard(1) == std::vector<NoteEvent>{{delay, 60, 100}, {640, 60, 0}});
     }
 }
 
@@ -239,7 +228,7 @@ TEST_CASE("An LFO patched to the gate plays a note each cycle, and starts an env
     rig.patch(NoteValueSource{.track = rig.b, .value = NoteValue::gate}, rig.c, NotesJack::gate);
     rig.engine.update(rig.project);
     rig.run(1'920);
-    const std::vector<Ev> notes = rig.heard(1);
+    const std::vector<NoteEvent> notes = rig.heard(1);
     REQUIRE(notes.size() >= 7);
     for (std::size_t n = 2; n < notes.size(); ++n) {
         CAPTURE(n);
@@ -261,7 +250,7 @@ TEST_CASE("A track's own notes patched back to it go round a block late, and say
     rig.press(0, 60);
     rig.release(300, 60);
     rig.run(640);
-    CHECK(rig.heard(1).front() == Ev{delay, 60, 100});
+    CHECK(rig.heard(1).front() == NoteEvent{delay, 60, 100});
     const auto late = rig.engine.amount_lateness(back);
     REQUIRE(late);
     CHECK(late->block);
