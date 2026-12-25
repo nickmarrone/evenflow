@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <variant>
@@ -457,6 +458,32 @@ TEST_CASE("A cable between two that can do both is switched from notes to CV and
     CHECK(rig.view().cables.front().signal == Signal::notes);
     CHECK(rig.session.undo());
     CHECK(rig.view().cables.front().signal == Signal::cv);
+}
+
+TEST_CASE("Every setting of every kind of module can be set", "[app][cv][TOOL-41][MOD-19]")
+{
+    Rig rig;
+    for (const ModulatorKind& kind : std::vector<ModulatorKind>{
+             Lfo{}, Envelope{}, StepSequencer{}, Follower{}, RandomModulator{}, Attenuverter{},
+             Vca{}, Rectifier{}, Logic{}, Compare{}, DivMult{}, BernoulliGate{}, Noise{}, Hold{},
+             Slew{}, Quantizer{}, Keyframes{}, Segments::usual(), GateSequencer{}}) {
+        const ModulatorId id = rig.add(kind);
+        const auto now = [&rig, id](std::size_t setting) {
+            return modulator_setting(rig.session.project().modulator(id), setting);
+        };
+        const std::size_t count = modulator_settings(kind).size();
+        for (std::size_t n = 0; n < count; ++n) {
+            const EffectSetting setting = modulator_settings(kind)[n];
+            INFO(modulator_kind_name(kind) << ": " << setting.name);
+            if (n == gate_setting(kind) || n == gate_velocity_setting(kind)) {
+                continue; // what is patched there
+            }
+            for (const double value : {setting.max, setting.min}) {
+                CHECK(rig.modulation.set_setting(id, n, value).empty());
+                CHECK(std::abs(now(n) - value) < 1.0e-9);
+            }
+        }
+    }
 }
 
 TEST_CASE("The range of an output is chosen, but not that of a pitch", "[app][cv][TOOL-43]")

@@ -1496,9 +1496,11 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
         target_of(id), id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
         gesture,
         [&](engine::Modulator& modulator) -> std::string {
-            if (setting == engine::ModulatorSetting::level) {
+            // A CV tool has neither: its own settings begin with the first.
+            const bool levels = engine::has_level_and_bias(modulator.kind);
+            if (levels && setting == engine::ModulatorSetting::level) {
                 modulator.level = value;
-            } else if (setting == engine::ModulatorSetting::bias) {
+            } else if (levels && setting == engine::ModulatorSetting::bias) {
                 modulator.bias = value;
             } else {
                 std::visit(
