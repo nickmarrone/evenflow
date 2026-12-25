@@ -220,6 +220,8 @@ STRIPS = {
     'L1': dict(name='LFO 1', ins=[('Reset', 'gate')], outs=[('Out', '4.92 V', 'cv'), ('Rise', 'on', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Rate', '1/2', 'menu'), ('Shape', '0 %', .5), ('Phase', '90°', .25), ('Smooth', '12 %', .12)], pic=p_lfo, sw=276, cols=2),
     'E1': None,  # by its mode, below
     'Q1': dict(name='Steps 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Out', '2.50 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Each step', '1/16', 'menu'), ('Direction', 'Forwards', 'menu'), ('Length', '50 %', .5), ('Glide', '0 %', .02)], pic=p_steps, sw=336, cols=2),
+    'F1': dict(name='Follower', outs=[('Out', '6.2 V', 'cv')], sets=[('Follows', 'Kick', 'menu'), ('Gain', '0.0 dB', .6), ('Rise', '5 ms', .2), ('Fall', '150 ms', .4)], sw=150),
+    'R1': dict(name='Random', ins=[('Gate', 'gate')], outs=[('Out', '-0.8 V', 'cv')], sets=[('Every', '1/2', 'menu'), ('Step size', '25 %', .25), ('Glide', '0 %', .02)], sw=150),
     'J1': dict(name='Rack LFO', outs=[('Out', '3.41 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Input', 'In 5', 'menu'), ('Passes', 'Changes', 'menu'), ('Smooth', '0 ms', .02)], sw=160),
 }
 STAGES = {'Delay': ('0 ms', .02), 'Attack': ('5 ms', .15), 'Hold': ('20 ms', .1), 'Decay': ('300 ms', .4), 'Sustain': ('70 %', .7), 'Release': ('200 ms', .35)}
@@ -234,7 +236,7 @@ def envelope(mode, now, *on):
 
 
 STRIPS['E1'] = envelope('ADSR', '5.50 V')
-FIXED = ('Color', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack: CV does not choose these
+FIXED = ('Color', 'Follows', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack: CV does not choose these
 
 
 def side_width(rows, k):
@@ -551,19 +553,20 @@ def gates_open(c, x, y, w, H, J, wanted=None):
 
 
 WIDE = {'I1': segments_open, 'Y1': keyframes_open, 'T1': gates_open}
+STRIPS['L2'], STRIPS['A2'] = dict(STRIPS['L1'], name='Slow LFO'), STRIPS['A1']
 STRIPS['T1'] = dict(name='Gates 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Kick', '', 'gate'), ('Three', '', 'gate')], sets=[])
 STRIPS['I1'] = dict(name='Segments 1', ins=[('Gate', 'gate')], outs=[('Curve', '', 'cv')], sets=[])
 STRIPS['Y1'] = dict(name='Keyframes 1', ins=[('Position', 'cv')], outs=[('Drums', '', 'cv'), ('Pad', '', 'cv')], sets=[])
 
 
 # ---------------------------------------------------------------- what stands beside them
-def comes_in(c, x, y, w, H, J, track, hardware, wanted=None):
-    """What the track and the Project give, at the left."""
+def comes_in(c, x, y, w, H, J, groups, wanted=None):
+    """What the track, the Project and the modular give, at the left."""
     with c.area('Comes in', x, y, w, H, 'panel', r=4):
         cy = y + 13
-        for title, rows in ((track, [('Notes', 'notes'), ('Launches', 'gate')]), ('Project', [('Transport', 'gate')]), ('Hardware CV in', hardware)):
-            if not rows or cy + 34 > y + H:
-                continue
+        for title, rows in groups:
+            if cy + 34 > y + H:
+                break
             c.text(x + 8, cy, title, 13, 600)
             cy += 22
             for n, what in rows:
@@ -597,7 +600,10 @@ def drives(c, x, y, w, H, J, rows, wanted=None):
 
 TO_PAD = [('Pad', [('Notes in', '', 'notes'), ('Volume', '-6.5 dB', 'cv'), ('Filter: Freq', '1.84 kHz', 'cv'), ('+ a control...', '', 'cv')]),
           ('Hardware CV out', [('Acid pitch', '0.58 V', 'cv'), ('Rack filter', '-1.90 V', 'cv'), ('Clock', '5.0 V', 'gate'), ('Bass pitch', '1.25 V', 'cv')])]
-HARDWARE = [('Rack LFO', 'cv'), ('Rack gate', 'gate')]
+INTO_PAD = [('Pad', [('Notes', 'notes'), ('Launches', 'gate')]), ('Project', [('Transport', 'gate'), ('R1 Random', 'cv')]), ('Hardware CV in', [('Rack LFO', 'cv'), ('Rack gate', 'gate')])]
+INTO_PROJECT = [('Project', [('Transport', 'gate'), ('Launches', 'gate')]), ('Hardware CV in', [('Rack LFO', 'cv'), ('Rack gate', 'gate'), ('Rack clock', 'gate')])]
+TO_PROJECT = [('Tracks', [('Bass: Notes in', '', 'notes'), ('Keys: Volume', '-10.0 dB', 'cv'), ('Pad: Filter: Freq', '1.84 kHz', 'cv'), ('A Hall: Size', '62 %', 'cv'), ('Main: Volume', '-1.0 dB', 'cv'), ('+ a control...', '', 'cv')]),
+              TO_PAD[1]]
 CABLES = [(('in', 'Transport'), ('T1', 'Reset')), (('Z1', 'Out'), ('H1', 'In')), (('T1', 'Kick'), ('H1', 'Gate')), (('H1', 'Out'), ('U1', 'In')), (('T1', 'Kick'), ('U1', 'Gate')),
           (('U1', 'Out'), ('drives', 'Notes in')), (('U1', 'Out'), ('drives', 'Acid pitch')), (('L1', 'Out'), ('A1', '1')), (('A1', 'Out of 4'), ('drives', 'Filter: Freq')),
           (('A1', 'Out of 4'), ('drives', 'Rack filter')), (('H1', 'Out'), ('drives', 'Filter: Freq'))]
@@ -608,9 +614,14 @@ def join(c, J, cables, selected=None, opacity=.8, without=None, floor=None):
     """The cables of the selected module are clear, the rest are faint: their plugs still say where they go."""
     ends, starts = {}, {}
     for n, ((a, o), (b, i)) in enumerate(cables):
-        if (b, 'in', i) not in J or (a, 'out', o) not in J:
+        if (b, 'in', i) not in J or (a, 'out', o) not in J:  # the other end is out of sight: only the plug is seen
+            if (b, 'in', i) in J:
+                ends.setdefault((b, i), []).append(a if a != 'in' else 'N')
+            elif (a, 'out', o) in J and a != 'in':
+                starts[a, o] = J[a, 'out', o]
             continue
         p, q = J[a, 'out', o], J[b, 'in', i]
+        a = o[:2] if a == 'in' and o[1].isdigit() else a  # a module of the Project
         kind = KIND[a[0]] if a != 'in' else 'Note'
         cable(c, p, q, kind, 'notes' if q[2] == p[2] == 'notes' else 'cv', n, opacity if selected in (None, a, b) else .3, floor=floor)
         ends.setdefault((b, i), []).append(a if a != 'in' else 'N')
@@ -631,45 +642,59 @@ def scope_button(c, x1, y, on):
     c.target(x1 - 66, y, 66, 26, 'Scope')
 
 
-def bar(c, room, tags, scope=False):
-    """Beside the tabs: whose CV it is, every module in small as the Chain has its Devices, and the switch of the Scope."""
+def bar(c, room, rows, scope=False, whose='Pad', seen=None):
+    """Beside the tabs: whose CV it is, every module in small, row by row, and the switch of the Scope."""
     x0, y, x1 = room
     y -= 1
-    segments(c, x0 + 14, y, ['Pad', 'Project'], 'Pad', 26, 13, [58, 66], 'Whose CV')
+    segments(c, x0 + 14, y, ['Pad', 'Project'], whose, 26, 13, [58, 66], 'Whose CV')
     scope_button(c, x1, y, scope)
     x, w = x0 + 150, 32
-    c.box(x, y, w * len(tags) + 4, 26, 'well', r=3, name='All modules')
-    for i, tag in enumerate(tags):
-        chip(c, x + 3 + i * w, y + 3, 30, 20, tag, KIND[tag[0]], 12)
-        c.target(x + 2 + i * w, y, w, 26, 'Go to ' + tag)
+    for i, tags in enumerate(rows):
+        c.box(x, y, w * len(tags) + 4, 26, 'well', r=3, stroke='ink' if seen is not None and i in seen else None, sw=1.5, name=f'Row {i + 1}')
+        for k, tag in enumerate(tags):
+            chip(c, x + 3 + k * w, y + 3, 30, 20, tag, KIND[tag[0]], 12)
+            c.target(x + 2 + k * w, y, w, 26, 'Go to ' + tag)
+        x += w * len(tags) + 10
 
 
-def patch(open_ones=('Z1', 'H1', 'U1'), order=ORDER, cables=CABLES, selected='U1', drag=None, scope=False, kept=None, small=False, to=()):
-    """drag: (module, output), the kinds that take it, where the pointer is, what letting go does. kept: gathers the jacks."""
+def patch(open_ones=('Z1', 'H1', 'U1'), rows=(ORDER,), cables=CABLES, selected='U1', drag=None, scope=False, small=False, to=(), whose='Pad', seen=None):
+    """rows: of modules, as in a rack; seen: which of them are in sight, where not all are.
+    drag: (module, output), the kinds that take it, where the pointer is, what letting go does."""
     def f(c, x, y, W, H, pr, t, room):
-        J = {} if kept is None else kept
+        J = {}
         lw, rw = 112, 170 if small else 184
         wanted = drag and (KIND[drag[0][0][0]], drag[1], drag[0])
-        bar(c, room, order, scope)
-        c.box(x + lw + 4, y, W - lw - rw - 8, H, 'well', r=3, name='Patch')
-        comes_in(c, x, y, lw, H, J, 'Pad', HARDWARE, wanted)
-        drives(c, x + W - rw, y, rw, H, J, TO_PAD, wanted)
-        X, end = x + lw + 6, x + W - rw - 6
-        for tag in order:
-            used = [('in', b[1]) for a, b in cables if b[0] == tag] + [('out', a[1]) for a, b in cables if a[0] == tag]
-            if tag in WIDE and tag in open_ones:
-                rest = sum(FOLDED + 6 for q in order[order.index(tag) + 1:])
-                X = WIDE[tag](c, X, y, end - X - rest, H, J, wanted, **({'to': to} if to else {}))
-            elif tag in open_ones:
-                X = opened(c, X, y, H, tag, J, tag == selected, wanted=wanted)
-            else:
-                X = folded(c, X, y, H, tag, J, tag == selected, wanted=wanted, used=used)
-        if X - 6 > end + 1:
-            print(f'   {c.name}: the strips are {X - 6 - end:.0f} px too wide')
+        bar(c, room, rows, scope, whose, seen)
+        comes_in(c, x, y, lw, H, J, INTO_PAD if whose == 'Pad' else INTO_PROJECT, wanted)
+        drives(c, x + W - rw, y, rw, H, J, TO_PAD if whose == 'Pad' else TO_PROJECT, wanted)
+        shown = [q for i, q in enumerate(rows) if seen is None or i in seen]
+        sb = 12 if len(shown) < len(rows) else 0
+        rh = (H - 6 * (len(shown) - 1)) / len(shown)
+        for i, order in enumerate(shown):
+            Y = y + i * (rh + 6)
+            c.box(x + lw + 4, Y, W - lw - rw - 8 - sb, rh, 'well', r=3, name=f'Row {i + 1}')
+            X, end = x + lw + 6, x + W - rw - 6 - sb
+            for tag in order:
+                used = [('in', b[1]) for a, b in cables if b[0] == tag] + [('out', a[1]) for a, b in cables if a[0] == tag]
+                if tag in WIDE and tag in open_ones:
+                    rest = sum(FOLDED + 6 for q in order[order.index(tag) + 1:])
+                    X = WIDE[tag](c, X, Y, end - X - rest, rh, J, wanted, **({'to': to} if to else {}))
+                elif tag in open_ones:
+                    X = opened(c, X, Y, rh, tag, J, tag == selected, wanted=wanted)
+                else:
+                    X = folded(c, X, Y, rh, tag, J, tag == selected, wanted=wanted, used=used)
+            if X - 6 > end + 1:
+                print(f'   {c.name}: the strips are {X - 6 - end:.0f} px too wide')
+        if sb:  # the other rows
+            bx = x + W - rw - 14
+            c.box(bx, y, 8, H, 'well', r=4, name='Scroll bar')
+            c.box(bx, y + H * min(seen) / len(rows), 8, H * len(seen) / len(rows), 'edge', r=4, name='Rows in sight', edge=True)
+            c.target(bx - 8, y, 24, H, 'Rows')
+        floor = y + H - 8
         if not drag:
-            join(c, J, cables, selected, floor=y + H - 8)
+            join(c, J, cables, selected, floor=floor)
             return
-        join(c, J, cables, drag[0][0], without=('U1', 'In'), floor=y + H - 8)
+        join(c, J, cables, drag[0][0], without=('U1', 'In'), floor=floor)
         p, q = J[drag[0][0], 'out', drag[0][1]], drag[2](J)
         cable(c, p, q, wanted[0], strong=True)
         plug(c, q[0], q[1], p[2], drag[0][0])
@@ -771,7 +796,7 @@ def every_strip():
     H, y = 214, 84
     c.text(24, 28, 'Every CV module as a strip', 22, 700)
     c.text(24, 54, 'Open, with all its settings, and folded. What goes in is at the left, what comes out at the right. A picture only where it says what the module does.', 14, fill='muted')
-    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1', 'G2']), ('Gates and chance', ['D1', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1'])):
+    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1', 'G2']), ('Gates and chance', ['D1', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1', 'F1', 'R1'])):
         c.text(24, y + 8, title, 15, 600)
         x = 24
         for tag in tags:
@@ -903,7 +928,7 @@ def every_state():
 def project(pr):
     pr = copy.copy(pr)
     pr.sources = [('This track', 'Pad', [('L1', 'LFO', 'LFO 1', '1'), ('E1', 'Envelope', 'Envelope 1', '1'), ('A1', 'Shape', 'Attenuverter 1', '2'), ('U1', 'Shape', 'Quantizer 1', '2'), ('H1', 'Random', 'Hold 1', '1'), ('Z1', 'Random', 'Noise 1', '1'), ('T1', 'Sequencer', 'Gates 1', '2')]),
-                  ('Notes and voices', 'Pad', [('N1', 'Note', 'Velocity', '1'), ('N2', 'Note', 'Pitch', ''), ('N3', 'Note', 'Random', '')]), pr.sources[2]]
+                  ('Notes and voices', 'Pad', [('N1', 'Note', 'Velocity', '1'), ('N2', 'Note', 'Pitch', ''), ('N3', 'Note', 'Random', '')]), (*pr.sources[2][:2], list(pr.sources[2][2]) + [('L2', 'LFO', 'Slow LFO', '2'), ('A2', 'Shape', 'Attenuverter 2', '2')])]
     return pr
 
 
@@ -913,14 +938,21 @@ def pictures(add, small):
     k = dict(tab='CV', tab_names=TABS, add='+ Module')
     size = (1440, 800, pr)
     add('cv-1-patch-1440x800', *size, content=patch(), **k)
-    add('cv-2-all-folded-1440x800', *size, content=patch((), order=ORDER + ['E1', 'V1', 'G1', 'B1', 'D1']), **k)
+    add('cv-2-all-folded-1440x800', *size, content=patch((), rows=[ORDER + ['E1', 'V1', 'G1', 'B1', 'D1']]), **k)
     add('cv-3-smallest-1280x720', 1280, 720, pr, content=patch(('H1', 'U1'), small=True), **k)
     drag = (('L1', 'Out'), ('cv', 'gate'), lambda J: J['U1', 'in', 'In'], 'L1 LFO 1 and H1 Hold, added up, go into U1 Quantizer.')
     add('cv-4-dragging-a-cable-1440x800', *size, content=patch(drag=drag, selected='L1'), **k)
-    wide = lambda tag, cables, **q: patch((tag,), [tag, 'V1', 'A1'], [(('in', 'Notes' if tag != 'T1' else 'Transport'), (tag, 'Gate' if tag == 'I1' else 'Reset' if tag == 'T1' else 'Position'))] * (tag != 'Y1') + cables, tag, **q)
+    wide = lambda tag, cables, **q: patch((tag,), [[tag, 'V1', 'A1']], [(('in', 'Notes' if tag != 'T1' else 'Transport'), (tag, 'Gate' if tag == 'I1' else 'Reset' if tag == 'T1' else 'Position'))] * (tag != 'Y1') + cables, tag, **q)
     add('cv-5-segments-1440x800', *size, lower_h=344, content=wide('I1', [(('I1', 'Curve'), ('V1', '1')), (('I1', 'Curve'), ('drives', 'Volume')), (('V1', 'Out of 4'), ('drives', 'Rack filter')), (('I1', 'EOC'), ('drives', 'Clock'))],
         to=[('Curve', 'V1 VCA: 1', 1.), ('Curve', 'Pad: Volume', .6), ('EOC', 'Clock', 1.)]), **k)
     add('cv-6-keyframes-1440x800', *size, lower_h=344, content=wide('Y1', [(('in', 'Rack LFO'), ('Y1', 'Position')), (('Y1', 'Pad'), ('drives', 'Volume')), (('Y1', 'Rack'), ('drives', 'Rack filter')), (('Y1', 'Reverb'), ('A1', '1')), (('A1', 'Out of 4'), ('drives', 'Filter: Freq'))]), **k)
     add('cv-7-gate-sequencer-1440x800', *size, lower_h=344, content=wide('T1', [(('T1', 'Kick'), ('drives', 'Clock')), (('T1', 'Velocity of Kick'), ('V1', '1')), (('V1', 'Out of 4'), ('drives', 'Volume'))]), **k)
     add('cv-8-scope-1440x800', *size, content=patch(selected='L1', scope=True), after=with_scope(400, 98, True), **k)
     add('cv-9-scope-over-the-chain-1440x800', *size, content=beside_the_button(lambda c, x, y, W, H, pr, t, room: devices.sketch(c, x, y, W, H, t)), tab_names=TABS, after=with_scope(400, 98))
+    rack = [ORDER[:4], ['L1', 'A1', 'V1'], ['D1', 'E1', 'G1', 'B1']]
+    more = CABLES + [(('in', 'R1 Random'), ('A1', '2')), (('T1', 'Kick'), ('D1', 'In')), (('D1', 'Out of 2'), ('E1', 'Gate')), (('E1', 'Out'), ('V1', '1')), (('V1', 'Out of 4'), ('drives', 'Volume')), (('D1', 'Out of 3'), ('drives', 'Clock'))]
+    add('cv-13-expanded-1440x800', *size, lower_h='all', content=patch(('Z1', 'H1', 'U1', 'L1', 'A1', 'D1', 'E1'), rack, more, 'A1'), **k)
+    add('cv-14-one-row-of-three-1440x800', *size, content=patch(('L1', 'A1'), rack, more, 'A1', seen=[1]), **k)
+    whole = [(('in', 'Transport'), ('Q1', 'Reset')), (('Q1', 'Out'), ('drives', 'Bass: Notes in')), (('F1', 'Out'), ('drives', 'Keys: Volume')), (('R1', 'Out'), ('A2', '1')), (('L2', 'Out'), ('A2', '2')),
+             (('A2', 'Out of 4'), ('drives', 'Pad: Filter: Freq')), (('A2', 'Out of 4'), ('drives', 'Rack filter')), (('in', 'Rack gate'), ('R1', 'Gate'))]
+    add('cv-15-project-1440x900', 1440, 900, pr, lower_h=470, content=patch(('Q1', 'F1', 'R1', 'L2', 'A2'), [['Q1', 'F1', 'R1'], ['L2', 'A2']], whole, 'A2', whose='Project'), title=('Project', 'CV for all tracks', 'Neutral'), **k)

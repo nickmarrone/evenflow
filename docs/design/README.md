@@ -132,6 +132,9 @@ For [CV](../spec/m4/11-cv-tools.md). **Waiting for the user's approval.** `cv.fi
 | [8](cv-8-scope-1440x800.png), [9](cv-9-scope-over-the-chain-1440x800.png) | A jack being dragged into the Scope, and the Scope over the Chain |
 | [10](cv-10-every-module.png) | Every module, open and folded, the card of a CV level, and what is patched straight to a Hardware CV out |
 | [11](cv-11-every-state.png), [12](cv-12-every-state-in-grey.png) | Every state of jacks, cables and modules, the menu of a cable and the settings, and the same in grey |
+| [13](cv-13-expanded-1440x800.png) | Three rows of modules, with the tab expanded |
+| [14](cv-14-one-row-of-three-1440x800.png) | The same at the usual height: one row in sight, the others by scrolling |
+| [15](cv-15-project-1440x900.png) | The CV of the Project, in two rows |
 
 What the user asked for on 2026-12-25, after the first drawings:
 
@@ -145,12 +148,13 @@ What the user asked for on 2026-12-25, after the first drawings:
 - LFO, Envelope and Segments have a gate while they rise, one while they fall, and a trigger at the end of each cycle, *EOC*.
 - The Envelope has the modes AD, AR and ASR beside ADSR.
 - What divides gates can multiply them too.
+- There can be several rows of modules, a button expands the tab while one works in it, and the Project has CV of its own.
 
 What the drawings propose beside that:
 
 - In the Attenuverter and the VCA a channel is a row: its input, its level with a jack, its switch or response, and its output. A channel whose output is free goes on into the next one, which the arrow says. So the last output is the *Mix*.
 - In Logic, *Gates | CV* says what comes out. With CV, *And* is the lower voltage, *Or* the higher and *Xor* the difference, so *Higher* and *Lower* are not needed beside them, there or in Compare.
-- The strips stand in the order the user gives them. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
+- The strips stand in the rows and the order the user gives them. The tags beside the tabs are grouped by row, with a frame round the rows in sight. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
 - Each setting that CV can move has its jack beside it. A folded strip has the first jack of each side and those with a cable.
 - An Envelope shows only the stages of its mode, and under the curve how long the gate is on. *DAHDSR* has them all. *Loop* is a button of its own.
 - *Div / Mult* has rows, each with *÷* or *×*, a number and an output, so that one clock gives several.
@@ -160,7 +164,8 @@ What the drawings propose beside that:
 - Also with a picture: LFO, Envelope, Steps, Slew, Compare, Hold, Segments and Keyframes. Without: Rectifier, Logic, Div / Mult, Chance, Notes to CV and Hardware CV in.
 - The cables of the selected module are clear and the others faint. No cable hangs below the tab.
 - *Goes to* folds a list out of a strip, as a sidechain does: where its outputs go, with strength and *±*.
-- The tab *CV* takes the place of *Source*, so there are still four tabs. *Pad | Project* beside them says whose CV it is, and the row of tags goes to a module.
+- The tab *CV* takes the place of *Source*, so there are still four tabs. *Pad | Project* beside them says whose CV it is, and the row of tags goes to a module. The outputs of the Project's modules are at the left of every track's tab as well.
+- *Expand* is the button that fills the window, which in this tab says its name. It is called *Shrink* while the tab fills it.
 - An input's plug has the tag of what comes in, or a number if several add up. The transport, launches and notes have a triangle.
 - While a cable is dragged, what takes it has a ring, the rest is dim, and a line says what letting go does.
 - The colour says the family: green shapes, pink are gates, violet is chance, blue are curves. The user can change it, and the tag says the same without it.

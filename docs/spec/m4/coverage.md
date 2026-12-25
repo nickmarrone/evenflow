@@ -281,6 +281,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-66 | Not built yet: #538 |
 | TOOL-67 | Not built yet: #538 |
+| TOOL-68 | Not built yet: #540 |
+| TOOL-69 | Not built yet: #540 |
+| TOOL-70 | Not built yet: #540 |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
 | CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |
