@@ -180,7 +180,9 @@ public:
             return false;
         }
         const std::int64_t frames =
-            std::max<std::int64_t>(block.along().samples_until(block.start(), *tick), 0);
+            std::max<std::int64_t>(block.along().samples_until(block.start(), *tick,
+                                                               preparation_frames + block.frames()),
+                                   0);
         const std::int64_t left = std::max<std::int64_t>(frames - block.frames(), 0);
         if (left >= preparation_frames) {
             return false;

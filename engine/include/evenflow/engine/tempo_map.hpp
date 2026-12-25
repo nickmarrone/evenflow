@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -139,7 +140,11 @@ public:
     [[nodiscard]] TickRate at(Tick tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] TickPosition advance(TickPosition from, std::int64_t samples) const noexcept
         EVENFLOW_REALTIME;
-    [[nodiscard]] std::int64_t samples_until(TickPosition from, Tick t) const noexcept
+    // Where it is `enough` or more, some number that is that too, found sooner: along a ramp
+    // each step has to be looked at.
+    [[nodiscard]] std::int64_t
+    samples_until(TickPosition from, Tick t,
+                  std::int64_t enough = std::numeric_limits<std::int64_t>::max()) const noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] std::int64_t samples_since(Tick t, TickPosition at) const noexcept
         EVENFLOW_REALTIME;

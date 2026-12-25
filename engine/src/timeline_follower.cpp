@@ -324,7 +324,10 @@ void TimelineFollower::look_ahead(const TransportBlock& block, const TimelineRun
         && (before == 0 || runs.all()[next].start < loop->end)) {
         const TimelineRun& run = runs.all()[next];
         const std::int64_t left = std::max<std::int64_t>(
-            block.along().samples_until(block.start(), run.start + before) - block.frames(), 0);
+            block.along().samples_until(block.start(), run.start + before,
+                                        preparation_frames + block.frames())
+                - block.frames(),
+            0);
         if (left < preparation_frames) {
             ahead = ClipPlayer::Ahead{.clip = run.clip.id, .lead = static_cast<std::size_t>(left)};
         }

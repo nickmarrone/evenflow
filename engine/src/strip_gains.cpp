@@ -81,10 +81,19 @@ void StripGains::work_out(std::size_t frames, const Hearing& hearing) noexcept E
         std::fill_n(lefts, frames, sides.left);
         std::fill_n(rights, frames, sides.right);
     } else {
-        for (std::size_t n = 0; n < frames; ++n) {
-            const PanGains sides = sides_of(pan.values[n]);
-            lefts[n] = sides.left;
-            rights[n] = sides.right;
+        // Which it is, is asked once, so that several samples are worked out at a time.
+        const double* const positions = pan.values;
+        const auto each = [=](auto gains_of) noexcept EVENFLOW_REALTIME {
+            for (std::size_t n = 0; n < frames; ++n) {
+                const PanGains sides = gains_of(positions[n]);
+                lefts[n] = sides.left;
+                rights[n] = sides.right;
+            }
+        };
+        if (pan_kind_ == Pan::balance) {
+            each([](double at) noexcept EVENFLOW_REALTIME { return balance_gains(at); });
+        } else {
+            each([](double at) noexcept EVENFLOW_REALTIME { return pan_gains(at); });
         }
     }
     const auto scale = [=](auto gain) noexcept EVENFLOW_REALTIME {

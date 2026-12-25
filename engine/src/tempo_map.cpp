@@ -309,13 +309,14 @@ TickPosition SongRate::advance(TickPosition from, std::int64_t samples) const no
                                  rate_.fraction_denominator() - 1)};
 }
 
-std::int64_t SongRate::samples_until(TickPosition from, Tick t) const noexcept EVENFLOW_REALTIME
+std::int64_t SongRate::samples_until(TickPosition from, Tick t, std::int64_t enough) const noexcept
+    EVENFLOW_REALTIME
 {
     if (map_ == nullptr) {
         return rate_.samples_until(from, t);
     }
     std::int64_t samples = 0;
-    for (int n = 0; from.tick < t; ++n) {
+    for (int n = 0; from.tick < t && samples < enough; ++n) {
         const TickRate rate = at(from.tick);
         const std::optional<Tick> next = map_->next_step(from.tick);
         if (!next || *next >= t) {
