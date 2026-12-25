@@ -674,7 +674,7 @@ TEST_CASE("A Range mapping goes on across an edit as if there had been none",
     const std::vector<double> expected = whole.run(600);
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(expected[n]).margin(1e-12));
+        REQUIRE(values[n] == Approx(expected[n]).epsilon(0.0).margin(1e-12));
     }
 }
 
@@ -1014,7 +1014,7 @@ TEST_CASE("A random LFO goes on across an edit as if there had been none",
     REQUIRE(edited.size() == expected.size());
     for (std::size_t n = 0; n < edited.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(edited[n] == Approx(expected[n]).margin(1e-12));
+        REQUIRE(edited[n] == Approx(expected[n]).epsilon(0.0).margin(1e-12));
     }
 }
 
