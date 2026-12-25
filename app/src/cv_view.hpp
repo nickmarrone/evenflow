@@ -126,6 +126,8 @@ private:
     void show_plugs();
     void wire(CvJack& jack);
     void wire(CvStrip& strip);
+    // Once the strip that asks for it, which may be made anew, is done with what it does.
+    void refresh_soon();
     void done(const std::string& message);
     void select(engine::ModulatorId module);
 

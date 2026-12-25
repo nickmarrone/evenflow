@@ -819,7 +819,7 @@ void CvView::drop()
         if (shown && on_scope) {
             on_scope(*shown);
         }
-        refresh();
+        refresh_soon();
         return;
     }
     const Drag drag = *drag_;
@@ -854,7 +854,7 @@ void CvView::drop()
         const auto [from, to] = CvPatchModel::joined(*output_of(there), *input_of(drag.from));
         done(patch_.patch(from, to));
     }
-    refresh();
+    refresh_soon();
 }
 
 std::string CvView::name_of(const CvPatchModel::End& end, bool output) const
@@ -1037,6 +1037,15 @@ void CvView::show_jack_menu(CvJack& jack)
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&jack));
 }
 
+void CvView::refresh_soon()
+{
+    juce::MessageManager::callAsync([self = juce::Component::SafePointer<CvView>(this)] {
+        if (self != nullptr) {
+            self->refresh();
+        }
+    });
+}
+
 void CvView::wire(CvStrip& strip)
 {
     const engine::ModulatorId id = strip.id();
@@ -1045,19 +1054,14 @@ void CvView::wire(CvStrip& strip)
     }
     strip.on_message = [this](const std::string& message) { done(message); };
     strip.on_new_jack = [this](CvJack& jack) { wire(jack); };
-    strip.on_pick = [this] { refresh(); };
+    strip.on_pick = [this] { refresh_soon(); };
     strip.on_select = [this, id] { select(id); };
     strip.on_menu = [this, id](juce::Component& at) { show_module_menu(id, at); };
     strip.on_fold = [this, id] {
         if (folded_.erase(id) == 0) {
             folded_.insert(id);
         }
-        // The strip that says this is made anew.
-        juce::MessageManager::callAsync([self = juce::Component::SafePointer<CvView>(this)] {
-            if (self != nullptr) {
-                self->refresh();
-            }
-        });
+        refresh_soon();
     };
     strip.on_drag = [this](const juce::MouseEvent& event) {
         const auto at = event.getEventRelativeTo(rack_.get()).getPosition();
@@ -1080,7 +1084,7 @@ void CvView::wire(CvStrip& strip)
 void CvView::select(engine::ModulatorId module)
 {
     selected_ = module;
-    refresh();
+    refresh_soon();
 }
 
 void CvView::go_to(engine::ModulatorId module)

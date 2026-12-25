@@ -403,7 +403,7 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     app.click(trace(3));
     app.pick({"Follow What Is Selected"});
     // It stays open over the other tabs, and moves by its head.
-    app.click({"button:Chain"});
+    app.click({"Show the chain"});
     const int before = app.part({"component:Scope"}).x;
     app.drag_at({"component:Scope"}, {30, 18}, {-70, 40});
     app.wait_until("the Scope has moved",
