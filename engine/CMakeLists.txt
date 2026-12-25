@@ -51,6 +51,7 @@ add_library(evenflow_engine
     src/logic.cpp
     src/noise.cpp
     src/quantizer.cpp
+    src/segments.cpp
     src/slew.cpp
     src/rectifier.cpp
     src/vca.cpp

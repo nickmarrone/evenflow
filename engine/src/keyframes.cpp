@@ -25,7 +25,7 @@ constexpr std::array<EffectSetting, Keyframes::channel> own_settings{{
 }};
 constexpr std::array<EffectSetting, Keyframes::Channel::count> channel_settings{{
     detail::volts_input("input", "Input", Keyframes::max_volts),
-    {.key = "channel_level", .name = "Level", .decimals = 2},
+    {.key = "level", .name = "Level", .decimals = 2},
     {.key = "move",
      .name = "Move",
      .type = EffectSetting::Type::list,
@@ -142,6 +142,17 @@ public:
         known_ = was.known_;
         last_ = was.last_;
         pulse_.take_over_from(was.pulse_);
+    }
+    // Those of the channels come first, and there can be more or fewer of them.
+    [[nodiscard]] std::optional<std::size_t>
+    output_before(std::size_t output, const CvModule& previous) const noexcept
+        EVENFLOW_REALTIME override
+    {
+        const std::size_t were = static_cast<const CvKeyframes&>(previous).channels_;
+        if (output >= channels_) {
+            return output - channels_ + were;
+        }
+        return output < were ? std::optional(output) : std::nullopt;
     }
 
 private:

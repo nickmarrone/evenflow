@@ -450,6 +450,10 @@ public:
             Item::describe(item, writer);
         }
     }
+    void id(std::string_view key, int number)
+    {
+        whole(key, number, 0, std::numeric_limits<int>::max());
+    }
     template <typename Item>
     void any(std::string_view key, const std::vector<Item>& items, std::size_t most)
     {
@@ -1403,6 +1407,10 @@ public:
             const SettingReader reader(list[n]);
             Item::describe(items[n], reader);
         }
+    }
+    void id(std::string_view key, int& number) const
+    {
+        whole(key, number, 0, std::numeric_limits<int>::max());
     }
     template <typename Item>
     void any(std::string_view key, std::vector<Item>& items, std::size_t most) const

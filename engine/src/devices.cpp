@@ -38,6 +38,9 @@ public:
             Item::describe(item, *this);
         }
     }
+    void id(std::string_view, int) noexcept
+    {
+    }
     template <typename Item>
     void any(std::string_view key, const std::vector<Item>& items, std::size_t most) noexcept
     {

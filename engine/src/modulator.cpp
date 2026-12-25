@@ -32,6 +32,7 @@ constexpr std::array<EffectSettingChoice, lfo_waveform_words.size()> waveform_ch
 }};
 
 using detail::cycle_choices;
+using detail::direction_choices;
 
 // Off, then from Lfo::min_steps to Lfo::max_steps.
 constexpr std::array<EffectSettingChoice, Lfo::max_steps - Lfo::min_steps + 2> steps_choices{{
@@ -146,13 +147,6 @@ constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
      .unit = "V",
      .decimals = 1,
      .volts = true},
-}};
-
-constexpr std::array<EffectSettingChoice, step_direction_words.size()> direction_choices{{
-    {.word = "forward", .name = "Forward"},
-    {.word = "backward", .name = "Backward"},
-    {.word = "there_and_back", .name = "There and Back"},
-    {.word = "random", .name = "Random Order"},
 }};
 
 constexpr std::array<EffectSetting, StepSequencerSetting::count> step_sequencer_settings{{
@@ -359,6 +353,7 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"slew", "Slew", "SLW", 'S'},
     {"quantizer", "Quantizer", "QNT", 'U'}, // for tune
     {"keyframes", "Keyframes", "KEY", 'Y'},
+    {"segments", "Segments", "SEG", 'I'}, // for its pieces
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept
@@ -481,6 +476,24 @@ template <typename Value, typename Of>
 std::size_t output_count(const ModulatorKind& kind) noexcept
 {
     return of_tool<std::size_t>(kind, 1, [](const auto& tool) { return tool.output_count(); });
+}
+
+std::optional<std::size_t> moved_setting(const ModulatorKind& from, const ModulatorKind& to,
+                                         std::size_t setting)
+{
+    const auto* const was = std::get_if<Segments>(&from);
+    const auto* const now = std::get_if<Segments>(&to);
+    return was != nullptr && now != nullptr ? was->moved_setting(*now, setting)
+                                            : std::optional(setting);
+}
+
+std::optional<std::size_t> moved_output(const ModulatorKind& from, const ModulatorKind& to,
+                                        std::size_t output)
+{
+    const auto* const was = std::get_if<Segments>(&from);
+    const auto* const now = std::get_if<Segments>(&to);
+    return was != nullptr && now != nullptr ? was->moved_output(*now, output)
+                                            : std::optional(output);
 }
 
 std::string module_output_name(const ModulatorKind& kind, std::size_t output)

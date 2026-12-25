@@ -263,12 +263,12 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-23 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-24 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-25 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
-| TOOL-26 | Not built yet: #535 |
-| TOOL-27 | Not built yet: #535 |
-| TOOL-28 | Not built yet: #535 |
-| TOOL-29 | Not built yet: #535 |
-| TOOL-30 | Not built yet: #535 |
-| TOOL-31 | Not built yet: #535 |
+| TOOL-26 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-27 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-28 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-29 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-30 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
+| TOOL-31 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
 | TOOL-32 | Not built yet: #540 |
 | TOOL-41 | Not built yet: #540 |
 | TOOL-33 | Not built yet: #540 |

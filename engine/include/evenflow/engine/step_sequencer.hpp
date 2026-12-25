@@ -74,6 +74,16 @@ void check_settings(const StepSequencer& sequencer);
 // counting from 0 (SEQ-4). `seed` picks a random order.
 [[nodiscard]] int step_played(const StepSequencer& sequencer, std::uint64_t played,
                               std::uint64_t seed = 0) noexcept EVENFLOW_REALTIME;
+// The same for anything with `count` steps, 1 or more. All have had their turn, there and back,
+// after steps_in_a_round(), which in a random order is as many as there are.
+[[nodiscard]] std::size_t step_played(StepDirection direction, std::size_t count,
+                                      std::uint64_t played, std::uint64_t seed) noexcept
+    EVENFLOW_REALTIME;
+[[nodiscard]] constexpr std::size_t steps_in_a_round(StepDirection direction,
+                                                     std::size_t count) noexcept
+{
+    return direction == StepDirection::there_and_back && count > 1 ? 2 * count - 2 : count;
+}
 
 // The output, from -1 to +1 and before Level and Bias, `into` the step it plays
 // `played` steps after it started, `into` from 0 to below 1. It goes by nothing

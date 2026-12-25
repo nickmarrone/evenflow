@@ -23,6 +23,7 @@
 #include <evenflow/engine/quantizer.hpp>
 #include <evenflow/engine/random_modulator.hpp>
 #include <evenflow/engine/rectifier.hpp>
+#include <evenflow/engine/segments.hpp>
 #include <evenflow/engine/slew.hpp>
 #include <evenflow/engine/step_sequencer.hpp>
 #include <evenflow/engine/vca.hpp>
@@ -66,7 +67,7 @@ inline void check_settings(const ClipModulation&) noexcept {}
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
                  NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
-                 Chance, Noise, Hold, Slew, Quantizer, Keyframes>;
+                 Chance, Noise, Hold, Slew, Quantizer, Keyframes, Segments>;
 
 struct Modulator {
     ModulatorId id{};
@@ -192,6 +193,14 @@ struct Modulator {
 [[nodiscard]] std::string modulator_kind_words(); // all of them, for a message
 [[nodiscard]] const char* modulator_kind_word(const ModulatorKind& kind) noexcept;
 [[nodiscard]] const char* modulator_kind_name(const ModulatorKind& kind) noexcept;
+// Where a setting or an output of the one is in the other, which is the same module changed:
+// they move with the piece of it that they are of (TOOL-26). None if that is gone.
+[[nodiscard]] std::optional<std::size_t> moved_setting(const ModulatorKind& from,
+                                                       const ModulatorKind& to,
+                                                       std::size_t setting);
+[[nodiscard]] std::optional<std::size_t> moved_output(const ModulatorKind& from,
+                                                      const ModulatorKind& to,
+                                                      std::size_t output);
 // How many outputs one of this kind has, and the name of each, empty where there is only one
 // (TOOL-4). A CV tool says them.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;

@@ -16,6 +16,7 @@
 #include <evenflow/engine/project_file.hpp>
 #include <evenflow/engine/quantizer.hpp>
 #include <evenflow/engine/rectifier.hpp>
+#include <evenflow/engine/segments.hpp>
 #include <evenflow/engine/slew.hpp>
 #include <evenflow/engine/vca.hpp>
 
@@ -104,6 +105,9 @@ public:
     {
         all.emplace_back(key);
     }
+    template <typename Whole>
+    void id(std::string_view, Whole&)
+    {}
     template <typename Items>
     void any(std::string_view, Items&, std::size_t)
     {}
@@ -428,6 +432,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Hold{}, "H1", "Project HLD 1");
     check(Slew{}, "S1", "Project SLW 1");
     check(Quantizer{}, "U1", "Project QNT 1");
+    check(Segments{}, "I1", "Project SEG 1");
     check(Keyframes{.channels = std::vector<Keyframes::Channel>(Keyframes::max_channels)}, "Y1",
           "Project KEY 1");
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::all) == cv_unipolar);

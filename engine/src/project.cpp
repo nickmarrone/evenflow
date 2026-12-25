@@ -1480,13 +1480,15 @@ void Project::set_modulator(const Modulator& modulator)
         follower != nullptr && follower->source && *follower->source != main_track) {
         (void)find_track(tracks_, *follower->source);
     }
+    const bool moves = move_with(target, modulator.kind);
     const bool fewer = output_count(modulator.kind) < output_count(target.kind)
                        || modulator_settings(modulator.kind).size()
                               < modulator_settings(target.kind).size();
     target = modulator;
     target.outputs.resize(std::min(target.outputs.size(), output_count(target.kind)));
-    if (fewer) {
-        drop_loose_amounts(); // those of the inputs and outputs that are gone
+    if (fewer || moves) {
+        // Those of the inputs and outputs that are gone, and of the strengths of what is.
+        drop_loose_amounts();
     }
 }
 
@@ -2488,6 +2490,45 @@ void Project::settle_clip_curves(std::vector<ClipCurve>& curves, TrackId track)
     }
     std::erase_if(settled, [](const ClipCurve& curve) { return curve.source == ModulatorId{}; });
     curves = std::move(settled);
+}
+
+bool Project::move_with(const Modulator& was, const ModulatorKind& now)
+{
+    if (moved_setting(was.kind, now, std::numeric_limits<std::size_t>::max()).has_value()) {
+        return false; // of a kind of which nothing moves
+    }
+    const auto lost = [&](ModulationDestination& destination) {
+        auto* const to = std::get_if<ModulatorSettingDestination>(&destination);
+        if (to == nullptr || to->modulator != was.id) {
+            return false;
+        }
+        const auto moved = moved_setting(was.kind, now, to->setting);
+        to->setting = moved.value_or(0);
+        return !moved.has_value();
+    };
+    std::erase_if(amounts_, [&](ModulationAmount& amount) {
+        auto* const from = std::get_if<ModuleOutput>(&amount.source);
+        if (from != nullptr && from->module == was.id) {
+            const auto moved = moved_output(was.kind, now, from->output);
+            if (!moved) {
+                return true;
+            }
+            from->output = *moved;
+        }
+        return lost(amount.destination);
+    });
+    std::erase_if(lanes_, [&](AutomationLane& lane) { return lost(lane.destination); });
+    for_each_chain_owner([&](Track& track) { std::erase_if(track.perform_controls, lost); });
+    for (Track& track : tracks_) {
+        for (Slot& slot : track.slots) {
+            if (!slot.empty()) {
+                std::erase_if(automation_in(slot), [&](ClipAutomation& automation) {
+                    return lost(automation.curve.destination);
+                });
+            }
+        }
+    }
+    return true;
 }
 
 void Project::drop_loose_clip_automation()

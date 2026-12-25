@@ -8,6 +8,7 @@
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/lfo.hpp>
+#include <evenflow/engine/step_sequencer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
 #include <algorithm>
@@ -89,6 +90,14 @@ inline constexpr auto cycle_choices = [] {
     }
     return choices;
 }();
+
+// The orders of steps.
+inline constexpr std::array<EffectSettingChoice, step_direction_words.size()> direction_choices{{
+    {.word = "forward", .name = "Forward"},
+    {.word = "backward", .name = "Backward"},
+    {.word = "there_and_back", .name = "There and Back"},
+    {.word = "random", .name = "Random Order"},
+}};
 
 // A time from 0, fine at the bottom, where most are; one that is synced instead; and a bend.
 [[nodiscard]] constexpr EffectSetting time_setting(std::string_view key, std::string_view name,
@@ -237,6 +246,16 @@ private:
     std::int64_t left_ = 0;
     bool falls_ = false;
 };
+
+// How many frames a synced length takes, by its place in the list, at the transport's tempo.
+[[nodiscard]] inline double synced_frames(const ModulationTime& time, double place) noexcept
+    EVENFLOW_REALTIME
+{
+    const auto length = std::min(static_cast<std::size_t>(std::max(0L, std::lround(place))),
+                                 lfo_cycle_words.size() - 1);
+    const Tick ticks = lfo_cycle_words[length].value.ticks(time.ticks_per_bar);
+    return time.ticks_per_frame > 0.0 ? static_cast<double>(ticks) / time.ticks_per_frame : 0.0;
+}
 
 // The series of random values of a module with that seed, for one of its sequences.
 [[nodiscard]] constexpr std::uint64_t seed_for(std::uint64_t seed, int sequence) noexcept

@@ -106,6 +106,9 @@ public:
             std::remove_cvref_t<decltype(item)>::describe(item, *this);
         }
     }
+    template <typename Whole>
+    constexpr void id(std::string_view, Whole&) noexcept
+    {}
     template <typename Items>
     void any(std::string_view, Items&, std::size_t) noexcept
     {} // those that come and go have no place in the table

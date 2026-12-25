@@ -29,7 +29,7 @@ They are not only for a modular. What comes out of a module goes to a hardware o
 
 - **TOOL-1** A *CV module* has any number of inputs and outputs. The LFO, envelope, follower, step sequencer and random there are become such modules, and all that every Modulator does goes for each of them ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)). A module belongs to a track, a Stack or the Project.
 - **TOOL-2** Any number of cables can go into an input, and add up. Each is a Modulation Amount, with a strength from −100 to +100 %; a new one between two modules has 100 %, which lets the voltage through as it is, and −100 % turns it over. The input's own control is a steady voltage under them, from −10 to +10 V.
-- **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself. The letters of the new modules' tags ([MOD-23](../m2/04-modulators.md)): A an Attenuverter, K Notes to CV, V a VCA, X a Mixer, W a Rectifier, G Logic, P Compare, D a Divider, B Chance, Z Noise, H Hold, S a Slew, U a Quantizer and Y Keyframes *(proposed)*.
+- **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself. The letters of the new modules' tags ([MOD-23](../m2/04-modulators.md)): A an Attenuverter, K Notes to CV, V a VCA, X a Mixer, W a Rectifier, G Logic, P Compare, D a Divider, B Chance, Z Noise, H Hold, S a Slew, U a Quantizer, Y Keyframes and I Segments *(proposed)*.
 - **TOOL-5** Modules can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is 16 frames late where it closes, a third of a millisecond, whatever the buffer size. So it sounds the same live and in an export. Only a loop that goes through audio is one block late ([MOD-15](../m1/09-modulation.md)).
 - **TOOL-6** A CV cable carries one voice, a notes cable any number (TOOL-49). The LFOs, envelopes, step sequencers and randoms that are per voice stay so ([VOX-1](../m2/04-modulators.md)); in any other module such a one is heard through the most recent note ([VOX-4](../m2/04-modulators.md)). The pitch, velocity and random value of a note are at an input of a module, or where notes are made of them, on the note's own frame, and are not moved over to in a few milliseconds as a control is *(proposed)*.
 - **TOOL-7** Whatever is random in a module is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
@@ -109,16 +109,16 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Segments
 
-- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3.
+- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3. What is patched to a segment goes with it when it is moved *(proposed)*.
 - **TOOL-27** Each segment is one of:
   - *Ramp*: moves to its *level* in its *time*, with a bend;
   - *Hold*: goes to its *level*, with a *glide*, and stays for its *time*;
   - *Wait*: like Hold, but stays until the gate goes on, or until it goes off, as chosen.
 
   A time is 0 to 60 s, or synced from 1/64 note to 8 bars. A level is from −10 to +10 V. Level, time, bend and glide have inputs for CV. A segment's level can also be an input, so that what arrives is let through while the segment runs.
-- **TOOL-28** The gate input starts it at the first segment. A *loop* can be set over any run of segments, one alone included: it goes round while the gate is held, or for ever if the user says so. When the gate goes off it goes on with the first segment after the loop. With no gate in use and a loop over all, it is an LFO of the user's own shape.
-- **TOOL-29** *Steps*: instead of running by itself, each gate moves it on by one segment, forward, backward, there and back, or at random. So it is a step sequencer whose steps can be ramps.
-- **TOOL-30** Beside the curve there is a gate output for each segment, on while that segment runs, and one that sends a short gate at the end of the last.
+- **TOOL-28** The gate input starts it at the first segment. A *loop* can be set over any run of segments, one alone included: it goes round while the gate is held, or for ever if the user says so. When the gate goes off it goes on with the first segment after the loop, at once, from wherever it is before that *(proposed)*. A gate that comes while it waits for one moves it on, and does not start it again *(proposed)*. With no gate in use and a loop over all, it is an LFO of the user's own shape.
+- **TOOL-29** *Steps*: instead of running by itself, each gate moves it on by one segment, forward, backward, there and back, or at random, round all segments, or only those of the loop if there is one *(proposed)*. So it is a step sequencer whose steps can be ramps.
+- **TOOL-30** Beside the curve there is a gate output for each segment, on while that segment runs, and one that sends a short gate at the end of the last. By steps a segment runs until the next one, and that gate comes after each round *(proposed)*.
 - **TOOL-31** Started again before its end it goes on from the value it has, so that it never jumps, unless *From zero* is on ([ENV-5](../m2/04-modulators.md)).
 
 ## In the window

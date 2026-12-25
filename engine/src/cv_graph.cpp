@@ -397,8 +397,7 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         const Node& was = previous.nodes_[previous.nodes_by_id_[old]];
         const CvModule& module = *node.module;
         const CvModule& before = *was.module;
-        if (was.id != node.id || typeid(module) != typeid(before) || was.signals != node.signals
-            || was.inputs != node.inputs) {
+        if (was.id != node.id || typeid(module) != typeid(before)) {
             continue;
         }
         node.carried = true;
@@ -406,7 +405,11 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         node.at = was.at;
         node.sleeps = was.sleeps;
         for (std::size_t s = 0; s < node.signals; ++s) {
-            const Signal& from = previous.signals_[was.first_signal + s];
+            const auto output = module.output_before(s, before);
+            if (!output || *output >= was.signals) {
+                continue;
+            }
+            const Signal& from = previous.signals_[was.first_signal + *output];
             Signal& to = signals_[node.first_signal + s];
             // As far back as it is heard.
             const std::int64_t back = now_ - std::max(cv_point_frames, node.kept);
@@ -439,7 +442,11 @@ void CvGraph::take_over_from(const CvGraph& previous) noexcept EVENFLOW_REALTIME
         }
         const Node& was = previous.nodes_[previous.nodes_by_id_[old]];
         for (std::size_t i = 0; i < node.inputs; ++i) {
-            carry(inputs_[node.first_input + i], previous.inputs_[was.first_input + i], previous);
+            const auto from = node.module->input_before(i, *was.module);
+            if (from && *from < was.inputs) {
+                carry(inputs_[node.first_input + i], previous.inputs_[was.first_input + *from],
+                      previous);
+            }
         }
     }
     old = 0;

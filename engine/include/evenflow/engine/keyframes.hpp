@@ -51,7 +51,7 @@ struct Keyframes {
         static void describe(Self& channel, Settings& settings)
         {
             settings.number("input", channel.input, -max_volts, max_volts);
-            settings.number("channel_level", channel.level, 0.0, 1.0);
+            settings.number("level", channel.level, 0.0, 1.0);
             settings.word("move", channel.move, keyframe_move_words);
             settings.number("bend", channel.bend, -1.0, 1.0);
         }

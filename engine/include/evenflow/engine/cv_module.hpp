@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 
 namespace evenflow::engine {
@@ -251,6 +252,18 @@ public:
 
     // Goes on where `previous` was, which is of the same type.
     virtual void take_over_from(const CvModule& /*previous*/) noexcept EVENFLOW_REALTIME {}
+    // Which input or output of `previous` one of its own was, where an edit has moved them, or
+    // none if it is new.
+    [[nodiscard]] virtual std::optional<std::size_t>
+    input_before(std::size_t input, const CvModule& /*previous*/) const noexcept EVENFLOW_REALTIME
+    {
+        return input;
+    }
+    [[nodiscard]] virtual std::optional<std::size_t>
+    output_before(std::size_t output, const CvModule& /*previous*/) const noexcept EVENFLOW_REALTIME
+    {
+        return output;
+    }
 };
 
 } // namespace evenflow::engine

@@ -93,13 +93,8 @@ private:
     {
         double frames = value(stretch, up ? Slew::rise : Slew::fall).first * sample_rate_;
         if (value(stretch, Slew::sync).first >= 0.5) {
-            const auto length = static_cast<std::size_t>(
-                std::lround(value(stretch, up ? Slew::rise_note : Slew::fall_note).first));
-            const double pace = stretch.time().ticks_per_frame;
-            frames = pace > 0.0 ? static_cast<double>(lfo_cycle_words[length].value.ticks(
-                                      stretch.time().ticks_per_bar))
-                                      / pace
-                                : 0.0;
+            frames = detail::synced_frames(
+                stretch.time(), value(stretch, up ? Slew::rise_note : Slew::fall_note).first);
         }
         return frames / 10.0;
     }
