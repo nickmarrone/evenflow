@@ -70,6 +70,8 @@ public:
 
     // The tempo that a sample on this tick has. Before tick 0 it is the first one.
     [[nodiscard]] Tempo tempo_at(Tick tick) const noexcept EVENFLOW_REALTIME;
+    // The highest there is anywhere.
+    [[nodiscard]] Tempo fastest() const noexcept EVENFLOW_REALTIME { return table_->fastest; }
     // The next tick after this one where a change, or a step of a ramp, begins.
     [[nodiscard]] std::optional<Tick> next_step(Tick after) const noexcept EVENFLOW_REALTIME;
     // How long the song has run at a place in it, in seconds, and back.
@@ -110,6 +112,7 @@ private:
         std::vector<SignatureChange> signatures;
         std::vector<Part> parts;
         std::vector<Meter> meters;
+        Tempo fastest{};
     };
     static constexpr std::size_t summed = 64;
 

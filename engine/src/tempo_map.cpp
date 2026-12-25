@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace evenflow::engine {
@@ -68,7 +69,13 @@ TempoMap::TempoMap(Tempo tempo, const TimeSignature& signature)
 TempoMap::TempoMap(std::vector<TempoChange> tempos, std::vector<SignatureChange> signatures)
 {
     Table table{.tempos = std::move(tempos), .signatures = std::move(signatures), .parts = {},
-                .meters = {}};
+                .meters = {},
+                .fastest = {}};
+    if (!table.tempos.empty()) {
+        table.fastest = std::ranges::max(table.tempos, {}, [](const TempoChange& each) {
+                            return each.tempo.hundredths_of_bpm();
+                        }).tempo;
+    }
     double seconds = 0.0;
     for (std::size_t n = 0; n < table.tempos.size(); ++n) {
         const TempoChange& from = table.tempos[n];
@@ -314,6 +321,14 @@ std::int64_t SongRate::samples_until(TickPosition from, Tick t, std::int64_t eno
 {
     if (map_ == nullptr) {
         return rate_.samples_until(from, t);
+    }
+    // At the highest tempo it would take no longer: that is enough to know of what is far off.
+    if (enough < std::numeric_limits<std::int64_t>::max()) {
+        const std::int64_t least =
+            TickRate(rate_.sample_rate(), map_->fastest()).samples_until(from, t);
+        if (least >= enough) {
+            return least;
+        }
     }
     std::int64_t samples = 0;
     for (int n = 0; from.tick < t && samples < enough; ++n) {
