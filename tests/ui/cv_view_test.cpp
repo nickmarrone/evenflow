@@ -49,7 +49,12 @@ TEST_CASE("Random notes are patched with cables, from Noise to the track",
         app.click({"button:Fold " + name});
         app.wait_for({"button:Open " + name});
     }
-    app.drag_to(jack("NOI 1 Out"), jack("HLD 1 Input"));
+    // A line beside the pointer says what letting go does.
+    app.drag_to(jack("NOI 1 Out"), jack("HLD 1 Input"), {}, [&app] {
+        app.wait_until({"hint:Cable"}, "says where it goes", [](const Part& part) {
+            return part.value.starts_with("Patches ") && part.value.ends_with(" to Input");
+        });
+    });
     wait_plug(app, "HLD 1 Input", "Z1");
     app.drag_to(jack("HLD 1 Out"), jack("QNT 1 Input"));
     app.drag_to(jack("MIDI 1: Notes"), jack("HLD 1 Gate"));

@@ -113,6 +113,8 @@ private:
     [[nodiscard]] std::vector<CvJack*> jacks() const;
     // Where the middle of a jack is in this view, if it is in sight.
     [[nodiscard]] std::optional<juce::Point<int>> place_of(const CvJack& jack) const;
+    // What letting go of the cable in the hand would do, in words.
+    [[nodiscard]] juce::String on_letting_go() const;
     [[nodiscard]] CvJack* jack_at(juce::Point<int> at) const;
     [[nodiscard]] look::Source kind_of(const CvJack::What& what) const;
     [[nodiscard]] std::string name_of(const CvPatchModel::End& end, bool output) const;

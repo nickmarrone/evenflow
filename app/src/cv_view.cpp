@@ -3,6 +3,7 @@
 #include "cv_view.hpp"
 
 #include "keyboard_focus.hpp"
+#include "painted_parts.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -84,7 +85,7 @@ private:
 };
 
 // The cables, over everything in the tab. They let the mouse through.
-class CvView::Cables final : public juce::Component {
+class CvView::Cables final : public juce::Component, public PaintsParts {
 public:
     explicit Cables(const CvView& view) : view_(view) { setInterceptsMouseClicks(false, false); }
     void paint(juce::Graphics& g) override
@@ -122,6 +123,22 @@ public:
                            juce::Rectangle<int>(CvJack::size, CvJack::size).withCentre(drag.at)
                                .toFloat(),
                            signal, {.text = {}, .kind = kind});
+        g.setColour(parts::to_juce(look::ink));
+        const auto area = hint_area();
+        g.fillRoundedRectangle(area.toFloat(), 3.0F);
+        g.setColour(parts::to_juce(look::ink_on_light));
+        g.setFont(parts::font());
+        g.drawText(view_.on_letting_go(), area, juce::Justification::centred, true);
+    }
+    [[nodiscard]] std::vector<PaintedPart> painted_parts() const override
+    {
+        if (!view_.drag_) {
+            return {};
+        }
+        return {{.role = "hint",
+                 .name = "Cable",
+                 .value = view_.on_letting_go(),
+                 .bounds = hint_area()}};
     }
     [[nodiscard]] static bool same(const CvJack::What& a, const CvJack::What& b)
     {
@@ -133,6 +150,15 @@ public:
     }
 
 private:
+    // Beside the pointer, and all of it on the tab.
+    [[nodiscard]] juce::Rectangle<int> hint_area() const
+    {
+        const int wide =
+            juce::roundToInt(parts::width_of(view_.on_letting_go(), parts::font())) + 16;
+        return juce::Rectangle<int>(wide, 22)
+            .withPosition(view_.drag_->at + juce::Point<int>(16, 14))
+            .constrainedWithin(getLocalBounds());
+    }
     void paint_cable(juce::Graphics& g, juce::Point<int> from, juce::Point<int> to,
                      look::Source kind, Signal signal, std::size_t number, float opacity) const
     {
@@ -630,6 +656,42 @@ void CvView::drag(CvJack& jack, const juce::MouseEvent& event)
     }
     drag_->at = event.getEventRelativeTo(this).getPosition();
     cables_->repaint();
+}
+
+juce::String CvView::on_letting_go() const
+{
+    const CvJack* const jack = jack_at(drag_->at);
+    if (jack == nullptr) {
+        return drag_->moves ? "Removes the cable" : "Drag it to a jack with a ring";
+    }
+    if (Cables::same(jack->what(), drag_->from)) {
+        return "Does nothing";
+    }
+    const Output* output = output_of(drag_->from);
+    if (std::holds_alternative<CvJack::AnyControl>(jack->what())) {
+        return takes(jack->what()) ? "Then click the control that it moves" : "Does nothing";
+    }
+    const Input* input = input_of(output != nullptr ? jack->what() : drag_->from);
+    output = output != nullptr ? output : output_of(jack->what());
+    if (output == nullptr || input == nullptr) {
+        return "A cable goes from an output to an input";
+    }
+    const auto [from, to] = CvPatchModel::joined(*output, *input);
+    if (const std::string why = patch_.refusal(from, to); !why.empty()) {
+        return utf8(why);
+    }
+    const bool back = std::ranges::any_of(hung_, [&](const Hung& hung) {
+        return drag_->moves == hung.cable.id && hung.to == jack;
+    });
+    if (back) {
+        return "Leaves the cable where it is";
+    }
+    const bool taken = std::ranges::any_of(hung_, [&](const Hung& hung) {
+        return hung.to->input() != nullptr && hung.to->input()->to == input->to;
+    });
+    return juce::String(drag_->moves ? "Moves the cable to " : "Patches ")
+           + (drag_->moves ? juce::String() : utf8(jack_name(*output)) + " to ")
+           + utf8(input->name) + (taken ? ", added to what is there" : "");
 }
 
 bool CvView::cancel_drag()
