@@ -24,7 +24,7 @@ constexpr std::array<EffectSettingChoice, segment_kind_words.size()> kind_choice
 constexpr double quarter = 13.0; // its place in the lengths
 
 constexpr std::array<EffectSetting, Segments::segment> own_settings{{
-    detail::volts_input("gate", "Gate", Segments::max_volts),
+    detail::gate_input("gate", "Gate", Segments::max_volts),
     {.key = "from_zero", .name = "From Zero", .type = EffectSetting::Type::flag},
     {.key = "by_steps", .name = "Steps", .type = EffectSetting::Type::flag},
     {.key = "direction",

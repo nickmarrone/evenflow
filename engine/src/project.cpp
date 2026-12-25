@@ -2312,24 +2312,33 @@ bool Project::notes_lead(const NotesInput& from, const NotesSource& to) const
     return false;
 }
 
-void Project::check_notes_cable(const NotesSource& from, const NotesInput& to) const
+std::optional<std::string> Project::notes_cable_refusal(const NotesSource& from,
+                                                        const NotesInput& to) const
 {
     if (!sends_notes(from)) {
-        throw std::invalid_argument("Project: only a MIDI Track and some modules send notes");
+        return "Only a MIDI Track and some modules send notes.";
     }
     if (std::holds_alternative<TrackId>(to) && std::holds_alternative<TrackId>(from)) {
-        throw std::invalid_argument("Project: a track takes another's notes as its MIDI input");
+        return "A track takes another's notes as its MIDI input.";
     }
     if (!takes_notes(to)) {
-        throw std::invalid_argument("Project: that takes no notes");
+        return "That takes no notes.";
     }
     if (std::ranges::any_of(notes_cables_, [&](const NotesCable& cable) {
             return cable.from == from && cable.to == to;
         })) {
-        throw std::invalid_argument("Project: those are joined already");
+        return "Those are joined already.";
     }
     if (notes_lead(to, from)) {
-        throw std::invalid_argument("Project: the notes would go round for ever");
+        return "The notes would go round for ever.";
+    }
+    return std::nullopt;
+}
+
+void Project::check_notes_cable(const NotesSource& from, const NotesInput& to) const
+{
+    if (const auto refused = notes_cable_refusal(from, to)) {
+        throw std::invalid_argument("Project: " + *refused);
     }
 }
 

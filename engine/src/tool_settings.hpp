@@ -143,6 +143,13 @@ inline constexpr std::array<EffectSettingChoice, step_direction_words.size()> di
 {
     return volts_input(key, name, most, -most);
 }
+[[nodiscard]] constexpr EffectSetting gate_input(std::string_view key, std::string_view name,
+                                                 double most)
+{
+    EffectSetting setting = volts_input(key, name, most);
+    setting.gate = true;
+    return setting;
+}
 
 // Which of the inputs of a tool, if they are in volts, are read as on or off.
 struct GateInputs {

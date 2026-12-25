@@ -22,7 +22,7 @@ constexpr EffectSetting note(std::string_view key, std::string_view name)
 
 constexpr std::array<EffectSetting, Quantizer::count> quantizer_settings{{
     detail::volts_input("input", "Input", Quantizer::max_volts),
-    detail::volts_input("gate", "Gate", Quantizer::max_volts),
+    detail::gate_input("gate", "Gate", Quantizer::max_volts),
     {.key = "root", .name = "Root", .max = Quantizer::semitones - 1.0},
     {.key = "equal_steps", .name = "Equal Steps", .type = EffectSetting::Type::flag},
     {.key = "steps_per_octave",

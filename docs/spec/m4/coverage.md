@@ -269,9 +269,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-29 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
 | TOOL-30 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
 | TOOL-31 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
-| TOOL-32 | Not built yet: #540 |
-| TOOL-41 | `engine/modulation_document_test.cpp`, where a card stands. Not built yet, the cards: #540 |
-| TOOL-33 | Not built yet: #540 |
+| TOOL-32 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
+| TOOL-41 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`. Not built yet, the cards: #540 |
+| TOOL-33 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
 | TOOL-34 | `engine/hardware_cv_out_test.cpp`. Not built yet, the card of a CV level: #539 |
 | TOOL-35 | Not built yet: #541 |
 | TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |

@@ -227,6 +227,8 @@ struct Modulator {
 // (TOOL-4). A CV tool says them.
 [[nodiscard]] std::size_t output_count(const ModulatorKind& kind) noexcept;
 [[nodiscard]] std::string module_output_name(const ModulatorKind& kind, std::size_t output);
+// Whether that output only ever is a gate, on or off (TOOL-33).
+[[nodiscard]] bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept;
 // Whether it has the Level and Bias of its one output (MOD-20). The CV tools do not: they put
 // out what they make of their inputs, or pitches and gates.
 [[nodiscard]] constexpr bool has_level_and_bias(const ModulatorKind& kind) noexcept

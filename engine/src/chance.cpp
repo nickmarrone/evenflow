@@ -15,7 +15,7 @@ namespace evenflow::engine {
 namespace {
 
 constexpr std::array<EffectSetting, Chance::weights> own_settings{{
-    detail::volts_input("gate", "Gate", Chance::max_volts),
+    detail::gate_input("gate", "Gate", Chance::max_volts),
     {.key = "balance", .name = "Balance", .initial = 0.5, .decimals = 2},
     {.key = "change_sides", .name = "Change Sides", .type = EffectSetting::Type::flag},
     {.key = "stay_on", .name = "Stay On", .type = EffectSetting::Type::flag},

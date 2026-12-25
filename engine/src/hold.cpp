@@ -19,7 +19,7 @@ constexpr std::array<EffectSettingChoice, hold_mode_words.size()> mode_choices{{
 
 constexpr std::array<EffectSetting, Hold::count> hold_settings{{
     detail::volts_input("input", "Input", Hold::max_volts),
-    detail::volts_input("gate", "Gate", Hold::max_volts),
+    detail::gate_input("gate", "Gate", Hold::max_volts),
     {.key = "mode",
      .name = "Mode",
      .type = EffectSetting::Type::list,

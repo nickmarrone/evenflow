@@ -12,8 +12,8 @@ namespace evenflow::engine {
 namespace {
 
 constexpr std::array<EffectSetting, Divider::outputs> gate_settings{
-    {detail::volts_input("gate", "Gate", Divider::max_volts),
-     detail::volts_input("reset", "Reset", Divider::max_volts)}};
+    {detail::gate_input("gate", "Gate", Divider::max_volts),
+     detail::gate_input("reset", "Reset", Divider::max_volts)}};
 constexpr std::array<EffectSetting, Divider::Output::count> output_settings{{
     {.key = "every",
      .name = "Every",

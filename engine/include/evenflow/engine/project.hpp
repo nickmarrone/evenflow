@@ -1862,6 +1862,9 @@ public:
     // From a MIDI Track to a Layer or a module. Throws std::invalid_argument, saying why, if
     // those cannot be joined: between two tracks it is set_track_midi_input() that does so.
     NotesCableId add_notes_cable(const NotesSource& from, const NotesInput& to);
+    // Why not, or nothing where they can be.
+    [[nodiscard]] std::optional<std::string> notes_cable_refusal(const NotesSource& from,
+                                                                 const NotesInput& to) const;
     void remove_notes_cable(NotesCableId cable);
 
     // ---- Automation (AUT-1) -------------------------------------------------

@@ -49,7 +49,8 @@ constexpr double last_of(std::size_t count) noexcept
 
 // What starts a Modulator (TOOL-47): an input in volts.
 constexpr EffectSetting gate_input{
-    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true};
+    .key = "gate", .name = "Gate", .max = cv_gate_volts, .unit = "V", .decimals = 1, .volts = true,
+    .gate = true};
 
 constexpr std::array<EffectSetting, LfoSetting::count> lfo_settings{{
     {.key = "level", .name = "Level", .max = 1.0, .initial = 1.0, .decimals = 2},
@@ -548,6 +549,34 @@ std::span<const EffectSetting> modulator_settings(const ModulatorKind& kind) noe
         return clip_modulation_settings;
     }
     return lfo_settings;
+}
+
+bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept
+{
+    return std::visit(
+        [output]<typename Kind>(const Kind& settings) {
+            if constexpr (std::is_same_v<Kind, StepSequencer>) {
+                return output == StepSequencer::gate_output;
+            } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
+                return output == NotesToCv::gate;
+            } else if constexpr (std::is_same_v<Kind, Quantizer>) {
+                return output == Quantizer::gate_out;
+            } else if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
+                return output == HardwareCvIn::gate;
+            } else if constexpr (std::is_same_v<Kind, GateSequencer>) {
+                return output % GateSequencer::of_a_row == GateSequencer::gate;
+            } else if constexpr (std::is_same_v<Kind, Segments>) {
+                return output != Segments::curve;
+            } else if constexpr (std::is_same_v<Kind, Keyframes>) {
+                return output == settings.gate();
+            } else if constexpr (std::is_same_v<Kind, Logic>) {
+                return output != Logic::higher && output != Logic::lower;
+            } else {
+                return std::is_same_v<Kind, Compare> || std::is_same_v<Kind, Divider>
+                       || std::is_same_v<Kind, Chance>;
+            }
+        },
+        kind);
 }
 
 std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept

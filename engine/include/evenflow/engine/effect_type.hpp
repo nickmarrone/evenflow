@@ -75,6 +75,8 @@ struct EffectSetting {
     // An input of a CV module: what is mapped to it goes in as the volts it has (TOOL-2),
     // and may take it beyond `min` and `max`, which are those of its own control.
     bool volts = false;
+    // Of those, one that only asks whether a gate is on (TOOL-33).
+    bool gate = false;
 
     // How its values are moved along and modulated, a level as a gain.
     [[nodiscard]] DestinationRange range() const noexcept;
