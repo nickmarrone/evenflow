@@ -395,13 +395,15 @@ void CvPatchModel::add_what_is_always_there(View& view,
                                      .signal = Signal::gate,
                                      .group = track.name});
         }
-        if (project.takes_notes(engine::NotesInput{track.id})) {
-            // Hardware plays semitones; a plugin is told how far off one a note is.
-            const bool rounds = track.midi_output && !track.midi_output->track;
-            view.driven.push_back({.to = engine::NotesInput{track.id},
+        const auto take_notes = [&](const engine::NotesInput& input, const std::string& group,
+                                    bool rounds) {
+            if (!project.takes_notes(input)) {
+                return;
+            }
+            view.driven.push_back({.to = input,
                                    .name = "Notes in",
                                    .signal = Signal::notes,
-                                   .group = track.name,
+                                   .group = group,
                                    .rounds = rounds});
             // And the voltages that notes are made of (TOOL-51).
             using engine::NotesJack;
@@ -410,18 +412,27 @@ void CvPatchModel::add_what_is_always_there(View& view,
                   std::tuple{NotesJack::gate, "Gate in", Signal::gate},
                   std::tuple{NotesJack::velocity, "Velocity in", Signal::cv}}) {
                 view.driven.push_back(
-                    {.to = engine::ModulationDestination{engine::NotesJackDestination{
-                         .to = engine::NotesInput{track.id}, .jack = which}},
+                    {.to = engine::ModulationDestination{
+                         engine::NotesJackDestination{.to = input, .jack = which}},
                      .name = name,
                      .signal = signal,
-                     .group = track.name,
+                     .group = group,
                      .rounds = which == NotesJack::pitch && rounds});
             }
-        }
+        };
+        // Hardware plays semitones; a plugin is told how far off one a note is.
+        take_notes(engine::NotesInput{track.id}, track.name,
+                   track.midi_output && !track.midi_output->track);
         view.driven.push_back(
             {.to = engine::ModulationDestination{engine::TrackVolumeDestination{track.id}},
              .name = "Volume",
              .group = track.name});
+        engine::for_each_layer(track.devices, [&](const engine::StackDevice& stack,
+                                                  const engine::Layer& layer) {
+            if (stack.role == engine::StackRole::instrument) {
+                take_notes(engine::NotesInput{layer.id}, layer.name, false);
+            }
+        });
     }
     view.comes_in.push_back({.from = engine::ModulationSource{engine::TransportSource{}},
                              .name = "Transport",

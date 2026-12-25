@@ -506,3 +506,25 @@ TEST_CASE("Notes are made of a pitch and a gate that are patched into a track",
     CHECK(driven("Notes in").rounds);
     CHECK_FALSE(driven("Gate in").rounds);
 }
+
+TEST_CASE("Each Layer of an Instrument Stack takes notes of its own", "[app][cv][TOOL-51]")
+{
+    Rig rig;
+    const ModulatorId quantizer = rig.add(Quantizer{});
+    Project& project = rig.session.project();
+    (void)project.add_device(rig.id(), StackDevice{.role = StackRole::instrument,
+                                                   .layers = {{.name = "Low"}, {.name = "High"}}});
+    CvPatchModel::View view = rig.view();
+    const auto high = std::ranges::find_if(view.driven, [](const CvPatchModel::Input& input) {
+        return input.group == "High" && input.name == "Notes in";
+    });
+    REQUIRE(high != view.driven.end());
+    CHECK(std::ranges::count(view.driven, "Low", &CvPatchModel::Input::group) == 4);
+    const auto [from, to] =
+        CvPatchModel::joined(view.card(quantizer)->outputs.front(), *high);
+    CHECK(rig.patch.patch(from, to).empty());
+    REQUIRE(project.notes_cables().size() == 1);
+    const auto* const layer = std::get_if<LayerId>(&project.notes_cables().front().to);
+    REQUIRE(layer != nullptr);
+    CHECK(project.layer(*layer)->name == "High");
+}
