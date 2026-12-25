@@ -611,10 +611,14 @@ def lower(c, p, pr, tab):
         c.text(x0 + 22 + tw + 8, cy + 1, kind, 13, fill='muted')
         names_ = p.tab_names if p.tab_names and not p.perform else ['Controls', 'Devices'] if p.perform else ['Chain', 'Clip', 'Scene', 'Source']
         end = tabs(c, x0 + 210, y + 6, names_, tab or names_[0], 28, 15 if p.perform else 14)
-        r = p.w - GAP - 28
-        c.box(r, y + 7, 28, 26, 'field', r=3, stroke='edge', name='Fill the window', edge=True)
-        c.path(r + 8, y + 14, 'M0 4V0H4M8 0H12V4M12 8V12H8M4 12H0V8', stroke='ink', sw=1.8, name='Fill sign')
-        c.target(r, y + 7, 28, 26, 'Fill the window')
+        full = p.y_low < 120
+        fw = 84 if tab == 'CV' else 28  # there one wants it often, so it says its name
+        r = p.w - GAP - fw
+        c.box(r, y + 7, fw, 26, 'ink' if full else 'field', r=3, stroke=None if full else 'edge', name='Fill the window', edge=True)
+        c.path(r + 8, y + 14, 'M4 0V4H0M8 0V4H12M12 8H8V12M4 12V8H0' if full else 'M0 4V0H4M8 0H12V4M12 8V12H8M4 12H0V8', stroke='ink on light' if full else 'ink', sw=1.8, name='Fill sign')
+        if fw > 28:
+            c.text(r + 27, y + 20, 'Shrink' if full else 'Expand', 13, 600 if full else 400, 'ink on light' if full else 'ink')
+        c.target(r, y + 7, fw, 26, 'Fill the window')
         r -= 34
         for k in range(3):
             c.box(r + 4, y + 15 + k * 4, 20, 2, 'edge', name='Grip', edge=k == 1)
