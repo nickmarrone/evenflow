@@ -23,6 +23,7 @@ struct ScopePart {
     std::uint64_t frame = 0; // the first, counted by the audio thread: a gap is one it left out
     std::uint32_t frames = 0;
     std::uint32_t number = 0; // of the signals asked for, as Engine::watch() returned it
+    double sample_rate = 0.0;
     // Where the song is at the first of them, and how far it goes in each.
     double tick = 0.0;
     double ticks_per_frame = 0.0;
@@ -35,6 +36,7 @@ struct ScopePart {
 struct ScopeHead {
     std::uint32_t frames = 0;
     std::uint32_t number = 0;
+    double sample_rate = 0.0;
     double tick = 0.0;
     double ticks_per_frame = 0.0;
     bool playing = false;

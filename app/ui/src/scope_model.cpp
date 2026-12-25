@@ -71,6 +71,12 @@ void ScopeModel::clear()
     places_.clear();
 }
 
+void ScopeModel::forget(std::size_t trace)
+{
+    std::ranges::fill(traces_[trace].volts, nothing);
+    std::ranges::fill(traces_[trace].ends, Column{nothing, nothing});
+}
+
 std::int64_t ScopeModel::span_frames() const noexcept
 {
     double seconds = 2.0; // until it is known how fast the song goes
@@ -130,8 +136,7 @@ void ScopeModel::take(const engine::ScopePart& part)
         return;
     }
     const auto first = static_cast<std::int64_t>(part.frame);
-    if (number_ != part.number || first < end_ || first - end_ >= room_) {
-        number_ = part.number;
+    if (first < end_ || first - end_ >= room_) {
         end_ = first;
         clear();
     }

@@ -1031,6 +1031,7 @@ void RenderGraph::feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME
         || !watched_.feed->begin(
             {.frames = static_cast<std::uint32_t>(frames),
              .number = watched_.number,
+             .sample_rate = sample_rate_,
              .tick = static_cast<double>(modulation_time_.tick) + modulation_time_.into_tick,
              .ticks_per_frame = modulation_time_.ticks_per_frame,
              .playing = modulation_time_.playing})) {

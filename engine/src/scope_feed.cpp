@@ -47,6 +47,7 @@ bool ScopeFeed::read(ScopePart& into)
     into.frame = head->frame;
     into.frames = head->frames;
     into.number = head->number;
+    into.sample_rate = head->sample_rate;
     into.tick = head->tick;
     into.ticks_per_frame = head->ticks_per_frame;
     into.playing = head->playing;

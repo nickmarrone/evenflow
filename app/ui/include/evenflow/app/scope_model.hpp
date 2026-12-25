@@ -33,9 +33,9 @@ public:
     void set_trigger(const std::optional<ScopeTrigger>& trigger);
     [[nodiscard]] const std::optional<ScopeTrigger>& trigger() const noexcept { return trigger_; }
 
-    // What came from the engine. Parts of other signals than those before begin anew; what the
-    // engine left out stays empty.
+    // What came from the engine, which can have left some out: that stays empty.
     void take(const engine::ScopePart& part);
+    void forget(std::size_t trace); // all it has of that one
     // The picture stops where it is, and what comes meanwhile is not kept.
     void hold(bool on);
     [[nodiscard]] bool holds() const noexcept { return holds_; }
@@ -92,7 +92,6 @@ private:
     ScopeSpan span_ = ScopeSeconds{};
     std::optional<ScopeTrigger> trigger_{};
     bool holds_ = false;
-    std::optional<std::uint32_t> number_{};
     std::array<Trace, engine::scope_traces> traces_{};
     std::int64_t room_ = 0;   // frames
     std::int64_t begin_ = 0;  // the oldest frame there is

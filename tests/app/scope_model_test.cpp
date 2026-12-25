@@ -34,7 +34,6 @@ struct Feed {
     ScopeModel& scope;
     Signal signal;
     std::uint64_t now = 0;
-    std::uint32_t number = 1;
     double ticks_per_frame = 0.0;
     std::uint32_t frames = 441;
 
@@ -44,7 +43,6 @@ struct Feed {
             ScopePart part;
             part.frame = now;
             part.frames = static_cast<std::uint32_t>(std::min<std::uint64_t>(frames, end - now));
-            part.number = number;
             part.tick = static_cast<double>(now) * ticks_per_frame;
             part.ticks_per_frame = ticks_per_frame;
             part.playing = ticks_per_frame > 0.0;
@@ -162,7 +160,7 @@ TEST_CASE("Hold stops the picture, which is then read", "[app][cv][TOOL-64]")
     CHECK(scope.volts_at(0, 0.5) > 10.0);
 }
 
-TEST_CASE("What the engine left out is a gap, and other signals begin anew",
+TEST_CASE("What the engine left out is a gap, and what is forgotten begins anew",
           "[app][cv][TOOL-61][TOOL-65]")
 {
     ScopeModel scope(rate);
@@ -180,7 +178,7 @@ TEST_CASE("What the engine left out is a gap, and other signals begin anew",
     CHECK_FALSE(columns[at(4'900)]);
     CHECK(columns[at(5'000)]);
 
-    feed.number = 2;
+    scope.forget(0);
     feed.to(7'920);
     const auto anew = scope.columns(0, 480);
     CHECK_FALSE(anew[100]);
