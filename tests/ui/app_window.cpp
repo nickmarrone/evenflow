@@ -211,7 +211,7 @@ Look::Look(const std::string& told)
                   .enabled = flag('e'), .on = flag('o'), .focused = flag('f'),
                   .selected = flag('s'), .pending = flag('p'), .covered = flag('c'),
                   .blocked = flag('b'), .unnamed = flag('u'),
-                  .out_of_reach = flag('x'), .x = std::stoi(fields[5]), .y = std::stoi(fields[6]),
+                  .out_of_reach = flag('x'), .keys_nowhere = flag('n'), .x = std::stoi(fields[5]), .y = std::stoi(fields[6]),
                   .width = std::stoi(fields[7]), .height = std::stoi(fields[8]),
                   .depth = std::stoi(fields[0]), .inside = std::nullopt};
         const auto depth = static_cast<std::size_t>(part.depth);
@@ -344,6 +344,11 @@ AppWindow::~AppWindow()
 {
     current = nullptr;
     if (app_ != nullptr && std::uncaught_exceptions() == 0) {
+        note_lost_keys();
+        // It may have quit, but not crashed after the last step.
+        if (!app_->running() && app_->exit_code() != 0) {
+            FAIL_CHECK("the app crashed: " << app_->log_tail());
+        }
         CHECK(log_is_clean());
         // Whatever a test sees can be used with the keys alone, and says what it is
         // (UI-64, UI-65, TEST-11).
@@ -382,6 +387,9 @@ void AppWindow::start()
     environment.push_back("DISPLAY=" + desktop_->display());
     environment.push_back("ALSA_CONFIG_PATH=" + (folder_.path() / "alsa.conf").string());
     environment.push_back("EVENFLOW_WINDOW_PROBE=" + probe_.string());
+    // glibc overwrites memory that is freed, so that whatever still uses it goes wrong here
+    // and not only now and then. Its cache for each thread would leave small pieces as they are.
+    environment.push_back("GLIBC_TUNABLES=glibc.malloc.perturb=165:glibc.malloc.tcache_count=0");
     if (options_.parts_sheet) {
         environment.push_back("EVENFLOW_PARTS_SHEET=1");
     }
@@ -507,6 +515,22 @@ void AppWindow::note_gaps(const Look& seen) const
     }
 }
 
+void AppWindow::note_lost_keys() const
+{
+    const auto nowhere = [this] {
+        const Look seen = look();
+        had_keys_ = had_keys_ || std::ranges::any_of(seen.parts(), &Part::focused);
+        return std::ranges::any_of(seen.parts(), &Part::keys_nowhere);
+    };
+    // For a moment that is so whenever a window or a menu closes.
+    if (!nowhere() || !had_keys_
+        || support::wait_until([&] { return !nowhere(); }, std::chrono::milliseconds(700))) {
+        return;
+    }
+    gaps_.insert("nothing has the keys after the step on " + last_step_);
+    had_keys_ = false; // told once
+}
+
 bool AppWindow::shows(const Path& path) const
 {
     return !look().find(path).empty();
@@ -514,6 +538,8 @@ bool AppWindow::shows(const Path& path) const
 
 Part AppWindow::part(const Path& path) const
 {
+    note_lost_keys();
+    last_step_ = words(path);
     std::vector<Part> found;
     std::vector<Part> before;
     const bool still = support::wait_until(

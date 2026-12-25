@@ -179,7 +179,7 @@ bool is_control(const juce::Component& component)
 using Reached = std::vector<juce::Component*>;
 
 void describe_tree(juce::Component& component, int depth, const Reached& reached,
-                   juce::MemoryOutputStream& out)
+                   juce::MemoryOutputStream& out, bool keys_nowhere = false)
 {
     if (!component.isVisible()) {
         return;
@@ -194,7 +194,8 @@ void describe_tree(juce::Component& component, int depth, const Reached& reached
     const bool blocked = component.isCurrentlyBlockedByAnotherModalComponent();
     line.flags << (component.isEnabled() && !line.out_of_use ? "e" : "")
                << (component.hasKeyboardFocus(false) ? "f" : "")
-               << (covered(component, line.bounds) ? "c" : "") << (blocked ? "b" : "");
+               << (covered(component, line.bounds) ? "c" : "") << (blocked ? "b" : "")
+               << (keys_nowhere ? "n" : "");
     if (is_control(component)) {
         const auto* const handler = component.getAccessibilityHandler();
         line.flags << (component.getTitle().isEmpty()
@@ -282,8 +283,15 @@ struct WindowProbe::Impl {
             auto& desktop = juce::Desktop::getInstance();
             for (int n = 0; n < desktop.getNumComponents(); ++n) {
                 juce::Component& window = *desktop.getComponent(n);
+                // Typing goes to this window, and to nothing in it. An open menu takes the keys
+                // without having the focus.
+                const auto* const peer = window.getPeer();
+                const bool keys_nowhere =
+                    peer != nullptr && peer->isFocused()
+                    && juce::Component::getCurrentlyFocusedComponent() == nullptr
+                    && juce::Component::getNumCurrentlyModalComponents() == 0;
                 describe_tree(window, 0, juce::KeyboardFocusTraverser().getAllComponents(&window),
-                              description);
+                              description, keys_nowhere);
             }
             send_all(connection, description.getData(), description.getDataSize());
             ::close(connection);
