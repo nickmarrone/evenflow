@@ -389,7 +389,7 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     wait_on(app, {"Hold the Scope"});
     app.hover({"Scope picture"});
     app.wait_until({"Scope reading"}, "reads volts", [](const Part& part) {
-        return part.value.find("L1 ") != std::string::npos
+        return part.value.find("L1, trace 1") != std::string::npos
                && part.value.find(" V") != std::string::npos;
     });
     app.keep_picture("scope-holds");
