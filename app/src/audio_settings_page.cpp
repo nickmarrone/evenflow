@@ -761,11 +761,11 @@ private:
                                            [&](const AudioSettings::Outboard& each) {
                                                return std::ranges::count(each.*of, item) > 0;
                                            });
-                menu.addItem(utf8(name), !elsewhere, here, [this, n, of, item = item] {
+                menu.addItem(utf8(name), !elsewhere, here, [this, n, of, picked = item] {
                     if (n < draft_.outboards.size()) {
                         std::vector<Item>& chosen = draft_.outboards[n].*of;
-                        if (std::erase(chosen, item) == 0) {
-                            chosen.push_back(item);
+                        if (std::erase(chosen, picked) == 0) {
+                            chosen.push_back(picked);
                             std::ranges::sort(chosen);
                         }
                         rebuild_soon();

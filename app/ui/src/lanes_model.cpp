@@ -259,7 +259,7 @@ std::string LanesModel::show(const Destination& destination)
         return "That parameter has gone.";
     }
     if (!engine::can_be_automated(destination)) {
-        return "The pitch of a voice cannot be automated.";
+        return "What takes only CV cannot be automated.";
     }
     look_after();
     if (std::ranges::find(open_, destination, &Open::destination) == open_.end()) {

@@ -29,6 +29,8 @@
 #include <thread>
 #include <utility>
 
+#include <signal.h>
+
 namespace evenflow::test::ui {
 
 namespace fs = std::filesystem;
@@ -426,6 +428,14 @@ void AppWindow::start_beside(const fs::path& program, std::vector<std::string> a
         .environment = sound_->client_environment(),
         .log = folder_.path() / "beside.log",
         .hold_stdin = false}));
+}
+
+void AppWindow::hold_up(std::chrono::milliseconds time)
+{
+    REQUIRE(app_->running());
+    REQUIRE(::kill(app_->pid(), SIGSTOP) == 0);
+    std::this_thread::sleep_for(time);
+    REQUIRE(::kill(app_->pid(), SIGCONT) == 0);
 }
 
 void AppWindow::crash_and_restart()

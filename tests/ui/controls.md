@@ -100,7 +100,7 @@ says "None:" and why.
 | `Whole Timeline`, `Loop range`, `Selection` | The Timeline is exported, with a word on what is missing |
 | `File format`, `Bits`, `Sample rate`, `Dither`, `Tail`, `As a loop`, `Seconds of tail at most` | The Timeline is exported, with a word on what is missing |
 | `In real time` in the export window | An export with hardware is played once and heard |
-| `Do it again` after an export that was spoilt | An export with hardware is played once and heard, where there was a dropout |
+| `Do it again` after an export that was spoilt | An export with hardware that was interrupted says so and is done again |
 | `Also the tracks inside them`; `Folder chosen`, `Choose...`, `Choose the folder`, `Choose the folder for the files` | The Timeline is exported, with a word on what is missing |
 | `Files to come`, `Notes`, `Export`, `Close`; `Replace files?`: `Replace`, `Cancel` | The Timeline is exported, with a word on what is missing |
 | `Done`, `Progress`, `Cancel` | While an export runs, the Project cannot be edited, and Cancel ends it |
@@ -567,10 +567,10 @@ says "None:" and why.
 | Channel counts, names and pairs, Main's and the metronome's outputs (`Into Main`, `Default (<pair>)`), `Reset to defaults` | The inputs and outputs are counted, named and paired |
 | Device (`System default`), rate, buffer, threads, MIDI ports, `Apply`, `Note` | The device, rate, buffer, threads and MIDI ports are set |
 | `Calibrate <output>`, `Meter reading` | A CV output is marked, spanned and calibrated |
-| `<input> level` | The audio settings show what comes in, and an Outboard is made there |
+| `In <number> level` | The audio settings show what comes in, and an Outboard is made there |
 | `+ Outboard`, `<Outboard> name`, `<Outboard> in time`, `<Outboard> time`, `<Outboard> outputs`, `<Outboard> MIDI`, `<Outboard> inputs`, `Remove <Outboard>` | The audio settings show what comes in, and an Outboard is made there; What a cable brings back is measured, and an Outboard is heard over it |
 | `CV clock`, `CV clock pulses`, `CV clock offset`, `CV clock reset`, `CV clock run`, `CV clock starts` | A clock of the modular is chosen among the Hardware CV ins |
-| `<input> CV`, `<input> span`, `<input> passes`, `Calibrate <input>`, `Voltage plugged in`, `Test <input>` | An input is marked as a Hardware CV in, spanned, calibrated and tested |
+| `<input> CV`, `<input> span`, `<input> passes`, `Calibrate <input>`, `Voltage plugged in`, `Test <input>`; `Steady voltages`, `Changes only` | An input is marked as a Hardware CV in, spanned, calibrated and tested |
 | `Memory for Keep what was played`, `Memory taken` | What was played is kept from its button and the keys, as far back as the settings say |
 | `Round trip time`, `Correction`, `Measure round trip...` | The latency is corrected, and the round trip measured |
 

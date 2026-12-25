@@ -178,6 +178,9 @@ public:
     // to call when an undo may have put something there.
     void select_shown();
     [[nodiscard]] SlotView slot(std::size_t track, std::size_t scene) const;
+    // Whether the Project has a clip there. A Slot whose recording has just ended shows one
+    // (SlotView::filled) before it does, and nothing can be done to that yet.
+    [[nodiscard]] bool holds_clip(std::size_t track, std::size_t scene) const;
     [[nodiscard]] std::optional<NextChange> next_change() const;
     [[nodiscard]] Side side(std::size_t track) const;
     // Whether anything is on the Timeline, and whether a track that has clips there is with

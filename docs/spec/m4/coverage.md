@@ -148,7 +148,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | EXP-17 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
 | EXP-18 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
 | EXP-19 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
-| EXP-20 | `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-20 | `engine/real_time_export_test.cpp`, `app/export_model_test.cpp`, `ui/export_window_test.cpp` |
 | EXP-21 | `engine/real_time_export_test.cpp` |
 
 ## The oscillator tuner

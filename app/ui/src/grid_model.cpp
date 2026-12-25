@@ -205,6 +205,11 @@ std::vector<GridModel::SceneEffect> GridModel::scene_effects(std::size_t scene) 
     return effects;
 }
 
+bool GridModel::holds_clip(std::size_t track, std::size_t scene) const
+{
+    return !is_group(track) && !project_.tracks().at(track).slots.at(scene).empty();
+}
+
 GridModel::SlotView GridModel::slot(std::size_t track, std::size_t scene) const
 {
     const engine::Track& column = project_.tracks().at(track);
@@ -597,7 +602,7 @@ GridModel::ReadFile GridModel::read_file(const std::filesystem::path& file)
 CopiedClips GridModel::copied(std::size_t track, std::size_t scene) const
 {
     CopiedClips copied;
-    if (is_group(track) || !slot(track, scene).filled) {
+    if (!holds_clip(track, scene)) {
         return copied;
     }
     try {
@@ -1479,7 +1484,7 @@ GridModel::Selection GridModel::selection() const
         break;
     case Target::slot:
         if (track && scene) {
-            return {!is_group(*track) && slot(*track, *scene).filled
+            return {holds_clip(*track, *scene)
                         ? Selection::Kind::clip
                         : Selection::Kind::empty_slot,
                     *track, *scene};

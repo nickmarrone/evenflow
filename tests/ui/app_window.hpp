@@ -203,6 +203,8 @@ public:
     [[nodiscard]] support::ChildProcess& process() noexcept { return *app_; }
     // Ends the app at once, as a crash would, and starts it again.
     void crash_and_restart();
+    // Nothing of the app runs for so long, its sound included.
+    void hold_up(std::chrono::milliseconds time);
     // Waits until the app has quit by itself and starts it again.
     void restart_after_quit();
     void save_picture(const std::filesystem::path& file) const { desktop_->save_picture(file); }

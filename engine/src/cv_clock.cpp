@@ -28,7 +28,7 @@ void CvClockGates::hear(const CvClockInputs& inputs, std::span<const float* cons
     const auto change = [this](HeardGate& gate, const CvInput& input,
                                float sample) noexcept EVENFLOW_REALTIME {
         const bool was = gate.on();
-        const double volts = std::isfinite(sample) ? input.volts(sample) : 0.0;
+        const double volts = std::isfinite(sample) ? input.volts(static_cast<double>(sample)) : 0.0;
         return static_cast<int>(gate.hear(volts, input.passes, keeps_)) - static_cast<int>(was);
     };
     for (std::uint32_t frame = 0; frame < frames; ++frame) {

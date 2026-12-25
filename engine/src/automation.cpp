@@ -68,7 +68,7 @@ std::optional<std::string> points_refusal(const Project& project,
                                           const AutomationPoints& points)
 {
     if (!can_be_automated(destination)) {
-        return "the pitch of a voice cannot be automated";
+        return "what takes only CV cannot be automated";
     }
     if (auto refused = order_refusal(points)) {
         return refused;

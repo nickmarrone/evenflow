@@ -218,3 +218,34 @@ TEST_CASE("An export with hardware is played once and heard",
     app.click(in_window("button:Close"));
     app.wait_gone(window);
 }
+
+TEST_CASE("An export with hardware that was interrupted says so and is done again",
+          "[ui][EXP-20][serial]")
+{
+    AppWindow app{{.sound = true, .prepare = write_song_with_gear}};
+    open_song(app);
+    app.pick_from_menu({"File", "Export..."});
+    app.click(in_window("button:Choose the folder"));
+    const auto out = app.home() / "Out";
+    std::filesystem::create_directories(out);
+    app.answer_chooser("Choose the folder for the files", out);
+    app.click(in_window("button:Export"));
+    app.wait_until(in_window("label:Done"), "it plays", [](const Part& part) {
+        return !part.value.empty() && !part.value.starts_with("0 ");
+    });
+    app.hold_up(std::chrono::milliseconds(300));
+    const Path again = in_window("button:Do it again");
+    app.wait_for(again);
+    CHECK(app.value(in_window("label:Notes")).find("The sound was interrupted in ")
+          != std::string::npos);
+    app.keep_picture("export-interrupted");
+    app.click(again);
+    app.wait_gone(again);
+    app.wait_until(in_window("label:Files to come"), "it is written", [](const Part& part) {
+        return part.value.find("written") != std::string::npos;
+    });
+    CHECK(std::ranges::distance(std::filesystem::directory_iterator(out),
+                                std::filesystem::directory_iterator{}) == 1);
+    app.click(in_window("button:Close"));
+    app.wait_gone(window);
+}

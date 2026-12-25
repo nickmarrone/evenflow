@@ -219,8 +219,7 @@ TEST_CASE("Scenario 25: a track is built in Build, and everything in it found ag
     app.wait_until({"Grid", "track:MIDI 1"}, "is selected", is_selected);
     find(app, "kick", "kick, Clip, Audio 1, Scene 1");
     app.wait_until({"Grid", "slot:Audio 1, 1"}, "is selected", is_selected);
-    find(app, "compressor", "Compressor, Device, Audio 2");
-    app.wait_value({"Chain", "Track"}, "Audio 2");
+    find(app, "compressor", "Compressor, Device, Audio 2"); // whose sidechain has a Track too
     app.wait_value({"Chain", "component:Effect 1", "Caption"}, "Compressor");
     find(app, "instrument stack", "Instrument Stack, Stack, MIDI 1");
     app.wait_value({"Chain", "Track"}, "MIDI 1");

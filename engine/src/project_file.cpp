@@ -2548,7 +2548,8 @@ private:
         }
         if (value.find("place") != nullptr) {
             const SettingReader place_reader(member(value, "place"));
-            Modulator::Place::describe(modulator.place.emplace(), place_reader);
+            modulator.place = Modulator::Place{};
+            Modulator::Place::describe(*modulator.place, place_reader);
         }
         const SettingReader reader(value);
         Modulator::describe(modulator, reader);

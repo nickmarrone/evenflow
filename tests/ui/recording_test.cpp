@@ -545,6 +545,7 @@ TEST_CASE("A Slot is recorded and looped, and a take chosen, without the mouse",
         return part.on && part.value.starts_with("Voice");
     });
     app.press("space");
+    app.press("up"); // to the track again
 
     // The takes on the Timeline.
     app.press("ctrl+t");
