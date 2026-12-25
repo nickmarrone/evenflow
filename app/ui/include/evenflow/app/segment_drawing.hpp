@@ -46,7 +46,6 @@ public:
 
 private:
     engine::Segments tool_;
-    double width_;
     double height_;
     Scale scale_;
     std::vector<Piece> pieces_;

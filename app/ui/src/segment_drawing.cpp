@@ -19,7 +19,7 @@ constexpr double least_shown = 0.1; // seconds, that the whole curve is drawn fo
 
 SegmentDrawing::SegmentDrawing(engine::Segments tool, const SecondsOf& seconds_of, double width,
                                double height, const std::optional<Scale>& scale)
-    : tool_(std::move(tool)), width_(width), height_(height)
+    : tool_(std::move(tool)), height_(height)
 {
     std::vector<double> seconds;
     for (const Segment& segment : tool_.segments) {
