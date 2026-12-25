@@ -673,6 +673,15 @@ public:
     // mapping drives it (MOD-24).
     std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
                             Gesture gesture = {});
+    // What modulation does to it now, in its own units, and the volts at an output of a module.
+    [[nodiscard]] ControlModulation
+    modulation_of(const engine::ModulationDestination& destination) const;
+    [[nodiscard]] std::optional<double> volts(const engine::ModuleOutput& output) const;
+    // Which of the notes that are held a Notes to CV puts out.
+    std::string set_note_choice(engine::ModulatorId notes_to_cv, engine::NoteChoice which);
+    // The Hardware CV in that one hears, by its name, and the names there are.
+    std::string set_cv_input(engine::ModulatorId hardware_cv_in, const std::string& input);
+    [[nodiscard]] std::vector<std::string> cv_inputs() const;
     // Why `source` cannot be mapped there; empty if it can.
     [[nodiscard]] std::string refusal(const engine::ModulationSource& source,
                                       const engine::ModulationDestination& destination) const;
@@ -851,6 +860,8 @@ private:
                     engine::ModulatorId (engine::Project::*make)(engine::ModulatorOwner));
     // "LFO", "Envelope" or "Sequencer", as its undo steps and messages name it.
     [[nodiscard]] std::string kind_name(engine::ModulatorId modulator) const;
+    // Where it is now; the Project where it is gone.
+    [[nodiscard]] Target target_of(engine::ModulatorId modulator) const;
     // What can start a Modulator of the target, by name.
     [[nodiscard]] std::vector<TriggerView> triggers_of(const Target& target,
                                                        engine::ModulatorId modulator) const;

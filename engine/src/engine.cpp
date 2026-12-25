@@ -2072,6 +2072,12 @@ std::optional<double> Engine::modulator_output(ModulatorId modulator) noexcept
     return graph != nullptr ? graph->modulator_output(modulator) : std::nullopt;
 }
 
+std::optional<double> Engine::output_volts(const ModuleOutput& output) noexcept
+{
+    const RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->output_volts(output) : std::nullopt;
+}
+
 std::vector<double> Engine::voice_outputs(ModulatorId modulator)
 {
     const RenderGraph* const graph = graphs_.seen_playing();

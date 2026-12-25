@@ -374,6 +374,8 @@ public:
     // what shows it (UI-34); nothing if it is not here or has not run.
     // Of one that is per voice, that of the voice heard in what has one value.
     [[nodiscard]] std::optional<double> output_of(ModulatorId modulator) const noexcept;
+    // Any thread: the volts at any output of a module at the last frame run.
+    [[nodiscard]] std::optional<double> volts_of(const ModuleOutput& output) const noexcept;
     // Any thread: the output for each voice in use, in the order of their places, put in
     // `outputs`; how many there are, 0 for one that is not per voice.
     std::size_t voice_outputs_of(ModulatorId modulator,

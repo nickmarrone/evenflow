@@ -1105,6 +1105,10 @@ public:
     {
         return destinations_.output_of(modulator);
     }
+    [[nodiscard]] std::optional<double> output_volts(const ModuleOutput& output) const noexcept
+    {
+        return destinations_.volts_of(output);
+    }
     [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator) const
     {
         std::vector<double> outputs(NoteVoices::count);

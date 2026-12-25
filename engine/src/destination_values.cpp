@@ -2502,6 +2502,13 @@ std::optional<double> DestinationValues::output_of(ModulatorId modulator) const 
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
 }
 
+std::optional<double> DestinationValues::volts_of(const ModuleOutput& output) const noexcept
+{
+    const auto found = std::ranges::find(sources_, ModulationSource{output}, &Source::id);
+    const double value = found != sources_.end() ? found->shown.read() : nothing;
+    return std::isnan(value) ? std::nullopt : std::optional<double>(value * found->range.high);
+}
+
 std::size_t
 DestinationValues::voice_outputs_of(ModulatorId modulator,
                                     std::span<double, NoteVoices::count> outputs) const noexcept

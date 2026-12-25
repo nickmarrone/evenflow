@@ -207,3 +207,85 @@ TEST_CASE("A strip goes into any row, or a new one below the last, as one undo s
     CHECK(rig.session.history().undo_name() == last);
     CHECK_FALSE(rig.patch.move_card(rig.target, ModulatorId{999}, {}).empty());
 }
+
+TEST_CASE("A strip has the settings that do something, each once, and what is chosen beside them",
+          "[app][cv][TOOL-41]")
+{
+    Rig rig;
+    const auto names = [&](ModulatorId id) {
+        const CvPatchModel::View view = rig.view();
+        std::vector<std::string> all;
+        for (const CvPatchModel::Setting& setting : view.card(id)->settings) {
+            all.push_back(setting.shown.name);
+        }
+        return all;
+    };
+    const auto has = [&](ModulatorId id, const std::string& name) {
+        return std::ranges::count(names(id), name) == 1;
+    };
+    const ModulatorId div_mult = rig.add(DivMult{});
+    CHECK(names(div_mult) == std::vector<std::string>{"Mode", "By", "Shift"});
+    CHECK(rig.modulation.set_setting(div_mult, DivMult::does, 1.0).empty());
+    CHECK(names(div_mult) == std::vector<std::string>{"Mode", "By", "Length"});
+
+    const ModulatorId envelope = rig.add(Envelope{});
+    CHECK(has(envelope, "Sustain"));
+    CHECK_FALSE(has(envelope, "Delay"));
+    CHECK_FALSE(has(envelope, "Gate")); // an input
+    // What a cable goes to stays in sight, though it does nothing now.
+    const ModulatorId noise = rig.add(Noise{});
+    const ModulationDestination delay =
+        ModulatorSettingDestination{envelope, EnvelopeSetting::delay};
+    CHECK(rig.patch.patch(rig.view().card(noise)->outputs.front().from, delay).empty());
+    CHECK(has(envelope, "Delay"));
+    const CvPatchModel::View view = rig.view();
+    const CvPatchModel::Input& patched = view.card(envelope)->inputs.back();
+    CHECK(patched.name == "Gate Velocity");
+    const auto jack = std::ranges::find(view.card(envelope)->inputs, "Delay",
+                                        &CvPatchModel::Input::name);
+    REQUIRE(jack != view.card(envelope)->inputs.end());
+    CHECK(jack->setting == EnvelopeSetting::delay);
+
+    // The notes of a Quantizer are its picture.
+    const ModulatorId quantizer = rig.add(Quantizer{});
+    CHECK(names(quantizer) == std::vector<std::string>{"Root", "Equal Steps"});
+
+    const ModulatorId notes = rig.add(NotesToCv{});
+    const CvPatchModel::View before = rig.view();
+    REQUIRE(before.card(notes)->choices.size() == 1);
+    CHECK(before.card(notes)->choices.front().value == 0);
+    CHECK(before.card(notes)->choices.front().choose(2).empty());
+    CHECK(rig.view().card(notes)->choices.front().value == 2);
+    const ModulatorId steps = rig.add(StepSequencer{});
+    CHECK(rig.view().card(steps)->choices.front().choose(11).empty());
+    CHECK(rig.session.project().find_modulator(steps)->step_sequencer()->count == 12);
+}
+
+TEST_CASE("A strip of a mixer says which of its channels go into the mix",
+          "[app][cv][TOOL-41][TOOL-8][TOOL-37]")
+{
+    Rig rig;
+    const ModulatorId vca = rig.add(Vca{});
+    const ModulatorId attenuverter = rig.add(Attenuverter{});
+    CvPatchModel::View view = rig.view();
+    for (const ModulatorId id : {vca, attenuverter}) {
+        const CvPatchModel::Card& card = *view.card(id);
+        REQUIRE(card.channels.size() == 4);
+        CHECK(card.outputs.size() == 5);
+        for (std::size_t n = 0; n < 4; ++n) {
+            const CvPatchModel::Channel& channel = card.channels[n];
+            CHECK(channel.input == n);
+            CHECK(channel.output == n + 1);
+            CHECK(channel.in_mix);
+            REQUIRE(card.setting(channel.level) != nullptr);
+            CHECK(card.setting(channel.level)->shown.name.starts_with("Level"));
+            REQUIRE(card.setting(channel.way) != nullptr);
+        }
+    }
+    CHECK(rig.patch
+              .patch(view.card(vca)->outputs[2].from, view.card(attenuverter)->inputs[0].to)
+              .empty());
+    view = rig.view();
+    CHECK(view.card(vca)->channels[0].in_mix);
+    CHECK_FALSE(view.card(vca)->channels[1].in_mix);
+}

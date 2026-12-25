@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/app/chain_model.hpp>
 #include <evenflow/app/look.hpp>
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_editor.hpp>
@@ -11,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -40,6 +42,30 @@ public:
         std::string name;
         Signal signal = Signal::cv;
         std::vector<std::string> tags{}; // of what is patched to it, in the order of the cables
+        // Of a setting that has a control of its own: its jack is beside that on an open strip.
+        std::optional<std::size_t> setting{};
+    };
+    // One that shows now: one that does nothing as the others are, such as the rate of an LFO
+    // that goes by a note value, shows only while something is patched to it.
+    struct Setting {
+        std::size_t index = 0; // in engine::modulator_settings()
+        ChainModel::EffectSettingView shown{};
+    };
+    // What is chosen for a module and is no setting that CV can move.
+    struct Choice {
+        std::string name;
+        std::vector<std::string> choices{};
+        std::size_t value = 0; // past the last one: none of them
+        // Returns why it did nothing, or nothing.
+        std::function<std::string(std::size_t)> choose{};
+    };
+    // Of an Attenuverter or a VCA: the places in `inputs` and `outputs`, and which settings.
+    struct Channel {
+        std::size_t input = 0;
+        std::size_t level = 0;
+        std::size_t way = 0; // whether it turns over, or its response
+        std::size_t output = 0;
+        bool in_mix = true; // until its own output is patched
     };
     struct Output {
         From from{};
@@ -58,6 +84,10 @@ public:
         // the ones that something is patched to.
         std::vector<Input> inputs{};
         std::vector<Output> outputs{};
+        std::vector<Setting> settings{};
+        std::vector<Choice> choices{};
+        std::vector<Channel> channels{};
+        [[nodiscard]] const Setting* setting(std::size_t index) const noexcept;
     };
     // Where a cable ends: at a jack of a card, or outside the tab.
     struct End {
@@ -88,6 +118,9 @@ public:
     // Empty where the target is gone.
     [[nodiscard]] View view(const ModulationModel::Target& target) const;
 
+    // The volts at an output now, as "1.62 V"; "on" or nothing for a gate, and "" for notes.
+    [[nodiscard]] std::string now(const Output& output) const;
+
     // How a cable from there would end here: empty if it can, or why not.
     [[nodiscard]] std::string refusal(const From& from, const To& to) const;
     // These are one undo step each, and return why they did nothing, or nothing.
@@ -108,6 +141,8 @@ public:
                           const Place& place);
 
 private:
+    [[nodiscard]] std::vector<Choice> choices_of(const engine::Modulator& module) const;
+
     ProjectSession& session_;
     ModulationModel& modulation_;
 };

@@ -1431,10 +1431,8 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
     if (setting >= settings.size() || std::isnan(value)) {
         return could_not;
     }
-    const engine::ModulatorOwner owner = project.modulator_owner(id);
-    const Target target{.project = session_.generation(), .track = owner.track, .stack = owner.stack};
     return change_modulator(
-        target, id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
+        target_of(id), id, played("Change " + kind_name(id) + " " + std::string(settings[setting].name)),
         gesture,
         [&](engine::Modulator& modulator) -> std::string {
             if (setting == engine::ModulatorSetting::level) {
@@ -1454,6 +1452,61 @@ std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t set
             return {};
         },
         setting);
+}
+
+ControlModulation
+ModulationModel::modulation_of(const engine::ModulationDestination& destination) const
+{
+    return control_modulation(session_.project(), engine_, destination);
+}
+
+std::optional<double> ModulationModel::volts(const engine::ModuleOutput& output) const
+{
+    return engine_.output_volts(output);
+}
+
+std::string ModulationModel::set_note_choice(engine::ModulatorId id, engine::NoteChoice which)
+{
+    return change_modulator(target_of(id), id, "Change Notes to CV", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                auto* const notes = std::get_if<engine::NotesToCv>(&modulator.kind);
+                                if (notes == nullptr) {
+                                    return could_not;
+                                }
+                                notes->which = which;
+                                return {};
+                            });
+}
+
+std::string ModulationModel::set_cv_input(engine::ModulatorId id, const std::string& input)
+{
+    return change_modulator(target_of(id), id, "Change Hardware CV In", {},
+                            [&](engine::Modulator& modulator) -> std::string {
+                                auto* const in =
+                                    std::get_if<engine::HardwareCvIn>(&modulator.kind);
+                                if (in == nullptr) {
+                                    return could_not;
+                                }
+                                in->input = input;
+                                return {};
+                            });
+}
+
+std::vector<std::string> ModulationModel::cv_inputs() const
+{
+    std::vector<std::string> names;
+    for (const engine::CvInput& input : engine_.cv_inputs()) {
+        names.push_back(input.name);
+    }
+    return names;
+}
+
+ModulationModel::Target ModulationModel::target_of(engine::ModulatorId id) const
+{
+    const engine::ModulatorOwner owner = session_.project().find_modulator(id) != nullptr
+                                             ? session_.project().modulator_owner(id)
+                                             : engine::ModulatorOwner{};
+    return {.project = session_.generation(), .track = owner.track, .stack = owner.stack};
 }
 
 std::string ModulationModel::kind_name(engine::ModulatorId id) const

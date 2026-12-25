@@ -83,6 +83,91 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
     return name_of(project, engine::NotesSource{std::get<engine::ModulatorId>(input)});
 }
 
+// Whether a setting does anything as the module's others are.
+bool in_use(const engine::Modulator& module, std::size_t setting)
+{
+    if (const engine::Lfo* const lfo = module.lfo()) {
+        using S = engine::LfoSetting;
+        return setting == S::rate ? !lfo->synced : setting != S::cycle || lfo->synced;
+    }
+    if (const engine::Envelope* const envelope = module.envelope()) {
+        using S = engine::EnvelopeSetting;
+        using Mode = engine::EnvelopeMode;
+        const Mode mode = envelope->mode;
+        switch (setting) {
+        case S::delay:
+        case S::hold: return mode == Mode::dahdsr;
+        case S::decay:
+        case S::decay_curve: return mode != Mode::ar && mode != Mode::asr;
+        case S::sustain: return mode == Mode::adsr || mode == Mode::dahdsr;
+        case S::release:
+        case S::release_curve: return mode != Mode::ad;
+        default: return true;
+        }
+    }
+    if (const engine::StepSequencer* const sequencer = module.step_sequencer()) {
+        using S = engine::StepSequencerSetting;
+        return setting == S::rate ? !sequencer->synced : setting != S::length || sequencer->synced;
+    }
+    if (const engine::Follower* const follower = module.follower()) {
+        using S = engine::FollowerSetting;
+        const bool decibels = follower->scale == engine::FollowerScale::decibels;
+        switch (setting) {
+        case S::low_cut_hz: return follower->low_cut;
+        case S::high_cut_hz: return follower->high_cut;
+        case S::floor:
+        case S::ceiling: return decibels;
+        case S::delay: return !follower->delay_synced;
+        case S::delay_note: return follower->delay_synced;
+        default: return true;
+        }
+    }
+    if (const engine::RandomModulator* const random = module.random()) {
+        using S = engine::RandomSetting;
+        return setting == S::rate     ? !random->synced
+               : setting == S::length ? random->synced
+                                      : std::ranges::all_of(ModulationModel::random_settings, [&](auto each) {
+                                            return ModulationModel::setting_index(each) != setting
+                                                   || ModulationModel::uses(random->algorithm,
+                                                                            each);
+                                        });
+    }
+    if (const auto* const slew = std::get_if<engine::Slew>(&module.kind)) {
+        using S = engine::Slew;
+        const bool by_note = setting == S::rise_note || setting == S::fall_note;
+        const bool by_time = setting == S::rise || setting == S::fall;
+        return slew->synced ? !by_time : !by_note;
+    }
+    if (const auto* const div_mult = std::get_if<engine::DivMult>(&module.kind)) {
+        const bool divides = div_mult->mode == engine::DivMultMode::divide;
+        return setting == engine::DivMult::later      ? divides
+               : setting == engine::DivMult::long_for ? !divides
+                                                      : true;
+    }
+    if (const auto* const quantizer = std::get_if<engine::Quantizer>(&module.kind)) {
+        return setting != engine::Quantizer::steps || quantizer->equal_steps;
+    }
+    return true;
+}
+
+// Those of a module of many parts that are not one of a part (TOOL-23, TOOL-26, TOOL-55).
+std::size_t own_settings(const engine::ModulatorKind& kind, std::size_t all)
+{
+    if (std::holds_alternative<engine::Quantizer>(kind)) {
+        return engine::Quantizer::notes;
+    }
+    if (std::holds_alternative<engine::Segments>(kind)) {
+        return engine::Segments::segment;
+    }
+    if (std::holds_alternative<engine::Keyframes>(kind)) {
+        return engine::Keyframes::channel;
+    }
+    if (std::holds_alternative<engine::GateSequencer>(kind)) {
+        return 0;
+    }
+    return all;
+}
+
 using Rows = std::vector<std::vector<engine::ModulatorId>>;
 
 // Without those that nothing stands in.
@@ -135,6 +220,98 @@ const CvPatchModel::Card* CvPatchModel::View::card(engine::ModulatorId id) const
     return found != cards.end() ? &*found : nullptr;
 }
 
+const CvPatchModel::Setting* CvPatchModel::Card::setting(std::size_t index) const noexcept
+{
+    const auto found = std::ranges::find(settings, index, &Setting::index);
+    return found != settings.end() ? &*found : nullptr;
+}
+
+std::string CvPatchModel::now(const Output& output) const
+{
+    const auto* const source = std::get_if<engine::ModulationSource>(&output.from);
+    const auto* const jack =
+        source != nullptr ? std::get_if<engine::ModuleOutput>(source) : nullptr;
+    const std::optional<double> volts =
+        jack != nullptr ? modulation_.volts(*jack) : std::nullopt;
+    if (!volts) {
+        return {};
+    }
+    if (output.signal == Signal::gate) {
+        return *volts > 1.0 ? "on" : "";
+    }
+    const auto hundredths = static_cast<int>(std::lround(std::abs(*volts) * 100.0));
+    const std::string decimals = std::to_string(100 + hundredths % 100).substr(1);
+    return (*volts < 0.0 && hundredths > 0 ? "\u2212" : "") + std::to_string(hundredths / 100)
+           + "." + decimals + " V";
+}
+
+std::vector<CvPatchModel::Choice> CvPatchModel::choices_of(const engine::Modulator& module) const
+{
+    const engine::ModulatorId id = module.id;
+    if (const auto* const notes = std::get_if<engine::NotesToCv>(&module.kind)) {
+        return {{.name = "Puts Out",
+                 .choices = {"Most recent", "Lowest", "Highest"},
+                 .value = static_cast<std::size_t>(notes->which),
+                 .choose = [this, id](std::size_t chosen) {
+                     return modulation_.set_note_choice(id,
+                                                        static_cast<engine::NoteChoice>(chosen));
+                 }}};
+    }
+    if (const auto* const in = std::get_if<engine::HardwareCvIn>(&module.kind)) {
+        std::vector<std::string> names = modulation_.cv_inputs();
+        const auto place = static_cast<std::size_t>(std::ranges::find(names, in->input)
+                                                    - names.begin());
+        return {{.name = "Input",
+                 .choices = names,
+                 .value = place,
+                 .choose = [this, id, names](std::size_t chosen) {
+                     return modulation_.set_cv_input(id, names.at(chosen));
+                 }}};
+    }
+    const engine::ModulatorOwner owner = session_.project().modulator_owner(id);
+    const ModulationModel::Target target{
+        .project = session_.generation(), .track = owner.track, .stack = owner.stack};
+    if (const engine::StepSequencer* const sequencer = module.step_sequencer()) {
+        Choice steps{.name = "Steps",
+                     .value = static_cast<std::size_t>(sequencer->count - 1),
+                     .choose = [this, id, target](std::size_t chosen) {
+                         return modulation_.set_step_count(target, id,
+                                                           static_cast<int>(chosen) + 1);
+                     }};
+        for (int count = 1; count <= engine::StepSequencer::max_steps; ++count) {
+            steps.choices.push_back(std::to_string(count));
+        }
+        return {std::move(steps)};
+    }
+    if (const engine::Follower* const follower = module.follower()) {
+        Choice follows{.name = "Follows"};
+        std::vector<std::optional<engine::TrackId>> tracks;
+        if (target.track) {
+            follows.choices.emplace_back("Own track");
+            tracks.emplace_back(std::nullopt);
+        }
+        for (const TrackChoice& track : modulation_.follower_sources()) {
+            follows.choices.push_back(track.name);
+            tracks.emplace_back(track.id);
+        }
+        const auto place = std::ranges::find(tracks, follower->source);
+        follows.value =
+            place != tracks.end() ? static_cast<std::size_t>(place - tracks.begin()) : 0;
+        follows.choose = [this, id, target, tracks](std::size_t chosen) {
+            return modulation_.set_follower_source(target, id, tracks.at(chosen));
+        };
+        return {std::move(follows),
+                {.name = "Tap Point",
+                 .choices = {"Before effects", "After effects", "After volume and pan"},
+                 .value = static_cast<std::size_t>(follower->tap),
+                 .choose = [this, id, target](std::size_t chosen) {
+                     return modulation_.set_follower_tap(
+                         target, id, static_cast<engine::TapPoint>(chosen));
+                 }}};
+    }
+    return {};
+}
+
 CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) const
 {
     View view;
@@ -163,14 +340,18 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                                                   .colour = module.colour,
                                                   .on = module.on});
         const auto add = [&](const engine::ModulationDestination& to, std::string_view name,
-                             Signal signal, bool always) {
+                             Signal signal, bool always,
+                             std::optional<std::size_t> of = {}) {
             std::vector<std::string> tags = tags_at(to);
-            if (always || !tags.empty()) {
+            const bool patched = !tags.empty();
+            if (always || patched) {
                 card.inputs.push_back({.to = to,
                                        .name = std::string(name),
                                        .signal = signal,
-                                       .tags = std::move(tags)});
+                                       .tags = std::move(tags),
+                                       .setting = of});
             }
+            return patched;
         };
         if (engine::takes_notes(module.kind)) {
             Input notes{.to = engine::NotesInput{module.id},
@@ -197,11 +378,31 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         }
         const std::span<const engine::EffectSetting> settings =
             engine::modulator_settings(module.kind);
+        const std::size_t own = own_settings(module.kind, settings.size());
         for (std::size_t n = 0; n < settings.size(); ++n) {
-            add(engine::ModulatorSettingDestination{.modulator = module.id, .setting = n},
-                settings[n].name, settings[n].gate ? Signal::gate : Signal::cv,
-                settings[n].volts);
+            const engine::EffectSetting& setting = settings[n];
+            const engine::ModulatorSettingDestination to{.modulator = module.id, .setting = n};
+            const bool patched =
+                add(to, setting.name, setting.gate ? Signal::gate : Signal::cv, setting.volts,
+                    setting.volts ? std::nullopt : std::optional(n));
+            if (setting.volts || (!patched && (n >= own || !in_use(module, n)))) {
+                continue;
+            }
+            Setting& shown = card.settings.emplace_back(Setting{
+                .index = n,
+                .shown = {.name = std::string(setting.name),
+                          .type = setting.type,
+                          .control = ChainModel::effect_setting_control(setting),
+                          .choices = {},
+                          .value = engine::modulator_setting(module, n),
+                          .modulatable = setting.modulated,
+                          .modulation = modulation_.modulation_of(to)}});
+            for (const engine::EffectSettingChoice& choice : setting.choices) {
+                shown.shown.choices.emplace_back(choice.name);
+            }
+            shown.shown.value = shown.shown.modulation.shown(shown.shown.value);
         }
+        card.choices = choices_of(module);
         for (std::size_t n = 0; n < engine::output_count(module.kind); ++n) {
             const engine::ModulationSource source = engine::ModuleOutput{module.id, n};
             const engine::CvRange range = module.range(n);
@@ -215,6 +416,36 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             card.outputs.push_back({.from = engine::NotesSource{module.id},
                                     .name = "Notes",
                                     .signal = Signal::notes});
+        }
+    }
+
+    for (const engine::Modulator& module : *modules) {
+        const bool attenuverter = std::holds_alternative<engine::Attenuverter>(module.kind);
+        if (!attenuverter && !std::holds_alternative<engine::Vca>(module.kind)) {
+            continue;
+        }
+        Card& card = *std::ranges::find(view.cards, module.id, &Card::id);
+        // Both have an input, a level and a way for each channel, in this order.
+        constexpr std::size_t each = engine::Vca::Channel::count;
+        static_assert(std::size_t{engine::Attenuverter::Channel::count} == each);
+        const std::size_t first = attenuverter ? std::size_t{engine::Attenuverter::channel} : 0;
+        for (std::size_t n = 0; n + 1 < card.outputs.size(); ++n) {
+            const std::size_t at = first + n * each;
+            const auto jack = std::ranges::find(
+                card.inputs,
+                To{engine::ModulationDestination{engine::ModulatorSettingDestination{
+                    .modulator = module.id, .setting = at}}},
+                &Input::to);
+            const engine::ModulationSource own = engine::ModuleOutput{module.id, n + 1};
+            card.channels.push_back(
+                {.input = static_cast<std::size_t>(jack - card.inputs.begin()),
+                 .level = at + engine::Vca::Channel::opened,
+                 .way = at + engine::Vca::Channel::curve,
+                 .output = n + 1,
+                 .in_mix = std::ranges::none_of(project.amounts(),
+                                                [&own](const engine::ModulationAmount& amount) {
+                                                    return amount.source == own;
+                                                })});
         }
     }
 
