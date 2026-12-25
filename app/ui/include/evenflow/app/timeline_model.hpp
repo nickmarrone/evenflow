@@ -10,6 +10,7 @@
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/waveform_overview.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -124,6 +125,9 @@ public:
     [[nodiscard]] Now now() const;
     // To a place on the Timeline (TR-15).
     void locate(engine::Tick tick);
+    // By so much, with the keys: to a line `step` apart first, from a place between two. It
+    // counts from where the last one asked to go, until the engine has got there.
+    void step_position(engine::Tick by, engine::Tick step);
 
     [[nodiscard]] engine::LoopRange loop_range() const { return project_.loop_range(); }
     [[nodiscard]] bool loops() const { return project_.loops(); }
@@ -147,6 +151,13 @@ private:
     mutable engine::TempoMap played_; // at the tempo that plays
     engine::Engine& engine_;
     GridModel& grid_;
+    // Where locate() last asked to go, and where the engine was then.
+    struct Asked {
+        engine::Tick to = 0;
+        engine::Tick from = 0;
+        std::chrono::steady_clock::time_point at{};
+    };
+    std::optional<Asked> asked_;
 };
 
 } // namespace evenflow::app

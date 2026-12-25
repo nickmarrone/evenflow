@@ -300,13 +300,7 @@ private:
     {
         engine::LoopRange loop = owner_.model_.loop_range();
         switch (keys_) {
-        case Hold::position: {
-            // To a line first, from a place between two.
-            const Tick now = owner_.now_.position;
-            const Tick line = now / step * step;
-            owner_.model_.locate(by < 0 && line != now ? line : line + by);
-            return;
-        }
+        case Hold::position: owner_.model_.step_position(by, step); return;
         case Hold::range:
             by = std::max(by, -loop.start);
             loop.start += by;

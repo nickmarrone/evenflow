@@ -180,7 +180,6 @@ TEST_CASE("A clip is made, moved, split and automated without the mouse",
     const Path ruler{"Timeline", "component:Ruler"};
     app.tab_to(ruler);
     app.press("right");
-    app.wait_value(position, "2.1.1"); // the next key goes on from where the engine is
     app.press("right");
     app.wait_value(position, "3.1.1");
     app.tab_to(clips);
