@@ -716,7 +716,7 @@ TEST_CASE("The wheel bends the pitch by the set range, on its frame", "[engine][
 }
 
 TEST_CASE("Acceptance scenario 58: a clip bends the pitch, and has the bend from its first note",
-          "[engine][CV-34][MID-44][acceptance]")
+          "[engine][CV-34][MID-44][acceptance][scenario-58]")
 {
     Rig rig;
     rig.clip({note(60, 0, 1'000), note(64, 1'000, 4'000)});

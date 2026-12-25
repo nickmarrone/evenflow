@@ -344,6 +344,11 @@ TEST_CASE("An Audio Track takes a hardware input, and shows it missing while the
     app.choose(input, "Field");
     app.wait_value(input, "Field");
     app.wait_value(monitor, "On");
+    app.choose(input, "Main"); // which cannot be monitored
+    app.wait_value(input, "Main");
+    app.wait_gone(monitor);
+    app.choose(input, "Field");
+    app.wait_value(input, "Field");
     CHECK_FALSE(app.shows({"Mixer", "choice:Audio 1 input tap point"}));
 
     const auto settings = [](const std::string& part) { return Path{"window:Settings", part}; };

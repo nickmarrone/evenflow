@@ -108,7 +108,7 @@ void note(Bench& bench, std::uint64_t from, std::uint64_t to, std::uint8_t pitch
 } // namespace
 
 TEST_CASE("What was played with the transport is kept where it was played, the rest in a Slot",
-          "[app][REC-38]")
+          "[app][REC-38][scenario-49]")
 {
     const std::uint32_t buffer = GENERATE(64U, 512U);
     CAPTURE(buffer);

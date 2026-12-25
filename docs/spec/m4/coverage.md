@@ -12,7 +12,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TRK-32 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-33 | `app/main_input_test.cpp`; `app/mixer_model_test.cpp`; `app/takes_model_test.cpp`; `ui/mixer_view_test.cpp` |
 | IO-7 | `engine/hardware_input_test.cpp` |
-| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`. Not built yet in the audio settings: #498 |
+| IO-8 | `engine/input_meters_test.cpp`; `app/input_model_test.cpp`; `ui/settings_window_test.cpp` |
 | TRK-34 | `engine/hardware_input_test.cpp`; `engine/track_input_test.cpp`; `ui/mixer_view_test.cpp` |
 | TRK-35 | `engine/live_midi_input_test.cpp` |
 | TRK-36 | `engine/hardware_input_test.cpp` |
@@ -69,7 +69,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | REC-31 | `engine/sound_recorder_test.cpp`; `app/input_model_test.cpp` |
 | REC-32 | `app/record_sound_test.cpp`; `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | REC-33 | `app/record_sound_test.cpp` |
-| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp`. Not built yet: controllers, #491 |
+| REC-34 | `app/recording_killed_test.cpp`; `app/recording_survives_test.cpp` |
 | REC-35 | `app/record_sound_test.cpp`, `app/record_notes_test.cpp` |
 | REC-36 | `app/record_sound_test.cpp` |
 | REC-37 | `app/record_sound_test.cpp` |
@@ -174,8 +174,8 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| PRJ-48 | `app/count_in_test.cpp`. Not built yet: the rest, #514 |
-| PRJ-49 | `engine/takes_test.cpp`. Not built yet: controller curves, #492 |
+| PRJ-48 | `app/count_in_test.cpp`; `app/milestone_4_scenarios_test.cpp` |
+| PRJ-49 | `engine/takes_test.cpp`; `engine/controller_curve_test.cpp` |
 | PRJ-50 | `engine/recording_list_test.cpp`; `app/recording_survives_test.cpp`; `ui/recording_test.cpp` |
 | PRJ-51 | `app/unused_files_model_test.cpp`; `ui/project_files_test.cpp` |
 | PRJ-52 | `app/unsaved_changes_guard_test.cpp` |
@@ -193,7 +193,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 |---|---|
 | UI-140 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
 | UI-141 | `app/input_model_test.cpp`; `ui/recording_test.cpp` |
-| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp`. Not built yet: Main, #496, and *Placed as heard*, #494 |
+| UI-142 | `ui/mixer_view_test.cpp`; `ui/recording_test.cpp` |
 | UI-143 | `ui/recording_test.cpp` |
 | UI-144 | `app/input_model_test.cpp`; `app/slot_recording_test.cpp`; `ui/recording_test.cpp` |
 | UI-145 | `ui/recording_test.cpp`; `ui/transport_bar_test.cpp` |
@@ -230,7 +230,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp`, `engine/cv_chance_test.cpp`, `engine/cv_holding_test.cpp` |
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
-| TOOL-48 | `engine/notes_cable_test.cpp`. Not built yet, joining them in the window: #539; an output that can send both: #531 |
+| TOOL-48 | `engine/notes_cable_test.cpp`. Not built yet, joining them in the window: #539 |
 | TOOL-49 | `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp` |
 | TOOL-50 | `engine/notes_cable_test.cpp`. Not built yet, its look and the switch: #539 |
 | TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`. The jacks in the window: #539 |
@@ -293,30 +293,30 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | Requirement | Checked by |
 |---|---|
 | TEST-18 | `app/round_trip_test.cpp`, `app/record_sound_test.cpp`, `app/record_notes_test.cpp`, `plugins/record_sound_latency_test.cpp` |
-| TEST-19 | `engine/sound_recorder_test.cpp`. Not built yet: the player, #497 |
+| TEST-19 | `engine/sound_recorder_test.cpp`; `engine/from_disk_test.cpp` |
 | TEST-20 | `app/recording_killed_test.cpp`; a power cut is not tried |
 | TEST-21 | `engine/transients_test.cpp`; `engine/beats_test.cpp` |
 | TEST-22 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
 | TEST-23 | `ui/recording_test.cpp` |
-| TEST-24 | Not built yet: #514 |
+| TEST-24 | `engine/outboard_test.cpp`; `engine/hardware_instrument_test.cpp`; a person: [An evening with the modular](../../hardware/recording-a-modular.md) |
 | TEST-25 | A person, by [the list of what to play](listening.md) |
-| 44 | Not built yet: #514 |
-| 45 | Not built yet: #514 |
-| 46 | `app/loop_takes_test.cpp`. Not built yet: in the window, #514 |
+| 44 | `app/milestone_4_scenarios_test.cpp` |
+| 45 | `app/milestone_4_scenarios_test.cpp` |
+| 46 | `app/loop_takes_test.cpp`; `ui/take_rows_test.cpp` |
 | 47 | `app/count_in_test.cpp` |
-| 48 | Not built yet: #514 |
-| 49 | Not built yet: #514 |
-| 50 | Not built yet: #514 |
-| 51 | Not built yet: #514 |
-| 52 | Not built yet: #514 |
-| 53 | Not built yet: #514 |
-| 54 | Not built yet: #514 |
-| 55 | Not built yet: #514 |
-| 56 | Not built yet: #514 |
-| 57 | Not built yet: #514 |
-| 58 | Not built yet: #514 |
-| 59 | Not built yet: #514 |
-| 60 | Not built yet: #514 |
-| 61 | Not built yet: #514 |
-| 62 | Not built yet: #514 |
-| 63 | Not built yet: #514 |
+| 48 | `app/milestone_4_scenarios_test.cpp` |
+| 49 | `app/kept_model_test.cpp` |
+| 50 | `engine/sound_recorder_test.cpp` |
+| 51 | `app/record_sound_test.cpp`; `app/recording_killed_test.cpp` |
+| 52 | `engine/from_disk_test.cpp` |
+| 53 | `engine/slices_test.cpp` |
+| 54 | `engine/outboard_test.cpp`; `engine/hardware_instrument_test.cpp` |
+| 55 | `engine/hardware_instrument_test.cpp`; `engine/hardware_effect_test.cpp` |
+| 56 | `engine/real_time_export_test.cpp` |
+| 57 | `app/voice_tuner_test.cpp`; `vcv/vcv_scenarios_test.cpp` |
+| 58 | `engine/pitch_gate_output_test.cpp` |
+| 59 | `app/milestone_4_scenarios_test.cpp` |
+| 60 | A person: [An evening with the modular](../../hardware/recording-a-modular.md) |
+| 61 | `app/cv_scenarios_test.cpp`. Not built yet, in VCV Rack: #540 |
+| 62 | `app/cv_scenarios_test.cpp` |
+| 63 | `engine/cv_clock_test.cpp` |

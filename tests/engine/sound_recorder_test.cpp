@@ -265,7 +265,7 @@ TEST_CASE("A file can be read while it is recorded, and goes on as RF64 where it
 }
 
 TEST_CASE("A disk that stands still for 10 s costs 32 inputs nothing",
-          "[engine][REC-29][REC-30][TEST-19]")
+          "[engine][REC-29][REC-30][TEST-19][scenario-50]")
 {
     const TempFolder folder;
     TestDisk disk;
@@ -369,7 +369,7 @@ TEST_CASE("Once a sound is finished, the room it had in memory is there for the 
 }
 
 TEST_CASE("Of a full or failing disk that takes sound again, nothing is missing",
-          "[engine][REC-30][REC-31][TEST-19]")
+          "[engine][REC-30][REC-31][TEST-19][scenario-50]")
 {
     const TempFolder folder;
     TestDisk disk;

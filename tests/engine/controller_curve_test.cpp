@@ -185,7 +185,8 @@ TEST_CASE("A stopped or replaced clip leaves no bend, pressure or pedal", "[engi
     CHECK(told(rig, control(1), 20'000) == 50);
 }
 
-TEST_CASE("Controller curves are saved, undone, and copied with their clip", "[engine][MID-43]")
+TEST_CASE("Controller curves are saved, undone, and copied with their clip",
+          "[engine][MID-43][PRJ-49]")
 {
     Notes rig(128);
     Project& project = rig.project;

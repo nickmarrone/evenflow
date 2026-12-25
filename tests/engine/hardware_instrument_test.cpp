@@ -174,7 +174,7 @@ struct Rig {
 } // namespace
 
 TEST_CASE("A Hardware Instrument is in time with the mix, on the sample",
-          "[engine][HWD-1][HWD-7][HWD-8][TEST-24]")
+          "[engine][HWD-1][HWD-7][HWD-8][TEST-24][scenario-55]")
 {
     // The synthesizer takes some time itself, or none.
     const std::size_t slow = GENERATE(0U, 36U);
@@ -226,7 +226,7 @@ TEST_CASE("Without an input a Hardware Instrument plays with Main's sound", "[en
     CHECK(rig.played().empty());
 }
 
-TEST_CASE("Notes played live leave at once", "[engine][HWD-9][LAT-8]")
+TEST_CASE("Notes played live leave at once", "[engine][HWD-9][LAT-8][scenario-54]")
 {
     Rig rig(hardware());
     const std::uint64_t now = rig.device.frames_run();
@@ -315,7 +315,7 @@ TEST_CASE("Switched off or taken away, it ends its notes and is silent",
 }
 
 TEST_CASE("What is missing is waited for, and used again when it is back",
-          "[engine][HWD-11]")
+          "[engine][HWD-11][scenario-55]")
 {
     Rig rig(hardware());
     const bool port = GENERATE(true, false);

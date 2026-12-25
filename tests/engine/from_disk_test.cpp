@@ -171,7 +171,7 @@ struct Live {
 } // namespace
 
 TEST_CASE("Clips sound the same from the disk as from memory, bit for bit",
-          "[engine][DSK-1][DSK-4][DSK-8][AUD-65][TEST-13]")
+          "[engine][DSK-1][DSK-4][DSK-8][AUD-65][TEST-13][scenario-52]")
 {
     const std::uint32_t file_rate = GENERATE(48'000U, 44'100U);
     const std::uint32_t block = GENERATE(128U, 1'000U);
@@ -263,7 +263,7 @@ TEST_CASE("A long file is played from the disk, and is not read whole when it is
 }
 
 TEST_CASE("Playback from the disk goes on without a gap, and its memory stays small",
-          "[engine][DSK-2][DSK-6]")
+          "[engine][DSK-2][DSK-6][scenario-52]")
 {
     Live live;
     live.run(lead_in);
@@ -279,7 +279,7 @@ TEST_CASE("Playback from the disk goes on without a gap, and its memory stays sm
 }
 
 TEST_CASE("A disk that is too slow silences its clip without a click, which then goes on in its place",
-          "[engine][DSK-5]")
+          "[engine][DSK-5][TEST-19]")
 {
     Live live;
     live.run(lead_in);

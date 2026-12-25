@@ -5,8 +5,11 @@
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/effects.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/hardware_cv_in.hpp>
 #include <evenflow/engine/project.hpp>
+#include <evenflow/engine/segments.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -41,11 +44,13 @@ struct Rig {
         engine.set_hardware_inputs({},
                                    {{.name = "Clock", .channel = 0},
                                     {.name = "Reset", .channel = 1},
-                                    {.name = "Run", .channel = 2}},
+                                    {.name = "Run", .channel = 2},
+                                    {.name = "Volts", .channel = 3},
+                                    {.name = "Gate", .channel = 4}},
                                    std::move(source));
         engine.prepare({.sample_rate = rate,
                         .max_block_frames = block_frames,
-                        .input_channels = 3,
+                        .input_channels = 5,
                         .output_channels = 2});
         engine.update(project);
     }
@@ -58,7 +63,7 @@ struct Rig {
     void run_to(double frame)
     {
         while (static_cast<double>(now) < frame) {
-            std::array<std::vector<float>, 3> in;
+            std::array<std::vector<float>, 5> in;
             in.fill(std::vector<float>(block_frames, 0.0f));
             for (const Gate& each : gates) {
                 for (std::int64_t n = std::max(each.from, now);
@@ -66,7 +71,9 @@ struct Rig {
                     in[each.input][static_cast<std::size_t>(n - now)] = 0.5f; // 5 V
                 }
             }
-            const std::array<const float*, 3> inputs{in[0].data(), in[1].data(), in[2].data()};
+            std::ranges::fill(in[3], static_cast<float>(volts / 10.0));
+            const std::array<const float*, 5> inputs{in[0].data(), in[1].data(), in[2].data(),
+                                                     in[3].data(), in[4].data()};
             std::array<std::vector<float>, 2> out;
             out.fill(std::vector<float>(block_frames));
             const std::array<float*, 2> outputs{out[0].data(), out[1].data()};
@@ -93,6 +100,7 @@ struct Rig {
     Project project{folder.path(), 1};
     Engine engine;
     std::vector<Gate> gates;
+    double volts = 0.0; // at the fourth input
     std::int64_t now = 0;
     int lost = 0;
 };
@@ -380,4 +388,70 @@ TEST_CASE("A clock of the modular needs an input that is there, and comes before
     clock.send_beats(16);
     clock.run();
     CHECK(std::abs(clock.off_ms(16.0) + offset) < 1.1);
+}
+
+TEST_CASE("Acceptance scenario 63: the modular leads, opens a filter and starts an envelope",
+          "[engine][cv][SYNC-17][SYNC-18][SYNC-13][CV-37][acceptance][scenario-63]")
+{
+    Rig rig({.clock = "Clock", .reset = "Reset", .run = "Run"});
+    const TrackId track = rig.project.add_audio_track("Pad");
+    EffectDevice closed_filter = EffectDevice::of(EffectKind::filter);
+    closed_filter.values[FilterSetting::frequency] = 200.0;
+    const DeviceId filter = rig.project.add_device(track, closed_filter);
+    const EffectSettingDestination cutoff{.device = filter, .setting = FilterSetting::frequency};
+    const TrackVolumeDestination volume{track};
+    const ModulatorId in = rig.project.add_tool(HardwareCvIn{.input = "Volts"});
+    const ModulatorId strike = rig.project.add_tool(HardwareCvIn{.input = "Gate"});
+    const ModulatorId envelope = rig.project.add_tool(Segments::usual());
+    (void)rig.project.add_offset(ModuleOutput(in, HardwareCvIn::signal), cutoff, 0.5);
+    rig.project.set_gate(envelope, ModuleOutput(strike, HardwareCvIn::gate));
+    rig.project.set_track_volume(track, -30.0);
+    (void)rig.project.add_offset(ModuleOutput(envelope, Segments::curve), volume, 0.3);
+    rig.engine.update(rig.project);
+
+    Clock clock{.rig = rig, .at = 1000.0};
+    clock.send_beats(4);
+    clock.run();
+    rig.gate(2, clock.at - 50.0, 1.0e9);
+    clock.send_beats(8);
+    clock.run();
+    CHECK(rig.playing());
+    CHECK(std::abs(clock.off_ms(8.0)) < 0.5);
+
+    // Another tempo.
+    clock.bpm = 90.0;
+    clock.send_beats(16);
+    clock.run();
+    CHECK(std::abs(rig.engine.transport().state().tempo.bpm() - 90.0) < 0.1);
+    CHECK(std::abs(clock.off_ms(24.0)) < 5.0);
+
+    // The filter goes by the voltage, and the envelope by the gate.
+    const double closed = rig.engine.modulated(cutoff).value();
+    rig.volts = 3.0;
+    clock.send_beats(1);
+    clock.run();
+    const double open = rig.engine.modulated(cutoff).value();
+    CHECK(open > 1.5 * closed);
+    const double quiet = rig.engine.modulated(volume).value();
+    rig.gate(4, clock.at, 24'000.0);
+    clock.send_beats(1);
+    clock.run();
+    CHECK(rig.engine.modulated(volume).value() > quiet + 3.0);
+
+    // Reset puts the song at its start, with the next pulse.
+    rig.gate(1, clock.at - 50.0);
+    clock.send_beats(4);
+    clock.run();
+    CHECK(std::abs(clock.off_ms(4.0)) < 5.0);
+
+    // Pulled out, it is lost; put back, it is found.
+    CHECK(rig.lost == 0);
+    clock.at += 3.0 * rate;
+    clock.run();
+    CHECK(rig.lost == 1);
+    CHECK(rig.engine.transport().state().clock_lost);
+    clock.send_beats(8);
+    clock.run();
+    CHECK_FALSE(rig.engine.transport().state().clock_lost);
+    CHECK(rig.engine.modulated(cutoff).value() > 1.5 * closed);
 }

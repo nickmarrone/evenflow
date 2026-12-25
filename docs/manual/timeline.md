@@ -78,7 +78,7 @@ Each clip that you launched is now on the Timeline, from where it started to whe
 - Undo takes back the whole recording at once.
 - If Evenflow crashes while you record, the [recovery copy](projects.md#autosave-and-recovery) has the recording up to when it was last written.
 
-Evenflow does not record sound or notes from outside yet.
+Sound and notes from outside are recorded at the same time, on the tracks that you arm: see [Recording](recording.md).
 
 ## Automation
 

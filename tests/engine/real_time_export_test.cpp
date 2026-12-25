@@ -111,7 +111,7 @@ float farthest(const std::vector<float>& one, const std::vector<float>& other)
 } // namespace
 
 TEST_CASE("In real time the gear is in the files, and the rest is as in a fast export",
-          "[engine][EXP-17][EXP-18][EXP-21][TEST-24][acceptance]")
+          "[engine][EXP-17][EXP-18][EXP-21][TEST-24][acceptance][scenario-56]")
 {
     Song song;
     CHECK(tracks_from_hardware(song.project, song.engine.hardware_inputs(), {})
@@ -156,7 +156,7 @@ TEST_CASE("The tail in real time is as long as it says, and a loop goes round tw
 }
 
 TEST_CASE("A dropout is told with its place, and a device that goes away ends it",
-          "[engine][EXP-20][EXP-11]")
+          "[engine][EXP-20][EXP-11][scenario-56]")
 {
     Song song;
     TimelineExport live(song.project, song.settings("live", true));

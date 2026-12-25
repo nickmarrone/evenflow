@@ -203,7 +203,7 @@ std::function<double(double)> off_by(double cents, double scale, double bow_cent
 } // namespace
 
 TEST_CASE("Acceptance scenario 57: four oscillators are tuned one after another through one input",
-          "[app][TUN-3][TUN-6][TUN-9][TEST-22][acceptance]")
+          "[app][TUN-3][TUN-6][TUN-9][TEST-22][acceptance][scenario-57]")
 {
     Rig rig;
     rig.settings.voices = {0, 1, 2, 3};

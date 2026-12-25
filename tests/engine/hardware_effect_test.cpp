@@ -51,6 +51,14 @@ struct Kept final : AudioCallback {
         for (std::size_t n = 0; n < out.size(); ++n) {
             out[n].insert(out[n].end(), block.outputs[n], block.outputs[n] + block.frames);
         }
+        for (const std::size_t side : {0U, 1U}) {
+            for (std::uint32_t n = 0; late > 0 && n < block.frames; ++n) {
+                std::vector<float>& line = lines.at(side);
+                line.resize(late);
+                std::swap(block.outputs[4 + side][n], line[at.at(side)]);
+                at.at(side) = (at.at(side) + 1) % late;
+            }
+        }
         for (const std::size_t channel : {4U, 5U}) {
             for (std::uint32_t n = 0; turns && n < block.frames; ++n) {
                 block.outputs[channel][n] *= -1.0F;
@@ -60,6 +68,9 @@ struct Kept final : AudioCallback {
     void release() noexcept override { engine.release(); }
     Engine& engine;
     bool turns = false;
+    std::size_t late = 0; // so many frames the gear takes itself
+    std::array<std::vector<float>, 2> lines;
+    std::array<std::size_t, 2> at{};
     std::array<std::vector<float>, 6> out;
 };
 
@@ -280,4 +291,38 @@ TEST_CASE("A Hardware Effect is kept in the Project with its cables", "[engine][
     CHECK(is_audio_effect(Device(device)));
     save_project(project);
     CHECK(open_project(folder.path()).main() == project.main());
+}
+
+TEST_CASE("Gear on a Return, with a time of its own, lines up with what it is sent",
+          "[engine][HWD-7][HWD-11][scenario-55]")
+{
+    Rig rig;
+    rig.kept.late = 96;
+    const TrackId room = rig.project.add_return("Room");
+    EffectDevice gear = hardware();
+    gear.values[HardwareEffectSetting::time] = 2.0; // ms, which are these 96 frames
+    (void)rig.project.add_device(room, gear);
+    rig.project.set_send_level(rig.track, room, 0.0);
+    // The other track is as late, and is not sent there.
+    const std::vector<float> alone = rig.play(true)[0];
+    CHECK(rig.engine.compensated_latency() == trip + 96);
+    // The sound and the same through the gear, one on the other. The Return's Pan stands on the
+    // side where it changes nothing (MIX-2).
+    rig.project.set_track_pan(room, -1.0);
+    const auto twice = [&](const std::vector<float>& sound, std::size_t from) {
+        for (std::size_t n = from; n + 4'800 < length; n += 7) {
+            if (std::fabs(sound[n] - 2.0F * alone[n]) > 1e-4F) {
+                return false;
+            }
+        }
+        return true;
+    };
+    REQUIRE(std::ranges::any_of(alone, [](float each) { return std::fabs(each) > 0.05F; }));
+    CHECK(twice(rig.play()[0], 4'800));
+
+    // Without its input it lets the sound by, as late as before, and then it is back.
+    rig.engine.set_hardware_inputs({{.name = "Mic", .left = 0, .right = {}, .trip_frames = trip}});
+    CHECK(twice(rig.play()[0], 4'800));
+    rig.join(true);
+    CHECK(twice(rig.play()[0], 4'800));
 }

@@ -204,7 +204,7 @@ TEST_CASE("Takes are chosen, named, copied and deleted with the keys and their m
 }
 
 TEST_CASE("The next take is put in place of a clip while the loop range goes round",
-          "[ui][TAKE-7]")
+          "[ui][TAKE-7][scenario-46]")
 {
     AppWindow app(takes_of_a_voice());
     open_song(app);

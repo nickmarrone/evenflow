@@ -150,7 +150,7 @@ Outboard modular()
 } // namespace
 
 TEST_CASE("What a modular plays is in time with the mix, on the sample",
-          "[engine][LAT-10][SYNC-16][TEST-24]")
+          "[engine][LAT-10][SYNC-16][TEST-24][scenario-54]")
 {
     Rig rig({modular()});
     CHECK(rig.engine.compensated_latency() == trip);
@@ -253,7 +253,7 @@ TEST_CASE("An output in no Outboard leaves with Main's sound", "[engine][LAT-11]
 }
 
 TEST_CASE("What is recorded of an Outboard is where it is heard in the mix",
-          "[engine][LAT-10][REC-17]")
+          "[engine][LAT-10][REC-17][scenario-54]")
 {
     const bool in_time = GENERATE(true, false);
     Outboard outboard = modular();

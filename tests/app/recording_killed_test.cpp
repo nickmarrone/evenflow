@@ -86,12 +86,15 @@ TEST_CASE("Records until it is killed", "[.][records-until-killed]")
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
         const std::chrono::duration<double> since = Clock::now() - begun;
         while (static_cast<double>(told.frames) < since.count() * 48'000.0) {
-            // Ten notes a second.
+            // Ten notes a second, each with another value of the wheel.
             const std::uint64_t now = bench.device->frames_run();
             if (told.frames >= pressed * 4'800) {
                 const auto pitch = static_cast<std::uint8_t>(40 + pressed % 40);
                 bench.device->send_midi(0, now + 256, MidiMessage::note_on(0, pitch, 90));
                 bench.device->send_midi(0, now + 2'656, MidiMessage::note_off(0, pitch));
+                bench.device->send_midi(
+                    0, now + 256,
+                    MidiMessage::control_change(0, 1, static_cast<std::uint8_t>(1 + pressed % 120)));
                 ++pressed;
             }
             bench.run(256);
@@ -159,7 +162,7 @@ const evenflow::engine::Track* named(const Project& project, const std::string& 
     return found != tracks.end() ? &*found : nullptr;
 }
 
-// How many seconds of what was played were lost, the worse of the sound and the notes.
+// How many seconds of what was played were lost, the most of the sound, the notes and the wheel.
 double check(const Killed& killed)
 {
     const Told told = killed.told();
@@ -208,11 +211,16 @@ double check(const Killed& killed)
     const evenflow::engine::Track* const keys = named(session.project(), "Keys");
     REQUIRE(keys != nullptr);
     std::size_t notes = 0;
+    std::size_t turns = 0; // of the wheel
     for (const TimelineClip& clip : keys->timeline) {
         notes += clip.clip.midi()->notes.size();
+        for (const ControllerCurve& each : clip.clip.midi()->controllers) {
+            turns += each.points().size();
+        }
     }
     const double lost = std::max(sent - sound,
-                                 (static_cast<double>(told.notes) - static_cast<double>(notes)) / 10.0);
+                                 (static_cast<double>(told.notes) - static_cast<double>(std::min(notes, turns)))
+                                     / 10.0);
     CHECK(lost <= most_lost);
 
     // In the document that was saved, the file is found.
@@ -227,7 +235,7 @@ double check(const Killed& killed)
 } // namespace
 
 TEST_CASE("Killed at any moment, a recording has lost at most five seconds",
-          "[app][REC-28][REC-34][PRJ-50][TEST-20][serial]")
+          "[app][REC-28][REC-34][PRJ-50][TEST-20][serial][scenario-51]")
 {
     const std::string wanted = environment("EVENFLOW_KILLS");
     const int many = wanted.empty() ? 16 : std::stoi(wanted);
