@@ -140,7 +140,7 @@ std::string Logic::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Logic::module() const
+std::unique_ptr<CvModule> Logic::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvLogic>(*this);
 }
@@ -156,7 +156,7 @@ std::string Compare::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Compare::module() const
+std::unique_ptr<CvModule> Compare::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvCompare>(*this);
 }

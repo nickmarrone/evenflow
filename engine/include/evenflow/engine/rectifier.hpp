@@ -6,6 +6,7 @@
 #include <evenflow/engine/cv_tool.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -34,7 +35,7 @@ struct Rectifier {
     [[nodiscard]] std::size_t output_count() const noexcept { return outputs; }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return true; }
-    [[nodiscard]] std::unique_ptr<CvModule> module() const;
+    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
     friend bool operator==(const Rectifier&, const Rectifier&) = default;
 };

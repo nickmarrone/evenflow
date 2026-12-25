@@ -9,6 +9,7 @@
 #include <evenflow/engine/cv_tool.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,7 +55,7 @@ struct Attenuverter {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1 + channels.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module() const;
+    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
     friend bool operator==(const Attenuverter&, const Attenuverter&) = default;
 };

@@ -58,7 +58,7 @@ std::string Rectifier::output_name(std::size_t output) const
     return output < names.size() ? names[output] : "";
 }
 
-std::unique_ptr<CvModule> Rectifier::module() const
+std::unique_ptr<CvModule> Rectifier::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvRectifier>(*this);
 }

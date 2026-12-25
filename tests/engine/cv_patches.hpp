@@ -141,10 +141,10 @@ struct Built {
     }
     // As it runs in a Project.
     template <CvTool Kind>
-    void add_tool(const Kind& tool)
+    void add_tool(const Kind& tool, std::uint64_t seed = 1)
     {
         patch.modules.push_back({.id = patch.modules.size() + 1,
-                                 .module = tool.module(),
+                                 .module = tool.module(seed),
                                  .settings = cv_inputs_of(tool)});
     }
     // By their places in the patch.

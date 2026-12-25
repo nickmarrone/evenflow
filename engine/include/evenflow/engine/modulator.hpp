@@ -6,9 +6,11 @@
 // Destinations.
 
 #include <evenflow/engine/attenuverter.hpp>
+#include <evenflow/engine/chance.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
 #include <evenflow/engine/cv_tool.hpp>
+#include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/logic.hpp>
@@ -58,7 +60,8 @@ inline void check_settings(const ClipModulation&) noexcept {}
 // What a Modulator is.
 using ModulatorKind =
     std::variant<Lfo, Envelope, StepSequencer, Follower, RandomModulator, ClipModulation, Attenuverter,
-                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare>;
+                 NotesToCv, Vca, Mixer, Rectifier, Logic, Compare, Divider,
+                 Chance>;
 
 struct Modulator {
     ModulatorId id{};

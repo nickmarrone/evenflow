@@ -55,7 +55,7 @@ struct Vca {
     [[nodiscard]] std::size_t output_count() const noexcept { return 1; }
     [[nodiscard]] std::string output_name(std::size_t) const { return {}; }
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module() const;
+    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
     friend bool operator==(const Vca&, const Vca&) = default;
 };
@@ -94,7 +94,7 @@ struct Mixer {
     [[nodiscard]] std::size_t output_count() const noexcept { return channels.size(); }
     [[nodiscard]] std::string output_name(std::size_t output) const;
     [[nodiscard]] static constexpr bool one_way(std::size_t) noexcept { return false; }
-    [[nodiscard]] std::unique_ptr<CvModule> module() const;
+    [[nodiscard]] std::unique_ptr<CvModule> module(std::uint64_t seed) const;
 
     friend bool operator==(const Mixer&, const Mixer&) = default;
 };

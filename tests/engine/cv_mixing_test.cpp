@@ -6,6 +6,8 @@
 #include "wav_writer.hpp"
 
 #include <evenflow/engine/attenuverter.hpp>
+#include <evenflow/engine/chance.hpp>
+#include <evenflow/engine/divider.hpp>
 #include <evenflow/engine/logic.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/project_file.hpp>
@@ -75,6 +77,12 @@ void join_to(Built& built, std::size_t from, std::size_t to, std::size_t input)
 class Keys {
 public:
     std::vector<std::string> all;
+
+    template <typename... Rest>
+    void whole(std::string_view key, Rest&&...)
+    {
+        all.emplace_back(key);
+    }
 
     template <typename... Rest>
     void number(std::string_view key, Rest&&...)
@@ -362,7 +370,7 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
         const std::span<const EffectSetting> settings = tool.settings();
         Keys keys;
         Kind::describe(tool, keys);
-        REQUIRE(keys.all.size() == settings.size());
+        REQUIRE(keys.all.size() >= settings.size()); // after them, what is no input
         Kind changed = tool;
         for (std::size_t n = 0; n < settings.size(); ++n) {
             CAPTURE(settings[n].key);
@@ -404,6 +412,8 @@ TEST_CASE("Every CV tool says its settings once, and is saved and opened with th
     check(Rectifier{}, "W1", "Project REC 1");
     check(Logic{}, "G1", "Project LOG 1");
     check(Compare{}, "P1", "Project CMP 1");
+    check(Divider{.divisions = {{}, {}}}, "D1", "Project DIV 1");
+    check(Chance{.outputs = std::vector<Chance::Output>(3), .sequence = 5}, "B1", "Project CHN 1");
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::all) == cv_unipolar);
     CHECK(project.modulator(project.modulators()[5].id).range(Logic::higher) == cv_bipolar);
 }

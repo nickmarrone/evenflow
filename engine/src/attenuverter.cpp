@@ -74,7 +74,7 @@ std::string Attenuverter::output_name(std::size_t output) const
     return output == mix ? "Mix" : "Out " + std::to_string(output);
 }
 
-std::unique_ptr<CvModule> Attenuverter::module() const
+std::unique_ptr<CvModule> Attenuverter::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvAttenuverter>(*this);
 }

@@ -972,7 +972,10 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                 gate = CvStepSequencer::reset;
                 shaped(std::type_identity<CvStepSequencer>{});
             } else if constexpr (MadeCvTool<Kind>) {
-                node = building.put(id, cv_inputs_of(kind), kind.module());
+                node = building.put(id, cv_inputs_of(kind), kind.module(seed));
+                if constexpr (StartedCvTool<Kind>) {
+                    gate = Kind::started_by();
+                }
             } else if constexpr (std::is_same_v<Kind, NotesToCv>) {
                 std::tie(node, source.hears) = building.add<CvNotesToCv>(
                     id, cv_inputs_of(kind), seed);

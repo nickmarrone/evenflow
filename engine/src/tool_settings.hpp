@@ -68,6 +68,17 @@ numbered(const std::array<EffectSetting, Each>& settings, const NumberedText<Ite
     return all;
 }
 
+// Two tables, one after the other.
+template <std::size_t First, std::size_t Second>
+[[nodiscard]] constexpr std::array<EffectSetting, First + Second>
+joined(const std::array<EffectSetting, First>& first, const std::array<EffectSetting, Second>& second)
+{
+    std::array<EffectSetting, First + Second> all{};
+    std::ranges::copy(first, all.begin());
+    std::ranges::copy(second, all.begin() + First);
+    return all;
+}
+
 // An input for a voltage.
 [[nodiscard]] constexpr EffectSetting volts_input(std::string_view key, std::string_view name,
                                                   double most, double least)
@@ -128,6 +139,13 @@ private:
     std::vector<CvInputPort> in_;
     std::vector<CvRange> out_;
 };
+
+// The series of random values of a module with that seed, for one of its sequences.
+[[nodiscard]] constexpr std::uint64_t seed_for(std::uint64_t seed, int sequence) noexcept
+{
+    constexpr std::uint64_t spread = 0x9e3779b97f4a7c15U; // so that no two of them meet
+    return seed ^ (static_cast<std::uint64_t>(sequence) * spread);
+}
 
 // Of a line that runs from one value to the other over `length` frames: the first whole frame
 // after its start where it has come to 0, or `length` if it does not on the way.

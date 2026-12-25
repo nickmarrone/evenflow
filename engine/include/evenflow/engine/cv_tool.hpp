@@ -6,7 +6,8 @@
 // goes by that.
 //
 // The inputs of its module are its settings, one for one: those that its describe() lists
-// (settings.hpp), in the same order as its table settings() has them.
+// (settings.hpp), in the same order as its table settings() has them. What it lists after those
+// is saved with it but is no input.
 
 #include <evenflow/engine/cv_module.hpp>
 #include <evenflow/engine/effect_type.hpp>
@@ -40,8 +41,15 @@ concept CvTool = requires(const Kind& tool, std::size_t output) {
 
 // One that is a module by itself, and hears nothing but its inputs.
 template <typename Kind>
-concept MadeCvTool = CvTool<Kind> && requires(const Kind& tool) {
-    { tool.module() } -> std::same_as<std::unique_ptr<CvModule>>;
+concept MadeCvTool = CvTool<Kind> && requires(const Kind& tool, std::uint64_t seed) {
+    // `seed` picks what is random in it (TOOL-7).
+    { tool.module(seed) } -> std::same_as<std::unique_ptr<CvModule>>;
+};
+
+// One that a gate can start anew: started_by() is the setting where that comes in (TOOL-47).
+template <typename Kind>
+concept StartedCvTool = CvTool<Kind> && requires {
+    { Kind::started_by() } -> std::same_as<std::size_t>;
 };
 
 namespace detail {

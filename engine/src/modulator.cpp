@@ -358,6 +358,8 @@ constexpr std::array<KindWords, std::variant_size_v<ModulatorKind>> kind_words{{
     {"rectifier", "Rectifier", "REC", 'W'}, // for wave
     {"logic", "Logic", "LOG", 'G'},
     {"compare", "Compare", "CMP", 'P'},
+    {"divider", "Divider", "DIV", 'D'},
+    {"chance", "Chance", "CHN", 'B'}, // for branch
 }};
 
 const KindWords& words_of(const ModulatorKind& kind) noexcept
@@ -526,7 +528,15 @@ std::optional<std::size_t> gate_setting(const ModulatorKind& kind) noexcept
     if (std::holds_alternative<RandomModulator>(kind)) {
         return RandomSetting::gate;
     }
-    return std::nullopt;
+    return std::visit(
+        []<typename Kind>(const Kind&) -> std::optional<std::size_t> {
+            if constexpr (StartedCvTool<Kind>) {
+                return Kind::started_by();
+            } else {
+                return std::nullopt;
+            }
+        },
+        kind);
 }
 
 std::optional<std::size_t> gate_velocity_setting(const ModulatorKind& kind) noexcept

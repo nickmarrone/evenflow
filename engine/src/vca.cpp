@@ -125,7 +125,7 @@ std::span<const EffectSetting> Vca::settings() const noexcept
     return vca_settings;
 }
 
-std::unique_ptr<CvModule> Vca::module() const
+std::unique_ptr<CvModule> Vca::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvVcas>(*this);
 }
@@ -140,7 +140,7 @@ std::string Mixer::output_name(std::size_t output) const
     return "Out " + std::to_string(output + 1);
 }
 
-std::unique_ptr<CvModule> Mixer::module() const
+std::unique_ptr<CvModule> Mixer::module(std::uint64_t /*seed*/) const
 {
     return std::make_unique<CvVcas>(*this);
 }
