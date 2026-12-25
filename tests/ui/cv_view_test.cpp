@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The CV tab: modules as strips in rows, and the cables between their jacks (TOOL-32, TOOL-33,
-// TOOL-41, TOOL-68 to TOOL-70).
+// TOOL-41, TOOL-68 to TOOL-70), and those that are drawn on (TOOL-35).
 
 #include "steps.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <utility>
 
 using namespace evenflow::test::ui;
 
@@ -178,4 +179,133 @@ TEST_CASE("A module is set on its strip", "[ui][TOOL-41]")
     app.wait_value({"choice:QNT 1 Root"}, "G");
     app.click({"QNT 1 on"});
     wait_off(app, {"QNT 1 on"});
+}
+
+TEST_CASE("A curve of segments is drawn, looped and changed with the keys",
+          "[ui][TOOL-26][TOOL-28][TOOL-35]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Segments", "SEG 1");
+    const Path end{"segment end:End of segment 1"};
+    app.wait_value(end, "10.0 V");
+    // One stroke is one undo step.
+    app.drag(end, 40, 30);
+    app.wait_until(end, "is lower", [](const Part& part) { return part.value != "10.0 V"; });
+    app.press("ctrl+z");
+    app.wait_value(end, "10.0 V");
+    app.press("ctrl+shift+z");
+    app.wait_until(end, "is lower", [](const Part& part) { return part.value != "10.0 V"; });
+
+    // The settings of the segment that is picked are under the curve.
+    app.click({"segment:Segment 2"});
+    app.wait_value({"choice:SEG 1 Kind 2"}, "Wait");
+    app.click({"SEG 1 + Segment"});
+    app.wait_value({"segment:Segment 3"}, "Wait");
+    app.choose({"choice:SEG 1 Kind 3"}, "Ramp");
+    app.wait_value({"segment:Segment 3"}, "Ramp");
+    app.drag_to({"segment:Segment 3"}, {"segment:Segment 1"});
+    app.wait_value({"segment:Segment 1"}, "Ramp");
+    app.wait_value({"segment:Segment 3"}, "Wait");
+
+    app.drag({"loop:Loop"}, 150, 0);
+    app.wait_until({"loop:Loop"}, "is on", [](const Part& part) { return part.on; });
+    wait_on(app, {"SEG 1 Loop"});
+    app.click({"SEG 1 Loop"});
+    wait_off(app, {"SEG 1 Loop"});
+    for (const char* flag : {"SEG 1 Steps", "SEG 1 For ever", "SEG 1 From zero"}) {
+        app.click({flag});
+        wait_on(app, {flag});
+    }
+    app.keep_picture("cv-segments");
+
+    // With the keys: to the curve, along it, a drag, and a segment away.
+    app.tab_to({"SEG 1 curve"});
+    app.press("delete");
+    app.wait_gone({"segment:Segment 4"});
+}
+
+TEST_CASE("Keyframes are made, dragged, copied and turned in their lanes",
+          "[ui][TOOL-22][TOOL-24][TOOL-35]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Keyframes", "KEY 1");
+    app.set({"KEY 1 Level 1"}, "80");
+    app.click({"KEY 1 Add keyframe"});
+    app.wait_value({"keyframe:Keyframe 1"}, "0%");
+    app.wait_value({"level:Keyframe 1 of channel 1"}, "80%");
+    // A second one at the end, by a double-click on the line.
+    const Part lanes = app.part({"KEY 1 keyframes"});
+    app.double_click_at({"KEY 1 keyframes"}, {lanes.width * 3 / 4, lanes.height - 17});
+    app.wait_for({"keyframe:Keyframe 2"});
+    app.drag({"level:Keyframe 2 of channel 1"}, 0, 14);
+    app.wait_until({"level:Keyframe 2 of channel 1"}, "is lower",
+                   [](const Part& part) { return part.value != "80%"; });
+    app.press("ctrl+z");
+    app.wait_value({"level:Keyframe 2 of channel 1"}, "80%");
+
+    app.drag({"keyframe:Keyframe 2"}, 40, 0);
+    app.wait_until({"keyframe:Keyframe 2"}, "is further on",
+                   [](const Part& part) { return part.value > "76%"; });
+    app.drag({"keyframe:Keyframe 2"}, -160, 0, "ctrl");
+    app.wait_for({"keyframe:Keyframe 3"});
+    app.choose({"choice:KEY 1 Move 1"}, "Smooth");
+    app.click({"KEY 1 + Channel"});
+    app.wait_for({"level:Keyframe 1 of channel 5"});
+    app.click({"button:KEY 1 menu"});
+    app.pick({"Remove Last Channel"});
+    app.wait_gone({"level:Keyframe 1 of channel 5"});
+    app.keep_picture("cv-keyframes");
+    app.tab_to({"KEY 1 keyframes"});
+    app.press("delete");
+    app.wait_gone({"keyframe:Keyframe 3"});
+}
+
+TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
+{
+    AppWindow app;
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Gate Sequencer", "GSQ 1");
+    app.click({"GSQ 1 + Row"});
+    const auto step = [](int row, int number) {
+        return Path{"step:Row " + std::to_string(row) + " step " + std::to_string(number)};
+    };
+    app.wait_value(step(2, 16), "off");
+    app.drag_to(step(1, 1), step(1, 5));
+    for (int n = 1; n <= 5; ++n) {
+        app.wait_value(step(1, n), "on");
+    }
+    app.wait_value(step(1, 6), "off");
+    app.press("ctrl+z");
+    app.wait_value(step(1, 3), "off");
+    app.press("ctrl+shift+z");
+    app.wait_value(step(1, 3), "on");
+    app.click(step(1, 2));
+    app.wait_value(step(1, 2), "off");
+    app.click(step(2, 3));
+    app.wait_value(step(2, 3), "on");
+
+    app.click({"GSQ 1 Ties"});
+    app.click(step(1, 3));
+    app.wait_value(step(1, 3), "tied");
+    for (const auto& [mode, before] :
+         {std::pair{"GSQ 1 Length", "50%"}, std::pair{"GSQ 1 Velocity", "100"},
+          std::pair{"GSQ 1 Chance", "100%"}, std::pair{"GSQ 1 Repeats", "1"}}) {
+        app.click({mode});
+        app.wait_value(step(1, 1), before);
+        const bool low = std::string(before) == "1" || std::string(before) == "50%";
+        app.drag(step(1, 1), 0, low ? -12 : 12);
+        app.wait_until(step(1, 1), "has changed",
+                       [before](const Part& part) { return part.value != before; });
+    }
+    app.click({"GSQ 1 Gates"});
+    app.choose({"GSQ 1 row 2 steps"}, "12");
+    app.wait_gone(step(2, 13));
+    app.choose({"GSQ 1 row 2 note"}, "D2");
+    app.wait_value({"GSQ 1 row 2 note"}, "D2");
+    app.keep_picture("cv-gates");
+    app.click({"button:GSQ 1 menu"});
+    app.pick({"Remove Last Row"});
+    app.wait_gone(step(2, 1));
 }

@@ -326,6 +326,14 @@ says "None:" and why.
 | `CV of the track`, `CV of the Project` | The CV of the Project is patched into that of a track |
 | `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
 
+## The CV modules that are drawn on (`cv_editors`)
+
+| Control | Test |
+| --- | --- |
+| `<module> + Segment`, `<module> Steps`, `<module> Loop`, `<module> For ever`, `<module> From zero`; the ends and the names of the segments, and the line of the loop | A curve of segments is drawn, looped and changed with the keys |
+| `<module> Add keyframe`, `<module> + Channel`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
+| `<module> + Row`, `<module> Gates`, `Ties`, `Length`, `Velocity`, `Chance`, `Repeats`; the steps; `<module> row <number> steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
+
 ## The lower area in Perform (`perform_view`)
 
 | Control | Test |

@@ -195,6 +195,7 @@ if(EVENFLOW_WITH_JACK)
         src/control_cell.cpp
         src/device_card.cpp
         src/cv_jack.cpp
+        src/cv_editors.cpp
         src/cv_strip.cpp
         src/cv_view.cpp
         src/detail_area.cpp

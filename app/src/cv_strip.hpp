@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace evenflow::app {
@@ -53,6 +54,9 @@ public:
     std::function<void(const juce::MouseEvent&)> on_drag;
     std::function<void(const juce::MouseEvent&)> on_drop;
     std::function<void(const std::string& message)> on_message;
+    // The settings are others now, as for another segment: these jacks are new.
+    std::function<void(CvJack&)> on_new_jack;
+    std::function<void()> on_pick;
 
     void paint(juce::Graphics& g) override;
     void paintOverChildren(juce::Graphics& g) override;
@@ -67,6 +71,17 @@ public:
     public:
         virtual void show(const CvPatchModel::Card& card) = 0;
         virtual void show_voltages() {}
+        // Of one that is drawn on: what stands in the head of the strip, lit where it is on;
+        // the least width, and how many rows have two outputs each beside them.
+        struct Button {
+            const char* name;
+            const char* tip;
+            std::optional<bool> on;
+            std::function<void()> press;
+        };
+        [[nodiscard]] virtual std::vector<Button> buttons() { return {}; }
+        [[nodiscard]] virtual int least_width() const { return 0; }
+        [[nodiscard]] virtual std::size_t output_rows() const { return 0; }
     };
 
 private:
@@ -82,6 +97,8 @@ private:
 
     CvJack& add_jack(CvJack::What what, const juce::String& name);
     void make_settings();
+    void make_choices();
+    void show_head();
     void done(const std::string& message) const;
     [[nodiscard]] bool of_channel(std::size_t setting) const;
 
@@ -104,6 +121,8 @@ private:
     std::vector<Cell> cells_;
     std::vector<ChoiceRow> choices_;
     std::vector<juce::String> now_; // under each output
+    std::vector<std::unique_ptr<juce::TextButton>> head_; // of the picture
+    std::size_t fixed_jacks_ = 0; // those before the jacks of the settings
     std::unique_ptr<Picture> picture_;
 };
 

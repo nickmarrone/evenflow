@@ -2,6 +2,7 @@
 
 #include "cv_strip.hpp"
 
+#include "cv_editors.hpp"
 #include "keyboard_focus.hpp"
 #include "parts.hpp"
 #include "source_displays.hpp"
@@ -319,7 +320,9 @@ CvStrip::CvStrip(ModulationModel& modulation, CvPatchModel& patch, ModulationMod
         }
     };
     addAndMakeVisible(menu_);
+    fixed_jacks_ = jacks_.size();
     make_settings();
+    make_choices();
     const engine::Modulator* const module = modulation_.modulator(card.id);
     if (module == nullptr) {
         return;
@@ -340,13 +343,23 @@ CvStrip::CvStrip(ModulationModel& modulation, CvPatchModel& patch, ModulationMod
     } else if (is(std::type_identity<engine::Lfo>{}, std::type_identity<engine::Envelope>{},
                   std::type_identity<engine::RandomModulator>{},
                   std::type_identity<engine::Follower>{}, std::type_identity<engine::Hold>{},
-                  std::type_identity<engine::Slew>{}, std::type_identity<engine::Compare>{},
-                  std::type_identity<engine::Segments>{},
-                  std::type_identity<engine::Keyframes>{})) {
+                  std::type_identity<engine::Slew>{}, std::type_identity<engine::Compare>{})) {
         picture_ = std::make_unique<Trace>(modulation_);
+    } else {
+        picture_ = make_cv_editor({.modulation = modulation_,
+                                   .patch = patch_,
+                                   .module = card.id,
+                                   .name = card.name,
+                                   .done = [this](const std::string& said) { done(said); },
+                                   .on_pick = [this] {
+                                       if (on_pick) {
+                                           on_pick();
+                                       }
+                                   }});
     }
     if (picture_) {
         addAndMakeVisible(*picture_);
+        show_head();
     }
 }
 
@@ -408,6 +421,10 @@ void CvStrip::make_settings()
                 utf8(name));
         }
     }
+}
+
+void CvStrip::make_choices()
+{
     for (std::size_t n = 0; n < card_.choices.size(); ++n) {
         ChoiceRow& made = choices_.emplace_back();
         made.box = std::make_unique<ChoiceBox>();
@@ -421,6 +438,28 @@ void CvStrip::make_settings()
         };
         made.row = std::make_unique<NamedRow>(utf8(card_.choices[n].name), *made.box);
         addAndMakeVisible(*made.row);
+    }
+}
+
+// The buttons of the picture, which stay the same ones; only what is lit changes.
+void CvStrip::show_head()
+{
+    const std::vector<Picture::Button> buttons = picture_->buttons();
+    for (std::size_t n = 0; n < buttons.size(); ++n) {
+        if (n == head_.size()) {
+            auto& made = *head_.emplace_back(std::make_unique<juce::TextButton>(buttons[n].name));
+            made.setTitle(getTitle() + " " + buttons[n].name);
+            made.setTooltip(buttons[n].tip);
+            keep_focus_away(made);
+            addAndMakeVisible(made);
+            made.onClick = [this, n] {
+                picture_->buttons().at(n).press();
+                show_head();
+            };
+        }
+        if (buttons[n].on) {
+            head_[n]->setToggleState(*buttons[n].on, juce::dontSendNotification);
+        }
     }
 }
 
@@ -443,10 +482,7 @@ bool CvStrip::fits(const CvPatchModel::Card& card, bool folded) const
            && same_names(card.outputs, card_.outputs) && same_names(card.choices, card_.choices)
            && (!folded || patched(card) == patched(card_))
            && std::ssize(card.inputs) - patched(card)
-                  == std::ssize(card_.inputs) - patched(card_)
-           && std::ranges::equal(card.settings, card_.settings, {},
-                                 [](const auto& setting) { return setting.index; },
-                                 [](const auto& setting) { return setting.index; });
+                  == std::ssize(card_.inputs) - patched(card_);
 }
 
 void CvStrip::show(const CvPatchModel::Card& card, bool selected)
@@ -455,8 +491,21 @@ void CvStrip::show(const CvPatchModel::Card& card, bool selected)
                          || !std::ranges::equal(card.channels, card_.channels, {},
                                                 &CvPatchModel::Channel::in_mix,
                                                 &CvPatchModel::Channel::in_mix);
+    const bool same_settings =
+        std::ranges::equal(card.settings, card_.settings, {},
+                           [](const auto& setting) { return setting.index; },
+                           [](const auto& setting) { return setting.index; });
     card_ = card;
     selected_ = selected;
+    if (!same_settings && !folded_) {
+        // Only these are made anew, so that what the mouse holds on the picture stays.
+        cells_.clear();
+        jacks_.resize(fixed_jacks_);
+        make_settings();
+        for (std::size_t n = fixed_jacks_; n < jacks_.size() && on_new_jack; ++n) {
+            on_new_jack(*jacks_[n]);
+        }
+    }
     power_.setToggleState(card.on, juce::dontSendNotification);
     // Those that a folded strip or its sides show, in the order they were made in.
     std::size_t side = 0;
@@ -485,6 +534,7 @@ void CvStrip::show(const CvPatchModel::Card& card, bool selected)
     }
     if (picture_) {
         picture_->show(card);
+        show_head();
     }
     if (changes) {
         repaint();
@@ -529,8 +579,13 @@ ModuleContent CvStrip::content() const
         .least = 156
                  + juce::roundToInt(parts::width_of(
                      utf8(card_.title), parts::font(15.0F, parts::Weight::semi_bold))),
-        .picture = picture_ ? picture_width : 0,
+        .picture = picture_ ? std::max(picture_width, picture_->least_width()) : 0,
+        .drawn_on = !head_.empty(),
+        .output_rows = picture_ ? picture_->output_rows() : 0,
     };
+    for (const auto& button : head_) {
+        content.least += text_width(button->getButtonText(), parts::Weight::semi_bold) + 22;
+    }
     for (const CvPatchModel::Input& input : card_.inputs) {
         if (!input.setting) {
             content.input_names =
@@ -606,6 +661,12 @@ void CvStrip::resized()
     power_.setBounds(4, 3, button_size, button_size);
     fold_.setBounds(getWidth() - button_size - 4, 3, button_size, button_size);
     menu_.setBounds(getWidth() - 2 * button_size - 8, 3, button_size, button_size);
+    int right = menu_.getX() - 4;
+    for (auto button = head_.rbegin(); button != head_.rend(); ++button) {
+        const int wide = text_width((*button)->getButtonText(), parts::Weight::semi_bold) + 18;
+        (*button)->setBounds(right - wide, 3, wide, button_size);
+        right -= wide + 4;
+    }
 }
 
 void CvStrip::paint(juce::Graphics& g)
@@ -640,7 +701,8 @@ void CvStrip::paint(juce::Graphics& g)
     tag({32.0F, 4.0F, 30.0F, 23.0F});
     g.setColour(parts::to_juce(style.name));
     g.setFont(parts::font(15.0F, parts::Weight::semi_bold));
-    g.drawText(utf8(card_.title), juce::Rectangle<int>(68, 0, menu_.getX() - 70, module_head_height - 2),
+    g.drawText(utf8(card_.title), juce::Rectangle<int>(68, 0, (head_.empty() ? menu_.getX() : head_.front()->getX()) - 70,
+                                    module_head_height - 2),
                juce::Justification::centredLeft, true);
 
     const auto beside = [&](const JackPoint& at, int dy) {
@@ -661,8 +723,12 @@ void CvStrip::paint(juce::Graphics& g)
     }
     for (std::size_t n = 0; n < card_.outputs.size() && n < plan_.outputs.size(); ++n) {
         const JackPoint& at = plan_.outputs[n];
-        if (n > 0 && channels > 0) { // a channel's: an arrow down says that it is in the mix
-            if (card_.channels[n - 1].in_mix) {
+        if (n > 0 && n <= channels) { // a channel's: an arrow down says that it is in the mix
+            if (!head_.empty()) { // all of them are
+                g.setColour(parts::to_juce(look::muted));
+                g.setFont(parts::font(look::smallest_text));
+                g.drawText(now_[n], beside(at, 0), juce::Justification::centredRight, false);
+            } else if (card_.channels[n - 1].in_mix) {
                 juce::Path arrow;
                 const auto x = static_cast<float>(at.x - 24);
                 const auto y = static_cast<float>(at.y);

@@ -273,7 +273,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-41 | `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-33 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-34 | `engine/hardware_cv_out_test.cpp`; `app/modulation_model_test.cpp`; `ui/modulation_view_test.cpp` |
-| TOOL-35 | Not built yet: #541 |
+| TOOL-35 | `app/segment_drawing_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-62 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-63 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |

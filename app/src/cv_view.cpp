@@ -823,6 +823,8 @@ void CvView::wire(CvStrip& strip)
         wire(*jack);
     }
     strip.on_message = [this](const std::string& message) { done(message); };
+    strip.on_new_jack = [this](CvJack& jack) { wire(jack); };
+    strip.on_pick = [this] { refresh(); };
     strip.on_select = [this, id] { select(id); };
     strip.on_menu = [this, id](juce::Component& at) { show_module_menu(id, at); };
     strip.on_fold = [this, id] {
@@ -930,6 +932,15 @@ void CvView::show_module_menu(engine::ModulatorId module, juce::Component& at)
     move("Move to the Row Below", row + 1 < view_.rows.size() || here.size() > 1,
          {.row = row + 1});
     menu.addSeparator();
+    if (const engine::Modulator* const now = modulation_.modulator(module);
+        now != nullptr && *CvPatchModel::part_name(now->kind) != '\0') {
+        const juce::String part = CvPatchModel::part_name(now->kind);
+        menu.addItem("Add " + part, CvPatchModel::can_add_part(now->kind), false,
+                     act([module](CvView& view) { return view.patch_.add_part(module); }));
+        menu.addItem("Remove Last " + part, CvPatchModel::can_remove_part(now->kind), false,
+                     act([module](CvView& view) { return view.patch_.remove_part(module); }));
+        menu.addSeparator();
+    }
     menu.addItem("Duplicate", act([module](CvView& view) {
                      return view.modulation_.duplicate_modulator(view.shown_, module, false);
                  }));
