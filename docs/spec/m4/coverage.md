@@ -237,10 +237,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
 | TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |
 | TOOL-54 | `engine/cv_notes_to_cv_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
-| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540 |
-| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540 |
-| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
-| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
+| TOOL-8 | `engine/attenuverter_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-9 | `engine/attenuverter_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, its button: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-37 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
+| TOOL-36 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-10 | `engine/cv_mixing_test.cpp`. Not built yet, its card: #540 |
 | TOOL-11 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`. Not built yet, its card: #540 |
@@ -257,7 +257,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-59 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
-| TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540; the module as the user changed it on 2026-12-25: #538 |
 | TOOL-21 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-22 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-23 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |

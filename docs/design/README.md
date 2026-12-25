@@ -124,25 +124,40 @@ For [CV](../spec/m4/11-cv-tools.md). **Waiting for the user's approval.** `cv.fi
 
 | Picture | Shows |
 | --- | --- |
-| [1](cv-1-patch-1440x800.png) | The CV tab: random notes of a scale for a synth, the same pitch for an oscillator of the modular, and an LFO turned over |
-| [2](cv-2-usual-height-1440x800.png) | The same at the height that the lower area usually has |
+| [1](cv-1-patch-1440x800.png) | The CV tab: random notes of a scale for a synth and an oscillator of the modular, three modules open and three folded |
+| [2](cv-2-all-folded-1440x800.png) | Eleven modules, all folded |
 | [3](cv-3-smallest-1280x720.png) | In the smallest window |
-| [4](cv-4-dragging-a-cable-1440x800.png) | A cable being dragged from an LFO to a clock |
-| [5](cv-5-segments-1440x800.png), [6](cv-6-keyframes-1440x800.png), [7](cv-7-gate-sequencer-1440x800.png) | Segments, Keyframes and a Gate sequencer, opened |
-| [8](cv-8-scope-1440x800.png), [9](cv-9-scope-beside-the-chain-1440x800.png) | The Scope beside the patch, and beside the Chain |
-| [10](cv-10-every-module.png) | A card of every module, the card of a CV level, and what is patched straight to a Hardware CV out |
+| [4](cv-4-dragging-a-cable-1440x800.png) | A second cable from an LFO, dragged to an input that has one already |
+| [5](cv-5-segments-1440x800.png), [6](cv-6-keyframes-1440x800.png), [7](cv-7-gate-sequencer-1440x800.png) | Segments with the list of where it goes, Keyframes and a Gate sequencer, open |
+| [8](cv-8-scope-1440x800.png), [9](cv-9-scope-over-the-chain-1440x800.png) | A jack being dragged into the Scope, and the Scope over the Chain |
+| [10](cv-10-every-module.png) | Every module, open and folded, the card of a CV level, and what is patched straight to a Hardware CV out |
 | [11](cv-11-every-state.png), [12](cv-12-every-state-in-grey.png) | Every state of jacks, cables and modules, the menu of a cable and the settings, and the same in grey |
 
-What they propose, where the spec leaves it open:
+What the user asked for on 2026-12-25, after the first drawings:
 
-- The tab *CV* takes the place of *Source*. A module is opened from its card, or by a click in the list at the left, and then fills the tab: its settings at the left, its outputs and where they go at the right, *Patch* back to the cables. So there are still four tabs.
-- *Pad | Project* beside the tabs says whose CV it is. The small picture beside it is the whole patch, with what is in sight.
-- What comes in stands still at the left, what is driven at the right, while the patch between them is moved. A control gets there by a cable to *+ a control...*, by *Map*, or in Patch view.
-- A cable lies over the cards, with the opacity of Patch view. One from a module out of sight ends in a short piece with its tag.
+- A module is a strip as high as the tab, like an effect in the Chain. Open it shows all settings, folded only its tag, its name and its jacks.
+- There is one input and one output where these mean one thing. Any number of cables goes into a jack, and any number out of it.
+- Noise has a color.
+- A module has a picture only where that helps to understand it. The Quantizer shows the notes that are chosen and the one that sounds, Noise how strong each frequency is. The Attenuverter has none.
+- The Scope is a window into which points are dragged. No cable is drawn to it.
+- Attenuverter and mixer are one module with several channels, each of which either only adds or can also turn over. The VCA has several channels too.
+
+What the drawings propose beside that:
+
+- In the Attenuverter and the VCA a channel is a row: its input, its level with a jack, its switch or response, and its output. A channel whose output is free goes on into the next one, which the arrow says. So the last output is the *Mix*.
+- The strips stand in the order the user gives them. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
+- Each setting that CV can move has its jack beside it. A folded strip has the first jack of each side and those with a cable.
+- The Quantizer has one output, which gives notes or CV, as the other end needs it.
+- Chance calls its two outputs *Heads* and *Tails*. The rows of a Gate sequencer and the channels of Keyframes have names, not numbers.
+- Under an output stands its voltage now, or its note, or *on*; where nothing moves, its range.
+- Also with a picture: LFO, Envelope, Steps, Slew, Compare, Hold, Segments and Keyframes. Without: Rectifier, Logic, Divider, Chance, Notes to CV and Hardware CV in.
+- The cables of the selected module are clear and the others faint. No cable hangs below the tab.
+- *Goes to* folds a list out of a strip, as a sidechain does: where its outputs go, with strength and *±*.
+- The tab *CV* takes the place of *Source*, so there are still four tabs. *Pad | Project* beside them says whose CV it is, and the row of tags goes to a module.
 - An input's plug has the tag of what comes in, or a number if several add up. The transport, launches and notes have a triangle.
 - While a cable is dragged, what takes it has a ring, the rest is dim, and a line says what letting go does.
 - The colour says the family: green shapes, pink are gates, violet is chance, blue are curves. The user can change it, and the tag says the same without it.
-- The Scope stands at the right of the lower area, beside any tab. A trace has its module's colour, or the next free one, and a dash of its own.
+- The Scope stays open over any tab and does not block what is under it, since the points come from there. It is moved by its head.
 
 ## What was agreed
 

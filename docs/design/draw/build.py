@@ -86,7 +86,7 @@ def pictures():
     recording.pictures(add, small)
     out += [recording.tuner(), recording.settings(), recording.files(), recording.every_state()]
     cv.pictures(add, small)
-    out += [cv.every_card(), cv.every_state()]
+    out += [cv.every_strip(), cv.every_state()]
     return out
 
 
