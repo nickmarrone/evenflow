@@ -47,7 +47,7 @@ pause 900
 picture cv-gate-sequencer.png of group:Project GSQ 1
 click + CV module
 pick LFO
-click button:Go to LFO 1
+click button:Go to Project LFO 1
 click button:Scope
 drag CV modules > button:Project LFO 1 Out to Scope picture
 choose Scope time = 2 s
