@@ -412,6 +412,20 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     app.wait_gone({"Scope picture"});
 }
 
+TEST_CASE("The step that a row of gates is at is lit while it plays", "[ui][TOOL-35][TOOL-55]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "Gate Sequencer", "GSQ 1");
+    app.wait_for({"step:Row 1 step 5"});
+    CHECK_FALSE(app.part({"step:Row 1 step 5"}).selected);
+    app.press("space");
+    for (const char* const step : {"step:Row 1 step 5", "step:Row 1 step 13"}) {
+        app.wait_until({step}, "is where the row is", [](const Part& part) { return part.selected; });
+    }
+    app.keep_picture("cv-gates-playing");
+}
+
 TEST_CASE("Every kind of module has a strip with its jacks, and a range for its outputs",
           "[ui][TOOL-8][TOOL-9][TOOL-10][TOOL-11][TOOL-12][TOOL-13][TOOL-14][TOOL-15][TOOL-16]"
           "[TOOL-17][TOOL-18][TOOL-19][TOOL-21][TOOL-23][TOOL-25][TOOL-27][TOOL-29][TOOL-30]"

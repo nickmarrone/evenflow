@@ -221,6 +221,22 @@ TEST_CASE("Rows of a Gate sequencer have lengths, outputs and pitches of their o
     CHECK_THROWS_AS(check_settings(tool), std::invalid_argument);
 }
 
+TEST_CASE("A Gate sequencer tells which step each row is at", "[engine][cv][TOOL-55]")
+{
+    GateSequencer tool;
+    tool.rows = {{.steps = {{.on = true}, {}}}, {.steps = {{}, {}, {.on = true}}}};
+    Built built;
+    built.add_tool(tool);
+    const auto& places =
+        dynamic_cast<const GateSequencerPlaces&>(*built.patch.modules.back().module);
+    CHECK_FALSE(places.of(0));
+    Player player{.graph = built.graph(512)};
+    (void)player.play(0, 2 * sixteenth + 100, 0);
+    CHECK(places.of(0) == std::optional<std::size_t>(0));
+    CHECK(places.of(1) == std::optional<std::size_t>(2));
+    CHECK_FALSE(places.of(8));
+}
+
 TEST_CASE("The chances of a Gate sequencer are the same each time", "[engine][cv][TOOL-55][TOOL-7]")
 {
     GateSequencer tool = one_row({{.on = true, .chance = 0.5}});

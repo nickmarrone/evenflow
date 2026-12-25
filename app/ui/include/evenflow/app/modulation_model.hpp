@@ -706,6 +706,9 @@ public:
     [[nodiscard]] ControlModulation
     modulation_of(const engine::ModulationDestination& destination) const;
     [[nodiscard]] std::optional<double> volts(const engine::ModuleOutput& output) const;
+    // The step that a row of a Gate Sequencer is at, from 0. None while it does not run.
+    [[nodiscard]] std::optional<std::size_t> gate_step(engine::ModulatorId module,
+                                                       std::size_t row) const;
     // Which of the notes that are held a Notes to CV puts out.
     std::string set_note_choice(engine::ModulatorId notes_to_cv, engine::NoteChoice which);
     // The Hardware CV in that one hears, by its name, and the names there are.

@@ -1043,6 +1043,7 @@ void DestinationValues::build_modulator(Building& building, Source& source, std:
                 source.hears = dynamic_cast<CvHeldNotes*>(module.get());
                 auto* const makes = dynamic_cast<CvMakesNotes*>(module.get());
                 source.sends = makes != nullptr ? &makes->made() : nullptr;
+                source.places = dynamic_cast<const GateSequencerPlaces*>(module.get());
                 source.from_device = nullptr;
                 source.device_channel.reset();
                 if constexpr (std::is_same_v<Kind, HardwareCvIn>) {
@@ -2500,6 +2501,16 @@ std::optional<double> DestinationValues::output_of(ModulatorId modulator) const 
     const auto found = std::ranges::find(sources_, ModulationSource{modulator}, &Source::id);
     const double value = found != sources_.end() ? found->shown.read() : nothing;
     return std::isnan(value) ? std::nullopt : std::optional<double>(value);
+}
+
+std::optional<std::size_t> DestinationValues::step_of(ModulatorId module,
+                                                      std::size_t row) const noexcept
+{
+    const auto found = std::ranges::find_if(sources_, [module](const Source& source) {
+        const auto* const output = std::get_if<ModuleOutput>(&source.id);
+        return source.places != nullptr && output != nullptr && output->module == module;
+    });
+    return found != sources_.end() ? found->places->of(row) : std::nullopt;
 }
 
 std::optional<double> DestinationValues::volts_of(const ModuleOutput& output) const noexcept

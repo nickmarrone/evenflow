@@ -789,6 +789,17 @@ public:
         }
         return all;
     }
+    void show_voltages() override
+    {
+        std::array<std::optional<std::size_t>, G::max_rows> now;
+        for (std::size_t n = 0; n < now.size(); ++n) {
+            now[n] = editor_.modulation.gate_step(editor_.module, n);
+        }
+        if (now != at_) {
+            at_ = now;
+            repaint();
+        }
+    }
     void resized() override
     {
         for (std::size_t n = 0; n < boxes_.size(); ++n) {
@@ -820,13 +831,19 @@ public:
                 g.fillRoundedRectangle(cell, 2.0F);
                 g.setColour(parts::to_juce(look::edge));
                 g.drawRoundedRectangle(cell.reduced(0.5F), 2.0F, 1.0F);
+                if (at_[r] == n) {
+                    g.setColour(parts::to_juce(look::ink));
+                    g.drawRoundedRectangle(cell.reduced(1.0F), 2.0F, 2.0F);
+                }
                 const auto inside = cell.reduced(2.0F);
                 if (draws_ == Draws::gates || draws_ == Draws::ties) {
                     if (!step.on) {
                         continue;
                     }
                     // As long as its gates, as strong as its chance, as high as its velocity.
-                    g.setColour(lit.withMultipliedAlpha(static_cast<float>(0.35 + 0.65 * step.chance)));
+                    const juce::Colour bar =
+                        at_[r] == n && on_ ? parts::to_juce(look::live) : lit;
+                    g.setColour(bar.withMultipliedAlpha(static_cast<float>(0.35 + 0.65 * step.chance)));
                     const auto part = inside.withTrimmedTop(
                         inside.getHeight() * (0.6F - 0.6F * static_cast<float>(step.velocity) / 127.0F));
                     const float each = part.getWidth() / static_cast<float>(step.repeats);
@@ -861,6 +878,7 @@ public:
                                .name = "Row " + juce::String(r + 1) + " step " + juce::String(n + 1),
                                .value = told(step),
                                .bounds = bounds,
+                               .selected = at_[r] == n,
                                .on = step.on});
             }
         }
@@ -1072,6 +1090,7 @@ private:
         return box;
     }
 
+    std::array<std::optional<std::size_t>, G::max_rows> at_{}; // the step each row plays
     std::vector<Boxes> boxes_;
     Draws draws_ = Draws::gates;
     Gesture gesture_;

@@ -1521,6 +1521,12 @@ ModulationModel::modulation_of(const engine::ModulationDestination& destination)
     return control_modulation(session_.project(), engine_, destination);
 }
 
+std::optional<std::size_t> ModulationModel::gate_step(engine::ModulatorId module,
+                                                      std::size_t row) const
+{
+    return engine_.gate_step(module, row);
+}
+
 std::optional<double> ModulationModel::volts(const engine::ModuleOutput& output) const
 {
     return engine_.output_volts(output);

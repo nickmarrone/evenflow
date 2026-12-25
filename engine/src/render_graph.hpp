@@ -1109,6 +1109,11 @@ public:
     {
         return destinations_.volts_of(output);
     }
+    [[nodiscard]] std::optional<std::size_t> gate_step(ModulatorId module,
+                                                       std::size_t row) const noexcept
+    {
+        return destinations_.step_of(module, row);
+    }
     [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator) const
     {
         std::vector<double> outputs(NoteVoices::count);
