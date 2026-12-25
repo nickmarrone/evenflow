@@ -6,6 +6,8 @@ Click **CV**, then **+ CV module**, and choose one. Each is a strip with its inp
 
 At the left end of the tab stands what comes in: the notes and the launches of the track, the transport, and the modules of the Project. At the right end stands what the modules drive: the track's notes and volume, its Hardware CV outs, and everything else that they move.
 
+![Random notes: Noise, Hold and a Quantizer, patched to the track's notes](pictures/cv-tab.png)
+
 ## Cables
 
 - Drag from one jack to another. While you drag, the jacks that take the cable have a ring and the others are dim. **Esc** puts it back.
@@ -21,14 +23,21 @@ You can also make notes of voltages: patch them into **Pitch in**, **Gate in** a
 ## Drawing: Segments, Keyframes and gates
 
 - **Segments**: drag the end of a segment up, down or sideways. A click on a segment picks it, and its settings stand under the curve. Drag its name to put it elsewhere, and drag along the line of the loop to say what repeats.
+
+  ![A curve of three segments](pictures/cv-segments.png)
+
 - **Keyframes**: turn the levels to where you want them and click **Add keyframe**, or double-click the line at the bottom. Drag a keyframe along that line, with **Ctrl** to copy it, and its levels up and down.
-- **Gate Sequencer**: draw over the steps to switch them on or off. With *Ties*, *Length*, *Velocity*, *Chance* or *Repeats* chosen, a drag sets that for each step.
+- **Gate Sequencer**: draw over the steps to switch them on or off. With *Ties*, *Length*, *Velocity*, *Chance* or *Repeats* chosen, a drag sets that for each step. While it plays, the step that each row is at has a frame.
+
+  ![Two rows of gates](pictures/cv-gate-sequencer.png)
 
 A double-click on the number of a channel or a row gives it a name. **Delete** removes what is picked. Each stroke is one step of undo.
 
 ## Seeing it: the Scope
 
 **Scope**, beside **+ CV module**, opens a panel that draws up to four signals over time. Drag a jack into it, or choose **Show in Scope** in the menu of a jack or a cable. No cable is drawn, and nothing you hear changes. Drag the panel by its head, and leave it open while you work.
+
+![The Scope with an LFO](pictures/scope.png)
 
 - The first box sets how much time goes across, in seconds, beats or bars. The second shows ±10 V, or fits each signal.
 - Choose a signal under **Starts**, and a shape that repeats stands still: each picture begins where that signal rises through the voltage of the mark at the left, which you can drag.
