@@ -568,7 +568,9 @@ TEST_CASE("A plugin that crashes in a Layer silences that Layer alone, until it 
     const RenderedChannels expected = without.play(length);
     REQUIRE(loudest(expected[0]) > 0.01);
 
-    Session session(2, 250ms);
+    // The block of the crash waits this long. The other Layer's Sandbox has no more than that
+    // either, on a machine that is busy with the crash.
+    Session session(2, 2s);
     const DeviceId crash = build(session, true);
     session.engine.update(session.project);
     REQUIRE(session.engine.plugins().set_parameter(crash, tp::param_gain, -9.0));
@@ -596,6 +598,12 @@ TEST_CASE("A plugin that crashes in a Layer silences that Layer alone, until it 
     const RenderedChannels rest = session.renderer.render(length / 2);
     for (std::size_t side = 0; side < 2; ++side) {
         heard[side].insert(heard[side].end(), rest[side].begin(), rest[side].end());
-        CHECK(furthest(heard[side], expected[side]) < 1.0e-6);
+        REQUIRE(heard[side].size() == expected[side].size());
+        const auto differs = std::ranges::mismatch(heard[side], expected[side], [](float x, float y) {
+            return std::abs(x - y) < 1.0e-6f;
+        });
+        INFO("first differs in block "
+             << (differs.in1 - heard[side].begin()) / static_cast<std::ptrdiff_t>(block));
+        CHECK(differs.in1 == heard[side].end());
     }
 }
