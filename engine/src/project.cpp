@@ -1524,6 +1524,7 @@ ModulatorId Project::duplicate_modulator(ModulatorId modulator, bool with_amount
     require_room(original->kind, owner);
     Modulator copy = *original;
     copy.id = ModulatorId{new_id()};
+    copy.place.reset();
     if (is_named_by_tag(copy)) {
         copy.name.clear(); // gets one with its tag
     } else {
@@ -1613,6 +1614,7 @@ ModulatorId Project::paste_modulator(const Project& from, ModulatorId modulator,
     std::vector<Modulator>& modulators = modulators_of(owner);
     require_room(from.modulator(modulator).kind, owner);
     std::vector<Modulator> copy{from.modulator(modulator)};
+    copy.front().place.reset();
     if (!is_named_by_tag(copy.front())
         && std::ranges::count(modulators, copy.front().name, &Modulator::name) > 0) {
         copy.front().name += " copy";

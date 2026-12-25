@@ -732,6 +732,25 @@ TEST_CASE("The Project keeps its limit of CV", "[engine][TOOL-42][PRJ-3]")
     CHECK(project.cv_limit() == 10.0);
 }
 
+TEST_CASE("A module's card is kept where the user put it, and a copy finds a place of its own",
+          "[engine][TOOL-41][PRJ-3]")
+{
+    TempFolder folder;
+    Project project(folder.path(), 0);
+    const ModulatorId id = project.add_lfo();
+    CHECK_FALSE(project.modulator(id).place);
+    CHECK_THAT(project_document(project), !ContainsSubstring("\"place\""));
+    Modulator moved = project.modulator(id);
+    moved.place = Modulator::Place{.x = 120.5, .y = -36.0};
+    project.set_modulator(moved);
+    const Project opened = read_project_document(project_document(project), folder.path());
+    CHECK(opened.modulator(id).place == moved.place);
+    CHECK_FALSE(project.modulator(project.duplicate_modulator(id, true)).place);
+    CHECK_FALSE(project.modulator(project.paste_modulator(project, id, {})).place);
+    moved.place->x = not_a_number;
+    CHECK_THROWS_AS(project.set_modulator(moved), std::invalid_argument);
+}
+
 TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",
           "[engine][MOD-4][MOD-16][PRJ-3]")
 {
