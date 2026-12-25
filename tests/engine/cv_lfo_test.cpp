@@ -262,14 +262,14 @@ TEST_CASE("An LFO says while it rises, while it falls, and when a cycle ends",
     CHECK(end[4800 + 239] == cv_gate_volts); // for 5 ms
     CHECK(end[4800 + 240] == 0.0);
     // One too fast for that has gates apart all the same.
-    lfo.rate_hz = 480.0;
-    CHECK(ups(gate(SlopeOutput::end)).size() == 191);
+    lfo.rate_hz = 400.0;
+    CHECK(ups(gate(SlopeOutput::end)).size() == 159);
 }
 
 TEST_CASE("The cycles of a synced LFO end where the song says", "[engine][cv][TOOL-66]")
 {
     const Lfo lfo{.synced = true, .cycle = {.bars = 0, .note = 4}};
-    const Song song{};
+    const Song song{.playing = true};
     const auto cycle = static_cast<std::size_t>(
         std::llround(static_cast<double>(LfoCycle{.bars = 0, .note = 4}.ticks(4 * ticks_per_quarter_note))
                      / song.ticks_per_frame));

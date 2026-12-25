@@ -22,7 +22,7 @@ constexpr std::array<EffectSettingChoice, noise_colour_words.size()> colour_choi
     {.word = "blue", .name = "Blue"},
 }};
 constexpr std::array<EffectSetting, Noise::count> all_settings{{
-    {.key = "colour",
+    {.key = "noise_colour",
      .name = "Color",
      .type = EffectSetting::Type::list,
      .max = static_cast<double>(colour_choices.size() - 1),

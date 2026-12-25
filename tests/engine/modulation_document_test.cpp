@@ -50,7 +50,7 @@ TrackId volume_track(const ModulationAmount& amount)
 const std::string first_settings =
     R"(, "cycle": "1 bar", "phase_degrees": 0, "shape": 0, "steps": 0, "jitter": 0, "smooth": 0)";
 // And what it says before its waveform.
-const std::string first_modulator = R"("name": "Project LFO 1", "level": 1, "bias": 0, )";
+const std::string first_modulator = R"("name": "Project LFO 1", "row": 0, "level": 1, "bias": 0, )";
 
 } // namespace
 
@@ -159,7 +159,7 @@ TEST_CASE("An LFO's settings are saved and opened",
     }
     const std::string document = project_document(project);
     CHECK_THAT(document,
-               ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", )"
+               ContainsSubstring(R"({"id": )" + number(third) + R"(, "kind": "lfo", "tag": 3, "name": "Project LFO 3", "row": 0, )"
                                  R"("level": 0.5, "bias": -0.5, )"
                                  R"("waveform": "ramp_up", "rate_hz": 250, )"
                                  R"("times_ten": true, "synced": true, "cycle": "1/8 dotted", )"
@@ -991,7 +991,7 @@ TEST_CASE("LFOs and their Amounts are saved and opened, one to a line",
     const std::string document = project_document(project);
 
     CHECK_THAT(document, ContainsSubstring(R"(      "modulators": [
-        {"id": 2, "kind": "lfo", "tag": 1, "name": "LFO 1", "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
+        {"id": 2, "kind": "lfo", "tag": 1, "name": "LFO 1", "row": 0, "level": 1, "bias": 0, "waveform": "sine", "rate_hz": 2.5)"
                                                + first_settings + R"(}
       ],)"));
     CHECK_THAT(document,
@@ -1186,7 +1186,7 @@ TEST_CASE("A Modulator's name, colour and switch are saved and opened", "[engine
     CHECK(project.modulator(lfo) == changed);
 
     const std::string document = project_document(project);
-    CHECK_THAT(document, ContainsSubstring(R"("name": "Wobble", "on": false)"));
+    CHECK_THAT(document, ContainsSubstring(R"("name": "Wobble", "row": 0, "on": false)"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulator(lfo) == changed);
     CHECK(opened.modulators() == project.modulators());

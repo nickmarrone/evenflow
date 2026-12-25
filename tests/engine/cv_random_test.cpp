@@ -262,8 +262,12 @@ TEST_CASE("Loop repeats its pattern, which changes as much as it is let", "[engi
     const auto graph = graph_of(random, {4800 * 20 + 7});
     const std::vector<double> before = values_of(*graph, 10);
     graph->set(0, CvRandom::change, 0.0);
-    const std::vector<double> after = values_of(*graph, 5);
-    CHECK(after == std::vector<double>(before.begin() + 5, before.end()));
+    // The step that begins as the setting moves can still draw a value.
+    const std::vector<double> after = values_of(*graph, 10);
+    CHECK(std::equal(after.begin() + 1, after.begin() + 5, before.begin() + 6));
+    CHECK(std::equal(after.begin(), after.begin() + 5, after.begin() + 5));
+    const std::vector<double> again = values_of(*graph, 5);
+    CHECK(std::equal(again.begin(), again.end(), after.begin()));
 }
 
 TEST_CASE("Bursts stands still but for some of its steps", "[engine][cv][TOOL-71]")

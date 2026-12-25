@@ -42,7 +42,7 @@ struct Noise {
     template <typename Self, typename Settings>
     static void describe(Self& noise, Settings& settings)
     {
-        settings.word("colour", noise.colour, noise_colour_words);
+        settings.word("noise_colour", noise.colour, noise_colour_words);
         settings.whole("sequence", noise.sequence, 0, max_sequence);
     }
 
