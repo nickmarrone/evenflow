@@ -39,6 +39,37 @@ void check_on_it(const ModulePlan& plan, int height)
 
 } // namespace
 
+TEST_CASE("The strips that are drawn on have room for all of it too", "[app][TOOL-35][TOOL-41]")
+{
+    const int height = GENERATE(module_least_height, 260, 700);
+    ModuleContent content{.outputs = 4, .settings = 5, .output_names = 40, .least = 500,
+                          .picture = 560, .drawn_on = true};
+    SECTION("a curve of segments") { content.inputs = 1; }
+    SECTION("channels beside their lanes")
+    {
+        content.channels = GENERATE(as<std::size_t>{}, 1, 4, 16);
+        content.settings = GENERATE(as<std::size_t>{}, 1, 5);
+        content.outputs = 2;
+    }
+    SECTION("rows of gates")
+    {
+        content.inputs = 2;
+        content.output_rows = GENERATE(as<std::size_t>{}, 1, 3, 8);
+        content.outputs = 2 * content.output_rows + 1;
+    }
+    const ModulePlan plan = module_plan(content, height);
+    INFO(content.channels << " channels, " << content.output_rows << " rows, " << height);
+    check_on_it(plan, height);
+    CHECK(plan.settings.size() == content.settings);
+    CHECK(plan.outputs.size() == content.outputs + content.channels);
+    CHECK(plan.picture.width >= 560);
+    CHECK(plan.picture.height >= 60);
+    CHECK(plan.picture.bottom() <= height);
+    for (const FrameArea& setting : plan.settings) {
+        CHECK((setting.y >= plan.picture.bottom() || setting.right() <= plan.picture.x));
+    }
+}
+
 TEST_CASE("A strip has room for all its jacks and settings, open and folded", "[app][TOOL-41]")
 {
     const int height = GENERATE(module_least_height, 260, 700);

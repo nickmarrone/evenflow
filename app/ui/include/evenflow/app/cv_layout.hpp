@@ -39,6 +39,9 @@ struct ModuleContent {
     int output_names = 0;
     int least = 0;   // the width that its head needs
     int picture = 0; // the least width of its picture; 0 for none
+    bool drawn_on = false; // a picture to draw on: it gets all the height that is left
+    // The outputs come in pairs, one for each row of the picture (TOOL-58).
+    std::size_t output_rows = 0;
     friend bool operator==(const ModuleContent&, const ModuleContent&) = default;
 };
 

@@ -1437,6 +1437,25 @@ void go_by(engine::Modulator& modulator, std::size_t setting)
 }
 } // namespace
 
+std::string ModulationModel::change_module(
+    engine::ModulatorId id, const std::string& name,
+    const std::function<std::string(engine::ModulatorKind&)>& change, Gesture gesture)
+{
+    if (session_.project().find_modulator(id) == nullptr) {
+        return lfo_gone;
+    }
+    return change_modulator(target_of(id), id, played(name), gesture,
+                            [&](engine::Modulator& module) { return change(module.kind); });
+}
+
+double ModulationModel::seconds_of(const engine::LfoCycle& length) const
+{
+    const engine::Project& project = session_.project();
+    const engine::Tick bar = project.time_signature().ticks_per_bar();
+    return static_cast<double>(length.ticks(bar))
+           / static_cast<double>(engine::ticks_per_quarter_note) * 60.0 / project.tempo().bpm();
+}
+
 std::string ModulationModel::set_setting(engine::ModulatorId id, std::size_t setting, double value,
                                          Gesture gesture)
 {

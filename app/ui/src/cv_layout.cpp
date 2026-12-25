@@ -15,6 +15,8 @@ constexpr int no_side = 6;
 constexpr int most_picture = 150;
 constexpr int least_picture = 60;
 constexpr int channel_width = 330;
+constexpr int channel_controls = 292; // of that, without the output
+constexpr int pair_width = 96;        // of two outputs of a row, with the name of one
 
 int side(std::size_t jacks, int names)
 {
@@ -74,6 +76,45 @@ ModulePlan module_plan(const ModuleContent& content, int height)
     }
     int x = left_width + no_side;
 
+    if (content.channels > 0 && content.picture > 0) {
+        // Beside the picture, which has a lane for each channel (TOOL-22). Too many for that
+        // stand in more columns, each with its outputs.
+        const std::size_t high = std::max<std::size_t>(1, rows - 1);
+        const std::size_t columns = up(content.channels, high);
+        const bool lanes = columns == 1;
+        const int each = lanes ? channel_controls : channel_width;
+        const int cell_width = module_setting_width + module_setting_jack;
+        const int controls =
+            std::max(static_cast<int>(columns) * (each + module_column_gap),
+                     static_cast<int>(content.settings) * (cell_width + module_column_gap));
+        const int under = row_middle(std::min(content.channels, high));
+        plan.picture = {x + controls, row_middle(0) - module_row_height / 2, content.picture,
+                        under - row_middle(0) + module_row_height};
+        plan.width = std::max(plan.picture.right() + 2 * pair_width - 40, content.least);
+        const int right = plan.width - open_edge;
+        std::vector<JackPoint> outputs;
+        for (std::size_t n = 0; n < content.channels; ++n) {
+            const int at = x + static_cast<int>(n / high) * (each + module_column_gap);
+            const int y = row_middle(n % high);
+            plan.inputs.push_back({at + 10, y});
+            plan.levels.push_back({at + 50, y});
+            plan.channels.push_back({at, y - module_row_height / 2, each, module_row_height});
+            outputs.push_back({lanes ? right : at + each - 10, y});
+        }
+        for (std::size_t n = 0; n < content.settings; ++n) {
+            plan.settings.push_back({x + static_cast<int>(n) * (cell_width + module_column_gap),
+                                     under - module_row_height / 2, cell_width,
+                                     module_row_height});
+        }
+        // The mix, and what else there is beside it.
+        for (std::size_t n = 0; n < content.outputs; ++n) {
+            plan.outputs.push_back({right - static_cast<int>(n) * pair_width, under});
+        }
+        plan.outputs.insert(plan.outputs.begin() + (content.outputs > 0 ? 1 : 0), outputs.begin(),
+                            outputs.end());
+        return plan;
+    }
+
     if (content.channels > 0) {
         // The channels above each other, as many as there is room for, and then beside them.
         const std::size_t high = std::max<std::size_t>(1, rows - 1);
@@ -108,7 +149,14 @@ ModulePlan module_plan(const ModuleContent& content, int height)
     // The picture stands over the settings, in as few columns as leave room for it.
     std::size_t columns = content.settings > 0 ? up(content.settings, rows) : 0;
     int picture_height = 0;
-    if (content.picture > 0) {
+    if (content.drawn_on) {
+        const int fit = (content.picture + module_column_gap) / (cell + module_column_gap);
+        columns = std::min(content.settings,
+                           static_cast<std::size_t>(std::max(1, fit)));
+        const std::size_t deep = columns > 0 ? up(content.settings, columns) : 0;
+        picture_height = std::max(least_picture,
+                                  inside - static_cast<int>(deep) * module_row_height - 8);
+    } else if (content.picture > 0) {
         for (std::size_t wide = std::max<std::size_t>(1, columns); wide <= 3; ++wide) {
             const int left_over =
                 inside - static_cast<int>(up(content.settings, wide)) * module_row_height - 8;
@@ -130,12 +178,32 @@ ModulePlan module_plan(const ModuleContent& content, int height)
     }
     const std::size_t high = columns > 0 ? std::max<std::size_t>(1, up(content.settings, columns)) : 1;
     for (std::size_t n = 0; n < content.settings; ++n) {
-        plan.settings.push_back({x + static_cast<int>(n / high) * (cell + module_column_gap),
-                                 first_row + static_cast<int>(n % high) * module_row_height, cell,
+        // Under a wide picture they read from the left to the right.
+        const std::size_t column = content.drawn_on ? n % columns : n / high;
+        const std::size_t row = content.drawn_on ? n / columns : n % high;
+        plan.settings.push_back({x + static_cast<int>(column) * (cell + module_column_gap),
+                                 first_row + static_cast<int>(row) * module_row_height, cell,
                                  module_row_height});
     }
     x += middle;
 
+    if (content.output_rows > 0
+        && plan.picture.height / static_cast<int>(content.output_rows) >= module_jack_pitch) {
+        plan.width = std::max(x + 2 * pair_width + no_side, content.least);
+        const int each = plan.picture.height / static_cast<int>(content.output_rows);
+        for (std::size_t n = 0; n < content.outputs; ++n) {
+            const std::size_t row = n / 2;
+            // What is left over is under them.
+            plan.outputs.push_back(
+                row < content.output_rows
+                    ? JackPoint{plan.width - open_edge - (n % 2 == 0 ? pair_width : 0),
+                                plan.picture.y + static_cast<int>(row) * each + each / 2}
+                    : JackPoint{plan.width - open_edge
+                                    - static_cast<int>(n - 2 * content.output_rows) * pair_width,
+                                first_row + module_row_height / 2});
+        }
+        return plan;
+    }
     const std::size_t right = up(content.outputs, rows);
     const int right_side = side(content.outputs, content.output_names);
     plan.width = std::max(x + std::max(1, static_cast<int>(right)) * right_side + no_side,

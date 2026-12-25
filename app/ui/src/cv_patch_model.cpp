@@ -94,6 +94,30 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
 // Whether a setting does anything as the module's others are.
 bool in_use(const engine::Modulator& module, std::size_t setting)
 {
+    if (const auto* const curve = std::get_if<engine::Segments>(&module.kind)) {
+        using S = engine::Segments;
+        using Part = S::Segment;
+        if (setting < S::segment) { // the others are drawn, or buttons in the head
+            return setting == S::order && curve->by_steps;
+        }
+        const Part& segment = curve->segments.at((setting - S::segment) / Part::count);
+        const bool waits = segment.kind == engine::SegmentKind::wait;
+        switch ((setting - S::segment) % Part::count) {
+        case Part::time: return !waits && !segment.synced;
+        case Part::sync: return !waits;
+        case Part::note: return !waits && segment.synced;
+        case Part::bends: return segment.kind == engine::SegmentKind::ramp;
+        case Part::glides: return segment.kind != engine::SegmentKind::ramp;
+        case Part::off: return waits;
+        default: return true;
+        }
+    }
+    if (const auto* const frames = std::get_if<engine::Keyframes>(&module.kind)) {
+        using S = engine::Keyframes;
+        return setting < S::channel || (setting - S::channel) % S::Channel::count != S::Channel::curve
+               || frames->channels.at((setting - S::channel) / S::Channel::count).move
+                      == engine::KeyframeMove::bend;
+    }
     if (const engine::Lfo* const lfo = module.lfo()) {
         using S = engine::LfoSetting;
         return setting == S::rate ? !lfo->synced : setting != S::cycle || lfo->synced;
@@ -158,22 +182,26 @@ bool in_use(const engine::Modulator& module, std::size_t setting)
     return true;
 }
 
-// Those of a module of many parts that are not one of a part (TOOL-23, TOOL-26, TOOL-55).
-std::size_t own_settings(const engine::ModulatorKind& kind, std::size_t all)
+// Whether the card has room for it: of a Quantizer the keys are its notes, and of Segments it
+// has the settings of the picked one.
+bool on_card(const engine::ModulatorKind& kind, std::size_t setting, std::size_t picked)
 {
     if (std::holds_alternative<engine::Quantizer>(kind)) {
-        return engine::Quantizer::notes;
+        return setting < engine::Quantizer::notes;
     }
     if (std::holds_alternative<engine::Segments>(kind)) {
-        return engine::Segments::segment;
+        using S = engine::Segments;
+        return setting < S::segment || (setting - S::segment) / S::Segment::count == picked;
     }
-    if (std::holds_alternative<engine::Keyframes>(kind)) {
-        return engine::Keyframes::channel;
-    }
-    if (std::holds_alternative<engine::GateSequencer>(kind)) {
-        return 0;
-    }
-    return all;
+    return true;
+}
+// A level of a segment takes volts, but is a setting of a part and no input of the module.
+bool is_input(const engine::ModulatorKind& kind, const engine::EffectSetting& setting,
+              std::size_t place)
+{
+    return setting.volts
+           && !(std::holds_alternative<engine::Segments>(kind)
+                && place >= engine::Segments::segment);
 }
 
 std::string title_of(const engine::Modulator& module)
@@ -501,14 +529,15 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         }
         const std::span<const engine::EffectSetting> settings =
             engine::modulator_settings(module.kind);
-        const std::size_t own = own_settings(module.kind, settings.size());
+        const std::size_t part = picked(module.id);
         for (std::size_t n = 0; n < settings.size(); ++n) {
             const engine::EffectSetting& setting = settings[n];
             const engine::ModulatorSettingDestination to{.modulator = module.id, .setting = n};
-            const bool patched =
-                add(to, setting.name, setting.gate ? Signal::gate : Signal::cv, setting.volts,
-                    setting.volts ? std::nullopt : std::optional(n));
-            if (setting.volts || (!patched && (n >= own || !in_use(module, n)))) {
+            const bool input = is_input(module.kind, setting, n);
+            const bool patched = add(to, setting.name, setting.gate ? Signal::gate : Signal::cv,
+                                     input, input ? std::nullopt : std::optional(n));
+            if (input
+                || (!patched && (!on_card(module.kind, n, part) || !in_use(module, n)))) {
                 continue;
             }
             Setting& shown = card.settings.emplace_back(Setting{
@@ -554,28 +583,43 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
 
     for (const engine::Modulator& module : *modules) {
         const bool attenuverter = std::holds_alternative<engine::Attenuverter>(module.kind);
-        if (!attenuverter && !std::holds_alternative<engine::Vca>(module.kind)) {
+        const auto* const frames = std::get_if<engine::Keyframes>(&module.kind);
+        if (!attenuverter && frames == nullptr && !std::holds_alternative<engine::Vca>(module.kind)) {
             continue;
         }
         Card& card = *std::ranges::find(view.cards, module.id, &Card::id);
-        // Both have an input, a level and a way for each channel, in this order.
-        constexpr std::size_t each = engine::Vca::Channel::count;
-        static_assert(std::size_t{engine::Attenuverter::Channel::count} == each);
-        const std::size_t first = attenuverter ? std::size_t{engine::Attenuverter::channel} : 0;
-        for (std::size_t n = 0; n + 1 < card.outputs.size(); ++n) {
+        if (frames != nullptr) { // the mix goes first here too, and the gate stays last
+            const auto mix = card.outputs.begin()
+                             + static_cast<std::ptrdiff_t>(frames->channels.size());
+            std::rotate(card.outputs.begin(), mix, mix + 1);
+        }
+        // All have an input, a level and a way for each channel, in this order.
+        static_assert(std::size_t{engine::Attenuverter::Channel::count}
+                      == std::size_t{engine::Vca::Channel::count});
+        const std::size_t each = frames != nullptr ? std::size_t{engine::Keyframes::Channel::count}
+                                                   : std::size_t{engine::Vca::Channel::count};
+        const std::size_t first = attenuverter ? std::size_t{engine::Attenuverter::channel}
+                                  : frames != nullptr ? std::size_t{engine::Keyframes::channel}
+                                                      : 0;
+        const std::size_t count =
+            frames != nullptr ? frames->channels.size() : card.outputs.size() - 1;
+        for (std::size_t n = 0; n < count; ++n) {
             const std::size_t at = first + n * each;
             const auto jack = std::ranges::find(
                 card.inputs,
                 To{engine::ModulationDestination{engine::ModulatorSettingDestination{
                     .modulator = module.id, .setting = at}}},
                 &Input::to);
-            const engine::ModulationSource own = engine::ModuleOutput{module.id, n + 1};
+            const engine::ModulationSource own = card.outputs[n + 1].from.index() == 0
+                                                     ? std::get<0>(card.outputs[n + 1].from)
+                                                     : engine::ModuleOutput{module.id, n + 1};
             card.channels.push_back(
                 {.input = static_cast<std::size_t>(jack - card.inputs.begin()),
                  .level = at + engine::Vca::Channel::opened,
                  .way = at + engine::Vca::Channel::curve,
                  .output = n + 1,
-                 .in_mix = std::ranges::none_of(project.amounts(),
+                 // All channels of Keyframes are in their mix (TOOL-21).
+                 .in_mix = frames != nullptr || std::ranges::none_of(project.amounts(),
                                                 [&own](const engine::ModulationAmount& amount) {
                                                     return amount.source == own;
                                                 })});
@@ -746,6 +790,91 @@ std::string CvPatchModel::refusal(const From& from, const To& to) const
         return "Those are joined already.";
     }
     return {};
+}
+
+std::size_t CvPatchModel::picked(engine::ModulatorId module) const
+{
+    const auto found = picked_.find(module);
+    const engine::Modulator* const now = modulation_.modulator(module);
+    const auto* const curve =
+        now != nullptr ? std::get_if<engine::Segments>(&now->kind) : nullptr;
+    return found == picked_.end() || curve == nullptr
+               ? 0
+               : std::min(found->second, curve->segments.size() - 1);
+}
+
+namespace {
+// Tells `what` the parts of a module that it can have more or fewer of, and the most of them.
+template <class Kind, class What>
+auto with_parts(Kind& kind, What&& what)
+{
+    using Result = std::invoke_result_t<What, std::vector<int>&, std::size_t>;
+    return std::visit(
+        [&]<class Module>(Module& module) -> Result {
+            using Of = std::remove_const_t<Module>;
+            if constexpr (std::is_same_v<Of, engine::GateSequencer>) {
+                return what(module.rows, Of::max_rows);
+            } else if constexpr (std::is_same_v<Of, engine::Keyframes>
+                                 || std::is_same_v<Of, engine::Attenuverter>
+                                 || std::is_same_v<Of, engine::Vca>) {
+                return what(module.channels, Of::max_channels);
+            } else {
+                return Result{};
+            }
+        },
+        kind);
+}
+} // namespace
+
+bool CvPatchModel::can_add_part(const engine::ModulatorKind& kind)
+{
+    return with_parts(kind, [](const auto& parts, std::size_t most) { return parts.size() < most; });
+}
+
+bool CvPatchModel::can_remove_part(const engine::ModulatorKind& kind)
+{
+    return with_parts(kind, [](const auto& parts, std::size_t) { return parts.size() > 1; });
+}
+
+const char* CvPatchModel::part_name(const engine::ModulatorKind& kind)
+{
+    return std::holds_alternative<engine::GateSequencer>(kind)          ? "Row"
+           : with_parts(kind, [](const auto&, std::size_t) { return true; }) ? "Channel"
+                                                                             : "";
+}
+
+std::string CvPatchModel::add_part(engine::ModulatorId module)
+{
+    const engine::Modulator* const now = modulation_.modulator(module);
+    return modulation_.change_module(
+        module, std::string("Add ") + (now != nullptr ? part_name(now->kind) : ""),
+        [](engine::ModulatorKind& kind) -> std::string {
+            if (!can_add_part(kind)) {
+                return "There is no room for another.";
+            }
+            with_parts(kind, [](auto& parts, std::size_t) {
+                parts.emplace_back();
+                return true;
+            });
+            return {};
+        });
+}
+
+std::string CvPatchModel::remove_part(engine::ModulatorId module)
+{
+    const engine::Modulator* const now = modulation_.modulator(module);
+    return modulation_.change_module(
+        module, std::string("Remove ") + (now != nullptr ? part_name(now->kind) : ""),
+        [](engine::ModulatorKind& kind) -> std::string {
+            if (!can_remove_part(kind)) {
+                return "The last one stays.";
+            }
+            with_parts(kind, [](auto& parts, std::size_t) {
+                parts.pop_back();
+                return true;
+            });
+            return {};
+        });
 }
 
 std::string CvPatchModel::patch(const From& from, const To& to)

@@ -685,6 +685,13 @@ public:
     // mapping drives it (MOD-24).
     std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
                             Gesture gesture = {});
+    // What else there is to change in a CV module, such as the segments of its curve, as one
+    // undo step for each gesture. `change` returns why it cannot, or nothing.
+    std::string change_module(engine::ModulatorId module, const std::string& name,
+                              const std::function<std::string(engine::ModulatorKind&)>& change,
+                              Gesture gesture = {});
+    // How long a note value is now, in seconds.
+    [[nodiscard]] double seconds_of(const engine::LfoCycle& length) const;
     // The module as it is; null where it is gone.
     [[nodiscard]] const engine::Modulator* modulator(engine::ModulatorId id) const
     {

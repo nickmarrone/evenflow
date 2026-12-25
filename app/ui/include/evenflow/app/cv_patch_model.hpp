@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -65,7 +66,7 @@ public:
         // Returns why it did nothing, or nothing.
         std::function<std::string(std::size_t)> choose{};
     };
-    // Of an Attenuverter or a VCA: the places in `inputs` and `outputs`, and which settings.
+    // Of an Attenuverter, a VCA or Keyframes: the places in `inputs` and `outputs`, and which settings.
     struct Channel {
         std::size_t input = 0;
         std::size_t level = 0;
@@ -125,6 +126,10 @@ public:
     // Empty where the target is gone.
     [[nodiscard]] View view(const ModulationModel::Target& target) const;
 
+    // The segment whose settings the card shows (TOOL-27); no undo step.
+    void pick(engine::ModulatorId module, std::size_t segment) { picked_[module] = segment; }
+    [[nodiscard]] std::size_t picked(engine::ModulatorId module) const;
+
     // The volts at an output now, as "1.62 V"; "on" or nothing for a gate, and "" for notes.
     [[nodiscard]] std::string now(const Output& output) const;
 
@@ -144,6 +149,13 @@ public:
     // last in the last row.
     std::string add(const ModulationModel::Target& target, const engine::ModulatorKind& kind,
                     const std::optional<Place>& place = {});
+    // One channel, or row of gates, more, and without the last one.
+    [[nodiscard]] static bool can_add_part(const engine::ModulatorKind& kind);
+    [[nodiscard]] static bool can_remove_part(const engine::ModulatorKind& kind);
+    // "Channel" or "Row"; none where it has neither.
+    [[nodiscard]] static const char* part_name(const engine::ModulatorKind& kind);
+    std::string add_part(engine::ModulatorId module);
+    std::string remove_part(engine::ModulatorId module);
     std::string patch(const From& from, const To& to);
     std::string unplug(const CableId& cable);
     // Puts the end of the cable into another input, with all it has. One between other kinds of
@@ -158,6 +170,7 @@ private:
 
     ProjectSession& session_;
     ModulationModel& modulation_;
+    std::map<engine::ModulatorId, std::size_t> picked_;
 };
 
 } // namespace evenflow::app
