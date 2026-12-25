@@ -300,7 +300,7 @@ public:
         original_ = *shown_;
         gesture_ = Gesture::start();
         const auto plot = plot_area();
-        const double x = event.position.x - plot.getX();
+        const auto x = static_cast<double>(event.position.x - plot.getX());
         const std::size_t at = start_->segment_at(x);
         if (event.position.y >= static_cast<float>(getHeight() - names_height)) {
             hold_ = Hold::name;
@@ -309,7 +309,8 @@ public:
             hold_ = Hold::loop;
             held_ = at;
             return;
-        } else if (const auto end = start_->end_at(x, event.position.y - plot.getY())) {
+        } else if (const auto end = start_->end_at(
+                           x, static_cast<double>(event.position.y - plot.getY()))) {
             hold_ = Hold::end;
             held_ = *end;
             const auto& piece = start_->pieces()[held_];
@@ -329,7 +330,7 @@ public:
         }
         drags_ = true;
         const auto plot = plot_area();
-        const double x = event.position.x - plot.getX();
+        const auto x = static_cast<double>(event.position.x - plot.getX());
         switch (hold_) {
         case Hold::none: break;
         case Hold::end:
@@ -399,7 +400,8 @@ private:
                 [this](const engine::LfoCycle& length) {
                     return editor_.modulation.seconds_of(length);
                 },
-                std::max(1.0F, plot.getWidth()), std::max(1.0F, plot.getHeight()),
+                static_cast<double>(std::max(1.0F, plot.getWidth())),
+                static_cast<double>(std::max(1.0F, plot.getHeight())),
                 start_ && hold_ == Hold::end ? std::optional(start_->scale()) : std::nullopt};
     }
     [[nodiscard]] juce::Rectangle<int> label_of(const SegmentDrawing& drawn, std::size_t n) const
@@ -710,7 +712,8 @@ private:
     [[nodiscard]] double level_at(std::size_t channel, float y) const
     {
         const auto area = lane(channel).reduced(0.0F, 4.0F);
-        const double level = (area.getBottom() - y) / std::max(1.0F, area.getHeight());
+        const auto level =
+            static_cast<double>((area.getBottom() - y) / std::max(1.0F, area.getHeight()));
         return std::clamp(std::round(level * 100.0) / 100.0, 0.0, 1.0);
     }
     [[nodiscard]] std::optional<std::size_t> keyframe_near(float x) const
