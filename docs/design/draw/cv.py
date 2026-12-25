@@ -12,7 +12,7 @@ TABS = ['Chain', 'CV', 'Clip', 'Scene']
 KIND = {'L': 'LFO', 'E': 'Envelope', 'Q': 'Sequencer', 'F': 'Follower', 'R': 'Random', 'M': 'Macro', 'N': 'Note',
         'A': 'Shape', 'V': 'Shape', 'X': 'Shape', 'W': 'Shape', 'S': 'Shape', 'U': 'Shape', 'G': 'Sequencer', 'P': 'Sequencer', 'D': 'Sequencer', 'B': 'Sequencer', 'T': 'Sequencer',
         'Z': 'Random', 'H': 'Random', 'Y': 'Envelope', 'I': 'Envelope', 'K': 'Note', 'J': 'Note'}
-ROW, FOLDED = 34, 52
+ROW, FOLDED = 34, 70
 
 
 # ---------------------------------------------------------------- jacks, plugs and cables
@@ -199,21 +199,23 @@ def level_at(ch, t):
 
 
 # ---------------------------------------------------------------- the strips
-# A setting: what param() takes, or ('channel', output, level, '+' or '±' or a response, its volts),
+# A setting: what param() takes, or ('channel', name, level, '+' or '±' or a response),
+# ('mix', its volts, what stands beside it),
 # or ('ratio', name, '÷' or '×', by how much, its shift or length, whether it is on).
-# A channel whose output is free goes on into the next one, so the last is the mix.
+# A channel is in the mix, which an arrow says, while its own output is free.
 # Each has a jack at its left, except a choice that CV cannot make.
+MIXES = [(f'Out of {k}', '', 'cv') for k in (1, 2, 3, 4)] + [('Mix', '', 'cv')]
 STRIPS = {
-    'Z1': dict(name='Noise', outs=[('Out', '±5 V', 'cv')], sets=[('Color', 'Pink', 'colors')], pic=p_noise, sw=196),
-    'H1': dict(name='Hold', ins=[('In', 'cv'), ('Gate', 'gate')], outs=[('Out', '1.62 V', 'cv')], sets=[('Sample | Track', 'Sample', 'either'), ('Glide', '0 ms', .02)], pic=p_hold, sw=148),
-    'U1': dict(name='Quantizer', ins=[('In', 'cv'), ('Gate', 'gate')], outs=[('Out', 'G4', 'notes'), ('Gate', 'on', 'gate')], sets=[('Scale', 'Minor pentatonic', 'menu'), ('Root', 'C', 'menu')], pic=p_quantizer, sw=192),
-    'A1': dict(name='Attenuverter', sets=[('channel', '1', -.55, '±', ''), ('channel', '2', .7, '+', ''), ('channel', '3', .4, '+', ''), ('channel', 'Mix', 0., '±', '-1.9 V'), ('Offset', '0.0 V', .5)], sw=318),
-    'V1': dict(name='VCA', sets=[('channel', '1', .1, 'Exp', ''), ('channel', '2', .8, 'Linear', ''), ('channel', '3', 1., 'Linear', ''), ('channel', 'Mix', 0., 'Log', '2.4 V')], sw=342),
+    'Z1': dict(name='Noise', outs=[('Out', '±5 V', 'cv')], sets=[('Color', 'Pink', 'colors')], pic=p_noise, sw=176),
+    'H1': dict(name='Hold', ins=[('In', 'cv'), ('Gate', 'gate')], outs=[('Out', '1.62 V', 'cv')], sets=[('Sample | Track', 'Sample', 'either'), ('Glide', '0 ms', .02)], pic=p_hold, sw=132),
+    'U1': dict(name='Quantizer', ins=[('In', 'cv'), ('Gate', 'gate')], outs=[('Out', 'G4', 'notes'), ('Gate', 'on', 'gate')], sets=[('Scale', 'Minor pentatonic', 'menu'), ('Root', 'C', 'menu')], pic=p_quantizer, sw=180),
+    'A1': dict(name='Attenuverter', sets=[('channel', '1', -.55, '±'), ('channel', '2', .7, '+'), ('channel', '3', .4, '+'), ('channel', '4', 0., '±'), ('mix', '-1.9 V', ('Offset', '0.0 V', .5))], sw=318, free=MIXES),
+    'V1': dict(name='VCA', sets=[('channel', '1', .1, 'Exp'), ('channel', '2', .8, 'Linear'), ('channel', '3', 1., 'Linear'), ('channel', '4', 0., 'Log'), ('mix', '2.4 V', None)], sw=342, free=MIXES),
     'W1': dict(name='Rectifier', ins=[('In', 'cv')], outs=[('Positive', '0–10 V', 'cv'), ('Negative', '0–10 V', 'cv'), ('Full', '0–10 V', 'cv')], sets=[('Zero', '0.0 V', .5)], sw=130),
     'S1': dict(name='Slew', ins=[('In', 'cv')], outs=[('Out', '±10 V', 'cv')], sets=[('Rise', '40 ms', .3), ('Rise bend', '50 %', .75), ('Fall', '1.2 s', .6), ('Fall bend', '50 %', .75)], pic=p_slew, sw=276, cols=2),
     'G1': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '', 'gate'), ('Or', 'on', 'gate'), ('Xor', 'on', 'gate'), ('Not and', 'on', 'gate'), ('Not or', '', 'gate'), ('Not xor', '', 'gate')], sets=[('Gates | CV', 'Gates', 'either')], sw=110),
     'G2': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '1.2 V', 'cv'), ('Or', '4.0 V', 'cv'), ('Xor', '2.8 V', 'cv'), ('Not and', '-1.2 V', 'cv'), ('Not or', '-4.0 V', 'cv'), ('Not xor', '-2.8 V', 'cv')], sets=[('Gates | CV', 'CV', 'either')], sw=110),
-    'P1': dict(name='Compare', ins=[('A', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
+    'P1': dict(name='Compare', ins=[('A', 'cv'), ('B', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
     'D1': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], sets=[('ratio', '1', '÷', '2', '0', 'on'), ('ratio', '2', '÷', '3', '1', ''), ('ratio', '3', '×', '2', '50 %', 'on'), ('ratio', '4', '×', '4', '25 %', '')], sw=286, free=[(f'Out of {k}', '', 'gate') for k in (1, 2, 3, 4)]),
     'B1': dict(name='Chance', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
     'K1': dict(name='Notes to CV', ins=[('In', 'notes')], outs=[('Pitch', 'D#4', 'cv'), ('Gate', 'on', 'gate'), ('Velocity', '7.9 V', 'cv'), ('Random', '-2.1 V', 'cv')], sets=[('Puts out', 'Most recent', 'menu')], sw=176),
@@ -236,7 +238,7 @@ def envelope(mode, now, *on):
 
 
 STRIPS['E1'] = envelope('ADSR', '5.50 V')
-FIXED = ('Color', 'Follows', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack: CV does not choose these
+FIXED = ('B', 'Color', 'Follows', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack beside it: CV does not choose these, and B has one among the inputs
 
 
 def side_width(rows, k):
@@ -311,8 +313,8 @@ def setting(c, J, x, y, w, tag, p, wanted=None):
         segments(c, x, y + 5, [a, b], value, 24, 13, [w / 2] * 2, 'What it does')
         return
     if label == 'channel':
-        _, out, level, how, volts = p
-        n, both, menu = '4' if out == 'Mix' else out, how == '±', how not in '+±'
+        _, n, level, how = p
+        both, menu = how == '±', how not in '+±'
         socket(c, J, x + 10, y + 17, tag, 'in', n, 'cv', wanted)
         c.text(x + 26, y + 17, n, 13, 700)
         socket(c, J, x + 50, y + 17, tag, 'in', 'Level of ' + n, 'cv', wanted)
@@ -326,11 +328,16 @@ def setting(c, J, x, y, w, tag, p, wanted=None):
             segments(c, end + 4, y + 5, ['+', '±'], how, 24, 13, [26, 26], 'Only adds, or turns over, ' + n)
         jx = x + w - 10
         socket(c, J, jx, y + 17, tag, 'out', 'Out of ' + n, 'cv', wanted)
-        if volts:
-            c.text(jx - 15, y + 9, out, 13, 600, align='right')
-            c.text(jx - 15, y + 25, volts, 12, fill='muted', align='right')
-        else:  # free: it goes on into the next
-            c.path(jx - 26, y + 11, 'M4 0V11M0 7L4 11L8 7', stroke='muted', sw=1.6, name='Goes on into the next')
+        if (tag, 'Out of ' + n) not in getattr(c, 'patched', ()):
+            c.path(jx - 26, y + 11, 'M4 0V11M0 7L4 11L8 7', stroke='muted', sw=1.6, name='Is in the mix')
+        return
+    if label == 'mix':
+        jx = x + w - 10
+        socket(c, J, jx, y + 17, tag, 'out', 'Mix', 'cv', wanted)
+        c.text(jx - 15, y + 9, 'Mix', 13, 600, align='right')
+        c.text(jx - 15, y + 25, value, 12, fill='muted', align='right')
+        if v:
+            setting(c, J, x, y, w - 90, tag, v, wanted)
         return
     if label == 'ratio':
         _, n, how, by, third, on = p
@@ -382,29 +389,27 @@ def opened(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, w=None
 
 
 def folded(c, x, y, H, tag, J=None, selected=False, on=True, wanted=None, used=()):
-    """Folded: the tag, the name, the first jack of each side, and those with a cable. used: ('in' or 'out', name)."""
+    """Folded: the tag, all inputs, the name, all outputs, and those settings that have a cable. used: ('in' or 'out', name)."""
     s, J, w = STRIPS[tag], {} if J is None else J, FOLDED
-    kinds = {n: q for n, q in s.get('ins', ())}
-    kinds.update({('4' if q[1] == 'Mix' else q[1]): 'cv' for q in s['sets'] if q[0] == 'channel'})
-    kinds.update({q[0]: 'gate' if q[2] in ('on', 'off') else 'cv' for q in s['sets'] if q[0] not in ('channel', 'ratio')})
-    ins = [n for i, n in enumerate(kinds) if (i == 0 and s.get('ins')) or ('in', n) in used]
-    if tag[0] in 'AV' and not ins:
-        ins = ['1']
-    all_outs = s.get('outs') or s.get('free') or [(f'Out of {k}', '', 'cv') for k in (4, 1, 2, 3)]
-    outs = [q for i, q in enumerate(all_outs) if i == 0 or ('out', q[0]) in used]
+    ins = list(s.get('ins', ())) + [(q[1], 'cv') for q in s['sets'] if q[0] == 'channel']
+    outs = list(s.get('outs') or s['free'])
+    for way, n in used:
+        if way == 'in' and n not in [q[0] for q in ins]:
+            ins.append((n, 'cv'))
+        elif way == 'out' and n not in [q[0] for q in outs]:
+            outs.append((n, '', 'cv'))
     with c.area(s['name'] + ', folded', x, y, w, H, 'panel', r=4):
         fold_button(c, x + 6, y + 3, False, w - 12)
         if on:
-            chip(c, x + 10, y + 34, 32, 23, tag, KIND[tag[0]])
+            chip(c, x + w / 2 - 16, y + 34, 32, 23, tag, KIND[tag[0]])
         else:
-            c.box(x + 10, y + 34, 32, 23, None, r=3, stroke='source ' + KIND[tag[0]], sw=1.5, name=tag + ' tag', edge=True)
-            c.text(x + 26, y + 45.5, tag, 13, 700, 'source ' + KIND[tag[0]], 'centre')
-        for i, n in enumerate(ins):
-            socket(c, J, x + 14, y + 76 + i * 25, tag, 'in', n, kinds[n], wanted)
+            c.box(x + w / 2 - 16, y + 34, 32, 23, None, r=3, stroke='source ' + KIND[tag[0]], sw=1.5, name=tag + ' tag', edge=True)
+            c.text(x + w / 2, y + 45.5, tag, 13, 700, 'source ' + KIND[tag[0]], 'centre')
+        for i, (n, what) in enumerate(ins):
+            socket(c, J, x + 14, y + 75 + i * 25, tag, 'in', n, what, wanted)
         for i, (n, _, what) in enumerate(outs):
-            socket(c, J, x + w - 14, y + 76 + i * 25, tag, 'out', n, what, wanted)
-        room = H - 76 - max(len(ins), len(outs)) * 25 - 2
-        c.text(x + w / 2, y + H - 10, s['name'], 14, 600, 'ink' if on else 'muted', up=True, width=room)
+            socket(c, J, x + w - 14, y + 75 + i * 25, tag, 'out', n, what, wanted)
+        c.text(x + w / 2, y + H - 10, s['name'], 14, 600, 'ink' if on else 'muted', up=True, width=H - 76)
         if selected:
             c.box(x, y, w, H, None, r=4, stroke='ink', sw=2, name='Selected')
     return x + w + 6
@@ -554,9 +559,9 @@ def gates_open(c, x, y, w, H, J, wanted=None):
 
 WIDE = {'I1': segments_open, 'Y1': keyframes_open, 'T1': gates_open}
 STRIPS['L2'], STRIPS['A2'] = dict(STRIPS['L1'], name='Slow LFO'), STRIPS['A1']
-STRIPS['T1'] = dict(name='Gates 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Kick', '', 'gate'), ('Three', '', 'gate')], sets=[])
-STRIPS['I1'] = dict(name='Segments 1', ins=[('Gate', 'gate')], outs=[('Curve', '', 'cv')], sets=[])
-STRIPS['Y1'] = dict(name='Keyframes 1', ins=[('Position', 'cv')], outs=[('Drums', '', 'cv'), ('Pad', '', 'cv')], sets=[])
+STRIPS['T1'] = dict(name='Gates 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[(n, '', 'gate') for n in ('Kick', 'Three', 'Hats')] + [('Velocity of ' + n, '', 'cv') for n in ('Kick', 'Three', 'Hats')], sets=[])
+STRIPS['I1'] = dict(name='Segments 1', ins=[('Gate', 'gate')], outs=[('Curve', '', 'cv')] + [(n, '', 'gate') for n in ('Rise', 'Fall', 'EOC')], sets=[])
+STRIPS['Y1'] = dict(name='Keyframes 1', ins=[(n, 'cv') for n in ('Drums', 'Pad', 'Reverb', 'Rack', 'Position')], outs=[(n, '', 'cv') for n in ('Drums', 'Pad', 'Reverb', 'Rack', 'Mix')] + [('Passes', '', 'gate')], sets=[])
 
 
 # ---------------------------------------------------------------- what stands beside them
@@ -605,8 +610,8 @@ INTO_PROJECT = [('Project', [('Transport', 'gate'), ('Launches', 'gate')]), ('Ha
 TO_PROJECT = [('Tracks', [('Bass: Notes in', '', 'notes'), ('Keys: Volume', '-10.0 dB', 'cv'), ('Pad: Filter: Freq', '1.84 kHz', 'cv'), ('A Hall: Size', '62 %', 'cv'), ('Main: Volume', '-1.0 dB', 'cv'), ('+ a control...', '', 'cv')]),
               TO_PAD[1]]
 CABLES = [(('in', 'Transport'), ('T1', 'Reset')), (('Z1', 'Out'), ('H1', 'In')), (('T1', 'Kick'), ('H1', 'Gate')), (('H1', 'Out'), ('U1', 'In')), (('T1', 'Kick'), ('U1', 'Gate')),
-          (('U1', 'Out'), ('drives', 'Notes in')), (('U1', 'Out'), ('drives', 'Acid pitch')), (('L1', 'Out'), ('A1', '1')), (('A1', 'Out of 4'), ('drives', 'Filter: Freq')),
-          (('A1', 'Out of 4'), ('drives', 'Rack filter')), (('H1', 'Out'), ('drives', 'Filter: Freq'))]
+          (('U1', 'Out'), ('drives', 'Notes in')), (('U1', 'Out'), ('drives', 'Acid pitch')), (('L1', 'Out'), ('A1', '1')), (('A1', 'Mix'), ('drives', 'Filter: Freq')),
+          (('A1', 'Mix'), ('drives', 'Rack filter')), (('H1', 'Out'), ('drives', 'Filter: Freq'))]
 ORDER = ['T1', 'Z1', 'H1', 'U1', 'L1', 'A1']
 
 
@@ -661,7 +666,7 @@ def patch(open_ones=('Z1', 'H1', 'U1'), rows=(ORDER,), cables=CABLES, selected='
     """rows: of modules, as in a rack; seen: which of them are in sight, where not all are.
     drag: (module, output), the kinds that take it, where the pointer is, what letting go does."""
     def f(c, x, y, W, H, pr, t, room):
-        J = {}
+        J, c.patched = {}, {a for a, b in cables}
         lw, rw = 112, 170 if small else 184
         wanted = drag and (KIND[drag[0][0][0]], drag[1], drag[0])
         bar(c, room, rows, scope, whose, seen)
@@ -792,7 +797,7 @@ def beside_the_button(content):
 
 # ---------------------------------------------------------------- the sheets
 def every_strip():
-    c = Canvas('cv-10-every-module', 2230, 1610)
+    c = Canvas('cv-10-every-module', 2330, 1610)
     H, y = 214, 84
     c.text(24, 28, 'Every CV module as a strip', 22, 700)
     c.text(24, 54, 'Open, with all its settings, and folded. What goes in is at the left, what comes out at the right. A picture only where it says what the module does.', 14, fill='muted')
@@ -943,16 +948,16 @@ def pictures(add, small):
     drag = (('L1', 'Out'), ('cv', 'gate'), lambda J: J['U1', 'in', 'In'], 'L1 LFO 1 and H1 Hold, added up, go into U1 Quantizer.')
     add('cv-4-dragging-a-cable-1440x800', *size, content=patch(drag=drag, selected='L1'), **k)
     wide = lambda tag, cables, **q: patch((tag,), [[tag, 'V1', 'A1']], [(('in', 'Notes' if tag != 'T1' else 'Transport'), (tag, 'Gate' if tag == 'I1' else 'Reset' if tag == 'T1' else 'Position'))] * (tag != 'Y1') + cables, tag, **q)
-    add('cv-5-segments-1440x800', *size, lower_h=344, content=wide('I1', [(('I1', 'Curve'), ('V1', '1')), (('I1', 'Curve'), ('drives', 'Volume')), (('V1', 'Out of 4'), ('drives', 'Rack filter')), (('I1', 'EOC'), ('drives', 'Clock'))],
+    add('cv-5-segments-1440x800', *size, lower_h=344, content=wide('I1', [(('I1', 'Curve'), ('V1', '1')), (('I1', 'Curve'), ('drives', 'Volume')), (('V1', 'Mix'), ('drives', 'Rack filter')), (('I1', 'EOC'), ('drives', 'Clock'))],
         to=[('Curve', 'V1 VCA: 1', 1.), ('Curve', 'Pad: Volume', .6), ('EOC', 'Clock', 1.)]), **k)
-    add('cv-6-keyframes-1440x800', *size, lower_h=344, content=wide('Y1', [(('in', 'Rack LFO'), ('Y1', 'Position')), (('Y1', 'Pad'), ('drives', 'Volume')), (('Y1', 'Rack'), ('drives', 'Rack filter')), (('Y1', 'Reverb'), ('A1', '1')), (('A1', 'Out of 4'), ('drives', 'Filter: Freq'))]), **k)
-    add('cv-7-gate-sequencer-1440x800', *size, lower_h=344, content=wide('T1', [(('T1', 'Kick'), ('drives', 'Clock')), (('T1', 'Velocity of Kick'), ('V1', '1')), (('V1', 'Out of 4'), ('drives', 'Volume'))]), **k)
+    add('cv-6-keyframes-1440x800', *size, lower_h=344, content=wide('Y1', [(('in', 'Rack LFO'), ('Y1', 'Position')), (('Y1', 'Pad'), ('drives', 'Volume')), (('Y1', 'Rack'), ('drives', 'Rack filter')), (('Y1', 'Reverb'), ('A1', '1')), (('A1', 'Mix'), ('drives', 'Filter: Freq'))]), **k)
+    add('cv-7-gate-sequencer-1440x800', *size, lower_h=344, content=wide('T1', [(('T1', 'Kick'), ('drives', 'Clock')), (('T1', 'Velocity of Kick'), ('V1', '1')), (('V1', 'Mix'), ('drives', 'Volume'))]), **k)
     add('cv-8-scope-1440x800', *size, content=patch(selected='L1', scope=True), after=with_scope(400, 98, True), **k)
     add('cv-9-scope-over-the-chain-1440x800', *size, content=beside_the_button(lambda c, x, y, W, H, pr, t, room: devices.sketch(c, x, y, W, H, t)), tab_names=TABS, after=with_scope(400, 98))
     rack = [ORDER[:4], ['L1', 'A1', 'V1'], ['D1', 'E1', 'G1', 'B1']]
-    more = CABLES + [(('in', 'R1 Random'), ('A1', '2')), (('T1', 'Kick'), ('D1', 'In')), (('D1', 'Out of 2'), ('E1', 'Gate')), (('E1', 'Out'), ('V1', '1')), (('V1', 'Out of 4'), ('drives', 'Volume')), (('D1', 'Out of 3'), ('drives', 'Clock'))]
+    more = CABLES + [(('in', 'R1 Random'), ('A1', '2')), (('T1', 'Kick'), ('D1', 'In')), (('D1', 'Out of 2'), ('E1', 'Gate')), (('E1', 'Out'), ('V1', '1')), (('L1', 'Out'), ('V1', '1')), (('A1', 'Out of 3'), ('V1', '2')), (('V1', 'Mix'), ('drives', 'Volume')), (('D1', 'Out of 3'), ('drives', 'Clock'))]
     add('cv-13-expanded-1440x800', *size, lower_h='all', content=patch(('Z1', 'H1', 'U1', 'L1', 'A1', 'D1', 'E1'), rack, more, 'A1'), **k)
     add('cv-14-one-row-of-three-1440x800', *size, content=patch(('L1', 'A1'), rack, more, 'A1', seen=[1]), **k)
     whole = [(('in', 'Transport'), ('Q1', 'Reset')), (('Q1', 'Out'), ('drives', 'Bass: Notes in')), (('F1', 'Out'), ('drives', 'Keys: Volume')), (('R1', 'Out'), ('A2', '1')), (('L2', 'Out'), ('A2', '2')),
-             (('A2', 'Out of 4'), ('drives', 'Pad: Filter: Freq')), (('A2', 'Out of 4'), ('drives', 'Rack filter')), (('in', 'Rack gate'), ('R1', 'Gate'))]
+             (('A2', 'Mix'), ('drives', 'Pad: Filter: Freq')), (('A2', 'Mix'), ('drives', 'Rack filter')), (('in', 'Rack gate'), ('R1', 'Gate'))]
     add('cv-15-project-1440x900', 1440, 900, pr, lower_h=470, content=patch(('Q1', 'F1', 'R1', 'L2', 'A2'), [['Q1', 'F1', 'R1'], ['L2', 'A2']], whole, 'A2', whose='Project'), title=('Project', 'CV for all tracks', 'Neutral'), **k)

@@ -138,9 +138,8 @@ For [CV](../spec/m4/11-cv-tools.md). **Waiting for the user's approval.** `cv.fi
 
 What the user asked for on 2026-12-25, after the first drawings:
 
-- A module is a strip as high as the tab, like an effect in the Chain. Open it shows all settings, folded only its tag, its name and its jacks.
-- There is one input and one output where these mean one thing. Any number of cables goes into a jack, and any number out of it.
-- That is a short way to split and to mix. What a module has to tell apart has a jack each: Logic has *A* and *B*. It works on CV as well as on gates.
+- A module is a strip as high as the tab, like an effect in the Chain. Open it shows all settings, folded its tag, its name and all its inputs and outputs.
+- Any jack of any module takes any number of cables: an output splits, and an input mixes. What a module has to tell apart has a jack each: Logic has *A* and *B* and works on CV as well as on gates, and the VCA and the Attenuverter have four inputs, four outputs and *Mix*, folded too.
 - Noise has a color.
 - A module has a picture only where that helps to understand it. The Quantizer shows the notes that are chosen and the one that sounds, Noise how strong each frequency is. The Attenuverter has none.
 - The Scope is a window into which points are dragged. No cable is drawn to it.
@@ -152,10 +151,10 @@ What the user asked for on 2026-12-25, after the first drawings:
 
 What the drawings propose beside that:
 
-- In the Attenuverter and the VCA a channel is a row: its input, its level with a jack, its switch or response, and its output. A channel whose output is free goes on into the next one, which the arrow says. So the last output is the *Mix*.
+- In the Attenuverter and the VCA a channel is a row: its input, its level with a jack, its switch or response, and its output. A channel whose own output is patched leaves the *Mix*; the arrow says which are in it.
 - In Logic, *Gates | CV* says what comes out. With CV, *And* is the lower voltage, *Or* the higher and *Xor* the difference, so *Higher* and *Lower* are not needed beside them, there or in Compare.
 - The strips stand in the rows and the order the user gives them. The tags beside the tabs are grouped by row, with a frame round the rows in sight. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
-- Each setting that CV can move has its jack beside it. A folded strip has the first jack of each side and those with a cable.
+- Each setting that CV can move has its jack beside it. On a folded strip only those that something is patched to are seen.
 - An Envelope shows only the stages of its mode, and under the curve how long the gate is on. *DAHDSR* has them all. *Loop* is a button of its own.
 - *Div / Mult* has rows, each with *÷* or *×*, a number and an output, so that one clock gives several.
 - The Quantizer has one output, which gives notes or CV, as the other end needs it.
