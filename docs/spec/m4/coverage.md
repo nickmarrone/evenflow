@@ -243,7 +243,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-36 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-10 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-11 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-12 | `engine/cv_holding_test.cpp`, `engine/notes_cable_test.cpp`; its notes chosen on its strip: `ui/cv_view_test.cpp` |
 | TOOL-13 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-14 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-15 | `engine/cv_mixing_test.cpp`, `ui/cv_view_test.cpp` |
@@ -256,7 +256,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-58 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-59 | `engine/gate_sequencer_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-19 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
-| TOOL-20 | `engine/cv_holding_test.cpp`; its notes chosen on its strip: `ui/cv_view_test.cpp` |
+| TOOL-20 | `engine/cv_holding_test.cpp` |
 | TOOL-60 | `engine/cv_holding_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-21 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-22 | `engine/cv_keyframes_test.cpp`, `ui/cv_view_test.cpp` |

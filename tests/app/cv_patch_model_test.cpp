@@ -126,7 +126,7 @@ TEST_CASE("Random notes are patched from module to module, and out to the track"
 }
 
 TEST_CASE("What comes in from outside is there once, and cables that do not fit say why",
-          "[app][cv][TOOL-32][TOOL-33]")
+          "[app][cv][TOOL-32][TOOL-33][TOOL-47]")
 {
     Rig rig;
     const ModulatorId hold = rig.add(Hold{});

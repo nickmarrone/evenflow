@@ -41,7 +41,7 @@ void wait_plug(AppWindow& app, const std::string& name, const std::string& tag)
 } // namespace
 
 TEST_CASE("Random notes are patched with cables, from Noise to the track",
-          "[ui][TOOL-32][TOOL-33][TOOL-41]")
+          "[ui][TOOL-32][TOOL-33][TOOL-41][TOOL-48]")
 {
     AppWindow app;
     add_midi_track(app);
@@ -189,7 +189,7 @@ TEST_CASE("A control of the window is picked for an output", "[ui][TOOL-41]")
     app.wait_for(jack("Goes to: Audio 1: Mute"));
 }
 
-TEST_CASE("A module is set on its strip", "[ui][TOOL-41]")
+TEST_CASE("A module is set on its strip", "[ui][TOOL-41][TOOL-12]")
 {
     AppWindow app;
     app.click({"Grid", "track:Audio 1"});
