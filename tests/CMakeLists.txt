@@ -287,6 +287,7 @@ add_executable(evenflow_tests
     engine/recording_test.cpp
     engine/reverse_test.cpp
     engine/timeline_fade_test.cpp
+    engine/real_time_export_test.cpp
     engine/timeline_export_test.cpp
     engine/consolidate_test.cpp
     engine/controller_curve_test.cpp

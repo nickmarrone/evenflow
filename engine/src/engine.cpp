@@ -69,6 +69,9 @@ void Engine::prepare(const AudioFormat& format)
     if (format.realtime) {
         bring_in_program();
     }
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    device_runs_.fetch_add(1, std::memory_order_acq_rel);
+    format_ = format;
     close_recording(); // which no block does now
     transport_.prepare(static_cast<std::uint32_t>(rate));
     midi_silenced_ = false;
@@ -197,6 +200,10 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
         for (float* output : block.outputs) {
             std::fill_n(output, block.frames, 0.0f);
         }
+        return;
+    }
+    if (AudioCallback* const guest = guest_.load(std::memory_order_seq_cst)) {
+        guest->process(block);
         return;
     }
     // A block that overruns is counted and nothing more (RT-4).
@@ -857,6 +864,11 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             current->add_hardware(block.outputs, done, count);
             for (const TrackOutput& output : track_outputs_) {
                 if (output.left < block.outputs.size() && output.right < block.outputs.size()) {
+                    if (output.track == main_track) {
+                        std::copy_n(left_.data(), count, block.outputs[output.left] + done);
+                        std::copy_n(right_.data(), count, block.outputs[output.right] + done);
+                        continue;
+                    }
                     current->add_track(output.track, block.outputs[output.left] + done,
                                        block.outputs[output.right] + done, count,
                                        output.before_strip);
@@ -938,7 +950,40 @@ void Engine::release() noexcept
 {
     closed_.store(false, std::memory_order_release);
     released_.store(true, std::memory_order_seq_cst);
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    device_runs_.fetch_add(1, std::memory_order_acq_rel);
     oscillator_link_.end();
+}
+
+void Engine::take_device_back() noexcept
+{
+    guest_.store(nullptr, std::memory_order_seq_cst);
+    while (in_block_.load(std::memory_order_seq_cst)) {
+        std::this_thread::yield();
+    }
+}
+
+Engine::DeviceSetup Engine::device_setup() const
+{
+    return {.format = released_.load(std::memory_order_relaxed) ? AudioFormat{.sample_rate = 0.0}
+                                                                : format_,
+            .main = main_outputs(),
+            .cv_outputs = cv_outputs_,
+            .hardware_outputs = hardware_outputs_,
+            .hardware_inputs = hardware_inputs_,
+            .cv_inputs = cv_inputs_,
+            .midi_outputs = midi_outputs_,
+            .outboards = outboards_,
+            .render_threads = render_threads()};
+}
+
+void Engine::take_setup(const DeviceSetup& setup)
+{
+    set_outputs(setup.main, setup.cv_outputs, setup.hardware_outputs);
+    set_hardware_inputs(setup.hardware_inputs, setup.cv_inputs);
+    set_midi_outputs(setup.midi_outputs);
+    set_outboards(setup.outboards);
+    set_render_threads(setup.render_threads);
 }
 
 void Engine::set_cv_outputs(std::vector<CvOutput> outputs)
@@ -1490,6 +1535,13 @@ void Engine::update(const Project& project)
     }
 }
 
+void Engine::update_anew(const Project& project)
+{
+    compiles_anew_ = true;
+    update(project);
+    compiles_anew_ = false;
+}
+
 void Engine::update_tempo(const Project& project) noexcept
 {
     known_tempo_ = project.tempo();
@@ -1719,7 +1771,9 @@ void Engine::compile(const Project& project)
     main_takes_ = graph->main_takes();
     output_latencies_.clear();
     for (const TrackOutput& output : track_outputs_) {
-        output_latencies_[output.track] = graph->output_latency(output.track);
+        output_latencies_[output.track] = output.track == main_track
+                                              ? graph->latency()
+                                              : graph->output_latency(output.track);
     }
     starts_late_.clear();
     held_back_.clear();
@@ -1730,6 +1784,9 @@ void Engine::compile(const Project& project)
                 held_back_[track.id] = graph->held_back(*node);
             }
         }
+    }
+    if (compiles_anew_) {
+        graph->begin_anew();
     }
     graphs_.offer(std::move(graph));
 }

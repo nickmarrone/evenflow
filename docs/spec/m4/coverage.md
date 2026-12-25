@@ -145,11 +145,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | HWD-10 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
 | HWD-11 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
 | HWD-12 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
-| EXP-17 | Not built yet: #506 |
-| EXP-18 | Not built yet: #506 |
-| EXP-19 | Not built yet: #506 |
-| EXP-20 | Not built yet: #506 |
-| EXP-21 | Not built yet: #506 |
+| EXP-17 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-18 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-19 | `ui/export_window_test.cpp`, `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-20 | `engine/real_time_export_test.cpp`, `app/export_model_test.cpp` |
+| EXP-21 | `engine/real_time_export_test.cpp` |
 
 ## The oscillator tuner
 

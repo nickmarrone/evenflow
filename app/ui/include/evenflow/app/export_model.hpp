@@ -33,6 +33,9 @@ struct ExportChoices {
     int tail_seconds = 30; // at most
     bool as_loop = false;
     bool inside_groups = false;
+    // Where something comes from hardware (EXP-17). The tail is then this long (EXP-19).
+    bool in_real_time = true;
+    int live_tail_seconds = 5;
     std::filesystem::path folder{};
 
     static constexpr int max_tail_seconds = 600;
@@ -84,6 +87,13 @@ public:
     [[nodiscard]] std::vector<TrackChoice> tracks() const;
     void choose(engine::TrackId track, bool chosen);
     [[nodiscard]] std::uint32_t device_rate() const;
+    // The tracks, and Main, whose sound comes from hardware: with none, or without a device, an
+    // export in real time is not offered (EXP-17).
+    [[nodiscard]] std::vector<std::string> from_hardware() const;
+    [[nodiscard]] bool offers_real_time() const;
+    // It is offered and chosen. The files then have the sample rate of the device.
+    [[nodiscard]] bool in_real_time() const;
+    [[nodiscard]] std::uint32_t sample_rate() const;
 
     // ---- What will come of them ----------------------------------------------
 
@@ -114,6 +124,7 @@ public:
 
     struct Progress {
         bool loading = false; // the plugins
+        bool in_real_time = false;
         double done = 0.0;    // 0 to 1
         double speed = 0.0;   // how many times faster than it plays; 0 while not known
         double seconds_left = 0.0;
@@ -132,11 +143,18 @@ public:
         };
         std::vector<Written> files{};
         std::filesystem::path folder{};
+        // At which bars the sound was interrupted, a sentence each (EXP-20): it can be done again.
+        std::vector<std::string> spoilt{};
     };
     [[nodiscard]] const std::optional<Result>& result() const noexcept { return result_; }
     void forget_result() noexcept { result_.reset(); }
 
 private:
+    // Lets the engine go on as before the export.
+    void give_back();
+    [[nodiscard]] std::vector<std::string>
+    spoilt_bars(const std::vector<engine::TimelineExport::Spoilt>& spoilt) const;
+
     ProjectSession& session_;
     engine::Engine& engine_;
     std::filesystem::path settings_file_;
@@ -145,6 +163,8 @@ private:
     std::vector<File> writing_;
     double length_ = 0.0; // of what is written, in seconds
     std::chrono::steady_clock::time_point began_{};
+    bool live_ = false;           // the export that runs is in real time
+    engine::Tick stood_at_ = 0;   // the transport, before that
     std::unique_ptr<engine::TimelineExport> export_;
     std::optional<Result> result_;
 };

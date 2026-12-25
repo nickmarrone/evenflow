@@ -97,6 +97,8 @@ says "None:" and why.
 | `Main`, `All tracks`, `Chosen tracks`, and the tracks to choose | The Timeline is exported, with a word on what is missing |
 | `Whole Timeline`, `Loop range`, `Selection` | The Timeline is exported, with a word on what is missing |
 | `File format`, `Bits`, `Sample rate`, `Dither`, `Tail`, `As a loop`, `Seconds of tail at most` | The Timeline is exported, with a word on what is missing |
+| `In real time` in the export window | An export with hardware is played once and heard |
+| `Do it again` after an export that was spoilt | An export with hardware is played once and heard, where there was a dropout |
 | `Also the tracks inside them`; `Folder chosen`, `Choose...`, `Choose the folder`, `Choose the folder for the files` | The Timeline is exported, with a word on what is missing |
 | `Files to come`, `Notes`, `Export`, `Close`; `Replace files?`: `Replace`, `Cancel` | The Timeline is exported, with a word on what is missing |
 | `Done`, `Progress`, `Cancel` | While an export runs, the Project cannot be edited, and Cancel ends it |

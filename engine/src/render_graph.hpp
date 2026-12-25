@@ -628,6 +628,8 @@ struct TrackNode {
     // replaced, and fades out the clips no longer on it. `old` keeps only what
     // it has to fade out itself: an Instrument that is gone.
     void take_over_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
+    // Only its clips' player, and its plugins.
+    void begin_anew_from(TrackNode& old, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
 };
 
 // Gives the audio a clip plays: the clip's own, or a copy converted to the
@@ -1292,6 +1294,9 @@ public:
     // out where it is, and the audio thread keeps rendering `previous` until
     // it is silent. So does a track whose Instrument is no longer here (RT-2),
     // unless plugins of its chain still are: those this graph runs.
+    // UI thread, before it plays: take_over_from() is then for the plugins and for what the
+    // clips have read, and all else begins as if there had been no graph before.
+    void begin_anew() noexcept { anew_ = true; }
     void take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
         EVENFLOW_REALTIME;
 
@@ -1476,6 +1481,7 @@ private:
     // A newer graph has taken over: this one only fades out, and plays no
     // notes.
     bool replaced_ = false;
+    bool anew_ = false;
     LaunchQuantization project_quantization_;
     bool holds_recordings_ = false; // into Slots
 };

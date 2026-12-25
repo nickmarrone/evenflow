@@ -7,6 +7,7 @@
 #include <evenflow/app/export_model.hpp>
 
 #include <evenflow/engine/audio_file.hpp>
+#include <evenflow/engine/loopback_device.hpp>
 #include <evenflow/engine/offline_renderer.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -14,6 +15,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <algorithm>
 #include <string>
 #include <thread>
 #include <vector>
@@ -215,4 +217,72 @@ TEST_CASE("An export rests the engine, writes its files and gives all back as it
     REQUIRE(rig.engine.transport().play());
     (void)rig.renderer.render(480);
     CHECK(rig.engine.transport().state().playing); // it rests no more
+}
+
+TEST_CASE("With hardware in it an export is offered in real time, and plays it once",
+          "[app][EXP-17][EXP-18][EXP-19][EXP-20][EXP-12]")
+{
+    Rig rig;
+    CHECK_FALSE(rig.model.offers_real_time());
+    CHECK_FALSE(rig.model.in_real_time());
+    (void)rig.session.editor().edit("Set up", [&] {
+        EffectDevice gear = EffectDevice::of(EffectKind::hardware_effect);
+        gear.cables.output = "To gear";
+        gear.cables.input = "From gear";
+        rig.session.project().add_device(rig.audio, gear);
+    });
+    CHECK(rig.model.from_hardware() == std::vector<std::string>{"Break: 1/2"});
+    rig.engine.set_outputs({}, {}, {{.name = "To gear", .left = 2, .right = 3}});
+    rig.engine.set_hardware_inputs(
+        {{.name = "From gear", .left = 2, .right = 3, .trip_frames = 480}});
+    const auto says = [&](const std::string& words) {
+        return std::ranges::any_of(rig.model.warnings(), [&](const std::string& each) {
+            return each.find(words) != std::string::npos;
+        });
+    };
+
+    LoopbackDevice device{rig.engine,
+                          {.sample_rate = 48'000.0,
+                           .max_block_frames = 480,
+                           .input_channels = 4,
+                           .output_channels = 4},
+                          480};
+    device.start();
+    device.step(4800);
+    REQUIRE(rig.model.offers_real_time());
+    CHECK(rig.model.in_real_time());
+    CHECK_FALSE(says("sound from hardware"));
+    rig.change([](ExportChoices& choices) {
+        choices.sample_rate = 44'100;
+        choices.live_tail_seconds = 1;
+    });
+    CHECK(rig.model.sample_rate() == 48'000);
+    CHECK(export_choices_from_text(to_text(rig.model.choices())) == rig.model.choices());
+    rig.change([](ExportChoices& choices) { choices.in_real_time = false; });
+    CHECK(says("Break: 1/2 has sound from hardware"));
+    CHECK(rig.model.sample_rate() == 44'100);
+    rig.change([](ExportChoices& choices) { choices.in_real_time = true; });
+
+    REQUIRE(rig.engine.transport().locate(bar));
+    device.step(480);
+    REQUIRE(rig.model.start().empty());
+    bool told = false;
+    while (!rig.model.poll()) {
+        device.step(480);
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        const ExportModel::Progress progress = rig.model.progress();
+        CHECK(progress.in_real_time);
+        if (progress.done > 0.5 && !told) {
+            told = true;
+            rig.engine.performance().report_xrun();
+        }
+    }
+    const ExportModel::Result& result = rig.model.result().value();
+    INFO(result.failure);
+    REQUIRE(result.state == TimelineExport::State::done);
+    REQUIRE_FALSE(result.spoilt.empty());
+    CHECK(result.spoilt.front().starts_with("The sound was interrupted in bar"));
+    device.step(4800);
+    CHECK(rig.engine.transport().state().tick == bar); // it stands where it stood
+    device.stop();
 }

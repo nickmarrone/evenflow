@@ -84,6 +84,7 @@ add_library(evenflow_engine
     src/pitch_gate_voices.cpp
     src/json.cpp
     src/live_midi.cpp
+    src/live_capture.cpp
     src/loopback_device.cpp
     src/media.cpp
     src/media_search.cpp

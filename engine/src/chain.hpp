@@ -291,6 +291,12 @@ public:
     // an Instrument that may sound, and none of its plugins is in this one. Then
     // `old` plays on, to be faded out, and this one's effects begin anew.
     [[nodiscard]] bool take_over_from(Chain& old) noexcept EVENFLOW_REALTIME;
+    // Plays the plugins that `old` did, which does so no more. The rest of it begins anew.
+    void take_only_plugins_from(Chain& old) noexcept EVENFLOW_REALTIME
+    {
+        (void)take_plugins_from(old);
+        old.retire();
+    }
 
 private:
     // A further output of a plugin that something takes.

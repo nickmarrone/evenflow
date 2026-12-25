@@ -3971,6 +3971,16 @@ void TrackNode::take_over_from(TrackNode& old, std::size_t fade_frames) noexcept
     }
 }
 
+void TrackNode::begin_anew_from(TrackNode& old, std::size_t fade_frames) noexcept
+    EVENFLOW_REALTIME
+{
+    playing.player = std::move(old.playing.player);
+    old.playing.player = {};
+    old.gone_on = true;
+    playing.player.follow(all_clips(), fade_frames);
+    chain.take_only_plugins_from(old.chain);
+}
+
 void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
 {
     const auto published = [](std::optional<ClipId> clip) noexcept EVENFLOW_REALTIME {
@@ -3993,6 +4003,16 @@ void TrackNode::publish_clips() noexcept EVENFLOW_REALTIME
 void RenderGraph::take_over_from(RenderGraph& previous, std::size_t fade_frames) noexcept
     EVENFLOW_REALTIME
 {
+    if (anew_) {
+        for (TrackNode& track : tracks_) {
+            if (TrackNode* const old = previous.find(track.id)) {
+                track.begin_anew_from(*old, fade_frames);
+            }
+        }
+        main_.chain.take_only_plugins_from(previous.main_.chain);
+        previous.replaced_ = true;
+        return;
+    }
     for (TrackNode& track : tracks_) {
         if (TrackNode* old = previous.find(track.id)) {
             track.take_over_from(*old, fade_frames);

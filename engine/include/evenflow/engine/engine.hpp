@@ -405,7 +405,7 @@ public:
     [[nodiscard]] const std::vector<TrackId>& armed_tracks() const noexcept { return armed_; }
     [[nodiscard]] bool is_armed(TrackId track) const noexcept;
 
-    // What a track sends on, after its volume, pan and Mute, on two channels of the device that
+    // What a track sends on, after its volume, pan and Mute, or Main puts out, on two channels of the device that
     // nothing else goes to, whether or not it is in a Group (EXP-4). It adds to what is there.
     struct TrackOutput {
         TrackId track{};
@@ -418,6 +418,54 @@ public:
     void set_track_outputs(std::vector<TrackOutput> outputs) { track_outputs_ = std::move(outputs); }
     // How many frames late that comes, for what is compensated for; as update() left it.
     [[nodiscard]] std::size_t output_latency(TrackId track) const;
+    // What an engine must have to play on a device in another's place, as that has it: all but
+    // the metronome, the MIDI inputs and a clock to follow. Empty format: it has no device.
+    struct DeviceSetup {
+        AudioFormat format{.sample_rate = 0.0};
+        MainOutputs main{};
+        std::vector<CvOutput> cv_outputs{};
+        std::vector<HardwareOutput> hardware_outputs{};
+        std::vector<HardwareInput> hardware_inputs{};
+        std::vector<CvInput> cv_inputs{};
+        std::vector<MidiOutputPort> midi_outputs{};
+        std::vector<Outboard> outboards{};
+        std::size_t render_threads = 0;
+    };
+    [[nodiscard]] DeviceSetup device_setup() const;
+    // Before prepare().
+    void take_setup(const DeviceSetup& setup);
+    // Compiles the Project so that nothing but the plugins goes on from what played before:
+    // the next block is as the first of a new engine, but that the sound of the clips has been
+    // read from the disk. Before play(), for an export.
+    void update_anew(const Project& project);
+
+    // Has `guest` play on the device in place of this engine from the next block on, for an
+    // export in real time (EXP-18), until take_device_back() or until the device stops: then it
+    // is not lent any more. `guest` is prepared by who lends, for device_setup().format or more
+    // outputs than that. Any thread but the audio thread.
+    void lend_device(AudioCallback& guest) noexcept
+    {
+        guest_.store(&guest, std::memory_order_seq_cst);
+    }
+    // No block of the guest's runs any more when it returns.
+    void take_device_back() noexcept;
+    [[nodiscard]] bool device_is_lent() const noexcept
+    {
+        return guest_.load(std::memory_order_acquire) != nullptr;
+    }
+    // Rises whenever the device begins or stops. Any thread.
+    [[nodiscard]] std::uint64_t device_runs() const noexcept
+    {
+        return device_runs_.load(std::memory_order_acquire);
+    }
+    // Whether sound that has yet to come from the disk is waited for in a block. While none runs.
+    void wait_for_disk(bool waits) noexcept { waits_for_disk_ = waits; }
+    // How many frames the device has asked for in all. Any thread.
+    [[nodiscard]] std::uint64_t device_frames() const noexcept
+    {
+        return told_until_.load(std::memory_order_acquire);
+    }
+
     // The transport stops by itself where it comes to this tick, on the sample. Before
     // prepare(), for an export.
     void stop_at(Tick tick) noexcept { stop_at_ = tick; }
@@ -1024,6 +1072,10 @@ private:
     static_assert(std::atomic<MainOutputs>::is_always_lock_free);
     // Set by release(): until the next prepare(), every output reads 0 (CV-7).
     std::atomic<bool> released_{false};
+    std::atomic<AudioCallback*> guest_{nullptr}; // who plays on the device instead
+    std::atomic<std::uint64_t> device_runs_{0};
+    AudioFormat format_{.sample_rate = 0.0};     // UI thread: of the last prepare()
+    bool compiles_anew_ = false;                 // UI thread: update_anew()
     // Audio thread (and prepare()): the notes were ended after release().
     bool midi_silenced_ = false;
 
