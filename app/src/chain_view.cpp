@@ -6,6 +6,7 @@
 #include <evenflow/app/look.hpp>
 
 #include "preset_menu.hpp"
+#include "remove_button.hpp"
 
 #include "choice_box.hpp"
 #include "control_cell.hpp"
@@ -3014,7 +3015,86 @@ private:
     std::string said_;
 };
 
-// A CV level device (CV-20): the CV output and the level in volts (UI-21).
+// A mapping on a CV level (TOOL-34): where it comes from, its strength, and Invert.
+class IncomingRow final : public juce::Component {
+public:
+    static constexpr int height = 29;
+    static constexpr int width = 392;
+
+    IncomingRow(ModulationModel& model, const ModulationModel::Incoming& mapping,
+                std::function<void(std::string)> done)
+        : id_(mapping.id), strength_(ModulationModel::strength_control())
+    {
+        setInterceptsMouseClicks(false, true);
+        name_.setFont(parts::font(look::usual_text));
+        name_.setMinimumHorizontalScale(0.8F);
+        name_.setBorderSize({});
+        strength_.setSliderStyle(juce::Slider::LinearHorizontal);
+        strength_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 24);
+        strength_.setTooltip("Strength: how much of the voltage gets here (double-click to reset)");
+        strength_.setScrollWheelEnabled(false); // it scrolls the list
+        strength_.onValueChange = [this, &model, done] {
+            done(model.set_strength(
+                id_, ModulationModel::strength_from_control(strength_.getValue()),
+                strength_.gesture()));
+        };
+        invert_.setTooltip("Turns the voltage over");
+        invert_.onClick = [this, &model, done] { done(model.invert(id_)); };
+        remove_.setTooltip("Removes this mapping");
+        remove_.onClick = [this, &model, done] { done(model.remove_amount(id_)); };
+        keep_focus_away(invert_);
+        for (juce::Component* const part :
+             std::initializer_list<juce::Component*>{&tag_, &name_, &strength_, &invert_, &remove_}) {
+            addAndMakeVisible(part);
+        }
+    }
+
+    void show(const ModulationModel::Incoming& mapping)
+    {
+        const juce::String name = utf8(mapping.name);
+        tag_.show(mapping.kind, utf8(mapping.tag));
+        name_.setText(name, juce::dontSendNotification);
+        name_.setTooltip(name);
+        const bool offset = mapping.mode == engine::ModulationMode::offset;
+        strength_.setVisible(offset); // a Range has two ends, which its module shows
+        strength_.setTitle(name + " strength");
+        strength_.follow(ModulationModel::control_from_strength(mapping.strength));
+        invert_.setTitle("Invert " + name);
+        invert_.setEnabled(mapping.mode != engine::ModulationMode::octaves);
+        invert_.setToggleState(mapping.inverted, juce::dontSendNotification);
+        remove_.setTitle("Remove " + name);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().withTrimmedBottom(2).reduced(4, 1);
+        tag_.setBounds(area.removeFromLeft(28).withSizeKeepingCentre(28, 20));
+        area.removeFromLeft(8);
+        remove_.setBounds(area.removeFromRight(24));
+        area.removeFromRight(4);
+        invert_.setBounds(area.removeFromRight(58));
+        area.removeFromRight(6);
+        strength_.setBounds(area.removeFromRight(150));
+        area.removeFromRight(4);
+        name_.setBounds(area);
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.setColour(parts::to_juce(look::ground));
+        g.fillRect(getLocalBounds().withTrimmedBottom(2));
+    }
+
+private:
+    engine::AmountId id_;
+    TagChip tag_;
+    juce::Label name_;
+    ValueSlider strength_;
+    juce::TextButton invert_{"Invert"};
+    RemoveButton remove_;
+};
+
+// A CV level device (CV-20): the CV output and the level in volts (UI-21), and what is mapped
+// to it (TOOL-34).
 class CvLevelBox final : public CvBox {
 public:
     CvLevelBox(ChainView& owner, const ChainModel::Target& target,
@@ -3037,6 +3117,34 @@ public:
         level_.on_map = [this] { done(modulation().click_cv_level(this->device())); };
         add_named("Output", output_);
         add_row(level_);
+        list_view_.setViewedComponent(&list_, false);
+        list_view_.setScrollBarsShown(true, false);
+        list_view_.setScrollBarThickness(10);
+        addChildComponent(list_view_);
+        show_mappings();
+    }
+
+    CardContent content() const override
+    {
+        CardContent content = CvBox::content();
+        if (!mappings_.empty()) {
+            content.picture = IncomingRow::width + 10;
+            content.picture_always = true;
+        }
+        return content;
+    }
+    void place_on(const CardPlan& plan) override
+    {
+        CvBox::place_on(plan);
+        const auto area = rectangle(plan.picture);
+        list_view_.setVisible(!mappings_.empty() && !area.isEmpty());
+        list_view_.setBounds(area);
+        list_.setSize(IncomingRow::width,
+                      static_cast<int>(mappings_.size()) * IncomingRow::height);
+        for (std::size_t n = 0; n < mappings_.size(); ++n) {
+            mappings_[n]->setBounds(0, static_cast<int>(n) * IncomingRow::height,
+                                    IncomingRow::width, IncomingRow::height);
+        }
     }
 
 protected:
@@ -3049,12 +3157,48 @@ protected:
             output_.update(found->output, view.cv_outputs);
             level_.show(found->level_volts, found->modulation, modulation().mapping());
         }
+        show_mappings();
     }
     std::string remove() override { return model().remove_cv_level_device(target_, device()); }
 
 private:
+    void show_mappings()
+    {
+        const std::vector<ModulationModel::Incoming> now =
+            modulation().mappings_to(engine::CvLevelDestination{device()});
+        std::vector<engine::AmountId> ids;
+        for (const ModulationModel::Incoming& mapping : now) {
+            ids.push_back(mapping.id);
+        }
+        if (ids != ids_) {
+            ids_ = std::move(ids);
+            mappings_.clear();
+            for (const ModulationModel::Incoming& mapping : now) {
+                mappings_.push_back(std::make_unique<IncomingRow>(
+                    modulation(), mapping, [this](std::string message) {
+                        // Later: the row may go with what was done.
+                        juce::MessageManager::callAsync(
+                            [self = juce::Component::SafePointer<CvLevelBox>(this),
+                             message = std::move(message)]() mutable {
+                                if (self != nullptr) {
+                                    self->done(std::move(message));
+                                }
+                            });
+                    }));
+                list_.addAndMakeVisible(*mappings_.back());
+            }
+        }
+        for (std::size_t n = 0; n < now.size(); ++n) {
+            mappings_[n]->show(now[n]);
+        }
+    }
+
     CvOutputButton output_;
     NumberCell level_;
+    juce::Viewport list_view_;
+    juce::Component list_;
+    std::vector<engine::AmountId> ids_;
+    std::vector<std::unique_ptr<IncomingRow>> mappings_;
     std::string said_;
 };
 

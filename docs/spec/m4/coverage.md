@@ -214,10 +214,10 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| TOOL-42 | `engine/cv_graph_test.cpp`; in a Project `engine/modulation_document_test.cpp` and `engine/destination_values_test.cpp`. Not built yet, the control for the limit: #539 |
+| TOOL-42 | `engine/cv_graph_test.cpp`; in a Project `engine/modulation_document_test.cpp` and `engine/destination_values_test.cpp`. The control for it: `app/modulation_model_test.cpp`, `ui/modulation_view_test.cpp` |
 | TOOL-43 | `engine/cv_lfo_test.cpp`, `engine/destination_values_test.cpp`, `engine/modulation_document_test.cpp`. Not built yet, choosing it in the window: #539 |
 | TOOL-44 | `engine/cv_control_test.cpp`, `engine/destination_values_test.cpp` |
-| TOOL-45 | `engine/destination_values_test.cpp`; `engine/modulation_document_test.cpp`. Not built yet in the window: #539 |
+| TOOL-45 | `engine/destination_values_test.cpp`; `engine/modulation_document_test.cpp`; `ui/modulation_view_test.cpp` |
 | TOOL-3 | `engine/cv_graph_test.cpp`; `engine/cv_trigger_test.cpp` |
 | TOOL-38 | `engine/cv_graph_test.cpp`; in a Project `engine/destination_values_test.cpp` |
 | TOOL-39 | `engine/cv_graph_test.cpp`; `engine/cv_follower_test.cpp`; `engine/cv_random_test.cpp` |
@@ -272,7 +272,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-32 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
 | TOOL-41 | `app/cv_patch_model_test.cpp`. Not built yet, the cards: #540 |
 | TOOL-33 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
-| TOOL-34 | `engine/hardware_cv_out_test.cpp`. Not built yet, the card of a CV level: #539 |
+| TOOL-34 | `engine/hardware_cv_out_test.cpp`; `app/modulation_model_test.cpp`; `ui/modulation_view_test.cpp` |
 | TOOL-35 | Not built yet: #541 |
 | TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-62 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |

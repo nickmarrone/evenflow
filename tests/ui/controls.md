@@ -42,6 +42,7 @@ says "None:" and why.
 | `Open...`, `Ctrl+O`, `Open a Project folder` | A Project is saved as a new folder, saved again and opened; What cannot be opened is refused with a message |
 | `Save`, `Ctrl+S` | A Project is saved as a new folder, saved again and opened |
 | `Save As...`, `Ctrl+Shift+S`, `Save the Project as a new folder` | A Project is saved as a new folder, saved again and opened; Cancelling a chooser leaves the Project as it is |
+| `CV of This Project Stops At` in the menu *File* | The limit of CV is set in the File menu |
 | `Collect Files Into Project` | Files referenced in place are collected into the Project |
 | `Remove Unused Files...` | Unused files are listed, ticked and moved to the trash |
 | Quit, `Ctrl+Q`, and the window's close button | Quitting asks about unsaved changes |
@@ -475,6 +476,7 @@ says "None:" and why.
 | A Macro's `Macro name`, `Macro colour`, `Set default` | Macros are mapped, set, named and removed, and shown on the strip |
 | `Retrigger` | An LFO's settings are set from its row and its panel; Envelopes are added, set and triggered from their panel |
 | `Map` (`Map <module>`), `Cancel`, `Mappings title`, `Destination <name>`, `Offset` and `Range` (`<mapping> as an Offset`, `<mapping> as a Range`), `Remove <name>` | An LFO is mapped to the mixer, and the mappings are set |
+| `1 V/oct` (`<mapping> by 1 V/oct`), `<mapping> moves`; on a CV level: `<module> strength`, `Invert <module>`, `Remove <module>` | A CV level and a voice's pitch are mapped in the chain |
 | `Map <mapping>`'s strength | A mapping's strength is mapped to another LFO |
 | `+` (`Move <mapping> strength`) | A mapping's strength is moved by a Source picked from a menu |
 | `Touched parameter` | The parameter touched in a plugin's window is mapped |

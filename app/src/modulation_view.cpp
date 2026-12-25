@@ -134,8 +134,15 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     range.setTooltip("Sets the value between two ends, in place of the control");
     offset.setToggleState(is_offset, juce::dontSendNotification);
     range.setToggleState(amount.mode == engine::ModulationMode::range, juce::dontSendNotification);
+    octaves.setTooltip("Each volt moves it by exactly one octave");
+    octaves.setToggleState(amount.mode == engine::ModulationMode::octaves,
+                           juce::dontSendNotification);
     offset.setConnectedEdges(juce::Button::ConnectedOnRight);
-    range.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    range.setConnectedEdges(amount.pitched
+                                ? juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight
+                                : juce::Button::ConnectedOnLeft);
+    octaves.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    says_octaves.setFont(parts::font(look::smallest_text));
     destination.setFont(parts::font(look::usual_text, parts::Weight::semi_bold));
     destination.setMinimumHorizontalScale(0.8F);
     curve.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -148,11 +155,11 @@ ModulationView::AmountRow::AmountRow(const ModulationModel::AmountView& amount)
     lateness.setFont(parts::font(look::smallest_text));
     lateness.setColour(juce::Label::textColourId, parts::to_juce(look::warning));
     lateness.setTooltip("What it follows comes later than what it moves, so it is this late");
-    for (juce::Label* const label : {&destination, &voices, &lateness}) {
+    for (juce::Label* const label : {&destination, &voices, &lateness, &says_octaves}) {
         label->setBorderSize({});
     }
     for (juce::Button* const button :
-         std::initializer_list<juce::Button*>{&offset, &range, &polarity, &plus}) {
+         std::initializer_list<juce::Button*>{&offset, &range, &octaves, &polarity, &plus}) {
         keep_focus_away(*button);
     }
     for (ValueSlider* const slider : {strength.get(), minimum.get(), maximum.get(), &curve}) {
@@ -251,7 +258,7 @@ ModulationView::ModulationView(ModulationModel& model, PresetsModel& presets,
         view->setScrollBarThickness(scroll_bar_width);
         addAndMakeVisible(view);
     }
-    add_.setTooltip("Adds a Modulator to the selected track or to the Project");
+    add_.setTooltip("Adds a CV module to the selected track or to the Project");
     add_.onClick = [this] { show_add_menu(); };
     keep_focus_away(add_);
     refresh();
@@ -472,6 +479,7 @@ void ModulationView::refresh()
             // Another CV output can have another span.
             structure += "r" + std::to_string(amount.maximum_control.max);
         }
+        structure += amount.mode == engine::ModulationMode::octaves ? "o" : amount.pitched ? "p" : "";
     }
     if (structure != amounts_structure_) {
         amounts_structure_ = std::move(structure);
@@ -555,7 +563,17 @@ void ModulationView::rebuild_amounts()
             done(model_.set_mode(id, engine::ModulationMode::offset));
         };
         row.range.onClick = [this, id] { done(model_.set_mode(id, engine::ModulationMode::range)); };
+        row.octaves.onClick = [this, id] {
+            done(model_.set_mode(id, engine::ModulationMode::octaves));
+        };
         row.remove.onClick = [this, id] { done(model_.remove_amount(id)); };
+        if (amount.pitched) {
+            amounts_list_.addAndMakeVisible(row.octaves);
+        }
+        if (amount.mode == engine::ModulationMode::octaves) {
+            row.curve.setVisible(false); // a volt is an octave, whatever else
+            amounts_list_.addAndMakeVisible(row.says_octaves);
+        }
         for (juce::Component* const part : std::initializer_list<juce::Component*>{
                  &row.destination, &row.offset, &row.range, &row.voices, &row.lateness,
                  &row.remove}) {
@@ -782,6 +800,8 @@ void ModulationView::show_amounts()
         row.polarity.setTitle(destination + " polarity");
         row.offset.setTitle(destination + " as an Offset");
         row.range.setTitle(destination + " as a Range");
+        row.octaves.setTitle(destination + " by 1 V/oct");
+        row.says_octaves.setTitle(destination + " moves");
         row.remove.setTitle("Remove " + destination);
         row.voices.setTitle(destination + " voices");
         row.voices.setText(juce::String(amount.voices), juce::dontSendNotification);
@@ -1219,6 +1239,8 @@ void ModulationView::layout_amounts()
     const bool voiced = std::ranges::any_of(amounts_, [](const auto& row) {
         return row->voices.isVisible() || row->lateness.isVisible();
     });
+    const bool pitched =
+        std::ranges::any_of(amounts_, [](const auto& row) { return row->octaves.isVisible(); });
     int y = 0;
     for (const auto& row : amounts_) {
         auto area = juce::Rectangle<int>(0, y, amounts_list_.getWidth(), row_pitch).reduced(2, 4);
@@ -1247,10 +1269,13 @@ void ModulationView::layout_amounts()
         } else if (row->minimum) {
             row->minimum->setBounds(strength.removeFromLeft(58));
             row->maximum->setBounds(strength.removeFromRight(58));
+        } else {
+            row->says_octaves.setBounds(strength);
         }
-        auto mode = from_right(92);
+        auto mode = from_right(pitched ? 92 + 54 : 92);
         row->offset.setBounds(mode.removeFromLeft(46));
-        row->range.setBounds(mode);
+        row->range.setBounds(mode.removeFromLeft(46));
+        row->octaves.setBounds(mode);
         if (row->moved.tag.isVisible()) {
             row->moved.tag.setBounds(from_right(row->moved.tag.wanted_width()));
         }

@@ -340,7 +340,7 @@ TEST_CASE("A mapping's strength is moved by a Source picked from a menu", "[ui][
 }
 
 TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
-          "[ui][MOD-1][MOD-8][CV-14][CV-20][VOX-3][VOX-5]")
+          "[ui][MOD-1][MOD-8][CV-14][CV-20][VOX-3][VOX-5][TOOL-34][TOOL-45]")
 {
     AppWindow app{{.prepare = offer_cv_outputs}};
     add_midi_track(app);
@@ -362,14 +362,39 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     show_chain(app);
     app.wait_for({"Chain", "component:CV level 1", "Level now"});
 
+    // The card has it as well, with its strength and Invert (TOOL-34).
+    const Path strength{"Chain", "component:CV level 1", "slider:Voice 1 velocity strength"};
+    app.set(strength, "50");
+    app.wait_value(strength, "+50%");
+    app.click({"Chain", "component:CV level 1", "Invert Voice 1 velocity"});
+    app.wait_value(strength, "-50%");
+    app.click({"Chain", "component:CV level 1", "Remove Voice 1 velocity"});
+    app.wait_gone(strength);
+    app.press("ctrl+z");
+    app.wait_value(strength, "-50%");
+
     add_track_lfo(app);
     map(app, "LFO 1", {"Chain", "component:Voice 1", "Map pitch"}, "MIDI 1: Voice 1 pitch");
+    // A volt can be an octave there (TOOL-45), whatever the strength was.
+    app.click(in_view("MIDI 1: Voice 1 pitch by 1 V/oct"));
+    app.wait_value(in_view("MIDI 1: Voice 1 pitch moves"), "an octave a volt");
+    app.wait_gone(in_view("slider:MIDI 1: Voice 1 pitch strength"));
+    app.press("ctrl+z");
+    app.wait_for(in_view("slider:MIDI 1: Voice 1 pitch strength"));
     show_chain(app);
     app.wait_for({"Chain", "component:Voice 1", "Added to the pitch"});
     // Each note its own, once the LFO has one for each.
     show_source(app);
     app.click(in_view("Per voice"));
     app.wait_value(in_view("MIDI 1: Voice 1 pitch voices"), "Per voice");
+}
+
+TEST_CASE("The limit of CV is set in the File menu", "[ui][TOOL-42]")
+{
+    AppWindow app;
+    app.pick_from_menu({"File", "CV of This Project Stops At", "\u00b124 V"});
+    app.pick_from_menu({"Edit", "Undo Change Limit of CV"});
+    app.pick_from_menu({"Edit", "Redo Change Limit of CV"});
 }
 
 TEST_CASE("A setting of Evenflow's own effect is mapped in the chain", "[ui][MOD-1][FX-2][FX-8]")

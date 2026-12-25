@@ -28,22 +28,22 @@ const char* const only_with_clips =
     "Only an Audio or MIDI Track has Clip Modulation, as its clips have the curves.";
 const char* const enough_clip_modulation = "A track has at most 8 Clip Modulation modules.";
 const char* const device_gone = "That device is no longer in the Project.";
-const char* const lfo_gone = "That Modulator is no longer in the Project.";
+const char* const lfo_gone = "That CV module is no longer in the Project.";
 // Why a Modulator cannot be changed as one of `Kind`.
 template <class Kind>
 const char* is_not()
 {
     if constexpr (std::is_same_v<Kind, engine::Lfo>) {
-        return "That Modulator is not an LFO.";
+        return "That CV module is not an LFO.";
     } else if constexpr (std::is_same_v<Kind, engine::Envelope>) {
-        return "That Modulator is not an envelope.";
+        return "That CV module is not an envelope.";
     } else if constexpr (std::is_same_v<Kind, engine::StepSequencer>) {
-        return "That Modulator is not a step sequencer.";
+        return "That CV module is not a step sequencer.";
     } else if constexpr (std::is_same_v<Kind, engine::Follower>) {
-        return "That Modulator is not a follower.";
+        return "That CV module is not a follower.";
     } else {
         static_assert(std::is_same_v<Kind, engine::RandomModulator>);
-        return "That Modulator is not a random one.";
+        return "That CV module is not a random one.";
     }
 }
 const char* const voice_gone = "That voice is no longer in the Project.";
@@ -1291,6 +1291,8 @@ ModulationModel::View ModulationModel::view() const
                          .unipolar = amount.unipolar,
                          .source_unipolar = project.goes_one_way(amount.source),
                          .mode = amount.mode};
+        const auto reach = reach_of(amount.destination);
+        shown.pitched = reach && reach->range.pitched;
         shown.lateness = lateness_text(engine_.amount_lateness(amount.id), engine_.device_rate());
         shown.voices = voices_text(project, engine_, amount.source, amount.destination);
         if (amount.mode == engine::ModulationMode::offset) {
@@ -1300,7 +1302,6 @@ ModulationModel::View ModulationModel::view() const
         } else if (amount.mode == engine::ModulationMode::range) {
             shown.minimum = control_of(project, amount.destination, amount.minimum);
             shown.maximum = control_of(project, amount.destination, amount.maximum);
-            const auto reach = reach_of(amount.destination);
             // Of a plugin that is not loaded only the two ends are known.
             shown.minimum_control = shown.maximum_control =
                 reach ? reach->control : between(shown.minimum, shown.maximum);
@@ -2988,6 +2989,63 @@ std::string ModulationModel::set_strength(engine::AmountId amount, double streng
             return {};
         },
         gesture, Delivery::every(drag_interval));
+}
+
+std::vector<ModulationModel::Incoming>
+ModulationModel::mappings_to(const engine::ModulationDestination& destination) const
+{
+    std::vector<Incoming> all;
+    for (const engine::ModulationAmount& amount : session_.project().amounts()) {
+        if (amount.destination == destination) {
+            all.push_back({.id = amount.id,
+                           .kind = kind_of(amount.source),
+                           .tag = tag_of(amount.source),
+                           .name = name_of(amount.source),
+                           .mode = amount.mode,
+                           .strength = amount.strength,
+                           .inverted = amount.mode == engine::ModulationMode::range
+                                           ? amount.maximum < amount.minimum
+                                           : amount.mode == engine::ModulationMode::offset
+                                                 && amount.strength < 0.0});
+        }
+    }
+    return all;
+}
+
+std::string ModulationModel::invert(engine::AmountId id)
+{
+    const engine::ModulationAmount* const amount = find(id);
+    if (amount == nullptr) {
+        return amount_gone;
+    }
+    if (amount->mode == engine::ModulationMode::octaves) {
+        return "With 1 V/oct a volt is always an octave up.";
+    }
+    const engine::ModulationAmount now = *amount;
+    return edit("Invert Mapping", [&]() -> std::string {
+        if (now.mode == engine::ModulationMode::range) {
+            session_.project().set_amount_range(id, now.maximum, now.minimum);
+        } else {
+            session_.project().set_amount_strength(id, -now.strength);
+        }
+        return {};
+    });
+}
+
+double ModulationModel::cv_limit() const
+{
+    return session_.project().cv_limit();
+}
+
+std::string ModulationModel::set_cv_limit(double volts)
+{
+    if (volts == cv_limit()) {
+        return {};
+    }
+    return edit("Change Limit of CV", [&]() -> std::string {
+        session_.project().set_cv_limit(volts);
+        return {};
+    });
 }
 
 std::string ModulationModel::set_curve(engine::AmountId amount, double curve, Gesture gesture)

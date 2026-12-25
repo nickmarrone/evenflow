@@ -172,8 +172,8 @@ public:
         fold.setTooltip("Folds or opens this group");
         add.setTitle(kind == Kind::project ? "Add to the Project" : "Add to this track");
         add.setTooltip(kind == Kind::project
-                           ? "Adds a Modulator to the Project, for every track"
-                           : "Adds a Modulator to this track, which goes with it");
+                           ? "Adds a CV module to the Project, for every track"
+                           : "Adds a CV module to this track, which goes with it");
         keep_focus_away(fold);
         keep_focus_away(add);
         addAndMakeVisible(fold);

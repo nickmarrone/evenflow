@@ -276,6 +276,8 @@ public:
         bool unipolar = false;
         bool source_unipolar = false;
         engine::ModulationMode mode = engine::ModulationMode::offset;
+        // What it moves is a pitch or a frequency, which it can move by 1 V/oct (TOOL-45).
+        bool pitched = false;
         // An Offset's: -1 to +1 (MOD-2).
         double strength = 0.0;
         // What other mappings do to that (MOD-7, MOD-6).
@@ -744,6 +746,25 @@ public:
     // it would do nothing: on a Range mapping, and of a Source that goes one way.
     std::string set_unipolar(engine::AmountId amount, bool unipolar);
     std::string remove_amount(engine::AmountId amount);
+    // The mappings on a control, in their order (TOOL-34).
+    struct Incoming {
+        engine::AmountId id{};
+        look::Source kind = look::Source::lfo;
+        std::string tag;
+        std::string name; // of where it comes from
+        engine::ModulationMode mode = engine::ModulationMode::offset;
+        double strength = 0.0; // an Offset's
+        bool inverted = false;
+    };
+    [[nodiscard]] std::vector<Incoming>
+    mappings_to(const engine::ModulationDestination& destination) const;
+    // Turns the voltage over: an Offset's strength, or the two ends of a Range.
+    std::string invert(engine::AmountId amount);
+    // Where all CV of the Project stops, in volts either way (TOOL-42), and what the window
+    // offers for it.
+    static constexpr std::array cv_limits{5.0, 10.0, 12.0, 15.0, 24.0, 50.0, 100.0};
+    [[nodiscard]] double cv_limit() const;
+    std::string set_cv_limit(double volts);
     static constexpr std::chrono::milliseconds drag_interval{50};
 
     // The controls (UI-21). A strength control's value is in percent, -100 to
