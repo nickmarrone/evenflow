@@ -286,7 +286,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | CV-39 | Not built yet: #542 |
 | SYNC-17 | Not built yet: #543 |
 | SYNC-18 | Not built yet: #543 |
-| PERF-20 | Not built yet: #537 |
+| PERF-20 | The benchmark `cv-modules` |
 
 ## Acceptance
 

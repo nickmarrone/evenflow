@@ -71,6 +71,8 @@ Result sound_in_memory(const Options& options, JobProgress& progress);
 Result found_transients(const Options& options, JobProgress& progress);
 // 64 tracks in Slices beside the same in Smooth (PERF-18).
 Result slices(const Options& options, JobProgress& progress);
+// 64 CV modules of four channels, beside the same without them (PERF-20).
+Result cv_modules(const Options& options, JobProgress& progress);
 
 // A parametric EQ with all eight bands at work, and a compressor that is never at rest.
 engine::EffectDevice working_eq();

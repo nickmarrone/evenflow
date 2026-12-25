@@ -1,8 +1,9 @@
-# The benchmarks for the performance targets (PERF-1 to PERF-19). Run them on
+# The benchmarks for the performance targets (PERF-1 to PERF-20). Run them on
 # demand, from a Release build on an otherwise idle machine; CTest only checks
 # that they run, with short versions that measure nothing.
 find_package(Threads REQUIRED)
 add_executable(evenflow_benchmarks
+    cv_modules.cpp
     disk_files.cpp
     effects.cpp
     job_progress.cpp
