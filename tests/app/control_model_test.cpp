@@ -47,6 +47,20 @@ TEST_CASE("A ratio is shown and typed with its :1 unit close", "[app][UI-21][CMP
     CHECK(ratio.value() == Catch::Approx(8.0));
 }
 
+TEST_CASE("A time may be typed in samples", "[app][UI-21][HWD-8]")
+{
+    ControlSpec spec{.min = -20.0, .max = 100.0, .unit = "ms", .decimals = 1};
+    CHECK_FALSE(ControlModel(spec).set_text("96 samples"));
+    spec.per_sample = 1000.0 / 48'000.0;
+    ControlModel time(spec);
+    REQUIRE(time.set_text("96 samples"));
+    CHECK(time.value() == Catch::Approx(2.0));
+    REQUIRE(time.set_text("-48smp"));
+    CHECK(time.value() == Catch::Approx(-1.0));
+    REQUIRE(time.set_text("3"));
+    CHECK(time.value() == Catch::Approx(3.0));
+}
+
 TEST_CASE("A control resets to its default", "[app][UI-21]")
 {
     ControlModel model(frequency());

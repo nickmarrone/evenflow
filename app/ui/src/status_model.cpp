@@ -284,17 +284,24 @@ bool StatusModel::sync_media(const engine::Project& project)
 bool StatusModel::sync_hardware(const engine::Project& project, const HardwareThere& there)
 {
     std::vector<Lasting> wanted;
-    for (const engine::Track& track : project.tracks()) {
+    const auto look_on = [&](const engine::Track& track) {
         engine::for_each_device(track.devices, [&](const engine::Device& device) {
+            const auto* const effect = std::get_if<engine::EffectDevice>(&device);
+            const bool passes = effect != nullptr && !engine::effect_type(effect->effect).instrument;
             if (std::string missing = missing_cables(device, there); !missing.empty()) {
                 missing.front() = static_cast<char>(std::toupper(
                     static_cast<unsigned char>(missing.front())));
                 wanted.push_back({{engine::ProblemKind::missing_hardware,
                                    static_cast<std::uint32_t>(engine::id_of(device)), 0},
-                                  missing + ": the hardware on " + track.name + " is silent"});
+                                  missing + ": the hardware on " + track.name
+                                      + (passes ? " is passed by" : " is silent")});
             }
         });
+    };
+    for (const engine::Track& track : project.tracks()) {
+        look_on(track);
     }
+    look_on(project.main());
     return sync(engine::ProblemKind::missing_hardware, wanted, hardware_seen_);
 }
 

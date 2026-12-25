@@ -223,6 +223,7 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
     } else {
         input_meters_.measure(block.inputs, block.frames);
         answer_due_ = answer_test_.hear(block, played_);
+        const bool clicks = answer_due_ && clicks_;
         if (const auto tested = round_trip_test_.input()) {
             round_trip_test_.hear(block);
             const std::size_t inputs = std::min(heard_inputs_.size(), block.inputs.size());
@@ -238,6 +239,9 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
         } else {
             process_block(block);
         }
+        if (clicks) {
+            click(block);
+        }
     }
     oscillator_link_.process(block, rests || std::exchange(silenced_, false));
     sounds_->write(block.inputs, device_frame_, block.frames, device_lost_some_, device_lost_,
@@ -247,6 +251,21 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
     }
     block_renderer_->work_ahead(graphs_);
     performance_.end_block(begin, block.frames);
+}
+
+void Engine::click(const AudioBlock& block) noexcept EVENFLOW_REALTIME
+{
+    constexpr float level = 0.5F;
+    const std::uint32_t frames = std::min(block.frames, std::max(1U, device_rate_ / 1000));
+    const auto add = [&](std::uint32_t channel) noexcept EVENFLOW_REALTIME {
+        for (std::uint32_t n = 0; channel < block.outputs.size() && n < frames; ++n) {
+            block.outputs[channel][n] += level;
+        }
+    };
+    add(clicks_->left);
+    if (clicks_->right) {
+        add(*clicks_->right);
+    }
 }
 
 const IncomingClock* Engine::follow_clock(const AudioBlock& block,
@@ -1118,12 +1137,25 @@ bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
 
 bool Engine::begin_answer_test(TrackId track, const std::string& input)
 {
+    return begin_test(input, track, std::nullopt);
+}
+
+bool Engine::begin_click_test(const std::string& output, const std::string& input)
+{
+    const auto to = std::ranges::find(hardware_outputs_, output, &HardwareOutput::name);
+    return to != hardware_outputs_.end() && begin_test(input, TrackId{}, *to);
+}
+
+bool Engine::begin_test(const std::string& input, TrackId track,
+                        std::optional<HardwareOutput> clicks)
+{
     const auto from = std::ranges::find(hardware_inputs_, input, &HardwareInput::name);
     if (!prepared() || transport_.state().playing || from == hardware_inputs_.end()
         || answer_test_.state() == AnswerTest::State::running) {
         return false;
     }
     answers_ = track;
+    clicks_ = std::move(clicks);
     return answer_test_.begin(from->left, from->right, static_cast<double>(device_rate_));
 }
 
@@ -1967,6 +1999,12 @@ std::optional<EffectReading> Engine::effect_readings(DeviceId device) noexcept
     return graph != nullptr ? graph->effect_readings(device) : std::nullopt;
 }
 
+GearLevels Engine::gear_levels(DeviceId device) noexcept
+{
+    RenderGraph* const graph = graphs_.seen_playing();
+    return graph != nullptr ? graph->gear_levels(device) : GearLevels{};
+}
+
 std::optional<EffectSound> Engine::effect_sound(DeviceId device, EffectSignal where,
                                                 std::span<float> into) noexcept
 {
@@ -2744,7 +2782,7 @@ void Engine::apply_previews() noexcept EVENFLOW_REALTIME
             track->playing.previews.play(command.pitch, command.velocity, preview_frames_);
         }
     };
-    if (std::exchange(answer_due_, false)) {
+    if (std::exchange(answer_due_, false) && !clicks_) {
         play({.track = answers_, .pitch = 60, .velocity = 100});
     }
     while (const auto command = previews_.try_pop()) {

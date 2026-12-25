@@ -402,9 +402,10 @@ protected:
     }
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
-                    PickName chosen, const TrackItems& tracks = {})
+                    PickName chosen, const TrackItems& tracks = {},
+                    const std::vector<std::string>& taken = {})
     {
-        owner_.show_names(under, names, current, none, std::move(chosen), tracks);
+        owner_.show_names(under, names, current, none, std::move(chosen), tracks, taken);
     }
 
     ChainView& owner_;
@@ -1811,7 +1812,9 @@ private:
 // takes (HWD-8).
 class CableButtons final : public Card {
 public:
-    CableButtons(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    CableButtons(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
+                 bool sends_sound)
+        : Card(owner, target), device_(device), sends_sound_(sends_sound)
     {
         setInterceptsMouseClicks(false, true);
         add_button(port_, "The MIDI port that the notes go to", "MIDI port");
@@ -1837,28 +1840,74 @@ public:
                                          : std::string{};
                        });
         };
+        add_button(output_, "The hardware output that the sound goes to", "Audio out");
+        output_.onClick = [this] {
+            show_names(output_, cables_.outputs, cables_.output, "None",
+                       [chain = &model(), target = target_,
+                        device = cables_.id](const std::optional<std::string>& chosen) {
+                           return chain->set_hardware_output(target, device, chosen);
+                       },
+                       {}, cables_.output_users);
+        };
+        port_.setVisible(!sends_sound_);
+        channel_.setVisible(!sends_sound_);
+        output_.setVisible(sends_sound_);
         add_button(input_, "The hardware input that its sound comes in on", "Audio in");
         input_.onClick = [this] {
             show_names(input_, cables_.inputs, cables_.input, "None",
                        input_chosen(model(), target_, cables_.id));
         };
-        add_button(measure_, "Plays a note and sets Time to how long the gear takes to answer",
+        add_button(measure_,
+                   juce::String("Plays a ") + (sends_sound_ ? "click" : "note")
+                       + " and sets Time to how long the gear takes to answer",
                    "Measure");
         measure_.onClick = [this] { done(model().measure_time(target_, cables_.id)); };
+        out_level_.setTitle("Level out");
+        out_level_.setTooltip("What it sends to the gear, after Send");
+        addChildComponent(out_level_);
+        out_level_.setVisible(sends_sound_);
+        in_level_.setTitle("Level in");
+        in_level_.setTooltip("What the gear sends back, before its gain here");
+        addAndMakeVisible(in_level_);
+        out_level_.on_clear_clip = [this] { out_.reset_clip(); };
+        in_level_.on_clear_clip = [this] { in_.reset_clip(); };
     }
 
     void update(const ChainModel::View& view) override
     {
-        if (!view.hardware) {
+        const auto effect = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
+        const auto& shown = sends_sound_ && effect != view.effects.end() ? effect->hardware
+                                                                         : view.hardware;
+        if (!shown) {
             return;
         }
-        cables_ = *view.hardware;
+        cables_ = *shown;
+        output_.setButtonText(cables_.output ? "Out: " + utf8(*cables_.output)
+                                             : juce::String("No audio out"));
         port_.setButtonText(cables_.midi_port ? utf8(*cables_.midi_port)
                                               : juce::String("No MIDI port"));
         channel_.setButtonText("Ch " + juce::String(cables_.channel));
         input_.setButtonText(input_text(cables_));
         measure_.setButtonText(measure_text(cables_));
         measure_.setEnabled(!cables_.measures);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double seconds = (now - std::exchange(last_reading_, now)) / 1000.0;
+        const engine::GearLevels levels = model().gear_levels(device_);
+        const auto show = [seconds](MeterModel& meter, MeterBar& bar, double level) {
+            meter.update({.peak_left = level, .peak_right = level}, seconds);
+            bar.show(meter.view());
+        };
+        show(out_, out_level_, levels.out);
+        show(in_, in_level_, levels.in);
+        const juce::String trip = cables_.trip_ms
+                                      ? "Round trip " + juce::String(*cables_.trip_ms, 1) + " ms"
+                                      : juce::String();
+        const juce::String shared = utf8(cables_.shared);
+        if (trip != trip_ || shared != shared_) {
+            trip_ = trip;
+            shared_ = shared;
+            repaint();
+        }
     }
     void resized() override
     {
@@ -1869,13 +1918,42 @@ public:
             return taken;
         };
         auto first = row();
+        output_.setBounds(first);
         channel_.setBounds(first.removeFromRight(56));
         first.removeFromRight(4);
         port_.setBounds(first);
         input_.setBounds(row());
         measure_.setBounds(row());
+        const auto meter = [&](MeterBar& bar) {
+            if (bar.isVisible()) {
+                auto line = area.removeFromTop(14);
+                bar.setBounds(line.withTrimmedLeft(level_name_width).reduced(0, 2));
+            }
+        };
+        meter(out_level_);
+        meter(in_level_);
+        trip_area_ = area.removeFromTop(18);
+        shared_area_ = area;
     }
-    void paint(juce::Graphics&) override {}
+    void paint(juce::Graphics& g) override
+    {
+        g.setFont(parts::font());
+        g.setColour(parts::to_juce(look::ink));
+        for (const MeterBar* const bar : {&out_level_, &in_level_}) {
+            if (bar->isVisible()) {
+                g.drawText(bar == &out_level_ ? "Out" : "In",
+                           juce::Rectangle<int>(0, bar->getY() - 2, level_name_width, 14),
+                           juce::Justification::centredLeft);
+            }
+        }
+        g.drawText(trip_, trip_area_, juce::Justification::centredLeft);
+        g.drawFittedText(shared_, shared_area_, juce::Justification::topLeft, 3, 1.0F);
+    }
+    std::vector<PaintedPart> painted_parts() const override
+    {
+        return {{.role = "text", .name = "Round trip", .value = trip_, .bounds = trip_area_},
+                {.role = "text", .name = "Shared", .value = shared_, .bounds = shared_area_}};
+    }
 
     static juce::String input_text(const ChainModel::HardwareView& cables)
     {
@@ -1898,7 +1976,21 @@ public:
     }
 
 private:
+    static constexpr int level_name_width = 28;
+
+    engine::DeviceId device_;
+    bool sends_sound_;
     ChainModel::HardwareView cables_;
+    MeterModel out_;
+    MeterModel in_;
+    MeterBar out_level_;
+    MeterBar in_level_;
+    double last_reading_ = 0.0;
+    juce::String trip_;
+    juce::String shared_;
+    juce::Rectangle<int> trip_area_;
+    juce::Rectangle<int> shared_area_;
+    juce::TextButton output_;
     juce::TextButton port_;
     juce::TextButton channel_;
     juce::TextButton input_;
@@ -1909,7 +2001,7 @@ private:
 class DeviceBox final : public Card {
 public:
     // Its place in the chain is not the Instrument's to choose.
-    // `hardware` has a Hardware Instrument's cables.
+    // `hardware` has the cables of a Hardware Device.
     DeviceBox(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
               const ChainModel::EffectView* effect, bool has_sidechain,
               const ChainModel::HardwareView* hardware = nullptr)
@@ -1968,7 +2060,8 @@ public:
         outputs_.onClick = [this] { further_.toggle(); };
 
         if (hardware != nullptr) {
-            cables_ = std::make_unique<CableButtons>(owner, target);
+            cables_ = std::make_unique<CableButtons>(owner, target, device,
+                                                     hardware->sends_sound);
             addAndMakeVisible(*cables_);
         }
         if (has_sidechain) {
@@ -2124,6 +2217,9 @@ public:
             count_ = view.effects.size();
             if (own_) {
                 show_settings(*found);
+            }
+            if (cables_) {
+                cables_->update(view);
             }
         }
         using State = InstrumentStatus::State;
@@ -3286,7 +3382,10 @@ public:
                 }
                 add_card(title, std::make_unique<DeviceBox>(owner, view.target, view.effects[n].id,
                                                            &view.effects[n],
-                                                           view.effects[n].sidechain.shown));
+                                                           view.effects[n].sidechain.shown,
+                                                           view.effects[n].hardware
+                                                               ? &*view.effects[n].hardware
+                                                               : nullptr));
             }
             for (std::size_t n = 0; n < view.cv_devices.size(); ++n) {
                 add<CvLevelBox>(numbered("CV level", n), owner, view.target, view.cv_devices[n]);
@@ -4018,7 +4117,8 @@ void ChainView::show_effects(juce::Component& under)
 
 void ChainView::show_names(juce::Component& under, const std::vector<std::string>& names,
                            const std::optional<std::string>& current, const juce::String& none,
-                           PickName chosen, const TrackItems& tracks)
+                           PickName chosen, const TrackItems& tracks,
+                           const std::vector<std::string>& taken)
 {
     juce::Component::SafePointer<ChainView> self(this);
     const auto pick = [self, chosen](std::optional<std::string> name) {
@@ -4035,8 +4135,10 @@ void ChainView::show_names(juce::Component& under, const std::vector<std::string
     if (names.empty() && tracks.tracks.empty()) {
         menu.addItem("Nothing to choose from", false, false, [] {});
     }
-    for (const std::string& name : names) {
-        menu.addItem(juce::String(name), true, current == name, pick(name));
+    for (std::size_t n = 0; n < names.size(); ++n) {
+        const bool used = n < taken.size() && !taken[n].empty();
+        menu.addItem(utf8(names[n]) + (used ? " (" + utf8(taken[n]) + ")" : juce::String()),
+                     !used, current == names[n], pick(names[n]));
     }
     if (!tracks.tracks.empty()) {
         menu.addSectionHeader("Tracks");

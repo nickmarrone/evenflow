@@ -324,13 +324,19 @@ struct PluginDevice {
 struct HardwareCables {
     std::optional<std::string> midi_port{};
     std::uint8_t channel = 1; // to 16
+    // Where an effect sends its sound (HWD-4).
+    std::optional<std::string> output{};
     std::optional<std::string> input{};
 
     template <typename Self, typename Settings>
-    static void describe(Self& cables, Settings& settings)
+    static void describe(Self& cables, Settings& settings, bool instrument)
     {
-        settings.table("midi_port", cables.midi_port);
-        settings.whole("channel", cables.channel, 1, 16);
+        if (instrument) {
+            settings.table("midi_port", cables.midi_port);
+            settings.whole("channel", cables.channel, 1, 16);
+        } else {
+            settings.table("output", cables.output);
+        }
         settings.table("input", cables.input);
     }
     friend bool operator==(const HardwareCables&, const HardwareCables&) = default;
@@ -382,7 +388,8 @@ struct EffectDevice {
             settings.sidechain("sidechain", device.sidechain);
         }
         if (effect_type(device.effect).hardware) {
-            HardwareCables::describe(device.cables, settings);
+            HardwareCables::describe(device.cables, settings,
+                                     effect_type(device.effect).instrument);
         }
         settings.flag("in_b", device.in_b, false);
     }

@@ -290,6 +290,7 @@ public:
     // thread. It follows the time signature of the Project last handed over
     // by update() (TR-5).
     [[nodiscard]] Metronome& metronome() noexcept { return metronome_; }
+    [[nodiscard]] const Metronome& metronome() const noexcept { return metronome_; }
 
     // ---- UI thread ----------------------------------------------------------
 
@@ -377,6 +378,8 @@ public:
     // it. False, doing nothing, while the transport plays or a test runs, and without such an
     // input.
     bool begin_answer_test(TrackId track, const std::string& input);
+    // The same with a click on a hardware output, by name, for a Hardware Effect.
+    bool begin_click_test(const std::string& output, const std::string& input);
     [[nodiscard]] AnswerTest& answer_test() noexcept { return answer_test_; }
 
     // Takes these CV outputs, by name, from the graph for the tuner, and hears the input
@@ -853,6 +856,8 @@ public:
     // last call (CMP-7): the input peak and the largest reduction since the
     // previous read, in dB. None if no graph plays or it has no reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    // How loud a Hardware Device sent and was answered since the last call. UI thread.
+    [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // The latest `into.size()` frames (at most a few thousand) of what goes into or
     // comes out of a parametric EQ, for its panel's spectrum (PEQ-7): the middle of
     // the two sides, oldest first. None if no graph plays or the device keeps none.
@@ -1127,7 +1132,11 @@ private:
     InputMeters input_meters_;
     RoundTripTest round_trip_test_;
     AnswerTest answer_test_;
+    bool begin_test(const std::string& input, TrackId track, std::optional<HardwareOutput> clicks);
+    // Audio thread: a short one, on the output that is tested.
+    void click(const AudioBlock& block) noexcept EVENFLOW_REALTIME;
     TrackId answers_{};       // written while that does not run
+    std::optional<HardwareOutput> clicks_; // instead of a note: the same
     bool answer_due_ = false; // in this block: the audio thread's
     OscillatorLink oscillator_link_;
     std::vector<const float*> heard_inputs_; // while that runs

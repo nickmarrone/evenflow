@@ -275,6 +275,35 @@ public:
         bool late = false;      // by an audio block, as it closes a loop (SIDE-5)
     };
 
+    // How a Hardware Device, or the pitch and gate device's audio input, is joined to the gear
+    // (HWD-1, HWD-2).
+    struct HardwareView {
+        engine::DeviceId id{};
+        // Whether it sends to a MIDI port: which, and whether that is there.
+        bool sends_midi = false;
+        std::optional<std::string> midi_port{};
+        int channel = 1;
+        // Whether it sends its sound to a hardware output: which one.
+        bool sends_sound = false;
+        std::optional<std::string> output{};
+        std::optional<std::string> input{};
+        std::string missing{}; // what is not there (HWD-11); empty if all is
+        std::string shared{};  // which of them something else uses too; empty if none
+        // How long the way out and in again takes, without the gear (LAT-6); none without an
+        // input that is there.
+        std::optional<double> trip_ms{};
+        // The Outboard whose time counts, and not the Device's own (HWD-10).
+        std::optional<std::string> outboard{};
+        // Its Gain and its Time, by number.
+        std::vector<EffectSettingView> settings{};
+        bool measures = false; // now
+        // What there is to choose from.
+        std::vector<std::string> midi_ports{};
+        std::vector<std::string> inputs{};
+        std::vector<std::string> outputs{};
+        std::vector<std::string> output_users{}; // of each: empty for one that is free (HWD-5)
+    };
+
     // An audio effect on the track: a plugin, or one that comes with Evenflow.
     struct EffectView {
         engine::DeviceId id{};
@@ -297,26 +326,7 @@ public:
         std::vector<engine::LayerId> layers = {};
         // In its state B, not A (DEV-1).
         bool in_b = false;
-    };
-
-    // How a Hardware Device, or the pitch and gate device's audio input, is joined to the gear
-    // (HWD-1, HWD-2).
-    struct HardwareView {
-        engine::DeviceId id{};
-        // Whether it sends to a MIDI port: which, and whether that is there.
-        bool sends_midi = false;
-        std::optional<std::string> midi_port{};
-        int channel = 1;
-        std::optional<std::string> input{};
-        std::string missing{}; // what is not there (HWD-11); empty if all is
-        // The Outboard whose time counts, and not the Device's own (HWD-10).
-        std::optional<std::string> outboard{};
-        // Its Gain and its Time, by number.
-        std::vector<EffectSettingView> settings{};
-        bool measures = false; // now
-        // What there is to choose from.
-        std::vector<std::string> midi_ports{};
-        std::vector<std::string> inputs{};
+        std::optional<HardwareView> hardware = std::nullopt; // of a Hardware Effect
     };
 
     // One Layer of the Stack shown, with its strip (STK-10).
@@ -458,7 +468,7 @@ public:
     // Takes its Instrument away.
     std::string remove_instrument(const Target& target);
 
-    // ---- Hardware Instrument (HWD-1..HWD-12) --------------------------------
+    // ---- Hardware Devices (HWD-1..HWD-12) -- --------------------------------
 
     // Puts one in the Instrument position, to the first MIDI port there is and from no input.
     std::string choose_hardware_instrument(const Target& target);
@@ -469,7 +479,13 @@ public:
     // The input its sound comes back on, or none; that of the pitch and gate device too.
     std::string set_hardware_input(const Target& target, engine::DeviceId device,
                                    const std::optional<std::string>& input);
-    // Plays one note and listens to how long the gear takes to answer (HWD-8), which becomes its
+    // The hardware output that a Hardware Effect sends to, or none; not one that something else
+    // uses (HWD-5).
+    std::string set_hardware_output(const Target& target, engine::DeviceId device,
+                                    const std::optional<std::string>& output);
+    // How loud it sent and the gear answered since the last call (UI-151).
+    [[nodiscard]] engine::GearLevels gear_levels(engine::DeviceId device);
+    // Plays one note, or a click, and listens to how long the gear takes to answer (HWD-8), which becomes its
     // Time, as one step; or a message why not.
     std::string measure_time(const Target& target, engine::DeviceId device);
     // To be called now and then: what to tell once that is done, or nothing.

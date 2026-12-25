@@ -24,6 +24,15 @@ struct HardwareInstrumentSetting {
     static constexpr std::size_t count = 2;
 };
 
+// The settings of a Hardware Effect (HWD-4).
+struct HardwareEffectSetting {
+    static constexpr std::size_t send = 0; // in decibels, as is the next
+    static constexpr std::size_t back = 1;
+    static constexpr std::size_t mix = 2;  // in percent
+    static constexpr std::size_t time = 3; // in milliseconds, as of an Instrument
+    static constexpr std::size_t count = 4;
+};
+
 // The utility's settings (UTL-1..4), which are in the order they work in.
 struct UtilitySetting {
     static constexpr std::size_t sides = 0;

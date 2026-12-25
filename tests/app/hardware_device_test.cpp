@@ -41,7 +41,10 @@ struct Gear final : engine::AudioCallback {
             held += event.message.is_note_on() ? 1 : event.message.is_note_off() ? -1 : 0;
         }
         for (std::uint32_t n = 0; n < block.frames; ++n) {
-            line.push_back(held > 0 && answers ? 0.5F : 0.0F);
+            line.push_back(!answers  ? 0.0F
+                           : delays  ? block.outputs[3][n]
+                           : held > 0 ? 0.5F
+                                      : 0.0F);
             block.outputs[3][n] = line.size() > 480 ? line[line.size() - 481] : 0.0F;
         }
     }
@@ -50,6 +53,7 @@ struct Gear final : engine::AudioCallback {
     std::vector<float> line;
     int held = 0;
     bool answers = true;
+    bool delays = false; // what it gets on that channel, instead
 };
 
 struct Rig {
@@ -63,7 +67,11 @@ struct Rig {
     ~Rig() { device.stop(); }
     void join(bool there)
     {
-        plays.set_outputs({}, {{"Gate", 2, 10.0}}, {});
+        std::vector<engine::HardwareOutput> outputs{{.name = "Main pair", .left = 0, .right = 1}};
+        if (there) {
+            outputs.push_back({.name = "To gear", .left = 3, .right = {}});
+        }
+        plays.set_outputs({}, {{"Gate", 2, 10.0}}, std::move(outputs));
         plays.set_midi_outputs(
             {{.name = there ? "Synth" : "Another", .sync = false, .offset_ms = 0.0}});
         std::vector<engine::HardwareInput> inputs{
@@ -118,6 +126,8 @@ TEST_CASE("A Hardware Instrument is chosen and joined to the gear", "[app][HWD-1
     // Its Time is a latency that the engine has at once.
     REQUIRE(rig.chain.set_effect_setting(rig.target(), id, Setting::time, 10.0).empty());
     CHECK(rig.plays.compensated_latency() == 128 + 480);
+    CHECK_THAT(rig.hardware().settings[Setting::time].control.per_sample,
+               WithinAbs(1000.0 / 48'000.0, 1e-12));
     REQUIRE(rig.chain.switch_state(rig.target(), id).empty());
     CHECK(rig.chain.view().instrument_in_b);
     REQUIRE(rig.chain.set_device_enabled(rig.target(), id, false).empty());
@@ -145,7 +155,8 @@ TEST_CASE("The pitch and gate device takes an audio input", "[app][HWD-2]")
     CHECK(rig.plays.compensated_latency() == 128 + 48);
 }
 
-TEST_CASE("Measure sets Time to what the gear takes, as one step", "[app][HWD-8][PRJ-30]")
+TEST_CASE("Measure sets Time to what the gear takes, as one step",
+          "[app][HWD-8][HWD-10][PRJ-30]")
 {
     Rig rig;
     REQUIRE(rig.chain.choose_hardware_instrument(rig.target()).empty());
@@ -208,4 +219,79 @@ TEST_CASE("What a Hardware Device misses is told on its card and in the list, un
     rig.join(false);
     CHECK(sync());
     CHECK(status.entries().size() == 1);
+}
+
+TEST_CASE("A Hardware Effect is joined to an output that nothing else uses",
+          "[app][HWD-4][HWD-5][HWD-12][UI-151]")
+{
+    Rig rig;
+    rig.session.grid().select_track(rig.session.grid().add_audio_track());
+    const auto effect = [&rig](std::size_t n = 0) { return rig.chain.view().effects.at(n); };
+    REQUIRE(rig.chain.add_effect(rig.target(), engine::EffectKind::hardware_effect).empty());
+    const engine::DeviceId id = effect().id;
+    CHECK_FALSE(rig.chain.view().hardware); // it is no Instrument
+    REQUIRE(effect().hardware);
+    CHECK(effect().hardware->sends_sound);
+    CHECK_FALSE(effect().hardware->sends_midi);
+    CHECK(effect().hardware->outputs == std::vector<std::string>{"Main pair", "To gear"});
+    CHECK(effect().hardware->output_users == std::vector<std::string>{"Main", ""});
+    CHECK_FALSE(rig.chain.set_hardware_output(rig.target(), id, "Main pair").empty());
+    CHECK_FALSE(rig.chain.set_hardware_output(rig.target(), id, "Gate").empty()); // a CV output
+    REQUIRE(rig.chain.set_hardware_output(rig.target(), id, "To gear").empty());
+    REQUIRE(rig.chain.set_hardware_input(rig.target(), id, "Synth in").empty());
+    CHECK(effect().hardware->output == "To gear");
+    REQUIRE(effect().hardware->trip_ms);
+    CHECK_THAT(*effect().hardware->trip_ms, WithinAbs(128.0 / 48.0, 1e-9));
+    CHECK(effect().hardware->shared.empty());
+    CHECK(rig.plays.compensated_latency() == 128);
+
+    // A copy uses the same, and both say so.
+    rig.chain.select_device(id, false);
+    REQUIRE(rig.chain.duplicate_selected(rig.target()).empty());
+    CHECK(effect(1).hardware->output == "To gear");
+    CHECK(effect(1).hardware->shared.find("To gear is also used by Hardware Effect on")
+          != std::string::npos);
+    CHECK_FALSE(effect(0).hardware->shared.empty());
+    REQUIRE(rig.chain.remove_effect(rig.target(), effect(1).id).empty());
+
+    // A track that goes to it, and the metronome.
+    engine::Project project = rig.session.project();
+    const auto users = [&] { return output_users(project, rig.plays, id); };
+    CHECK(users() == std::vector<std::string>{"Main", ""});
+    rig.plays.metronome().set_output(3);
+    CHECK(users() == std::vector<std::string>{"Main", "Metronome"});
+    rig.plays.metronome().set_output(-1);
+    const engine::TrackId track = project.add_audio_track("Guitar");
+    project.set_track_output(track, engine::AudioOutput::to_hardware("To gear"));
+    CHECK(users() == std::vector<std::string>{"Main", "Guitar"});
+}
+
+TEST_CASE("Measure sends a click through a Hardware Effect, on Main too", "[app][HWD-8]")
+{
+    Rig rig;
+    rig.gear.delays = true;
+    rig.session.grid().select_main();
+    REQUIRE(rig.chain.add_effect(rig.target(), engine::EffectKind::hardware_effect).empty());
+    const auto effect = [&rig] { return rig.chain.view().effects.at(0); };
+    const engine::DeviceId id = effect().id;
+    CHECK_FALSE(rig.chain.measure_time(rig.target(), id).empty()); // it sends nowhere
+    REQUIRE(rig.chain.set_hardware_output(rig.target(), id, "To gear").empty());
+    REQUIRE(rig.chain.set_hardware_input(rig.target(), id, "Synth in").empty());
+    rig.device.step(640);
+    (void)rig.chain.gear_levels(id);
+    REQUIRE(rig.chain.measure_time(rig.target(), id).empty());
+    rig.device.step(72'000);
+    CHECK(rig.chain.poll_measured() == "The gear takes 10.0 ms.");
+    CHECK_THAT(effect().settings[engine::HardwareEffectSetting::time].value,
+               WithinAbs(10.0, 1e-6));
+    CHECK(rig.chain.gear_levels(id).in > 0.1); // the click came in
+
+    // Its output goes: the card and the list say so, and it is on Main.
+    rig.join(false);
+    CHECK(effect().hardware->missing.starts_with("output \"To gear\" is missing"));
+    CHECK(effect().status.state == InstrumentStatus::State::not_found);
+    StatusModel status;
+    CHECK(status.sync_hardware(rig.session.project(), hardware_there(rig.plays)));
+    REQUIRE(status.entries().size() == 1);
+    CHECK(status.entries().front().message.ends_with("is passed by"));
 }

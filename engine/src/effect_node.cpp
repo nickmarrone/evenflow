@@ -16,6 +16,13 @@ namespace {
 // switched off or on (FX-6).
 constexpr double ringing_fade_seconds = 0.01;
 
+void raise(std::atomic<double>& held, double value) noexcept EVENFLOW_REALTIME
+{
+    if (value > held.load(std::memory_order_relaxed)) {
+        held.store(value, std::memory_order_relaxed);
+    }
+}
+
 } // namespace
 
 EffectNode::EffectNode(const EffectDevice& device, double device_rate,
@@ -37,6 +44,13 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
     }
     playing.effect = make_built_in_effect(
         device.effect, device_rate, static_cast<std::uint64_t>(device.id), device.values);
+    if (type->hardware) {
+        gear = std::make_unique<PublishedGearLevels>();
+    }
+    if (type->hardware && !type->instrument && link.input && link.output) {
+        send = std::make_unique<HardwareSend>();
+        send->to = *link.output;
+    }
     latency_ = type->hardware ? link.latency : playing.effect->latency();
     bypass.prepare(latency_);
     if (playing.effect->reading()) {
@@ -74,6 +88,10 @@ void EffectNode::reserve_block(std::size_t frames)
         dry_left.assign(frames, 0.0);
         dry_right.assign(frames, 0.0);
         open.assign(frames, 0.0);
+    }
+    if (send && send->left.size() < frames) {
+        send->left.assign(frames, 0.0);
+        send->right.assign(frames, 0.0);
     }
     if (side && side->left.size() < frames) {
         side->left.assign(frames, 0.0);
@@ -205,9 +223,20 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
     if (frames == 0) {
         return;
     }
-    playing.effect->hear_hardware(inputs, hardware_input);
+    double came_in = 0.0;
+    if (type->hardware) {
+        // One that fades out, since its output went, sends into nothing.
+        playing.effect->hear_hardware(
+            {.inputs = &inputs,
+             .from = &hardware_input,
+             .send_left = send ? send->left.data() : open.data(),
+             .send_right = send ? send->right.data() : open.data(),
+             .dry_left = dry_left.data(),
+             .dry_right = dry_right.data(),
+             .came_in = &came_in});
+    }
     GainRamp& on = playing.on;
-    on.set_target(enabled ? 1.0 : 0.0, switching_frames(fade_frames));
+    on.set_target(is_on() ? 1.0 : 0.0, switching_frames(fade_frames));
     const bool has_latency = !bypass.passes_through();
     if (rests()) {
         // Off, but it still delays its input by its latency (TRK-3, FX-7).
@@ -238,7 +267,7 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
         return;
     }
     const bool fading = !on.settled();
-    if (has_latency || fading) {
+    if (has_latency || fading || type->hardware) {
         std::copy_n(left, frames, dry_left.data());
         std::copy_n(right, frames, dry_right.data());
         if (has_latency) {
@@ -246,12 +275,27 @@ void EffectNode::process(const DestinationValues& destinations, const Modulation
         }
     }
     run(time, left, right, frames);
+    if (send) {
+        send->sounds = !playing.broken;
+    }
+    if (gear) {
+        raise(gear->in, came_in);
+    }
     publish_reading();
     if (fading) {
         for (std::size_t n = 0; n < frames; ++n) {
             const double share = on.next();
+            if (send) {
+                send->left[n] *= share;
+                send->right[n] *= share;
+            }
             left[n] = dry_left[n] + share * (left[n] - dry_left[n]);
             right[n] = dry_right[n] + share * (right[n] - dry_right[n]);
+        }
+    }
+    if (send && send->sounds) {
+        for (std::size_t n = 0; n < frames; ++n) {
+            raise(gear->out, std::max(std::abs(send->left[n]), std::abs(send->right[n])));
         }
     }
     // Otherwise the pass-through was fed above, ready for when it is switched off.
@@ -267,7 +311,7 @@ void EffectNode::skip(const DestinationValues& destinations, const ModulationTim
     if (frames == 0) {
         return;
     }
-    playing.on.set_target(enabled ? 1.0 : 0.0, switching_frames(fade_frames));
+    playing.on.set_target(is_on() ? 1.0 : 0.0, switching_frames(fade_frames));
     const bool has_latency = !bypass.passes_through();
     if (rests()) {
         if (has_latency) {

@@ -36,6 +36,16 @@ namespace evenflow::engine {
 struct HardwareLink {
     std::optional<InputChannels> input{};
     std::size_t latency = 0; // in frames
+    // Where a Hardware Effect sends (HWD-4), if the device has that.
+    std::optional<InputChannels> output{};
+};
+
+// What a Hardware Effect sends in a block.
+struct HardwareSend {
+    InputChannels to{};
+    std::vector<double> left{};
+    std::vector<double> right{};
+    bool sounds = false; // or it holds nothing
 };
 
 struct EffectNode {
@@ -80,6 +90,15 @@ struct EffectNode {
     std::unique_ptr<SideInput> side;
     bool has_source = false;
     std::optional<InputChannels> hardware_input;
+    // Of a Hardware Effect that has both an output and an input there. Without them it is as if
+    // it were off (HWD-11).
+    std::unique_ptr<HardwareSend> send;
+    // Of hardware: the loudest since the last read, for its card.
+    struct PublishedGearLevels {
+        std::atomic<double> out{0.0};
+        std::atomic<double> in{0.0};
+    };
+    std::unique_ptr<PublishedGearLevels> gear;
     // It takes the Instrument position (HWD-1).
     [[nodiscard]] bool is_instrument() const noexcept EVENFLOW_REALTIME
     {
@@ -102,6 +121,14 @@ struct EffectNode {
     [[nodiscard]] std::optional<EffectReading> take_reading() noexcept
     {
         return readings_ ? std::optional(readings_->read()) : std::nullopt;
+    }
+    // The levels of a Hardware Device (UI-151) since the last call.
+    [[nodiscard]] GearLevels take_gear_levels() noexcept
+    {
+        return gear == nullptr
+                   ? GearLevels{}
+                   : GearLevels{.out = gear->out.exchange(0.0, std::memory_order_relaxed),
+                                .in = gear->in.exchange(0.0, std::memory_order_relaxed)};
     }
     // The latest frames that went into it or came out of it, for its panel's
     // spectrum (PEQ-7), if it keeps them.
@@ -157,6 +184,10 @@ private:
             reading && readings_) {
             readings_->publish(reading->input_db, reading->reduction_db);
         }
+    }
+    [[nodiscard]] bool is_on() const noexcept EVENFLOW_REALTIME
+    {
+        return enabled && (type->instrument || !type->hardware || send != nullptr);
     }
     // Whether it is switched off, no longer fading, and (if it rings out) has
     // nothing left in it.

@@ -48,7 +48,7 @@ add_library(evenflow_engine
     src/divider.cpp
     src/gate_sequencer.cpp
     src/hardware_cv_in.cpp
-    src/hardware_instrument.cpp
+    src/hardware_devices.cpp
     src/hardware_notes.cpp
     src/hold.cpp
     src/keyframes.cpp

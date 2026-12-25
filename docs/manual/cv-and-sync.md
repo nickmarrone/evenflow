@@ -156,6 +156,8 @@ A Hardware Instrument plays a synthesizer from a MIDI Track and brings its sound
 4. Click **No audio in** and choose the input that it is cabled to.
 5. While the transport is stopped, click **Measure time**. Evenflow plays one note and sets **Time** to how long the synthesizer took to answer. Use a sound that starts at once.
 
+You can also type **Time** yourself, in milliseconds or as `96 samples`.
+
 What clips play is now in time with every other track. What you play live is sent at once.
 
 For a voice of a modular, pick **Pitch and gate device (CV)** instead, and choose its input with **Audio in** on the card. **Measure time** works there too.

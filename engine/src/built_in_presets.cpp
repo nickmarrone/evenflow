@@ -242,6 +242,7 @@ std::span<const BuiltInPreset> built_in_presets(EffectKind effect) noexcept
 {
     switch (effect) {
     case EffectKind::hardware_instrument:
+    case EffectKind::hardware_effect:
         return {}; // what suits it is up to the gear
     case EffectKind::utility:
         return utility_presets;

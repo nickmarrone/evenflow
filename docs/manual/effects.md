@@ -1,12 +1,26 @@
 # Effects
 
-Evenflow has seven effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
+Evenflow has eight effects of its own. Click a track's name, then **+ Device** in its chain, and choose one from the top of the menu. They work on every kind of track, on Main, and in [Stacks](stacks.md).
 
-Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead*. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
+Every control can be [modulated](modulation.md), but for the compressor's *Look Ahead* and the *Time* of hardware. Double-click a control for its default. All of them have [presets](plugins.md#presets), among them some that come with Evenflow.
 
 **Mix** blends the effect with the sound as it came in. A delay or reverb on a Return starts at 100 %, since the track itself is heard beside it, and at 30 % anywhere else. When you switch off a delay or a reverb, it rings out. A delay whose **Feedback** is very high dies away within a few seconds once it is off, and has its **Feedback** back when you switch it on again.
 
 To end a delay or a tail at once, right-click the name of its track in the Grid, or **Main** there, and choose **Clear sound**. It empties the effects and plugins of that track alone, and its clip plays on. For one Device alone, use **Clear** in the tab **Devices** of [Perform](getting-started.md#perform-and-build). If **Freeze** is on, it stays on. To silence everything, use [Stop all sound](grid.md#stop-all-sound).
+
+## Hardware Effect
+
+Sends the sound to gear outside the computer, such as a pedal or a compressor, and brings back what it makes of it. It can stand on any track, Group, Return, on Main and in Layers.
+
+1. Measure the round trip of your interface once: **Settings... > Audio > Measure round trip...**.
+2. In the chain, click **+ Device** and pick **Hardware Effect**.
+3. Click **No audio out** and choose the output that goes to the gear. Outputs that something else uses are listed with its name and cannot be chosen, since the gear would hear both.
+4. Click **No audio in** and choose the input that it comes back on.
+5. While the transport is stopped, click **Measure time**. Evenflow sends one click, which you may hear, and sets **Time** to how long the gear took. Most analogue gear takes next to nothing; digital gear takes a few milliseconds.
+
+**Send** and **Return** are the levels to the gear and back, and the two meters show them. **Mix** blends the sound with what went in, which is delayed so that both are in time.
+
+Switched off, or while an output or input is missing, it passes the sound by and sends nothing. The delay stays, so nothing jumps. If you copy it, both use the same cables, and the card says so: choose others for one of them.
 
 ## Utility
 

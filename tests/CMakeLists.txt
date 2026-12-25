@@ -130,6 +130,7 @@ add_executable(evenflow_tests
     engine/clock_output_test.cpp
     engine/cv_clock_test.cpp
     engine/outboard_test.cpp
+    engine/hardware_effect_test.cpp
     engine/hardware_instrument_test.cpp
     engine/cv_level_device_test.cpp
     engine/automation_edit_test.cpp

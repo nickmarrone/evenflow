@@ -33,6 +33,9 @@ struct ControlSpec {
     // How the length of the slider maps to its value, matching the setting's
     // modulation travel.
     Curve curve = Curve::linear;
+    // How much one sample is, of a time that may be typed as so many too, such as "96 samples";
+    // 0 for none.
+    double per_sample = 0.0;
 };
 
 // The behaviour every continuous control shares (UI-21): a value within a

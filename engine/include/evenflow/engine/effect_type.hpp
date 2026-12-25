@@ -26,7 +26,8 @@ enum class EffectKind : std::uint8_t {
     filter,
     compressor,
     reverb,
-    hardware_instrument
+    hardware_instrument,
+    hardware_effect
 };
 
 // One value of a list: how the document writes it, and how the panel shows it.

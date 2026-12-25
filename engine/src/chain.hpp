@@ -148,6 +148,9 @@ public:
     // The last one added is a Hardware Instrument whose notes are heard (HWD-1): what it
     // sends is for hardware_sends().
     void send_notes();
+    // Calls `visit` with each Hardware Effect in it, or in its Layers, that sends (HWD-4).
+    template <typename Visit>
+    void for_each_send(const Visit& visit);
     // Calls `visit` with each of those in it, or in its Layers, and with what it sends.
     template <typename Visit>
     void for_each_hardware(const Visit& visit);
@@ -502,6 +505,21 @@ struct LayerNode {
     LevelMeter meter;
     PublishedLevel level;
 };
+
+template <typename Visit>
+void Chain::for_each_send(const Visit& visit)
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry);
+            effect != nullptr && effect->send != nullptr) {
+            visit(*effect);
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.for_each_send(visit);
+            }
+        }
+    }
+}
 
 template <typename Visit>
 void Chain::for_each_hardware(const Visit& visit)

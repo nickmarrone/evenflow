@@ -76,6 +76,28 @@ private:
 struct DeviceInputs;
 struct InputChannels;
 
+// What a Hardware Device has to do with the device, over the next block (HWD-1, HWD-4).
+struct HardwareSound {
+    // What came in, and which of it is the gear's, if there is such an input.
+    const DeviceInputs* inputs = nullptr;
+    const std::optional<InputChannels>* from = nullptr;
+    // Where an effect puts what goes to the gear, and what went into it as late as what comes
+    // back: for as many frames as it is to process.
+    double* send_left = nullptr;
+    double* send_right = nullptr;
+    const double* dry_left = nullptr;
+    const double* dry_right = nullptr;
+    // Where it tells how loud the gear's sound came in, before Gain or Return: the largest
+    // sample.
+    double* came_in = nullptr;
+};
+
+// The loudest that went to the gear and that came back from it, linear (UI-151).
+struct GearLevels {
+    double out = 0.0;
+    double in = 0.0;
+};
+
 class BuiltInEffect {
 public:
     BuiltInEffect() = default;
@@ -120,13 +142,8 @@ public:
     // part of it works on (a band of the parametric EQ, PEQ-8), or, with none,
     // all of it again. Each change fades. An effect without parts ignores it.
     virtual void listen(std::optional<std::size_t> /*part*/) noexcept EVENFLOW_REALTIME {}
-    // Audio thread, before the calls above for a block: what came in from the device, and
-    // which of it is the gear's (HWD-1), if there is such an input. Only hardware takes it.
-    virtual void hear_hardware(const DeviceInputs& /*inputs*/,
-                               const std::optional<InputChannels>& /*from*/) noexcept
-        EVENFLOW_REALTIME
-    {
-    }
+    // Audio thread, before the calls above for a block. Only hardware takes it.
+    virtual void hear_hardware(const HardwareSound& /*sound*/) noexcept EVENFLOW_REALTIME {}
     // Audio thread, before process() or skip(): what its sidechain brings over the
     // next block (SIDE-1), in buffers of that many frames; `from_source` is false
     // when it listens to no source, which leaves it listening to its own input. One

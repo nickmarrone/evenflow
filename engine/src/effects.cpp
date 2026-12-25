@@ -595,8 +595,33 @@ constexpr std::array<EffectSetting, HardwareInstrumentSetting::count> hardware_i
      .modulated = false},
 }};
 
+constexpr std::array<EffectSetting, HardwareEffectSetting::count> hardware_effect_settings{{
+    {.key = "send",
+     .name = "Send",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 24.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "return",
+     .name = "Return",
+     .type = EffectSetting::Type::decibels,
+     .min = silence_db,
+     .max = 24.0,
+     .unit = "dB",
+     .decimals = 1},
+    {.key = "mix", .name = "Mix", .max = 100.0, .initial = 100.0, .unit = "%"},
+    {.key = "time",
+     .name = "Time",
+     .min = -20.0,
+     .max = 100.0,
+     .unit = "ms",
+     .decimals = 1,
+     .modulated = false},
+}};
+
 // In the order of EffectKind.
-constexpr std::array<EffectType, 8> types{{
+constexpr std::array<EffectType, 9> types{{
     {.kind = EffectKind::utility,
      .key = "utility",
      .name = "Utility",
@@ -637,6 +662,11 @@ constexpr std::array<EffectType, 8> types{{
      .settings = hardware_instrument_settings,
      .hardware = true,
      .instrument = true},
+    {.kind = EffectKind::hardware_effect,
+     .key = "hardware_effect",
+     .name = "Hardware Effect",
+     .settings = hardware_effect_settings,
+     .hardware = true},
 }};
 
 std::string shown(double value)

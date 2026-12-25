@@ -876,6 +876,34 @@ TEST_CASE("A Hardware Instrument is joined to a port and an input", "[ui][HWD-1]
     app.keep_picture("pitch-gate-audio-in");
 }
 
+TEST_CASE("A Hardware Effect is joined to an output and an input",
+          "[ui][HWD-4][HWD-5][HWD-8][UI-151]")
+{
+    AppWindow app{{.prepare = offer_cv_outputs}};
+    widen(app);
+    app.click({"Grid", "track:Audio 1"});
+    app.click({"Chain", "+ Device"});
+    app.pick({"Hardware Effect"});
+    const auto on_card = [](const std::string& part) {
+        return Path{"Chain", "component:Effect 1", part};
+    };
+    app.wait_value(on_card("Caption"), "Hardware Effect");
+    app.wait_value(on_card("button:Audio out"), "No audio out");
+    pick_for(app, on_card("button:Audio in"), "In 1", "In: In 1");
+    for (const char* const setting : {"Send", "Return"}) {
+        app.set(on_card("slider:" + std::string(setting)), "-6");
+        app.wait_value(on_card("slider:" + std::string(setting)), "-6.0 dB");
+    }
+    app.set(on_card("slider:Mix"), "50");
+    app.wait_for(on_card("Level out"));
+    app.wait_for(on_card("Level in"));
+    app.click(on_card("button:Measure"));
+    app.wait_until({"Chain", "Message"}, "says what is needed first", [](const Part& part) {
+        return part.value.find("Choose where it sends to") != std::string::npos;
+    });
+    app.keep_picture("hardware-effect");
+}
+
 TEST_CASE("The pitch and gate device has voices, outputs and settings",
           "[ui][CV-10][CV-11][CV-12][CV-13][CV-14][CV-15][UI-21]")
 {

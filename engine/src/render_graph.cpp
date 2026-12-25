@@ -52,6 +52,12 @@ std::optional<EffectReading> RenderGraph::effect_readings(DeviceId device) noexc
     return node != nullptr ? node->take_reading() : std::nullopt;
 }
 
+GearLevels RenderGraph::gear_levels(DeviceId device) noexcept
+{
+    EffectNode* const node = effect_node(device);
+    return node != nullptr ? node->take_gear_levels() : GearLevels{};
+}
+
 std::optional<EffectSound> RenderGraph::effect_sound(DeviceId device, EffectSignal where,
                                                      std::span<float> into) noexcept
 {
@@ -2647,8 +2653,16 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
     // an Outboard that has its output is that one's (HWD-10).
     const auto hardware_link = [&](const EffectDevice& device, const Device& sends) {
         HardwareLink link;
-        if (!effect_type(device.effect).hardware || !device.cables.input) {
+        const EffectType& type = effect_type(device.effect);
+        // An effect is nowhere without both.
+        if (!type.hardware || !device.cables.input
+            || (!type.instrument && !device.cables.output)) {
             return link;
+        }
+        if (const auto output = std::ranges::find(hardware, device.cables.output.value_or(""),
+                                                  &HardwareOutput::name);
+            output != hardware.end()) {
+            link.output = InputChannels{.left = output->left, .right = output->right};
         }
         std::int64_t trip = 0;
         if (const auto input =
@@ -2662,8 +2676,8 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
                 trip = std::max(trip, each.trip_frames);
             }
         }
-        trip += std::llround(device.values[HardwareInstrumentSetting::time] * sample_rate / 1000.0);
-        if (const Outboard* const of = outboard_of(sends, all_outboards, cv_outputs)) {
+        trip += std::llround(device.values[*type.setting("time")] * sample_rate / 1000.0);
+        if (const Outboard* const of = outboard_of(sends, all_outboards, cv_outputs, hardware)) {
             trip = of->trip_frames;
         }
         link.latency = static_cast<std::size_t>(std::max<std::int64_t>(0, trip));
@@ -3184,7 +3198,7 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
             if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
                 into.add(*plugin, resolved(*plugin), project.amounts(), curves, destinations_);
             } else if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
-                into.add(*effect, sample_rate, destinations_);
+                into.add(*effect, sample_rate, destinations_, hardware_link(*effect, *effect));
             } else if (const auto* const stack = std::get_if<StackDevice>(&device)) {
                 StackNode node = stack_node(*stack, sample_rate);
                 for (std::size_t l = 0; l < stack->layers.size(); ++l) {
@@ -3211,6 +3225,13 @@ RenderGraph::RenderGraph(const Project& project, const AudioSelector& select,
         });
     }
     hardware_ways_.resize(hardware_senders_.size());
+    const auto sends = [this](EffectNode& device) {
+        hardware_sends_.push_back(device.send.get());
+    };
+    for (TrackNode& node : tracks_) {
+        node.chain.for_each_send(sends);
+    }
+    main_.chain.for_each_send(sends);
     route_notes(project);
     find_loops();
     leave_early(outboards, midi_ports, click_output);
@@ -3752,7 +3773,7 @@ void RenderGraph::sum_hardware(std::size_t frames) noexcept EVENFLOW_REALTIME
 }
 
 void RenderGraph::add_hardware(std::span<float* const> outputs, std::size_t first,
-                               std::size_t frames) const noexcept EVENFLOW_REALTIME
+                               std::size_t frames) noexcept EVENFLOW_REALTIME
 {
     const auto add = [&](std::uint32_t channel, auto sample) noexcept EVENFLOW_REALTIME {
         if (channel < outputs.size()) {
@@ -3762,18 +3783,27 @@ void RenderGraph::add_hardware(std::span<float* const> outputs, std::size_t firs
             }
         }
     };
-    for (const HardwareNode& output : hardware_) {
-        const double* const left = output.sum_left.data();
-        const double* const right = output.sum_right.data();
-        if (output.right) {
-            add(output.left, [left](std::size_t n) noexcept EVENFLOW_REALTIME { return left[n]; });
-            add(*output.right,
+    const auto add_sides = [&add](std::uint32_t to_left, std::optional<std::uint32_t> to_right,
+                                  const double* left, const double* right) noexcept
+                               EVENFLOW_REALTIME {
+        if (to_right) {
+            add(to_left, [left](std::size_t n) noexcept EVENFLOW_REALTIME { return left[n]; });
+            add(*to_right,
                 [right](std::size_t n) noexcept EVENFLOW_REALTIME { return right[n]; });
         } else {
             // Both sides at -6 dB (TRK-21).
-            add(output.left, [left, right](std::size_t n) noexcept EVENFLOW_REALTIME {
+            add(to_left, [left, right](std::size_t n) noexcept EVENFLOW_REALTIME {
                 return 0.5 * (left[n] + right[n]);
             });
+        }
+    };
+    for (const HardwareNode& output : hardware_) {
+        add_sides(output.left, output.right, output.sum_left.data(), output.sum_right.data());
+    }
+    // What the Hardware Effects sent in this block, which leaves with nothing but itself.
+    for (HardwareSend* const send : hardware_sends_) {
+        if (std::exchange(send->sounds, false)) {
+            add_sides(send->to.left, send->to.right, send->left.data(), send->right.data());
         }
     }
 }

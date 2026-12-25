@@ -837,7 +837,7 @@ public:
     // Audio thread: adds those sums to the device's outputs from frame `first` on,
     // after what is there (TRK-21).
     void add_hardware(std::span<float* const> outputs, std::size_t first,
-                      std::size_t frames) const noexcept EVENFLOW_REALTIME;
+                      std::size_t frames) noexcept EVENFLOW_REALTIME;
     // Audio thread, as add_hardware(): adds what the track sends on, after its strip, or
     // what goes into that.
     void add_track(TrackId track, float* left, float* right, std::size_t frames,
@@ -1109,6 +1109,7 @@ public:
     // What an effect of Evenflow's own published for its panel since the last
     // call, if the graph has it and it has a reading.
     [[nodiscard]] std::optional<EffectReading> effect_readings(DeviceId device) noexcept;
+    [[nodiscard]] GearLevels gear_levels(DeviceId device) noexcept;
     // What the effect with that id lets its panel read of its sound (PEQ-7), as
     // Engine::effect_sound(). UI thread.
     [[nodiscard]] std::optional<EffectSound> effect_sound(DeviceId device, EffectSignal where,
@@ -1465,6 +1466,7 @@ private:
         bool in_time = false; // it has an input, and its notes leave at once
     };
     std::vector<HardwareSender> hardware_senders_;
+    std::vector<HardwareSend*> hardware_sends_; // of its Hardware Effects
     std::vector<HardwareWay> hardware_ways_;
     HardwareNotes hardware_notes_;
     DeviceId listened_{};     // listen_to()

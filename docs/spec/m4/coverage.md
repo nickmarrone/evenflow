@@ -136,15 +136,15 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | HWD-1 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
 | HWD-2 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
 | HWD-3 | `engine/hardware_instrument_test.cpp` |
-| HWD-4 | Not built yet: #505 |
-| HWD-5 | Not built yet: #505 |
-| HWD-6 | Not built yet: #505 |
-| HWD-7 | `engine/hardware_instrument_test.cpp` |
-| HWD-8 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-4 | `engine/hardware_effect_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-5 | `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-6 | `engine/hardware_effect_test.cpp` |
+| HWD-7 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp` |
+| HWD-8 | `app/control_model_test.cpp`, `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
 | HWD-9 | `engine/hardware_instrument_test.cpp` |
-| HWD-10 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
-| HWD-11 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
-| HWD-12 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-10 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-11 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-12 | `engine/hardware_effect_test.cpp`, `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
 | EXP-17 | Not built yet: #506 |
 | EXP-18 | Not built yet: #506 |
 | EXP-19 | Not built yet: #506 |
@@ -202,7 +202,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | UI-148 | `ui/take_rows_test.cpp` |
 | UI-149 | `ui/clip_view_test.cpp` |
 | UI-150 | `app/clip_curves_model_test.cpp`; `ui/note_editor_test.cpp` |
-| UI-151 | `ui/tuner_window_test.cpp`. The cards of the Hardware Devices come with #505 |
+| UI-151 | `ui/tuner_window_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
 | UI-152 | `ui/settings_window_test.cpp` |
 | UI-153 | Not built yet: #511 |
 | UI-154 | Not built yet: #511 |

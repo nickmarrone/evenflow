@@ -123,10 +123,12 @@ private:
         std::optional<engine::TrackId> current;
         PickTrack chosen;
     };
-    // A menu of `names`, "None" first when `none` says so, with `current` ticked.
+    // A menu of `names`, "None" first when `none` says so, with `current` ticked. Of those that
+    // are `taken`, which has who uses each, only the current one can be picked.
     void show_names(juce::Component& under, const std::vector<std::string>& names,
                     const std::optional<std::string>& current, const juce::String& none,
-                    PickName chosen, const TrackItems& tracks = {});
+                    PickName chosen, const TrackItems& tracks = {},
+                    const std::vector<std::string>& taken = {});
 
     ChainModel& model_;
     ModulationModel& modulation_;

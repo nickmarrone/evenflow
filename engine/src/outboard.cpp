@@ -2,6 +2,7 @@
 #include <evenflow/engine/outboard.hpp>
 
 #include <evenflow/engine/cv.hpp>
+#include <evenflow/engine/hardware_outputs.hpp>
 
 #include <algorithm>
 #include <optional>
@@ -12,7 +13,8 @@
 namespace evenflow::engine {
 
 const Outboard* outboard_of(const Device& device, std::span<const Outboard> outboards,
-                            std::span<const CvOutput> cv_outputs) noexcept
+                            std::span<const CvOutput> cv_outputs,
+                            std::span<const HardwareOutput> outputs) noexcept
 {
     const auto* const effect = std::get_if<EffectDevice>(&device);
     const auto* const gates = std::get_if<PitchGateDevice>(&device);
@@ -23,6 +25,15 @@ const Outboard* outboard_of(const Device& device, std::span<const Outboard> outb
                               && std::ranges::count(outboard.outputs, output.channel) > 0;
                    });
         };
+        const auto belongs = [&outboard](std::uint32_t channel) {
+            return std::ranges::count(outboard.outputs, channel) > 0;
+        };
+        if (effect != nullptr && effect->cables.output) {
+            return std::ranges::any_of(outputs, [&](const HardwareOutput& output) {
+                return output.name == *effect->cables.output
+                       && (belongs(output.left) || (output.right && belongs(*output.right)));
+            });
+        }
         return (effect != nullptr && effect->cables.midi_port
                 && std::ranges::count(outboard.midi_outputs, *effect->cables.midi_port) > 0)
                || (gates != nullptr
