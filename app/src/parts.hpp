@@ -37,6 +37,10 @@ void paint_warning(juce::Graphics& g, juce::Rectangle<float> area, engine::Colou
 void paint_menu_arrow(juce::Graphics& g, juce::Point<float> centre, engine::Colour colour);
 void paint_switch(juce::Graphics& g, juce::Rectangle<float> area, const look::PartStyle& style);
 
+// One line of text that is read from below.
+void paint_upwards(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
+                   const juce::Font& font, juce::Justification justification);
+
 // A slider along `area`, or up it: its values as parts of its travel, 0 to 1.
 struct SliderPicture {
     double value = 0.0;

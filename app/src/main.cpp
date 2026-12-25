@@ -142,8 +142,9 @@ public:
           grid_(open.grid, models.clips, scroll_),
           chain_(models.chain, open.modulation, models.editors, models.presets, models.catalog, keys),
           modulation_(open.modulation, models.presets, open.curves),
+          cv_(models.session, open.modulation),
           clip_(models.clips, models.notes, open.curves), scene_(open.grid), perform_(open.perform),
-          detail_(open.grid, chain_, modulation_, clip_, scene_, perform_, open.modulation),
+          detail_(open.grid, chain_, cv_, modulation_, clip_, scene_, perform_, open.modulation),
           left_(open.modulation, models.engine, [&audio] { return audio.settings().cv_outputs(); }),
           mixer_(open.mixer, open.inputs, open.grid, open.modulation, scroll_),
           timeline_(open.timeline, open.timeline_editor, open.grid, open.mixer, open.inputs,
@@ -162,6 +163,11 @@ public:
         timeline_.setTitle("Timeline");
         chain_.setTitle("Chain");
         modulation_.setTitle("CV");
+        cv_.setTitle("CV modules");
+        cv_.on_message = [this](const std::string& message) { grid_.show_message(message); };
+        cv_.on_details = [this](engine::ModulatorId module) {
+            go_to(engine::ModulationSource{module});
+        };
         clip_.setTitle("Clip");
         status_.setTitle("Status bar");
         problems_.setTitle("Problem list");
@@ -394,7 +400,8 @@ public:
     }
     [[nodiscard]] bool shows_jacks(const juce::Component& part) const override
     {
-        return choices_.patch_view && isParentOf(&part);
+        // The CV tab has jacks of its own.
+        return choices_.patch_view && isParentOf(&part) && !cv_.isParentOf(&part);
     }
     // Perform or Build (UI-51). Only what is seen changes (UI-52).
     void show_layout(WindowLayout layout)
@@ -592,7 +599,7 @@ public:
     }
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override
     {
-        if (key == juce::KeyPress::escapeKey && patch_.cancel_drag()) {
+        if (key == juce::KeyPress::escapeKey && (patch_.cancel_drag() || cv_.cancel_drag())) {
             return true;
         }
         const auto shift = juce::ModifierKeys::shiftModifier;
@@ -1151,7 +1158,7 @@ private:
         }
         return within(grid_) || within(timeline_) ? Part::grid
                : within(chain_)      ? Part::chain
-               : within(modulation_) ? Part::modulation
+               : within(modulation_) || within(cv_) ? Part::modulation
                                      : Part::other;
     }
 
@@ -1183,10 +1190,11 @@ private:
     GridView grid_;
     ChainView chain_;
     ModulationView modulation_;
+    CvView cv_;
     ClipView clip_;
     SceneView scene_;
     PerformView perform_;
-    DetailArea detail_; // shows the four above
+    DetailArea detail_; // shows the six above
     LeftPanel left_;
     PatchView patch_{modulation_model_, left_};
     MixerView mixer_;

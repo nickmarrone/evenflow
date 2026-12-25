@@ -273,4 +273,14 @@ void paint_focus(juce::Graphics& g, juce::Rectangle<float> part)
     paint_shape(g, part.expanded(static_cast<float>(focus_room)), look::focus, 6.0F);
 }
 
+void paint_upwards(juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area,
+                   const juce::Font& font, juce::Justification justification)
+{
+    const juce::Graphics::ScopedSaveState state(g);
+    g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi)
+                       .translated(area.getX(), area.getBottom()));
+    g.setFont(font);
+    g.drawText(text, juce::Rectangle<float>(area.getHeight(), area.getWidth()), justification, true);
+}
+
 } // namespace evenflow::app::parts

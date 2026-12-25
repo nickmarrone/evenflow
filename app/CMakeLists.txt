@@ -193,6 +193,9 @@ if(EVENFLOW_WITH_JACK)
         src/clip_view.cpp
         src/control_cell.cpp
         src/device_card.cpp
+        src/cv_jack.cpp
+        src/cv_strip.cpp
+        src/cv_view.cpp
         src/detail_area.cpp
         src/left_panel.cpp
         src/part_keys.cpp

@@ -9,15 +9,15 @@
 namespace evenflow::app {
 
 // Where the strips of the CV tab stand, and what is on them (TOOL-41, TOOL-68). In points.
-inline constexpr int strip_folded_width = 70;
-inline constexpr int strip_head_height = 32;
-inline constexpr int strip_gap = 6;          // between two strips, and two rows
-inline constexpr int strip_least_height = 214;
-inline constexpr int strip_row_height = 34;  // of a jack with its name, and of a setting
-inline constexpr int strip_jack_pitch = 25;  // from jack to jack on a folded strip
-inline constexpr int strip_setting_width = 150;
-inline constexpr int strip_setting_jack = 26; // before a setting that has a jack
-inline constexpr int strip_column_gap = 12;
+inline constexpr int module_folded_width = 70;
+inline constexpr int module_head_height = 32;
+inline constexpr int module_gap = 6;          // between two strips, and two rows
+inline constexpr int module_least_height = 214;
+inline constexpr int module_row_height = 34;  // of a jack with its name, and of a setting
+inline constexpr int module_jack_pitch = 25;  // from jack to jack on a folded strip
+inline constexpr int module_setting_width = 150;
+inline constexpr int module_setting_jack = 26; // before a setting that has a jack
+inline constexpr int module_column_gap = 12;
 
 struct JackPoint { // its middle
     int x = 0;
@@ -26,7 +26,7 @@ struct JackPoint { // its middle
 };
 
 // What a strip has to show.
-struct StripContent {
+struct ModuleContent {
     bool folded = false;
     std::size_t inputs = 0;  // at the left side
     std::size_t outputs = 0; // at the right side
@@ -39,13 +39,13 @@ struct StripContent {
     int output_names = 0;
     int least = 0;   // the width that its head needs
     int picture = 0; // the least width of its picture; 0 for none
-    friend bool operator==(const StripContent&, const StripContent&) = default;
+    friend bool operator==(const ModuleContent&, const ModuleContent&) = default;
 };
 
 // Where that is, from the corner of the strip. Everything always has a place: a strip gets
 // wider, and nothing on it scrolls.
-struct StripPlan {
-    int width = strip_folded_width;
+struct ModulePlan {
+    int width = module_folded_width;
     // On a folded strip the jacks of patched settings come after the inputs. Those of the
     // channels are here too: first the inputs, then the levels, and the outputs after the mix.
     std::vector<JackPoint> inputs;
@@ -56,21 +56,21 @@ struct StripPlan {
     FrameArea picture; // empty where there is no room for it
     FrameArea name;    // on a folded strip, where it is written upwards
 };
-[[nodiscard]] StripPlan strip_plan(const StripContent& content, int height);
+[[nodiscard]] ModulePlan module_plan(const ModuleContent& content, int height);
 
 // The strips in their rows. With room for more than one row there is one at least as high as
-// strip_least_height; those there is no room for are below, to be scrolled to.
+// module_least_height; those there is no room for are below, to be scrolled to.
 struct RackPlan {
     struct Strip {
         FrameArea area;
-        StripPlan plan;
+        ModulePlan plan;
     };
     std::vector<std::vector<Strip>> rows;
     int row_height = 0;
     int width = 0;
     int height = 0;
 };
-[[nodiscard]] RackPlan rack_plan(const std::vector<std::vector<StripContent>>& rows, int height);
+[[nodiscard]] RackPlan rack_plan(const std::vector<std::vector<ModuleContent>>& rows, int height);
 
 // Where a strip that is let go at this point goes: into which row, or the one after the last,
 // and before which of its strips; past the last of them for its end.

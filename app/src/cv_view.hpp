@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "cv_strip.hpp"
+#include "tab_head.hpp"
+
+#include <evenflow/app/cv_layout.hpp>
+#include <evenflow/app/cv_patch_model.hpp>
+#include <evenflow/app/modulation_model.hpp>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace evenflow::app {
+
+// The CV tab (TOOL-32, TOOL-41, TOOL-68): the modules of the selected track, or of the Project,
+// as strips in rows. What comes in from outside stands at the left and what they drive at the
+// right, both still while the strips scroll between them. Cables are pulled from jack to jack,
+// or patched with the menu of a jack.
+//
+// The models must outlive it.
+class CvView final : public juce::Component, private juce::Timer {
+public:
+    CvView(ProjectSession& session, ModulationModel& modulation);
+    ~CvView() override;
+    CvView(const CvView&) = delete;
+    CvView& operator=(const CvView&) = delete;
+    CvView(CvView&&) = delete;
+    CvView& operator=(CvView&&) = delete;
+
+    // For the row of the tabs: whose CV it is, and the buttons beside the tabs.
+    [[nodiscard]] juce::Component& head() noexcept { return head_; }
+    [[nodiscard]] juce::Component& tools() noexcept { return tools_; }
+
+    // Brings the strip of this module into sight, open and selected, if it is one of these.
+    void go_to(engine::ModulatorId module);
+    // Puts back the cable in the hand; false if there is none.
+    bool cancel_drag();
+
+    // What an edit said, if it was not made.
+    std::function<void(const std::string& message)> on_message;
+    // All the settings and the mappings of one.
+    std::function<void(engine::ModulatorId module)> on_details;
+
+    void refresh();
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+    void visibilityChanged() override;
+
+private:
+    class Cables;
+    class Rack;
+    // The jacks at one side, by what they belong to.
+    class Side final : public juce::Component {
+    public:
+        explicit Side(bool at_left) : at_left_(at_left) {}
+        // Makes them anew where they are not these.
+        void show(std::vector<CvJack::What> jacks, const std::function<void(CvJack&)>& wire);
+        [[nodiscard]] const std::vector<std::unique_ptr<CvJack>>& jacks() const noexcept
+        {
+            return jacks_;
+        }
+        [[nodiscard]] int wanted_height() const { return height_; }
+        void paint(juce::Graphics& g) override;
+        void resized() override;
+
+    private:
+        struct Line {
+            juce::String text;
+            int y = 0;
+            bool heading = false;
+        };
+        bool at_left_ = false;
+        std::vector<std::unique_ptr<CvJack>> jacks_;
+        std::vector<Line> lines_;
+        int height_ = 0;
+    };
+    class Tools final : public juce::Component {
+    public:
+        explicit Tools(CvView& view);
+        void resized() override;
+        juce::TextButton track_;
+        juce::TextButton project_{"Project"};
+        juce::TextButton add_{"+ CV module"};
+    };
+    struct Drag {
+        CvJack::What from;
+        std::optional<CvPatchModel::CableId> moves{}; // of the plug that was pulled out
+        juce::Point<int> at{};
+    };
+    struct Hung { // a cable with both ends in the tab
+        CvPatchModel::Cable cable;
+        CvJack* from = nullptr;
+        CvJack* to = nullptr;
+        look::Source kind = look::Source::note;
+    };
+
+    void timerCallback() override;
+    [[nodiscard]] ModulationModel::Target target() const;
+    void lay_out_rack();
+    void show_plugs();
+    void wire(CvJack& jack);
+    void wire(CvStrip& strip);
+    void done(const std::string& message);
+    void select(engine::ModulatorId module);
+
+    [[nodiscard]] std::vector<CvJack*> jacks() const;
+    // Where the middle of a jack is in this view, if it is in sight.
+    [[nodiscard]] std::optional<juce::Point<int>> place_of(const CvJack& jack) const;
+    [[nodiscard]] CvJack* jack_at(juce::Point<int> at) const;
+    [[nodiscard]] look::Source kind_of(const CvJack::What& what) const;
+    [[nodiscard]] std::string name_of(const CvPatchModel::End& end, bool output) const;
+    void drag(CvJack& jack, const juce::MouseEvent& event);
+    void drop();
+    // Whether what is in the hand can go in there.
+    [[nodiscard]] bool takes(const CvJack::What& there) const;
+    [[nodiscard]] bool fits(const CvPatchModel::Output& output,
+                            const CvPatchModel::Input& input) const;
+    void offer_jacks();
+    void show_jack_menu(CvJack& jack);
+    void show_module_menu(engine::ModulatorId module, juce::Component& at);
+    void show_add_menu();
+
+    ModulationModel& modulation_;
+    CvPatchModel patch_;
+    CvPatchModel::View view_;
+    ModulationModel::Target shown_;
+    bool of_project_ = false;
+    std::set<engine::ModulatorId> folded_;
+    std::optional<engine::ModulatorId> selected_;
+    TabHead head_;
+    Tools tools_{*this};
+    std::unique_ptr<Rack> rack_;
+    RackPlan plan_;
+    juce::Viewport middle_;
+    juce::Viewport left_scroll_;
+    juce::Viewport right_scroll_;
+    Side left_{true};
+    Side right_{false};
+    std::vector<std::unique_ptr<CvStrip>> strips_;
+    std::vector<Hung> hung_;
+    std::optional<Drag> drag_;
+    std::unique_ptr<Cables> cables_; // over all of it
+};
+
+} // namespace evenflow::app

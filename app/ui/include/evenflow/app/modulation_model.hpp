@@ -673,6 +673,11 @@ public:
     // mapping drives it (MOD-24).
     std::string set_setting(engine::ModulatorId modulator, std::size_t setting, double value,
                             Gesture gesture = {});
+    // The module as it is; null where it is gone.
+    [[nodiscard]] const engine::Modulator* modulator(engine::ModulatorId id) const
+    {
+        return session_.project().find_modulator(id);
+    }
     // What modulation does to it now, in its own units, and the volts at an output of a module.
     [[nodiscard]] ControlModulation
     modulation_of(const engine::ModulationDestination& destination) const;
