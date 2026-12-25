@@ -168,6 +168,14 @@ std::size_t own_settings(const engine::ModulatorKind& kind, std::size_t all)
     return all;
 }
 
+std::string title_of(const engine::Modulator& module)
+{
+    const std::string own = module.name;
+    const bool plain = engine::is_named_by_tag(module)
+                       || own.starts_with(engine::modulator_stem(module.kind, true));
+    return plain ? std::string(engine::modulator_kind_name(module.kind)) : own;
+}
+
 bool is_at(const CvPatchModel::Output& jack, const CvPatchModel::From& from)
 {
     return jack.from == from || std::ranges::count(jack.also, from) > 0;
@@ -373,7 +381,8 @@ void CvPatchModel::add_what_is_always_there(View& view,
                 const std::string output = engine::module_output_name(module.kind, n);
                 const engine::ModulationSource from = engine::ModuleOutput{module.id, n};
                 Output jack{.from = from,
-                            .name = tag + " " + (output.empty() ? module.name : output),
+                            .name = tag + " " + title_of(module)
+                                    + (output.empty() ? "" : " " + output),
                             .signal = signal_of(project, from),
                             .group = std::holds_alternative<engine::HardwareCvIn>(module.kind)
                                          ? "Hardware CV in"
@@ -439,6 +448,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         const engine::ModulationSource first{module.id};
         Card& card = view.cards.emplace_back(Card{.id = module.id,
                                                   .name = module.name,
+                                                  .title = title_of(module),
                                                   .tag = project.tag_of(first),
                                                   .kind = modulation_.kind_of(first),
                                                   .colour = module.colour,

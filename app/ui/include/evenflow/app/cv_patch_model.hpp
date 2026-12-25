@@ -83,7 +83,8 @@ public:
     };
     struct Card {
         engine::ModulatorId id{};
-        std::string name;
+        std::string name;  // "NOI 1", unless renamed
+        std::string title; // what it is, "Noise", unless renamed
         std::string tag;
         look::Source kind{};
         std::optional<engine::Colour> colour{};

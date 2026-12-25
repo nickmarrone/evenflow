@@ -679,7 +679,7 @@ std::string CvView::name_of(const CvPatchModel::End& end, bool output) const
         const CvPatchModel::Card& card = *view_.card(*end.card);
         const std::string& jack =
             output ? card.outputs[end.jack].name : card.inputs[end.jack].name;
-        return card.name + (jack.empty() ? "" : " " + jack);
+        return card.tag + " " + card.title + (jack.empty() ? "" : " " + jack);
     }
     if (output) {
         const Output& from = view_.comes_in[end.jack];
@@ -729,7 +729,7 @@ void CvView::show_jack_menu(CvJack& jack)
                           }));
         }
         if (other.card) {
-            cable.addItem("Go to " + utf8(view_.card(*other.card)->name),
+            cable.addItem("Go to " + utf8(view_.card(*other.card)->title),
                           act([id = *other.card](CvView& view) {
                               view.go_to(id);
                               return std::string();
@@ -766,7 +766,7 @@ void CvView::show_jack_menu(CvJack& jack)
     for (const auto& strip : strips_) {
         const CvPatchModel::Card& card = strip->card();
         if (input != nullptr) {
-            offer(card.name, card.outputs, [](const Output& of) { return jack_name(of); });
+            offer(card.tag + " " + card.title, card.outputs, [](const Output& of) { return jack_name(of); });
         } else if (output != nullptr) {
             std::vector<Input> inputs;
             for (const Input& of : card.inputs) {
@@ -783,7 +783,7 @@ void CvView::show_jack_menu(CvJack& jack)
                          .setting = setting.index});
                 }
             }
-            offer(card.name, inputs, [](const Input& of) { return of.name; });
+            offer(card.tag + " " + card.title, inputs, [](const Input& of) { return of.name; });
         }
     }
     if (input != nullptr) {
@@ -951,7 +951,10 @@ void CvView::show_add_menu()
     for (const Group& group : groups) {
         menu.addSectionHeader(group.name);
         for (const engine::ModulatorKind& kind : group.kinds) {
-            menu.addItem(engine::modulator_kind_name(kind), [self, kind, target = target()] {
+            menu.addItem(std::holds_alternative<engine::StepSequencer>(kind)
+                             ? "Step sequencer"
+                             : engine::modulator_kind_name(kind),
+                         [self, kind, target = target()] {
                 if (self == nullptr) {
                     return;
                 }

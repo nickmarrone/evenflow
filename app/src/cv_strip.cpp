@@ -438,7 +438,8 @@ bool CvStrip::fits(const CvPatchModel::Card& card, bool folded) const
             return input.setting.has_value();
         });
     };
-    return card.id == card_.id && card.name == card_.name && folded == folded_
+    return card.id == card_.id && card.name == card_.name && card.title == card_.title
+           && folded == folded_
            && same_names(card.outputs, card_.outputs) && same_names(card.choices, card_.choices)
            && (!folded || patched(card) == patched(card_))
            && std::ssize(card.inputs) - patched(card)
@@ -527,7 +528,7 @@ ModuleContent CvStrip::content() const
         .patched_settings = patched,
         .least = 156
                  + juce::roundToInt(parts::width_of(
-                     getTitle(), parts::font(15.0F, parts::Weight::semi_bold))),
+                     utf8(card_.title), parts::font(15.0F, parts::Weight::semi_bold))),
         .picture = picture_ ? picture_width : 0,
     };
     for (const CvPatchModel::Input& input : card_.inputs) {
@@ -626,7 +627,7 @@ void CvStrip::paint(juce::Graphics& g)
     if (folded_) {
         tag({(area.getWidth() - 32.0F) / 2.0F, 34.0F, 32.0F, 23.0F});
         g.setColour(parts::to_juce(style.name));
-        parts::paint_upwards(g, getTitle(),
+        parts::paint_upwards(g, utf8(card_.title),
                              juce::Rectangle<int>(plan_.name.x, plan_.name.y, plan_.name.width,
                                                   std::max(0, plan_.name.height - 10))
                                  .toFloat(),
@@ -639,7 +640,7 @@ void CvStrip::paint(juce::Graphics& g)
     tag({32.0F, 4.0F, 30.0F, 23.0F});
     g.setColour(parts::to_juce(style.name));
     g.setFont(parts::font(15.0F, parts::Weight::semi_bold));
-    g.drawText(getTitle(), juce::Rectangle<int>(68, 0, menu_.getX() - 70, module_head_height - 2),
+    g.drawText(utf8(card_.title), juce::Rectangle<int>(68, 0, menu_.getX() - 70, module_head_height - 2),
                juce::Justification::centredLeft, true);
 
     const auto beside = [&](const JackPoint& at, int dy) {
