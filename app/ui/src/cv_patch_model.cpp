@@ -1005,6 +1005,13 @@ std::string CvPatchModel::add(const ModulationModel::Target& target,
             if (!added) {
                 return "Clip Modulation is added in a clip.";
             }
+            if (std::holds_alternative<engine::Segments>(kind)) {
+                // A new curve is from 0 to 10 V, and moves a control over all of its way (TOOL-43).
+                engine::Modulator module = project.modulator(*added);
+                module.outputs.resize(engine::Segments::curve + 1);
+                module.outputs[engine::Segments::curve].range = engine::OutputRange::up_10;
+                project.set_modulator(module);
+            }
             if (place) {
                 arrange(project, target, *added, *place);
             }

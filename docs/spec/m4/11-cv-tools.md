@@ -119,7 +119,7 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Segments
 
-- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3. What is patched to a segment goes with it when it is moved *(proposed)*.
+- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3, up to 10 V, a wait at 5 V until the gate goes off, and down to 0 V; the range of its output is then 0 to 10 V, not −5 to +5 V *(proposed)*. What is patched to a segment goes with it when it is moved *(proposed)*.
 - **TOOL-27** Each segment is one of:
   - *Ramp*: moves to its *level* in its *time*, with a bend;
   - *Hold*: goes to its *level*, with a *glide*, and stays for its *time*;

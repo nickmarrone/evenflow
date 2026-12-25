@@ -472,6 +472,8 @@ TEST_CASE("The range of an output is chosen, but not that of a pitch", "[app][cv
     CHECK(output(noise).range == "0\u20138 V");
     CHECK(rig.session.undo());
     CHECK(output(noise).chosen == OutputRange::usual);
+    // A new curve of segments goes from 0 to 10 V, unlike the other shapes.
+    CHECK(output(rig.add(Segments::usual())).range == "0\u201310 V");
     CHECK(CvPatchModel::ranges().size() == 6);
     CHECK(CvPatchModel::ranges().back().second == "\u00b110 V");
 }
