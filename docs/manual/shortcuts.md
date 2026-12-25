@@ -23,6 +23,7 @@
 | Ctrl+Shift+S | Save as a new folder |
 | Ctrl+, | Settings |
 | Ctrl+L | Let the lower area fill the window, and back |
+| Ctrl+Shift+O | Open or close the [Scope](cv-modules.md#seeing-it-the-scope) |
 | Ctrl+Shift+E | Hide or show the plugins' windows |
 | Ctrl+Q | Quit |
 
