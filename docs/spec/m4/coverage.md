@@ -230,7 +230,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-6 | `engine/per_voice_modulation_test.cpp` |
 | TOOL-7 | `engine/cv_random_test.cpp`, `engine/cv_chance_test.cpp`, `engine/cv_holding_test.cpp` |
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
-| TOOL-48 | `engine/notes_cable_test.cpp`. Not built yet, joining them in the window: #539 |
+| TOOL-48 | `engine/notes_cable_test.cpp`, `app/cv_patch_model_test.cpp`; joined in the window: `ui/cv_view_test.cpp` |
 | TOOL-49 | `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp` |
 | TOOL-50 | `engine/notes_cable_test.cpp`. Not built yet, its look and the switch: #539 |
 | TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`. The jacks in the window: #539 |
@@ -256,7 +256,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-58 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-59 | `engine/gate_sequencer_test.cpp`. Not built yet, its card: #540 |
 | TOOL-19 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
-| TOOL-20 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
+| TOOL-20 | `engine/cv_holding_test.cpp`; its notes chosen on its strip: `ui/cv_view_test.cpp` |
 | TOOL-60 | `engine/cv_holding_test.cpp`. Not built yet, its card: #540 |
 | TOOL-21 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
 | TOOL-22 | `engine/cv_keyframes_test.cpp`. Not built yet, its card: #540 |
@@ -269,9 +269,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-29 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
 | TOOL-30 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
 | TOOL-31 | `engine/cv_segments_test.cpp`. Not built yet, its card: #540 |
-| TOOL-32 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
-| TOOL-41 | `app/cv_patch_model_test.cpp`. Not built yet, the cards: #540 |
-| TOOL-33 | `app/cv_patch_model_test.cpp`. Not built yet, the tab: #540 |
+| TOOL-32 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-41 | `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-33 | `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-34 | `engine/hardware_cv_out_test.cpp`; `app/modulation_model_test.cpp`; `ui/modulation_view_test.cpp` |
 | TOOL-35 | Not built yet: #541 |
 | TOOL-61 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
@@ -281,9 +281,9 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-65 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`. Not built yet, the panel: #547 |
 | TOOL-66 | `engine/cv_lfo_test.cpp`, `engine/cv_envelope_test.cpp`, `engine/cv_segments_test.cpp`. Not built yet, the jacks: #540 |
 | TOOL-67 | `engine/cv_envelope_test.cpp`. Not built yet, its card: #540 |
-| TOOL-68 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`. Not built yet, in the tab: #540 |
-| TOOL-69 | Not built yet: #540 |
-| TOOL-70 | `engine/modulation_playback_test.cpp`. Not built yet, in the tab: #540 |
+| TOOL-68 | `engine/modulation_document_test.cpp`, `app/cv_patch_model_test.cpp`, `app/cv_layout_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-69 | `ui/cv_view_test.cpp` |
+| TOOL-70 | `engine/modulation_playback_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-71 | `engine/cv_random_test.cpp`. Not built yet, its card: #540 |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
