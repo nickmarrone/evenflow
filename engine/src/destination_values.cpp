@@ -197,6 +197,7 @@ bool was_marked(std::vector<bool>& all, std::size_t at)
 // What a module of the patch is, for its id, so that it is the same one after an edit.
 enum class Part : std::uint64_t {
     source, starts, followed, note, control, lane, clips, shape, plain_shape, made, // modules
+    watched,
     gate, velocity, draw, setting, into_voice, travel, counts,   // cables
     offset, range, strength, signal, plain_signal,
 };
@@ -1240,74 +1241,141 @@ void DestinationValues::patch_input(Building& building, const Destination& input
                                     std::size_t place)
 {
     for (const std::size_t n : input.connections) {
-        const Connection& connection = connections_[n];
-        const Source& source = sources_[connection.source];
-        if (connection.amount.mode != ModulationMode::offset || !source.on()
-            || source.heard == none) {
+        patch_cable(building, connections_[n], input, of, voice, node, place);
+    }
+}
+
+void DestinationValues::patch_cable(Building& building, const Connection& connection,
+                                    const Destination& input, const Source& of, std::size_t voice,
+                                    std::size_t node, std::size_t place, std::uint64_t probe)
+{
+    const Source& source = sources_[connection.source];
+    if (connection.amount.mode != ModulationMode::offset || !source.on()
+        || source.heard == none) {
+        return;
+    }
+    const auto id = [&](Part part) {
+        return Id(part)
+            .add(static_cast<std::uint64_t>(connection.amount.id))
+            .add(of.notes != nullptr ? of.notes->track() + 1 : 0)
+            .add(voice)
+            .add(probe);
+    };
+    // Voice to voice where both have them, else the one that is heard.
+    const bool own = of.notes != nullptr && source.notes == of.notes;
+    std::size_t from = own ? source.node + voice : source.heard;
+    std::size_t output = own ? source.output : source.heard_output();
+    // What a note brings is there with the note, wherever something may play by it.
+    if (!own && source.followed != nullptr && input.range.volts
+        && std::holds_alternative<NoteValueSource>(source.id)) {
+        output = CvFollowedVoice::at_once;
+    }
+    // A Macro is on its travel, which counts as 0 to 10 V.
+    double per_volt = source.macro ? cv_unipolar.high : 1.0;
+    const std::size_t delay = input.lateness > source.tap_lateness
+                                  ? input.lateness - source.tap_lateness
+                                  : 0;
+    const bool shaped = connection.amount.curve != 0.0 || connection.amount.unipolar;
+    if (shaped) {
+        const std::size_t shape =
+            building
+                .add<CvShape>(id(Part::shape),
+                              CvShape::settings_of(connection.amount.curve,
+                                                   connection.amount.unipolar),
+                              source.range)
+                .first;
+        CvPatch::Cable& cable =
+            building.join(id(Part::signal), from, output, shape, CvShape::signal);
+        cable.behind = connection.behind;
+        cable.delay = delay;
+        if (of.notes != nullptr) {
+            notes_of(of.notes).nodes[voice].push_back(shape);
+        }
+        from = shape;
+        output = 0;
+        per_volt = source.macro ? cv_unipolar.high : source.range.high;
+    }
+    const Id offset = id(Part::offset);
+    CvPatch::Cable& cable = building.join(offset, from, output, node, place);
+    cable.per_volt = per_volt;
+    cable.strength = connection.amount.strength;
+    if (!shaped) {
+        cable.behind = connection.behind;
+        cable.delay = delay;
+    }
+    const Destination& strength = destinations_[connection.strength];
+    if (strength.active()) {
+        // From the travel, 0 to 1, to -1 to +1.
+        cable.strength = -1.0;
+        CvPatch::Cable& by = building.join(id(Part::strength),
+                                           control_node(strength, of.notes, voice),
+                                           CvControl::value, node, 0);
+        by.to = offset.value();
+        by.to_strength = true;
+        by.per_volt = 2.0;
+        by.behind = connection.strength_behind;
+        by.before = travel_of_base(connection.strength);
+    }
+}
+
+void DestinationValues::watch(std::span<const std::optional<ScopeSignal>> signals)
+{
+    for (std::size_t n = 0; n < watched_.size(); ++n) {
+        watched_[n] = {.signal = n < signals.size() ? signals[n] : std::nullopt};
+    }
+}
+
+void DestinationValues::build_watched(Building& building)
+{
+    std::uint64_t probe = 0;
+    for (Watched& watched : watched_) {
+        ++probe;
+        watched.node = none;
+        const auto watch_source = [&watched](const Source& source) {
+            watched.node = source.heard;
+            watched.output = source.heard_output();
+            watched.scale = source.macro ? cv_unipolar.high : 1.0;
+        };
+        if (!watched.signal) {
             continue;
         }
-        const auto id = [&](Part part) {
-            return Id(part)
-                .add(static_cast<std::uint64_t>(connection.amount.id))
-                .add(of.notes != nullptr ? of.notes->track() + 1 : 0)
-                .add(voice);
-        };
-        // Voice to voice where both have them, else the one that is heard.
-        const bool own = of.notes != nullptr && source.notes == of.notes;
-        std::size_t from = own ? source.node + voice : source.heard;
-        std::size_t output = own ? source.output : source.heard_output();
-        // What a note brings is there with the note, wherever something may play by it.
-        if (!own && source.followed != nullptr && input.range.volts
-            && std::holds_alternative<NoteValueSource>(source.id)) {
-            output = CvFollowedVoice::at_once;
-        }
-        // A Macro is on its travel, which counts as 0 to 10 V.
-        double per_volt = source.macro ? cv_unipolar.high : 1.0;
-        const std::size_t delay = input.lateness > source.tap_lateness
-                                      ? input.lateness - source.tap_lateness
-                                      : 0;
-        const bool shaped = connection.amount.curve != 0.0 || connection.amount.unipolar;
-        if (shaped) {
-            const std::size_t shape =
-                building
-                    .add<CvShape>(id(Part::shape),
-                                  CvShape::settings_of(connection.amount.curve,
-                                                       connection.amount.unipolar),
-                                  source.range)
-                    .first;
-            CvPatch::Cable& cable =
-                building.join(id(Part::signal), from, output, shape, CvShape::signal);
-            cable.behind = connection.behind;
-            cable.delay = delay;
-            if (of.notes != nullptr) {
-                notes_of(of.notes).nodes[voice].push_back(shape);
+        if (const auto* const output = std::get_if<ModulationSource>(&*watched.signal)) {
+            if (has(*output)) {
+                watch_source(sources_[source_of(*output)]);
             }
-            from = shape;
-            output = 0;
-            per_volt = source.macro ? cv_unipolar.high : source.range.high;
-        }
-        const Id offset = id(Part::offset);
-        CvPatch::Cable& cable = building.join(offset, from, output, node, place);
-        cable.per_volt = per_volt;
-        cable.strength = connection.amount.strength;
-        if (!shaped) {
-            cable.behind = connection.behind;
-            cable.delay = delay;
-        }
-        const Destination& strength = destinations_[connection.strength];
-        if (strength.active()) {
-            // From the travel, 0 to 1, to -1 to +1.
-            cable.strength = -1.0;
-            CvPatch::Cable& by = building.join(id(Part::strength),
-                                               control_node(strength, of.notes, voice),
-                                               CvControl::value, node, 0);
-            by.to = offset.value();
-            by.to_strength = true;
-            by.per_volt = 2.0;
-            by.behind = connection.strength_behind;
-            by.before = travel_of_base(connection.strength);
+        } else if (const auto* const cable = std::get_if<AmountId>(&*watched.signal)) {
+            const auto found = std::ranges::find(
+                connections_, *cable, [](const Connection& each) { return each.amount.id; });
+            if (found == connections_.end()) {
+                continue;
+            }
+            if (found->amount.mode != ModulationMode::offset) {
+                watch_source(sources_[found->source]); // they have no strength
+                continue;
+            }
+            const HardwareCvOut jack;
+            watched.node = building.put(Id(Part::watched).add(probe), cv_inputs_of(jack),
+                                        jack.module(0));
+            watched.output = 0;
+            watched.scale = 1.0;
+            patch_cable(building, *found, destinations_[found->destination], Source{}, no_voice,
+                        watched.node, HardwareCvOut::signal, probe);
         }
     }
+}
+
+bool DestinationValues::read_watched(std::size_t trace, std::span<double> volts) const noexcept
+    EVENFLOW_REALTIME
+{
+    const Watched& watched = watched_[trace];
+    if (watched.node == none) {
+        return false;
+    }
+    graph_->read(watched.node, watched.output, volts);
+    for (double& each : volts) {
+        each *= watched.scale;
+    }
+    return true;
 }
 
 // The velocity of the notes whose gate starts it goes along with that, unless something else is
@@ -1649,6 +1717,7 @@ void DestinationValues::reserve_block(std::size_t frames, double sample_rate)
         }
     }
 
+    build_watched(building);
     graph_ = std::make_unique<CvGraph>(
         std::move(building.patch),
         CvGraph::Format{

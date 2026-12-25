@@ -127,6 +127,7 @@ add_library(evenflow_engine
     src/strip_gains.cpp
     src/render_graph.cpp
     src/scene_player.cpp
+    src/scope_feed.cpp
     src/resample.cpp
     src/heard_pitch.cpp
     src/answer_test.cpp

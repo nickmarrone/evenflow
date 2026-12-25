@@ -1009,8 +1009,55 @@ void RenderGraph::delay_click(double* click, std::size_t frames, std::size_t fad
     click_delay_.process({click}, frames, fade_frames);
 }
 
+void RenderGraph::watch(const ScopeSignals& signals, std::uint32_t number,
+                        std::shared_ptr<ScopeFeed> feed)
+{
+    destinations_.watch(signals);
+    watched_ = {.feed = std::move(feed), .number = number};
+    for (std::size_t trace = 0; trace < signals.size(); ++trace) {
+        const auto* const name =
+            signals[trace] ? std::get_if<std::string>(&*signals[trace]) : nullptr;
+        const auto line = name != nullptr ? std::ranges::find(cv_lines_, *name, &CvLine::name)
+                                          : cv_lines_.end();
+        if (line != cv_lines_.end()) {
+            watched_.lines[trace] = static_cast<std::size_t>(line - cv_lines_.begin());
+        }
+    }
+}
+
+void RenderGraph::feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME
+{
+    if (!watched_.feed
+        || !watched_.feed->begin(
+            {.frames = static_cast<std::uint32_t>(frames),
+             .number = watched_.number,
+             .tick = static_cast<double>(modulation_time_.tick) + modulation_time_.into_tick,
+             .ticks_per_frame = modulation_time_.ticks_per_frame,
+             .playing = modulation_time_.playing})) {
+        return;
+    }
+    const std::span<double> volts = std::span(watched_.volts).first(frames);
+    for (std::size_t trace = 0; trace < scope_traces; ++trace) {
+        if (const std::optional<std::size_t> at = watched_.lines[trace]) {
+            // What leaves, before the calibration, no further than the output goes.
+            const CvLine& line = cv_lines_[*at];
+            for (std::size_t n = 0; n < frames; ++n) {
+                const double asked = line.test_volts ? *line.test_volts
+                                     : line.dynamic  ? line.scratch[n]
+                                                     : line.volts;
+                volts[n] = std::clamp(asked, -line.span_volts, line.span_volts);
+            }
+        } else if (!destinations_.read_watched(trace, volts)) {
+            continue;
+        }
+        watched_.feed->write(trace, volts);
+    }
+    watched_.feed->send();
+}
+
 void RenderGraph::reserve_block(std::size_t frames, std::size_t device_frames)
 {
+    watched_.volts.assign(watched_.feed ? frames : 0, 0.0);
     main_.chain.reserve_block(frames);
     for (FollowerTap& tap : taps_) {
         tap.left.resize(std::max(frames, tap.left.size()));

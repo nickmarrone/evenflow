@@ -18,6 +18,7 @@
 #include <evenflow/engine/modulation.hpp>
 #include <evenflow/engine/plugin_scan.hpp>
 #include <evenflow/engine/musical_time.hpp>
+#include <evenflow/engine/scope_settings.hpp>
 #include <evenflow/engine/stretch.hpp>
 #include <evenflow/engine/tempo_map.hpp>
 #include <evenflow/engine/transients.hpp>
@@ -955,6 +956,12 @@ public:
     {
         record_settings_ = settings;
     }
+
+    // What the Scope is set to (TOOL-65), which is saved, and which an undo leaves as it is.
+    [[nodiscard]] const ScopeSettings& scope() const noexcept { return scope_; }
+    void set_scope(ScopeSettings settings) noexcept { scope_ = std::move(settings); }
+    // Whether the Project has such a signal. A Hardware CV out is of the computer.
+    [[nodiscard]] bool has_signal(const ScopeSignal& signal) const noexcept;
 
     // Where all CV stops, that many volts above and below 0 (TOOL-42): from 5 to 100 V, or
     // set_cv_limit() throws std::invalid_argument.
@@ -2140,6 +2147,7 @@ private:
     std::vector<TrackId> folded_;
     bool loops_ = false;
     RecordSettings record_settings_;
+    ScopeSettings scope_;
     std::uint64_t next_id_ = 1;
     // The next id never made while the Project has been open, which an undo
     // does not put back: new_id() makes the larger of the two.

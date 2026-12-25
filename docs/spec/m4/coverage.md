@@ -274,11 +274,11 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-33 | Not built yet: #540 |
 | TOOL-34 | `engine/hardware_cv_out_test.cpp`. Not built yet, the card of a CV level: #539 |
 | TOOL-35 | Not built yet: #541 |
-| TOOL-61 | Not built yet: #547 |
-| TOOL-62 | Not built yet: #547 |
-| TOOL-63 | Not built yet: #547 |
-| TOOL-64 | Not built yet: #547 |
-| TOOL-65 | Not built yet: #547 |
+| TOOL-61 | `engine/scope_feed_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-62 | `engine/scope_feed_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-63 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-64 | `app/scope_model_test.cpp`. Not built yet, the panel: #547 |
+| TOOL-65 | `engine/scope_feed_test.cpp`. Not built yet, the panel: #547 |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
 | CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |

@@ -1726,6 +1726,16 @@ bool Project::has(const ModulationSource& source) const noexcept
     return modulator != nullptr && output->output < output_count(modulator->kind);
 }
 
+bool Project::has_signal(const ScopeSignal& signal) const noexcept
+{
+    if (const auto* const source = std::get_if<ModulationSource>(&signal)) {
+        return has(*source);
+    }
+    const auto* const cable = std::get_if<AmountId>(&signal);
+    return cable == nullptr
+           || std::ranges::find(amounts_, *cable, &ModulationAmount::id) != amounts_.end();
+}
+
 bool Project::has(const ModulationDestination& destination) const noexcept
 {
     return destination_exists(*this, destination);

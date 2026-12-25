@@ -25,6 +25,7 @@
 #include <evenflow/engine/problem.hpp>
 #include <evenflow/engine/project.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/scope_feed.hpp>
 #include <evenflow/engine/recording.hpp>
 #include <evenflow/engine/round_trip_test.hpp>
 #include <evenflow/engine/slot_recording.hpp>
@@ -898,6 +899,12 @@ public:
     // The Modulator's output at the last frame rendered, from -1 to +1, after its
     // Level and Bias (UI-34). None if it is not rendered yet. UI thread.
     [[nodiscard]] std::optional<double> modulator_output(ModulatorId modulator) noexcept;
+    // From now on these signals are there for read_scope(), until others are asked for or none
+    // (TOOL-62). It is no edit, and changes nothing that sounds (TOOL-65). Returns the number
+    // that their parts will have: those of the signals before may still come. UI thread.
+    std::uint32_t watch(const ScopeSignals& signals);
+    // The next part of them, or false if that is all until now. UI thread.
+    [[nodiscard]] bool read_scope(ScopePart& into);
     // The same for each voice that is in use, of one that is per voice (VOX-1).
     [[nodiscard]] std::vector<double> voice_outputs(ModulatorId modulator);
     // What an effect that comes with Evenflow published for its panel since the
@@ -1177,6 +1184,9 @@ private:
     // With the inputs it names, if it can be followed; and how many there have been.
     std::optional<CvClockInputs> cv_clock_inputs_;
     std::uint64_t cv_clocks_ = 0;
+    ScopeSignals watched_{};
+    std::uint32_t watched_number_ = 0;
+    std::shared_ptr<ScopeFeed> scope_{}; // from the first signal on
     std::vector<TrackId> armed_; // in the order they were
     // Those that are played live, or were and have not come to rest since: nothing holds them
     // back in the graph (LAT-8).

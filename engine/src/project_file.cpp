@@ -785,6 +785,45 @@ void add_source(Value& amount, const ModulationSource& source)
     add_voice(value, voice.device, voice.voice);
 }
 
+// Without the signals that are no longer there.
+void add_scope(Value& root, const Project& project, const ScopeSettings& scope)
+{
+    const auto number = [](std::size_t trace) {
+        return Value::integer(static_cast<std::uint64_t>(trace));
+    };
+    Value& value = root.add("scope", Value::object(true));
+    Value& signals = value.add("signals", Value::array());
+    for (std::size_t trace = 0; trace < scope.signals.size(); ++trace) {
+        const std::optional<ScopeSignal>& signal = scope.signals[trace];
+        if (!signal || !project.has_signal(*signal)) {
+            continue;
+        }
+        Value& entry = signals.push(Value::object(true));
+        entry.add("trace", number(trace));
+        if (const auto* const source = std::get_if<ModulationSource>(&*signal)) {
+            add_source(entry, *source);
+        } else if (const auto* const cable = std::get_if<AmountId>(&*signal)) {
+            entry.add("cable", id_value(*cable));
+        } else {
+            entry.add("output", Value::string(std::get<std::string>(*signal)));
+        }
+    }
+    if (scope.follows) {
+        value.add("follows", number(*scope.follows));
+    }
+    if (const auto* const seconds = std::get_if<ScopeSeconds>(&scope.span)) {
+        value.add("seconds", Value::number(seconds->seconds));
+    } else {
+        const Tick ticks = std::get<ScopeTicks>(scope.span).ticks;
+        value.add("ticks", Value::integer(static_cast<std::uint64_t>(ticks)));
+    }
+    if (scope.trigger) {
+        Value& trigger = value.add("trigger", Value::object(true));
+        trigger.add("trace", number(scope.trigger->trace));
+        trigger.add("volts", Value::number(scope.trigger->volts));
+    }
+}
+
 // The Devices of a track or of Main in chain order (TRK-1), only when it has
 // some.
 void add_chain(Value& value, const std::vector<Device>& devices)
@@ -1830,6 +1869,9 @@ struct ProjectFileAccess {
                 read_shown(entry, project);
             }
         }
+        if (root.find("scope") != nullptr) {
+            read_scope(member(root, "scope"), project);
+        }
 
         // The audio, once every clip is in its Slot, so clips of one file
         // share it.
@@ -2764,6 +2806,54 @@ private:
                 "\"note_gate\"");
     }
 
+    // What the Scope is set to (TOOL-65).
+    static void read_scope(const Value& value, Project& project)
+    {
+        const auto trace = [](const Value& entry, std::string_view key) {
+            const std::uint64_t number = whole_number(entry, key);
+            if (number >= scope_traces) {
+                invalid(member(entry, key), "the Scope has traces 0 to 3");
+            }
+            return static_cast<std::size_t>(number);
+        };
+        ScopeSettings scope;
+        for (const Value& entry : array(value, "signals")) {
+            std::optional<ScopeSignal>& signal = scope.signals[trace(entry, "trace")];
+            if (entry.find("source") != nullptr) {
+                signal = read_source(entry);
+            } else if (entry.find("cable") != nullptr) {
+                signal = AmountId{whole_number(entry, "cable")};
+            } else {
+                signal = text(entry, "output");
+            }
+            if (!project.has_signal(*signal)) {
+                invalid(entry, "there is no such signal for the Scope");
+            }
+        }
+        if (value.find("follows") != nullptr) {
+            scope.follows = trace(value, "follows");
+        }
+        if (value.find("ticks") != nullptr) {
+            const Tick ticks = tick(value, "ticks");
+            if (ticks < 1 || ticks > ScopeTicks::most) {
+                invalid(member(value, "ticks"), "the Scope shows up to 256 beats");
+            }
+            scope.span = ScopeTicks{ticks};
+        } else {
+            const double seconds = number(value, "seconds");
+            if (!(seconds >= ScopeSeconds::least && seconds <= ScopeSeconds::most)) {
+                invalid(member(value, "seconds"), "the Scope shows from 0.005 to 30 seconds");
+            }
+            scope.span = ScopeSeconds{seconds};
+        }
+        if (value.find("trigger") != nullptr) {
+            const Value& trigger = member(value, "trigger");
+            scope.trigger = ScopeTrigger{.trace = trace(trigger, "trace"),
+                                         .volts = number(trigger, "volts")};
+        }
+        project.scope_ = std::move(scope);
+    }
+
     // A control shown in Perform (PRJ-43).
     static void read_shown(const Value& value, Project& project)
     {
@@ -3350,6 +3440,9 @@ std::string project_document(const Project& project)
             entry.add("minimum", end(amount.minimum));
             entry.add("maximum", end(amount.maximum));
         }
+    }
+    if (const ScopeSettings& scope = project.scope(); scope != ScopeSettings{}) {
+        add_scope(root, project, scope);
     }
     // The cables that carry notes (TOOL-49), one to a line.
     if (!project.notes_cables().empty()) {

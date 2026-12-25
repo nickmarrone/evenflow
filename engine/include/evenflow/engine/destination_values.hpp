@@ -48,6 +48,7 @@
 #include <evenflow/engine/note_voices.hpp>
 #include <evenflow/engine/published.hpp>
 #include <evenflow/engine/realtime.hpp>
+#include <evenflow/engine/scope_feed.hpp>
 
 #include <algorithm>
 #include <array>
@@ -232,8 +233,16 @@ public:
         cv_inputs_.assign(inputs.begin(), inputs.end());
     }
 
+    // The outputs and cables that the Scope shows, each with its trace (TOOL-62). Before
+    // reserve_block().
+    void watch(std::span<const std::optional<ScopeSignal>> signals);
+
     // Audio thread.
 
+    // After reach_all(): what is watched as that trace, in volts, on each frame of the run.
+    // False if there is nothing of the kind.
+    [[nodiscard]] bool read_watched(std::size_t trace, std::span<double> volts) const noexcept
+        EVENFLOW_REALTIME;
     // The control's value, which is the Base Value without a Range mapping, from
     // the next run() on, in the Destination's units; also for its further readings.
     void set_base(Index destination, double value) noexcept EVENFLOW_REALTIME;
@@ -575,6 +584,11 @@ private:
     // `of` or its one copy, into its input at `place` (TOOL-2).
     void patch_input(Building& building, const Destination& input, const Source& of,
                      std::size_t voice, std::size_t node, std::size_t place);
+    // One of them. A `probe` other than 0 is a further cable that only the Scope hears.
+    void patch_cable(Building& building, const Connection& connection, const Destination& input,
+                     const Source& of, std::size_t voice, std::size_t node, std::size_t place,
+                     std::uint64_t probe = 0);
+    void build_watched(Building& building);
     void patch_velocity(Building& building, const Source& of, std::size_t voice,
                         std::size_t node);
     [[nodiscard]] CvControl* build_control(Building& building, Index destination,
@@ -623,6 +637,13 @@ private:
     double limit_ = cv_default_limit;
 
     std::unique_ptr<CvGraph> graph_;
+    struct Watched {
+        std::optional<ScopeSignal> signal{};
+        std::size_t node = none; // in the patch
+        std::size_t output = 0;
+        double scale = 1.0; // to volts
+    };
+    std::array<Watched, scope_traces> watched_{};
     std::size_t room_ = 0;            // the longest block it takes
     std::size_t stages_in_point_ = 1; // one more than there are feeds in a row at most
     // The active Destinations, and the feeds, by the stage they are there from.

@@ -887,6 +887,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
             }
             if (capacity != 0) {
                 current->render_cv(transport, block.outputs, done, count, seconds_per_frame_);
+                current->feed_scope(count);
             }
         }
         done += count;
@@ -1116,6 +1117,26 @@ void Engine::set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<
     if (compiled_project_) {
         compile(*compiled_project_);
     }
+}
+
+std::uint32_t Engine::watch(const ScopeSignals& signals)
+{
+    if (signals != watched_) {
+        watched_ = signals;
+        ++watched_number_;
+        if (!scope_) {
+            scope_ = std::make_shared<ScopeFeed>();
+        }
+        if (compiled_project_) {
+            compile(*compiled_project_);
+        }
+    }
+    return watched_number_;
+}
+
+bool Engine::read_scope(ScopePart& into)
+{
+    return scope_ && scope_->read(into);
 }
 
 void Engine::set_outboards(std::vector<Outboard> outboards)
@@ -1746,6 +1767,9 @@ void Engine::compile(const Project& project)
         click_output_, outboards_);
     if (cv_clock_inputs_) {
         graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
+    }
+    if (watched_ != ScopeSignals{}) {
+        graph->watch(watched_, watched_number_, scope_);
     }
     graph->reserve_block(left_.size(), device_block_frames_);
     hold_starts(*graph);

@@ -887,6 +887,10 @@ public:
     // Before it plays: the transport follows the modular (SYNC-17), whatever the ports say.
     // Another number tells of another clock.
     void follow_modular(const CvClockInputs& inputs, std::uint64_t number);
+    // Before reserve_block(): these go to the Scope while this graph plays (TOOL-61).
+    void watch(const ScopeSignals& signals, std::uint32_t number, std::shared_ptr<ScopeFeed> feed);
+    // Last of all, once the CV has been rendered: sends them, for those frames.
+    void feed_scope(std::size_t frames) noexcept EVENFLOW_REALTIME;
     // How much earlier than it is heard a sound comes in from an Outboard, for what Main takes
     // (LAT-10).
     [[nodiscard]] std::size_t main_takes() const noexcept { return main_.chain.reported_latency(); }
@@ -1460,6 +1464,13 @@ private:
     // The time (tempo and transport) of the block being rendered, for the
     // built-in effects as for the modulation.
     ModulationTime modulation_time_{};
+    struct Watched {
+        std::shared_ptr<ScopeFeed> feed{}; // none while there is nothing to show
+        std::uint32_t number = 0;
+        std::array<std::optional<std::size_t>, scope_traces> lines{}; // Hardware CV outs
+        std::vector<double> volts{};
+    };
+    Watched watched_{};
     // What the plugins are told of the transport in those frames (ChainBlock).
     const RecentTransport* recent_transport_ = nullptr;
     std::int64_t ago_ = 0;

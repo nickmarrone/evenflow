@@ -70,6 +70,7 @@ add_library(evenflow_app_ui
     ui/src/held_back_text.cpp
     ui/src/input_model.cpp
     ui/src/record_model.cpp
+    ui/src/scope_model.cpp
     ui/src/slot_notes.cpp
     ui/src/kept_model.cpp
     ui/src/unused_files_model.cpp

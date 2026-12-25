@@ -63,6 +63,7 @@ add_executable(evenflow_tests
     app/note_editor_model_test.cpp
     app/output_latency_test.cpp
     app/round_trip_test.cpp
+    app/scope_model_test.cpp
     app/voice_tuner_test.cpp
     app/parameter_panel_model_test.cpp
     app/patch_cable_test.cpp
@@ -309,6 +310,7 @@ add_executable(evenflow_tests
     engine/track_input_test.cpp
     engine/track_input_playback_test.cpp
     engine/scene_launch_test.cpp
+    engine/scope_feed_test.cpp
     engine/program_memory_test.cpp
     engine/realtime_priority_test.cpp
     engine/realtime_test.cpp
