@@ -145,8 +145,11 @@ public:
     }
     void run_until(const std::function<bool()>& there)
     {
+        // By the clock, as some of it is up to a thread that writes files: under a sanitizer on a
+        // busy machine that takes seconds.
+        const auto since = std::chrono::steady_clock::now();
         bool come = there();
-        for (int n = 0; n < 2'000 && !come; ++n) {
+        while (!come && std::chrono::steady_clock::now() - since < std::chrono::seconds(30)) {
             run(256);
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             come = there();
