@@ -131,7 +131,9 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
 
     app.click({"button:Fold LOG 1"});
     app.wait_for({"button:Open LOG 1"});
-    app.click({"button:Open LOG 1"});
+    // Its tag beside the tabs leads to it, and opens it.
+    app.click({"button:Go to LOG 1"});
+    app.wait_for({"button:Fold LOG 1"});
     add_module(app, "LFO", "LFO 1");
     app.click({"button:LFO 1 menu"});
     app.pick({"All Settings and Mappings"});

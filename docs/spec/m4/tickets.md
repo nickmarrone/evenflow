@@ -616,9 +616,9 @@ The tab beside the Chain with its modules and cables, a card for each module, ho
 
 Strength and *Invert* on the card of a CV level; and the window says *CV*, *Hardware CV out* and *Hardware CV in*, with the manual.
 
-- [ ] No text of the window says *Source* or *CV output* any more, by a test over its texts
-- [ ] An output patched to a Hardware CV out has its voltage exactly
-- [ ] The limit of CV ([TOOL-42](11-cv-tools.md)) is set with the Project's settings
+- [x] No text of the window says *Source* or *CV output* any more, by a test over its texts
+- [x] An output patched to a Hardware CV out has its voltage exactly
+- [x] The limit of CV ([TOOL-42](11-cv-tools.md)) is set with the Project's settings
 
 ### T41
 
@@ -630,8 +630,8 @@ Strength and *Invert* on the card of a CV level; and the window says *CV*, *Hard
 
 Modules as cards that the user places freely, with cables between them.
 
-- [ ] A window test patches three modules with cables, and one without the mouse
-- [ ] A window test makes random notes on a synth: Noise, Hold and Quantizer
+- [x] A window test patches three modules with cables, and one without the mouse
+- [x] A window test makes random notes on a synth: Noise, Hold and Quantizer
 
 ### T55
 
@@ -641,7 +641,7 @@ Modules as cards that the user places freely, with cables between them.
 - *Requirements:* TOOL-35
 - *Blocked by:* T41, T39, T40, T51
 
-- [ ] A window test draws a curve, a keyframe and a row of gates; one stroke is one undo step
+- [x] A window test draws a curve, a keyframe and a row of gates; one stroke is one undo step
 
 ### T57
 
@@ -651,10 +651,10 @@ Modules as cards that the user places freely, with cables between them.
 - *Requirements:* TOOL-61, TOOL-62, TOOL-63, TOOL-64, TOOL-65
 - *Blocked by:* T52, T54
 
-- [ ] A gate's edge is shown on its own sample, and every jump is seen, however short
-- [ ] What is shown is what the graph puts out, across an edit and at several buffer sizes
-- [ ] Nothing on the audio thread waits for the window
-- [ ] A window test shows an LFO and a gate, and reads a voltage with *Hold*
+- [x] A gate's edge is shown on its own sample, and every jump is seen, however short
+- [x] What is shown is what the graph puts out, across an edit and at several buffer sizes
+- [x] Nothing on the audio thread waits for the window
+- [x] A window test shows an LFO and a gate, and reads a voltage with *Hold*
 
 ### T42
 

@@ -263,7 +263,62 @@ void CvView::Side::paint(juce::Graphics& g)
     }
 }
 
-CvView::Tools::Tools(CvView& view)
+class CvView::Tools::Tag final : public juce::Button {
+public:
+    explicit Tag(CvView& view) : juce::Button("Tag")
+    {
+        keep_focus_away(*this);
+        onClick = [this, &view] { view.go_to(module_); };
+    }
+    void show(const CvPatchModel::Card& card, look::Source kind)
+    {
+        module_ = card.id;
+        setTitle("Go to " + utf8(card.name));
+        setTooltip("Shows " + utf8(card.name));
+        if (kind != kind_ || utf8(card.tag) != getButtonText()) {
+            kind_ = kind;
+            setButtonText(utf8(card.tag));
+            repaint();
+        }
+    }
+    void paintButton(juce::Graphics& g, bool over, bool) override
+    {
+        const auto area = getLocalBounds().toFloat();
+        TagChip::paint(g, area, kind_, getButtonText());
+        if (over) {
+            g.setColour(parts::to_juce(look::ink));
+            g.drawRoundedRectangle(area.reduced(0.75F), 3.0F, 1.5F);
+        }
+    }
+
+private:
+    engine::ModulatorId module_{};
+    look::Source kind_ = look::Source::note;
+};
+
+CvView::Tools::~Tools() = default;
+
+void CvView::Tools::show_tags(const CvPatchModel::View& now)
+{
+    const bool other = tags_.size() != now.cards.size();
+    tags_.resize(now.cards.size());
+    std::size_t n = 0;
+    for (const auto& row : now.rows) {
+        for (const engine::ModulatorId id : row) {
+            auto& tag = tags_[n++];
+            if (!tag) {
+                tag = std::make_unique<Tag>(view_);
+                addChildComponent(*tag);
+            }
+            tag->show(*now.card(id), view_.modulation_.kind_of(engine::ModulationSource{id}));
+        }
+    }
+    if (other) {
+        resized();
+    }
+}
+
+CvView::Tools::Tools(CvView& view) : view_(view)
 {
     setInterceptsMouseClicks(false, true);
     for (juce::TextButton* const button : {&track_, &project_, &scope_, &add_}) {
@@ -305,6 +360,15 @@ void CvView::Tools::resized()
     const int each = std::clamp(area.getWidth() / 2, 0, 84);
     track_.setBounds(area.removeFromLeft(each));
     project_.setBounds(area.removeFromLeft(each));
+    area.removeFromLeft(8);
+    // As many as there is room for; the left panel has them all.
+    for (const auto& tag : tags_) {
+        tag->setVisible(area.getWidth() >= 30);
+        if (tag->isVisible()) {
+            tag->setBounds(area.removeFromLeft(28).withSizeKeepingCentre(28, 20));
+            area.removeFromLeft(3);
+        }
+    }
 }
 
 // ---- The view ---------------------------------------------------------------------------------
@@ -380,6 +444,7 @@ void CvView::refresh()
     head_.show(project ? juce::String("Project") : utf8(now.track_name), "CV modules");
 
     view_ = patch_.view(target);
+    tools_.show_tags(view_);
     if (selected_ && view_.card(*selected_) == nullptr) {
         selected_.reset();
     }

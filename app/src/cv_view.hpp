@@ -92,7 +92,17 @@ private:
     class Tools final : public juce::Component {
     public:
         explicit Tools(CvView& view);
+        ~Tools() override;
         void resized() override;
+        // The tags of the modules, in their order; each leads to its strip.
+        void show_tags(const CvPatchModel::View& now);
+
+    private:
+        class Tag;
+        CvView& view_;
+        std::vector<std::unique_ptr<Tag>> tags_;
+
+    public:
         juce::TextButton track_;
         juce::TextButton project_{"Project"};
         juce::TextButton add_{"+ CV module"};

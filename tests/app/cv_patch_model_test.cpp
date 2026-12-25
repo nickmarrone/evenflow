@@ -8,7 +8,11 @@
 #include <evenflow/app/modulation_model.hpp>
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/engine/engine.hpp>
+#include <evenflow/engine/gate_sequencer.hpp>
+#include <evenflow/engine/keyframes.hpp>
 #include <evenflow/engine/modulator.hpp>
+#include <evenflow/engine/segments.hpp>
+#include <evenflow/engine/vca.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -358,4 +362,66 @@ TEST_CASE("The outputs of the Project's modules stand at the left of every track
     CHECK(rig.patch.patch(noise->from, with.card(slew)->inputs.front().to).empty());
     CHECK(rig.view().comes_in.size() == view.comes_in.size());
     CHECK(rig.patch.view(projects).comes_in.size() == 1); // the transport
+}
+
+TEST_CASE("Channels and rows are added and removed at the end, each an undo step",
+          "[app][cv][TOOL-41][TOOL-35][TOOL-22][TOOL-55]")
+{
+    Rig rig;
+    const ModulatorId gates = rig.add(GateSequencer{});
+    const ModulatorId keyframes = rig.add(Keyframes{});
+    const ModulatorId vca = rig.add(Vca{});
+    const ModulatorId noise = rig.add(Noise{});
+    const auto kind = [&rig](ModulatorId id) -> const ModulatorKind& {
+        return rig.session.project().modulator(id).kind;
+    };
+    const auto rows = [&] { return std::get<GateSequencer>(kind(gates)).rows.size(); };
+    const auto channels = [&] { return std::get<Vca>(kind(vca)).channels.size(); };
+
+    CHECK(CvPatchModel::part_name(kind(gates)) == std::string("Row"));
+    CHECK(CvPatchModel::part_name(kind(keyframes)) == std::string("Channel"));
+    CHECK(CvPatchModel::part_name(kind(noise)) == std::string());
+    CHECK_FALSE(CvPatchModel::can_add_part(kind(noise)));
+    CHECK_FALSE(CvPatchModel::can_remove_part(kind(noise)));
+
+    const std::size_t before = rows();
+    CHECK(rig.patch.add_part(gates).empty());
+    CHECK(rows() == before + 1);
+    CHECK(rig.session.undo());
+    CHECK(rows() == before);
+    while (CvPatchModel::can_add_part(kind(gates))) {
+        REQUIRE(rig.patch.add_part(gates).empty());
+    }
+    CHECK(rows() == GateSequencer::max_rows);
+    CHECK_FALSE(rig.patch.add_part(gates).empty());
+
+    // With a channel go the cables from and to it, and undo brings all of it back.
+    REQUIRE(channels() == 4);
+    CvPatchModel::View view = rig.view();
+    CHECK(rig.patch.patch(view.card(noise)->outputs[0].from, view.card(vca)->inputs[3].to).empty());
+    CHECK(rig.view().cables.size() == 1);
+    CHECK(rig.patch.remove_part(vca).empty());
+    CHECK(channels() == 3);
+    CHECK(rig.view().cables.empty());
+    CHECK(rig.session.undo());
+    CHECK(channels() == 4);
+    CHECK(rig.view().cables.size() == 1);
+    while (CvPatchModel::can_remove_part(kind(vca))) {
+        REQUIRE(rig.patch.remove_part(vca).empty());
+    }
+    CHECK(channels() == 1);
+    CHECK_FALSE(rig.patch.remove_part(vca).empty());
+}
+
+TEST_CASE("The segment that is picked stays one that is there", "[app][cv][TOOL-35]")
+{
+    Rig rig;
+    const ModulatorId id = rig.add(Segments{});
+    const std::size_t last =
+        std::get<Segments>(rig.session.project().modulator(id).kind).segments.size() - 1;
+    CHECK(rig.patch.picked(id) == 0);
+    rig.patch.pick(id, last);
+    CHECK(rig.patch.picked(id) == last);
+    rig.patch.pick(id, last + 5);
+    CHECK(rig.patch.picked(id) == last);
 }
