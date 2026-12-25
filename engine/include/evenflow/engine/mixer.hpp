@@ -113,6 +113,16 @@ namespace detail {
     return 1.0 + y * sum;
 }
 
+// The pan law between its ends, without a decision, so that a loop of it is vectorised.
+[[nodiscard]] constexpr PanGains pan_gains_inside(double position) noexcept EVENFLOW_REALTIME
+{
+    const double off_centre = position * (std::numbers::pi / 4.0);
+    const double sine = small_sine(off_centre);
+    const double cosine = small_cosine(off_centre);
+    return {.left = (cosine - sine) * (std::numbers::sqrt2 / 2.0),
+            .right = (cosine + sine) * (std::numbers::sqrt2 / 2.0)};
+}
+
 } // namespace detail
 
 // The pan law (MIX-2): constant power. With the pan position p from -1 to +1,
@@ -127,11 +137,7 @@ namespace detail {
 [[nodiscard]] constexpr PanGains pan_gains(double pan) noexcept EVENFLOW_REALTIME
 {
     const double position = pan == pan ? pan : 0.0;
-    const double off_centre = position * (std::numbers::pi / 4.0);
-    const double sine = detail::small_sine(off_centre);
-    const double cosine = detail::small_cosine(off_centre);
-    const double left = (cosine - sine) * (std::numbers::sqrt2 / 2.0);
-    const double right = (cosine + sine) * (std::numbers::sqrt2 / 2.0);
+    const auto [left, right] = detail::pan_gains_inside(position);
     // The ends are exact, so a hard-panned track is silent on the far side.
     const bool at_left = position <= MixerStrip::min_pan;
     const bool at_right = position >= MixerStrip::max_pan;

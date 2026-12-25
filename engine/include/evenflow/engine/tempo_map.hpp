@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,6 +70,8 @@ public:
 
     // The tempo that a sample on this tick has. Before tick 0 it is the first one.
     [[nodiscard]] Tempo tempo_at(Tick tick) const noexcept EVENFLOW_REALTIME;
+    // The highest there is anywhere.
+    [[nodiscard]] Tempo fastest() const noexcept EVENFLOW_REALTIME { return table_->fastest; }
     // The next tick after this one where a change, or a step of a ramp, begins.
     [[nodiscard]] std::optional<Tick> next_step(Tick after) const noexcept EVENFLOW_REALTIME;
     // How long the song has run at a place in it, in seconds, and back.
@@ -109,6 +112,7 @@ private:
         std::vector<SignatureChange> signatures;
         std::vector<Part> parts;
         std::vector<Meter> meters;
+        Tempo fastest{};
     };
     static constexpr std::size_t summed = 64;
 
@@ -139,7 +143,11 @@ public:
     [[nodiscard]] TickRate at(Tick tick) const noexcept EVENFLOW_REALTIME;
     [[nodiscard]] TickPosition advance(TickPosition from, std::int64_t samples) const noexcept
         EVENFLOW_REALTIME;
-    [[nodiscard]] std::int64_t samples_until(TickPosition from, Tick t) const noexcept
+    // Where it is `enough` or more, some number that is that too, found sooner: along a ramp
+    // each step has to be looked at.
+    [[nodiscard]] std::int64_t
+    samples_until(TickPosition from, Tick t,
+                  std::int64_t enough = std::numeric_limits<std::int64_t>::max()) const noexcept
         EVENFLOW_REALTIME;
     [[nodiscard]] std::int64_t samples_since(Tick t, TickPosition at) const noexcept
         EVENFLOW_REALTIME;

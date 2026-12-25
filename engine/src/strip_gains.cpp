@@ -81,10 +81,23 @@ void StripGains::work_out(std::size_t frames, const Hearing& hearing) noexcept E
         std::fill_n(lefts, frames, sides.left);
         std::fill_n(rights, frames, sides.right);
     } else {
+        const double* const positions = pan.values;
+        const bool law = pan_kind_ == Pan::law;
+        if (law) {
+            // Several samples at a time, and then those at an end once more.
+            for (std::size_t n = 0; n < frames; ++n) {
+                const PanGains sides = detail::pan_gains_inside(positions[n]);
+                lefts[n] = sides.left;
+                rights[n] = sides.right;
+            }
+        }
         for (std::size_t n = 0; n < frames; ++n) {
-            const PanGains sides = sides_of(pan.values[n]);
-            lefts[n] = sides.left;
-            rights[n] = sides.right;
+            const double at = positions[n];
+            if (!law || !(at > MixerStrip::min_pan && at < MixerStrip::max_pan)) {
+                const PanGains sides = sides_of(at);
+                lefts[n] = sides.left;
+                rights[n] = sides.right;
+            }
         }
     }
     const auto scale = [=](auto gain) noexcept EVENFLOW_REALTIME {

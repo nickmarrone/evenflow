@@ -103,6 +103,15 @@ TEST_CASE("Samples along the song are counted as they are played", "[engine][TMP
     CHECK(along.samples_until({.tick = 7}, 2 * bar) == *at_two);
     CHECK(std::abs(along.samples_until({.tick = 7}, 6 * bar) - n) <= 1);
 
+    // Asked only whether it is less than so many: the same below that, and that at least above.
+    for (const std::int64_t limit : {1, 128, 24'000, 1'000'000}) {
+        for (Tick t = 0; t < 6 * bar; t += 7'001) {
+            const std::int64_t all = along.samples_until({.tick = 7}, t);
+            const std::int64_t some = along.samples_until({.tick = 7}, t, limit);
+            REQUIRE((all < limit ? some == all : some >= limit));
+        }
+    }
+
     // With one tempo it is TickRate.
     const TempoMap even(bpm(97.31));
     const SongRate same(44'100, even);

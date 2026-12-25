@@ -1321,16 +1321,16 @@ void RenderGraph::run_modulation(const TransportBlock& transport, std::size_t fi
 void RenderGraph::let_lanes_count(std::size_t first, std::size_t frames) noexcept
     EVENFLOW_REALTIME
 {
-    for (const LaneLink& link : lanes_) {
+    for (LaneLink& link : lanes_) {
         const TrackPlayer& player = link.track->playing.player;
-        const bool counts = !player.with_grid();
+        const bool after = !player.with_grid();
         const std::optional<std::size_t> changed = player.changed_at();
-        if (changed && *changed >= first + frames) {
-            destinations_.set_lane_counts(link.place, !counts);
-        } else if (changed && *changed > first) {
-            destinations_.set_lane_counts(link.place, counts, *changed - first);
-        } else {
-            destinations_.set_lane_counts(link.place, counts);
+        const bool counts = changed && *changed >= first + frames ? !after : after;
+        if (link.counts != counts) {
+            link.counts = counts;
+            const bool within = changed && *changed > first && *changed < first + frames;
+            destinations_.set_lane_counts(link.place, counts,
+                                          within ? std::optional(*changed - first) : std::nullopt);
         }
     }
 }

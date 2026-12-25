@@ -2239,8 +2239,12 @@ void DestinationValues::read(Destination& destination, double base) noexcept EVE
     destination.travel = values.back();
     if (range.curve == DestinationRange::Curve::volume && range.steps <= 1) {
         // volume_gain_at(), which at 0 and at 1 is this too.
-        for (double& value : values) {
-            value = range.max * value * value * value;
+        for (const double top = range.max; double& value : values) {
+            value = top * value * value * value;
+        }
+    } else if (range.curve == DestinationRange::Curve::linear && range.steps <= 1) {
+        for (const double low = range.min, span = range.max - range.min; double& value : values) {
+            value = low + value * span;
         }
     } else {
         for (double& value : values) {

@@ -753,7 +753,9 @@ void TrackLaunches::look_ahead(const TransportBlock& block, std::span<const Clip
     }
     const auto frames_to = [&](Tick tick) noexcept EVENFLOW_REALTIME {
         return std::max<std::int64_t>(
-            block.along().samples_until(block.start(), tick) - block.frames(), 0);
+            block.along().samples_until(block.start(), tick, preparation_frames + block.frames())
+                - block.frames(),
+            0);
     };
     // A Scene's own tempo counts where the song has no changes.
     const auto pace_at = [&](const std::optional<Tempo>& tempo) noexcept EVENFLOW_REALTIME {

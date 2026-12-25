@@ -39,7 +39,7 @@ struct JackClient::Impl {
     Impl& operator=(Impl&&) = delete;
 
     // JACK's process callback, on its real-time thread (RT-1).
-    // TODO(#88): mark with EVENFLOW_REALTIME.
+    // Not marked with EVENFLOW_REALTIME, as it calls libjack; the engine's callback is.
     static int process(jack_nframes_t frames, void* arg) noexcept;
     // JACK reports an xrun (RT-4).
     static int xrun(void* arg) noexcept;

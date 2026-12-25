@@ -76,8 +76,8 @@ public:
 
     // Called on the audio thread for each block. Writes every sample of every
     // output channel. Never allocates, frees, locks, waits or does I/O (RT-1).
-    // TODO(#88): mark with EVENFLOW_REALTIME from <evenflow/engine/realtime.hpp>
-    // once that header is on main.
+    // The engine's is marked with EVENFLOW_REALTIME; this is not, as the callbacks of tests
+    // may do as they like.
     virtual void process(const AudioBlock& block) noexcept = 0;
 
     // Called off the audio thread once the last process() call has returned.
