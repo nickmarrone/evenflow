@@ -119,7 +119,7 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Segments
 
-- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3, up to 10 V, a wait at 5 V until the gate goes off, and down to 0 V; the range of its output is then 0 to 10 V, not −5 to +5 V *(proposed)*. What is patched to a segment goes with it when it is moved *(proposed)*.
+- **TOOL-26** *Segments*: a curve of 1 to 64 segments in a row, as many as the user likes, added, removed and moved at any time. A new one has 3, up to 10 V, a wait at 5 V until the gate goes off, and down to 0 V; the range of its output is then 0 to 10 V, not −5 to +5 V. What is patched to a segment goes with it when it is moved *(proposed)*.
 - **TOOL-27** Each segment is one of:
   - *Ramp*: moves to its *level* in its *time*, with a bend;
   - *Hold*: goes to its *level*, with a *glide*, and stays for its *time*;
@@ -152,8 +152,8 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 
 ## Scope
 
-- **TOOL-61** The *Scope* is a window of its own that shows up to 4 CV signals over time, one colour each, on a grid in volts. A gate is shown as one, and a pitch can be read as a note. It opens with *Scope* in the CV tab, or from the menu *View* (Ctrl+Shift+O) *(proposed)*. It can be moved and resized, and stays open while the user works anywhere in the app.
-- **TOOL-62** Any output, any cable and any Hardware CV in or out can be shown: by dragging its jack or its plug into the Scope, which leaves what is patched as it is and draws no cable, or with *Show in Scope* in its menu. A cable shows what arrives, after its strength. The signals can be of different tracks, so that these can be compared: each says which track it is of, and stays when another track is selected. The menu of a trace has the outputs of every track too *(proposed)*. One trace can follow whatever is selected.
+- **TOOL-61** The *Scope* is a window of its own that shows up to 4 CV signals over time, one colour each, on a grid in volts. A gate is shown as one, and a pitch can be read as a note. It opens with *Scope* in the CV tab, or from the menu *View* (Ctrl+Shift+O). It can be moved and resized, and stays open while the user works anywhere in the app.
+- **TOOL-62** Any output, any cable and any Hardware CV in or out can be shown: by dragging its jack or its plug into the Scope, which leaves what is patched as it is and draws no cable, or with *Show in Scope* in its menu. A cable shows what arrives, after its strength. The signals can be of different tracks, so that these can be compared: each says which track it is of, and stays when another track is selected. The menu of a trace has the outputs of every track too. One trace can follow whatever is selected.
 - **TOOL-63** Time across goes from 5 ms to 30 s, or a number of beats or bars, in line with the transport. Volts are ±10 V, or fitted to each signal.
 - **TOOL-64** It runs freely, or starts each sweep when a chosen signal rises through a chosen voltage, so that a repeating shape stands still. *Hold* stops the picture, and the pointer then reads the time and the volts at a place, and between two places.
 - **TOOL-65** Watching changes nothing: it is not part of the sound, is not in undo, and costs nothing while the Scope is closed. Which signals it shows is saved with the Project.
