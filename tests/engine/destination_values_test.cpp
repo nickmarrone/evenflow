@@ -674,7 +674,7 @@ TEST_CASE("A Range mapping goes on across an edit as if there had been none",
     const std::vector<double> expected = whole.run(600);
     for (std::size_t n = 0; n < values.size(); ++n) {
         INFO("frame " << n);
-        REQUIRE(values[n] == Approx(expected[n]).margin(1e-12));
+        REQUIRE(values[n] == Approx(expected[n]).epsilon(0.0).margin(1e-12));
     }
 }
 
@@ -1007,7 +1007,15 @@ TEST_CASE("A random LFO goes on across an edit as if there had been none",
     (void)before.run(1000);
     One after(ten, 0.0, lfos, {offset(1, 1, 0.5)});
     after.values.take_over_from(before.values);
-    CHECK(after.run(1000) == untouched.run(1000));
+    // But for rounding: the first stretch after an edit is worked out in another way, and some
+    // processors round a product and a sum once.
+    const std::vector<double> edited = after.run(1000);
+    const std::vector<double> expected = untouched.run(1000);
+    REQUIRE(edited.size() == expected.size());
+    for (std::size_t n = 0; n < edited.size(); ++n) {
+        INFO("frame " << n);
+        REQUIRE(edited[n] == Approx(expected[n]).epsilon(0.0).margin(1e-12));
+    }
 }
 
 TEST_CASE("An LFO goes over to another waveform without a step", "[engine][LFO-2][LFO-4][RT-2]")

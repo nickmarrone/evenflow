@@ -166,7 +166,13 @@ TEST_CASE("A dropout is told with its place, and a device that goes away ends it
             song.device.step(block);
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
-        const double at = live.progress();
+        // The progress is that of the files, which can be behind the device here: it waits until
+        // they have caught up.
+        double at = live.progress();
+        for (double before = -1.0; at != before; at = live.progress()) {
+            before = at;
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
         song.engine.performance().report_xrun();
         song.play(live);
         REQUIRE(live.state() == TimelineExport::State::done);
