@@ -389,7 +389,7 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     wait_on(app, {"Hold the Scope"});
     app.hover({"Scope picture"});
     app.wait_until({"Scope reading"}, "reads volts", [](const Part& part) {
-        return part.value.find("L1 ") != std::string::npos
+        return part.value.find("L1, trace 1") != std::string::npos
                && part.value.find(" V") != std::string::npos;
     });
     app.keep_picture("scope-holds");
@@ -406,13 +406,68 @@ TEST_CASE("The Scope shows an LFO and a gate, and reads a voltage while it holds
     app.click(trace(3));
     app.pick({"Follow What Is Selected"});
     // It stays open over the other tabs, and moves by its head.
-    app.click({"Show the chain"});
-    const int before = app.part({"component:Scope"}).x;
-    app.drag_at({"component:Scope"}, {30, 18}, {-70, 40});
-    app.wait_until("the Scope has moved",
-                   [&] { return app.part({"component:Scope"}).x < before; });
-    app.click({"Close the Scope"});
+    app.close_window("Scope");
     app.wait_gone({"Scope picture"});
+    wait_off(app, {"button:Scope"});
+}
+
+TEST_CASE("The Scope compares CV of different tracks, in groups with names",
+          "[ui][TOOL-61][TOOL-62][TOOL-72]")
+{
+    AppWindow app{{.sound = true}};
+    app.click({"Grid", "track:Audio 1"});
+    add_module(app, "LFO", "LFO 1");
+    add_midi_track(app);
+    add_module(app, "Envelope", "ENV 1");
+    // From the menu View, or with its keys.
+    app.press("ctrl+shift+o");
+    app.wait_for({"window:Scope", "Scope picture"});
+    wait_on(app, {"button:Scope"});
+    const auto trace = [](int number) {
+        return Path{"window:Scope", "button:Trace " + std::to_string(number)};
+    };
+    const auto shows = [&](int number, const std::string& start) {
+        app.wait_until(trace(number), "shows " + start, [&start](const Part& part) {
+            return part.value.starts_with(start);
+        });
+    };
+    // Those of any track are in the menu of a trace.
+    app.click(trace(1));
+    app.pick({"Show", "Audio 1", "L1  LFO 1"});
+    shows(1, "L1 LFO 1 (Audio 1): ");
+    app.click(trace(2));
+    app.pick({"Show", "MIDI 1", "E1  ENV 1"});
+    shows(2, "E1 ENV 1 (MIDI 1): ");
+    app.keep_picture("scope-two-tracks");
+
+    // Another group has its own, and its name is typed at once.
+    app.click({"window:Scope", "New group"});
+    app.wait_value({"window:Scope", "Scope group"}, "Group 2");
+    app.press("ctrl+a");
+    app.type("Drums");
+    app.press("return");
+    app.wait_value({"window:Scope", "Scope group"}, "Drums");
+    app.wait_value(trace(1), "");
+    app.click(trace(1));
+    app.pick({"Show", "Audio 1", "L1  LFO 1 Rise"});
+    shows(1, "L1 LFO 1 Rise (Audio 1): ");
+
+    app.choose({"window:Scope", "Scope group"}, "Group 1");
+    shows(2, "E1 ENV 1 (MIDI 1): ");
+    app.click({"window:Scope", "Group menu"});
+    app.pick({"Rename Group"});
+    app.press("ctrl+a");
+    app.type("Slow");
+    app.press("return");
+    app.wait_value({"window:Scope", "Scope group"}, "Slow");
+    app.click({"window:Scope", "Group menu"});
+    app.pick({"Duplicate Group"});
+    app.wait_value({"window:Scope", "Scope group"}, "Slow copy");
+    shows(2, "E1 ENV 1 (MIDI 1): ");
+    app.click({"window:Scope", "Group menu"});
+    app.pick({"Remove Group"});
+    app.wait_value({"window:Scope", "Scope group"}, "Drums");
+    shows(1, "L1 LFO 1 Rise (Audio 1): ");
 }
 
 TEST_CASE("The step that a row of gates is at is lit while it plays", "[ui][TOOL-35][TOOL-55]")

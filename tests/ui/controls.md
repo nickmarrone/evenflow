@@ -20,6 +20,7 @@ says "None:" and why.
 | `Automation`, in the list of what moves a control; `Show Automation` | The list of what moves a control leads to its lane; Show Automation opens the lane of a control, whose sign leads there |
 | The window's size | The window can be made smaller and larger; At every allowed size each area can be used |
 | `Fill Window with Lower Area`, `Ctrl+L` | The areas of the window are folded, dragged and remembered |
+| `Scope` in the menu *View*, `Ctrl+Shift+O` | The Scope compares CV of different tracks, in groups with names |
 | `Perform`, `Build` in the menu *View* | Perform enlarges the Grid, and is there again after a restart |
 | `Lock` in the menu *View* | Lock holds back edits, says so, and lets playing go on |
 | `All Back to Timeline` in the menu *Edit*, `Ctrl+Shift+B` | All tracks go back to the Timeline together, or those that are selected; The keys bring tracks back to the Timeline, the selected ones or all |
@@ -344,14 +345,16 @@ says "None:" and why.
 | `<module> Add keyframe`, `<module> + Channel`, `<module> channel <number> name`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
 | `<module> + Row`, `<module> Draw gates`, `Draw ties`, `Draw length`, `Draw velocity`, `Draw chance`, `Draw repeats`; the steps; `<module> row <number> name`, `steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
 
-## The Scope (`scope_panel`)
+## The Scope (`scope_window`)
 
 | Control | Test |
 | --- | --- |
-| `Scope` in the CV tab, `Close the Scope`; a jack dragged into it, and `Show in Scope` in the menu of a jack or a cable | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Scope` in the CV tab; a jack dragged into it, and `Show in Scope` in the menu of a jack or a cable | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Scope time`, `Scope volts`, `Scope starts`, and the mark of the start voltage | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Hold the Scope` (`Hold`), and the pointer over the `Scope picture`, which gives the `Scope reading` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
 | `Trace <number>` with `Follow What Is Selected`, `Hardware CV Out`, `Read as Notes`, `Remove Trace` | The Scope shows an LFO and a gate, and reads a voltage while it holds |
+| `Show` in the menu of a trace, with the outputs of each track (`Project`, `Main`) | The Scope compares CV of different tracks, in groups with names |
+| `Scope group`, `New group` (`+`), `Name of the group`; `Group menu` with `Rename Group`, `Duplicate Group`, `Remove Group` | The Scope compares CV of different tracks, in groups with names |
 
 ## The lower area in Perform (`perform_view`)
 

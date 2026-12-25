@@ -35,11 +35,15 @@ A double-click on the number of a channel or a row gives it a name. **Delete** r
 
 ## Seeing it: the Scope
 
-**Scope**, beside **+ CV module**, opens a panel that draws up to four signals over time. Drag a jack into it, or choose **Show in Scope** in the menu of a jack or a cable. No cable is drawn, and nothing you hear changes. Drag the panel by its head, and leave it open while you work.
+**Scope**, beside **+ CV module**, or **View > Scope**, opens a window that draws up to four signals over time. Drag a jack into it, or choose **Show in Scope** in the menu of a jack or a cable. No cable is drawn, and nothing you hear changes. Leave it open while you work.
+
+The signals can come from different tracks, so you can compare them: they stay when you select another track. Click a trace and choose **Show** to pick any output of any track.
+
+Signals you look at together are a **group**. The first box names the group and switches between groups. **+** makes a new one, and the menu beside it renames, copies or removes the one you see. Groups are saved with the Project.
 
 ![The Scope with an LFO](pictures/scope.png)
 
-- The first box sets how much time goes across, in seconds, beats or bars. The second shows ±10 V, or fits each signal.
+- The next box sets how much time goes across, in seconds, beats or bars. The one after it shows ±10 V, or fits each signal.
 - Choose a signal under **Starts**, and a shape that repeats stands still: each picture begins where that signal rises through the voltage of the mark at the left, which you can drag.
 - **Hold** stops the picture. Point at it to read the time and the voltages; drag to read what lies between two places.
 - Click a trace for more: it can follow whatever you select, show a Hardware CV out, read a pitch as notes, or go.

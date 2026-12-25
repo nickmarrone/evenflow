@@ -46,9 +46,21 @@ public:
     // What is selected now, if it has a signal. What was before stays until something has.
     void select(const std::optional<engine::ScopeSignal>& signal);
 
+    void set_as_notes(std::size_t trace, bool on);
+    void set_fitted(bool on);
     void set_span(const engine::ScopeSpan& span);
     void set_trigger(const std::optional<engine::ScopeTrigger>& trigger);
 
+    // ---- Groups (TOOL-72): signals that are looked at together, under a name ----
+    [[nodiscard]] const engine::ScopeGroups& groups() const;
+    void show_group(std::size_t group);
+    // An empty one, or a copy of the one that shows, which then shows. Not past the most there
+    // can be.
+    void add_group(bool copy = false);
+    void rename_group(const std::string& name);
+    void remove_group(); // the one that shows, unless it is the last
+
+    // Of the group that shows.
     [[nodiscard]] const engine::ScopeSettings& settings() const;
     // Whether there is something to show on it: undo can take a signal away for a while.
     [[nodiscard]] bool shows(std::size_t trace) const;
@@ -57,6 +69,7 @@ public:
 
 private:
     void change(engine::ScopeSettings settings);
+    void change(engine::ScopeGroups groups);
     void follow_settings();
 
     ProjectEditor& editor_;

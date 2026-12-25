@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <string>
 #include <utility>
 
 namespace evenflow::app {
@@ -41,9 +43,74 @@ void ScopeWatch::open(bool on)
     }
 }
 
-const engine::ScopeSettings& ScopeWatch::settings() const
+const engine::ScopeGroups& ScopeWatch::groups() const
 {
     return editor_.project().scope();
+}
+
+const engine::ScopeSettings& ScopeWatch::settings() const
+{
+    return groups().all.at(groups().shown).settings;
+}
+
+void ScopeWatch::show_group(std::size_t group)
+{
+    engine::ScopeGroups changed = groups();
+    if (group >= changed.all.size()) {
+        return;
+    }
+    changed.shown = group;
+    engine::ScopeSettings& now = changed.all[group].settings;
+    if (now.follows && selected_) {
+        now.signals[*now.follows] = selected_;
+    }
+    picture_.hold(false);
+    change(std::move(changed));
+}
+
+void ScopeWatch::add_group(bool copy)
+{
+    engine::ScopeGroups changed = groups();
+    if (changed.all.size() >= engine::ScopeGroups::most) {
+        return;
+    }
+    const engine::ScopeGroup& now = changed.all[changed.shown];
+    engine::ScopeGroup made{.name = copy ? now.name + " copy" : std::string(),
+                            .settings = copy ? now.settings : engine::ScopeSettings{}};
+    // The first number that no group has.
+    for (std::size_t number = 1; made.name.empty(); ++number) {
+        const std::string name = "Group " + std::to_string(number);
+        if (std::ranges::find(changed.all, name, &engine::ScopeGroup::name) == changed.all.end()) {
+            made.name = name;
+        }
+    }
+    const auto next = changed.all.begin() + static_cast<std::ptrdiff_t>(changed.shown) + 1;
+    changed.shown = copy ? changed.shown + 1 : changed.all.size();
+    changed.all.insert(copy ? next : changed.all.end(), std::move(made));
+    picture_.hold(false);
+    change(std::move(changed));
+}
+
+void ScopeWatch::rename_group(const std::string& name)
+{
+    if (name.empty()) {
+        return;
+    }
+    engine::ScopeGroups changed = groups();
+    changed.all[changed.shown].name = name;
+    change(std::move(changed));
+}
+
+void ScopeWatch::remove_group()
+{
+    engine::ScopeGroups changed = groups();
+    if (changed.all.size() < 2) {
+        return;
+    }
+    changed.all.erase(changed.all.begin() + static_cast<std::ptrdiff_t>(changed.shown));
+    changed.shown = std::min(changed.shown, changed.all.size() - 1);
+    picture_.hold(false);
+    change(std::move(changed));
 }
 
 bool ScopeWatch::shows(std::size_t trace) const
@@ -102,7 +169,14 @@ void ScopeWatch::tick()
 
 void ScopeWatch::change(engine::ScopeSettings settings)
 {
-    editor_.project().set_scope(std::move(settings));
+    engine::ScopeGroups changed = groups();
+    changed.all[changed.shown].settings = std::move(settings);
+    change(std::move(changed));
+}
+
+void ScopeWatch::change(engine::ScopeGroups groups)
+{
+    editor_.project().set_scope(std::move(groups));
     follow_settings();
 }
 
@@ -131,6 +205,9 @@ std::size_t ScopeWatch::show(const engine::ScopeSignal& signal)
 void ScopeWatch::show(std::size_t trace, const engine::ScopeSignal& signal)
 {
     engine::ScopeSettings changed = settings();
+    if (changed.signals[trace] != signal) {
+        changed.as_notes[trace] = false;
+    }
     changed.signals[trace] = signal;
     if (changed.follows == trace) {
         changed.follows.reset(); // it stays with what was put there
@@ -142,6 +219,7 @@ void ScopeWatch::clear(std::size_t trace)
 {
     engine::ScopeSettings changed = settings();
     changed.signals[trace].reset();
+    changed.as_notes[trace] = false;
     if (changed.follows == trace) {
         changed.follows.reset();
     }
@@ -172,6 +250,20 @@ void ScopeWatch::select(const std::optional<engine::ScopeSignal>& signal)
         changed.signals[*trace] = signal;
         change(std::move(changed));
     }
+}
+
+void ScopeWatch::set_as_notes(std::size_t trace, bool on)
+{
+    engine::ScopeSettings changed = settings();
+    changed.as_notes[trace] = on;
+    change(std::move(changed));
+}
+
+void ScopeWatch::set_fitted(bool on)
+{
+    engine::ScopeSettings changed = settings();
+    changed.fitted = on;
+    change(std::move(changed));
 }
 
 void ScopeWatch::set_span(const engine::ScopeSpan& span)

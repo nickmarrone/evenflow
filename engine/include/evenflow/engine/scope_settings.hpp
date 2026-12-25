@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace evenflow::engine {
 
@@ -43,13 +44,28 @@ struct ScopeTrigger {
     friend bool operator==(const ScopeTrigger&, const ScopeTrigger&) = default;
 };
 
+// One group of signals that are looked at together (TOOL-72), with how they are shown.
 struct ScopeSettings {
     // Those that are no longer there stay until others take their place: undo can bring them back.
     ScopeSignals signals{};
     std::optional<std::size_t> follows{}; // this trace shows whatever is selected
     ScopeSpan span{};
     std::optional<ScopeTrigger> trigger{};
+    std::array<bool, scope_traces> as_notes{}; // a voltage is read as a pitch
+    bool fitted = false;                       // each goes from the bottom to the top
     friend bool operator==(const ScopeSettings&, const ScopeSettings&) = default;
+};
+
+struct ScopeGroup {
+    std::string name{};
+    ScopeSettings settings{};
+    friend bool operator==(const ScopeGroup&, const ScopeGroup&) = default;
+};
+struct ScopeGroups {
+    static constexpr std::size_t most = 64;
+    std::vector<ScopeGroup> all{{.name = "Group 1"}}; // never empty
+    std::size_t shown = 0;
+    friend bool operator==(const ScopeGroups&, const ScopeGroups&) = default;
 };
 
 } // namespace evenflow::engine

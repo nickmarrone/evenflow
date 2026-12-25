@@ -179,6 +179,59 @@ TEST_CASE("Nothing is watched while the Scope is closed, and it opens with nothi
     CHECK(columns[80]);
 }
 
+TEST_CASE("Groups of signals have names, and only the one that shows is watched",
+          "[app][cv][TOOL-72]")
+{
+    Rig rig;
+    rig.scope.open(true);
+    CHECK(rig.scope.groups().all.front().name == "Group 1");
+    rig.scope.rename_group("Drums");
+    rig.scope.show(rig.signal(0));
+    rig.scope.set_fitted(true);
+
+    rig.scope.add_group();
+    CHECK(rig.scope.groups().all.size() == 2);
+    CHECK(rig.scope.groups().all[1].name == "Group 1"); // which none has now
+    CHECK_FALSE(rig.scope.shows(0));
+    CHECK_FALSE(rig.scope.settings().fitted);
+    rig.scope.show(rig.signal(4));
+    rig.scope.show(rig.signal(5));
+    rig.run();
+    rig.run();
+    CHECK(rig.volts(0) == 5.0);
+    CHECK(rig.volts(1) == 6.0);
+
+    rig.scope.show_group(0);
+    rig.run();
+    rig.run();
+    CHECK(rig.scope.settings().fitted);
+    CHECK(rig.volts(0) == 1.0);
+    CHECK_FALSE(rig.volts(1));
+
+    // A copy comes next to it, and what is changed there is not changed in the first.
+    rig.scope.add_group(true);
+    CHECK(rig.scope.groups().shown == 1);
+    CHECK(rig.scope.groups().all[1].name == "Drums copy");
+    rig.scope.clear(0);
+    rig.scope.show_group(0);
+    CHECK(rig.scope.shows(0));
+
+    // One that follows shows what is selected by the time it is shown again.
+    rig.scope.follow(3);
+    rig.scope.show_group(2);
+    rig.scope.select(rig.signal(2));
+    rig.scope.show_group(0);
+    CHECK(rig.scope.settings().signals[3] == rig.signal(2));
+
+    rig.scope.remove_group();
+    rig.scope.remove_group();
+    CHECK(rig.scope.groups().all.size() == 1);
+    CHECK(rig.scope.shows(1));
+    rig.scope.remove_group(); // the last one stays
+    CHECK(rig.scope.groups().all.size() == 1);
+    CHECK_FALSE(rig.editor.history().can_undo());
+}
+
 TEST_CASE("A pitch in volts is read as a note", "[app][cv][TOOL-61]")
 {
     CHECK(note_of_volts(0.0) == "C4");

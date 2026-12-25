@@ -285,6 +285,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-69 | `ui/cv_view_test.cpp` |
 | TOOL-70 | `engine/modulation_playback_test.cpp`, `app/cv_patch_model_test.cpp`, `ui/cv_view_test.cpp` |
 | TOOL-71 | `engine/cv_random_test.cpp`, `ui/cv_view_test.cpp` |
+| TOOL-72 | `engine/scope_feed_test.cpp`, `app/scope_watch_test.cpp`, `ui/cv_view_test.cpp` |
 | CV-36 | `engine/hardware_cv_in_test.cpp`, `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp` |
 | CV-37 | `engine/hardware_cv_in_test.cpp` |
 | CV-38 | `app/audio_gear_test.cpp`, `ui/settings_window_test.cpp`. The user on their interface: #542 |

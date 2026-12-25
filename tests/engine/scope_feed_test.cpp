@@ -226,7 +226,7 @@ TEST_CASE("Watching changes nothing that is heard or kept", "[engine][cv][TOOL-6
 }
 
 TEST_CASE("What the Scope shows is kept in the Project, but not what is gone",
-          "[engine][cv][TOOL-65][PRJ-3]")
+          "[engine][cv][TOOL-65][TOOL-72][PRJ-3]")
 {
     Rig rig;
     ScopeSettings scope;
@@ -235,17 +235,23 @@ TEST_CASE("What the Scope shows is kept in the Project, but not what is gone",
     scope.follows = 3;
     scope.span = ScopeTicks{4 * beat};
     scope.trigger = ScopeTrigger{.trace = 1, .volts = -0.5};
-    CHECK(rig.project.scope() == ScopeSettings{});
-    rig.project.set_scope(scope);
+    scope.as_notes[3] = true;
+    scope.fitted = true;
+    CHECK(rig.project.scope() == ScopeGroups{});
+    const auto groups = [&scope] {
+        return ScopeGroups{.all = {{.name = "Drums and bass"}, {.name = "Pitch", .settings = scope}},
+                           .shown = 1};
+    };
+    rig.project.set_scope(groups());
     save_project(rig.project);
-    CHECK(open_project(rig.folder.path()).scope() == scope);
+    CHECK(open_project(rig.folder.path()).scope() == groups());
 
     rig.project.remove_amount(rig.cable);
     scope.signals[1].reset();
     scope.span = ScopeSeconds{2.5};
-    ScopeSettings now = rig.project.scope();
-    now.span = scope.span;
+    ScopeGroups now = rig.project.scope();
+    now.all[1].settings.span = scope.span;
     rig.project.set_scope(now);
     save_project(rig.project);
-    CHECK(open_project(rig.folder.path()).scope() == scope);
+    CHECK(open_project(rig.folder.path()).scope() == groups());
 }

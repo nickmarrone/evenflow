@@ -786,12 +786,14 @@ void add_source(Value& amount, const ModulationSource& source)
 }
 
 // Without the signals that are no longer there.
-void add_scope(Value& root, const Project& project, const ScopeSettings& scope)
+void add_scope_group(Value& groups, const Project& project, const ScopeGroup& group)
 {
+    const ScopeSettings& scope = group.settings;
     const auto number = [](std::size_t trace) {
         return Value::integer(static_cast<std::uint64_t>(trace));
     };
-    Value& value = root.add("scope", Value::object(true));
+    Value& value = groups.push(Value::object());
+    value.add("name", Value::string(group.name));
     Value& signals = value.add("signals", Value::array());
     for (std::size_t trace = 0; trace < scope.signals.size(); ++trace) {
         const std::optional<ScopeSignal>& signal = scope.signals[trace];
@@ -807,6 +809,12 @@ void add_scope(Value& root, const Project& project, const ScopeSettings& scope)
         } else {
             entry.add("output", Value::string(std::get<std::string>(*signal)));
         }
+        if (scope.as_notes[trace]) {
+            entry.add("as_notes", Value::boolean(true));
+        }
+    }
+    if (scope.fitted) {
+        value.add("fitted", Value::boolean(true));
     }
     if (scope.follows) {
         value.add("follows", number(*scope.follows));
@@ -821,6 +829,15 @@ void add_scope(Value& root, const Project& project, const ScopeSettings& scope)
         Value& trigger = value.add("trigger", Value::object(true));
         trigger.add("trace", number(scope.trigger->trace));
         trigger.add("volts", Value::number(scope.trigger->volts));
+    }
+}
+void add_scope(Value& root, const Project& project, const ScopeGroups& scope)
+{
+    Value& value = root.add("scope", Value::object());
+    value.add("shown", Value::integer(static_cast<std::uint64_t>(scope.shown)));
+    Value& groups = value.add("groups", Value::array());
+    for (const ScopeGroup& group : scope.all) {
+        add_scope_group(groups, project, group);
     }
 }
 
@@ -2809,6 +2826,23 @@ private:
     // What the Scope is set to (TOOL-65).
     static void read_scope(const Value& value, Project& project)
     {
+        ScopeGroups scope;
+        scope.all.clear();
+        for (const Value& group : array(value, "groups")) {
+            scope.all.push_back(read_scope_group(group, project));
+        }
+        if (scope.all.empty() || scope.all.size() > ScopeGroups::most) {
+            invalid(member(value, "groups"), "the Scope has 1 to 64 groups");
+        }
+        const std::uint64_t shown = whole_number(value, "shown");
+        if (shown >= scope.all.size()) {
+            invalid(member(value, "shown"), "the Scope has no such group");
+        }
+        scope.shown = static_cast<std::size_t>(shown);
+        project.scope_ = std::move(scope);
+    }
+    static ScopeGroup read_scope_group(const Value& value, const Project& project)
+    {
         const auto trace = [](const Value& entry, std::string_view key) {
             const std::uint64_t number = whole_number(entry, key);
             if (number >= scope_traces) {
@@ -2818,7 +2852,8 @@ private:
         };
         ScopeSettings scope;
         for (const Value& entry : array(value, "signals")) {
-            std::optional<ScopeSignal>& signal = scope.signals[trace(entry, "trace")];
+            const std::size_t at = trace(entry, "trace");
+            std::optional<ScopeSignal>& signal = scope.signals[at];
             if (entry.find("source") != nullptr) {
                 signal = read_source(entry);
             } else if (entry.find("cable") != nullptr) {
@@ -2829,6 +2864,7 @@ private:
             if (!project.has_signal(*signal)) {
                 invalid(entry, "there is no such signal for the Scope");
             }
+            scope.as_notes[at] = entry.find("as_notes") != nullptr && boolean(entry, "as_notes");
         }
         if (value.find("follows") != nullptr) {
             scope.follows = trace(value, "follows");
@@ -2851,7 +2887,8 @@ private:
             scope.trigger = ScopeTrigger{.trace = trace(trigger, "trace"),
                                          .volts = number(trigger, "volts")};
         }
-        project.scope_ = std::move(scope);
+        scope.fitted = value.find("fitted") != nullptr && boolean(value, "fitted");
+        return {.name = text(value, "name"), .settings = std::move(scope)};
     }
 
     // A control shown in Perform (PRJ-43).
@@ -3441,7 +3478,7 @@ std::string project_document(const Project& project)
             entry.add("maximum", end(amount.maximum));
         }
     }
-    if (const ScopeSettings& scope = project.scope(); scope != ScopeSettings{}) {
+    if (const ScopeGroups& scope = project.scope(); scope != ScopeGroups{}) {
         add_scope(root, project, scope);
     }
     // The cables that carry notes (TOOL-49), one to a line.

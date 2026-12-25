@@ -222,6 +222,10 @@ _Avoid_: CV tool
 The window that shows CV over time, in volts.
 _Avoid_: Oscilloscope, analyser
 
+**Scope group**:
+Up to four signals that the user looks at together in the Scope, under a name.
+_Avoid_: Preset, scene
+
 **Gate**:
 A CV that is either on or off, such as that of a note while it is held. It starts what it is patched to.
 
