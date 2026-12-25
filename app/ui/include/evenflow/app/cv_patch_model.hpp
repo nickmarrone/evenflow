@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -37,6 +38,9 @@ public:
     using To = std::variant<engine::ModulationDestination, engine::NotesInput>;
     using CableId = std::variant<engine::AmountId, engine::NotesCableId>;
 
+    // Some jacks are more than one thing (TOOL-48): the output of a Quantizer sends its notes or
+    // its pitch, and that of a track its notes, or their gate, pitch or velocity. `also` has
+    // the others. joined() says which of them a cable between two jacks takes.
     struct Input {
         To to{};
         std::string name;
@@ -44,6 +48,8 @@ public:
         std::vector<std::string> tags{}; // of what is patched to it, in the order of the cables
         // Of a setting that has a control of its own: its jack is beside that on an open strip.
         std::optional<std::size_t> setting{};
+        std::vector<To> also{};
+        std::string group{}; // of one outside the tab: what it belongs to, such as "Keys"
     };
     // One that shows now: one that does nothing as the others are, such as the rate of an LFO
     // that goes by a note value, shows only while something is patched to it.
@@ -72,6 +78,8 @@ public:
         std::string name; // empty where there is only one
         Signal signal = Signal::cv;
         std::string range{}; // "0–10 V"; none for notes
+        std::vector<From> also{};
+        std::string group{}; // as that of an input
     };
     struct Card {
         engine::ModulatorId id{};
@@ -101,18 +109,16 @@ public:
         End to{};
         Signal signal = Signal::cv;
     };
-    struct Outside {
-        std::string name; // "Notes", "Bass: Volume"
-        std::variant<From, To> what{};
-        Signal signal = Signal::cv;
-    };
     struct View {
         std::vector<Card> cards{};
         // The strips from the top and from the left (TOOL-68). No row is empty.
         std::vector<std::vector<engine::ModulatorId>> rows{};
         std::vector<Cable> cables{};
-        std::vector<Outside> comes_in{}; // to the cards
-        std::vector<Outside> driven{};   // by them
+        // What stands beside the strips: what can come in to them from outside, and what they
+        // drive there. First what is always there, such as the notes of the track, and then
+        // what else has a cable.
+        std::vector<Output> comes_in{};
+        std::vector<Input> driven{};
         [[nodiscard]] const Card* card(engine::ModulatorId id) const noexcept;
     };
     // Empty where the target is gone.
@@ -121,6 +127,8 @@ public:
     // The volts at an output now, as "1.62 V"; "on" or nothing for a gate, and "" for notes.
     [[nodiscard]] std::string now(const Output& output) const;
 
+    // What a cable between these jacks joins: notes if both have them, and CV if not.
+    [[nodiscard]] static std::pair<From, To> joined(const Output& output, const Input& input);
     // How a cable from there would end here: empty if it can, or why not.
     [[nodiscard]] std::string refusal(const From& from, const To& to) const;
     // These are one undo step each, and return why they did nothing, or nothing.
@@ -137,10 +145,14 @@ public:
                     const std::optional<Place>& place = {});
     std::string patch(const From& from, const To& to);
     std::string unplug(const CableId& cable);
+    // Puts the end of the cable into another input, with all it has. One between other kinds of
+    // jack is made anew.
+    std::string move(const CableId& cable, const Output& output, const Input& input);
     std::string move_card(const ModulationModel::Target& target, engine::ModulatorId card,
                           const Place& place);
 
 private:
+    void add_what_is_always_there(View& view, const ModulationModel::Target& target) const;
     [[nodiscard]] std::vector<Choice> choices_of(const engine::Modulator& module) const;
 
     ProjectSession& session_;

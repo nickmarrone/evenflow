@@ -83,16 +83,16 @@ TEST_CASE("Random notes are patched from module to module, and out to the track"
     plug(hold, 0, quantizer, "Input");
     view = rig.view();
     const CvPatchModel::Card& last = *view.card(quantizer);
-    const CvPatchModel::Input& notes = view.card(quantizer)->inputs.at(input(last, "Notes"));
-    CHECK(notes.signal == Signal::notes);
+    CHECK(last.inputs.size() == 2); // one for notes and CV both (TOOL-48)
     CHECK(last.inputs.at(input(last, "Gate")).signal == Signal::gate);
     CHECK(last.inputs.at(input(last, "Input")).signal == Signal::cv);
     CHECK(last.inputs.at(input(last, "Input")).tags
           == std::vector{view.card(hold)->tag});
-    CHECK(last.outputs.back().signal == Signal::notes);
+    CHECK(last.outputs.front().signal == Signal::notes);
     CHECK(last.outputs.at(1).signal == Signal::gate);
     // Out to the notes of the track, and to its volume.
-    CHECK(rig.patch.patch(last.outputs.back().from, NotesInput{rig.id()}).empty());
+    const auto [from, to] = CvPatchModel::joined(last.outputs.front(), view.driven.at(0));
+    CHECK(rig.patch.patch(from, to).empty());
     CHECK(rig.patch
               .patch(view.card(noise)->outputs.front().from,
                      ModulationDestination{TrackVolumeDestination{rig.id()}})
@@ -101,14 +101,15 @@ TEST_CASE("Random notes are patched from module to module, and out to the track"
     view = rig.view();
     REQUIRE(view.cables.size() == 4);
     REQUIRE(view.driven.size() == 2);
-    CHECK(view.comes_in.empty());
     CHECK(view.cables[0].from == CvPatchModel::End{noise, 0});
     CHECK(view.cables[0].to.card == hold);
-    CHECK(view.driven[0].name == "Keys: Volume");
-    CHECK(view.driven[1].name == "Keys: Notes");
-    CHECK(view.driven[1].signal == Signal::notes);
+    CHECK(view.driven[0].name == "Notes in");
+    CHECK(view.driven[0].group == "Keys");
+    CHECK(view.driven[0].signal == Signal::notes);
+    CHECK(view.driven[0].tags == std::vector{view.card(quantizer)->tag});
+    CHECK(view.driven[1].name == "Volume");
     CHECK_FALSE(view.cables[3].to.card);
-    CHECK(view.cables[3].to.jack == 1);
+    CHECK(view.cables[3].to.jack == 0);
 
     // Each is one step, and a cable is taken out again.
     for (const CvPatchModel::Cable& cable : std::vector(view.cables)) {
@@ -151,10 +152,11 @@ TEST_CASE("What comes in from outside is there once, and cables that do not fit 
               .empty());
     view = rig.view();
     // The transport starts the LFO and resets Div / Mult, as in every new one.
-    REQUIRE(view.comes_in.size() == 2);
-    CHECK(view.comes_in[0].name != view.comes_in[1].name);
-    CHECK(view.comes_in[0].signal == Signal::gate);
-    CHECK(view.comes_in[1].signal == Signal::gate);
+    REQUIRE(view.comes_in.size() == 3);
+    CHECK(view.comes_in[0].name == "Notes");
+    CHECK(view.comes_in[1].name == "Launches");
+    CHECK(view.comes_in[2].name == "Transport");
+    CHECK(view.comes_in[2].signal == Signal::gate);
     CHECK(view.cables.size() == 5);
     CHECK(view.card(lfo)->inputs.size() == 2);
     // Another target has none of it.
@@ -288,4 +290,72 @@ TEST_CASE("A strip of a mixer says which of its channels go into the mix",
     view = rig.view();
     CHECK(view.card(vca)->channels[0].in_mix);
     CHECK_FALSE(view.card(vca)->channels[1].in_mix);
+}
+
+TEST_CASE("A cable from the notes of a track carries what the input takes",
+          "[app][cv][TOOL-48][TOOL-33]")
+{
+    Rig rig;
+    const ModulatorId envelope = rig.add(Envelope{});
+    const ModulatorId hold = rig.add(Hold{});
+    const ModulatorId quantizer = rig.add(Quantizer{});
+    const CvPatchModel::View view = rig.view();
+    const CvPatchModel::Output& notes = view.comes_in.front();
+    REQUIRE(notes.name == "Notes");
+    const auto value = [&](ModulatorId id, const std::string& name) {
+        const CvPatchModel::Card& card = *view.card(id);
+        const auto [from, to] = CvPatchModel::joined(notes, card.inputs.at(input(card, name)));
+        CHECK(std::holds_alternative<ModulationDestination>(to));
+        return std::get<NoteValueSource>(std::get<ModulationSource>(from)).value;
+    };
+    CHECK(value(envelope, "Gate") == NoteValue::gate);
+    CHECK(value(envelope, "Gate Velocity") == NoteValue::velocity);
+    CHECK(value(hold, "Input") == NoteValue::pitch);
+    // To what takes notes, the notes themselves.
+    const CvPatchModel::Input& takes = view.card(quantizer)->inputs.front();
+    CHECK(std::holds_alternative<NotesSource>(CvPatchModel::joined(notes, takes).first));
+}
+
+TEST_CASE("A cable moves to another input as one undo step, also where it then carries notes",
+          "[app][cv][TOOL-41][TOOL-48]")
+{
+    Rig rig;
+    const ModulatorId hold = rig.add(Hold{});
+    const ModulatorId quantizer = rig.add(Quantizer{});
+    const ModulatorId slew = rig.add(Slew{});
+    CvPatchModel::View view = rig.view();
+    const auto from_quantizer = view.card(quantizer)->outputs.front();
+    const auto [from, to] =
+        CvPatchModel::joined(from_quantizer, view.card(hold)->inputs.front());
+    REQUIRE(rig.patch.patch(from, to).empty());
+    const CvPatchModel::CableId cable = rig.view().cables.back().id;
+    CHECK(rig.patch.move(cable, from_quantizer, view.card(slew)->inputs.front()).empty());
+    view = rig.view();
+    CHECK(view.cables.back().id == cable);
+    CHECK(view.cables.back().to.card == slew);
+    const std::size_t count = view.cables.size();
+    CHECK(rig.patch.move(cable, from_quantizer, view.driven.front()).empty());
+    view = rig.view();
+    CHECK(view.cables.size() == count);
+    CHECK(view.cables.back().signal == Signal::notes);
+    REQUIRE(rig.session.editor().undo());
+    CHECK(rig.view().cables.back().to.card == slew);
+}
+
+TEST_CASE("The outputs of the Project's modules stand at the left of every track's",
+          "[app][cv][TOOL-70]")
+{
+    Rig rig;
+    const ModulationModel::Target projects{rig.session.generation(), std::nullopt};
+    REQUIRE(rig.patch.add(projects, Noise{}).empty());
+    const CvPatchModel::View view = rig.view();
+    const auto noise = std::ranges::find_if(view.comes_in, [](const CvPatchModel::Output& jack) {
+        return jack.group == "Project" && jack.name != "Transport";
+    });
+    REQUIRE(noise != view.comes_in.end());
+    const ModulatorId slew = rig.add(Slew{});
+    const CvPatchModel::View with = rig.view();
+    CHECK(rig.patch.patch(noise->from, with.card(slew)->inputs.front().to).empty());
+    CHECK(rig.view().comes_in.size() == view.comes_in.size());
+    CHECK(rig.patch.view(projects).comes_in.size() == 1); // the transport
 }

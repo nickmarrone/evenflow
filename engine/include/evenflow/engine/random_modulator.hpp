@@ -38,7 +38,7 @@ inline constexpr std::array<SettingWord<RandomAlgorithm>, 9> random_algorithm_wo
      {RandomAlgorithm::chaos, "chaos"}}};
 
 // Whether it goes by steps, from value to value, which Glide joins.
-[[nodiscard]] constexpr bool steps(RandomAlgorithm algorithm) noexcept
+[[nodiscard]] constexpr bool moves_in_steps(RandomAlgorithm algorithm) noexcept
 {
     return algorithm == RandomAlgorithm::hold || algorithm == RandomAlgorithm::bell
            || algorithm == RandomAlgorithm::shuffle || algorithm == RandomAlgorithm::loop;

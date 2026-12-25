@@ -1971,7 +1971,7 @@ bool ModulationModel::uses(engine::RandomAlgorithm algorithm, RandomSetting sett
 {
     using enum engine::RandomAlgorithm;
     switch (setting) {
-    case RandomSetting::glide: return engine::steps(algorithm);
+    case RandomSetting::glide: return engine::moves_in_steps(algorithm);
     case RandomSetting::step_size: return algorithm == wander;
     case RandomSetting::values: return algorithm == shuffle || algorithm == loop;
     case RandomSetting::change: return algorithm == loop;

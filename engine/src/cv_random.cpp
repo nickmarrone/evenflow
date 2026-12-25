@@ -374,7 +374,7 @@ void CvRandom::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         return static_cast<double>(part_of(here.phase, parts) + 1) / static_cast<double>(parts);
     };
     const double corner =
-        (steps(random.algorithm) && here.phase < random.glide          ? random.glide
+        (moves_in_steps(random.algorithm) && here.phase < random.glide          ? random.glide
          : random.algorithm == RandomAlgorithm::chaos                  ? next_part(parts_of_a_circle)
          : random.algorithm == RandomAlgorithm::bursts && stepped_.bursts ? next_part(jumps_in_a_burst)
                                                                        : 1.0)

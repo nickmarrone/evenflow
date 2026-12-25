@@ -168,6 +168,15 @@ std::size_t own_settings(const engine::ModulatorKind& kind, std::size_t all)
     return all;
 }
 
+bool is_at(const CvPatchModel::Output& jack, const CvPatchModel::From& from)
+{
+    return jack.from == from || std::ranges::count(jack.also, from) > 0;
+}
+bool is_at(const CvPatchModel::Input& jack, const CvPatchModel::To& to)
+{
+    return jack.to == to || std::ranges::count(jack.also, to) > 0;
+}
+
 using Rows = std::vector<std::vector<engine::ModulatorId>>;
 
 // Without those that nothing stands in.
@@ -312,6 +321,101 @@ std::vector<CvPatchModel::Choice> CvPatchModel::choices_of(const engine::Modulat
     return {};
 }
 
+void CvPatchModel::add_what_is_always_there(View& view,
+                                            const ModulationModel::Target& target) const
+{
+    const engine::Project& project = session_.project();
+    const auto& tracks = project.tracks();
+    const auto found = target.track ? std::ranges::find(tracks, *target.track, &engine::Track::id)
+                                    : tracks.end();
+    if (found != tracks.end()) {
+        const engine::Track& track = *found;
+        const engine::NotesSource notes{track.id};
+        if (project.sends_notes(notes)) {
+            Output jack{.from = notes,
+                        .name = "Notes",
+                        .signal = Signal::notes,
+                        .group = track.name};
+            using engine::NoteValue;
+            for (const NoteValue value :
+                 {NoteValue::pitch, NoteValue::gate, NoteValue::velocity, NoteValue::random}) {
+                jack.also.emplace_back(engine::ModulationSource{
+                    engine::NoteValueSource{.track = track.id, .value = value}});
+            }
+            view.comes_in.push_back(std::move(jack));
+        }
+        const engine::ModulationSource launches = engine::LaunchSource{track.id};
+        if (project.has(launches)) {
+            view.comes_in.push_back({.from = launches,
+                                     .name = "Launches",
+                                     .signal = Signal::gate,
+                                     .group = track.name});
+        }
+        if (project.takes_notes(engine::NotesInput{track.id})) {
+            view.driven.push_back({.to = engine::NotesInput{track.id},
+                                   .name = "Notes in",
+                                   .signal = Signal::notes,
+                                   .group = track.name});
+        }
+        view.driven.push_back(
+            {.to = engine::ModulationDestination{engine::TrackVolumeDestination{track.id}},
+             .name = "Volume",
+             .group = track.name});
+    }
+    view.comes_in.push_back({.from = engine::ModulationSource{engine::TransportSource{}},
+                             .name = "Transport",
+                             .signal = Signal::gate,
+                             .group = "Project"});
+    if (target.track) { // those of the Project can be patched into the track's own (TOOL-70)
+        for (const engine::Modulator& module : project.modulators()) {
+            const std::string tag = project.tag_of(engine::ModulationSource{module.id});
+            for (std::size_t n = 0; n < engine::output_count(module.kind); ++n) {
+                const std::string output = engine::module_output_name(module.kind, n);
+                const engine::ModulationSource from = engine::ModuleOutput{module.id, n};
+                Output jack{.from = from,
+                            .name = tag + " " + (output.empty() ? module.name : output),
+                            .signal = signal_of(project, from),
+                            .group = std::holds_alternative<engine::HardwareCvIn>(module.kind)
+                                         ? "Hardware CV in"
+                                         : "Project"};
+                if (n == 0 && std::holds_alternative<engine::Quantizer>(module.kind)) {
+                    jack.also.push_back(engine::NotesSource{module.id});
+                    jack.signal = Signal::notes;
+                }
+                view.comes_in.push_back(std::move(jack));
+            }
+        }
+    }
+    // The Devices that put a voltage out, this track's or, for the Project, everyone's.
+    for (const engine::Track& track : tracks) {
+        if (target.track && track.id != *target.track) {
+            continue;
+        }
+        for (const engine::Device& device : track.devices) {
+            if (const auto* const level = std::get_if<engine::CvLevelDevice>(&device)) {
+                view.driven.push_back(
+                    {.to = engine::ModulationDestination{engine::CvLevelDestination{level->id}},
+                     .name = level->output.value_or("CV level"),
+                     .group = "Hardware CV out"});
+            }
+        }
+    }
+    // Each group together.
+    const auto by_group = [](auto& jacks) {
+        std::vector<std::string> order;
+        for (const auto& jack : jacks) {
+            if (std::ranges::count(order, jack.group) == 0) {
+                order.push_back(jack.group);
+            }
+        }
+        std::ranges::stable_sort(jacks, {}, [&order](const auto& jack) {
+            return std::ranges::find(order, jack.group) - order.begin();
+        });
+    };
+    by_group(view.comes_in);
+    by_group(view.driven);
+}
+
 CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) const
 {
     View view;
@@ -353,6 +457,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             }
             return patched;
         };
+        const bool one_input = std::holds_alternative<engine::Quantizer>(module.kind);
         if (engine::takes_notes(module.kind)) {
             Input notes{.to = engine::NotesInput{module.id},
                         .name = "Notes",
@@ -402,6 +507,13 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
             }
             shown.shown.value = shown.shown.modulation.shown(shown.shown.value);
         }
+        if (one_input) { // for notes and CV both
+            Input notes = std::move(card.inputs.front());
+            card.inputs.erase(card.inputs.begin());
+            Input& input = card.inputs.front();
+            input.also.push_back(notes.to);
+            input.tags.insert(input.tags.end(), notes.tags.begin(), notes.tags.end());
+        }
         card.choices = choices_of(module);
         for (std::size_t n = 0; n < engine::output_count(module.kind); ++n) {
             const engine::ModulationSource source = engine::ModuleOutput{module.id, n};
@@ -412,7 +524,10 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                  .signal = signal_of(project, source),
                  .range = volts_text(range.low) + "\u2013" + volts_text(range.high) + " V"});
         }
-        if (engine::sends_notes(module.kind)) {
+        if (one_input) {
+            card.outputs.front().also.push_back(engine::NotesSource{module.id});
+            card.outputs.front().signal = Signal::notes;
+        } else if (engine::sends_notes(module.kind)) {
             card.outputs.push_back({.from = engine::NotesSource{module.id},
                                     .name = "Notes",
                                     .signal = Signal::notes});
@@ -449,48 +564,55 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         }
     }
 
-    const auto outside = [](std::vector<Outside>& all, std::string name, auto what,
-                            Signal signal) {
-        const std::variant<From, To> wanted{std::move(what)};
-        auto found = std::ranges::find(all, wanted, &Outside::what);
-        if (found == all.end()) {
-            all.push_back({.name = std::move(name), .what = wanted, .signal = signal});
-            found = all.end() - 1;
-        }
-        return End{.jack = static_cast<std::size_t>(found - all.begin())};
+    add_what_is_always_there(view, target);
+    const auto outside = [](auto& all, auto jack) {
+        all.push_back(std::move(jack));
+        return End{.jack = all.size() - 1};
+    };
+    const auto place_of = [](const auto& jacks, const auto& what) -> std::optional<std::size_t> {
+        const auto found = std::ranges::find_if(
+            jacks, [&what](const auto& jack) { return is_at(jack, what); });
+        return found != jacks.end()
+                   ? std::optional(static_cast<std::size_t>(found - jacks.begin()))
+                   : std::nullopt;
     };
     // At a card, if it is one of these.
-    const auto at_output = [&view](const From& from) -> std::optional<End> {
+    const auto at_card = [&view, &place_of](auto jacks, const auto& what) -> std::optional<End> {
         for (const Card& card : view.cards) {
-            const auto found = std::ranges::find(card.outputs, from, &Output::from);
-            if (found != card.outputs.end()) {
-                return End{.card = card.id,
-                           .jack = static_cast<std::size_t>(found - card.outputs.begin())};
-            }
-        }
-        return std::nullopt;
-    };
-    const auto at_input = [&view](const To& to) -> std::optional<End> {
-        for (const Card& card : view.cards) {
-            const auto found = std::ranges::find(card.inputs, to, &Input::to);
-            if (found != card.inputs.end()) {
-                return End{.card = card.id,
-                           .jack = static_cast<std::size_t>(found - card.inputs.begin())};
+            if (const auto place = place_of(card.*jacks, what)) {
+                return End{.card = card.id, .jack = *place};
             }
         }
         return std::nullopt;
     };
     const auto join = [&](CableId id, const From& from, const To& to, Signal signal,
                           auto&& from_name, auto&& to_name) {
-        const std::optional<End> begins = at_output(from);
-        const std::optional<End> ends = at_input(to);
-        if (begins || ends) {
-            view.cables.push_back(
-                {.id = id,
-                 .from = begins ? *begins : outside(view.comes_in, from_name(), from, signal),
-                 .to = ends ? *ends : outside(view.driven, to_name(), to, signal),
-                 .signal = signal});
+        std::optional<End> begins = at_card(&Card::outputs, from);
+        std::optional<End> ends = at_card(&Card::inputs, to);
+        if (!begins && !ends) {
+            return;
         }
+        if (!begins) {
+            const auto place = place_of(view.comes_in, from);
+            begins = place ? End{.jack = *place}
+                           : outside(view.comes_in, Output{.from = from,
+                                                           .name = from_name(),
+                                                           .signal = signal,
+                                                           .group = "From elsewhere"});
+        }
+        if (!ends) {
+            const auto place = place_of(view.driven, to);
+            ends = place ? End{.jack = *place}
+                         : outside(view.driven, Input{.to = to,
+                                                      .name = to_name(),
+                                                      .signal = signal,
+                                                      .group = "Goes to"});
+        }
+        if (!ends->card) {
+            view.driven[ends->jack].tags.push_back(
+                begins->card ? view.card(*begins->card)->tag : std::string());
+        }
+        view.cables.push_back({.id = id, .from = *begins, .to = *ends, .signal = signal});
     };
     for (const engine::ModulationAmount& amount : project.amounts()) {
         join(amount.id, amount.source, amount.destination, signal_of(project, amount.source),
@@ -503,6 +625,78 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
              [&] { return name_of(project, cable.to); });
     }
     return view;
+}
+
+std::pair<CvPatchModel::From, CvPatchModel::To> CvPatchModel::joined(const Output& output,
+                                                                     const Input& input)
+{
+    std::vector<From> outs{output.from};
+    outs.insert(outs.end(), output.also.begin(), output.also.end());
+    std::vector<To> ins{input.to};
+    ins.insert(ins.end(), input.also.begin(), input.also.end());
+    const auto notes_out = std::ranges::find_if(
+        outs, [](const From& from) { return std::holds_alternative<engine::NotesSource>(from); });
+    const auto notes_in = std::ranges::find_if(
+        ins, [](const To& to) { return std::holds_alternative<engine::NotesInput>(to); });
+    if (notes_out != outs.end() && notes_in != ins.end()) {
+        return {*notes_out, *notes_in};
+    }
+    const auto volts_in = std::ranges::find_if(ins, [](const To& to) {
+        return std::holds_alternative<engine::ModulationDestination>(to);
+    });
+    if (volts_in == ins.end()) {
+        return {output.from, input.to};
+    }
+    // Of the notes of a track, what the input asks for.
+    const engine::NoteValue wanted = input.signal == Signal::gate ? engine::NoteValue::gate
+                                     : input.name.ends_with("Velocity")
+                                         ? engine::NoteValue::velocity
+                                         : engine::NoteValue::pitch;
+    std::optional<From> volts;
+    for (const From& from : outs) {
+        if (const auto* const source = std::get_if<engine::ModulationSource>(&from)) {
+            const auto* const note = std::get_if<engine::NoteValueSource>(source);
+            if (!volts || (note != nullptr && note->value == wanted)) {
+                volts = from;
+            }
+        }
+    }
+    return {volts.value_or(output.from), *volts_in};
+}
+
+std::string CvPatchModel::move(const CableId& cable, const Output& output, const Input& input)
+{
+    const auto [from, to] = joined(output, input);
+    if (const auto* const amount = std::get_if<engine::AmountId>(&cable)) {
+        const auto* const destination = std::get_if<engine::ModulationDestination>(&to);
+        const auto* const source = std::get_if<engine::ModulationSource>(&from);
+        const auto now = std::ranges::find(session_.project().amounts(), *amount,
+                                           &engine::ModulationAmount::id);
+        if (now != session_.project().amounts().end() && destination != nullptr
+            && source != nullptr && now->source == *source) {
+            return modulation_.move_amount(*amount, *destination);
+        }
+    }
+    if (std::string refused = refusal(from, to); !refused.empty()) {
+        return refused;
+    }
+    return session_.editor().edit("Move Cable", [&] {
+        engine::Project& project = session_.project();
+        if (const auto* const amount = std::get_if<engine::AmountId>(&cable)) {
+            project.remove_amount(*amount);
+        } else {
+            project.remove_notes_cable(std::get<engine::NotesCableId>(cable));
+        }
+        if (const auto* const notes = std::get_if<engine::NotesSource>(&from)) {
+            (void)project.add_notes_cable(*notes, std::get<engine::NotesInput>(to));
+        } else {
+            const bool volts = input.group.empty() && !input.setting; // go in as they are
+            (void)project.add_offset(std::get<engine::ModulationSource>(from),
+                                     std::get<engine::ModulationDestination>(to),
+                                     volts ? engine::ModulationAmount::max_strength
+                                           : engine::ModulationAmount::default_strength);
+        }
+    });
 }
 
 std::string CvPatchModel::refusal(const From& from, const To& to) const
