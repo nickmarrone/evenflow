@@ -64,6 +64,7 @@ Offsets on the control go on while you hold it. Stopping does not release it. Wh
 
 - The small slider is the **curve**: above 0, the LFO gets to its ends sooner; below 0, later.
 - **Bipolar** moves the control both ways from where it is. Click it for **Unipolar**, which moves it one way only.
+- **1 V/oct**, on a pitch or a frequency, moves it exactly one octave for each volt.
 - **+** lets another module move this strength.
 - The cross removes the mapping.
 
