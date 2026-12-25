@@ -454,9 +454,6 @@ void check_settings(const Modulator& modulator)
     if (modulator.name.empty()) {
         throw std::invalid_argument("Project: a Modulator has a name");
     }
-    if (modulator.place) {
-        Modulator::Place::describe(*modulator.place, limits);
-    }
     std::visit([](const auto& kind) { check_settings(kind); }, modulator.kind);
 }
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <type_traits>
 #include <utility>
 
@@ -82,6 +83,46 @@ std::string name_of(const engine::Project& project, const engine::NotesInput& in
     return name_of(project, engine::NotesSource{std::get<engine::ModulatorId>(input)});
 }
 
+using Rows = std::vector<std::vector<engine::ModulatorId>>;
+
+// Without those that nothing stands in.
+Rows rows_of(const std::vector<engine::Modulator>& modules)
+{
+    std::map<int, std::vector<engine::ModulatorId>> all;
+    for (const engine::Modulator& module : modules) {
+        all[module.row].push_back(module.id);
+    }
+    Rows rows;
+    for (auto& [row, ids] : all) {
+        rows.push_back(std::move(ids));
+    }
+    return rows;
+}
+
+Rows with(Rows rows, engine::ModulatorId card, const CvPatchModel::Place& place)
+{
+    if (place.before == card) {
+        return rows;
+    }
+    for (std::vector<engine::ModulatorId>& row : rows) {
+        std::erase(row, card);
+    }
+    if (place.row >= rows.size() && rows.size() < std::size_t{engine::Modulator::max_rows}) {
+        rows.emplace_back();
+    }
+    std::vector<engine::ModulatorId>& into = rows[std::min(place.row, rows.size() - 1)];
+    into.insert(place.before ? std::ranges::find(into, *place.before) : into.end(), card);
+    std::erase_if(rows, [](const auto& row) { return row.empty(); });
+    return rows;
+}
+
+void arrange(engine::Project& project, const ModulationModel::Target& target,
+             engine::ModulatorId card, const CvPatchModel::Place& place)
+{
+    project.arrange_modulators(target.owner(),
+                               with(rows_of(*modulators_of(project, target)), card, place));
+}
+
 } // namespace
 
 CvPatchModel::CvPatchModel(ProjectSession& session, ModulationModel& modulation)
@@ -112,6 +153,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
         }
         return tags;
     };
+    view.rows = rows_of(*modules);
     for (const engine::Modulator& module : *modules) {
         const engine::ModulationSource first{module.id};
         Card& card = view.cards.emplace_back(Card{.id = module.id,
@@ -119,8 +161,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                                                   .tag = project.tag_of(first),
                                                   .kind = modulation_.kind_of(first),
                                                   .colour = module.colour,
-                                                  .on = module.on,
-                                                  .place = module.place});
+                                                  .on = module.on});
         const auto add = [&](const engine::ModulationDestination& to, std::string_view name,
                              Signal signal, bool always) {
             std::vector<std::string> tags = tags_at(to);
@@ -280,7 +321,7 @@ std::string CvPatchModel::patch(const From& from, const To& to)
 
 std::string CvPatchModel::add(const ModulationModel::Target& target,
                               const engine::ModulatorKind& kind,
-                              const std::optional<engine::Modulator::Place>& place)
+                              const std::optional<Place>& place)
 {
     engine::Project& project = session_.project();
     if (target.project != session_.generation() || modulators_of(project, target) == nullptr) {
@@ -314,9 +355,7 @@ std::string CvPatchModel::add(const ModulationModel::Target& target,
                 return "Clip Modulation is added in a clip.";
             }
             if (place) {
-                engine::Modulator module = project.modulator(*added);
-                module.place = place;
-                project.set_modulator(module);
+                arrange(project, target, *added, *place);
             }
             return {};
         });
@@ -337,8 +376,7 @@ std::string CvPatchModel::unplug(const CableId& cable)
 }
 
 std::string CvPatchModel::move_card(const ModulationModel::Target& target,
-                                    engine::ModulatorId card,
-                                    const engine::Modulator::Place& place, Gesture gesture)
+                                    engine::ModulatorId card, const Place& place)
 {
     const std::vector<engine::Modulator>* const modules =
         target.project == session_.generation() ? modulators_of(session_.project(), target)
@@ -346,59 +384,11 @@ std::string CvPatchModel::move_card(const ModulationModel::Target& target,
     if (modules == nullptr || std::ranges::count(*modules, card, &engine::Modulator::id) == 0) {
         return "That is no longer there.";
     }
+    if (with(rows_of(*modules), card, place) == rows_of(*modules)) {
+        return {}; // it is there
+    }
     return session_.editor().edit(
-        "Move Module",
-        [&] {
-            engine::Modulator moved = session_.project().modulator(card);
-            constexpr double most = engine::Modulator::Place::most;
-            moved.place = {.x = std::clamp(place.x, -most, most),
-                           .y = std::clamp(place.y, -most, most)};
-            session_.project().set_modulator(moved);
-        },
-        gesture);
-}
-
-std::vector<engine::Modulator::Place> CvPatchModel::places(std::span<const Box> boxes,
-                                                           double height, double gap)
-{
-    using Place = engine::Modulator::Place;
-    std::vector<Place> all(boxes.size());
-    std::vector<std::size_t> placed;
-    for (std::size_t n = 0; n < boxes.size(); ++n) {
-        if (boxes[n].place) {
-            all[n] = *boxes[n].place;
-            placed.push_back(n);
-        }
-    }
-    for (std::size_t n = 0; n < boxes.size(); ++n) {
-        if (boxes[n].place) {
-            continue;
-        }
-        const Box& box = boxes[n];
-        Place at{.x = gap, .y = gap};
-        double column = 0.0; // how far right the nearest of what is in the way here ends
-        for (;;) {
-            const auto in_the_way = std::ranges::find_if(placed, [&](std::size_t other) {
-                return at.x < all[other].x + boxes[other].width + gap
-                       && all[other].x < at.x + box.width + gap
-                       && at.y < all[other].y + boxes[other].height + gap
-                       && all[other].y < at.y + box.height + gap;
-            });
-            if (in_the_way == placed.end()) {
-                break;
-            }
-            const double right = all[*in_the_way].x + boxes[*in_the_way].width + gap;
-            column = column > at.x ? std::min(column, right) : right;
-            at.y = all[*in_the_way].y + boxes[*in_the_way].height + gap;
-            if (at.y + box.height + gap > height) {
-                at = {.x = column, .y = gap};
-                column = 0.0;
-            }
-        }
-        all[n] = at;
-        placed.push_back(n);
-    }
-    return all;
+        "Move Module", [&] { arrange(session_.project(), target, card, place); });
 }
 
 } // namespace evenflow::app

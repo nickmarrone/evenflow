@@ -54,7 +54,6 @@ public:
         look::Source kind{};
         std::optional<engine::Colour> colour{};
         bool on = true;
-        std::optional<engine::Modulator::Place> place{}; // once the user has moved it
         // Those that show on the card: the jacks that take volts, and of the other settings
         // the ones that something is patched to.
         std::vector<Input> inputs{};
@@ -79,6 +78,8 @@ public:
     };
     struct View {
         std::vector<Card> cards{};
+        // The strips from the top and from the left (TOOL-68). No row is empty.
+        std::vector<std::vector<engine::ModulatorId>> rows{};
         std::vector<Cable> cables{};
         std::vector<Outside> comes_in{}; // to the cards
         std::vector<Outside> driven{};   // by them
@@ -91,24 +92,20 @@ public:
     [[nodiscard]] std::string refusal(const From& from, const To& to) const;
     // These are one undo step each, and return why they did nothing, or nothing.
     //
-    // A new module of the kind that `kind` is, such as engine::Hold{}, after the target's others.
-    // Without a place the tab finds one.
+    // Where a strip goes: into one of the rows of the view, or the one after the last, before
+    // another strip there or at its end.
+    struct Place {
+        std::size_t row = 0;
+        std::optional<engine::ModulatorId> before{};
+    };
+    // A new module of the kind that `kind` is, such as engine::Hold{}. Without a place it comes
+    // last in the last row.
     std::string add(const ModulationModel::Target& target, const engine::ModulatorKind& kind,
-                    const std::optional<engine::Modulator::Place>& place = {});
+                    const std::optional<Place>& place = {});
     std::string patch(const From& from, const To& to);
     std::string unplug(const CableId& cable);
     std::string move_card(const ModulationModel::Target& target, engine::ModulatorId card,
-                          const engine::Modulator::Place& place, Gesture gesture = {});
-
-    // Of the cards in the tab. Those without a place are put, in their order, where there is
-    // room first: from the top down, and then to the right.
-    struct Box {
-        std::optional<engine::Modulator::Place> place{};
-        double width = 0.0;
-        double height = 0.0;
-    };
-    [[nodiscard]] static std::vector<engine::Modulator::Place>
-    places(std::span<const Box> boxes, double height, double gap);
+                          const Place& place);
 
 private:
     ProjectSession& session_;

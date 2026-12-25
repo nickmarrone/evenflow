@@ -162,39 +162,48 @@ TEST_CASE("What comes in from outside is there once, and cables that do not fit 
     CHECK(rig.patch.view({rig.session.generation() + 1, rig.id()}).cards.empty());
 }
 
-TEST_CASE("A card goes where the user puts it, and the others where there is room",
-          "[app][cv][TOOL-41]")
+TEST_CASE("A strip goes into any row, or a new one below the last, as one undo step",
+          "[app][cv][TOOL-41][TOOL-68]")
 {
     Rig rig;
-    const ModulatorId hold = rig.add(Hold{});
-    CHECK_FALSE(rig.view().card(hold)->place);
-    const Modulator::Place there{.x = 300.0, .y = 40.0};
-    CHECK(rig.patch.move_card(rig.target, hold, there).empty());
-    CHECK(rig.view().card(hold)->place == there);
-    REQUIRE(rig.session.editor().undo());
-    CHECK_FALSE(rig.view().card(hold)->place);
-    CHECK(rig.patch.add(rig.target, Slew{}, there).empty());
-    CHECK(rig.view().cards.back().place == there);
-
-    const std::vector<CvPatchModel::Box> boxes{
-        {.place = Modulator::Place{.x = 10.0, .y = 120.0}, .width = 100.0, .height = 50.0},
-        {.width = 100.0, .height = 100.0},
-        {.width = 140.0, .height = 100.0},
-        {.width = 100.0, .height = 100.0},
-        {.width = 100.0, .height = 400.0}, // higher than there is room for
+    const ModulatorId a = rig.add(Hold{});
+    const ModulatorId b = rig.add(Slew{});
+    const ModulatorId c = rig.add(Noise{});
+    using Rows = std::vector<std::vector<ModulatorId>>;
+    const auto rows = [&] { return rig.view().rows; };
+    const auto move = [&](ModulatorId card, CvPatchModel::Place place) {
+        CHECK(rig.patch.move_card(rig.target, card, place).empty());
     };
-    const auto places = CvPatchModel::places(boxes, 240.0, 10.0);
-    REQUIRE(places.size() == boxes.size());
-    CHECK(places[0] == boxes[0].place);
-    CHECK(places[1] == Modulator::Place{.x = 10.0, .y = 10.0});
-    for (std::size_t a = 0; a < boxes.size(); ++a) {
-        for (std::size_t b = 0; b < a; ++b) {
-            INFO(a << " and " << b);
-            const bool apart = places[a].x >= places[b].x + boxes[b].width + 10.0
-                               || places[b].x >= places[a].x + boxes[a].width + 10.0
-                               || places[a].y >= places[b].y + boxes[b].height + 10.0
-                               || places[b].y >= places[a].y + boxes[a].height + 10.0;
-            CHECK(apart);
-        }
-    }
+    CHECK(rows() == Rows{{a, b, c}});
+    move(c, {.row = 0, .before = a});
+    CHECK(rows() == Rows{{c, a, b}});
+    move(a, {.row = 1});
+    CHECK(rows() == Rows{{c, b}, {a}});
+    REQUIRE(rig.session.editor().undo());
+    CHECK(rows() == Rows{{c, a, b}});
+    REQUIRE(rig.session.editor().redo());
+    move(b, {.row = 1, .before = a});
+    CHECK(rows() == Rows{{c}, {b, a}});
+    // A row that nothing is left in goes, and the one below comes up.
+    move(c, {.row = 1});
+    CHECK(rows() == Rows{{b, a, c}});
+    move(b, {.row = 7});
+    CHECK(rows() == Rows{{a, c}, {b}});
+
+    // A new one comes last, or where it is dropped.
+    CHECK(rig.patch.add(rig.target, Slew{}).empty());
+    CHECK(rows()[1].size() == 2);
+    CHECK(rig.patch.add(rig.target, Slew{}, CvPatchModel::Place{.row = 0, .before = c}).empty());
+    REQUIRE(rows()[0].size() == 3);
+    CHECK(rows()[0][0] == a);
+    CHECK(rows()[0][2] == c);
+    REQUIRE(rig.session.editor().undo());
+    CHECK(rows()[0] == std::vector{a, c});
+
+    // Where it is already, nothing is done that could be undone.
+    const std::string last = rig.session.history().undo_name();
+    move(a, {.row = 0, .before = a});
+    move(a, {.row = 0, .before = c});
+    CHECK(rig.session.history().undo_name() == last);
+    CHECK_FALSE(rig.patch.move_card(rig.target, ModulatorId{999}, {}).empty());
 }

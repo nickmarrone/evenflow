@@ -635,6 +635,39 @@ TEST_CASE("LFOs on another track and on the Project move a track's volume togeth
     });
 }
 
+TEST_CASE("A module of the Project moves any track, a Return and Main, and a track's own modules",
+          "[engine][cv][TOOL-70]")
+{
+    Modulated mix;
+    const TrackId track = mix.add(-6.0);
+    const TrackId other = mix.add(-6.0);
+    const TrackId back = mix.project.add_return("Echo");
+    mix.project.set_track_volume(back, -6.0);
+    // A steady 5 V, all of the way of what has both sides.
+    const ModulatorId steady = mix.project.add_tool(Attenuverter{.offset = 5.0}, {});
+    const ModulationSource out = ModuleOutput(steady, 0);
+    const ModulatorId own = mix.project.add_tool(Attenuverter{.channels = {{.level = 1.0}}}, track);
+    (void)mix.project.add_offset(out, TrackVolumeDestination{track}, -0.25);
+    (void)mix.project.add_offset(out, TrackVolumeDestination{back}, -0.25);
+    (void)mix.project.add_offset(out, MainVolumeDestination{}, -0.25);
+    (void)mix.project.add_offset(
+        out, ModulatorSettingDestination{own, std::size_t{Attenuverter::channel}}, 1.0);
+    (void)mix.project.add_offset(ModuleOutput(own, 0), TrackVolumeDestination{other}, -0.25);
+    mix.engine.update(mix.project);
+    OfflineRenderer renderer(mix.engine, stereo);
+    mix.launch_all();
+    (void)renderer.render(4800);
+    const auto moved = [&](const ModulationDestination& to, double base) {
+        const std::optional<double> now = mix.engine.modulated(to);
+        REQUIRE(now.has_value());
+        CHECK(volume_travel(*now) == Approx(volume_travel(base) - 0.25).margin(1e-6));
+    };
+    moved(TrackVolumeDestination{track}, -6.0);
+    moved(TrackVolumeDestination{back}, -6.0);
+    moved(MainVolumeDestination{}, 0.0);
+    moved(TrackVolumeDestination{other}, -6.0); // through the module of the first
+}
+
 TEST_CASE("A Range mapping plays the volume between its ends, whatever the fader says",
           "[engine][MOD-3][MOD-5][MOD-13][MIX-8]")
 {

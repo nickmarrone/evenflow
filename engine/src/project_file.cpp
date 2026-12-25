@@ -591,10 +591,6 @@ void add_modulators(Value& value, const std::vector<Modulator>& modulators)
         if (modulator.colour) {
             entry.add("colour", colour_value(modulator.colour));
         }
-        if (modulator.place) {
-            SettingWriter place(entry.add("place", Value::object(true)));
-            Modulator::Place::describe(*modulator.place, place);
-        }
         SettingWriter writer(entry);
         Modulator::describe(modulator, writer);
         if (!modulator.outputs.empty()) {
@@ -2545,11 +2541,6 @@ private:
         modulator.name = modulator_stem(modulator.kind, projects) + std::to_string(place + 1);
         if (value.find("colour") != nullptr) {
             modulator.colour = colour(value, "colour");
-        }
-        if (value.find("place") != nullptr) {
-            const SettingReader place_reader(member(value, "place"));
-            modulator.place = Modulator::Place{};
-            Modulator::Place::describe(*modulator.place, place_reader);
         }
         const SettingReader reader(value);
         Modulator::describe(modulator, reader);

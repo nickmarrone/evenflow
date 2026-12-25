@@ -732,23 +732,45 @@ TEST_CASE("The Project keeps its limit of CV", "[engine][TOOL-42][PRJ-3]")
     CHECK(project.cv_limit() == 10.0);
 }
 
-TEST_CASE("A module's card is kept where the user put it, and a copy finds a place of its own",
-          "[engine][TOOL-41][PRJ-3]")
+TEST_CASE("Modules stand in rows, which are kept, and a new one comes last in the last",
+          "[engine][TOOL-68][PRJ-3]")
 {
     TempFolder folder;
     Project project(folder.path(), 0);
-    const ModulatorId id = project.add_lfo();
-    CHECK_FALSE(project.modulator(id).place);
-    CHECK_THAT(project_document(project), !ContainsSubstring("\"place\""));
-    Modulator moved = project.modulator(id);
-    moved.place = Modulator::Place{.x = 120.5, .y = -36.0};
-    project.set_modulator(moved);
-    const Project opened = read_project_document(project_document(project), folder.path());
-    CHECK(opened.modulator(id).place == moved.place);
-    CHECK_FALSE(project.modulator(project.duplicate_modulator(id, true)).place);
-    CHECK_FALSE(project.modulator(project.paste_modulator(project, id, {})).place);
-    moved.place->x = not_a_number;
-    CHECK_THROWS_AS(project.set_modulator(moved), std::invalid_argument);
+    const TrackId track = GENERATE(true, false) ? project.add_midi_track("Pad") : main_track;
+    const ModulatorId a = project.add_lfo(track);
+    const ModulatorId b = project.add_random(track);
+    const ModulatorId c = project.add_lfo(track);
+    CHECK(project.modulator(c).row == 0);
+    const std::vector<std::vector<ModulatorId>> wanted{{c, a}, {b}};
+    project.arrange_modulators(track, wanted);
+    const auto check = [&](const Project& in) {
+        const std::vector<Modulator>& all =
+            track == main_track ? in.main().modulators : in.track(track).modulators;
+        REQUIRE(all.size() == 3);
+        CHECK(all[0].id == c);
+        CHECK(all[1].id == a);
+        CHECK(all[2].id == b);
+        CHECK(all[0].row == 0);
+        CHECK(all[1].row == 0);
+        CHECK(all[2].row == 1);
+    };
+    check(project);
+    check(read_project_document(project_document(project), folder.path()));
+
+    CHECK(project.modulator(project.add_lfo(track)).row == 1);
+    CHECK(project.modulator(project.paste_modulator(project, a, track)).row == 1);
+    const ModulatorId copy = project.duplicate_modulator(a, true); // beside it
+    CHECK(project.modulator(copy).row == 0);
+    // With another owner it is one of others.
+    project.move_modulator(b, {});
+    CHECK(project.modulator(b).row == 0);
+
+    // Each of them, and once.
+    CHECK_THROWS_AS(project.arrange_modulators(track, wanted), std::invalid_argument);
+    const std::vector<std::vector<ModulatorId>> twice{{b, b}};
+    CHECK_THROWS_AS(project.arrange_modulators({}, twice), std::invalid_argument);
+    CHECK_THROWS_AS(project.arrange_modulators({}, {}), std::invalid_argument);
 }
 
 TEST_CASE("An Amount's curve and unipolar switch are kept, saved and opened",

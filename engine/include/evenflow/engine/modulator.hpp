@@ -115,29 +115,17 @@ struct Modulator {
         friend bool operator==(const Output&, const Output&) = default;
     };
     std::vector<Output> outputs{};
-    // Where its card stands in the CV tab (TOOL-41), once the user has moved it: of its upper
-    // left corner, in points. Until then, and that of a copy, the tab finds a place for it.
-    struct Place {
-        static constexpr double most = 100'000.0; // either way
-        double x = 0.0;
-        double y = 0.0;
-
-        template <typename Self, typename Settings>
-        static void describe(Self& place, Settings& settings)
-        {
-            settings.number("x", place.x, -most, most);
-            settings.number("y", place.y, -most, most);
-        }
-
-        friend bool operator==(const Place&, const Place&) = default;
-    };
-    std::optional<Place> place{};
+    // The row of the CV tab that its strip stands in (TOOL-68), from the top; in the row they are
+    // in the order that their owner has them in. Rows may have gaps, which do not show.
+    static constexpr int max_rows = 64;
+    int row = 0;
 
     // What the file holds of it besides its id, its kind and its colour.
     template <typename Self, typename Settings>
     static void describe(Self& modulator, Settings& settings)
     {
         settings.text("name", modulator.name);
+        settings.whole("row", modulator.row, 0, max_rows - 1);
         settings.flag("on", modulator.on, true);
         settings.number("level", modulator.level, 0.0, 1.0);
         settings.number("bias", modulator.bias, -1.0, 1.0);

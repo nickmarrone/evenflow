@@ -251,7 +251,7 @@ private:
     CvSentNotes<notes + 1> sent_;
     bool known_ = false;
     Step step_{};
-    detail::CvPulse pulse_; // at a new step, without a gate
+    CvPulse pulse_; // at a new step, without a gate
 };
 
 } // namespace

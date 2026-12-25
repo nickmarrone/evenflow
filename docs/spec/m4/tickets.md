@@ -543,13 +543,13 @@ With these and a synth there are random notes in a scale.
 
 ### T38
 
-**Chance and Divider**
+**Bernoulli Gate and Div / Mult**
 
 - *Issue:* [#533](https://github.com/nickmarrone/evenflow/issues/533)
 - *Requirements:* TOOL-16, TOOL-17, TOOL-18
 - *Blocked by:* T49
 
-- [ ] Over 10,000 gates each output of Chance is chosen as often as its weight says, within 2 %, and the same each time
+- [ ] Over 10,000 gates each output of the Bernoulli Gate is chosen as often as its weight says, within 2 %, and the same each time
 
 ### T39
 
