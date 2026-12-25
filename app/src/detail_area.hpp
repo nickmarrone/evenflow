@@ -117,6 +117,7 @@ private:
     TabButton devices_button_{"Devices"};
     WindowLayout layout_ = WindowLayout::build;
     Shown shown_ = Shown::chain;
+    Shown cv_shown_ = Shown::modules; // or the settings of one, in the CV tab
     Shown in_other_ = Shown::controls; // the tab of the layout that is not shown
     juce::TextButton modules_button_{"All modules"}; // from one back to all
     // While a Source waits for what it is to move (UI-93).

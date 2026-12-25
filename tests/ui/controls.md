@@ -308,10 +308,23 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `Show the chain` (`Chain`), `Show the clip` (`Clip`), `Show the Scene` (`Scene`), `Show the CV` (`CV`) | The lower area shows what is selected |
+| `All modules` | The strips of the CV tab fold, move to other rows, and lead to their settings |
 | `Cancel mapping` | A Source is mapped and removed from its menu in the left panel, and Esc ends the wait |
 | `Release all` | What a Range sets is taken over by hand and released |
 | In Perform `Show the controls` (`Controls`), `Show the Devices` (`Devices`) | Devices are switched, frozen and cleared one by one in Perform |
 | `Fill the window` (`Fill`), `Height of the lower area` | The areas of the window are folded, dragged and remembered |
+
+## The CV modules (`cv_view`, `cv_strip`, `cv_jack`)
+
+| Control | Test |
+| --- | --- |
+| `+ CV module` with every kind | Random notes are patched with cables, from Noise to the track |
+| The jacks, such as `<module> Out` and `<track>: Notes in`: a drag to another, and off it | Random notes are patched with cables, from Noise to the track |
+| The jacks with the keys: `Patch To` and `Patch From` with the modules, `To <jack>` and `From <jack>` with `Strength` (`100%`, `75%`, `50%`, `25%`, `10%`), `Invert`, `Go to <module>`, `Remove Cable` | A cable is patched, turned over and removed without the mouse |
+| `A Control...` in the menu of an output, and `A control` at the right | A control of the window is picked for an output |
+| `Open <module>`, `Fold <module>`, `<module> menu` with `All Settings and Mappings`, `Move Left`, `Move Right`, `Move to the Row Above`, `Move to the Row Below`, `Duplicate`, `Remove` | The strips of the CV tab fold, move to other rows, and lead to their settings |
+| `CV of the track`, `CV of the Project` | The CV of the Project is patched into that of a track |
+| `<module> on`, `<module> <setting>`, `<module> <note>` of a Quantizer | A module is set on its strip |
 
 ## The lower area in Perform (`perform_view`)
 

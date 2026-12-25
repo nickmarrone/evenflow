@@ -47,7 +47,8 @@ DetailArea::DetailArea(const GridModel& grid, ChainView& chain, CvView& cv,
     scene_button_.onClick = [this] { pick(Shown::scene); };
     source_button_.setTitle("Show the CV");
     source_button_.setTooltip("Shows the CV modules of the selected track or the Project, and their cables");
-    source_button_.onClick = [this] { pick(Shown::modules); };
+    // Back where the user was in it; once more, all modules.
+    source_button_.onClick = [this] { pick(shown_ == cv_shown_ ? Shown::modules : cv_shown_); };
     modules_button_.setTooltip("Shows all the CV modules and their cables again");
     modules_button_.onClick = [this] { pick(Shown::modules); };
     addChildComponent(modules_button_);
@@ -121,6 +122,9 @@ void DetailArea::show_layout(WindowLayout layout)
 void DetailArea::show(Shown shown)
 {
     shown_ = shown;
+    if (shown == Shown::modules || shown == Shown::source) {
+        cv_shown_ = shown;
+    }
     for (TabButton* const button : {&chain_button_, &clip_button_, &scene_button_, &source_button_}) {
         button->setVisible(!in_perform());
     }

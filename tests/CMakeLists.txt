@@ -460,6 +460,7 @@ if(EVENFLOW_WITH_JACK)
     ui/tempo_rows_test.cpp
         ui/timeline_view_test.cpp
         ui/modulation_view_test.cpp
+        ui/cv_view_test.cpp
         ui/patch_view_test.cpp
         ui/note_editor_test.cpp
         ui/parts_sheet_test.cpp
