@@ -10,6 +10,8 @@
 
 #include <evenflow/app/project_session.hpp>
 #include <evenflow/app/record_model.hpp>
+#include <evenflow/engine/decode_cache.hpp>
+#include <evenflow/engine/disk_sound.hpp>
 #include <evenflow/engine/engine.hpp>
 #include <evenflow/engine/project.hpp>
 
@@ -21,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -86,7 +89,12 @@ Result recorded_inputs(const Options& options, JobProgress& progress)
         inputs.push_back({.name = "In " + std::to_string(n + 1), .left = n, .right = {}});
     }
     engine.set_hardware_inputs(inputs);
-    app::ProjectSession session(engine, folder.path() / "project");
+    // As the app has them: what is recorded is then played from the disk, and is not read whole
+    // when the recording ends.
+    app::ProjectSession session(
+        engine, folder.path() / "project",
+        {.cache = std::make_shared<engine::DecodeCache>(folder.path() / "cache"),
+         .from_disk = {.reader = std::make_shared<engine::DiskReader>()}});
     std::vector<engine::TrackId> armed;
     (void)session.editor().edit("Set up", [&] {
         engine::Project& project = session.project();
@@ -140,13 +148,15 @@ Result recorded_inputs(const Options& options, JobProgress& progress)
         highest_load = std::max(highest_load, engine.performance().cpu_load());
         progress.update(0.1 + 0.85 * at / seconds);
     }
-    const std::uint64_t dropouts = engine.performance().dropouts();
     (void)engine.transport().stop();
     std::optional<app::RecordModel::Result> result;
     wait_until("the recording did not end", [&] {
         result = result ? result : record.take_result();
         return result.has_value();
     });
+    // While the clips are made of it, too.
+    keep_for(options.brief ? 0.1 : 5.0);
+    const std::uint64_t dropouts = engine.performance().dropouts();
 
     std::uint64_t least = UINT64_MAX;
     std::uint64_t holes = 0;
