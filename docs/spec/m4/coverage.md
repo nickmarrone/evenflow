@@ -232,7 +232,7 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 | TOOL-47 | `engine/modulator_trigger_test.cpp`, `engine/envelope_document_test.cpp`, `engine/envelope_playback_test.cpp`; `app/envelope_model_test.cpp`. The jacks in the window: #539 |
 | TOOL-48 | `engine/notes_cable_test.cpp`, `app/cv_patch_model_test.cpp`; joined in the window: `ui/cv_view_test.cpp` |
 | TOOL-49 | `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp` |
-| TOOL-50 | `engine/notes_cable_test.cpp`. Not built yet, its look and the switch: #539 |
+| TOOL-50 | `engine/notes_cable_test.cpp`, `app/cv_patch_model_test.cpp` |
 | TOOL-51 | `engine/cv_notes_test.cpp`, `engine/notes_from_cv_test.cpp`, `engine/notes_cable_test.cpp`; `plugins/instrument_stack_playback_test.cpp`; `app/control_modulation_test.cpp`. The jacks in the window: #539 |
 | TOOL-52 | `engine/notes_from_cv_test.cpp`; `app/record_notes_test.cpp` |
 | TOOL-53 | `engine/cv_notes_test.cpp`, `engine/cv_notes_to_cv_test.cpp`; `plugins/per_note_modulation_test.cpp`. Not built yet, what the cable says: #539 |

@@ -35,6 +35,9 @@ public:
     // What a jack carries. A gate fits where CV does, and the other way round (TOOL-3).
     enum class Signal : std::uint8_t { cv, gate, notes };
 
+    // Notes where both ends can, or what the user has switched it to (TOOL-50).
+    enum class Carries : std::uint8_t { either, cv };
+
     using From = std::variant<engine::ModulationSource, engine::NotesSource>;
     using To = std::variant<engine::ModulationDestination, engine::NotesInput>;
     using CableId = std::variant<engine::AmountId, engine::NotesCableId>;
@@ -135,7 +138,8 @@ public:
 
     [[nodiscard]] Signal signal_of(const engine::ModulationSource& source) const;
     // What a cable between these jacks joins: notes if both have them, and CV if not.
-    [[nodiscard]] static std::pair<From, To> joined(const Output& output, const Input& input);
+    [[nodiscard]] static std::pair<From, To> joined(const Output& output, const Input& input,
+                                                                Carries carries = Carries::either);
     // How a cable from there would end here: empty if it can, or why not.
     [[nodiscard]] std::string refusal(const From& from, const To& to) const;
     // These are one undo step each, and return why they did nothing, or nothing.
@@ -162,10 +166,16 @@ public:
     // Puts the end of the cable into another input, with all it has. One between other kinds of
     // jack is made anew.
     std::string move(const CableId& cable, const Output& output, const Input& input);
+    // Switches it between notes and CV (TOOL-50), where both ends can do both.
+    [[nodiscard]] static bool can_switch(const Output& output, const Input& input);
+    std::string switch_to(const CableId& cable, const Output& output, const Input& input,
+                          Carries carries);
     std::string move_card(const ModulationModel::Target& target, engine::ModulatorId card,
                           const Place& place);
 
 private:
+    std::string replace(const std::string& name, const CableId& cable, const From& from,
+                        const To& to, bool volts);
     void add_what_is_always_there(View& view, const ModulationModel::Target& target) const;
     [[nodiscard]] std::vector<Choice> choices_of(const engine::Modulator& module) const;
 

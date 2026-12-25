@@ -917,6 +917,21 @@ void CvView::show_jack_menu(CvJack& jack)
                               return std::string();
                           }));
         }
+        const Output& sends = *hung.from->output();
+        const Input& takes = *hung.to->input();
+        if (CvPatchModel::can_switch(sends, takes)) {
+            const bool notes = std::holds_alternative<engine::NotesCableId>(hung.cable.id);
+            for (const bool as_notes : {true, false}) {
+                cable.addItem(as_notes ? "Carry Notes" : "Carry CV", notes != as_notes,
+                              notes == as_notes,
+                              act([id = hung.cable.id, sends, takes, as_notes](CvView& view) {
+                                  return view.patch_.switch_to(
+                                      id, sends, takes,
+                                      as_notes ? CvPatchModel::Carries::either
+                                                : CvPatchModel::Carries::cv);
+                              }));
+            }
+        }
         if (other.card) {
             cable.addItem("Go to " + utf8(view_.card(*other.card)->title),
                           act([id = *other.card](CvView& view) {

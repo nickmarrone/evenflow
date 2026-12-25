@@ -425,3 +425,36 @@ TEST_CASE("The segment that is picked stays one that is there", "[app][cv][TOOL-
     rig.patch.pick(id, last + 5);
     CHECK(rig.patch.picked(id) == last);
 }
+
+TEST_CASE("A cable between two that can do both is switched from notes to CV and back",
+          "[app][cv][TOOL-48][TOOL-50]")
+{
+    Rig rig;
+    const ModulatorId first = rig.add(Quantizer{});
+    const ModulatorId second = rig.add(Quantizer{});
+    const ModulatorId slew = rig.add(Slew{});
+    CvPatchModel::View view = rig.view();
+    const CvPatchModel::Output from = view.card(first)->outputs.front();
+    const CvPatchModel::Input to = view.card(second)->inputs.front();
+    CHECK(CvPatchModel::can_switch(from, to));
+    CHECK_FALSE(CvPatchModel::can_switch(from, view.card(slew)->inputs.front()));
+
+    const auto ends = CvPatchModel::joined(from, to);
+    REQUIRE(rig.patch.patch(ends.first, ends.second).empty());
+    REQUIRE(rig.view().cables.size() == 1);
+    CHECK(rig.view().cables.front().signal == Signal::notes);
+    CHECK(rig.patch.switch_to(rig.view().cables.front().id, from, to, CvPatchModel::Carries::cv)
+              .empty());
+    view = rig.view();
+    REQUIRE(view.cables.size() == 1);
+    CHECK(view.cables.front().signal == Signal::cv);
+    CHECK(view.cables.front().to.card == second);
+    // The pitch goes in as it is, a volt for a volt.
+    CHECK(rig.session.project().amounts().front().strength == ModulationAmount::max_strength);
+    CHECK(rig.patch
+              .switch_to(view.cables.front().id, from, to, CvPatchModel::Carries::either)
+              .empty());
+    CHECK(rig.view().cables.front().signal == Signal::notes);
+    CHECK(rig.session.undo());
+    CHECK(rig.view().cables.front().signal == Signal::cv);
+}

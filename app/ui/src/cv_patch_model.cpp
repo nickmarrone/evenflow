@@ -690,7 +690,8 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
 }
 
 std::pair<CvPatchModel::From, CvPatchModel::To> CvPatchModel::joined(const Output& output,
-                                                                     const Input& input)
+                                                                     const Input& input,
+                                                                     Carries carries)
 {
     std::vector<From> outs{output.from};
     outs.insert(outs.end(), output.also.begin(), output.also.end());
@@ -700,7 +701,7 @@ std::pair<CvPatchModel::From, CvPatchModel::To> CvPatchModel::joined(const Outpu
         outs, [](const From& from) { return std::holds_alternative<engine::NotesSource>(from); });
     const auto notes_in = std::ranges::find_if(
         ins, [](const To& to) { return std::holds_alternative<engine::NotesInput>(to); });
-    if (notes_out != outs.end() && notes_in != ins.end()) {
+    if (carries != Carries::cv && notes_out != outs.end() && notes_in != ins.end()) {
         return {*notes_out, *notes_in};
     }
     const auto volts_in = std::ranges::find_if(ins, [](const To& to) {
@@ -739,10 +740,36 @@ std::string CvPatchModel::move(const CableId& cable, const Output& output, const
             return modulation_.move_amount(*amount, *destination);
         }
     }
+    return replace("Move Cable", cable, from, to, input.group.empty() && !input.setting);
+}
+
+bool CvPatchModel::can_switch(const Output& output, const Input& input)
+{
+    return std::holds_alternative<engine::NotesSource>(joined(output, input).first)
+           && std::holds_alternative<engine::ModulationDestination>(
+               joined(output, input, Carries::cv).second)
+           && std::holds_alternative<engine::ModulationSource>(
+               joined(output, input, Carries::cv).first);
+}
+
+std::string CvPatchModel::switch_to(const CableId& cable, const Output& output,
+                                    const Input& input, Carries carries)
+{
+    if (!can_switch(output, input)) {
+        return "This cable can carry only one of the two.";
+    }
+    const auto [from, to] = joined(output, input, carries);
+    return replace(carries == Carries::cv ? "Carry CV" : "Carry Notes", cable, from, to,
+                   input.group.empty() && !input.setting);
+}
+
+std::string CvPatchModel::replace(const std::string& name, const CableId& cable, const From& from,
+                                  const To& to, bool volts)
+{
     if (std::string refused = refusal(from, to); !refused.empty()) {
         return refused;
     }
-    return session_.editor().edit("Move Cable", [&] {
+    return session_.editor().edit(name, [&] {
         engine::Project& project = session_.project();
         if (const auto* const amount = std::get_if<engine::AmountId>(&cable)) {
             project.remove_amount(*amount);
@@ -752,7 +779,7 @@ std::string CvPatchModel::move(const CableId& cable, const Output& output, const
         if (const auto* const notes = std::get_if<engine::NotesSource>(&from)) {
             (void)project.add_notes_cable(*notes, std::get<engine::NotesInput>(to));
         } else {
-            const bool volts = input.group.empty() && !input.setting; // go in as they are
+            // Into the jack of a module they go in as they are.
             (void)project.add_offset(std::get<engine::ModulationSource>(from),
                                      std::get<engine::ModulationDestination>(to),
                                      volts ? engine::ModulationAmount::max_strength

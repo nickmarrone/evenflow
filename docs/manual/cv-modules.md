@@ -14,7 +14,7 @@ At the left end of the tab stands what comes in: the notes and the launches of t
 - To move a control anywhere in the window, drag the cable to **+ a control…** and then click the control.
 - Click a jack, or press Return on it, for its menu. It patches without the mouse, and sets the strength of a cable, turns it over or removes it.
 
-A round jack carries a voltage, a square one a gate, and one with five dots notes. Voltages and gates fit each other: a gate is on above 2 V and off again below 1 V. The notes of a track also fit a gate or a voltage, and give it what it needs: their gate, their velocity or their pitch. One octave is always 1 V.
+A round jack carries a voltage, a square one a gate, and one with five dots notes. Voltages and gates fit each other: a gate is on above 2 V and off again below 1 V. The notes of a track also fit a gate or a voltage, and give it what it needs: their gate, their velocity or their pitch. Where both ends can do either, the cable carries notes, unless you choose **Carry CV** in its menu. One octave is always 1 V.
 
 ## Drawing: Segments, Keyframes and gates
 

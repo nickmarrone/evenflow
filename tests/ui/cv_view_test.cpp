@@ -65,6 +65,14 @@ TEST_CASE("Random notes are patched with cables, from Noise to the track",
     // One output goes to several inputs, and an input takes several.
     app.drag_to(jack("NOI 1 Out"), jack("QNT 1 Input"));
     wait_plug(app, "QNT 1 Input", "2");
+    // Where both ends can do both, the user says whether it carries notes or CV.
+    app.drag_to(jack("MIDI 1: Notes"), jack("QNT 1 Input"));
+    wait_plug(app, "QNT 1 Input", "3");
+    app.click(jack("QNT 1 Input"));
+    app.pick({"From MIDI 1: Notes", "Carry CV"});
+    app.pick_from_menu({"Edit", "Undo Carry CV"});
+    app.pick_from_menu({"Edit", "Undo Patch Notes"});
+    wait_plug(app, "QNT 1 Input", "2");
     // Pulled off it is gone, and undo brings it back.
     app.drag(jack("MIDI 1: Notes in"), -300, 60);
     wait_plug(app, "MIDI 1: Notes in", "");
