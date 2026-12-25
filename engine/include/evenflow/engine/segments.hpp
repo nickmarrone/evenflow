@@ -38,7 +38,7 @@ struct Segments {
     enum Setting : std::size_t {
         gates, zero, steps, order, looped, loop_from, loop_to, ever, segment
     };
-    enum Output : std::size_t { curve, end, gate }; // from `gate` on one for each segment
+    enum Output : std::size_t { curve, rise, fall, end, gate }; // from `gate` on one for each segment
 
     struct Segment {
         enum Setting : std::size_t { type, volts, time, sync, note, bends, glides, off, count };

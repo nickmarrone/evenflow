@@ -5,6 +5,7 @@
 // settings, and their modules. Internal.
 
 #include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/cv_slopes.hpp>
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/destination_range.hpp>
 #include <evenflow/engine/lfo.hpp>
@@ -233,52 +234,6 @@ private:
     mutable std::vector<Known> known_; // the last worked out, by the input
     std::vector<CvInputPort> in_;
     std::vector<CvRange> out_;
-};
-
-// A gate that a module strikes by itself, for a short time.
-class CvPulse {
-public:
-    static constexpr double usual_seconds = 0.005;
-
-    // Off the audio thread.
-    void prepare(double sample_rate, double seconds = usual_seconds)
-    {
-        whole_ = std::max<std::int64_t>(1, std::llround(seconds * sample_rate));
-    }
-    // At the start of each run.
-    void go_on(const CvStretch& stretch) noexcept EVENFLOW_REALTIME
-    {
-        left_ = std::max<std::int64_t>(0, left_ - stretch.elapsed());
-    }
-    // If it is on, it falls for no time first.
-    void strike() noexcept EVENFLOW_REALTIME
-    {
-        falls_ = left_ > 0;
-        left_ = whole_;
-    }
-    // Its volts over the stretch, which it cuts where it changes.
-    [[nodiscard]] double volts(CvStretch& stretch) noexcept EVENFLOW_REALTIME
-    {
-        if (std::exchange(falls_, false)) {
-            stretch.cut(0);
-            return 0.0;
-        }
-        if (left_ > 0) {
-            stretch.cut(left_);
-        }
-        return left_ > 0 ? cv_gate_volts : 0.0;
-    }
-    [[nodiscard]] bool on() const noexcept EVENFLOW_REALTIME { return left_ > 0; }
-    void take_over_from(const CvPulse& previous) noexcept EVENFLOW_REALTIME
-    {
-        left_ = std::min(previous.left_, whole_);
-        falls_ = previous.falls_;
-    }
-
-private:
-    std::int64_t whole_ = 1; // in frames
-    std::int64_t left_ = 0;
-    bool falls_ = false;
 };
 
 // How many frames a synced length takes, by its place in the list, at the transport's tempo.

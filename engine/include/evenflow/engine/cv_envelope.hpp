@@ -3,22 +3,25 @@
 
 #include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/cv_slopes.hpp>
 #include <evenflow/engine/envelope.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace evenflow::engine {
 
-// The envelope as a CV module (ENV-1 to ENV-7). A gate starts it and lets it go.
+// The envelope as a CV module (ENV-1 to ENV-7, TOOL-67). A gate starts it and lets it go. Its
+// outputs are those of SlopeOutput.
 class CvEnvelope final : public CvModule {
 public:
     enum Input : std::size_t {
         delay, attack, hold, decay, sustain, release,
         attack_curve, decay_curve, release_curve,
-        mode, from_zero, velocity_amount, legato,
+        mode, loop, from_zero, velocity_amount, legato,
         gate,
         velocity, // of what starts it, in volts: 10 is the whole
         level, bias,
@@ -35,7 +38,11 @@ public:
     [[nodiscard]] bool idle() const noexcept EVENFLOW_REALTIME { return stage_ == Stage::idle; }
 
     [[nodiscard]] CvPorts ports() const noexcept override;
-    void prepare(double sample_rate, std::size_t /*max_frames*/) override { sample_rate_ = sample_rate; }
+    void prepare(double sample_rate, std::size_t /*max_frames*/) override
+    {
+        sample_rate_ = sample_rate;
+        ended_.prepare(sample_rate);
+    }
     void run(CvStretch& stretch) noexcept EVENFLOW_REALTIME override;
     void take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME override;
 
@@ -45,7 +52,10 @@ private:
     // How long a stage lasts, in frames; one that waits for something, for ever.
     [[nodiscard]] double length(const Envelope& envelope, Stage stage) const noexcept
         EVENFLOW_REALTIME;
-    [[nodiscard]] static Stage after(const Envelope& envelope, Stage stage) noexcept
+    [[nodiscard]] static Stage first(const Envelope& envelope) noexcept EVENFLOW_REALTIME;
+    // All its stages but the one that waits, in frames.
+    [[nodiscard]] double round(const Envelope& envelope) const noexcept EVENFLOW_REALTIME;
+    [[nodiscard]] Stage after(const Envelope& envelope, Stage stage, bool held) const noexcept
         EVENFLOW_REALTIME;
     // Where the stage ends.
     [[nodiscard]] double end_of(const Envelope& envelope, Stage stage) const noexcept
@@ -55,7 +65,7 @@ private:
         EVENFLOW_REALTIME;
     void go_to(Stage stage) noexcept EVENFLOW_REALTIME;
 
-    CvRange range_;
+    std::array<CvRange, SlopeOutput::count> ranges_;
     CvKeptSettings<Envelope> settings_{};
     double sample_rate_ = 48000.0;
 
@@ -65,6 +75,7 @@ private:
     double peak_ = 1.0; // where the attack goes
     // It has been let go for no time at all: struck again, with Legato, it goes on.
     bool struck_ = false;
+    CvPulse ended_{}; // a cycle
 };
 
 } // namespace evenflow::engine

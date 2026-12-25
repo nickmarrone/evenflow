@@ -492,9 +492,9 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | An LFO's `Sync`, `Rate`, `Hold`, `x10` and its other settings | An LFO's settings are set from its row and its panel |
-| An envelope's `Mode`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
+| An envelope's `Mode`, `Loop`, `Trigger`, `From zero`, `Legato` and its other settings | Envelopes are added, set and triggered from their panel |
 | A step sequencer's `Direction`, `Length`, `Sync`, `Trigger` and its other settings | Step sequencers are added, drawn and set from their panel |
-| A random Modulator's `Character`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
+| A random Modulator's `Algorithm`, `Length`, `Sync`, `Trigger` and its other settings | Random Modulators are added, set and reseeded from their panel |
 | A follower's `Follows`, `Tap point`, `Detect`, `Scale`, `Cut lows`, `Cut highs`, `Sync`, `Delay Note` and its other settings | Followers are added and set from their panel |
 | Clip Modulation's `Level`, `Bias`, and `Clip Modulation` under `+ CV module` and `+ Add` | Clip Modulation is added to a track, set and mapped |
 | A Macro's `Value`, `Map Value`, `Value now` | Macros are mapped, set, named and removed, and shown on the strip |

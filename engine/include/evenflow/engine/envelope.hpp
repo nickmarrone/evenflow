@@ -12,14 +12,20 @@
 
 namespace evenflow::engine {
 
-// ENV-4: what it does while it is held.
+// Which stages it has (TOOL-67), each by its letter. A stage that is not in the mode takes no time.
 enum class EnvelopeMode : std::uint8_t {
-    held, // waits at the sustain level until it is let go
-    once, // every stage but sustain, however long it is held
-    loop, // attack, hold and decay over and over until it is let go
+    ad,     // up and down to 0, however long it is held
+    ar,     // up while it is held, and down from the top even if it still is
+    asr,    // up, stays at the top while it is held, and down
+    adsr,   // up, down to the sustain level, stays there while it is held, and down
+    dahdsr, // the same, with a delay before it and a hold at the top
 };
-inline constexpr std::array<SettingWord<EnvelopeMode>, 3> envelope_mode_words{
-    {{EnvelopeMode::held, "held"}, {EnvelopeMode::once, "once"}, {EnvelopeMode::loop, "loop"}}};
+inline constexpr std::array<SettingWord<EnvelopeMode>, 5> envelope_mode_words{
+    {{EnvelopeMode::ad, "ad"},
+     {EnvelopeMode::ar, "ar"},
+     {EnvelopeMode::asr, "asr"},
+     {EnvelopeMode::adsr, "adsr"},
+     {EnvelopeMode::dahdsr, "dahdsr"}}};
 
 struct Envelope {
     // ENV-2, for each of the five times.
@@ -40,7 +46,9 @@ struct Envelope {
     double attack_curve = 0.0;
     double decay_curve = 0.5;
     double release_curve = 0.5;
-    EnvelopeMode mode = EnvelopeMode::held;
+    EnvelopeMode mode = EnvelopeMode::adsr;
+    // While it is held it starts again as soon as it would stand still or end.
+    bool loop = false;
     // ENV-5: started again, it goes from 0 rather than from where it is.
     bool from_zero = false;
     // ENV-6, from 0 to 1: how much a note's velocity scales its peak.
@@ -62,6 +70,7 @@ struct Envelope {
         settings.number("decay_curve", envelope.decay_curve, -max_curve, max_curve);
         settings.number("release_curve", envelope.release_curve, -max_curve, max_curve);
         settings.word("mode", envelope.mode, envelope_mode_words);
+        settings.flag("loop", envelope.loop, false);
         settings.flag("from_zero", envelope.from_zero, false);
         settings.number("velocity", envelope.velocity, 0.0, 1.0);
         settings.flag("legato", envelope.legato, false);

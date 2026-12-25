@@ -192,22 +192,18 @@ auto& field_of(Modulator& modulator, ModulationModel::SequencerSetting setting) 
 // The same for a random Modulator's.
 double units_of(ModulationModel::RandomSetting setting) noexcept
 {
-    return setting == ModulationModel::RandomSetting::rate ? 1.0 : 100.0;
+    return setting == ModulationModel::RandomSetting::rate
+                   || setting == ModulationModel::RandomSetting::values
+               ? 1.0
+               : 100.0;
 }
 
-template <class Modulator>
-auto& field_of(Modulator& modulator, ModulationModel::RandomSetting setting) noexcept
+// What the engine calls the choice that a kind of Modulator has in one of its lists.
+std::string choice_name(const engine::ModulatorKind& kind, std::size_t setting)
 {
-    using enum ModulationModel::RandomSetting;
-    auto& random = *modulator.random();
-    switch (setting) {
-    case rate: return random.rate_hz;
-    case glide: return random.glide;
-    case step_size: return random.step_size;
-    case level: return modulator.level;
-    case bias: break;
-    }
-    return modulator.bias;
+    const auto choice = static_cast<std::size_t>(
+        std::lround(engine::modulator_setting(engine::Modulator{.kind = kind}, setting)));
+    return std::string(engine::modulator_settings(kind)[setting].choices[choice].name);
 }
 
 // How many of its control's units are 1 of a follower's setting: percent for
@@ -1495,8 +1491,16 @@ std::string ModulationModel::change_setting_of(const Target& target, engine::Mod
                 return could_not;
             }
             const ControlSpec control = setting_control(setting);
-            field_of(modulator, setting) =
-                std::clamp(value, control.min, control.max) / units_of(setting);
+            const double now = std::clamp(value, control.min, control.max) / units_of(setting);
+            if constexpr (std::is_same_v<Kind, engine::RandomModulator>) {
+                if (setting == Setting::level || setting == Setting::bias) {
+                    (setting == Setting::level ? modulator.level : modulator.bias) = now;
+                } else {
+                    engine::set_modulator_setting(*kind, setting_index(setting), now);
+                }
+            } else {
+                field_of(modulator, setting) = now;
+            }
             if constexpr (requires { Setting::rate; }) {
                 if (setting == Setting::rate) {
                     kind->synced = false;
@@ -1636,6 +1640,16 @@ std::string ModulationModel::set_envelope_mode(const Target& target, engine::Mod
     return change_kind<engine::Envelope>(target, id, played("Change Envelope Mode"), {},
                            [&](engine::Envelope& envelope) -> std::string {
                                envelope.mode = mode;
+                               return {};
+                           });
+}
+
+std::string ModulationModel::set_envelope_loop(const Target& target, engine::ModulatorId id,
+                                               bool loops)
+{
+    return change_kind<engine::Envelope>(target, id, played("Change Envelope Loop"), {},
+                           [&](engine::Envelope& envelope) -> std::string {
+                               envelope.loop = loops;
                                return {};
                            });
 }
@@ -1856,12 +1870,12 @@ std::string ModulationModel::set_random_length(const Target& target, engine::Mod
                          });
 }
 
-std::string ModulationModel::set_random_character(const Target& target, engine::ModulatorId id,
-                                                  engine::RandomCharacter character)
+std::string ModulationModel::set_random_algorithm(const Target& target, engine::ModulatorId id,
+                                                  engine::RandomAlgorithm algorithm)
 {
-    return change_kind<engine::RandomModulator>(target, id, played("Change Random Character"), {},
+    return change_kind<engine::RandomModulator>(target, id, played("Change Random Algorithm"), {},
                          [&](engine::RandomModulator& random) -> std::string {
-                             random.character = character;
+                             random.algorithm = algorithm;
                              return {};
                          });
 }
@@ -1890,28 +1904,35 @@ std::size_t ModulationModel::setting_index(RandomSetting setting) noexcept
     case rate: return engine::RandomSetting::rate;
     case glide: return engine::RandomSetting::glide;
     case step_size: return engine::RandomSetting::step_size;
+    case values: return engine::RandomSetting::values;
+    case change: return engine::RandomSetting::change;
+    case density: return engine::RandomSetting::density;
     case level: return engine::ModulatorSetting::level;
     case bias: break;
     }
     return engine::ModulatorSetting::bias;
 }
 
-bool ModulationModel::uses(engine::RandomCharacter character, RandomSetting setting) noexcept
+bool ModulationModel::uses(engine::RandomAlgorithm algorithm, RandomSetting setting) noexcept
 {
-    return (setting != RandomSetting::glide || character == engine::RandomCharacter::hold)
-           && (setting != RandomSetting::step_size
-               || character == engine::RandomCharacter::wander);
+    using enum engine::RandomAlgorithm;
+    switch (setting) {
+    case RandomSetting::glide: return engine::steps(algorithm);
+    case RandomSetting::step_size: return algorithm == wander;
+    case RandomSetting::values: return algorithm == shuffle || algorithm == loop;
+    case RandomSetting::change: return algorithm == loop;
+    case RandomSetting::density: return algorithm == bursts;
+    case RandomSetting::rate:
+    case RandomSetting::level:
+    case RandomSetting::bias: break;
+    }
+    return true;
 }
 
-std::string ModulationModel::character_name(engine::RandomCharacter character)
+std::string ModulationModel::algorithm_name(engine::RandomAlgorithm algorithm)
 {
-    switch (character) {
-    case engine::RandomCharacter::drift: return "Drift";
-    case engine::RandomCharacter::wander: return "Wander";
-    case engine::RandomCharacter::turbulence: return "Turbulence";
-    case engine::RandomCharacter::hold: break;
-    }
-    return "Hold";
+    return choice_name(engine::RandomModulator{.algorithm = algorithm},
+                       engine::RandomSetting::algorithm);
 }
 
 std::string ModulationModel::setting_name(RandomSetting setting)
@@ -1921,6 +1942,9 @@ std::string ModulationModel::setting_name(RandomSetting setting)
     case rate: return "Rate";
     case glide: return "Glide";
     case step_size: return "Step Size";
+    case values: return "Values";
+    case change: return "Change";
+    case density: return "Density";
     case level: return "Level";
     case bias: break;
     }
@@ -1939,6 +1963,13 @@ ControlSpec ModulationModel::setting_control(RandomSetting setting)
                 .decimals = 2,
                 .curve = ControlSpec::Curve::logarithmic};
     }
+    if (setting == RandomSetting::values) {
+        return {.min = 1.0,
+                .max = engine::RandomModulator::max_values,
+                .default_value = first,
+                .unit = "",
+                .decimals = 0};
+    }
     const double least = setting == RandomSetting::bias ? -100.0
                          : setting == RandomSetting::step_size
                              ? 100.0 * engine::RandomModulator::min_step_size
@@ -1948,7 +1979,7 @@ ControlSpec ModulationModel::setting_control(RandomSetting setting)
 
 double ModulationModel::setting_value(const engine::Modulator& random, RandomSetting setting)
 {
-    return field_of(random, setting) * units_of(setting);
+    return engine::modulator_setting(random, setting_index(setting)) * units_of(setting);
 }
 
 double ModulationModel::control_from_setting(RandomSetting setting, double value) noexcept
@@ -3163,12 +3194,7 @@ double ModulationModel::setting_value(const engine::Modulator& envelope, Envelop
 
 std::string ModulationModel::mode_name(engine::EnvelopeMode mode)
 {
-    switch (mode) {
-    case engine::EnvelopeMode::held: return "Held";
-    case engine::EnvelopeMode::once: return "Once";
-    case engine::EnvelopeMode::loop: break;
-    }
-    return "Loop";
+    return choice_name(engine::Envelope{.mode = mode}, engine::EnvelopeSetting::mode);
 }
 
 } // namespace evenflow::app

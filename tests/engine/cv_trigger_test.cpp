@@ -64,7 +64,7 @@ TEST_CASE("A trigger's gate is on while anything holds it, and each press strike
 
 TEST_CASE("A press that is let go on its own frame still strikes", "[engine][cv][TOOL-3][TOOL-47]")
 {
-    const Envelope envelope{.attack_s = 0.01, .hold_s = 1.0, .mode = EnvelopeMode::once};
+    const Envelope envelope{.attack_s = 0.01, .decay_s = 1.0, .mode = EnvelopeMode::ad};
     Built built;
     CvTrigger& trigger = built.add<CvTrigger>({});
     built.add<CvEnvelope>(CvEnvelope::settings_of(envelope), cv_unipolar);
@@ -77,5 +77,5 @@ TEST_CASE("A press that is let go on its own frame still strikes", "[engine][cv]
     CHECK(graph->at(0, CvTrigger::gate, 100) == 0.0);
     CHECK_THAT(graph->at(1, 0, 100), WithinAbs(0.0, 1e-9));
     CHECK_THAT(graph->at(1, 0, 340), WithinAbs(5.0, 1e-6));
-    CHECK_THAT(graph->at(1, 0, 900), WithinAbs(10.0, 1e-6));
+    CHECK_THAT(graph->at(1, 0, 580), WithinAbs(10.0, 1e-6));
 }

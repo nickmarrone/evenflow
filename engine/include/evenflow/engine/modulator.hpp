@@ -9,6 +9,7 @@
 #include <evenflow/engine/bernoulli_gate.hpp>
 #include <evenflow/engine/colour.hpp>
 #include <evenflow/engine/cv_range.hpp>
+#include <evenflow/engine/cv_slopes.hpp>
 #include <evenflow/engine/cv_tool.hpp>
 #include <evenflow/engine/div_mult.hpp>
 #include <evenflow/engine/envelope.hpp>
@@ -72,6 +73,12 @@ using ModulatorKind =
                  NotesToCv, Vca, Rectifier, Logic, Compare, DivMult,
                  BernoulliGate, Noise, Hold, Slew, Quantizer, Keyframes, Segments, GateSequencer,
                  HardwareCvIn, HardwareCvOut>;
+
+// Whether its outputs are those of SlopeOutput.
+[[nodiscard]] constexpr bool has_slopes(const ModulatorKind& kind) noexcept
+{
+    return std::holds_alternative<Lfo>(kind) || std::holds_alternative<Envelope>(kind);
+}
 
 struct Modulator {
     ModulatorId id{};
@@ -193,6 +200,7 @@ struct Modulator {
         const bool one_way =
             std::holds_alternative<Envelope>(kind) || std::holds_alternative<Follower>(kind)
             || (std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output)
+            || (std::holds_alternative<Lfo>(kind) && output != SlopeOutput::value)
             || std::visit(
                 [output]<typename Kind>(const Kind& tool) {
                     if constexpr (CvTool<Kind>) {
@@ -301,12 +309,13 @@ struct EnvelopeSetting {
     static constexpr std::size_t decay_curve = 9;
     static constexpr std::size_t release_curve = 10;
     static constexpr std::size_t mode = 11;
-    static constexpr std::size_t from_zero = 12;
-    static constexpr std::size_t velocity = 13;
-    static constexpr std::size_t legato = 14;
-    static constexpr std::size_t gate = 15;
-    static constexpr std::size_t gate_velocity = 16;
-    static constexpr std::size_t count = 17;
+    static constexpr std::size_t loop = 12;
+    static constexpr std::size_t from_zero = 13;
+    static constexpr std::size_t velocity = 14;
+    static constexpr std::size_t legato = 15;
+    static constexpr std::size_t gate = 16;
+    static constexpr std::size_t gate_velocity = 17;
+    static constexpr std::size_t count = 18;
 };
 // A step sequencer's steps are not Destinations; its other settings are.
 struct StepSequencerSetting {
@@ -342,14 +351,17 @@ struct FollowerSetting {
 };
 // Which sequence a random Modulator plays is not a Destination; its other settings are.
 struct RandomSetting {
-    static constexpr std::size_t character = 2;
+    static constexpr std::size_t algorithm = 2;
     static constexpr std::size_t rate = 3;
     static constexpr std::size_t synced = 4;
     static constexpr std::size_t length = 5;
     static constexpr std::size_t glide = 6;
     static constexpr std::size_t step_size = 7;
-    static constexpr std::size_t gate = 8;
-    static constexpr std::size_t count = 9;
+    static constexpr std::size_t values = 8;
+    static constexpr std::size_t change = 9;
+    static constexpr std::size_t density = 10;
+    static constexpr std::size_t gate = 11;
+    static constexpr std::size_t count = 12;
 };
 
 // The place of the setting that is the gate which starts one of this kind (TOOL-47), and of the

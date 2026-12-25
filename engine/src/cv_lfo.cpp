@@ -26,7 +26,7 @@ static_assert(own_settings + detail::first_own_setting == LfoSetting::gate);
 } // namespace
 
 CvLfo::CvLfo(std::uint64_t seed, CvRange range, bool fast)
-    : seed_(seed), range_(range), fast_(fast)
+    : seed_(seed), ranges_{range, cv_unipolar, cv_unipolar, cv_unipolar}, fast_(fast)
 {
 }
 
@@ -41,13 +41,14 @@ std::vector<double> CvLfo::settings_of(const Lfo& lfo, double level_at, double b
 
 CvPorts CvLfo::ports() const noexcept
 {
-    return {.inputs = ports_in, .outputs = {&range_, 1}, .every_frame = fast_};
+    return {.inputs = ports_in, .outputs = ranges_, .every_frame = fast_};
 }
 
 void CvLfo::prepare(double sample_rate, std::size_t /*max_frames*/)
 {
     sample_rate_ = sample_rate;
     trail_.prepare(sample_rate);
+    ended_.prepare(sample_rate);
 }
 
 double CvLfo::pace(const Lfo& lfo, const ModulationTime& time) const noexcept EVENFLOW_REALTIME
@@ -61,6 +62,11 @@ double CvLfo::wave(const Lfo& lfo, CvCycle place) const noexcept EVENFLOW_REALTI
 {
     place.move(lfo.phase_degrees / 360.0 + CvCycle::ahead);
     return lfo_output(lfo, place.phase, static_cast<std::uint64_t>(place.cycle), seed_);
+}
+
+std::int64_t CvLfo::turn(const Lfo& lfo, const CvCycle& place) noexcept EVENFLOW_REALTIME
+{
+    return place.after(lfo.phase_degrees / 360.0 + CvCycle::ahead).cycle;
 }
 
 double CvLfo::to_corner(const Lfo& lfo, CvCycle place) noexcept EVENFLOW_REALTIME
@@ -92,10 +98,11 @@ void CvLfo::put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_RE
     const CvTrail::Ends ends = trail_.plan(stretch.length(), from, to);
     const CvReading at = stretch.in(level);
     const CvReading by = stretch.in(bias);
-    stretch.out(0, cv_levelled(ends.from, at.from, by.from, range_,
-                            CvMakes::both_ways),
-                cv_levelled(ends.to, at.to, by.to, range_,
-                            CvMakes::both_ways));
+    const CvRange& range = ranges_.front();
+    stretch.out(SlopeOutput::value,
+                cv_levelled(ends.from, at.from, by.from, range, CvMakes::both_ways),
+                cv_levelled(ends.to, at.to, by.to, range, CvMakes::both_ways));
+    put_slopes(stretch, SlopeOutput::rise, SlopeOutput::fall, ends.from, ends.to);
 }
 
 void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
@@ -105,6 +112,9 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     trail_.move(gone);
     const double now = trail_.now();
     place_.move(pace_ * static_cast<double>(gone));
+    ended_.go_on(stretch);
+    // Also where the song then goes back, as in a loop of whole cycles.
+    bool ends = started_ && !held_ && turn(lfo, place_) > turn_;
 
     if (lfo.hold) {
         // Held from the start, it stays where its cycle starts.
@@ -116,8 +126,12 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
         started_ = true;
         held_ = true;
         pace_ = 0.0;
+        turn_ = turn(lfo, place_);
+        stretch.out(SlopeOutput::end, ended_.volts(stretch));
         put(stretch, value, value);
-        stretch.rest();
+        if (!ended_.on()) {
+            stretch.rest();
+        }
         return;
     }
 
@@ -126,13 +140,20 @@ void CvLfo::run(CvStretch& stretch) noexcept EVENFLOW_REALTIME
     if (lfo.synced) {
         const CvCycle there = CvCycle::in_song(lfo.cycle, stretch.time());
         jumps = jumps || (started_ && !stretch.time().starts && place_.is_off(there));
+        // Rounding may have kept it from there.
+        ends = ends || (started_ && !jumps && !stretch.time().starts && turn(lfo, there) == turn_ + 1);
         place_ = there;
     } else if (stretch.in(reset).rose && !held_) {
         place_ = {};
     }
     held_ = false;
+    turn_ = turn(lfo, place_);
 
     const double cycles = pace(lfo, stretch.time());
+    if (ends && cycles > 0.0) {
+        ended_.strike_within(1.0 / cycles);
+    }
+    stretch.out(SlopeOutput::end, ended_.volts(stretch));
     const bool stands = lfo.synced && !stretch.time().playing;
     if (fast_ && cycles * sample_rate_ > Lfo::max_rate_hz) {
         stretch.cut(1);
@@ -217,6 +238,8 @@ void CvLfo::take_over_from(const CvModule& previous) noexcept EVENFLOW_REALTIME
     pace_ = was.pace_;
     before_ = was.before_;
     trail_ = was.trail_;
+    turn_ = was.turn_;
+    ended_.take_over_from(was.ended_);
 }
 
 } // namespace evenflow::engine

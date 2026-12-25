@@ -566,8 +566,11 @@ TEST_CASE("Envelopes are added, set and triggered from their panel",
     app.wait_value(in_view("slider:Sustain"), "40%");
     app.double_click_at(in_view("slider:Sustain"), {20, 11});
     app.wait_value(in_view("slider:Sustain"), "70%");
-    app.choose(in_view("choice:Mode"), "Loop");
-    app.wait_value(in_view("choice:Mode"), "Loop");
+    app.wait_value(in_view("choice:Mode"), "ADSR");
+    app.choose(in_view("choice:Mode"), "ASR");
+    app.wait_value(in_view("choice:Mode"), "ASR");
+    app.click(in_view("Loop"));
+    wait_on(app, in_view("Loop"));
     app.click(in_view("From zero"));
     wait_on(app, in_view("From zero"));
     // One for all notes, which is what a trigger and Legato are for.
@@ -712,21 +715,30 @@ TEST_CASE("Random Modulators are added, set and reseeded from their panel",
     add_source(app, "Random", "RND 1");
     wait_on(app, in_view("Sync"));
     app.wait_value(in_view("Random name"), "RND 1");
-    app.wait_value(in_view("choice:Character"), "Drift");
+    app.wait_value(in_view("choice:Algorithm"), "Drift");
     app.wait_value(in_view("choice:Length"), "1/2");
     // Neither does anything for Drift.
     CHECK_FALSE(app.part(in_view("slider:Glide")).enabled);
     CHECK_FALSE(app.part(in_view("slider:Step Size")).enabled);
-    app.choose(in_view("choice:Character"), "Wander");
+    app.choose(in_view("choice:Algorithm"), "Wander");
     app.wait_until(in_view("slider:Step Size"), "enabled",
                    [](const Part& part) { return part.enabled; });
     app.set(in_view("slider:Step Size"), "40");
     app.wait_value(in_view("slider:Step Size"), "40%");
-    app.choose(in_view("choice:Character"), "Hold");
+    app.choose(in_view("choice:Algorithm"), "Hold");
     app.wait_until(in_view("slider:Glide"), "enabled",
                    [](const Part& part) { return part.enabled; });
     app.set(in_view("slider:Glide"), "25");
     app.wait_value(in_view("slider:Glide"), "25%");
+    // Those that only one algorithm has are there with it.
+    app.wait_gone(in_view("slider:Change"));
+    app.choose(in_view("choice:Algorithm"), "Loop");
+    app.wait_for(in_view("slider:Change"));
+    app.set(in_view("slider:Values"), "5");
+    app.wait_value(in_view("slider:Values"), "5");
+    app.press("ctrl+z");
+    app.press("ctrl+z");
+    app.wait_value(in_view("choice:Algorithm"), "Hold");
     app.choose(in_view("choice:Length"), "1/8");
     app.wait_value(in_view("choice:Length"), "1/8");
     app.set(in_view("slider:Level"), "80");

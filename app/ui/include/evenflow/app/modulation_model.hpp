@@ -167,10 +167,13 @@ public:
 
     // What of a random Modulator can be mapped, as its controls are laid out (RND-2 to
     // RND-4).
-    enum class RandomSetting : std::uint8_t { rate, glide, step_size, level, bias };
+    enum class RandomSetting : std::uint8_t {
+        rate, glide, step_size, values, change, density, level, bias
+    };
     static constexpr std::array random_settings{RandomSetting::rate, RandomSetting::glide,
-                                                RandomSetting::step_size, RandomSetting::level,
-                                                RandomSetting::bias};
+                                                RandomSetting::step_size, RandomSetting::values,
+                                                RandomSetting::change, RandomSetting::density,
+                                                RandomSetting::level, RandomSetting::bias};
 
     struct RandomView {
         engine::ModulatorId id{};
@@ -412,6 +415,7 @@ public:
                                EnvelopeSetting setting, double value, Gesture gesture = {});
     std::string set_envelope_mode(const Target& target, engine::ModulatorId envelope,
                                   engine::EnvelopeMode mode);
+    std::string set_envelope_loop(const Target& target, engine::ModulatorId envelope, bool loops);
     std::string set_envelope_from_zero(const Target& target, engine::ModulatorId envelope,
                                        bool from_zero);
     std::string set_envelope_legato(const Target& target, engine::ModulatorId envelope,
@@ -482,14 +486,14 @@ public:
     // Syncs it, a step this long.
     std::string set_random_length(const Target& target, engine::ModulatorId random,
                                   engine::LfoCycle length);
-    std::string set_random_character(const Target& target, engine::ModulatorId random,
-                                     engine::RandomCharacter character);
+    std::string set_random_algorithm(const Target& target, engine::ModulatorId random,
+                                     engine::RandomAlgorithm algorithm);
     // Gives it a new sequence, its settings as they were (RND-8).
     std::string reseed(const Target& target, engine::ModulatorId random);
-    // Whether the Character goes by it: Glide is Hold's, and Step Size Wander's.
-    [[nodiscard]] static bool uses(engine::RandomCharacter character,
+    // Whether the Algorithm goes by it: Glide is Hold's, and Step Size Wander's.
+    [[nodiscard]] static bool uses(engine::RandomAlgorithm algorithm,
                                    RandomSetting setting) noexcept;
-    [[nodiscard]] static std::string character_name(engine::RandomCharacter character);
+    [[nodiscard]] static std::string algorithm_name(engine::RandomAlgorithm algorithm);
     [[nodiscard]] static std::string setting_name(RandomSetting setting);
     [[nodiscard]] static ControlSpec setting_control(RandomSetting setting);
     [[nodiscard]] static double setting_value(const engine::Modulator& random,

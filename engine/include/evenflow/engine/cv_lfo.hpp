@@ -4,9 +4,11 @@
 #include <evenflow/engine/cv_cycle.hpp>
 #include <evenflow/engine/cv_kept_settings.hpp>
 #include <evenflow/engine/cv_module.hpp>
+#include <evenflow/engine/cv_slopes.hpp>
 #include <evenflow/engine/lfo.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -14,7 +16,7 @@
 namespace evenflow::engine {
 
 // The LFO as a CV module (LFO-1 to LFO-9). Its output is right on the points and wherever its
-// waveform has a corner or an edge, which keep their frames.
+// waveform has a corner or an edge, which keep their frames. Its outputs are those of SlopeOutput.
 class CvLfo final : public CvModule {
 public:
     // Its inputs: the settings, and what starts its cycle again. Level and Bias come last, as
@@ -47,10 +49,13 @@ private:
     [[nodiscard]] double wave(const Lfo& lfo, CvCycle place) const noexcept EVENFLOW_REALTIME;
     // How much of a cycle it is to the next corner or edge.
     [[nodiscard]] static double to_corner(const Lfo& lfo, CvCycle place) noexcept EVENFLOW_REALTIME;
+    // Which turn of the waveform that is.
+    [[nodiscard]] static std::int64_t turn(const Lfo& lfo, const CvCycle& place) noexcept
+        EVENFLOW_REALTIME;
     void put(CvStretch& stretch, double from, double to) noexcept EVENFLOW_REALTIME;
 
     std::uint64_t seed_;
-    CvRange range_;
+    std::array<CvRange, SlopeOutput::count> ranges_;
     CvKeptSettings<Lfo> settings_{};
     bool fast_;
     double sample_rate_ = 48000.0;
@@ -60,6 +65,8 @@ private:
     CvCycle place_{};   // its Phase not counted in
     double pace_ = 0.0; // over the last stretch
     Lfo before_{};      // the settings of then, but for a held one
+    std::int64_t turn_ = 0; // of its waveform, its Phase counted in
+    CvPulse ended_{};       // a turn
     CvTrail trail_{};   // before Level and Bias, from -1 to +1
 };
 

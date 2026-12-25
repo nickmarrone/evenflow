@@ -85,11 +85,18 @@ const char* tooltip(ModulationModel::RandomSetting setting)
     switch (setting) {
     case rate: return "Rate: new values a second, when it is not synced (double-click to reset)";
     case glide:
-        return "Glide: with Hold, the part of each step spent sliding from the value before "
+        return "Glide: the part of each step spent sliding from the value before "
                "(double-click to turn off)";
     case step_size:
         return "Step Size: with Wander, the furthest it goes from one value to the next "
                "(double-click to reset)";
+    case values:
+        return "Values: how many Shuffle goes through, or how long the pattern of Loop is "
+               "(double-click to reset)";
+    case change:
+        return "Change: how likely a value of the pattern is another the next time round "
+               "(double-click to turn off)";
+    case density: return "Density: how many of the steps are a burst (double-click to reset)";
     case level:
         return "Level: how far it goes, for all its mappings (double-click to reset)";
     case bias: break;
@@ -315,12 +322,16 @@ void add_envelope(Table& table, const ModulationModel::EnvelopeView& envelope, b
         modes.push_back(ModulationModel::mode_name(word.value));
     }
     table.list("Mode", std::move(modes), place_in(engine::envelope_mode_words, settings.mode),
-               "Mode: Held waits at the sustain level until it is let go, Once goes through every "
-               "other stage, Loop repeats its attack, hold and decay",
+               "Mode: the stages it has. AD goes up and down however long it is held, AR and ASR up "
+               "and, let go, down, ADSR has a sustain level, and DAHDSR a delay and a hold too",
                [&model, target, id](double value, Gesture) {
                    return model.set_envelope_mode(target, id,
                                                   engine::envelope_mode_words.at(item(value)).value);
                });
+    table.toggle("Loop", settings.loop, "While it is held it starts again instead of waiting",
+                 [&model, target, id](double on, Gesture) {
+                     return model.set_envelope_loop(target, id, on >= 0.5);
+                 });
     table.trigger(target, id, envelope.triggers, envelope.trigger,
                   "Trigger: what starts it, and holds it until it lets go");
     table.enable(!per_voice); // its notes start it, and each has its own
@@ -401,20 +412,22 @@ void add_random(Table& table, const ModulationModel::RandomView& random, bool pe
     const auto id = random.id;
     const auto number = [&](ModulationModel::RandomSetting setting) {
         add_number(table, random, ModulationModel::random_settings, setting);
-        // Glide and Step Size do nothing for some Characters, and say so.
-        table.enable(ModulationModel::uses(settings.character, setting));
+        // Glide and Step Size do nothing for some algorithms, and say so.
+        table.enable(ModulationModel::uses(settings.algorithm, setting));
     };
-    std::vector<std::string> characters;
-    for (const auto& word : engine::random_character_words) {
-        characters.push_back(ModulationModel::character_name(word.value));
+    std::vector<std::string> algorithms;
+    for (const auto& word : engine::random_algorithm_words) {
+        algorithms.push_back(ModulationModel::algorithm_name(word.value));
     }
-    table.list("Character", std::move(characters),
-               place_in(engine::random_character_words, settings.character),
-               "Character: how it moves. Drift is slow and smooth, Wander stays near where it was, "
-               "Turbulence has fast motion on top, and Hold jumps",
+    table.list("Algorithm", std::move(algorithms),
+               place_in(engine::random_algorithm_words, settings.algorithm),
+               "Algorithm: how it moves. Drift is slow and smooth, Wander stays near where it was, "
+               "Turbulence has fast motion on top, and Hold jumps. Bell jumps too, mostly near the "
+               "middle, Shuffle takes each value once, Loop repeats a pattern, Bursts jumps now and "
+               "then, and Chaos circles round one side and then the other",
                [&model, target, id](double value, Gesture) {
-                   return model.set_random_character(
-                       target, id, engine::random_character_words.at(item(value)).value);
+                   return model.set_random_algorithm(
+                       target, id, engine::random_algorithm_words.at(item(value)).value);
                });
     table.toggle("Sync", settings.synced,
                  "Keeps it in step with the transport, a new value each note value or some bars",
@@ -440,6 +453,11 @@ void add_random(Table& table, const ModulationModel::RandomView& random, bool pe
     table.column();
     number(step_size);
     number(glide);
+    for (const auto setting : {values, change, density}) {
+        if (ModulationModel::uses(settings.algorithm, setting)) {
+            number(setting);
+        }
+    }
     number(level);
     table.column();
     number(bias);

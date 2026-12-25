@@ -266,9 +266,11 @@ TEST_CASE("Each segment has a gate, and the end of the last a short one",
           "[engine][cv][TOOL-30][TOOL-4]")
 {
     const Segments tool = of({{.time_s = 10 * ms}, {.time_s = 5 * ms}});
-    CHECK(tool.output_count() == 4);
+    CHECK(tool.output_count() == 6);
     CHECK(tool.output_name(Segments::curve) == "Curve");
-    CHECK(tool.output_name(Segments::end) == "End");
+    CHECK(tool.output_name(Segments::rise) == "Rise");
+    CHECK(tool.output_name(Segments::fall) == "Fall");
+    CHECK(tool.output_name(Segments::end) == "EOC");
     CHECK(tool.output_name(Segments::gate + 1) == "Gate 2");
     const auto on = [&](std::size_t output, std::size_t from, std::size_t to) {
         const auto out = Run(tool, {7}, 100).frames(output, 2000);
@@ -280,6 +282,32 @@ TEST_CASE("Each segment has a gate, and the end of the last a short one",
     on(Segments::gate, 7, 487);
     on(Segments::gate + 1, 487, 727);
     on(Segments::end, 727, 967);
+}
+
+TEST_CASE("Segments say while they rise and fall, and when a round of all of them ends",
+          "[engine][cv][TOOL-66]")
+{
+    // Up in 480 frames, 480 at the top, down in 480.
+    Segments tool = of({{.level = 5.0, .time_s = 10 * ms},
+                        {.kind = SegmentKind::hold, .level = 5.0, .time_s = 10 * ms},
+                        {.level = 0.0, .time_s = 10 * ms}});
+    const auto is = [&](std::size_t output, std::size_t frame) {
+        return Run(tool, {0}, 100).frames(output, 2000)[frame] == cv_gate_volts;
+    };
+    CHECK(is(Segments::rise, 0));
+    CHECK(is(Segments::rise, 479));
+    CHECK_FALSE(is(Segments::rise, 480));
+    CHECK_FALSE(is(Segments::fall, 700)); // it stands still
+    CHECK(is(Segments::fall, 960));
+    CHECK(is(Segments::fall, 1439));
+    CHECK_FALSE(is(Segments::fall, 1440));
+    tool.loop = true;
+    tool.loop_last = 3;
+    CHECK(ups(Run(tool, {}, 0).frames(Segments::end, 5000))
+          == std::vector<std::size_t>{1440, 2880, 4320});
+    // Round some of them, it is not a cycle.
+    tool.loop_last = 2;
+    CHECK(ups(Run(tool, {}, 0).frames(Segments::end, 5000)).empty());
 }
 
 TEST_CASE("Segments that take no time do not stop it", "[engine][cv][TOOL-27]")

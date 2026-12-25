@@ -22,7 +22,7 @@ using Catch::Approx;
 using evenflow::engine::Engine;
 using evenflow::engine::LfoCycle;
 using evenflow::engine::ModulationSource;
-using evenflow::engine::RandomCharacter;
+using evenflow::engine::RandomAlgorithm;
 using evenflow::test::TempFolder;
 using RandomSetting = ModulationModel::RandomSetting;
 
@@ -82,21 +82,21 @@ TEST_CASE("Random Modulators are added to a track and to the Project, and remove
     CHECK(rig.modulation.view().randoms.size() == 1);
 }
 
-TEST_CASE("A random Modulator's Character, rate, Glide and Step Size are set",
+TEST_CASE("A random Modulator's Algorithm, rate, Glide and Step Size are set",
           "[app][RND-1][RND-2][RND-3][RND-4]")
 {
     Rig rig;
     REQUIRE(rig.modulation.add_random(rig.target()).empty());
     const auto id = rig.random().id;
-    REQUIRE(rig.modulation.set_random_character(rig.target(), id, RandomCharacter::hold).empty());
-    CHECK(rig.session.history().undo_name() == "Change Random Character");
-    CHECK(rig.random().settings().character == RandomCharacter::hold);
-    CHECK(ModulationModel::character_name(RandomCharacter::hold) == "Hold");
-    CHECK(ModulationModel::uses(RandomCharacter::hold, RandomSetting::glide));
-    CHECK_FALSE(ModulationModel::uses(RandomCharacter::drift, RandomSetting::glide));
-    CHECK(ModulationModel::uses(RandomCharacter::wander, RandomSetting::step_size));
-    CHECK_FALSE(ModulationModel::uses(RandomCharacter::hold, RandomSetting::step_size));
-    CHECK(ModulationModel::uses(RandomCharacter::turbulence, RandomSetting::level));
+    REQUIRE(rig.modulation.set_random_algorithm(rig.target(), id, RandomAlgorithm::hold).empty());
+    CHECK(rig.session.history().undo_name() == "Change Random Algorithm");
+    CHECK(rig.random().settings().algorithm == RandomAlgorithm::hold);
+    CHECK(ModulationModel::algorithm_name(RandomAlgorithm::hold) == "Hold");
+    CHECK(ModulationModel::uses(RandomAlgorithm::hold, RandomSetting::glide));
+    CHECK_FALSE(ModulationModel::uses(RandomAlgorithm::drift, RandomSetting::glide));
+    CHECK(ModulationModel::uses(RandomAlgorithm::wander, RandomSetting::step_size));
+    CHECK_FALSE(ModulationModel::uses(RandomAlgorithm::hold, RandomSetting::step_size));
+    CHECK(ModulationModel::uses(RandomAlgorithm::turbulence, RandomSetting::level));
 
     REQUIRE(rig.modulation.change_setting(rig.target(), id, RandomSetting::rate, 100.0).empty());
     CHECK(rig.random().settings().rate_hz == 20.0);
@@ -132,7 +132,7 @@ TEST_CASE("Reseeding gives a new sequence, and undo brings the old one back",
     Rig rig;
     REQUIRE(rig.modulation.add_random(rig.target()).empty());
     const auto id = rig.random().id;
-    REQUIRE(rig.modulation.set_random_character(rig.target(), id, RandomCharacter::wander).empty());
+    REQUIRE(rig.modulation.set_random_algorithm(rig.target(), id, RandomAlgorithm::wander).empty());
     const auto before = rig.random().settings();
     REQUIRE(rig.modulation.reseed(rig.target(), id).empty());
     CHECK(rig.session.history().undo_name() == "Reseed Random");

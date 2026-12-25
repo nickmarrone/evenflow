@@ -65,7 +65,7 @@ TEST_CASE("An Attenuverter turns down, turns over and moves what comes in",
 
 TEST_CASE("A level goes from nothing to all, or from all turned over", "[engine][cv][TOOL-8]")
 {
-    constexpr std::size_t level = Attenuverter::channel + Channel::by;
+    constexpr std::size_t level = std::size_t{Attenuverter::channel} + Channel::by;
     constexpr std::size_t second = level + Channel::count;
     Attenuverter tool{.channels = {{}, {.turns_over = true}}};
     CHECK(tool.settings()[level].min == 0.0);

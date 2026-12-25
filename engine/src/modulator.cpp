@@ -92,9 +92,11 @@ constexpr std::array<EffectSetting, 2> clip_modulation_settings{
     {lfo_settings[ModulatorSetting::level], lfo_settings[ModulatorSetting::bias]}};
 
 constexpr std::array<EffectSettingChoice, envelope_mode_words.size()> mode_choices{{
-    {.word = "held", .name = "Held"},
-    {.word = "once", .name = "Once"},
-    {.word = "loop", .name = "Loop"},
+    {.word = "ad", .name = "AD"},
+    {.word = "ar", .name = "AR"},
+    {.word = "asr", .name = "ASR"},
+    {.word = "adsr", .name = "ADSR"},
+    {.word = "dahdsr", .name = "DAHDSR"},
 }};
 
 // One of the five times (ENV-2): fine at the bottom, where most are.
@@ -137,7 +139,9 @@ constexpr std::array<EffectSetting, EnvelopeSetting::count> envelope_settings{{
      .name = "Mode",
      .type = EffectSetting::Type::list,
      .max = last_of(mode_choices.size()),
+     .initial = 3.0, // ADSR
      .choices = mode_choices},
+    {.key = "loop", .name = "Loop", .type = EffectSetting::Type::flag},
     {.key = "from_zero", .name = "From Zero", .type = EffectSetting::Type::flag},
     {.key = "velocity", .name = "Velocity", .max = 1.0, .decimals = 2},
     {.key = "legato", .name = "Legato", .type = EffectSetting::Type::flag},
@@ -283,21 +287,26 @@ constexpr std::array<EffectSetting, FollowerSetting::count> follower_settings{{
      .choices = delay_choices},
 }};
 
-constexpr std::array<EffectSettingChoice, random_character_words.size()> character_choices{{
+constexpr std::array<EffectSettingChoice, random_algorithm_words.size()> algorithm_choices{{
     {.word = "drift", .name = "Drift"},
     {.word = "wander", .name = "Wander"},
     {.word = "turbulence", .name = "Turbulence"},
     {.word = "hold", .name = "Hold"},
+    {.word = "bell", .name = "Bell"},
+    {.word = "shuffle", .name = "Shuffle"},
+    {.word = "loop", .name = "Loop"},
+    {.word = "bursts", .name = "Bursts"},
+    {.word = "chaos", .name = "Chaos"},
 }};
 
 constexpr std::array<EffectSetting, RandomSetting::count> random_settings{{
     lfo_settings[ModulatorSetting::level],
     lfo_settings[ModulatorSetting::bias],
-    {.key = "character",
-     .name = "Character",
+    {.key = "algorithm",
+     .name = "Algorithm",
      .type = EffectSetting::Type::list,
-     .max = last_of(character_choices.size()),
-     .choices = character_choices},
+     .max = last_of(algorithm_choices.size()),
+     .choices = algorithm_choices},
     {.key = "rate_hz",
      .name = "Rate",
      .min = RandomModulator::min_rate_hz,
@@ -320,6 +329,14 @@ constexpr std::array<EffectSetting, RandomSetting::count> random_settings{{
      .max = 1.0,
      .initial = RandomModulator::default_step_size,
      .decimals = 2},
+    {.key = "values",
+     .name = "Values",
+     .min = 1.0,
+     .max = static_cast<double>(RandomModulator::max_values),
+     .initial = 8.0,
+     .decimals = 0},
+    {.key = "change", .name = "Change", .max = 1.0, .decimals = 2},
+    {.key = "density", .name = "Density", .max = 1.0, .initial = 0.25, .decimals = 2},
     gate_input,
 }};
 
@@ -495,7 +512,9 @@ template <typename Value, typename Of>
 std::size_t output_count(const ModulatorKind& kind) noexcept
 {
     const std::size_t own =
-        std::holds_alternative<StepSequencer>(kind) ? StepSequencer::outputs : 1;
+        std::holds_alternative<StepSequencer>(kind) ? StepSequencer::outputs
+        : has_slopes(kind)                          ? SlopeOutput::count
+                                                    : 1;
     return of_tool<std::size_t>(kind, own, [](const auto& tool) { return tool.output_count(); });
 }
 
@@ -519,10 +538,11 @@ std::optional<std::size_t> moved_output(const ModulatorKind& from, const Modulat
 
 std::string module_output_name(const ModulatorKind& kind, std::size_t output)
 {
-    // A sequencer is itself its values.
+    // Its values are the module itself.
     const bool gates =
         std::holds_alternative<StepSequencer>(kind) && output == StepSequencer::gate_output;
-    return of_tool<std::string>(kind, gates ? "Gate" : "",
+    const char* const own = has_slopes(kind) ? SlopeOutput::name(output) : gates ? "Gate" : "";
+    return of_tool<std::string>(kind, own,
                                 [output](const auto& tool) { return tool.output_name(output); });
 }
 
@@ -566,6 +586,8 @@ bool is_gate_output(const ModulatorKind& kind, std::size_t output) noexcept
                 return output % GateSequencer::of_a_row == GateSequencer::gate;
             } else if constexpr (std::is_same_v<Kind, Segments>) {
                 return output != Segments::curve;
+            } else if constexpr (std::is_same_v<Kind, Lfo> || std::is_same_v<Kind, Envelope>) {
+                return output != SlopeOutput::value;
             } else if constexpr (std::is_same_v<Kind, Keyframes>) {
                 return output == settings.gate();
             } else if constexpr (std::is_same_v<Kind, Logic>) {
@@ -638,6 +660,7 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
         case EnvelopeSetting::decay_curve: return envelope->decay_curve;
         case EnvelopeSetting::release_curve: return envelope->release_curve;
         case EnvelopeSetting::mode: return static_cast<double>(envelope->mode);
+        case EnvelopeSetting::loop: return envelope->loop ? 1.0 : 0.0;
         case EnvelopeSetting::from_zero: return envelope->from_zero ? 1.0 : 0.0;
         case EnvelopeSetting::velocity: return envelope->velocity;
         case EnvelopeSetting::legato: return envelope->legato ? 1.0 : 0.0;
@@ -689,12 +712,15 @@ double modulator_setting(const Modulator& modulator, std::size_t setting) noexce
     }
     if (const RandomModulator* const random = modulator.random()) {
         switch (setting) {
-        case RandomSetting::character: return place_of(random_character_words, random->character);
+        case RandomSetting::algorithm: return place_of(random_algorithm_words, random->algorithm);
         case RandomSetting::rate: return random->rate_hz;
         case RandomSetting::synced: return random->synced ? 1.0 : 0.0;
         case RandomSetting::length: return place_of(lfo_cycle_words, random->length);
         case RandomSetting::glide: return random->glide;
         case RandomSetting::step_size: return random->step_size;
+        case RandomSetting::values: return random->values;
+        case RandomSetting::change: return random->change;
+        case RandomSetting::density: return random->density;
         default: return 0.0;
         }
     }
@@ -766,6 +792,7 @@ void set_modulator_setting(Envelope& envelope, std::size_t setting, double value
     case EnvelopeSetting::mode:
         envelope.mode = envelope_mode_words[nearest(value, envelope_mode_words.size())].value;
         break;
+    case EnvelopeSetting::loop: envelope.loop = nearest(value, 2) == 1; break;
     case EnvelopeSetting::from_zero: envelope.from_zero = nearest(value, 2) == 1; break;
     case EnvelopeSetting::velocity: envelope.velocity = within(value, 0.0, 1.0); break;
     case EnvelopeSetting::legato: envelope.legato = nearest(value, 2) == 1; break;
@@ -811,9 +838,9 @@ void set_modulator_setting(RandomModulator& random, std::size_t setting, double 
     EVENFLOW_REALTIME
 {
     switch (setting) {
-    case RandomSetting::character:
-        random.character =
-            random_character_words[nearest(value, random_character_words.size())].value;
+    case RandomSetting::algorithm:
+        random.algorithm =
+            random_algorithm_words[nearest(value, random_algorithm_words.size())].value;
         break;
     case RandomSetting::rate:
         random.rate_hz =
@@ -827,6 +854,12 @@ void set_modulator_setting(RandomModulator& random, std::size_t setting, double 
     case RandomSetting::step_size:
         random.step_size = within(value, RandomModulator::min_step_size, 1.0);
         break;
+    case RandomSetting::values:
+        random.values =
+            static_cast<int>(std::lround(within(value, 1.0, RandomModulator::max_values)));
+        break;
+    case RandomSetting::change: random.change = within(value, 0.0, 1.0); break;
+    case RandomSetting::density: random.density = within(value, 0.0, 1.0); break;
     default: break;
     }
 }

@@ -14,18 +14,35 @@
 
 namespace evenflow::engine {
 
-// RND-1: how it moves.
-enum class RandomCharacter : std::uint8_t {
+// RND-1, TOOL-71: how it moves.
+enum class RandomAlgorithm : std::uint8_t {
     drift,      // on a curve from one random value to the next
     wander,     // the same, each value near the one before
     turbulence, // drift, with smaller and faster motion on top
     hold,       // a value at each step, held until the next
+    bell,       // the same, with values near the middle more often
+    shuffle,    // steps through a number of values, each once before any comes again
+    loop,       // steps round a pattern of values, which changes as much as it is let
+    bursts,     // stands still, and jumps about for a step now and then
+    chaos,      // circles round one side and then the other
 };
-inline constexpr std::array<SettingWord<RandomCharacter>, 4> random_character_words{
-    {{RandomCharacter::drift, "drift"},
-     {RandomCharacter::wander, "wander"},
-     {RandomCharacter::turbulence, "turbulence"},
-     {RandomCharacter::hold, "hold"}}};
+inline constexpr std::array<SettingWord<RandomAlgorithm>, 9> random_algorithm_words{
+    {{RandomAlgorithm::drift, "drift"},
+     {RandomAlgorithm::wander, "wander"},
+     {RandomAlgorithm::turbulence, "turbulence"},
+     {RandomAlgorithm::hold, "hold"},
+     {RandomAlgorithm::bell, "bell"},
+     {RandomAlgorithm::shuffle, "shuffle"},
+     {RandomAlgorithm::loop, "loop"},
+     {RandomAlgorithm::bursts, "bursts"},
+     {RandomAlgorithm::chaos, "chaos"}}};
+
+// Whether it goes by steps, from value to value, which Glide joins.
+[[nodiscard]] constexpr bool steps(RandomAlgorithm algorithm) noexcept
+{
+    return algorithm == RandomAlgorithm::hold || algorithm == RandomAlgorithm::bell
+           || algorithm == RandomAlgorithm::shuffle || algorithm == RandomAlgorithm::loop;
+}
 
 struct RandomModulator {
     // RND-2: steps a second, when it runs freely.
@@ -35,32 +52,40 @@ struct RandomModulator {
     // RND-4.
     static constexpr double min_step_size = 0.01;
     static constexpr double default_step_size = 0.25;
+    static constexpr int max_values = 64;
     static constexpr int max_sequence = std::numeric_limits<int>::max();
 
-    RandomCharacter character = RandomCharacter::drift;
+    RandomAlgorithm algorithm = RandomAlgorithm::drift;
     // RND-2: the length of a step, in step with the transport, or a rate of its own.
     // Each is kept while the other is used.
     bool synced = true;
     LfoCycle length{.bars = 0, .note = 2};
     double rate_hz = default_rate_hz;
-    // RND-3, from 0 to 1, for Hold: the part of each step spent going from the value
-    // before.
+    // RND-3, from 0 to 1, for those that go by steps: the part of each step spent going from
+    // the value before.
     double glide = 0.0;
     // RND-4, for Wander: the furthest a value is from the one before, as a part of
     // the whole range.
     double step_size = default_step_size;
+    // How many Shuffle goes through, 2 or more, and how long Loop's pattern is.
+    int values = 8;
+    double change = 0.0;   // for Loop, from 0 to 1: the chance that a value is another next time
+    double density = 0.25; // for Bursts, from 0 to 1: the part of the steps that are one
     // RND-8: which of the sequences its id gives it plays; reseeding picks another.
     int sequence = 0;
 
     template <typename Self, typename Settings>
     static void describe(Self& random, Settings& settings)
     {
-        settings.word("character", random.character, random_character_words);
+        settings.word("algorithm", random.algorithm, random_algorithm_words);
         settings.flag("synced", random.synced, true);
         settings.word("length", random.length, lfo_cycle_words);
         settings.number("rate_hz", random.rate_hz, min_rate_hz, max_rate_hz);
         settings.number("glide", random.glide, 0.0, 1.0);
         settings.number("step_size", random.step_size, min_step_size, 1.0);
+        settings.whole("values", random.values, 1, max_values);
+        settings.number("change", random.change, 0.0, 1.0);
+        settings.number("density", random.density, 0.0, 1.0);
         settings.whole("sequence", random.sequence, 0, max_sequence);
     }
 

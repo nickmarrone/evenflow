@@ -1287,7 +1287,7 @@ TEST_CASE("An Attenuverter has channels, outputs and inputs, and what is mapped 
     CHECK_FALSE(project.has(ModuleOutput(id, 3)));
 
     const ModulatorSettingDestination second{
-        id, Attenuverter::channel + Attenuverter::Channel::count};
+        id, std::size_t{Attenuverter::channel} + Attenuverter::Channel::count};
     (void)project.add_offset(lfo, second, 1.0);
     (void)project.add_offset(ModuleOutput(id, 2), MainVolumeDestination{}, 0.5);
     const AmountId mix = project.add_offset(ModuleOutput(id, 0), MainVolumeDestination{}, 0.5);

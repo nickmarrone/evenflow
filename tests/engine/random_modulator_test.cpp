@@ -39,7 +39,7 @@ TEST_CASE("A random Modulator starts drifting, synced to 1/2 notes", "[engine][R
     REQUIRE(own.random() != nullptr);
     CHECK(own.lfo() == nullptr);
     const RandomModulator settings = *own.random();
-    CHECK(settings.character == RandomCharacter::drift);
+    CHECK(settings.algorithm == RandomAlgorithm::drift);
     CHECK(settings.synced);
     CHECK(settings.length == LfoCycle{.bars = 0, .note = 2});
     CHECK(settings.glide == 0.0);
@@ -85,17 +85,20 @@ TEST_CASE("A random Modulator is saved and opened, with its sequence",
     Project project(folder.path(), 0);
     const TrackId bass = project.add_midi_track("Bass");
     Modulator changed = project.modulator(project.add_random(bass));
-    changed.kind = RandomModulator{.character = RandomCharacter::wander,
+    changed.kind = RandomModulator{.algorithm = RandomAlgorithm::wander,
                                    .synced = false,
                                    .length = {.bars = 2},
                                    .rate_hz = 2.5,
                                    .glide = 0.25,
                                    .step_size = 0.5,
+                                   .values = 64,
+                                   .change = 0.75,
+                                   .density = 1.0,
                                    .sequence = 2147483647};
     project.set_modulator(changed);
     const std::string document = project_document(project);
     CHECK_THAT(document, ContainsSubstring(R"("kind": "random")"));
-    CHECK_THAT(document, ContainsSubstring(R"("character": "wander")"));
+    CHECK_THAT(document, ContainsSubstring(R"("algorithm": "wander")"));
     const Project opened = read_project_document(document, folder.path());
     CHECK(opened.modulator(changed.id) == changed);
     CHECK(project_document(opened) == document);
@@ -107,7 +110,9 @@ TEST_CASE("A random Modulator is saved and opened, with its sequence",
         text.replace(at, from.size(), to);
         CHECK_THROWS_AS(read_project_document(text, folder.path()), ProjectFileError);
     };
-    refused(R"("character": "wander")", R"("character": "lost")");
+    refused(R"("algorithm": "wander")", R"("algorithm": "lost")");
+    refused(R"("values": 64)", R"("values": 65)");
+    refused(R"("change": 0.75)", R"("change": 1.75)");
     refused(R"("step_size": 0.5)", R"("step_size": 0)");
     refused(R"("sequence": 2147483647)", R"("sequence": -1)");
 }

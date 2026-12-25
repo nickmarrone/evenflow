@@ -210,7 +210,7 @@ private:
     bool trying_;
     std::size_t channels_;
     std::array<double, Keyframes::max_channels> controls_{};
-    detail::CvPulse pulse_;
+    CvPulse pulse_;
     bool known_ = false;
     double last_ = 0.0; // Position, where the stretch before began
 };
