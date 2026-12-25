@@ -26,7 +26,7 @@ constexpr std::array<EffectSetting, Attenuverter::channel> mix_settings{{
 }};
 constexpr std::array<EffectSetting, Channel::count> channel_settings{{
     detail::volts_input("input", "Input", Attenuverter::max_volts),
-    {.key = "level", .name = "Level", .initial = 1.0, .decimals = 2},
+    {.key = "level", .name = "Level", .initial = 1.0, .decimals = 2, .share = true},
     {.key = "turns_over", .name = "Turns Over", .type = EffectSetting::Type::flag},
 }};
 constexpr auto text = detail::numbered_text<Attenuverter::max_channels>(channel_settings);

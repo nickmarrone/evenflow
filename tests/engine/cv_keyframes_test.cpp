@@ -59,6 +59,9 @@ TEST_CASE("Without keyframes the channels put out their inputs times their level
     CHECK(tool.channels.size() == 4);
     CHECK(tool.output_count() == 6);
     CHECK(tool.output_name(0) == "Out 1");
+    tool.channels.at(0).name = "Drums";
+    CHECK(tool.output_name(0) == "Drums");
+    tool.channels.at(0).name.clear();
     CHECK(tool.output_name(tool.mix()) == "Mix");
     CHECK(tool.output_name(tool.gate()) == "Gate");
     tool.channels.resize(2);

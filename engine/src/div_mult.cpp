@@ -30,7 +30,12 @@ constexpr std::array<EffectSetting, DivMult::count> all_settings{{
      .max = DivMult::max_by,
      .initial = DivMult::min_by},
     {.key = "shift", .name = "Shift", .max = DivMult::max_by - 1},
-    {.key = "length", .name = "Length", .min = DivMult::min_length, .initial = 0.5, .decimals = 2},
+    {.key = "length",
+     .name = "Length",
+     .min = DivMult::min_length,
+     .initial = 0.5,
+     .decimals = 2,
+     .share = true},
 }};
 
 class CvDivMult final : public detail::CvToolModule {

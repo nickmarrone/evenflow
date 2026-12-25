@@ -19,7 +19,7 @@ constexpr std::array<EffectSettingChoice, vca_response_words.size()> response_ch
 
 constexpr std::array<EffectSetting, Vca::Channel::count> channel_settings{{
     detail::volts_input("input", "Input", Vca::max_volts),
-    {.key = "level", .name = "Level", .decimals = 2},
+    {.key = "level", .name = "Level", .decimals = 2, .share = true},
     {.key = "response",
      .name = "Response",
      .type = EffectSetting::Type::list,

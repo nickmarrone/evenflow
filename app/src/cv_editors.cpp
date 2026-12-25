@@ -6,6 +6,7 @@
 #include "keyboard_focus.hpp"
 #include "painted_parts.hpp"
 #include "part_keys.hpp"
+#include "name_field.hpp"
 #include "parts.hpp"
 #include "track_text.hpp"
 
@@ -792,7 +793,14 @@ public:
     {
         for (std::size_t n = 0; n < boxes_.size(); ++n) {
             auto area = row_area(n).withWidth(rows_width - 6).withTrimmedLeft(2);
-            area = area.withSizeKeepingCentre(area.getWidth(), std::min(24, area.getHeight()));
+            // The name goes over the boxes where there is room, else it is in the names of its outputs.
+            const bool named = area.getHeight() >= 42;
+            boxes_[n].name->setVisible(named);
+            area = area.withSizeKeepingCentre(area.getWidth(),
+                                              std::min(named ? 42 : 24, area.getHeight()));
+            if (named) {
+                boxes_[n].name->setBounds(area.removeFromTop(18).withTrimmedLeft(2));
+            }
             boxes_[n].steps->setBounds(area.removeFromLeft(area.getWidth() / 2 - 2));
             boxes_[n].note->setBounds(area.withTrimmedLeft(4));
         }
@@ -885,6 +893,7 @@ public:
 private:
     enum class Draws { gates, ties, length, velocity, chance, repeats };
     struct Boxes {
+        std::unique_ptr<NameField> name;
         std::unique_ptr<ChoiceBox> steps;
         std::unique_ptr<ChoiceBox> note;
     };
@@ -1014,6 +1023,13 @@ private:
         boxes_.resize(shown_->rows.size());
         for (std::size_t n = before; n < boxes_.size(); ++n) {
             const juce::String row = utf8(editor_.name) + " row " + juce::String(n + 1);
+            boxes_[n].name = std::make_unique<NameField>(row + " name", [this, n](const std::string& text) {
+                change("Rename Row", [n, &text](G& tool) {
+                    tool.rows.at(n).name = text;
+                    return std::string();
+                });
+            });
+            addAndMakeVisible(*boxes_[n].name);
             boxes_[n].steps = make_box(row + " steps", "How many steps the row has");
             boxes_[n].note = make_box(row + " note", "The note that the row sends");
             for (int count = 1; count <= static_cast<int>(G::max_steps); ++count) {
@@ -1040,6 +1056,7 @@ private:
         for (std::size_t n = 0; n < boxes_.size(); ++n) {
             boxes_[n].steps->follow(static_cast<int>(shown_->rows[n].steps.size()));
             boxes_[n].note->follow(shown_->rows[n].pitch + 1);
+            boxes_[n].name->show(shown_->rows[n].name, juce::String(n + 1));
         }
         if (before != boxes_.size()) {
             resized();

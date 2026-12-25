@@ -63,12 +63,14 @@ struct GateSequencer {
         friend bool operator==(const Step&, const Step&) = default;
     };
     struct Row {
+        std::string name{}; // none: its number
         int pitch = 36; // of its notes
         std::vector<Step> steps = std::vector<Step>(16); // 1 to max_steps
 
         template <typename Self, typename Settings>
         static void describe(Self& row, Settings& settings)
         {
+            settings.text("name", row.name);
             settings.whole("pitch", row.pitch, 0, 127);
             settings.each("steps", row.steps, max_steps);
         }

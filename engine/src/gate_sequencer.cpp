@@ -18,7 +18,8 @@ constexpr std::array<EffectSetting, GateSequencer::count> sequencer_settings{{
      .name = "Length",
      .max = GateSequencer::max_length,
      .initial = 1.0,
-     .decimals = 2},
+     .decimals = 2,
+     .share = true},
     {.key = "trigger_s",
      .name = "Trigger",
      .min = GateSequencer::min_trigger,
@@ -301,8 +302,11 @@ std::span<const EffectSetting> GateSequencer::settings() const noexcept
 std::string GateSequencer::output_name(std::size_t output) const
 {
     const char* const name = output % of_a_row == gate ? "Gate" : "Velocity";
-    return rows.size() == 1 ? name
-                            : std::string(name) + " " + std::to_string(output / of_a_row + 1);
+    const std::size_t row = output / of_a_row;
+    if (row < rows.size() && !rows[row].name.empty()) {
+        return rows[row].name + (output % of_a_row == gate ? " gate" : " velocity");
+    }
+    return rows.size() == 1 ? name : std::string(name) + " " + std::to_string(row + 1);
 }
 
 std::unique_ptr<CvModule> GateSequencer::module(std::uint64_t seed) const

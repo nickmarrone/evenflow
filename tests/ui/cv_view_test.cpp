@@ -32,7 +32,10 @@ void add_module(AppWindow& app, const std::string& kind, const std::string& name
 void wait_plug(AppWindow& app, const std::string& name, const std::string& tag)
 {
     app.wait_until(jack(name), "has the plug " + tag,
-                   [&tag](const Part& part) { return part.value == tag; });
+                   [&tag](const Part& part) {
+                       // A button without a text reads as its name.
+                       return part.value == tag || (tag.empty() && part.value == part.name);
+                   });
 }
 
 } // namespace
@@ -66,7 +69,10 @@ TEST_CASE("Random notes are patched with cables, from Noise to the track",
     // One output goes to several inputs, and an input takes several.
     app.drag_to(jack("NOI 1 Out"), jack("QNT 1 Input"));
     wait_plug(app, "QNT 1 Input", "2");
-    // Where both ends can do both, the user says whether it carries notes or CV.
+    // Pulled off it is gone, and undo brings it back.
+    app.drag(jack("MIDI 1: Notes in"), -300, 60);
+    wait_plug(app, "MIDI 1: Notes in", "");
+    // Now notes can go in without going round. Where both ends can do both, the user says whether it carries notes or CV.
     app.drag_to(jack("MIDI 1: Notes"), jack("QNT 1 Input"));
     wait_plug(app, "QNT 1 Input", "3");
     app.click(jack("QNT 1 Input"));
@@ -74,9 +80,6 @@ TEST_CASE("Random notes are patched with cables, from Noise to the track",
     app.pick_from_menu({"Edit", "Undo Carry CV"});
     app.pick_from_menu({"Edit", "Undo Patch Notes"});
     wait_plug(app, "QNT 1 Input", "2");
-    // Pulled off it is gone, and undo brings it back.
-    app.drag(jack("MIDI 1: Notes in"), -300, 60);
-    wait_plug(app, "MIDI 1: Notes in", "");
     app.press("ctrl+z");
     wait_plug(app, "MIDI 1: Notes in", "U1");
     // And to another jack it moves.
@@ -151,10 +154,12 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
     // One without such a view leads back to the strips.
     app.click(listed("LOG 1"));
     app.wait_for({"component:CV modules"});
+    app.click({"button:Go to LFO 1"});
     app.click({"button:LFO 1 menu"});
     app.pick({"All Settings and Mappings"});
     app.click({"button:All modules"});
     app.wait_for({"component:CV modules"});
+    app.click({"button:Go to LOG 1"});
     app.click({"button:LOG 1 menu"});
     app.pick({"Remove"});
     app.wait_gone({"component:CV modules", "LOG 1"});
@@ -273,6 +278,11 @@ TEST_CASE("Keyframes are made, dragged, copied and turned in their lanes",
     app.click({"button:KEY 1 menu"});
     app.pick({"Remove Last Channel"});
     app.wait_gone({"level:Keyframe 1 of channel 5"});
+    app.double_click({"KEY 1 channel 2 name"});
+    app.press("ctrl+a");
+    app.type("Pad");
+    app.press("return");
+    app.wait_for(jack("KEY 1 Pad"));
     app.keep_picture("cv-keyframes");
     app.tab_to({"KEY 1 keyframes"});
     app.press("delete");
@@ -321,6 +331,13 @@ TEST_CASE("Rows of gates are drawn", "[ui][TOOL-55][TOOL-58][TOOL-35]")
     app.wait_gone(step(2, 13));
     app.choose({"GSQ 1 row 2 note"}, "D2");
     app.wait_value({"GSQ 1 row 2 note"}, "D2");
+    // A name goes to its outputs too.
+    app.double_click({"GSQ 1 row 2 name"});
+    app.press("ctrl+a");
+    app.type("Hats");
+    app.press("return");
+    app.wait_value({"GSQ 1 row 2 name"}, "Hats");
+    app.wait_for(jack("GSQ 1 Hats gate"));
     app.keep_picture("cv-gates");
     app.click({"button:GSQ 1 menu"});
     app.pick({"Remove Last Row"});
@@ -415,7 +432,7 @@ TEST_CASE("Every kind of module has a strip with its jacks, and a range for its 
              {"VCA", "VCA 1", {"Mix"}},
              {"Rectifier", "REC 1", {"Input"}},
              {"Logic", "LOG 1", {"And"}},
-             {"Compare", "CMP 1", {"Input"}},
+             {"Compare", "CMP 1", {"A", "B", "A above B", "Not above"}},
              {"Div / Mult", "DIV 1", {"Gate"}},
              {"Bernoulli Gate", "BRN 1", {"Heads", "Tails"}},
              {"Noise", "NOI 1", {"Out"}},
@@ -424,7 +441,7 @@ TEST_CASE("Every kind of module has a strip with its jacks, and a range for its 
              {"Quantizer", "QNT 1", {"Input", "Out"}},
              {"Keyframes", "KEY 1", {}},
              {"Segments", "SEG 1", {"Gate", "Rise", "Fall", "EOC"}},
-             {"Gate Sequencer", "GSQ 1", {"Gate 1"}},
+             {"Gate Sequencer", "GSQ 1", {"Gate", "Velocity"}},
              {"Notes to CV", "NCV 1", {"Pitch", "Gate", "Velocity"}},
              {"LFO", "LFO 1", {"Rise", "Fall", "EOC"}},
              {"Envelope", "ENV 1", {"Gate", "Rise", "Fall", "EOC"}},

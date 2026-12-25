@@ -1186,7 +1186,7 @@ void CvView::show_add_menu()
         std::vector<engine::ModulatorKind> kinds;
     };
     const std::vector<Group> groups{
-        {"Shapes", {engine::Lfo{}, engine::Envelope{}, engine::Segments{}, engine::Keyframes{}}},
+        {"Shapes", {engine::Lfo{}, engine::Envelope{}, engine::Segments::usual(), engine::Keyframes{}}},
         {"Gates and steps",
          {engine::StepSequencer{}, engine::GateSequencer{}, engine::DivMult{},
           engine::BernoulliGate{}, engine::Logic{}, engine::Compare{}}},

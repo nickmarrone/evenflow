@@ -14,7 +14,7 @@ namespace {
 
 constexpr std::array<EffectSetting, BernoulliGate::count> all_settings{{
     detail::gate_input("gate", "Gate", BernoulliGate::max_volts),
-    {.key = "balance", .name = "Balance", .initial = 0.5, .decimals = 2},
+    {.key = "balance", .name = "Balance", .initial = 0.5, .decimals = 2, .share = true},
     {.key = "change_sides", .name = "Change Sides", .type = EffectSetting::Type::flag},
     {.key = "stay_on", .name = "Stay On", .type = EffectSetting::Type::flag},
 }};

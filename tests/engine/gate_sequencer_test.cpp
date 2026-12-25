@@ -205,6 +205,10 @@ TEST_CASE("Rows of a Gate sequencer have lengths, outputs and pitches of their o
     CHECK(tool.output_count() == 4);
     CHECK(tool.output_name(2) == "Gate 2");
     CHECK(tool.output_name(3) == "Velocity 2");
+    tool.rows[1].name = "Hats";
+    CHECK(tool.output_name(0) == "Gate 1");
+    CHECK(tool.output_name(2) == "Hats gate");
+    CHECK(tool.output_name(3) == "Hats velocity");
     CHECK(heard(tool, 30'000, 0) == Stretches{{0, 3000}, {12'000, 15'000}, {24'000, 27'000}});
     CHECK(heard(tool, 30'000, 2) == Stretches{{0, 3000}, {18'000, 21'000}});
     CHECK_THAT(of(tool).play(0, 5000, 1).back(), WithinAbs(10.0, 1e-9)); // it stays

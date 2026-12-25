@@ -442,6 +442,33 @@ void CvStrip::make_choices()
 }
 
 // The buttons of the picture, which stay the same ones; only what is lit changes.
+void CvStrip::show_names()
+{
+    const engine::Modulator* const module = modulation_.modulator(card_.id);
+    const auto* const keyframes =
+        module != nullptr && !folded_ ? std::get_if<engine::Keyframes>(&module->kind) : nullptr;
+    const std::size_t count = keyframes != nullptr ? keyframes->channels.size() : 0;
+    names_.resize(count);
+    for (std::size_t n = 0; n < count; ++n) {
+        auto& name = names_[n];
+        if (!name) {
+            name = std::make_unique<NameField>(
+                getTitle() + " channel " + juce::String(n + 1) + " name",
+                [this, n](const std::string& text) {
+                    done(modulation_.change_module(card_.id, "Rename Channel",
+                                                   [n, &text](engine::ModulatorKind& kind) {
+                                                       std::get<engine::Keyframes>(kind)
+                                                           .channels.at(n)
+                                                           .name = text;
+                                                       return std::string();
+                                                   }));
+                });
+            addAndMakeVisible(*name);
+        }
+        name->show(keyframes->channels[n].name, juce::String(n + 1));
+    }
+}
+
 void CvStrip::show_head()
 {
     const std::vector<Picture::Button> buttons = picture_->buttons();
@@ -523,6 +550,7 @@ void CvStrip::show(const CvPatchModel::Card& card, bool selected)
     for (std::size_t n = 0; n < cells_.size() && n < card.settings.size(); ++n) {
         cells_[n].cell->show(shown_as(module, card.settings[n]).shown, waits);
     }
+    show_names();
     for (std::size_t n = 0; n < choices_.size() && n < card.choices.size(); ++n) {
         juce::StringArray names;
         for (const std::string& choice : card.choices[n].choices) {
@@ -654,14 +682,18 @@ void CvStrip::lay_out(const ModulePlan& plan)
         const FrameArea& row = plan.channels[n];
         for (Cell& cell : cells_) {
             if (cell.index == card_.channels[n].level) {
-                cell.cell->setBounds(row.x + 66, row.y, 134, row.height);
+                cell.cell->setBounds(row.x + 66 + plan.channel_names, row.y, 134, row.height);
                 if (cell.jack != nullptr) {
                     put(*cell.jack, plan.levels[n]);
                 }
             } else if (cell.index == card_.channels[n].way) {
-                cell.cell->setBounds(row.x + 204, row.y, 84, row.height);
+                cell.cell->setBounds(row.x + 204 + plan.channel_names, row.y, 84, row.height);
             }
         }
+    }
+    for (std::size_t n = 0; n < names_.size() && n < plan.channels.size(); ++n) {
+        const FrameArea& row = plan.channels[n];
+        names_[n]->setBounds(row.x + 25, row.y, plan.channel_names + 8, row.height);
     }
     if (picture_) {
         picture_->setBounds(plan.picture.x, plan.picture.y, plan.picture.width,
@@ -748,7 +780,9 @@ void CvStrip::paint(juce::Graphics& g)
         }
         const JackPoint& at = plan_.inputs[input++];
         g.setColour(parts::to_juce(channels > 0 ? look::ink : look::muted));
-        g.drawText(channels > 0 ? juce::String(input) : utf8(of.name),
+        g.drawText(channels == 0 ? utf8(of.name)
+                   : names_.empty() ? juce::String(input)
+                                    : juce::String(),
                    juce::Rectangle<int>(at.x + 15, at.y - 8, getWidth(), 16),
                    juce::Justification::centredLeft, false);
     }

@@ -79,7 +79,8 @@ static ModulePlan open_plan(const ModuleContent& content, int height)
         const std::size_t high = std::max<std::size_t>(1, rows - 1);
         const std::size_t columns = up(content.channels, high);
         const bool lanes = columns == 1;
-        const int each = lanes ? channel_controls : channel_width;
+        plan.channel_names = module_channel_name;
+        const int each = (lanes ? channel_controls : channel_width) + module_channel_name;
         const int cell_width = module_setting_width + module_setting_jack;
         const int controls =
             std::max(static_cast<int>(columns) * (each + module_column_gap),
@@ -94,7 +95,7 @@ static ModulePlan open_plan(const ModuleContent& content, int height)
             const int at = x + static_cast<int>(n / high) * (each + module_column_gap);
             const int y = row_middle(n % high);
             plan.inputs.push_back({at + 10, y});
-            plan.levels.push_back({at + 50, y});
+            plan.levels.push_back({at + 50 + module_channel_name, y});
             plan.channels.push_back({at, y - module_row_height / 2, each, module_row_height});
             outputs.push_back({lanes ? right : at + each - 10, y});
         }

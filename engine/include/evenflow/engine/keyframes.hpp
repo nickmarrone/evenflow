@@ -41,6 +41,7 @@ struct Keyframes {
     struct Channel {
         enum Setting : std::size_t { signal, amount, way, curve, count };
 
+        std::string name{}; // none: its number
         double input = 0.0; // in volts; with nothing patched there it is as if it were 10 V
         // What its control says: heard with no keyframes, and while it is a try.
         double level = 0.0;
@@ -50,6 +51,7 @@ struct Keyframes {
         template <typename Self, typename Settings>
         static void describe(Self& channel, Settings& settings)
         {
+            settings.text("name", channel.name);
             settings.number("input", channel.input, -max_volts, max_volts);
             settings.number("level", channel.level, 0.0, 1.0);
             settings.word("move", channel.move, keyframe_move_words);

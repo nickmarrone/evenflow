@@ -24,7 +24,7 @@ You can also make notes of voltages: patch them into **Pitch in**, **Gate in** a
 - **Keyframes**: turn the levels to where you want them and click **Add keyframe**, or double-click the line at the bottom. Drag a keyframe along that line, with **Ctrl** to copy it, and its levels up and down.
 - **Gate Sequencer**: draw over the steps to switch them on or off. With *Ties*, *Length*, *Velocity*, *Chance* or *Repeats* chosen, a drag sets that for each step.
 
-**Delete** removes what is picked. Each stroke is one step of undo.
+A double-click on the number of a channel or a row gives it a name. **Delete** removes what is picked. Each stroke is one step of undo.
 
 ## Seeing it: the Scope
 

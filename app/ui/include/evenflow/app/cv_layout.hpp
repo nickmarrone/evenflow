@@ -18,6 +18,7 @@ inline constexpr int module_jack_pitch = 25;  // from jack to jack on a folded s
 inline constexpr int module_setting_width = 150;
 inline constexpr int module_setting_jack = 26; // before a setting that has a jack
 inline constexpr int module_column_gap = 12;
+inline constexpr int module_channel_name = 60; // of a channel beside a picture (TOOL-22)
 
 struct JackPoint { // its middle
     int x = 0;
@@ -57,6 +58,7 @@ struct ModulePlan {
     std::vector<JackPoint> levels;
     std::vector<FrameArea> settings; // each with its jack at the left
     std::vector<FrameArea> channels;
+    int channel_names = 0; // the width of the names on them, after the input
     FrameArea picture; // empty where there is no room for it
     FrameArea goes_to; // empty without it
     FrameArea name;    // on a folded strip, where it is written upwards

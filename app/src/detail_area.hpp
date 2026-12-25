@@ -134,6 +134,7 @@ private:
     std::optional<engine::ClipId> clip_picked_; // GridModel::selected_clip()
     std::uint64_t selections_ = 0;
     std::uint64_t source_selections_ = 0;
+    bool maps_from_modules_ = false; // what waits for a control was picked among the strips
 };
 
 } // namespace evenflow::app

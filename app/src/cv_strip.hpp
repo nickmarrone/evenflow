@@ -5,6 +5,7 @@
 #include "cv_jack.hpp"
 #include "fold_button.hpp"
 #include "mapping_list.hpp"
+#include "name_field.hpp"
 #include "named_row.hpp"
 #include "power_button.hpp"
 #include "setting_cell.hpp"
@@ -103,6 +104,7 @@ private:
     void make_settings();
     void make_choices();
     void show_head();
+    void show_names();
     void done(const std::string& message) const;
     [[nodiscard]] bool of_channel(std::size_t setting) const;
 
@@ -125,6 +127,7 @@ private:
     std::vector<Cell> cells_;
     std::vector<ChoiceRow> choices_;
     std::vector<juce::String> now_; // under each output
+    std::vector<std::unique_ptr<NameField>> names_; // of the channels of Keyframes
     std::vector<std::unique_ptr<juce::TextButton>> head_; // of the picture
     std::size_t fixed_jacks_ = 0; // those before the jacks of the settings
     std::unique_ptr<Picture> picture_;

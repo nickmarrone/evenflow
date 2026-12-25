@@ -333,8 +333,8 @@ says "None:" and why.
 | Control | Test |
 | --- | --- |
 | `<module> + Segment`, `<module> Steps`, `<module> Loop`, `<module> For ever`, `<module> From zero`; the ends and the names of the segments, and the line of the loop | A curve of segments is drawn, looped and changed with the keys |
-| `<module> Add keyframe`, `<module> + Channel`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
-| `<module> + Row`, `<module> Draw gates`, `Draw ties`, `Draw length`, `Draw velocity`, `Draw chance`, `Draw repeats`; the steps; `<module> row <number> steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
+| `<module> Add keyframe`, `<module> + Channel`, `<module> channel <number> name`; the keyframes on their line, and their levels in the lanes; `Add Channel` and `Remove Last Channel` in the menu | Keyframes are made, dragged, copied and turned in their lanes |
+| `<module> + Row`, `<module> Draw gates`, `Draw ties`, `Draw length`, `Draw velocity`, `Draw chance`, `Draw repeats`; the steps; `<module> row <number> name`, `steps` and `note`; `Add Row` and `Remove Last Row` in the menu | Rows of gates are drawn |
 
 ## The Scope (`scope_panel`)
 

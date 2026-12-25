@@ -178,6 +178,9 @@ void DetailArea::timerCallback()
 void DetailArea::follow()
 {
     const auto waiting = sources_.waiting();
+    if (waiting && !cancel_mapping_.isVisible()) {
+        maps_from_modules_ = shown_ == Shown::modules;
+    }
     if (waiting) {
         cancel_mapping_.setButtonText("Cancel mapping " + juce::String(sources_.tag_of(*waiting)));
     }
@@ -191,8 +194,13 @@ void DetailArea::follow()
     }
     if (const std::uint64_t picked = sources_.selections(); picked != source_selections_) {
         source_selections_ = picked;
-        show_picked(Shown::source);
+        // A mapping that began among the strips ends there, and so does what has no other view.
+        const auto selected = sources_.view().selected;
+        const bool among_strips =
+            maps_from_modules_ || (selected && !sources_.has_own_view(*selected));
+        show_picked(among_strips ? Shown::modules : Shown::source);
     }
+    maps_from_modules_ = waiting && maps_from_modules_;
     const GridModel::Selection selection = grid_.selection();
     const std::uint64_t selections = grid_.selections();
     const auto clip = grid_.selected_clip();
