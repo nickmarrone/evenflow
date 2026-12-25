@@ -29,7 +29,7 @@ They are not only for a modular. What comes out of a module goes to a hardware o
 
 - **TOOL-1** A *CV module* has any number of inputs and outputs. The LFO, envelope, follower, step sequencer and random there are become such modules, and all that every Modulator does goes for each of them ([MOD-17](../m2/04-modulators.md) to [MOD-20](../m2/04-modulators.md)). A module belongs to a track, a Stack or the Project.
 - **TOOL-2** Any number of cables can go into an input, and add up. Each is a Modulation Amount, with a strength from −100 to +100 %; a new one between two modules has 100 %, which lets the voltage through as it is, and −100 % turns it over. The input's own control is a steady voltage under them, from −10 to +10 V.
-- **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself. The letters of the new modules' tags ([MOD-23](../m2/04-modulators.md)): A an Attenuverter, K Notes to CV, V a VCA, W a Rectifier, G Logic, P Compare, D a Div / Mult, B Chance, Z Noise, H Hold, S a Slew, U a Quantizer, Y Keyframes, I Segments, T a Gate sequencer, after its triggers, and J a Hardware CV in, after its jack *(proposed)*.
+- **TOOL-4** Each output has a name and a tag of its own, and is mapped, shown and found by itself. The letters of the new modules' tags ([MOD-23](../m2/04-modulators.md)): A an Attenuverter, K Notes to CV, V a VCA, W a Rectifier, G Logic, P Compare, D a Div / Mult, B a Bernoulli Gate, Z Noise, H Hold, S a Slew, U a Quantizer, Y Keyframes, I Segments, T a Gate sequencer, after its triggers, and J a Hardware CV in, after its jack *(proposed)*.
 - **TOOL-5** Modules can feed each other in any order, loops included. Without a loop, a chain of them adds no delay; a loop is 16 frames late where it closes, a third of a millisecond, whatever the buffer size. So it sounds the same live and in an export. Only a loop that goes through audio is one block late ([MOD-15](../m1/09-modulation.md)).
 - **TOOL-6** A CV cable carries one voice, a notes cable any number (TOOL-49). The LFOs, envelopes, step sequencers and randoms that are per voice stay so ([VOX-1](../m2/04-modulators.md)); in any other module such a one is heard through the most recent note ([VOX-4](../m2/04-modulators.md)). The pitch, velocity and random value of a note are at an input of a module, or where notes are made of them, on the note's own frame, and are not moved over to in a few milliseconds as a control is *(proposed)*.
 - **TOOL-7** Whatever is random in a module is the same each time the Project is played from the start, and can be reseeded ([RND-5](../m2/04-modulators.md), [RND-8](../m2/04-modulators.md)).
@@ -77,13 +77,13 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 - **TOOL-13** *Logic*: two inputs, *A* and *B*, which take gates and CV, and outputs for *And*, *Or* and *Xor* and for the opposite of each. A switch says what they put out. With *Gates* (default), A and B are read as gates (TOOL-3), and *Xor* is on while one of the two is on and the other off.
 - **TOOL-14** With *CV*, the outputs of Logic are voltages: *And* is the lower of A and B, *Or* the higher, *Xor* how far they are apart, and the opposite of each is the same turned over *(proposed)*.
 - **TOOL-15** *Compare*: a gate that is on while its input *A* is above its input *B*, with a margin from 0 to 5 V that keeps it from chattering, and the opposite gate. *B* also has a control, so that A can be compared with a steady voltage.
-- **TOOL-16** *Div / Mult*: makes slower or faster gates of those that come in. It has one input, a reset, and 1 to 8 rows, 4 to begin with *(proposed)*, each with an output and a choice:
+- **TOOL-16** *Div / Mult*: makes slower or faster gates of those that come in. It has one input, a reset and one output, and a switch says which it does:
   - *÷* counts the gates and lets every 2nd to 64th through, with a *shift*. The first gate after a reset goes through, or with a shift one so many later *(proposed)*;
-  - *×* puts out 2 to 64 gates for each that comes in, evenly spread over the time between the last two, with a *length* in percent. Each gate that comes in starts the row anew, so that it stays in time; until there have been two, one goes out for each *(proposed)*.
+  - *×* puts out 2 to 64 gates for each that comes in, evenly spread over the time between the last two, with a *length* in percent. Each gate that comes in starts them anew, so that it stays in time; until there have been two, one goes out for each *(proposed)*.
 
-  By how much has an input for CV. A new one is reset by the start of the transport (TOOL-47).
-- **TOOL-17** *Chance*: a gate comes in and goes out by one of 2 to 8 outputs, chosen at random. Each has a *weight*; with two, one *Balance* from 0 to 100 % sets both. Weights and Balance have inputs for CV.
-- **TOOL-18** Chance has two switches. *Change sides*: the draw decides whether to stay with the output of last time or go on to another. With more than two, the first weight is that of staying, the second that of going on by one output, and so on *(proposed)*. *Stay on*: the chosen output is on until another is chosen, instead of only as long as the gate.
+  By how much, shift and length have inputs for CV. A new one is reset by the start of the transport (TOOL-47).
+- **TOOL-17** *Bernoulli Gate*: a gate comes in and goes out by one of two outputs, *Heads* and *Tails*, chosen at random. *Balance*, from 0 to 100 %, with an input for CV, says how often it is Tails *(proposed)*.
+- **TOOL-18** The Bernoulli Gate has two switches. *Change sides*: the draw decides whether to stay with the output of last time or go on to the other. *Stay on*: the chosen output is on until the other is chosen, instead of only as long as the gate.
 
 ## Sequencing gates
 
@@ -102,6 +102,12 @@ For example, random notes in a scale: *Noise* goes to *Hold*, that to the *Quant
 - **TOOL-19** *Hold* has an input and a gate input. In the mode *Sample* it takes the input's value on the sample at which the gate goes on, and keeps it until the next time. In the mode *Track* it follows the input while the gate is on, and keeps the last value while it is off.
 - **TOOL-20** With nothing at its input, Hold in the mode *Sample* takes a random value from −5 to +5 V. *Glide*, 0 to 10 s, is the time to move over to a new value.
 - **TOOL-60** *Noise*: noise as CV, from −5 to +5 V, with a *Color*: *White* (default), where each value has the same chance and what Hold takes is a new value each time, however fast it is sampled; *Pink* and *Brown*, which move more slowly; and *Blue*, which moves faster *(proposed)*.
+- **TOOL-71** Random has an *Algorithm*, in place of the *Character* of [RND-1](../m2/04-modulators.md). Its settings are those that the algorithm uses. Beside the four there are, *Drift*, *Wander*, *Turbulence* and *Hold*, there are *(proposed)*:
+  - *Bell*: like Hold, but values near the middle come more often than those at the ends;
+  - *Shuffle*: goes through 2 to 64 values, evenly spread over the range, in a random order, each once before any comes again;
+  - *Loop*: repeats a pattern of 1 to 64 random values. *Change*, 0 to 100 %, is the chance that a value is drawn anew as it comes round: at 0 % the pattern stays, at 100 % it never repeats;
+  - *Bursts*: stands still, and at random moments jumps about for a short while. *Density* says how often;
+  - *Chaos*: circles round one side and goes over to the other at moments that cannot be foreseen, without a jump.
 
 ## Keyframes
 

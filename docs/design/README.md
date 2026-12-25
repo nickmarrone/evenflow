@@ -146,7 +146,8 @@ What the user asked for on 2026-12-25, after the first drawings:
 - Attenuverter and mixer are one module with several channels, each of which either only adds or can also turn over. The VCA has several channels too.
 - LFO, Envelope and Segments have a gate while they rise, one while they fall, and a trigger at the end of each cycle, *EOC*.
 - The Envelope has the modes AD, AR and ASR beside ADSR.
-- What divides gates can multiply them too.
+- *Div / Mult* either divides or multiplies gates, by a switch.
+- Steps shows how many steps it has. Random has a choice of algorithms. What was Chance is called *Bernoulli Gate*.
 - There can be several rows of modules, a button expands the tab while one works in it, and the Project has CV of its own.
 
 What the drawings propose beside that:
@@ -156,11 +157,11 @@ What the drawings propose beside that:
 - The strips stand in the rows and the order the user gives them. The tags beside the tabs are grouped by row, with a frame round the rows in sight. What comes in stands still at the left, what is driven at the right, while the strips between them scroll.
 - Each setting that CV can move has its jack beside it. On a folded strip only those that something is patched to are seen.
 - An Envelope shows only the stages of its mode, and under the curve how long the gate is on. *DAHDSR* has them all. *Loop* is a button of its own.
-- *Div / Mult* has rows, each with *÷* or *×*, a number and an output, so that one clock gives several.
+- Random has nine algorithms, each with a picture of how it moves, and shows only the settings that its own uses.
 - The Quantizer has one output, which gives notes or CV, as the other end needs it.
-- Chance calls its two outputs *Heads* and *Tails*. The rows of a Gate sequencer and the channels of Keyframes have names, not numbers.
+- The Bernoulli Gate has two outputs, *Heads* and *Tails*, and no more. The rows of a Gate sequencer and the channels of Keyframes have names, not numbers.
 - Under an output stands its voltage now, or its note, or *on*; where nothing moves, its range.
-- Also with a picture: LFO, Envelope, Steps, Slew, Compare, Hold, Segments and Keyframes. Without: Rectifier, Logic, Div / Mult, Chance, Notes to CV and Hardware CV in.
+- Also with a picture: LFO, Envelope, Steps, Slew, Compare, Hold, Random, Segments and Keyframes. Without: Rectifier, Logic, Div / Mult, Bernoulli Gate, Notes to CV and Hardware CV in.
 - The cables of the selected module are clear and the others faint. No cable hangs below the tab.
 - *Goes to* folds a list out of a strip, as a sidechain does: where its outputs go, with strength and *±*.
 - The tab *CV* takes the place of *Source*, so there are still four tabs. *Pad | Project* beside them says whose CV it is, and the row of tags goes to a module. The outputs of the Project's modules are at the left of every track's tab as well.

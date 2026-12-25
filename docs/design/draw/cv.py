@@ -169,6 +169,41 @@ def p_steps(c, x, y, w, h):
     c.target(x, y, w, h, 'Steps')
 
 
+def p_random(how):
+    """How each algorithm of Random moves."""
+    dice = random.Random(11)
+    n = 12
+    even = [dice.uniform(-.9, .9) for _ in range(n + 1)]
+    walk = [0.]
+    for _ in range(n):
+        walk.append(max(-.9, min(.9, walk[-1] + dice.uniform(-.4, .4))))
+    bell = [sum(dice.uniform(-.9, .9) for _ in range(4)) / 4 for _ in range(n + 1)]
+    order = [k / 5.5 * .9 - .9 for k in dice.sample(range(12), 12)]
+    fine = [dice.uniform(-.3, .3) for _ in range(61)]
+    quiet = [0, 0, 0, .8, -.6, 0, 0, 0, 0, -.8, .5, .9, 0]
+    chaos, q = [], [.1, 0., 20.]
+    for _ in range(3000):
+        q = [q[0] + .008 * 10 * (q[1] - q[0]), q[1] + .008 * (q[0] * (28 - q[2]) - q[1]), q[2] + .008 * (q[0] * q[1] - 8 / 3 * q[2])]
+        chaos.append(q[0] / 21)
+
+    def smooth(vs, t):
+        t *= len(vs) - 1
+        i = min(int(t), len(vs) - 2)
+        k = t - i
+        return vs[i] + (vs[i + 1] - vs[i]) * k * k * (3 - 2 * k)
+    at = lambda vs, t: vs[min(n - 1, int(t * n))]
+    moves = {
+        'Drift': lambda t: smooth(even, t), 'Wander': lambda t: smooth(walk, t), 'Turbulence': lambda t: .7 * smooth(even, t) + smooth(fine, t), 'Hold': lambda t: at(even, t),
+        'Bell': lambda t: at(bell, t), 'Shuffle': lambda t: at(order, t), 'Loop': lambda t: even[int(t * n) % 4] if int(t * n) != 9 else -.7,
+        'Bursts': lambda t: at(quiet, t), 'Chaos': lambda t: chaos[900 + int(t * 2090)],
+    }
+    return lambda c, x, y, w, h: line_of(c, x, y, w, h, moves[how], 'Random', 2, 400)
+
+
+ALGORITHMS = [('Drift', 'from one value to the next'), ('Wander', 'never far from the last one'), ('Turbulence', 'drift with ripples on it'), ('Hold', 'a new value at each step'), ('Bell', 'most are near the middle'),
+              ('Shuffle', 'each value once, then anew'), ('Loop', 'a pattern that slowly changes'), ('Bursts', 'still, then sudden jumps'), ('Chaos', 'swings between two sides')]
+
+
 ROWS = ['x..x..x.x..x.xx.', 'x...x...x...x...']
 
 
@@ -200,8 +235,7 @@ def level_at(ch, t):
 
 # ---------------------------------------------------------------- the strips
 # A setting: what param() takes, or ('channel', name, level, '+' or '±' or a response),
-# ('mix', its volts, what stands beside it),
-# or ('ratio', name, '÷' or '×', by how much, its shift or length, whether it is on).
+# ('mix', its volts, what stands beside it).
 # A channel is in the mix, which an arrow says, while its own output is free.
 # Each has a jack at its left, except a choice that CV cannot make.
 MIXES = [(f'Out of {k}', '', 'cv') for k in (1, 2, 3, 4)] + [('Mix', '', 'cv')]
@@ -216,14 +250,15 @@ STRIPS = {
     'G1': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '', 'gate'), ('Or', 'on', 'gate'), ('Xor', 'on', 'gate'), ('Not and', 'on', 'gate'), ('Not or', '', 'gate'), ('Not xor', '', 'gate')], sets=[('Gates | CV', 'Gates', 'either')], sw=110),
     'G2': dict(name='Logic', ins=[('A', 'cv'), ('B', 'cv')], outs=[('And', '1.2 V', 'cv'), ('Or', '4.0 V', 'cv'), ('Xor', '2.8 V', 'cv'), ('Not and', '-1.2 V', 'cv'), ('Not or', '-4.0 V', 'cv'), ('Not xor', '-2.8 V', 'cv')], sets=[('Gates | CV', 'CV', 'either')], sw=110),
     'P1': dict(name='Compare', ins=[('A', 'cv'), ('B', 'cv')], outs=[('A above B', 'on', 'gate'), ('Not above', '', 'gate')], sets=[('B', '2.0 V', .6), ('Margin', '0.1 V', .05)], pic=p_compare, sw=150),
-    'D1': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], sets=[('ratio', '1', '÷', '2', '0', 'on'), ('ratio', '2', '÷', '3', '1', ''), ('ratio', '3', '×', '2', '50 %', 'on'), ('ratio', '4', '×', '4', '25 %', '')], sw=286, free=[(f'Out of {k}', '', 'gate') for k in (1, 2, 3, 4)]),
-    'B1': dict(name='Chance', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
+    'D1': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], outs=[('Out', 'on', 'gate')], sets=[('÷ Div | × Mult', '÷ Div', 'either'), ('By', '3', .1), ('Shift', '0', .02)], sw=150),
+    'D2': dict(name='Div / Mult', ins=[('In', 'gate'), ('Reset', 'gate')], outs=[('Out', '', 'gate')], sets=[('÷ Div | × Mult', '× Mult', 'either'), ('By', '4', .15), ('Length', '50 %', .5)], sw=150),
+    'B1': dict(name='Bernoulli Gate', ins=[('In', 'gate')], outs=[('Heads', '', 'gate'), ('Tails', 'on', 'gate')], sets=[('Balance', '70 %', .7), ('Change sides', '', 'off'), ('Stay on', '', 'on')], sw=140),
     'K1': dict(name='Notes to CV', ins=[('In', 'notes')], outs=[('Pitch', 'D#4', 'cv'), ('Gate', 'on', 'gate'), ('Velocity', '7.9 V', 'cv'), ('Random', '-2.1 V', 'cv')], sets=[('Puts out', 'Most recent', 'menu')], sw=176),
     'L1': dict(name='LFO 1', ins=[('Reset', 'gate')], outs=[('Out', '4.92 V', 'cv'), ('Rise', 'on', 'gate'), ('Fall', '', 'gate'), ('EOC', '', 'gate')], sets=[('Rate', '1/2', 'menu'), ('Shape', '0 %', .5), ('Phase', '90°', .25), ('Smooth', '12 %', .12)], pic=p_lfo, sw=276, cols=2),
     'E1': None,  # by its mode, below
-    'Q1': dict(name='Steps 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Out', '2.50 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Each step', '1/16', 'menu'), ('Direction', 'Forwards', 'menu'), ('Length', '50 %', .5), ('Glide', '0 %', .02)], pic=p_steps, sw=336, cols=2),
+    'Q1': dict(name='Steps 1', ins=[('Clock', 'gate'), ('Reset', 'gate')], outs=[('Out', '2.50 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Steps', '8', 'field'), ('Each step', '1/16', 'menu'), ('Direction', 'Forwards', 'menu'), ('Randomness', '0 %', .02), ('Length', '50 %', .5), ('Glide', '0 %', .02)], pic=p_steps, sw=510, cols=3),
     'F1': dict(name='Follower', outs=[('Out', '6.2 V', 'cv')], sets=[('Follows', 'Kick', 'menu'), ('Gain', '0.0 dB', .6), ('Rise', '5 ms', .2), ('Fall', '150 ms', .4)], sw=150),
-    'R1': dict(name='Random', ins=[('Gate', 'gate')], outs=[('Out', '-0.8 V', 'cv')], sets=[('Every', '1/2', 'menu'), ('Step size', '25 %', .25), ('Glide', '0 %', .02)], sw=150),
+    'R1': dict(name='Random', ins=[('Gate', 'gate')], outs=[('Out', '-0.8 V', 'cv')], sets=[('Algorithm', 'Wander', 'menu'), ('Rate', '1/2', 'menu'), ('Step size', '25 %', .25)], pic=p_random('Wander'), sw=176),
     'J1': dict(name='Rack LFO', outs=[('Out', '3.41 V', 'cv'), ('Gate', 'on', 'gate')], sets=[('Input', 'In 5', 'menu'), ('Passes', 'Changes', 'menu'), ('Smooth', '0 ms', .02)], sw=160),
 }
 STAGES = {'Delay': ('0 ms', .02), 'Attack': ('5 ms', .15), 'Hold': ('20 ms', .1), 'Decay': ('300 ms', .4), 'Sustain': ('70 %', .7), 'Release': ('200 ms', .35)}
@@ -238,7 +273,7 @@ def envelope(mode, now, *on):
 
 
 STRIPS['E1'] = envelope('ADSR', '5.50 V')
-FIXED = ('B', 'Color', 'Follows', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV')  # no jack beside it: CV does not choose these, and B has one among the inputs
+FIXED = ('B', 'Color', 'Follows', 'Input', 'Passes', 'Puts out', 'Sample | Track', 'Gates | CV', '÷ Div | × Mult', 'Algorithm')  # no jack beside it: CV does not choose these, and B has one among the inputs
 
 
 def side_width(rows, k):
@@ -338,18 +373,6 @@ def setting(c, J, x, y, w, tag, p, wanted=None):
         c.text(jx - 15, y + 25, value, 12, fill='muted', align='right')
         if v:
             setting(c, J, x, y, w - 90, tag, v, wanted)
-        return
-    if label == 'ratio':
-        _, n, how, by, third, on = p
-        socket(c, J, x + 10, y + 17, tag, 'in', 'By ' + n, 'cv', wanted)
-        segments(c, x + 26, y + 5, ['÷', '×'], how, 24, 13, [26, 26], 'Divides or multiplies, ' + n)
-        field(c, x + 82, y + 5, 40, 24, by, name='By ' + n)
-        what = 'Shift' if how == '÷' else 'Length'
-        c.text(x + 172, y + 17, what, 13, fill='muted', align='right')
-        field(c, x + 178, y + 5, 46, 24, third, name=what + ' ' + n)
-        socket(c, J, x + w - 10, y + 17, tag, 'out', 'Out of ' + n, 'gate', wanted)
-        if on:
-            c.text(x + w - 25, y + 17, 'on', 12, 700, 'live', 'right')
         return
     if label not in FIXED:
         socket(c, J, x + 10, y + 17, tag, 'in', label, 'gate' if v in ('on', 'off') else 'cv', wanted)
@@ -536,7 +559,11 @@ def gates_open(c, x, y, w, H, J, wanted=None):
         for r, (n, s, count) in enumerate(rows):
             Y = top + r * rh
             cy = Y + rh / 2
-            c.text(px - 8, cy, n, 13, 600, align='right')
+            if rh > 50:
+                c.text(px - 8, cy - 13, n, 13, 600, align='right')
+                field(c, px - 42, cy, 34, 24, f'{count}', name=f'Steps of {n}')
+            else:
+                c.text(px - 8, cy, n, 13, 600, align='right')
             sw = pw / 16
             for i, q in enumerate(s):
                 X = px + i * sw
@@ -797,16 +824,16 @@ def beside_the_button(content):
 
 # ---------------------------------------------------------------- the sheets
 def every_strip():
-    c = Canvas('cv-10-every-module', 2330, 1610)
+    c = Canvas('cv-10-every-module', 2530, 2420)
     H, y = 214, 84
     c.text(24, 28, 'Every CV module as a strip', 22, 700)
     c.text(24, 54, 'Open, with all its settings, and folded. What goes in is at the left, what comes out at the right. A picture only where it says what the module does.', 14, fill='muted')
-    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1', 'G2']), ('Gates and chance', ['D1', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1', 'F1', 'R1'])):
+    for title, tags in (('Level and shape', ['A1', 'V1', 'W1', 'S1']), ('Notes and voltages', ['U1', 'K1', 'J1', 'P1', 'G1', 'G2']), ('Gates and chance', ['D1', 'D2', 'B1', 'Z1', 'H1']), ('Movement', ['L1', 'E1', 'Q1', 'F1', 'R1'])):
         c.text(24, y + 8, title, 15, 600)
         x = 24
         for tag in tags:
             x = opened(c, x, y + 24, H, tag) + 8
-        for tag in (q for q in tags if q != 'G2'):  # the same module as G1, in its other mode
+        for tag in (q for q in tags if q not in ('G2', 'D2')):  # the same modules in their other mode
             x = folded(c, x, y + 24, H, tag)
         if x > c.w:
             print('   too wide:', title, x)
@@ -816,6 +843,21 @@ def every_strip():
     for mode, now, on in (('AD', '3.10 V', 'Fall'), ('AR', '6.67 V', 'Rise'), ('ASR', '10.0 V', ''), ('DAHDSR', '5.50 V', '')):
         x = opened(c, x, y + 24, H, 'E1', s=envelope(mode, now, on)) + 4
     y += H + 44
+    c.text(24, y + 8, 'The wide ones: Segments, Keyframes and the Gate sequencer', 15, 600)
+    x = segments_open(c, 24, y + 24, 1160, 292, {}) + 8
+    keyframes_open(c, x, y + 24, 1160, 292, {})
+    x = gates_open(c, 24, y + 330, 1160, 292, {}) + 8
+    for tag in ('I1', 'Y1', 'T1'):
+        x = folded(c, x, y + 330, 292, tag)
+    y += 330 + 292 + 20
+    c.text(24, y + 8, 'The algorithms of Random', 15, 600)
+    for i, (n, what) in enumerate(ALGORITHMS):
+        X = 24 + i * 254
+        c.box(X, y + 24, 242, 100, 'well', r=2, name=n)
+        p_random(n)(c, X + 6, y + 30, 230, 88)
+        t = c.text(X, y + 138, n, 13, 600)
+        c.text(X + t + 8, y + 138, what, 13, fill='muted')
+    y += 172
     c.text(24, y + 8, 'The card of a CV level, in the Chain', 15, 600)
     level_card(c, 24, y + 24, 420)
     c.text(480, y + 8, 'What is patched straight to a Hardware CV out has its voltage exactly', 15, 600)
@@ -955,9 +997,9 @@ def pictures(add, small):
     add('cv-8-scope-1440x800', *size, content=patch(selected='L1', scope=True), after=with_scope(400, 98, True), **k)
     add('cv-9-scope-over-the-chain-1440x800', *size, content=beside_the_button(lambda c, x, y, W, H, pr, t, room: devices.sketch(c, x, y, W, H, t)), tab_names=TABS, after=with_scope(400, 98))
     rack = [ORDER[:4], ['L1', 'A1', 'V1'], ['D1', 'E1', 'G1', 'B1']]
-    more = CABLES + [(('in', 'R1 Random'), ('A1', '2')), (('T1', 'Kick'), ('D1', 'In')), (('D1', 'Out of 2'), ('E1', 'Gate')), (('E1', 'Out'), ('V1', '1')), (('L1', 'Out'), ('V1', '1')), (('A1', 'Out of 3'), ('V1', '2')), (('V1', 'Mix'), ('drives', 'Volume')), (('D1', 'Out of 3'), ('drives', 'Clock'))]
+    more = CABLES + [(('in', 'R1 Random'), ('A1', '2')), (('T1', 'Kick'), ('D1', 'In')), (('D1', 'Out'), ('E1', 'Gate')), (('E1', 'Out'), ('V1', '1')), (('L1', 'Out'), ('V1', '1')), (('A1', 'Out of 3'), ('V1', '2')), (('V1', 'Mix'), ('drives', 'Volume')), (('D1', 'Out'), ('drives', 'Clock'))]
     add('cv-13-expanded-1440x800', *size, lower_h='all', content=patch(('Z1', 'H1', 'U1', 'L1', 'A1', 'D1', 'E1'), rack, more, 'A1'), **k)
     add('cv-14-one-row-of-three-1440x800', *size, content=patch(('L1', 'A1'), rack, more, 'A1', seen=[1]), **k)
     whole = [(('in', 'Transport'), ('Q1', 'Reset')), (('Q1', 'Out'), ('drives', 'Bass: Notes in')), (('F1', 'Out'), ('drives', 'Keys: Volume')), (('R1', 'Out'), ('A2', '1')), (('L2', 'Out'), ('A2', '2')),
              (('A2', 'Mix'), ('drives', 'Pad: Filter: Freq')), (('A2', 'Mix'), ('drives', 'Rack filter')), (('in', 'Rack gate'), ('R1', 'Gate'))]
-    add('cv-15-project-1440x900', 1440, 900, pr, lower_h=470, content=patch(('Q1', 'F1', 'R1', 'L2', 'A2'), [['Q1', 'F1', 'R1'], ['L2', 'A2']], whole, 'A2', whose='Project'), title=('Project', 'CV for all tracks', 'Neutral'), **k)
+    add('cv-15-project-1440x900', 1440, 900, pr, lower_h=470, content=patch(('Q1', 'R1', 'L2', 'A2'), [['Q1', 'F1', 'R1'], ['L2', 'A2']], whole, 'A2', whose='Project'), title=('Project', 'CV for all tracks', 'Neutral'), **k)
