@@ -51,6 +51,7 @@ void CvJack::show(const Plug& plug)
     if (plug != plug_) {
         plug_ = plug;
         setDescription(plug.text);
+        setButtonText(plug.text);
         repaint();
     }
 }

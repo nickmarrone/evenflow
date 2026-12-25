@@ -348,6 +348,15 @@ void CvView::refresh()
     if (selected_ && view_.card(*selected_) == nullptr) {
         selected_.reset();
     }
+    // A click in the left panel leads to the strip.
+    if (now.selected != followed_) {
+        followed_ = now.selected;
+        const auto* const output =
+            followed_ ? std::get_if<engine::ModuleOutput>(&*followed_) : nullptr;
+        if (output != nullptr && view_.card(output->module) != nullptr) {
+            selected_ = output->module;
+        }
+    }
     // The strips that still fit their modules stay, so that the keyboard stays where it is.
     std::vector<std::unique_ptr<CvStrip>> strips;
     bool changed = strips_.size() != view_.cards.size();
@@ -898,13 +907,15 @@ void CvView::show_module_menu(engine::ModulatorId module, juce::Component& at)
     }
     const auto& here = view_.rows[row];
     juce::PopupMenu menu;
-    menu.addItem("All Settings and Mappings", act([module](CvView& view) {
-                     if (view.on_details) {
-                         view.on_details(module);
-                     }
-                     return std::string();
-                 }));
-    menu.addSeparator();
+    if (modulation_.has_own_view(module)) {
+        menu.addItem("All Settings and Mappings", act([module](CvView& view) {
+                         if (view.on_details) {
+                             view.on_details(module);
+                         }
+                         return std::string();
+                     }));
+        menu.addSeparator();
+    }
     const auto move = [&](const char* name, bool can, CvPatchModel::Place to) {
         menu.addItem(name, can, false, act([module, to](CvView& view) {
                          return view.patch_.move_card(view.shown_, module, to);
@@ -965,6 +976,15 @@ void CvView::show_add_menu()
                 }
             });
         }
+    }
+    if (modulation_.takes_clip_modulation(target())) {
+        menu.addItem("Clip Modulation", modulation_.can_add_clip_modulation(target()), false,
+                     [self, target = target()] {
+                         if (self != nullptr) {
+                             self->done(self->modulation_.add_clip_modulation(target));
+                             self->refresh();
+                         }
+                     });
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&tools_.add_));
 }

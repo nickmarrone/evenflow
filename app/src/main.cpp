@@ -257,6 +257,11 @@ public:
         patch_.on_selected = [this](const juce::String& tag) { transport_bar_.show_selected(tag); };
         patch_.on_go = [this](const engine::ModulationDestination& to) { go_to(to); };
         left_.on_message = [this](const std::string& message) { modulation_.say(message); };
+        left_.on_select = [this](const engine::ModulationSource& source) {
+            if (detail_.shows_source() && !modulation_model_.has_own_view(source)) {
+                go_to(source);
+            }
+        };
         left_.on_fold = [this] {
             choices_.left_open = !frame().left_open;
             changed();
@@ -582,7 +587,12 @@ public:
             grid_.go_to(*on);
         }
         modulation_model_.select(source);
-        detail_.show_source();
+        if (modulation_model_.has_own_view(source)) {
+            detail_.show_source();
+        } else {
+            detail_.show_modules();
+            cv_.go_to(std::get<engine::ModuleOutput>(source).module);
+        }
     }
 
     // Esc ends the wait for what a Source is to move (UI-93), wherever the focus is.

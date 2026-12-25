@@ -126,9 +126,15 @@ TEST_CASE("The strips of the CV tab fold, move to other rows, and lead to their 
     app.click({"button:Fold LOG 1"});
     app.wait_for({"button:Open LOG 1"});
     app.click({"button:Open LOG 1"});
-    app.click({"button:LOG 1 menu"});
+    add_module(app, "LFO", "LFO 1");
+    app.click({"button:LFO 1 menu"});
     app.pick({"All Settings and Mappings"});
-    app.wait_value({"Module name"}, "LOG 1");
+    app.wait_value({"Module name"}, "LFO 1");
+    // One without such a view leads back to the strips.
+    app.click(listed("LOG 1"));
+    app.wait_for({"component:CV modules"});
+    app.click({"button:LFO 1 menu"});
+    app.pick({"All Settings and Mappings"});
     app.click({"button:All modules"});
     app.wait_for({"component:CV modules"});
     app.click({"button:LOG 1 menu"});
@@ -156,7 +162,7 @@ TEST_CASE("A control of the window is picked for an output", "[ui][TOOL-41]")
     app.click({"Grid", "track:Audio 1"});
     add_module(app, "Noise", "NOI 1");
     app.drag_to(jack("NOI 1 Out"), jack("A control"));
-    app.click({"Mixer", "Audio 1", "Map Pan"});
+    app.click({"Mixer", "Map Audio 1 pan"});
     app.wait_for(jack("Goes to: Audio 1: Pan"));
 }
 

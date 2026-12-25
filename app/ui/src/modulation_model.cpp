@@ -1066,6 +1066,7 @@ std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const V
     add(view.followers);
     add(view.randoms);
     add(view.clip_modulations);
+    add(view.tools);
     for (const MacroView& macro : view.macros) {
         track.items.push_back(item(macro.id, macro.name));
         track.items.back().colour = macro.colour;
@@ -1085,6 +1086,16 @@ std::vector<ModulationModel::SourceGroup> ModulationModel::source_groups(const V
     }
     groups.push_back(std::move(whole));
     return groups;
+}
+
+bool ModulationModel::has_own_view(const engine::ModulationSource& source) const
+{
+    const auto* const output = std::get_if<engine::ModuleOutput>(&source);
+    const engine::Modulator* const module =
+        output != nullptr ? session_.project().find_modulator(output->module) : nullptr;
+    return module == nullptr || module->lfo() != nullptr || module->envelope() != nullptr
+           || module->step_sequencer() != nullptr || module->follower() != nullptr
+           || module->random() != nullptr || module->of_clips();
 }
 
 std::string ModulationModel::tag_of(const engine::ModulationSource& source) const
@@ -1194,6 +1205,13 @@ ModulationModel::View ModulationModel::view() const
                 show_triggers(show(view.envelopes, envelope_settings));
             } else if (modulator.lfo() != nullptr) {
                 show(view.lfos, lfo_settings);
+            } else {
+                view.tools.push_back({.id = modulator.id,
+                                      .target = target,
+                                      .name = prefix + modulator.name,
+                                      .modulator = modulator,
+                                      .output = engine_.modulator_output(modulator.id)});
+                list(modulator.id, view.tools.back().name);
             }
         }
     };

@@ -551,7 +551,12 @@ void LeftPanel::rebuild()
         auto& rows = rows_.emplace_back();
         for (const auto& item : group.items) {
             SourceRow& row = *rows.emplace_back(std::make_unique<SourceRow>());
-            row.onClick = [this, source = item.source] { model_.select(source); };
+            row.onClick = [this, source = item.source] {
+                model_.select(source);
+                if (on_select) {
+                    on_select(source);
+                }
+            };
             row.on_menu = [this, item, &row] { show_source_menu(item, row); };
             list_.addChildComponent(row);
         }

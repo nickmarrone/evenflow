@@ -134,6 +134,7 @@ private:
     bool of_project_ = false;
     std::set<engine::ModulatorId> folded_;
     std::optional<engine::ModulatorId> selected_;
+    std::optional<engine::ModulationSource> followed_; // that the model had selected last
     TabHead head_;
     Tools tools_{*this};
     std::unique_ptr<Rack> rack_;

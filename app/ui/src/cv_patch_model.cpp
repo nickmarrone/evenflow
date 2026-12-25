@@ -32,6 +32,14 @@ const std::vector<engine::Modulator>* modulators_of(const engine::Project& proje
     return found != project.tracks().end() ? &found->modulators : nullptr;
 }
 
+std::string volts_text(double volts);
+std::string range_text(const engine::CvRange& range)
+{
+    return range.low == -range.high
+               ? "\u00b1" + volts_text(range.high) + " V"
+               : volts_text(range.low) + "\u2013" + volts_text(range.high) + " V";
+}
+
 std::string volts_text(double volts)
 {
     const double rounded = std::round(volts * 10.0) / 10.0;
@@ -532,7 +540,7 @@ CvPatchModel::View CvPatchModel::view(const ModulationModel::Target& target) con
                 {.from = source,
                  .name = engine::module_output_name(module.kind, n),
                  .signal = signal_of(project, source),
-                 .range = volts_text(range.low) + "\u2013" + volts_text(range.high) + " V"});
+                 .range = range_text(range)});
         }
         if (one_input) {
             card.outputs.front().also.push_back(engine::NotesSource{module.id});

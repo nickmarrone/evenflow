@@ -229,6 +229,15 @@ public:
         std::array<ControlModulation, clip_modulation_controls.size()> modulation{};
     };
 
+    // A CV module whose settings are on its strip alone (TOOL-41).
+    struct ToolView {
+        engine::ModulatorId id{};
+        Target target;
+        std::string name;
+        engine::Modulator modulator;
+        std::optional<double> output; // the first one's
+    };
+
     // Something that can hold Modulators, for Move to (MOD-18).
     struct OwnerView {
         Target target;
@@ -320,6 +329,7 @@ public:
         std::vector<FollowerView> followers;
         std::vector<RandomView> randoms;
         std::vector<ClipModulationView> clip_modulations;
+        std::vector<ToolView> tools;
         // The Project, Main and every track, in that order.
         std::vector<OwnerView> owners;
         // The pitch, gate and velocity of each voice of the track's pitch and
@@ -372,6 +382,8 @@ public:
     // The Sources in sight: those of the selected track and its Stacks, those its notes and
     // voices are, if it has any, and the Project's.
     [[nodiscard]] std::vector<SourceGroup> source_groups(const View& view) const;
+    // Whether its settings and mappings have a view beside the strip.
+    [[nodiscard]] bool has_own_view(const engine::ModulationSource& source) const;
 
     // The LFOs of the Project and of the selected track (the clip's or Slot's
     // track too), and the selected one's Amounts.

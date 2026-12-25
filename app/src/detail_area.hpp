@@ -60,6 +60,7 @@ public:
     void show_chain() { pick(in_perform() ? Shown::devices : Shown::chain); }
     // All the modules, and one that the rest of the window leads to.
     void show_modules() { pick(Shown::modules); }
+    [[nodiscard]] bool shows_source() const noexcept { return shown_ == Shown::source; }
     void show_source()
     {
         if (!in_perform()) {

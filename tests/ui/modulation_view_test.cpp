@@ -363,15 +363,15 @@ TEST_CASE("A CV level and a voice's pitch are mapped in the chain",
     app.wait_for({"Chain", "component:CV level 1", "Level now"});
 
     // The card has it as well, with its strength and Invert (TOOL-34).
-    const Path strength{"Chain", "component:CV level 1", "slider:Voice 1 velocity strength"};
+    const Path strength{"Chain", "component:CV level 1", "slider:MIDI 1: Voice 1 velocity strength"};
     app.set(strength, "50");
-    app.wait_value(strength, "+50%");
-    app.click({"Chain", "component:CV level 1", "Invert Voice 1 velocity"});
-    app.wait_value(strength, "-50%");
-    app.click({"Chain", "component:CV level 1", "Remove Voice 1 velocity"});
+    app.wait_value(strength, "50.0%");
+    app.click({"Chain", "component:CV level 1", "Invert MIDI 1: Voice 1 velocity"});
+    app.wait_value(strength, "-50.0%");
+    app.click({"Chain", "component:CV level 1", "Remove MIDI 1: Voice 1 velocity"});
     app.wait_gone(strength);
     app.press("ctrl+z");
-    app.wait_value(strength, "-50%");
+    app.wait_value(strength, "-50.0%");
 
     add_track_lfo(app);
     map(app, "LFO 1", {"Chain", "component:Voice 1", "Map pitch"}, "MIDI 1: Voice 1 pitch");
