@@ -133,18 +133,18 @@ As for [milestone 3](../m3/coverage.md): each requirement and each [scenario](10
 
 | Requirement | Checked by |
 |---|---|
-| HWD-1 | Not built yet: #504 |
-| HWD-2 | Not built yet: #504 |
-| HWD-3 | Not built yet: #504 |
+| HWD-1 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-2 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-3 | `engine/hardware_instrument_test.cpp` |
 | HWD-4 | Not built yet: #505 |
 | HWD-5 | Not built yet: #505 |
 | HWD-6 | Not built yet: #505 |
-| HWD-7 | Not built yet: #504 |
-| HWD-8 | Not built yet: #504 |
-| HWD-9 | Not built yet: #504 |
-| HWD-10 | Not built yet: #504 |
-| HWD-11 | Not built yet: #504 |
-| HWD-12 | Not built yet: #504 |
+| HWD-7 | `engine/hardware_instrument_test.cpp` |
+| HWD-8 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp`, `ui/chain_view_test.cpp` |
+| HWD-9 | `engine/hardware_instrument_test.cpp` |
+| HWD-10 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-11 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
+| HWD-12 | `engine/hardware_instrument_test.cpp`, `app/hardware_device_test.cpp` |
 | EXP-17 | Not built yet: #506 |
 | EXP-18 | Not built yet: #506 |
 | EXP-19 | Not built yet: #506 |

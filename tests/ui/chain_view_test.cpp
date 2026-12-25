@@ -841,6 +841,41 @@ TEST_CASE("A voice of the pitch and gate device takes a pitch table", "[ui][TUN-
     app.wait_gone(table); // there is none to choose
 }
 
+TEST_CASE("A Hardware Instrument is joined to a port and an input", "[ui][HWD-1][HWD-2][HWD-8]")
+{
+    AppWindow app{{.prepare = offer_cv_outputs}};
+    add_midi_track(app);
+    widen(app);
+    choose_instrument(app, "Hardware Instrument");
+    const auto on_card = [](const std::string& part) {
+        return Path{"Chain", "component:Instrument", part};
+    };
+    app.wait_value(on_card("Caption"), "Hardware Instrument");
+    app.wait_value(on_card("button:MIDI port"), "MIDI Out");
+    pick_for(app, on_card("button:MIDI channel"), "10", "Ch 10");
+    app.wait_value(on_card("button:Audio in"), "No audio in");
+    pick_for(app, on_card("button:Audio in"), "In 1", "In: In 1");
+    pick_for(app, on_card("button:MIDI port"), "None", "No MIDI port");
+    app.set(on_card("slider:Gain"), "6");
+    app.wait_value(on_card("slider:Gain"), "6.0 dB");
+    app.set(on_card("slider:Time"), "2.5");
+    app.wait_value(on_card("slider:Time"), "2.5 ms");
+    app.click(on_card("button:Measure"));
+    app.wait_until({"Chain", "Message"}, "says what is needed first", [](const Part& part) {
+        return part.value.find("Choose where it sends to") != std::string::npos;
+    });
+    app.keep_picture("hardware-instrument");
+
+    // The pitch and gate device has such an input too.
+    choose_instrument(app, pitch_and_gate);
+    app.wait_value(on_card("Caption"), "Pitch and gate");
+    CHECK_FALSE(app.part(on_card("button:Measure")).enabled);
+    pick_for(app, on_card("button:Audio in"), "In 2", "In: In 2");
+    app.set(on_card("slider:Gain"), "-6");
+    app.wait_value(on_card("slider:Gain"), "-6.0 dB");
+    app.keep_picture("pitch-gate-audio-in");
+}
+
 TEST_CASE("The pitch and gate device has voices, outputs and settings",
           "[ui][CV-10][CV-11][CV-12][CV-13][CV-14][CV-15][UI-21]")
 {

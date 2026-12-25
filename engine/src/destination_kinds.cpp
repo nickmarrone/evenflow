@@ -479,12 +479,14 @@ struct Entry<EffectSettingDestination> {
     {
         const EffectSetting* const setting = project.effect_setting(set);
         const Track* const track = project.track_with(set.device);
-        const auto* const device =
-            track != nullptr ? track->device<EffectDevice>(set.device) : nullptr;
-        if (setting == nullptr || device == nullptr) {
+        if (setting == nullptr || track == nullptr) {
             return std::nullopt;
         }
-        return DestinationReach{setting->range(), device->values[set.setting]};
+        const auto* const device = track->device<EffectDevice>(set.device);
+        const auto* const gates = track->device<PitchGateDevice>(set.device);
+        return DestinationReach{setting->range(),
+                                (device != nullptr ? device->values
+                                                   : audio_input_of(*gates).values)[set.setting]};
     }
 };
 

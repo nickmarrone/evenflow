@@ -5,6 +5,7 @@
 #include <evenflow/engine/midi_buffer.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace evenflow::engine {
@@ -169,6 +170,40 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
                            std::uint32_t frames, std::span<const LayerChoice> choices,
                            const DestinationValues& values) noexcept EVENFLOW_REALTIME
 {
+    send_through(
+        [&sandbox, slot](const PluginEvent& event) noexcept EVENFLOW_REALTIME {
+            (void)sandbox.add_event(slot, event);
+        },
+        first, frames, choices, values);
+}
+
+void InstrumentNotes::send(PortNotes& port, std::uint32_t first, std::uint32_t frames,
+                           std::span<const LayerChoice> choices,
+                           const DestinationValues& values) noexcept EVENFLOW_REALTIME
+{
+    send_through(
+        [&port, first](const PluginEvent& event) noexcept EVENFLOW_REALTIME {
+            const auto channel = static_cast<std::uint8_t>(event.channel);
+            const auto pitch = static_cast<std::uint8_t>(event.key);
+            const std::uint32_t frame = first + event.offset;
+            if (event.kind == PluginEvent::Kind::midi) {
+                port.push(frame, {event.midi[0], event.midi[1], event.midi[2]});
+            } else if (event.kind == PluginEvent::Kind::note_on) {
+                port.push(frame, MidiMessage::note_on(channel, pitch,
+                                                      static_cast<std::uint8_t>(std::lround(
+                                                          event.value * MidiNote::max_velocity))));
+            } else {
+                port.push(frame, MidiMessage::note_off(channel, pitch));
+            }
+        },
+        first, frames, choices, values);
+}
+
+template <typename Add>
+void InstrumentNotes::send_through(const Add& add, std::uint32_t first, std::uint32_t frames,
+                                   std::span<const LayerChoice> choices,
+                                   const DestinationValues& values) noexcept EVENFLOW_REALTIME
+{
     for (Sounding& each : sounding_) {
         each.started = false;
     }
@@ -181,7 +216,7 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
                                        static_cast<std::uint8_t>(key % pitches), playing_[key],
                                        offset, velocity);
         event.tune = tune;
-        (void)sandbox.add_event(slot, event);
+        add(event);
     };
     const auto end = [&](std::size_t key, std::uint32_t offset) noexcept EVENFLOW_REALTIME {
         if (playing_[key] != no_note) {
@@ -197,13 +232,13 @@ void InstrumentNotes::send(Sandbox& sandbox, SandboxSlot slot, std::uint32_t fir
         }
     }
     for (std::size_t n = 0; n < owed_control_count_; ++n) {
-        (void)sandbox.add_event(slot, control_event(owed_controls_[n], 0));
+        add(control_event(owed_controls_[n], 0));
     }
     owed_control_count_ = 0;
     while (const Event* event = take(std::uint64_t{first} + frames)) {
         const std::uint32_t offset = std::max(event->frame, first) - first;
         if (event->control.status != 0) {
-            (void)sandbox.add_event(slot, control_event(event->control, offset));
+            add(control_event(event->control, offset));
             continue;
         }
         std::uint16_t& players = players_[event->key];

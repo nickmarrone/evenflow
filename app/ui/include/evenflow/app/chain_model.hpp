@@ -299,6 +299,26 @@ public:
         bool in_b = false;
     };
 
+    // How a Hardware Device, or the pitch and gate device's audio input, is joined to the gear
+    // (HWD-1, HWD-2).
+    struct HardwareView {
+        engine::DeviceId id{};
+        // Whether it sends to a MIDI port: which, and whether that is there.
+        bool sends_midi = false;
+        std::optional<std::string> midi_port{};
+        int channel = 1;
+        std::optional<std::string> input{};
+        std::string missing{}; // what is not there (HWD-11); empty if all is
+        // The Outboard whose time counts, and not the Device's own (HWD-10).
+        std::optional<std::string> outboard{};
+        // Its Gain and its Time, by number.
+        std::vector<EffectSettingView> settings{};
+        bool measures = false; // now
+        // What there is to choose from.
+        std::vector<std::string> midi_ports{};
+        std::vector<std::string> inputs{};
+    };
+
     // One Layer of the Stack shown, with its strip (STK-10).
     struct LayerView {
         engine::LayerId id{};
@@ -397,6 +417,9 @@ public:
         std::optional<PitchGateView> pitch_gate;
         // Or an Instrument Stack does (STK-1).
         std::optional<EffectView> instrument_stack;
+        // The cables of the Instrument: of a Hardware Instrument, which is in `instrument`
+        // too, or of the pitch and gate device.
+        std::optional<HardwareView> hardware;
 
         MidiInputView midi_input;
         MidiOutputView midi_output;
@@ -434,6 +457,23 @@ public:
     std::string choose_instrument(const Target& target, const InstrumentChoice& choice);
     // Takes its Instrument away.
     std::string remove_instrument(const Target& target);
+
+    // ---- Hardware Instrument (HWD-1..HWD-12) --------------------------------
+
+    // Puts one in the Instrument position, to the first MIDI port there is and from no input.
+    std::string choose_hardware_instrument(const Target& target);
+    // Has a Hardware Device send to a MIDI port, or to none, on a channel from 1.
+    std::string set_hardware_port(const Target& target, engine::DeviceId device,
+                                  const std::optional<std::string>& port);
+    std::string set_hardware_channel(const Target& target, engine::DeviceId device, int channel);
+    // The input its sound comes back on, or none; that of the pitch and gate device too.
+    std::string set_hardware_input(const Target& target, engine::DeviceId device,
+                                   const std::optional<std::string>& input);
+    // Plays one note and listens to how long the gear takes to answer (HWD-8), which becomes its
+    // Time, as one step; or a message why not.
+    std::string measure_time(const Target& target, engine::DeviceId device);
+    // To be called now and then: what to tell once that is done, or nothing.
+    [[nodiscard]] std::optional<std::string> poll_measured();
 
     // ---- Pitch and gate device (CV-10..CV-14) -------------------------------
 
@@ -819,6 +859,13 @@ private:
         std::size_t next = 0;
     };
     mutable std::vector<ReadingHistory> reading_histories_;
+
+    // The settings of an effect as its card shows them.
+    [[nodiscard]] std::vector<EffectSettingView>
+    settings_of(const engine::EffectDevice& effect) const;
+    [[nodiscard]] HardwareView hardware_of(const engine::Device& device) const;
+    // The Device whose Time is measured, if one is.
+    std::optional<std::pair<Target, engine::DeviceId>> measured_;
 
     // What a parametric EQ's spectrum shows, and what it last read.
     struct ShownSpectrum {

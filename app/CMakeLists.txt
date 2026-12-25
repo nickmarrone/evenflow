@@ -56,6 +56,7 @@ add_library(evenflow_app_ui
     ui/src/project_session.cpp
     ui/src/settings_text.cpp
     ui/src/spectrum.cpp
+    ui/src/hardware_cables.cpp
     ui/src/status_model.cpp
     ui/src/find.cpp
     ui/src/perform_model.cpp

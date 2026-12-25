@@ -79,6 +79,7 @@ void Engine::prepare(const AudioFormat& format)
     rest_inputs_.assign(format.input_channels, nullptr);
     heard_inputs_.assign(format.input_channels, nullptr);
     round_trip_test_.reset();
+    answer_test_.reset();
     oscillator_link_.reset();
     rest_midi_in_.assign(format.midi_input_ports, MidiBuffer{});
     rest_midi_out_.assign(format.midi_output_ports, MidiBuffer{});
@@ -221,6 +222,7 @@ void Engine::process_device_block(const AudioBlock& block) noexcept EVENFLOW_REA
                        .midi_inputs = {}});
     } else {
         input_meters_.measure(block.inputs, block.frames);
+        answer_due_ = answer_test_.hear(block, played_);
         if (const auto tested = round_trip_test_.input()) {
             round_trip_test_.hear(block);
             const std::size_t inputs = std::min(heard_inputs_.size(), block.inputs.size());
@@ -861,6 +863,7 @@ void Engine::render_block(const AudioBlock& block, const TransportBlock& transpo
     // The modulation has run, and with it every note of the block is known.
     if (current != nullptr) {
         tell_notes(*current);
+        current->send_hardware(block.midi_outputs.first(ports));
     }
     // They leave with the audio of the same time (LAT-1), give or take what the
     // user set for the port (SYNC-3).
@@ -928,17 +931,17 @@ namespace {
 
 // Refuses hardware inputs or outputs without a name, or with a name or a channel that is
 // another's or a CV output's.
-template <typename Cv>
-void require_channels(const std::vector<HardwareOutput>& hardware, const std::vector<Cv>& cv,
+template <typename Hardware, typename Cv>
+void require_channels(const std::vector<Hardware>& hardware, const std::vector<Cv>& cv,
                       const std::string& where)
 {
     std::vector<std::uint32_t> taken;
     for (std::size_t n = 0; n < hardware.size(); ++n) {
-        const HardwareOutput& each = hardware[n];
+        const Hardware& each = hardware[n];
         if (each.name.empty()) {
             throw std::invalid_argument(where + ": a hardware input or output has a name");
         }
-        if (std::ranges::count(std::span(hardware).first(n), each.name, &HardwareOutput::name) != 0) {
+        if (std::ranges::count(std::span(hardware).first(n), each.name, &Hardware::name) != 0) {
             throw std::invalid_argument(where + ": a name is used twice");
         }
         const std::optional<std::uint32_t> left = each.left;
@@ -1061,7 +1064,7 @@ void Engine::set_outboards(std::vector<Outboard> outboards)
         return;
     }
     outboards_ = std::move(outboards);
-    if (compiled_project_ && outboards_now() != outboards_early_) {
+    if (compiled_project_) {
         compile(*compiled_project_);
     }
 }
@@ -1111,6 +1114,17 @@ bool Engine::begin_round_trip_test(std::uint32_t output, std::uint32_t input)
         return false;
     }
     return round_trip_test_.begin(output, input, static_cast<double>(device_rate_));
+}
+
+bool Engine::begin_answer_test(TrackId track, const std::string& input)
+{
+    const auto from = std::ranges::find(hardware_inputs_, input, &HardwareInput::name);
+    if (!prepared() || transport_.state().playing || from == hardware_inputs_.end()
+        || answer_test_.state() == AnswerTest::State::running) {
+        return false;
+    }
+    answers_ = track;
+    return answer_test_.begin(from->left, from->right, static_cast<double>(device_rate_));
 }
 
 bool Engine::begin_oscillator_link(const std::vector<std::string>& outputs, std::uint32_t input)
@@ -1645,7 +1659,7 @@ void Engine::compile(const Project& project)
         [this](const PluginDevice& plugin) { return plugins_.resolve(plugin); },
         [this](TrackId track, const PitchSetting& pitch) { return stretchers_for(track, pitch); },
         hardware_outputs_, by_hand, hardware_inputs_, slots_, live_, cv_inputs_, outboards_early_,
-        click_output_);
+        click_output_, outboards_);
     if (cv_clock_inputs_) {
         graph->follow_modular(*cv_clock_inputs_, cv_clocks_);
     }
@@ -2723,12 +2737,18 @@ bool Engine::preview_note(TrackId track, std::uint8_t pitch, std::uint8_t veloci
 void Engine::apply_previews() noexcept EVENFLOW_REALTIME
 {
     // Taken whether or not there is a graph, so that none waits for ever.
-    while (const auto command = previews_.try_pop()) {
+    const auto play = [this](const PreviewCommand& command) noexcept EVENFLOW_REALTIME {
         RenderGraph* const graph = graphs_.playing();
-        TrackNode* const track = graph != nullptr ? graph->find(command->track) : nullptr;
+        TrackNode* const track = graph != nullptr ? graph->find(command.track) : nullptr;
         if (track != nullptr && track->kind == TrackKind::midi && !sounds_->records_main()) {
-            track->playing.previews.play(command->pitch, command->velocity, preview_frames_);
+            track->playing.previews.play(command.pitch, command.velocity, preview_frames_);
         }
+    };
+    if (std::exchange(answer_due_, false)) {
+        play({.track = answers_, .pitch = 60, .velocity = 100});
+    }
+    while (const auto command = previews_.try_pop()) {
+        play(*command);
     }
 }
 

@@ -1,10 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <evenflow/engine/outboard.hpp>
 
+#include <evenflow/engine/cv.hpp>
+
+#include <algorithm>
+#include <optional>
 #include <set>
 #include <stdexcept>
+#include <variant>
 
 namespace evenflow::engine {
+
+const Outboard* outboard_of(const Device& device, std::span<const Outboard> outboards,
+                            std::span<const CvOutput> cv_outputs) noexcept
+{
+    const auto* const effect = std::get_if<EffectDevice>(&device);
+    const auto* const gates = std::get_if<PitchGateDevice>(&device);
+    const auto plays = [&](const Outboard& outboard) {
+        const auto has = [&](const std::optional<std::string>& name) {
+            return name && std::ranges::any_of(cv_outputs, [&](const CvOutput& output) {
+                       return output.name == *name
+                              && std::ranges::count(outboard.outputs, output.channel) > 0;
+                   });
+        };
+        return (effect != nullptr && effect->cables.midi_port
+                && std::ranges::count(outboard.midi_outputs, *effect->cables.midi_port) > 0)
+               || (gates != nullptr
+                   && std::ranges::any_of(gates->voices, [&](const PitchGateVoiceOutputs& voice) {
+                          return has(voice.pitch) || has(voice.gate);
+                      }));
+    };
+    const auto found = std::ranges::find_if(outboards, plays);
+    return found != outboards.end() ? &*found : nullptr;
+}
 
 void check_outboards(std::span<const Outboard> outboards, std::int64_t max_trip,
                      const char* where)

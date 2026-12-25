@@ -377,6 +377,7 @@ public:
         add(key, Value::number(value));
     }
     void whole(std::string_view key, int value, int, int) { add(key, Value::number(value)); }
+    void level(std::string_view key, double value, double) { add(key, decibels_value(value)); }
     template <typename Allowed>
     void choice(std::string_view key, int value, const Allowed&)
     {
@@ -1261,6 +1262,12 @@ public:
         if (has(key)) {
             value = engine::number(object_, key);
             limits().number(key, value, least_most...);
+        }
+    }
+    void level(std::string_view key, double& value, double most) const
+    {
+        if (has(key)) {
+            value = engine::decibels(object_, key, most);
         }
     }
     template <typename Whole>
@@ -2550,14 +2557,17 @@ private:
         const Track* const track = project.track_with(device);
         const auto* const effect =
             track != nullptr ? track->device<EffectDevice>(device) : nullptr;
-        if (effect == nullptr) {
+        if (effect == nullptr
+            && (track == nullptr || track->device<PitchGateDevice>(device) == nullptr)) {
             invalid(member(value, "device"), "there is no such effect");
         }
-        const auto setting = effect_type(effect->effect).setting(key);
+        const EffectType& type =
+            effect_type(effect != nullptr ? effect->effect : EffectKind::hardware_instrument);
+        const auto setting = type.setting(key);
         if (!setting) {
             invalid(member(value, "setting"), "the effect has no setting \"" + key + "\"");
         }
-        if (!effect_type(effect->effect).settings[*setting].modulated) {
+        if (!type.settings[*setting].modulated) {
             invalid(member(value, "setting"),
                     "the effect's setting \"" + key + "\" cannot be modulated");
         }

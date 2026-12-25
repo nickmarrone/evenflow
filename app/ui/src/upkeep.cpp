@@ -60,6 +60,7 @@ void Upkeep::follow_status()
     status_.sync_crashed_plugins(engine_.plugins(), session_.project());
     session_.let_go_of_unreadable();
     (void)status_.sync_media(session_.project());
+    (void)status_.sync_hardware(session_.project(), hardware_there(engine_));
     status_.follow(engine::ProblemKind::recording_disk, session_.recorder().disk_trouble());
     std::optional<std::string> found;
     for (const engine::ListedRecording& each : session_.found_recordings()) {

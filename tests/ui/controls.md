@@ -374,6 +374,7 @@ says "None:" and why.
 | A compressor's and a filter's sidechain: the same card, and their settings `Sidechain Mix`, `Sidechain Low Cut`, `Sidechain Low Cut Freq`, `Sidechain High Cut`, `Sidechain High Cut Freq` | A compressor's and a filter's sidechains are set from their cards |
 | Reload, after a crash | A plugin that crashes is listed and reloaded |
 | `Pitch and gate device (CV)` (`Pitch and gate`): `1 voice` (`Voices`), `Rotate` (`Voice allocation`), and for each `Voice `its `Pitch output`, `Gate output`, `Velocity output` | The pitch and gate device has voices, outputs and settings |
+| `Hardware Instrument`: `MIDI port`, `MIDI channel`, `Audio in`, `Measure`; and `Audio in` and `Measure` of `Pitch and gate` | A Hardware Instrument is joined to a port and an input |
 | `Pitch table` of a `Voice `, where its output has one | A voice of the pitch and gate device takes a pitch table |
 | `Tune voices...` (`Tune voices`) | A voice is tuned with the space bar alone |
 | `Map pitch`, `Added to the pitch`, `Map here`, `Level now` | A CV level and a voice's pitch are mapped in the chain |

@@ -16,6 +16,7 @@
 #include <evenflow/engine/mixer.hpp>
 #include <evenflow/engine/realtime.hpp>
 
+#include "device_input.hpp"
 #include "recent_sound.hpp"
 #include "side_input.hpp"
 
@@ -30,9 +31,17 @@
 
 namespace evenflow::engine {
 
+// How a Hardware Device is joined to the device (HWD-1), if it is one: its input there, if
+// the device has it, and how long what it sends takes to come back (HWD-7).
+struct HardwareLink {
+    std::optional<InputChannels> input{};
+    std::size_t latency = 0; // in frames
+};
+
 struct EffectNode {
     // UI thread. Its settings join `destinations`.
-    EffectNode(const EffectDevice& device, double device_rate, DestinationValues& destinations);
+    EffectNode(const EffectDevice& device, double device_rate, DestinationValues& destinations,
+               const HardwareLink& link = {});
 
     static constexpr std::size_t no_destination = static_cast<std::size_t>(-1);
 
@@ -70,6 +79,17 @@ struct EffectNode {
     // edit took away still fades out there.
     std::unique_ptr<SideInput> side;
     bool has_source = false;
+    std::optional<InputChannels> hardware_input;
+    // It takes the Instrument position (HWD-1).
+    [[nodiscard]] bool is_instrument() const noexcept EVENFLOW_REALTIME
+    {
+        return type->instrument;
+    }
+    // Whether reset() was called since the last call.
+    [[nodiscard]] bool take_cleared() noexcept EVENFLOW_REALTIME
+    {
+        return std::exchange(cleared_, false);
+    }
 
     // UI thread.
     void set(const EffectDevice& device) noexcept;
@@ -101,7 +121,8 @@ struct EffectNode {
     // brings is heard in place of its output (SIDE-4).
     void process(const DestinationValues& destinations, const ModulationTime& time,
                  double* left, double* right, std::size_t frames, std::size_t fade_frames,
-                 bool listened = false) noexcept EVENFLOW_REALTIME;
+                 bool listened = false, const DeviceInputs& inputs = {}) noexcept
+        EVENFLOW_REALTIME;
     // The same over silence, while it does not ring.
     void skip(const DestinationValues& destinations, const ModulationTime& time,
               std::size_t frames, std::size_t fade_frames) noexcept EVENFLOW_REALTIME;
@@ -116,6 +137,7 @@ struct EffectNode {
     // Has the effect forget all that it heard.
     void reset() noexcept EVENFLOW_REALTIME
     {
+        cleared_ = true;
         playing.effect->reset();
         bypass.clear();
         if (side) {
@@ -169,6 +191,7 @@ private:
     std::unique_ptr<RecentSound> input_;
     std::unique_ptr<RecentSound> output_;
     std::size_t latency_ = 0;
+    bool cleared_ = false;
 };
 
 } // namespace evenflow::engine

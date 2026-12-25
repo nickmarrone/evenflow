@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/answer_test.hpp>
 #include <evenflow/engine/audio_callback.hpp>
 #include <evenflow/engine/built_in_effect.hpp>
 #include <evenflow/engine/clearing.hpp>
@@ -344,6 +345,10 @@ public:
     void set_hardware_inputs(std::vector<HardwareInput> inputs, std::vector<CvInput> cv = {},
                              std::optional<CvClockSource> clock = {});
     [[nodiscard]] const std::vector<CvInput>& cv_inputs() const noexcept { return cv_inputs_; }
+    [[nodiscard]] const std::vector<MidiOutputPort>& midi_outputs() const noexcept
+    {
+        return midi_outputs_;
+    }
     [[nodiscard]] const std::vector<HardwareInput>& hardware_inputs() const noexcept
     {
         return hardware_inputs_;
@@ -366,6 +371,13 @@ public:
     // plays or a test runs, for a CV output, and for a channel the device does not have.
     bool begin_round_trip_test(std::uint32_t output, std::uint32_t input);
     [[nodiscard]] RoundTripTest& round_trip_test() noexcept { return round_trip_test_; }
+
+    // Plays one short note at pitch 60 on a MIDI Track, as preview_note() does, and listens to
+    // a hardware input, by name, for the gear's answer (HWD-8): answer_test() has what comes of
+    // it. False, doing nothing, while the transport plays or a test runs, and without such an
+    // input.
+    bool begin_answer_test(TrackId track, const std::string& input);
+    [[nodiscard]] AnswerTest& answer_test() noexcept { return answer_test_; }
 
     // Takes these CV outputs, by name, from the graph for the tuner, and hears the input
     // channel (TUN-3, TUN-13): oscillator_link() plays them, in that order. False, doing
@@ -1114,6 +1126,9 @@ private:
     std::vector<TrackId> live_;
     InputMeters input_meters_;
     RoundTripTest round_trip_test_;
+    AnswerTest answer_test_;
+    TrackId answers_{};       // written while that does not run
+    bool answer_due_ = false; // in this block: the audio thread's
     OscillatorLink oscillator_link_;
     std::vector<const float*> heard_inputs_; // while that runs
     bool played_ = false;                    // the transport, in the block before

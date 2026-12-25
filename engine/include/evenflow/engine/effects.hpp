@@ -16,6 +16,14 @@
 
 namespace evenflow::engine {
 
+// The settings of a Hardware Instrument (HWD-1), and of the audio input of the pitch and gate
+// device (HWD-2).
+struct HardwareInstrumentSetting {
+    static constexpr std::size_t gain = 0; // in decibels
+    static constexpr std::size_t time = 1; // in milliseconds: what the gear itself takes
+    static constexpr std::size_t count = 2;
+};
+
 // The utility's settings (UTL-1..4), which are in the order they work in.
 struct UtilitySetting {
     static constexpr std::size_t sides = 0;

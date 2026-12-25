@@ -4,7 +4,7 @@ Gear outside the computer, used in a chain like any Device: notes or sound go ou
 
 ## Hardware Instrument
 
-- **HWD-1** A *Hardware Instrument* stands where an Instrument does, on a MIDI Track or in a Layer. It sends the track's notes and controllers ([MID-41](01-inputs-and-monitoring.md)) to a MIDI output port and channel, and brings a hardware input, mono or stereo, into the chain, with a *Gain* from −inf to +24 dB. The track's effects, strip and Sends then work on that sound.
+- **HWD-1** A *Hardware Instrument* stands where an Instrument does, on a MIDI Track or in a Layer. It sends the track's notes and controllers ([MID-41](01-inputs-and-monitoring.md)) to a MIDI output port and channel, and brings a hardware input, mono or stereo, into the chain, with a *Gain* from −inf to +24 dB. Without an input its notes leave with Main's sound, as those of a track that sends to the port do *(proposed)*. The track's effects, strip and Sends then work on that sound.
 - **HWD-2** The [pitch and gate device](../m1/07-cv-and-sync.md) gets the same *Audio in* and *Gain*, with none by default, so a voice of the modular is an Instrument with a sound of its own. Without an input it does what it did.
 - **HWD-3** The input is heard for as long as the Device is on, whatever the track's monitor, since it is the sound of the track's clips. Switched off, it sends no notes and is silent; notes that sound are ended.
 
@@ -16,10 +16,10 @@ Gear outside the computer, used in a chain like any Device: notes or sound go ou
 
 ## Time
 
-- **HWD-7** A Hardware Device reports its round trip ([LAT-6](01-inputs-and-monitoring.md)) plus its own *Time* as latency, and it is compensated as a plugin's is ([LAT-1](../m1/01-engine-and-audio-io.md)). What it sends leaves as early as is needed for its sound to be back in time. So a clip that plays gear through one is in time with every other track, within one sample where the round trip is known exactly ([Q11](open-points.md#q11)).
+- **HWD-7** A Hardware Device reports its round trip ([LAT-6](01-inputs-and-monitoring.md)) plus its own *Time* as latency, and it is compensated as a plugin's is ([LAT-1](../m1/01-engine-and-audio-io.md)). What it sends leaves as early as is needed for its sound to be back in time. So a clip that plays gear through one is in time with every other track, within one sample where the round trip is known exactly ([Q11](open-points.md#q11)). The offset of the MIDI port is not added to it, since *Time* has what there is to make up for *(proposed)*.
 - **HWD-8** *Time*, −20 to +100 ms, default 0, in 0.1 ms steps or in samples, is what the gear itself takes. *Measure* finds it: an effect gets a click, an Instrument one short note at pitch 60, and what is heard after how long sets it. If nothing comes back within 1 s, or it is too soft to tell from the noise, it says so and changes nothing. It is done while the transport is stopped, and is one undo step.
 - **HWD-9** Notes that are played live through a Hardware Instrument leave at once ([LAT-8](01-inputs-and-monitoring.md)).
-- **HWD-10** Where a Hardware Device uses an output that is in an Outboard ([LAT-9](01-inputs-and-monitoring.md)), the time of that Outboard counts and the Device's own is not used, so that nothing is made up for twice. The card says so.
+- **HWD-10** Where a Hardware Device uses an output that is in an Outboard ([LAT-9](01-inputs-and-monitoring.md)), the time of that Outboard counts and the Device's own is not used, so that nothing is made up for twice. The card says so. It counts whether or not that Outboard is *In time* *(proposed)*.
 
 ## When it is not there
 

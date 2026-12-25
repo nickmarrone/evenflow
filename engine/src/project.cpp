@@ -591,6 +591,12 @@ void Project::take_mixer_from(const Project& other) noexcept
                 }
                 return;
             }
+            if (auto* const gates = std::get_if<PitchGateDevice>(&device)) {
+                if (const auto* const its = std::get_if<PitchGateDevice>(found)) {
+                    gates->input_gain_db = its->input_gain_db;
+                }
+                return;
+            }
             auto* const effect = std::get_if<EffectDevice>(&device);
             const auto* const source = std::get_if<EffectDevice>(found);
             if (effect != nullptr && source != nullptr
@@ -1728,12 +1734,15 @@ bool Project::has(const ModulationDestination& destination) const noexcept
 const EffectSetting* Project::effect_setting(const EffectSettingDestination& set) const noexcept
 {
     const Track* const track = track_with(set.device);
-    const auto* const device =
-        track != nullptr ? track->device<EffectDevice>(set.device) : nullptr;
-    if (device == nullptr) {
+    if (track == nullptr) {
         return nullptr;
     }
-    const auto settings = effect_type(device->effect).settings;
+    const auto* const device = track->device<EffectDevice>(set.device);
+    if (device == nullptr && track->device<PitchGateDevice>(set.device) == nullptr) {
+        return nullptr;
+    }
+    const auto settings =
+        effect_type(device != nullptr ? device->effect : EffectKind::hardware_instrument).settings;
     return set.setting < settings.size() ? &settings[set.setting] : nullptr;
 }
 
@@ -2961,7 +2970,8 @@ bool is_audio_effect(const Device& device) noexcept
         return stack->role == StackRole::effect
                && std::ranges::all_of(stack->layers, holds_effects);
     }
-    return std::holds_alternative<EffectDevice>(device);
+    const auto* const effect = std::get_if<EffectDevice>(&device);
+    return effect != nullptr && !effect_type(effect->effect).instrument;
 }
 
 const Device* Track::device(DeviceId wanted) const noexcept
@@ -2989,7 +2999,14 @@ const StackDevice* Track::instrument_stack() const noexcept
 
 bool Track::has_sound() const noexcept
 {
-    return kind != TrackKind::midi || instrument() != nullptr || instrument_stack() != nullptr;
+    if (kind != TrackKind::midi) {
+        return true;
+    }
+    if (!instrument_position_taken(devices)) {
+        return false;
+    }
+    const PitchGateDevice* const gates = pitch_gate();
+    return gates == nullptr || gates->audio_input.has_value();
 }
 
 bool Track::can_record() const noexcept

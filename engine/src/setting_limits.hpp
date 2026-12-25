@@ -42,7 +42,7 @@ public:
     void table(std::string_view key, const std::optional<std::string>& name) const
     {
         if (name && name->empty()) {
-            refuse_(key, quoted(key) + " must name a pitch table, or none");
+            refuse_(key, quoted(key) + " must be a name, or none");
         }
     }
 
@@ -57,6 +57,14 @@ public:
     {
         if (!(value >= least && value <= most)) {
             refuse_(key, quoted(key) + " must be from " + shown(least) + " to " + shown(most));
+        }
+    }
+
+    // From -infinity.
+    void level(std::string_view key, double value, double most) const
+    {
+        if (!(value <= most)) {
+            refuse_(key, quoted(key) + " must be at most " + shown(most) + " dB");
         }
     }
 

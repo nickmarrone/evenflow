@@ -63,6 +63,8 @@ public:
     template <typename... Rest>
     void number(const Rest&...) const noexcept {}
     template <typename... Rest>
+    void level(const Rest&...) const noexcept {}
+    template <typename... Rest>
     void whole(const Rest&...) const noexcept {}
     template <typename... Rest>
     void choice(const Rest&...) const noexcept {}
@@ -199,8 +201,21 @@ void set_id(Device& device, DeviceId id) noexcept
     std::visit([id](auto& kind) { kind.id = id; }, device);
 }
 
+EffectDevice audio_input_of(const PitchGateDevice& device)
+{
+    EffectDevice input = EffectDevice::of(EffectKind::hardware_instrument);
+    input.id = device.id;
+    input.values[HardwareInstrumentSetting::gain] = device.input_gain_db;
+    input.values[HardwareInstrumentSetting::time] = device.input_time_ms;
+    input.cables.input = device.audio_input;
+    return input;
+}
+
 bool takes_instrument_position(const Device& device) noexcept
 {
+    if (const auto* const effect = std::get_if<EffectDevice>(&device)) {
+        return effect_type(effect->effect).instrument;
+    }
     if (const auto* const plugin = std::get_if<PluginDevice>(&device)) {
         return plugin->role == PluginRole::instrument;
     }
@@ -231,6 +246,11 @@ void check_settings(const Device& device)
     if (effect != nullptr && sidechain_of(device) == nullptr && effect->sidechain != Sidechain{}) {
         throw std::invalid_argument("Project: the " + std::string(effect_type(effect->effect).name)
                                     + " has no sidechain");
+    }
+    if (effect != nullptr && !effect_type(effect->effect).hardware
+        && effect->cables != HardwareCables{}) {
+        throw std::invalid_argument("Project: the " + std::string(effect_type(effect->effect).name)
+                                    + " is not joined to anything");
     }
     const auto* const stack = std::get_if<StackDevice>(&device);
     if (stack == nullptr) {

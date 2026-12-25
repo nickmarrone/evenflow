@@ -20,6 +20,15 @@ struct HardwareOutput {
 
 // An input of the audio device that a track may take in (TRK-31), described in the same
 // way. A mono input goes to both sides of the track as it is.
-using HardwareInput = HardwareOutput;
+struct HardwareInput {
+    std::string name;
+    std::uint32_t left = 0;
+    std::optional<std::uint32_t> right;
+    // How long the way out of the device and in again here takes (LAT-6), for a Hardware
+    // Device (HWD-7).
+    std::int64_t trip_frames = 0;
+
+    friend bool operator==(const HardwareInput&, const HardwareInput&) = default;
+};
 
 } // namespace evenflow::engine

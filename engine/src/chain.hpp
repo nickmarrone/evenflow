@@ -100,6 +100,8 @@ struct ChainBlock {
     std::int64_t ago = 0;
     // The Device whose sidechain is heard in place of its output (SIDE-4), if any.
     DeviceId listened{};
+    // What comes in on the device, for the Hardware Devices.
+    DeviceInputs inputs{};
 };
 
 struct LayerNode;
@@ -141,7 +143,14 @@ public:
     void add(const PluginDevice& device, ResolvedPlugin resolved,
              const std::vector<ModulationAmount>& amounts,
              const std::vector<AutomationLane>& lanes, DestinationValues& destinations);
-    void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations);
+    void add(const EffectDevice& device, double sample_rate, DestinationValues& destinations,
+             const HardwareLink& link = {});
+    // The last one added is a Hardware Instrument whose notes are heard (HWD-1): what it
+    // sends is for hardware_sends().
+    void send_notes();
+    // Calls `visit` with each of those in it, or in its Layers, and with what it sends.
+    template <typename Visit>
+    void for_each_hardware(const Visit& visit);
     // Its Layers' chains are complete: each is lined up here with the latest of them.
     void add(StackNode stack);
     // Has it keep what one of its plugins puts out on a further output (PLG-60), for
@@ -352,6 +361,9 @@ private:
     // The notes on their way to that instance, here or in a Layer; null if it plays none.
     [[nodiscard]] InstrumentNotes* notes_of(const HostedPlugin& plugin) noexcept
         EVENFLOW_REALTIME;
+    [[nodiscard]] InstrumentNotes* notes_of(DeviceId hardware) noexcept EVENFLOW_REALTIME;
+    // Runs the Hardware Instrument that has its turn.
+    void run_hardware(EffectNode& instrument) noexcept EVENFLOW_REALTIME;
     [[nodiscard]] std::size_t dry_latency(bool running) const noexcept;
     // Its plugins, and those of its Layers, go on from the same ones anywhere in `old`, a
     // whole chain, with their notes. Whether any plays the same instance.
@@ -435,6 +447,8 @@ private:
     // The notes on their way to its own Instrument: null without one, or if that did not
     // load.
     std::unique_ptr<InstrumentNotes> notes_;
+    // Where a Hardware Instrument puts what it sends: null without one.
+    std::unique_ptr<PortNotes> port_notes_;
     std::vector<LayerChoice> choices_;
     // Whether the plugins are this chain's to run: once a newer graph has taken it
     // over they are not, so no instance runs twice in a block.
@@ -488,6 +502,21 @@ struct LayerNode {
     LevelMeter meter;
     PublishedLevel level;
 };
+
+template <typename Visit>
+void Chain::for_each_hardware(const Visit& visit)
+{
+    for (Entry& entry : entries_) {
+        if (auto* const effect = std::get_if<EffectNode>(&entry);
+            effect != nullptr && effect->is_instrument() && port_notes_ != nullptr) {
+            visit(*effect, *port_notes_);
+        } else if (auto* const stack = std::get_if<StackNode>(&entry)) {
+            for (const std::unique_ptr<LayerNode>& layer : stack->layers) {
+                layer->chain.for_each_hardware(visit);
+            }
+        }
+    }
+}
 
 template <typename Visit>
 void Chain::for_each_notes(const Visit& visit, const std::vector<NoteZones>& through,

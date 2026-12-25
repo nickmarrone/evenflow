@@ -104,6 +104,7 @@
 #include "device_input.hpp"
 #include "mix_routes.hpp"
 #include "pace.hpp"
+#include "hardware_notes.hpp"
 #include "pitch_gate_voices.hpp"
 #include "send_node.hpp"
 #include "strip_gains.hpp"
@@ -542,6 +543,8 @@ struct TrackNode {
     struct CvLane {
         std::size_t line = 0; // the index in RenderGraph::cv_lines()
         bool of_notes = false; // from a pitch and gate device, whose notes may have waited
+        // And one with an audio input: they leave at once, as much later is the sound (HWD-7).
+        bool at_once = false;
         std::uint32_t channel = 0;
         std::vector<double> scratch;
         VoltageDelay delay;
@@ -806,7 +809,8 @@ public:
                 std::span<const std::shared_ptr<SlotRecording>> recordings = {},
                 std::span<const TrackId> live = {}, std::span<const CvInput> cv_inputs = {},
                 std::span<const Outboard> outboards = {},
-                std::int32_t click_output = -1);
+                std::int32_t click_output = -1,
+                std::span<const Outboard> all_outboards = {});
 
     // Audio thread: whether the voices wait for sound from the disk (AudioFormat).
     void set_waits_for_disk(bool waits) noexcept EVENFLOW_REALTIME
@@ -1033,12 +1037,17 @@ public:
                         const DeviceInputs& inputs = {}) noexcept EVENFLOW_REALTIME;
     // Audio thread: what the plugins are told of the transport in the frames rendered next,
     // the first of which is `ago` before the end of it.
-    void tell_transport(const RecentTransport& transport, std::int64_t ago) noexcept
-        EVENFLOW_REALTIME
+    // And what came in on the device with those frames.
+    void tell_transport(const RecentTransport& transport, std::int64_t ago,
+                        const DeviceInputs& inputs) noexcept EVENFLOW_REALTIME
     {
         recent_transport_ = &transport;
         ago_ = ago;
+        device_inputs_ = inputs;
     }
+    // Audio thread, once all of a device block is rendered, for the graph that plays: what its
+    // Hardware Instruments send goes to the ports (HWD-1).
+    void send_hardware(std::span<MidiBuffer* const> ports) noexcept EVENFLOW_REALTIME;
     // Audio thread, before run_modulation(): starts a free-running LFO's cycle
     // again (LFO-8).
     void retrigger(ModulatorId modulator, bool held) noexcept EVENFLOW_REALTIME
@@ -1200,7 +1209,8 @@ public:
                 .time = modulation_time_,
                 .transport = recent_transport_,
                 .ago = ago_,
-                .listened = listened_};
+                .listened = listened_,
+                .inputs = device_inputs_};
     }
     // The same of one of its tracks, from what that started with.
     [[nodiscard]] ChainBlock chain_block(TrackNode& track, std::size_t first, std::size_t frames,
@@ -1445,6 +1455,18 @@ private:
     // What the plugins are told of the transport in those frames (ChainBlock).
     const RecentTransport* recent_transport_ = nullptr;
     std::int64_t ago_ = 0;
+    DeviceInputs device_inputs_{};
+    // Its Hardware Instruments with notes: those of `hardware_ways_` are on, in this block.
+    struct HardwareSender {
+        HardwareWay way;
+        TrackId track{};
+        EffectNode* device = nullptr;
+        PortNotes* notes = nullptr;
+        bool in_time = false; // it has an input, and its notes leave at once
+    };
+    std::vector<HardwareSender> hardware_senders_;
+    std::vector<HardwareWay> hardware_ways_;
+    HardwareNotes hardware_notes_;
     DeviceId listened_{};     // listen_to()
     std::size_t latency_ = 0; // how late the sum leaves Main's chain
     DelayLine<1> click_delay_;

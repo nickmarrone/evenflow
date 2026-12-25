@@ -554,7 +554,11 @@ AudioSettings::outboards_at(double rate,
 
 std::vector<engine::HardwareInput> AudioSettings::hardware_inputs() const
 {
-    return inputs.hardware_channels();
+    std::vector<engine::HardwareInput> made;
+    for (engine::HardwareOutput& each : inputs.hardware_channels()) {
+        made.push_back({.name = std::move(each.name), .left = each.left, .right = each.right});
+    }
+    return made;
 }
 
 std::vector<engine::HardwareOutput> AudioSettings::hardware_outputs() const

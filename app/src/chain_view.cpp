@@ -1807,14 +1807,114 @@ private:
     juce::Rectangle<int> left_;
 };
 
+// Where a Hardware Device sends to and what its sound comes in on (HWD-1), and how long the gear
+// takes (HWD-8).
+class CableButtons final : public Card {
+public:
+    CableButtons(ChainView& owner, const ChainModel::Target& target) : Card(owner, target)
+    {
+        setInterceptsMouseClicks(false, true);
+        add_button(port_, "The MIDI port that the notes go to", "MIDI port");
+        port_.onClick = [this] {
+            show_names(port_, cables_.midi_ports, cables_.midi_port, "None",
+                       [chain = &model(), target = target_,
+                        device = cables_.id](const std::optional<std::string>& chosen) {
+                           return chain->set_hardware_port(target, device, chosen);
+                       });
+        };
+        add_button(channel_, "The MIDI channel that the notes go to", "MIDI channel");
+        channel_.onClick = [this] {
+            std::vector<std::string> channels;
+            for (int channel = 1; channel <= 16; ++channel) {
+                channels.push_back(std::to_string(channel));
+            }
+            show_names(channel_, channels, std::to_string(cables_.channel), {},
+                       [chain = &model(), target = target_,
+                        device = cables_.id](const std::optional<std::string>& chosen) {
+                           return chosen ? chain->set_hardware_channel(
+                                               target, device,
+                                               juce::String(*chosen).getIntValue())
+                                         : std::string{};
+                       });
+        };
+        add_button(input_, "The hardware input that its sound comes in on", "Audio in");
+        input_.onClick = [this] {
+            show_names(input_, cables_.inputs, cables_.input, "None",
+                       input_chosen(model(), target_, cables_.id));
+        };
+        add_button(measure_, "Plays a note and sets Time to how long the gear takes to answer",
+                   "Measure");
+        measure_.onClick = [this] { done(model().measure_time(target_, cables_.id)); };
+    }
+
+    void update(const ChainModel::View& view) override
+    {
+        if (!view.hardware) {
+            return;
+        }
+        cables_ = *view.hardware;
+        port_.setButtonText(cables_.midi_port ? utf8(*cables_.midi_port)
+                                              : juce::String("No MIDI port"));
+        channel_.setButtonText("Ch " + juce::String(cables_.channel));
+        input_.setButtonText(input_text(cables_));
+        measure_.setButtonText(measure_text(cables_));
+        measure_.setEnabled(!cables_.measures);
+    }
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        auto row = [&area] {
+            auto taken = area.removeFromTop(26);
+            area.removeFromTop(4);
+            return taken;
+        };
+        auto first = row();
+        channel_.setBounds(first.removeFromRight(56));
+        first.removeFromRight(4);
+        port_.setBounds(first);
+        input_.setBounds(row());
+        measure_.setBounds(row());
+    }
+    void paint(juce::Graphics&) override {}
+
+    static juce::String input_text(const ChainModel::HardwareView& cables)
+    {
+        return cables.input ? "In: " + utf8(*cables.input) : juce::String("No audio in");
+    }
+    static juce::String measure_text(const ChainModel::HardwareView& cables)
+    {
+        return cables.measures   ? juce::String("Listening...")
+               : cables.outboard ? "In time by " + utf8(*cables.outboard)
+                                 : juce::String("Measure time");
+    }
+    // What a choice of the input does.
+    static std::function<std::string(const std::optional<std::string>&)>
+    input_chosen(ChainModel& chain, const ChainModel::Target& target,
+                                 engine::DeviceId device)
+    {
+        return [&chain, target, device](const std::optional<std::string>& chosen) {
+            return chain.set_hardware_input(target, device, chosen);
+        };
+    }
+
+private:
+    ChainModel::HardwareView cables_;
+    juce::TextButton port_;
+    juce::TextButton channel_;
+    juce::TextButton input_;
+    juce::TextButton measure_;
+};
+
 // The card of an Instrument or an effect, a plugin or one of Evenflow's own (UI-81..UI-83).
 class DeviceBox final : public Card {
 public:
     // Its place in the chain is not the Instrument's to choose.
+    // `hardware` has a Hardware Instrument's cables.
     DeviceBox(ChainView& owner, const ChainModel::Target& target, engine::DeviceId device,
-              const ChainModel::EffectView* effect, bool has_sidechain)
+              const ChainModel::EffectView* effect, bool has_sidechain,
+              const ChainModel::HardwareView* hardware = nullptr)
         : Card(owner, target), device_(device), instrument_(effect == nullptr),
-          own_(effect != nullptr && effect->built_in),
+          own_(hardware != nullptr || (effect != nullptr && effect->built_in)),
           kind_(effect != nullptr ? effect->kind : engine::EffectKind::utility),
           settings_(owner, target, device),
           panel_(parameter_source()),
@@ -1867,6 +1967,10 @@ public:
         add_button(outputs_, "Shows which tracks take the plugin's further outputs");
         outputs_.onClick = [this] { further_.toggle(); };
 
+        if (hardware != nullptr) {
+            cables_ = std::make_unique<CableButtons>(owner, target);
+            addAndMakeVisible(*cables_);
+        }
         if (has_sidechain) {
             sidechain_ = std::make_unique<SidechainPart>(owner, target, device);
             addAndMakeVisible(*sidechain_);
@@ -1917,7 +2021,7 @@ public:
         CardContent content;
         content.folded = folded_;
         content.settings = settings_.count() + (bands_ ? band_rows : 0);
-        content.buttons = own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
+        content.buttons = cables_ ? 200 : own_ ? 0 : trouble_.isNotEmpty() ? 180 : 104;
         content.least = 34 + name_width() + head_width() + 40;
         if (picture_) {
             content.picture = bands_ ? 380 : kind_ == engine::EffectKind::compressor ? 290 : 280;
@@ -1982,6 +2086,10 @@ public:
         stack(editor_, !crashed_);
         stack(parameters_, true);
         stack(outputs_, has_outputs_);
+        if (cables_) {
+            cables_->setVisible(open);
+            cables_->setBounds(column);
+        }
         repaint();
     }
 
@@ -1997,6 +2105,12 @@ public:
             outputs = &view.instrument_outputs;
             position_ = 0;
             count_ = 1;
+            if (cables_ && view.hardware) {
+                cables_->update(view);
+                std::vector<std::size_t> which(view.hardware->settings.size());
+                std::ranges::generate(which, [n = std::size_t{0}]() mutable { return n++; });
+                settings_.show(view.hardware->settings, which);
+            }
         } else {
             const auto found = std::ranges::find(view.effects, device_, &ChainModel::EffectView::id);
             if (found == view.effects.end()) {
@@ -2268,6 +2382,7 @@ private:
     double last_reading_ = 0.0;
     SettingCells settings_;
     std::unique_ptr<SidechainPart> sidechain_;
+    std::unique_ptr<CableButtons> cables_; // of hardware
     ParameterPanelModel panel_; // a plugin's
     std::vector<std::uint32_t> picked_; // chosen for its panel
     std::vector<std::uint32_t> chosen_; // shown on the card
@@ -2657,6 +2772,39 @@ public:
                    "Tune voices");
         tune_.onClick = [this] { tune_voices(); };
         add_named("Tuning", tune_);
+        // The sound of what it plays, if it is to be the track's (HWD-2).
+        add_button(audio_in_, "The hardware input that the sound of these voices comes in on, to go "
+                              "through the track's effects and its strip",
+                   "Audio in");
+        audio_in_.onClick = [this] {
+            show_names(audio_in_, cables_.inputs, cables_.input, "None",
+                       CableButtons::input_chosen(model(), target_, cables_.id));
+        };
+        add_button(measure_, "Plays a note and sets Time to how long the gear takes to answer",
+                   "Measure");
+        measure_.onClick = [this] { done(model().measure_time(target_, cables_.id)); };
+        add_named("Audio in", audio_in_);
+        add_named("Gear", measure_);
+        for (std::size_t n = 0; n < engine::HardwareInstrumentSetting::count; ++n) {
+            auto cell = std::make_unique<NumberCell>(
+                n == engine::HardwareInstrumentSetting::gain ? "Gain" : "Time",
+                ChainModel::effect_setting_control(
+                    engine::effect_type(engine::EffectKind::hardware_instrument).settings[n]),
+                n == engine::HardwareInstrumentSetting::gain
+                    ? "How loud the audio input is"
+                    : "What the gear itself takes, besides the way out and in again");
+            cell->on_set = [this, n](double value, Gesture gesture) {
+                const std::string message =
+                    model().set_effect_setting(target_, cables_.id, n, value, gesture);
+                if (message != said_) {
+                    said_ = message;
+                    done(message);
+                }
+            };
+            cell->on_map = [this, n] { done(modulation().click_effect_setting(cables_.id, n)); };
+            add_row(*cell);
+            input_cells_.push_back(std::move(cell));
+        }
         for (std::size_t voice = 0; voice < device.voices.size(); ++voice) {
             voices_.push_back(std::make_unique<VoiceRows>(owner, target, voice));
             addAndMakeVisible(*voices_.back());
@@ -2675,7 +2823,7 @@ public:
     void place_on(const CardPlan& plan) override
     {
         CvBox::place_on(plan);
-        std::size_t first = 3 + cells_.size();
+        std::size_t first = 5 + cells_.size() + input_cells_.size();
         for (auto& voice : voices_) {
             voice->setVisible(!plan.settings.empty());
             voice->setBounds(getLocalBounds());
@@ -2701,6 +2849,17 @@ protected:
         }
         for (auto& voice : voices_) {
             voice->update(view);
+        }
+        if (view.hardware) {
+            cables_ = *view.hardware;
+            audio_in_.setButtonText(CableButtons::input_text(cables_));
+            measure_.setEnabled(cables_.input.has_value() && !cables_.measures);
+            measure_.setButtonText(CableButtons::measure_text(cables_));
+            for (std::size_t n = 0; n < input_cells_.size(); ++n) {
+                input_cells_[n]->setEnabled(cables_.input.has_value());
+                input_cells_[n]->show(cables_.settings[n].value, cables_.settings[n].modulation,
+                                      cables_.settings[n].modulatable && modulation().mapping());
+            }
         }
     }
     std::string remove() override { return model().remove_pitch_gate_device(target_); }
@@ -2749,6 +2908,10 @@ private:
     juce::TextButton count_{"1 voice"};
     juce::TextButton allocation_{"Rotate"};
     juce::TextButton tune_{"Tune voices..."};
+    ChainModel::HardwareView cables_; // of the audio input
+    juce::TextButton audio_in_;
+    juce::TextButton measure_;
+    std::vector<std::unique_ptr<NumberCell>> input_cells_;
     engine::VoiceAllocation current_allocation_ = engine::VoiceAllocation::rotate;
     std::vector<std::unique_ptr<NumberCell>> cells_;
     std::vector<std::unique_ptr<VoiceRows>> voices_;
@@ -3111,7 +3274,9 @@ public:
             } else if (view.instrument) {
                 add_card("Instrument", std::make_unique<DeviceBox>(owner, view.target,
                                                                   view.instrument_device, nullptr,
-                                                                  view.instrument_sidechain.shown));
+                                                                  view.instrument_sidechain.shown,
+                                                                  view.hardware ? &*view.hardware
+                                                                                : nullptr));
             }
             for (std::size_t n = 0; n < view.effects.size(); ++n) {
                 const auto title = numbered("Effect", n);
@@ -3578,6 +3743,10 @@ void ChainView::done(std::string message)
 
 void ChainView::refresh()
 {
+    if (const auto told = model_.poll_measured()) {
+        message_ = *told;
+        repaint();
+    }
     ChainModel::View view = model_.view();
     juce::String added;
     if (view.shown != view_.shown || view.target != view_.target) {
@@ -3726,6 +3895,7 @@ void ChainView::show_instruments(juce::Component& under)
     juce::Component::SafePointer<ChainView> self(this);
     const auto device = [self, under = &under, target = view_.target,
                          chosen = view_.pitch_gate.has_value(),
+                         hardware = view_.hardware && view_.hardware->sends_midi,
                          stacked = view_.instrument_stack.has_value()](juce::PopupMenu& menu) {
         add_preset_menu(menu, *self, self->presets_, target, true,
                         [self](const std::string& message) { self->done(message); });
@@ -3737,6 +3907,11 @@ void ChainView::show_instruments(juce::Component& under)
         menu.addItem("Pitch and gate device (CV)", true, chosen, [self, target] {
             if (self != nullptr) {
                 self->done(self->model_.choose_pitch_gate_device(target));
+            }
+        });
+        menu.addItem("Hardware Instrument", true, hardware, [self, target] {
+            if (self != nullptr) {
+                self->done(self->model_.choose_hardware_instrument(target));
             }
         });
         if (self != nullptr && &*under == &self->add_) {
@@ -3820,6 +3995,9 @@ void ChainView::show_effects(juce::Component& under)
             }
         });
         for (const engine::EffectType& type : engine::effect_types()) {
+            if (type.instrument) {
+                continue;
+            }
             menu.addItem(juce::String(std::string(type.name)), [self, target, kind = type.kind] {
                 if (self != nullptr) {
                     self->done(self->model_.add_effect(target, kind));

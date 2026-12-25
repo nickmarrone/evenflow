@@ -146,6 +146,22 @@ A synthesizer that Evenflow plays, and hears on an input, comes late by the way 
 
 This is so while an Audio Track takes in one of its inputs and is monitored or armed. Turn off **In time** for gear that you hear through a mixer of its own and not through Evenflow. What you play live is always sent at once.
 
+## Use a synthesizer as an Instrument
+
+A Hardware Instrument plays a synthesizer from a MIDI Track and brings its sound back into that track's chain, so effects, volume and Sends work on it as on a plugin.
+
+1. Measure the round trip once, as above.
+2. Add a MIDI Track. In its chain, click **+ Device** and pick **Hardware Instrument**.
+3. On its card, choose the MIDI port and the channel that the synthesizer listens to.
+4. Click **No audio in** and choose the input that it is cabled to.
+5. While the transport is stopped, click **Measure time**. Evenflow plays one note and sets **Time** to how long the synthesizer took to answer. Use a sound that starts at once.
+
+What clips play is now in time with every other track. What you play live is sent at once.
+
+For a voice of a modular, pick **Pitch and gate device (CV)** instead, and choose its input with **Audio in** on the card. **Measure time** works there too.
+
+If the synthesizer belongs to an Outboard, the time of that Outboard is used, and the card says so in place of **Measure time**. If a port or an input is not there, the card and the list of problems tell you which, and it is used again when it is back.
+
 ## With VCV Rack
 
 1. Start Rack under PipeWire with `pw-jack` as well, or choose JACK as the driver in its audio module.

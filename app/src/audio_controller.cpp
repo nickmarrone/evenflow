@@ -56,7 +56,7 @@ void AudioController::start()
     }
     apply_engine_settings(settings_);
     note(session_.start(settings_));
-    follow_outboards();
+    follow_round_trip();
 }
 
 void AudioController::apply_engine_settings(const AudioSettings& settings)
@@ -66,8 +66,7 @@ void AudioController::apply_engine_settings(const AudioSettings& settings)
     if (!settings.problem()) {
         engine_.set_outputs(settings.main_outputs(), settings.cv_outputs(),
                              settings.hardware_outputs());
-        engine_.set_hardware_inputs(settings.hardware_inputs(), settings.cv_inputs(),
-                                    settings.clock_source());
+        set_inputs(settings);
         engine_.metronome().set_output(settings.metronome_channel());
         engine_.set_midi_outputs(engine_midi_outputs(settings.midi_outputs, midi_port_settings_));
         engine_.set_midi_inputs(engine_midi_inputs(settings.midi_inputs, midi_port_settings_));
@@ -124,7 +123,7 @@ void AudioController::apply(const AudioSettings& chosen)
     if (outcome.open && !outcome.reverted) {
         settings_ = settings;
         apply_engine_settings(settings_);
-        follow_outboards();
+        follow_round_trip();
         save_settings();
     } else {
         engine_.set_render_threads(settings_.render_threads);
@@ -136,11 +135,21 @@ void AudioController::apply(const AudioSettings& chosen)
     }
 }
 
-void AudioController::follow_outboards()
+void AudioController::set_inputs(const AudioSettings& settings)
 {
-    if (settings_.outboards.empty() && engine_.outboards().empty()) {
-        stopTimer();
-        return;
+    std::vector<engine::HardwareInput> inputs = settings.hardware_inputs();
+    for (engine::HardwareInput& each : inputs) {
+        each.trip_frames = static_cast<std::int64_t>(
+            each.right ? round_trip_frames({each.left, *each.right})
+                       : round_trip_frames({each.left}));
+    }
+    engine_.set_hardware_inputs(std::move(inputs), settings.cv_inputs(), settings.clock_source());
+}
+
+void AudioController::follow_round_trip()
+{
+    if (!settings_.problem()) {
+        set_inputs(settings_); // nothing happens unless it is another
     }
     const auto trip = session_.round_trip();
     if (trip && !settings_.problem()) {
@@ -215,7 +224,7 @@ void AudioController::corrected(double ms)
     const auto trip = session_.round_trip();
     if (trip && settings_.set_latency_correction(trip->sample_rate, trip->buffer_frames, ms)) {
         session_.set_latency_corrections(settings_.latency_corrections);
-        follow_outboards();
+        follow_round_trip();
         save_settings();
     }
 }

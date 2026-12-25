@@ -19,13 +19,14 @@ constexpr double ringing_fade_seconds = 0.01;
 } // namespace
 
 EffectNode::EffectNode(const EffectDevice& device, double device_rate,
-                       DestinationValues& destinations)
+                       DestinationValues& destinations, const HardwareLink& link)
     : id(device.id),
       type(&effect_type(device.effect)),
       enabled(device.enabled),
       sample_rate(device_rate),
       bases(device.values.size()),
-      values(device.values.size())
+      values(device.values.size()),
+      hardware_input(link.input)
 {
     const std::span<const EffectSetting> table = type->settings;
     for (std::size_t n = 0; n < table.size(); ++n) {
@@ -36,7 +37,7 @@ EffectNode::EffectNode(const EffectDevice& device, double device_rate,
     }
     playing.effect = make_built_in_effect(
         device.effect, device_rate, static_cast<std::uint64_t>(device.id), device.values);
-    latency_ = playing.effect->latency();
+    latency_ = type->hardware ? link.latency : playing.effect->latency();
     bypass.prepare(latency_);
     if (playing.effect->reading()) {
         readings_ = std::make_unique<PublishedEffectReading>();
@@ -199,11 +200,12 @@ void EffectNode::listen_to_side(double* left, double* right, std::size_t frames,
 
 void EffectNode::process(const DestinationValues& destinations, const ModulationTime& time,
                          double* left, double* right, std::size_t frames, std::size_t fade_frames,
-                         bool listened) noexcept EVENFLOW_REALTIME
+                         bool listened, const DeviceInputs& inputs) noexcept EVENFLOW_REALTIME
 {
     if (frames == 0) {
         return;
     }
+    playing.effect->hear_hardware(inputs, hardware_input);
     GainRamp& on = playing.on;
     on.set_target(enabled ? 1.0 : 0.0, switching_frames(fade_frames));
     const bool has_latency = !bypass.passes_through();

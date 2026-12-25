@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <evenflow/engine/devices.hpp>
+
 #include <cstdint>
 #include <span>
 #include <string>
@@ -24,6 +26,14 @@ struct Outboard {
 
     friend bool operator==(const Outboard&, const Outboard&) = default;
 };
+
+struct CvOutput;
+
+// The one that a Hardware Device, or a pitch and gate device with an audio input, plays: it has
+// the port or one of the CV outputs that is sent to (HWD-10). Null if none does.
+[[nodiscard]] const Outboard* outboard_of(const Device& device,
+                                          std::span<const Outboard> outboards,
+                                          std::span<const CvOutput> cv_outputs) noexcept;
 
 // Throws std::invalid_argument, naming `where`, unless each has a name of its own and no output,
 // port or input is in two, or twice in one, or a trip is not from 0 to `max_trip` frames.
