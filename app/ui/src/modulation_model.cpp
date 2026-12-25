@@ -1448,6 +1448,14 @@ std::string ModulationModel::change_module(
                             [&](engine::Modulator& module) { return change(module.kind); });
 }
 
+double ModulationModel::first_strength(const engine::ModulationDestination& destination) const
+{
+    const auto reach = reach_of(destination);
+    return reach && (is_switch(reach->range) || reach->range.volts)
+               ? engine::ModulationAmount::max_strength
+               : engine::ModulationAmount::default_strength;
+}
+
 std::string ModulationModel::set_output_range(engine::ModulatorId id, std::size_t output,
                                               engine::OutputRange range)
 {
@@ -2964,9 +2972,7 @@ std::string ModulationModel::map_to(const engine::ModulationDestination& destina
         });
     }
     // Into a module the volts go as they are (TOOL-2).
-    const double strength = reach && (is_switch(reach->range) || reach->range.volts)
-                                ? engine::ModulationAmount::max_strength
-                                : engine::ModulationAmount::default_strength;
+    const double strength = first_strength(destination);
     return edit("Map Modulation", [&]() -> std::string {
         (void)session_.project().add_offset(picked.source, destination, strength);
         return {};

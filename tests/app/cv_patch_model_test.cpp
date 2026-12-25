@@ -475,3 +475,34 @@ TEST_CASE("The range of an output is chosen, but not that of a pitch", "[app][cv
     CHECK(CvPatchModel::ranges().size() == 6);
     CHECK(CvPatchModel::ranges().back().second == "\u00b110 V");
 }
+
+TEST_CASE("Notes are made of a pitch and a gate that are patched into a track",
+          "[app][cv][TOOL-51][TOOL-53]")
+{
+    Rig rig;
+    const ModulatorId slew = rig.add(Slew{});
+    CvPatchModel::View view = rig.view();
+    const auto driven = [&view](const std::string& name) {
+        const auto found = std::ranges::find(view.driven, name, &CvPatchModel::Input::name);
+        REQUIRE(found != view.driven.end());
+        return *found;
+    };
+    const std::size_t jacks = view.driven.size();
+    CHECK(driven("Gate in").signal == Signal::gate);
+    const auto [from, to] =
+        CvPatchModel::joined(view.card(slew)->outputs.front(), driven("Pitch in"));
+    CHECK(rig.patch.patch(from, to).empty());
+    // A volt for a volt, and its jack is there once.
+    CHECK(rig.session.project().amounts().front().strength == ModulationAmount::max_strength);
+    view = rig.view();
+    CHECK(view.driven.size() == jacks);
+    REQUIRE(view.cables.size() == 1);
+    CHECK(view.driven.at(view.cables.front().to.jack).name == "Pitch in");
+    // Hardware plays semitones, unlike a plugin.
+    CHECK_FALSE(driven("Pitch in").rounds);
+    rig.session.project().set_track_midi_output(rig.id(), MidiOutputTarget{.port = "Synth"});
+    view = rig.view();
+    CHECK(driven("Pitch in").rounds);
+    CHECK(driven("Notes in").rounds);
+    CHECK_FALSE(driven("Gate in").rounds);
+}

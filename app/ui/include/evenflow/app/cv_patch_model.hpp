@@ -54,6 +54,7 @@ public:
         std::optional<std::size_t> setting{};
         std::vector<To> also{};
         std::string group{}; // of one outside the tab: what it belongs to, such as "Keys"
+        bool rounds = false; // each pitch goes to the nearest semitone there (TOOL-53)
     };
     // One that shows now: one that does nothing as the others are, such as the rate of an LFO
     // that goes by a note value, shows only while something is patched to it.
@@ -180,7 +181,7 @@ public:
 
 private:
     std::string replace(const std::string& name, const CableId& cable, const From& from,
-                        const To& to, bool volts);
+                        const To& to);
     void add_what_is_always_there(View& view, const ModulationModel::Target& target) const;
     [[nodiscard]] std::vector<Choice> choices_of(const engine::Modulator& module) const;
 

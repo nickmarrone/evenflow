@@ -16,6 +16,8 @@ At the left end of the tab stands what comes in: the notes and the launches of t
 
 A round jack carries a voltage, a square one a gate, and one with five dots notes. Voltages and gates fit each other: a gate is on above 2 V and off again below 1 V. The notes of a track also fit a gate or a voltage, and give it what it needs: their gate, their velocity or their pitch. Where both ends can do either, the cable carries notes, unless you choose **Carry CV** in its menu. One octave is always 1 V.
 
+You can also make notes of voltages: patch them into **Pitch in**, **Gate in** and **Velocity in** of a MIDI Track, at the right end.
+
 ## Drawing: Segments, Keyframes and gates
 
 - **Segments**: drag the end of a segment up, down or sideways. A click on a segment picks it, and its settings stand under the curve. Drag its name to put it elsewhere, and drag along the line of the loop to say what repeats.

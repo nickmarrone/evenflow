@@ -396,10 +396,27 @@ void CvPatchModel::add_what_is_always_there(View& view,
                                      .group = track.name});
         }
         if (project.takes_notes(engine::NotesInput{track.id})) {
+            // Hardware plays semitones; a plugin is told how far off one a note is.
+            const bool rounds = track.midi_output && !track.midi_output->track;
             view.driven.push_back({.to = engine::NotesInput{track.id},
                                    .name = "Notes in",
                                    .signal = Signal::notes,
-                                   .group = track.name});
+                                   .group = track.name,
+                                   .rounds = rounds});
+            // And the voltages that notes are made of (TOOL-51).
+            using engine::NotesJack;
+            for (const auto& [which, name, signal] :
+                 {std::tuple{NotesJack::pitch, "Pitch in", Signal::cv},
+                  std::tuple{NotesJack::gate, "Gate in", Signal::gate},
+                  std::tuple{NotesJack::velocity, "Velocity in", Signal::cv}}) {
+                view.driven.push_back(
+                    {.to = engine::ModulationDestination{engine::NotesJackDestination{
+                         .to = engine::NotesInput{track.id}, .jack = which}},
+                     .name = name,
+                     .signal = signal,
+                     .group = track.name,
+                     .rounds = which == NotesJack::pitch && rounds});
+            }
         }
         view.driven.push_back(
             {.to = engine::ModulationDestination{engine::TrackVolumeDestination{track.id}},
@@ -744,7 +761,7 @@ std::string CvPatchModel::move(const CableId& cable, const Output& output, const
             return modulation_.move_amount(*amount, *destination);
         }
     }
-    return replace("Move Cable", cable, from, to, input.group.empty() && !input.setting);
+    return replace("Move Cable", cable, from, to);
 }
 
 bool CvPatchModel::can_switch(const Output& output, const Input& input)
@@ -763,12 +780,11 @@ std::string CvPatchModel::switch_to(const CableId& cable, const Output& output,
         return "This cable can carry only one of the two.";
     }
     const auto [from, to] = joined(output, input, carries);
-    return replace(carries == Carries::cv ? "Carry CV" : "Carry Notes", cable, from, to,
-                   input.group.empty() && !input.setting);
+    return replace(carries == Carries::cv ? "Carry CV" : "Carry Notes", cable, from, to);
 }
 
 std::string CvPatchModel::replace(const std::string& name, const CableId& cable, const From& from,
-                                  const To& to, bool volts)
+                                  const To& to)
 {
     if (std::string refused = refusal(from, to); !refused.empty()) {
         return refused;
@@ -783,11 +799,9 @@ std::string CvPatchModel::replace(const std::string& name, const CableId& cable,
         if (const auto* const notes = std::get_if<engine::NotesSource>(&from)) {
             (void)project.add_notes_cable(*notes, std::get<engine::NotesInput>(to));
         } else {
-            // Into the jack of a module they go in as they are.
-            (void)project.add_offset(std::get<engine::ModulationSource>(from),
-                                     std::get<engine::ModulationDestination>(to),
-                                     volts ? engine::ModulationAmount::max_strength
-                                           : engine::ModulationAmount::default_strength);
+            const auto& destination = std::get<engine::ModulationDestination>(to);
+            (void)project.add_offset(std::get<engine::ModulationSource>(from), destination,
+                                     modulation_.first_strength(destination));
         }
     });
 }
@@ -808,7 +822,7 @@ std::string CvPatchModel::refusal(const From& from, const To& to) const
         return "Notes go to an input for notes. Notes to CV makes voltages of them.";
     }
     if (takes != nullptr) {
-        return "That takes notes. CV to notes makes them of voltages.";
+        return "That takes notes. Voltages go to Pitch, Gate and Velocity beside it.";
     }
     const auto& source = std::get<engine::ModulationSource>(from);
     const auto& destination = std::get<engine::ModulationDestination>(to);

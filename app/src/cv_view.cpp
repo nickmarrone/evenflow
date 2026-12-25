@@ -788,7 +788,8 @@ juce::String CvView::on_letting_go() const
     });
     return juce::String(drag_->moves ? "Moves the cable to " : "Patches ")
            + (drag_->moves ? juce::String() : utf8(jack_name(*output)) + " to ")
-           + utf8(input->name) + (taken ? ", added to what is there" : "");
+           + utf8(input->name) + (taken ? ", added to what is there" : "")
+           + (input->rounds ? ", to the nearest semitone" : "");
 }
 
 bool CvView::cancel_drag()
@@ -920,6 +921,9 @@ void CvView::show_jack_menu(CvJack& jack)
         }
         const Output& sends = *hung.from->output();
         const Input& takes = *hung.to->input();
+        if (takes.rounds) {
+            cable.addSectionHeader("Each pitch goes to the nearest semitone");
+        }
         if (CvPatchModel::can_switch(sends, takes)) {
             const bool notes = std::holds_alternative<engine::NotesCableId>(hung.cable.id);
             for (const bool as_notes : {true, false}) {

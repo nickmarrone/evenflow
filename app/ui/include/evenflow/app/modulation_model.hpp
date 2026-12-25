@@ -690,6 +690,8 @@ public:
     std::string change_module(engine::ModulatorId module, const std::string& name,
                               const std::function<std::string(engine::ModulatorKind&)>& change,
                               Gesture gesture = {});
+    // How strong a mapping to there is at first: volts go into a module as they are (TOOL-2).
+    [[nodiscard]] double first_strength(const engine::ModulationDestination& destination) const;
     // The range of one of its outputs (TOOL-43).
     std::string set_output_range(engine::ModulatorId module, std::size_t output,
                                  engine::OutputRange range);
