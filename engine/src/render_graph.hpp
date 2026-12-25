@@ -1454,6 +1454,8 @@ private:
     struct LaneLink {
         TrackNode* track = nullptr;
         DestinationValues::Index place = 0;
+        // What it was told last. It is told of changes only: the lanes are many and far apart.
+        std::optional<bool> counts{};
     };
     std::vector<LaneLink> lanes_;
     // The Clip Automation of a Track's clips (CLA-1): where it is played, and what the Track

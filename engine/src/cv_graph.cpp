@@ -745,9 +745,6 @@ void CvGraph::start(std::size_t frames, std::int64_t song_frame,
     block_start_ = now_;
     to_song_ = song_frame - now_;
     block_end_ = now_ + static_cast<std::int64_t>(frames);
-    for (Node& node : nodes_) {
-        node.room = node.most_lines;
-    }
     for (Group& group : groups_) {
         group.done = false;
     }
@@ -779,6 +776,9 @@ void CvGraph::run_group(Group& group) noexcept EVENFLOW_REALTIME
         const std::int64_t to = group.loop ? std::min(block_end_, next_point(from)) : block_end_;
         for (std::size_t n = group.first; n < group.first + group.count; ++n) {
             Node& node = nodes_[order_[n]];
+            if (from == block_start_) {
+                node.room = node.most_lines;
+            }
             if (!node.sleeps) {
                 run_node(node, from, to);
             }
